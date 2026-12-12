@@ -488,6 +488,7 @@ pub fn on_trap_exit(frame: &mut TrapFrame) {
 pub fn exit_current(code: i64) -> ! {
     let (tid, pid) = { let i = cpu_index(); let s = SCHED.lock(); let c = s.current[i]; (c, s.tasks.get(&c).map(|t| t.pid).unwrap_or(0)) };
     if pid != 0 { crate::process::thread_exited(pid, tid, code); }
+    cpu::disable_interrupts();
     {
         let mut s = SCHED.lock();
         if let Some(t) = s.tasks.get_mut(&tid) {
