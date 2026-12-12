@@ -1,5 +1,5 @@
 {
-  "basis": "As of 2026-12-12 (Git baseline 26bfd1c): 288 active remaining tickets + tickets 001, 002, and 003 complete/verified, plus 8 verification-only obligations; 299 total obligations. Every ID is mapped to code, test, revision, owner, result, evidence, dependency, and status.",
+  "basis": "As of 2026-12-12 (Git baseline 26bfd1c, Lane 01 commits 8741d5d and d3c1e96): 279 active remaining tickets + Lane 01 tickets 001-012 (12/12) complete/verified, plus 8 verification-only obligations; 299 total obligations. Every ID is mapped to code, test, revision, owner, result, evidence, dependency, and status.",
   "tickets": [
     {
       "id": "001",
@@ -108,37 +108,40 @@
       "id": "004",
       "title": "BUILD-01 Reproducible build",
       "lane": "01",
-      "status": "partial",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "None; establish exact source hash and last-good preview.",
-      "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+      "revision": "8741d5d",
       "owner": "hkos-lane-01",
       "code": [
         "scripts/build.ps1",
         "scripts/build-evidence.ps1",
         "scripts/hkos.ps1",
+        ".cargo/config.toml",
+        "build-iso.ps1",
         "rust-toolchain.toml",
         ".github/workflows"
       ],
       "test": [
         "scripts/build-evidence.ps1 -Profile debug",
-        "scripts/build-evidence.ps1 -Profile release"
+        "scripts/build-evidence.ps1 -Profile release (2x clean)"
       ],
       "evidence": [
-        "P \u2014 Cargo workspace, build-iso.ps1, scripts/build.ps1, run.ps1; no fresh build"
+        "Two independent clean release builds bit-identical: hkos-boot.efi d719a51152a77bee09c75aba9c99c89937e9d91d100a644fea19ad091f7ceb40, hkos-kernel 7b516a87a34973f3e2b9576f10ba1d2bbc695dd95ed2ee6764a1b8af4d5d2049, hkos-bios d34b2fffd53190d29ff428f45ca9cd4c475333ccf6b35c1efc5cc4c77c621ded, initramfs.tar b2e44f03106d6c953049f105c7c0ce8bba3eb17d34c0cfd352afd9a72a63b69e",
+        "Debug build + test-boot.ps1 -NoBuild + test-bios.ps1 -NoBuild passed"
       ],
-      "result": "partial"
+      "result": "verified_virtual"
     },
     {
       "id": "005",
       "title": "M1-A1 ",
       "lane": "01",
-      "status": "partial",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "None; establish exact source hash and last-good preview.",
-      "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+      "revision": "8741d5d",
       "owner": "hkos-lane-01",
       "code": [
         "scripts/package.ps1",
@@ -150,44 +153,48 @@
       "test": [
         "scripts/package.ps1",
         "scripts/test-package.ps1",
-        "boot-abi: cargo test"
+        "scripts/test-package-transaction.ps1",
+        "scripts/preview-status.ps1",
+        "boot-abi: cargo test --locked"
       ],
       "evidence": [
-        "Open checkbox; current qualification not established"
+        "boot-abi cargo test --locked: 12/12 passed",
+        "scripts/test-package-transaction.ps1: PASS (4 injected failures + rollback copy retained)",
+        "scripts/package.ps1 + scripts/test-package.ps1 (UEFI + 1280x800 screenshot + xHCI live USB) + scripts/preview-status.ps1: PASS"
       ],
-      "result": "partial"
+      "result": "verified_virtual"
     },
     {
       "id": "006",
       "title": "M1-T1 Persistent Windows test dashboard",
       "lane": "01",
-      "status": "partial",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "None; establish exact source hash and last-good preview.",
-      "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+      "revision": "d3c1e96",
       "owner": "hkos-lane-01",
       "code": [
         "scripts/test-dashboard.ps1",
         "scripts/dashboard/index.html"
       ],
       "test": [
-        "scripts/test-dashboard-selftest.ps1"
+        "scripts/test-dashboard-selftest.ps1 -RemoveEvidence"
       ],
       "evidence": [
-        "Open checkbox; current qualification not established"
+        "scripts/test-dashboard-selftest.ps1 -RemoveEvidence: PASS (22/22 assertions, 0 orphan processes); also passed inside scripts/release-gate.ps1"
       ],
-      "result": "partial"
+      "result": "complete"
     },
     {
       "id": "007",
       "title": "M1-T2 Real output and evidence",
       "lane": "01",
-      "status": "partial",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "None; establish exact source hash and last-good preview.",
-      "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+      "revision": "d3c1e96",
       "owner": "hkos-lane-01",
       "code": [
         "scripts/test-dashboard.ps1",
@@ -195,22 +202,22 @@
         "scripts/dashboard/plan.json"
       ],
       "test": [
-        "scripts/test-dashboard-selftest.ps1"
+        "scripts/test-dashboard-selftest.ps1 -RemoveEvidence"
       ],
       "evidence": [
-        "Open checkbox; current qualification not established"
+        "scripts/test-dashboard-selftest.ps1 -RemoveEvidence: PASS (22/22 assertions, live UTF-8 streaming + saved logs/summary.json)"
       ],
-      "result": "partial"
+      "result": "complete"
     },
     {
       "id": "008",
       "title": "M1-T3 Viewable HKOS preview",
       "lane": "01",
-      "status": "partial",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "None; establish exact source hash and last-good preview.",
-      "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+      "revision": "d3c1e96",
       "owner": "hkos-lane-01",
       "code": [
         "scripts/test-dashboard.ps1",
@@ -218,103 +225,111 @@
         "docs/dashboard-embedded-preview.md"
       ],
       "test": [
-        "scripts/test-dashboard-selftest.ps1"
+        "scripts/test-dashboard-selftest.ps1 -RemoveEvidence"
       ],
       "evidence": [
-        "Open checkbox; current qualification not established"
+        "scripts/test-dashboard-selftest.ps1 -RemoveEvidence: PASS (22/22 assertions, embedded QMP QEMU preview open/restart/close)"
       ],
-      "result": "partial"
+      "result": "complete"
     },
     {
       "id": "009",
       "title": "M1-T4 Practical run controls",
       "lane": "01",
-      "status": "partial",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "None; establish exact source hash and last-good preview.",
-      "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+      "revision": "d3c1e96",
       "owner": "hkos-lane-01",
       "code": [
         "scripts/test-dashboard.ps1",
         "scripts/dashboard/index.html"
       ],
       "test": [
-        "scripts/test-dashboard-selftest.ps1"
+        "scripts/test-dashboard-selftest.ps1 -RemoveEvidence"
       ],
       "evidence": [
-        "Open checkbox; current qualification not established"
+        "scripts/test-dashboard-selftest.ps1 -RemoveEvidence: PASS (22/22 assertions, start/stop/rerun-failed/open-log/cancel/timeout/security)"
       ],
-      "result": "partial"
+      "result": "complete"
     },
     {
       "id": "010",
       "title": "M1-T5 Test the dashboard itself",
       "lane": "01",
-      "status": "partial",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "None; establish exact source hash and last-good preview.",
-      "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+      "revision": "d3c1e96",
       "owner": "hkos-lane-01",
       "code": [
         "scripts/test-dashboard-selftest.ps1",
         "scripts/test-dashboard.ps1"
       ],
       "test": [
-        "scripts/test-dashboard-selftest.ps1"
+        "scripts/test-dashboard-selftest.ps1 -RemoveEvidence"
       ],
       "evidence": [
-        "Open checkbox; current qualification not established"
+        "scripts/test-dashboard-selftest.ps1 -RemoveEvidence: PASS (22/22 assertions across repeated runs + verifier independent run, 0 orphan processes)"
       ],
-      "result": "partial"
+      "result": "complete"
     },
     {
       "id": "011",
       "title": "TEST-01 Regression gate",
       "lane": "01",
-      "status": "partial",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "None; establish exact source hash and last-good preview.",
-      "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+      "revision": "d3c1e96",
       "owner": "hkos-lane-01",
       "code": [
         "scripts/test.ps1",
         "scripts/release-gate.ps1",
+        "scripts/verify-release.ps1",
         "tools/kernel-regressions/src/lib.rs"
       ],
       "test": [
-        "scripts/test.ps1",
+        "scripts/release-gate.ps1",
+        "scripts/verify-release.ps1",
         "tools/kernel-regressions"
       ],
       "evidence": [
-        "P \u2014 scripts/test*.ps1, tools/kernel-regressions, qemu-acceptance"
+        "scripts/release-gate.ps1 passed 41/41 steps (0 failed, 0 skipped) in build/qualification/1cb54bdf004440a4835be593f5d52145",
+        "scripts/verify-release.ps1 confirmed source and package match (manifest_sha256: 1199138DCB382C5E5613AF58D16015AD78E4AEB0EEC0DD4F9D1304B993578500)"
       ],
-      "result": "partial"
+      "result": "verified_virtual"
     },
     {
       "id": "012",
       "title": "X-B ",
       "lane": "01",
-      "status": "partial",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "None; establish exact source hash and last-good preview.",
-      "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+      "revision": "d3c1e96",
       "owner": "marco (owner-review)",
       "code": [
         "scripts/test.ps1",
+        "scripts/release-gate.ps1",
+        "scripts/verify-release.ps1",
         "HARDWARE-TEST.md",
         "COMPATIBILITY.md"
       ],
       "test": [
-        "scripts/test.ps1"
+        "scripts/release-gate.ps1",
+        "scripts/verify-release.ps1"
       ],
       "evidence": [
-        "Open checkbox; current qualification not established"
+        "Windows 10 host full rerun passed 41/41 steps (0 failed, 0 skipped) in build/qualification/1cb54bdf004440a4835be593f5d52145",
+        "Preserved 95 serial/QEMU logs, 15 desktop screenshots, steps.json, result.json, SHA256SUMS.txt, and EVIDENCE-SHA256SUMS.txt",
+        "HARDWARE-TEST.md and COMPATIBILITY.md publish honest virtual matrices and explicitly keep physical hardware unqualified pending backup and approval"
       ],
-      "result": "partial"
+      "result": "verified_virtual"
     },
     {
       "id": "013",

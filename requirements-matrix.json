@@ -563,5 +563,44 @@
       "test-bios.ps1 -NoBuild"
     ],
     "notes": "Resolved historical BIOS and signals status contradictions with fresh build-matched Windows host + QEMU 11.1.0 evidence."
+  },
+  "lane01_tickets_004_012_qualification": {
+    "tickets": [
+      "004",
+      "005",
+      "006",
+      "007",
+      "008",
+      "009",
+      "010",
+      "011",
+      "012"
+    ],
+    "status": "verified_virtual",
+    "date": "2026-12-12",
+    "commits": [
+      "8741d5d",
+      "d3c1e96"
+    ],
+    "environment": "Windows 10 Home, rustc 1.95.0, QEMU 11.1.0 TCG",
+    "evidence_dir": "build/qualification/1cb54bdf004440a4835be593f5d52145",
+    "manifest_sha256": "1199138DCB382C5E5613AF58D16015AD78E4AEB0EEC0DD4F9D1304B993578500",
+    "steps_summary": {
+      "total": 41,
+      "passed": 41,
+      "failed": 0,
+      "skipped": 0
+    },
+    "evidence_counts": {
+      "logs": 95,
+      "screenshots": 15
+    },
+    "tests": [
+      "scripts/build-evidence.ps1 -Profile release (2x clean bit-identical)",
+      "scripts/test-dashboard-selftest.ps1 -RemoveEvidence (22/22 assertions)",
+      "scripts/release-gate.ps1 (41/41 passed)",
+      "scripts/verify-release.ps1 (passed)"
+    ],
+    "notes": "Lane 01 12/12 complete on Windows host + QEMU 11.1.0 TCG; physical hardware remains explicitly unqualified."
   }
 }

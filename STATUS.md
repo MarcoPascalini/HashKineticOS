@@ -1,14 +1,18 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-06 (kernel 0.1.0). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-12 (kernel 0.1.0). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
 `HKOS_TECHNICAL_ARCHITECTURE.md` and the complete implementation handoff.
 
-**Where evidence comes from.** Everything marked "observed" was run by the
-implementing agent in a Linux sandbox with QEMU 10.2 (TCG software emulation,
-q35, OVMF 202602), using `scripts/hkos.ps1` under PowerShell 7 and
-`scripts/run-qemu.sh`. It has **not** yet been rerun on the Windows 10 host or
-on physical hardware. Rerun `scripts\test.ps1` on Windows before relying on it.
+**Where evidence comes from.** Historical sections below marked "observed" were originally run in a Linux sandbox with QEMU 10.2 (TCG). On **2026-12-12**, the full Windows 10 host qualification (`scripts/release-gate.ps1` + `scripts/verify-release.ps1`, Rust 1.95.0, QEMU 11.1.0 TCG) passed **41/41 steps** (0 failed, 0 skipped) with **95 preserved logs**, **15 preserved screenshots**, and `EVIDENCE-SHA256SUMS.txt` in `build/qualification/1cb54bdf004440a4835be593f5d52145` (package `dist/preview-0.1.0`, `manifest_sha256`: `1199138DCB382C5E5613AF58D16015AD78E4AEB0EEC0DD4F9D1304B993578500`). Physical hardware remains **unqualified** (explicit backup and approval required).
+
+## Lane 01 — Build, packaging, dashboard, and regression gate (Tickets 001–012: 12/12 complete)
+
+Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commits `8741d5d` and `d3c1e96`:
+- **004 (BUILD-01 Reproducible build):** Two independent clean release builds (`cargo clean` across `.`, `user`, `kernel`, `bios` -> `scripts/build-evidence.ps1 -Profile release`) produced bit-identical SHA-256 across all 4 artifacts (`hkos-boot.efi` `d719a511...`, `hkos-kernel` `7b516a87...`, `hkos-bios` `d34b2fff...`, `build/initramfs.tar` `b2e44f03...`); debug build + `test-boot.ps1 -NoBuild` + `test-bios.ps1 -NoBuild` passed.
+- **005 (M1-A1 Preview packaging & BootInfo):** `boot-abi` 12/12 passed; `scripts/test-package-transaction.ps1`, `scripts/package.ps1`, `scripts/test-package.ps1` (UEFI + 1280x800 screenshot + xHCI live USB), and `scripts/preview-status.ps1` all passed.
+- **006–010 (M1-T1..M1-T5 Windows test dashboard):** `scripts/test-dashboard-selftest.ps1 -RemoveEvidence` passed (22/22 assertions, 0 orphan processes).
+- **011–012 (TEST-01 / X-B Regression gate & Windows rerun):** `scripts/release-gate.ps1` passed 41/41 steps (0 failed, 0 skipped; 95 logs, 15 screenshots, `steps.json`, `EVIDENCE-SHA256SUMS.txt` in `build/qualification/1cb54bdf004440a4835be593f5d52145`), and `scripts/verify-release.ps1` confirmed source and package match. Physical hardware remains unqualified (`HARDWARE-TEST.md`, `COMPATIBILITY.md`).
 
 ## Experimental NTFS filesystem write API
 
