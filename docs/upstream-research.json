@@ -291,6 +291,13 @@
       "description": ".NET CoreCLR generational garbage collector",
       "license": "MIT",
       "review": "Evaluated for 039 (G03-D) alongside bdwgc (conservative C) and mmtk-core (MIT/Apache-2.0 Rust). CoreCLR GC requires a large C++ runtime/PAL and bdwgc uses conservative scanning; retained in-tree no_std+alloc hkos-gc (generational, safepoints, write barriers, remembered sets, bounded deferred finalizers) for M1, with mmtk-core noted as a future option for full language VMs."
+    },
+    {
+      "repo": "RustCrypto + rustls + TUF (G07-C / Ticket 062)",
+      "url": "https://github.com/RustCrypto",
+      "description": "Locked kernel crypto crates (sha2 0.10.9, chacha20 0.9.1 [chacha20_force_soft], aes 0.8.4 [aes_force_soft], hmac 0.12.1, argon2 0.5.3, ed25519-dalek 2.2.0) plus upstream TLS and signed-update recommendations",
+      "license": "MIT OR Apache-2.0 (RustCrypto, tough/tuf); BSD-3-Clause (ed25519-dalek); MIT/Apache-2.0/ISC (rustls)",
+      "review": "Evaluated for 062 (G07-C): locked kernel/Cargo.toml RustCrypto + dalek primitives are no_std+alloc and verified by crypto::self_test() KATs. Recommended upstream integrations: rustls 0.23 (no_std+alloc with custom CryptoProvider) for user-space TLS/HTTPS, and TUF (awslabs/tough or tuf) for signed package/OS updates with rollback and freeze protection."
     }
   ]
 }

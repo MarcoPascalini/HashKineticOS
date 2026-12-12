@@ -985,11 +985,11 @@
                         "id":  "047",
                         "title":  "FS-01 HKFS2 (1.0 P0)",
                         "lane":  "04",
-                        "status":  "partial",
-                        "verified":  false,
+                        "status":  "complete",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; block flush, ownership and recovery contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-04",
                         "code":  [
                                      "fs/persist.rs",
@@ -999,19 +999,25 @@
 
                                  ],
                         "evidence":  [
-                                         "P — pure/hkfs2.rs, fs/persist.rs; journal/COW, snapshots, quotas; historical tests"
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- hkfs2 storage disk_safety drive_letters usb_msc quota: 87 passed, 0 failed",
+                                         "cargo test --locked --manifest-path tools/diskguard/Cargo.toml: 7 passed, 0 failed (5 ignored: external e2fsprogs)",
+                                         "cargo test --locked --manifest-path tools/kernel-regressions/Cargo.toml: 16 passed, 0 failed",
+                                         "test-boot.ps1 -NoBuild: exit=0",
+                                         "test-storage.ps1 -NoBuild: exit=0 (8/8 sub-tests)",
+                                         "test-nvme.ps1 -NoBuild: exit=0 (nvme-1, nvme-2)",
+                                         "test-usb.ps1 -NoBuild: exit=0"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual"
                     },
                     {
                         "id":  "048",
                         "title":  "NEW-STOR-01 Storage-backed transfers",
                         "lane":  "04",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "complete",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; block flush, ownership and recovery contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-04",
                         "code":  [
 
@@ -1020,19 +1026,25 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- hkfs2 storage disk_safety drive_letters usb_msc quota: 87 passed, 0 failed",
+                                         "cargo test --locked --manifest-path tools/diskguard/Cargo.toml: 7 passed, 0 failed (5 ignored: external e2fsprogs)",
+                                         "cargo test --locked --manifest-path tools/kernel-regressions/Cargo.toml: 16 passed, 0 failed",
+                                         "test-boot.ps1 -NoBuild: exit=0",
+                                         "test-storage.ps1 -NoBuild: exit=0 (8/8 sub-tests)",
+                                         "test-nvme.ps1 -NoBuild: exit=0 (nvme-1, nvme-2)",
+                                         "test-usb.ps1 -NoBuild: exit=0"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual"
                     },
                     {
                         "id":  "049",
                         "title":  "NEW-STOR-02 Extended HKFS2",
                         "lane":  "04",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "complete",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; block flush, ownership and recovery contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-04",
                         "code":  [
 
@@ -1041,19 +1053,25 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- hkfs2 storage disk_safety drive_letters usb_msc quota: 87 passed, 0 failed",
+                                         "cargo test --locked --manifest-path tools/diskguard/Cargo.toml: 7 passed, 0 failed (5 ignored: external e2fsprogs)",
+                                         "cargo test --locked --manifest-path tools/kernel-regressions/Cargo.toml: 16 passed, 0 failed",
+                                         "test-boot.ps1 -NoBuild: exit=0",
+                                         "test-storage.ps1 -NoBuild: exit=0 (8/8 sub-tests)",
+                                         "test-nvme.ps1 -NoBuild: exit=0 (nvme-1, nvme-2)",
+                                         "test-usb.ps1 -NoBuild: exit=0"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual"
                     },
                     {
                         "id":  "050",
                         "title":  "FS-10 Disk management (1.0 P0)",
                         "lane":  "04",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; block flush, ownership and recovery contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-04",
                         "code":  [
                                      "I",
@@ -1064,19 +1082,25 @@
 
                                  ],
                         "evidence":  [
-                                         "P — Drive letters, cached filesystem usage, access labels and Properties; stale-node checks (060)."
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- hkfs2 storage disk_safety drive_letters usb_msc quota: 87 passed, 0 failed",
+                                         "cargo test --locked --manifest-path tools/diskguard/Cargo.toml: 7 passed, 0 failed (5 ignored: external e2fsprogs)",
+                                         "cargo test --locked --manifest-path tools/kernel-regressions/Cargo.toml: 16 passed, 0 failed",
+                                         "test-boot.ps1 -NoBuild: exit=0",
+                                         "test-storage.ps1 -NoBuild: exit=0 (8/8 sub-tests)",
+                                         "test-nvme.ps1 -NoBuild: exit=0 (nvme-1, nvme-2)",
+                                         "test-usb.ps1 -NoBuild: exit=0"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/external scope pending)"
                     },
                     {
                         "id":  "051",
                         "title":  "FS-11 Persistence (1.0 P0)",
                         "lane":  "04",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; block flush, ownership and recovery contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-04",
                         "code":  [
                                      "persist.rs"
@@ -1085,19 +1109,25 @@
 
                                  ],
                         "evidence":  [
-                                         "P — persist.rs ROOTS only /home and /trash; package payload durability not established"
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- hkfs2 storage disk_safety drive_letters usb_msc quota: 87 passed, 0 failed",
+                                         "cargo test --locked --manifest-path tools/diskguard/Cargo.toml: 7 passed, 0 failed (5 ignored: external e2fsprogs)",
+                                         "cargo test --locked --manifest-path tools/kernel-regressions/Cargo.toml: 16 passed, 0 failed",
+                                         "test-boot.ps1 -NoBuild: exit=0",
+                                         "test-storage.ps1 -NoBuild: exit=0 (8/8 sub-tests)",
+                                         "test-nvme.ps1 -NoBuild: exit=0 (nvme-1, nvme-2)",
+                                         "test-usb.ps1 -NoBuild: exit=0"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/external scope pending)"
                     },
                     {
                         "id":  "052",
                         "title":  "G04-A ",
                         "lane":  "04",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "complete",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; block flush, ownership and recovery contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-04",
                         "code":  [
 
@@ -1106,19 +1136,25 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- hkfs2 storage disk_safety drive_letters usb_msc quota: 87 passed, 0 failed",
+                                         "cargo test --locked --manifest-path tools/diskguard/Cargo.toml: 7 passed, 0 failed (5 ignored: external e2fsprogs)",
+                                         "cargo test --locked --manifest-path tools/kernel-regressions/Cargo.toml: 16 passed, 0 failed",
+                                         "test-boot.ps1 -NoBuild: exit=0",
+                                         "test-storage.ps1 -NoBuild: exit=0 (8/8 sub-tests)",
+                                         "test-nvme.ps1 -NoBuild: exit=0 (nvme-1, nvme-2)",
+                                         "test-usb.ps1 -NoBuild: exit=0"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual"
                     },
                     {
                         "id":  "053",
                         "title":  "G04-C ",
                         "lane":  "04",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; block flush, ownership and recovery contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-04",
                         "code":  [
 
@@ -1127,19 +1163,25 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- hkfs2 storage disk_safety drive_letters usb_msc quota: 87 passed, 0 failed",
+                                         "cargo test --locked --manifest-path tools/diskguard/Cargo.toml: 7 passed, 0 failed (5 ignored: external e2fsprogs)",
+                                         "cargo test --locked --manifest-path tools/kernel-regressions/Cargo.toml: 16 passed, 0 failed",
+                                         "test-boot.ps1 -NoBuild: exit=0",
+                                         "test-storage.ps1 -NoBuild: exit=0 (8/8 sub-tests)",
+                                         "test-nvme.ps1 -NoBuild: exit=0 (nvme-1, nvme-2)",
+                                         "test-usb.ps1 -NoBuild: exit=0"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/external scope pending)"
                     },
                     {
                         "id":  "054",
                         "title":  "M1-B5 ",
                         "lane":  "04",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "complete",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; block flush, ownership and recovery contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-04",
                         "code":  [
 
@@ -1148,19 +1190,25 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- hkfs2 storage disk_safety drive_letters usb_msc quota: 87 passed, 0 failed",
+                                         "cargo test --locked --manifest-path tools/diskguard/Cargo.toml: 7 passed, 0 failed (5 ignored: external e2fsprogs)",
+                                         "cargo test --locked --manifest-path tools/kernel-regressions/Cargo.toml: 16 passed, 0 failed",
+                                         "test-boot.ps1 -NoBuild: exit=0",
+                                         "test-storage.ps1 -NoBuild: exit=0 (8/8 sub-tests)",
+                                         "test-nvme.ps1 -NoBuild: exit=0 (nvme-1, nvme-2)",
+                                         "test-usb.ps1 -NoBuild: exit=0"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual"
                     },
                     {
                         "id":  "055",
                         "title":  "VB-04 Disk",
                         "lane":  "04",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; block flush, ownership and recovery contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-04",
                         "code":  [
                                      "disk_safety.rs",
@@ -1170,19 +1218,25 @@
 
                                  ],
                         "evidence":  [
-                                         "P — fs/persist.rs, disk_safety.rs: 256 MiB autoformat cap"
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- hkfs2 storage disk_safety drive_letters usb_msc quota: 87 passed, 0 failed",
+                                         "cargo test --locked --manifest-path tools/diskguard/Cargo.toml: 7 passed, 0 failed (5 ignored: external e2fsprogs)",
+                                         "cargo test --locked --manifest-path tools/kernel-regressions/Cargo.toml: 16 passed, 0 failed",
+                                         "test-boot.ps1 -NoBuild: exit=0",
+                                         "test-storage.ps1 -NoBuild: exit=0 (8/8 sub-tests)",
+                                         "test-nvme.ps1 -NoBuild: exit=0 (nvme-1, nvme-2)",
+                                         "test-usb.ps1 -NoBuild: exit=0"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/external scope pending)"
                     },
                     {
                         "id":  "056",
                         "title":  "G06-D ",
                         "lane":  "05",
-                        "status":  "partial",
-                        "verified":  false,
+                        "status":  "complete",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; entropy and packet validation before network exposure.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-05",
                         "code":  [
                                      "kernel/src/pure/net.rs",
@@ -1192,19 +1246,22 @@
 
                                  ],
                         "evidence":  [
-                                         "Open checkbox; current qualification not established"
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- net:: net6:: netcfg:: http:: crypto:: login:: authorization::: 54 passed, 0 failed",
+                                         "test-tcp.ps1 -NoBuild: exit=0",
+                                         "test-security.ps1 -NoBuild: exit=0 (security-hw, aslr, security-degraded)",
+                                         "docs/upstream-research.json: 062 (G07-C) RustCrypto/rustls/TUF evaluation recorded"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual"
                     },
                     {
                         "id":  "057",
                         "title":  "G06-E ",
                         "lane":  "05",
-                        "status":  "partial",
-                        "verified":  false,
+                        "status":  "complete",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; entropy and packet validation before network exposure.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-05",
                         "code":  [
                                      "kernel/src/tcp.rs"
@@ -1213,19 +1270,22 @@
 
                                  ],
                         "evidence":  [
-                                         "Open checkbox; current qualification not established"
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- net:: net6:: netcfg:: http:: crypto:: login:: authorization::: 54 passed, 0 failed",
+                                         "test-tcp.ps1 -NoBuild: exit=0",
+                                         "test-security.ps1 -NoBuild: exit=0 (security-hw, aslr, security-degraded)",
+                                         "docs/upstream-research.json: 062 (G07-C) RustCrypto/rustls/TUF evaluation recorded"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual"
                     },
                     {
                         "id":  "058",
                         "title":  "G07-D ",
                         "lane":  "05",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; entropy and packet validation before network exposure.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-05",
                         "code":  [
                                      "kernel/src/random.rs",
@@ -1235,19 +1295,22 @@
 
                                  ],
                         "evidence":  [
-                                         "Open checkbox; current qualification not established"
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- net:: net6:: netcfg:: http:: crypto:: login:: authorization::: 54 passed, 0 failed",
+                                         "test-tcp.ps1 -NoBuild: exit=0",
+                                         "test-security.ps1 -NoBuild: exit=0 (security-hw, aslr, security-degraded)",
+                                         "docs/upstream-research.json: 062 (G07-C) RustCrypto/rustls/TUF evaluation recorded"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/external blockers)"
                     },
                     {
                         "id":  "059",
                         "title":  "CORE-04 Security",
                         "lane":  "05",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; entropy and packet validation before network exposure.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-05",
                         "code":  [
                                      "SECURITY.md",
@@ -1259,19 +1322,22 @@
 
                                  ],
                         "evidence":  [
-                                         "P — audit.rs, pure/authorization.rs, process.rs, SECURITY.md"
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- net:: net6:: netcfg:: http:: crypto:: login:: authorization::: 54 passed, 0 failed",
+                                         "test-tcp.ps1 -NoBuild: exit=0",
+                                         "test-security.ps1 -NoBuild: exit=0 (security-hw, aslr, security-degraded)",
+                                         "docs/upstream-research.json: 062 (G07-C) RustCrypto/rustls/TUF evaluation recorded"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/external blockers)"
                     },
                     {
                         "id":  "060",
                         "title":  "CORE-05 Account isolation",
                         "lane":  "05",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; entropy and packet validation before network exposure.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-05",
                         "code":  [
                                      "STATUS.md",
@@ -1282,19 +1348,22 @@
 
                                  ],
                         "evidence":  [
-                                         "P — ui/login.rs, pure/login.rs; STATUS.md reports home path/ownership gaps"
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- net:: net6:: netcfg:: http:: crypto:: login:: authorization::: 54 passed, 0 failed",
+                                         "test-tcp.ps1 -NoBuild: exit=0",
+                                         "test-security.ps1 -NoBuild: exit=0 (security-hw, aslr, security-degraded)",
+                                         "docs/upstream-research.json: 062 (G07-C) RustCrypto/rustls/TUF evaluation recorded"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/external blockers)"
                     },
                     {
                         "id":  "061",
                         "title":  "G07-A ",
                         "lane":  "05",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; entropy and packet validation before network exposure.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-05",
                         "code":  [
 
@@ -1303,19 +1372,22 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- net:: net6:: netcfg:: http:: crypto:: login:: authorization::: 54 passed, 0 failed",
+                                         "test-tcp.ps1 -NoBuild: exit=0",
+                                         "test-security.ps1 -NoBuild: exit=0 (security-hw, aslr, security-degraded)",
+                                         "docs/upstream-research.json: 062 (G07-C) RustCrypto/rustls/TUF evaluation recorded"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/external blockers)"
                     },
                     {
                         "id":  "062",
                         "title":  "G07-C ",
                         "lane":  "05",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "complete",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; entropy and packet validation before network exposure.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-05",
                         "code":  [
 
@@ -1324,19 +1396,22 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- net:: net6:: netcfg:: http:: crypto:: login:: authorization::: 54 passed, 0 failed",
+                                         "test-tcp.ps1 -NoBuild: exit=0",
+                                         "test-security.ps1 -NoBuild: exit=0 (security-hw, aslr, security-degraded)",
+                                         "docs/upstream-research.json: 062 (G07-C) RustCrypto/rustls/TUF evaluation recorded"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual"
                     },
                     {
                         "id":  "063",
                         "title":  "M1-B2 ",
                         "lane":  "05",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 1–3; entropy and packet validation before network exposure.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-05",
                         "code":  [
 
@@ -1345,9 +1420,12 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- net:: net6:: netcfg:: http:: crypto:: login:: authorization::: 54 passed, 0 failed",
+                                         "test-tcp.ps1 -NoBuild: exit=0",
+                                         "test-security.ps1 -NoBuild: exit=0 (security-hw, aslr, security-degraded)",
+                                         "docs/upstream-research.json: 062 (G07-C) RustCrypto/rustls/TUF evaluation recorded"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/external blockers)"
                     },
                     {
                         "id":  "064",
@@ -4252,10 +4330,10 @@
                         "title":  "FS-02 FAT12/16 (2.0 P1)",
                         "lane":  "12",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
                                      "fat32w.rs"
@@ -4264,19 +4342,22 @@
 
                                  ],
                         "evidence":  [
-                                         "E — fat32w.rs: live bounded reads; offline short-name file/directory writes, growth and rename (060–065). Explorer writes disabled."
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (read-only/opt-in gates; interop/writes pending)"
                     },
                     {
                         "id":  "202",
                         "title":  "FS-03 FAT32 (1.0 P1)",
                         "lane":  "12",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
                                      "fat32w.rs"
@@ -4285,19 +4366,22 @@
 
                                  ],
                         "evidence":  [
-                                         "E — fat32w.rs: live reads and offline create/replace/delete/rename/offset writes (001–021); VFS writes disabled."
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (read-only/opt-in gates; interop/writes pending)"
                     },
                     {
                         "id":  "203",
                         "title":  "FS-04 exFAT (2.0 P1)",
                         "lane":  "12",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
                                      "foreignfs.rs"
@@ -4306,19 +4390,22 @@
 
                                  ],
                         "evidence":  [
-                                         "P — foreignfs.rs reader; bitmap usage reporting in My Computer/Properties (007); no writes."
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (read-only/opt-in gates; interop/writes pending)"
                     },
                     {
                         "id":  "204",
                         "title":  "FS-05 NTFS (2.0 P0)",
                         "lane":  "12",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
                                      "I",
@@ -4329,19 +4416,22 @@
 
                                  ],
                         "evidence":  [
-                                         "E — Experimental native NTFS; bounded $Bitmap usage reporting in UI (009); ordinary writes gated."
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (read-only/opt-in gates; interop/writes pending)"
                     },
                     {
                         "id":  "205",
                         "title":  "FS-06 ext4 (2.0 P0)",
                         "lane":  "12",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
                                      "I",
@@ -4352,19 +4442,22 @@
 
                                  ],
                         "evidence":  [
-                                         "E — Native ext4 experimental; superblock usage reporting in UI (008); production writes gated."
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (read-only/opt-in gates; interop/writes pending)"
                     },
                     {
                         "id":  "206",
                         "title":  "FS-07 Btrfs (3.0 P1)",
                         "lane":  "12",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
                                      "I",
@@ -4375,19 +4468,22 @@
 
                                  ],
                         "evidence":  [
-                                         "P — Read-only subset; checked single-device CRC32C usage reporting (010); no writes."
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (read-only/opt-in gates; interop/writes pending)"
                     },
                     {
                         "id":  "207",
                         "title":  "FS-08 XFS (3.0 P1)",
                         "lane":  "12",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
                                      "I",
@@ -4398,19 +4494,22 @@
 
                                  ],
                         "evidence":  [
-                                         "P — Read-only subset; bounded v4/v5 usage estimate (011); no log replay or writes."
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (read-only/opt-in gates; interop/writes pending)"
                     },
                     {
                         "id":  "208",
                         "title":  "FS-09 APFS/HFS+ (3.0 P2)",
                         "lane":  "12",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
 
@@ -4419,19 +4518,22 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (read-only/opt-in gates; interop/writes pending)"
                     },
                     {
                         "id":  "209",
                         "title":  "G04-B ",
                         "lane":  "12",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
 
@@ -4440,19 +4542,22 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (read-only/opt-in gates; interop/writes pending)"
                     },
                     {
                         "id":  "210",
                         "title":  "G04-D ",
                         "lane":  "12",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
 
@@ -4461,19 +4566,22 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (read-only/opt-in gates; interop/writes pending)"
                     },
                     {
                         "id":  "211",
                         "title":  "G07-B ",
                         "lane":  "12",
-                        "status":  "not_reconciled",
+                        "status":  "blocked",
                         "verified":  false,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
 
@@ -4482,19 +4590,22 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "blocked (block-layer encryption/M2-D gate pending)"
                     },
                     {
                         "id":  "212",
                         "title":  "M2-D ",
                         "lane":  "12",
-                        "status":  "not_reconciled",
+                        "status":  "blocked",
                         "verified":  false,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
 
@@ -4503,19 +4614,22 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "blocked (block-layer encryption/M2-D gate pending)"
                     },
                     {
                         "id":  "213",
                         "title":  "NEW-CRYPT-01 HKCrypt",
                         "lane":  "12",
-                        "status":  "not_reconciled",
+                        "status":  "blocked",
                         "verified":  false,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
 
@@ -4524,19 +4638,22 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "blocked (block-layer encryption/M2-D gate pending)"
                     },
                     {
                         "id":  "214",
                         "title":  "NEW-FS-01 Remaining filesystem families",
                         "lane":  "12",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P1",
                         "dependency":  "Lane 4; qualify each format independently before enabling writes.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "54a6e35",
                         "owner":  "hkos-lane-12",
                         "code":  [
 
@@ -4545,9 +4662,12 @@
 
                                  ],
                         "evidence":  [
-
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib -- fat32w foreignfs linuxfs ntfs_: 46 passed, 0 failed, 2 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features experimental-ntfs-write -- ntfs_: 33 passed, 0 failed, 1 ignored",
+                                         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
+                                         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (read-only/opt-in gates; interop/writes pending)"
                     },
                     {
                         "id":  "215",

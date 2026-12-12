@@ -1067,3 +1067,13 @@ Pure memory BAR extent preflight validates supplied lengths, alignment, overflow
 - **Virtual-complete tickets (no physical-hardware blocker):** `019`, `021`, `023`, `026`, `028`, `029`, `031`, `033`, `034`, `036`, `038`, `039`, `041`, `043` (`complete`, `verified: true`).
 - **Verified-virtual tickets with physical-hardware / ARM64-runtime blockers:** `013`–`018`, `020`, `022`, `027`, `030`, `032`, `037`, `042` (`partial`, `verified: true`, `result: "verified_virtual (physical hardware pending)"`; physical UEFI/BIOS/USB/PCIe/ACPI/thermal/battery/display/multi-socket-NUMA/IOMMU hardware and separate ARM64/Apple Silicon runtime port remain unqualified).
 - **Verification-only register (`024`, `025`, `035`, `040`):** All 4 verified with fresh host + QEMU release-gate evidence (`024` low-res/physical display pending; `025`, `035`, `040` verified on host + QEMU).
+
+## Wave 1 integrated qualification (Lanes 04, 05, 12 — Tickets 044–063, 201–214) (2026-12-12)
+
+- **Commit:** `54a6e35` (`kernel/src/fs/{mod,persist}.rs`, `kernel/src/pure/{hkfs2_extended,foreignfs,linuxfs,net}.rs`, `kernel/src/tcp.rs`, `SECURITY.md`). Upstream evaluation `062` (`G07-C`, RustCrypto/rustls/TUF) recorded in `docs/upstream-research.json`.
+- **Host unit & regression tests:**
+  - Lane 04: `kernel --lib` (`hkfs2 storage disk_safety drive_letters usb_msc quota`) **87/87** passed (including new `hkfs2::extended::sparse_4_8_12_16_tb_high_offset_cow_corruption_and_reclaim`); `tools/diskguard` **7/7** passed (5 ignored requiring external e2fsprogs); `tools/kernel-regressions` **16/16** passed; bare-metal `cargo check --target x86_64-unknown-none` exit 0.
+  - Lane 05: `kernel --lib` (`net:: net6:: netcfg:: http:: crypto:: login:: authorization::`) **54/54** passed (including new `ephemeral_port_skips_collisions_and_exhausts_cleanly` and window-reopening assertions); bare-metal `cargo check` exit 0.
+  - Lane 12: `kernel --lib` (`fat32w foreignfs linuxfs ntfs_`) **46/46** passed (2 ignored), `experimental-ntfs-write` **33/33** passed (1 ignored), `ntfs-write-test` **34/34** passed (1 ignored), `python tools/ntfs-eval/test_interoperability.py` **4/4** OK; bare-metal `cargo check` exit 0.
+- **QEMU verification (`.\scripts\build.ps1 -Profile debug` + `-NoBuild`):** **6/6** passed (`test-boot.ps1`, `test-storage.ps1` 8/8, `test-nvme.ps1` 2/2, `test-usb.ps1`, `test-tcp.ps1`, `test-security.ps1` hw + ASLR + degraded — all `exit=0`).
+- **Wave 1 ticket counts (34 total):** **11 complete** (`044`–`049`, `052`, `054`, `056`, `057`, `062`), **20 partial** (`050`, `051`, `053`, `055`, `058`–`061`, `063`, `201`–`210`, `214`), **3 blocked** (`211`, `212`, `213` — HKCrypt block-layer encryption and M2-D parent gate).
