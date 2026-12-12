@@ -20,23 +20,52 @@ pub struct Handle { index: u32, generation: u32 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Space { Young, Old }
 
-struct Object { generation: u32, live: bool, space: Space, age: u8, mark: bool, refs: Vec<Option<Handle>>, data: Vec<u8> }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FinalizationPolicy {
+    /// Finalizers are not queued.
+    Disabled,
+    /// Dead objects with a finalizer tag are enqueued deterministically after collection,
+    /// bounded by `max_queued`. Native kernel objects retain explicit ownership.
+    DeferredQueue { max_queued: usize },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SafepointRequest { None, Minor, Major }
+
+struct Object { generation: u32, live: bool, space: Space, age: u8, mark: bool, finalizer: Option<u64>, refs: Vec<Option<Handle>>, data: Vec<u8> }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Config { pub young_limit: usize, pub old_limit: usize, pub promote_age: u8 }
-impl Default for Config { fn default() -> Self { Self { young_limit: 1024, old_limit: 8192, promote_age: 2 } } }
+pub struct Config { pub young_limit: usize, pub old_limit: usize, pub promote_age: u8, pub finalization: FinalizationPolicy }
+impl Default for Config { fn default() -> Self { Self { young_limit: 1024, old_limit: 8192, promote_age: 2, finalization: FinalizationPolicy::DeferredQueue { max_queued: 1024 } } } }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Stats { pub minor: u64, pub major: u64, pub promoted: u64, pub freed: u64, pub allocated: u64, pub last_work: u64, pub max_work: u64 }
+pub struct Stats {
+    pub minor: u64, pub major: u64, pub promoted: u64, pub freed: u64, pub allocated: u64,
+    pub alloc_bytes: u64, pub last_work: u64, pub max_work: u64, pub total_work: u64,
+    pub safepoints: u64, pub finalizers_queued: u64, pub finalizers_dropped: u64,
+}
+impl Stats {
+    /// Allocations per traced object (throughput indicator; higher = lower GC overhead).
+    pub fn allocs_per_work_unit(&self) -> u64 {
+        if self.total_work == 0 { self.allocated } else { self.allocated / self.total_work }
+    }
+}
 
 pub struct Heap {
     objects: Vec<Object>, free: Vec<u32>, young: Vec<u32>, old_count: usize,
-    remembered: BTreeSet<u32>, roots: Vec<(Handle, u32)>, pub config: Config, pub stats: Stats,
+    remembered: BTreeSet<u32>, roots: Vec<(Handle, u32)>,
+    finalizer_queue: Vec<u64>, pending_safepoint: SafepointRequest,
+    pub config: Config, pub stats: Stats,
 }
 
 impl Heap {
     pub fn new(config: Config) -> Self {
-        Self { objects: Vec::new(), free: Vec::new(), young: Vec::new(), old_count: 0, remembered: BTreeSet::new(), roots: Vec::new(), config, stats: Stats::default() }
+        Self {
+            objects: Vec::new(), free: Vec::new(), young: Vec::new(), old_count: 0,
+            remembered: BTreeSet::new(), roots: Vec::new(),
+            finalizer_queue: Vec::new(), pending_safepoint: SafepointRequest::None,
+            config, stats: Stats::default(),
+        }
     }
     fn obj(&self, h: Handle) -> Option<&Object> { self.objects.get(h.index as usize).filter(|o| o.live && o.generation == h.generation) }
     fn obj_mut(&mut self, h: Handle) -> Option<&mut Object> { self.objects.get_mut(h.index as usize).filter(|o| o.live && o.generation == h.generation) }
@@ -52,14 +81,44 @@ impl Heap {
     pub fn alloc(&mut self, refs: usize, bytes: usize) -> Handle {
         if self.young.len() >= self.config.young_limit { self.minor(); }
         if self.old_count >= self.config.old_limit { self.major(); }
-        let o = Object { generation: 0, live: true, space: Space::Young, age: 0, mark: false, refs: vec![None; refs], data: vec![0; bytes] };
+        let o = Object { generation: 0, live: true, space: Space::Young, age: 0, mark: false, finalizer: None, refs: vec![None; refs], data: vec![0; bytes] };
         let index = match self.free.pop() {
             Some(i) => { let g = self.objects[i as usize].generation.wrapping_add(1); self.objects[i as usize] = Object { generation: g, ..o }; i }
             None => { self.objects.push(o); self.objects.len() as u32 - 1 }
         };
         self.young.push(index);
         self.stats.allocated += 1;
+        self.stats.alloc_bytes += bytes as u64;
         Handle { index, generation: self.objects[index as usize].generation }
+    }
+    /// Attach a deterministic deferred finalizer tag to a live managed object.
+    pub fn set_finalizer(&mut self, h: Handle, tag: Option<u64>) -> bool {
+        let Some(o) = self.obj_mut(h) else { return false; };
+        o.finalizer = tag;
+        true
+    }
+    /// Drain queued finalizer tags after collection (never invoked mid-trace).
+    pub fn drain_finalizers(&mut self) -> Vec<u64> {
+        core::mem::take(&mut self.finalizer_queue)
+    }
+    /// Request a cooperative safepoint collection.
+    pub fn request_safepoint(&mut self, req: SafepointRequest) {
+        self.pending_safepoint = match (self.pending_safepoint, req) {
+            (SafepointRequest::Major, _) | (_, SafepointRequest::Major) => SafepointRequest::Major,
+            (SafepointRequest::Minor, _) | (_, SafepointRequest::Minor) => SafepointRequest::Minor,
+            _ => SafepointRequest::None,
+        };
+    }
+    pub fn safepoint_pending(&self) -> bool { self.pending_safepoint != SafepointRequest::None }
+    /// Poll at a managed-runtime safepoint; executes any requested collection.
+    pub fn safepoint(&mut self) -> usize {
+        self.stats.safepoints += 1;
+        let req = core::mem::replace(&mut self.pending_safepoint, SafepointRequest::None);
+        match req {
+            SafepointRequest::None => 0,
+            SafepointRequest::Minor => self.minor(),
+            SafepointRequest::Major => self.major(),
+        }
     }
     pub fn data(&self, h: Handle) -> Option<&[u8]> { self.obj(h).map(|o| &o.data[..]) }
     pub fn data_mut(&mut self, h: Handle) -> Option<&mut [u8]> { self.obj_mut(h).map(|o| &mut o.data[..]) }
@@ -97,8 +156,24 @@ impl Heap {
         work
     }
     fn free_obj(&mut self, i: u32) {
-        let o = &mut self.objects[i as usize];
-        o.live = false; o.refs = Vec::new(); o.data = Vec::new();
+        let tag = {
+            let o = &mut self.objects[i as usize];
+            o.live = false; o.refs = Vec::new(); o.data = Vec::new();
+            o.finalizer.take()
+        };
+        if let Some(tag) = tag {
+            match self.config.finalization {
+                FinalizationPolicy::Disabled => {}
+                FinalizationPolicy::DeferredQueue { max_queued } => {
+                    if self.finalizer_queue.len() < max_queued {
+                        self.finalizer_queue.push(tag);
+                        self.stats.finalizers_queued += 1;
+                    } else {
+                        self.stats.finalizers_dropped += 1;
+                    }
+                }
+            }
+        }
         self.free.push(i); self.stats.freed += 1;
     }
     fn rebuild_remembered(&mut self) {
@@ -150,13 +225,13 @@ impl Heap {
         self.stats.major += 1; self.note(work);
         freed
     }
-    fn note(&mut self, work: u64) { self.stats.last_work = work; self.stats.max_work = self.stats.max_work.max(work); }
+    fn note(&mut self, work: u64) { self.stats.last_work = work; self.stats.max_work = self.stats.max_work.max(work); self.stats.total_work += work; }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn heap() -> Heap { Heap::new(Config { young_limit: 1_000_000, old_limit: 1_000_000, promote_age: 2 }) }
+    fn heap() -> Heap { Heap::new(Config { young_limit: 1_000_000, old_limit: 1_000_000, promote_age: 2, finalization: FinalizationPolicy::DeferredQueue { max_queued: 16 } }) }
     #[test] fn unreachable_young_freed_rooted_kept() {
         let mut h = heap(); let a = h.alloc(1, 8); let b = h.alloc(0, 8); h.root(a);
         assert_eq!(h.minor(), 1); assert!(h.is_live(a)); assert!(!h.is_live(b));
@@ -182,9 +257,36 @@ mod tests {
         assert!(!h.is_live(a)); assert!(h.is_live(b)); assert!(!h.root(a)); assert!(h.data(a).is_none());
     }
     #[test] fn automatic_collection_bounds_heap() {
-        let mut h = Heap::new(Config { young_limit: 64, old_limit: 256, promote_age: 1 });
+        let mut h = Heap::new(Config { young_limit: 64, old_limit: 256, promote_age: 1, finalization: FinalizationPolicy::Disabled });
         let keep = h.alloc(1, 0); h.root(keep);
         for i in 0..10_000 { let o = h.alloc(1, 16); if i % 100 == 0 { h.set_ref(keep, 0, Some(o)); } }
         assert!(h.len() <= 64 + 256 + 1); assert!(h.stats.minor > 0);
+        assert!(h.stats.total_work > 0);
+        assert_eq!(h.stats.alloc_bytes, 10_000 * 16);
+        assert!(h.stats.allocs_per_work_unit() > 0);
+    }
+    #[test] fn safepoint_executes_requested_collection() {
+        let mut h = heap();
+        let a = h.alloc(0, 8);
+        assert!(!h.safepoint_pending());
+        assert_eq!(h.safepoint(), 0);
+        h.request_safepoint(SafepointRequest::Minor);
+        assert!(h.safepoint_pending());
+        assert_eq!(h.safepoint(), 1);
+        assert!(!h.is_live(a));
+        assert!(!h.safepoint_pending());
+        assert_eq!(h.stats.safepoints, 2);
+    }
+    #[test] fn deferred_finalizer_policy_is_bounded() {
+        let mut h = Heap::new(Config { young_limit: 100, old_limit: 100, promote_age: 2, finalization: FinalizationPolicy::DeferredQueue { max_queued: 2 } });
+        for tag in 1..=4u64 {
+            let o = h.alloc(0, 0);
+            assert!(h.set_finalizer(o, Some(tag)));
+        }
+        assert_eq!(h.minor(), 4);
+        assert_eq!(h.stats.finalizers_queued, 2);
+        assert_eq!(h.stats.finalizers_dropped, 2);
+        assert_eq!(h.drain_finalizers(), vec![1, 2]);
+        assert!(h.drain_finalizers().is_empty());
     }
 }

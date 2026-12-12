@@ -9,6 +9,7 @@ pub mod kstack;
 pub mod swap;
 pub mod pressure;
 pub mod page_cache;
+pub mod dma;
 
 use core::sync::atomic::{AtomicBool, Ordering};
 

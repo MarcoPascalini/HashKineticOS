@@ -59,6 +59,7 @@ extern crate alloc;
 #[path = "pure/keymap.rs"] pub mod keymap;
 #[path = "pure/srat.rs"] pub mod srat;
 #[path = "pure/memory.rs"] pub mod memory;
+#[path = "pure/dma.rs"] pub mod dma;
 #[path = "pure/topology.rs"] pub mod topology;
 #[path = "pure/sched_policy.rs"] pub mod sched_policy;
 #[path = "pure/deadlock.rs"] pub mod deadlock;

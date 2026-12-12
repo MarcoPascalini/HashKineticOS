@@ -7,7 +7,7 @@ use hkos_rt::*;
 use hkos_gc::{Config, Heap};
 entry!(main);
 fn main(_: &str) -> i32 {
-    let mut h = Heap::new(Config { young_limit: 2000, old_limit: 20000, promote_age: 2 });
+    let mut h = Heap::new(Config { young_limit: 2000, old_limit: 20000, promote_age: 2, ..Config::default() });
     let list = h.alloc(1, 8); h.root(list);
     let mut pauses: Vec<u64> = Vec::new();
     let t0 = clock_ms();
