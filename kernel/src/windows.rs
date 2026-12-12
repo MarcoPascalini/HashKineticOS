@@ -39,6 +39,9 @@ impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: 
 
 struct Library { entry: u64, base: u64, size: u64, path: String, exports: BTreeMap<String,u64>, ordinals: BTreeMap<u16,u64> }
 enum WaitObject { Thread { tid: u64, code: Option<u32> }, Event { manual: bool, signaled: bool }, Semaphore { count: u32, max: u32 }, Mutex { owner: Option<u64>, depth: u32, abandoned: bool } }
+#[derive(Clone)]
+struct RegValue { ty: u32, data: Vec<u8> }
+struct RegKey { values: BTreeMap<String, RegValue> }
 
 pub struct State {
     libraries: Vec<Library>,
@@ -58,6 +61,15 @@ pub struct State {
     unhandled_filter: u64, env_blocks: Vec<u64>,
     /// SetWindowLongPtr extra slots (hwnd, index) for indexes HKOS does not keep in the window record.
     pub(crate) wlong: BTreeMap<(u64, i64), u64>,
+    /// Per-process in-memory Windows Registry (lowercase normalized key path -> key values) and open handles.
+    reg_keys: BTreeMap<String, RegKey>,
+    reg_handles: BTreeMap<u64, String>,
+    next_reg_handle: u64,
+    /// Vectored exception handlers: (handle, callback_addr).
+    veh_handlers: Vec<(u64, u64)>,
+    next_veh: u64,
+    /// WaitOnAddress waiters: (address, tid) -> woken.
+    addr_waiters: BTreeMap<(u64, u64), bool>,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -171,7 +183,9 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
     Ok((f, State { libraries: Vec::new(), loader_busy: false, critical_sections: BTreeMap::new(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, heap_next: 0, heap_end: 0,
         heap_live: BTreeMap::new(), heap_free: Vec::new(), virt: BTreeMap::new(), cwd, tbase, cap, conts: BTreeMap::new(), argv, env, module_path,
         tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
-        gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new() }))
+        gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
+        reg_keys: default_registry(), reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000,
+        veh_handlers: Vec::new(), next_veh: 1, addr_waiters: BTreeMap::new() }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -179,6 +193,7 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
     if let Some(s) = p.windows.lock().as_mut() {
         s.conts.remove(&tid);
         s.cv_waiters.retain(|&(_, t), _| t != tid);
+        s.addr_waiters.retain(|&(_, t), _| t != tid);
         s.critical_sections.retain(|_, (owner, _)| *owner != tid);
         s.srw.retain(|_, (writer, readers)| { if *writer == Some(tid) { *writer = None; } readers.remove(&tid); writer.is_some() || !readers.is_empty() });
         if let Some(object) = s.worker_threads.remove(&tid) { if let WaitObject::Thread { code: status, .. } = &mut *object.lock() { *status = Some(code as u32); } }
@@ -350,8 +365,8 @@ include!("windows_exports.rs");
 pub(crate) fn group(dll: &str) -> Option<&'static str> {
     let lower = dll.to_ascii_lowercase();
     let d = lower.trim_end_matches(".dll");
-    Some(match d { "kernel32" | "kernelbase" | "ntdll" => "kernel32", "user32" => "user32", "gdi32" => "gdi32", "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
-        _ if d.starts_with("api-ms-win-core-") => "kernel32", _ if d.starts_with("api-ms-win-crt-") => "msvcrt", _ => return None })
+    Some(match d { "kernel32" | "kernelbase" | "ntdll" | "advapi32" | "bcrypt" | "ole32" | "combase" => "kernel32", "user32" => "user32", "gdi32" => "gdi32", "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
+        _ if d.starts_with("api-ms-win-core-") || d.starts_with("api-ms-win-security-") => "kernel32", _ if d.starts_with("api-ms-win-crt-") => "msvcrt", _ => return None })
 }
 pub(crate) fn implemented(group: &str, name: &str) -> bool { IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name) }
 fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, _ => 0x7FF4_0000_0000 }) }
@@ -692,6 +707,254 @@ fn rtl_fill(p: &Process, dst: u64, len: u64, byte: u8) -> Result<(), i64> {
     let mut done = 0u64;
     while done < len { let n = (len - done).min(65536); copy_out(p, dst + done, &data[..n as usize])?; done += n; }
     Ok(())
+}
+
+fn fill_random_bytes(p: &Process, dst: u64, len: u64) -> Result<(), i64> {
+    dst.checked_add(len).ok_or(crate::syscall::EFAULT)?;
+    let mut done = 0u64;
+    while done < len {
+        let n = (len - done).min(4096) as usize;
+        let mut buf = vec![0u8; n];
+        let mut i = 0;
+        while i < n {
+            let r = crate::random::u64().to_le_bytes();
+            let k = (n - i).min(8);
+            buf[i..i + k].copy_from_slice(&r[..k]);
+            i += k;
+        }
+        copy_out(p, dst + done, &buf)?;
+        done += n as u64;
+    }
+    Ok(())
+}
+
+fn reg_utf16_sz(s: &str) -> Vec<u8> {
+    let mut out: Vec<u8> = s.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    out.extend_from_slice(&[0, 0]);
+    out
+}
+
+fn default_registry() -> BTreeMap<String, RegKey> {
+    let mut m = BTreeMap::new();
+    let mut cv = BTreeMap::new();
+    cv.insert("productname".into(), RegValue { ty: 1, data: reg_utf16_sz("HashKineticOS Windows Compatibility") });
+    cv.insert("currentversion".into(), RegValue { ty: 1, data: reg_utf16_sz("6.3") });
+    cv.insert("currentbuild".into(), RegValue { ty: 1, data: reg_utf16_sz("19045") });
+    cv.insert("currentbuildnumber".into(), RegValue { ty: 1, data: reg_utf16_sz("19045") });
+    cv.insert("currentmajorversionnumber".into(), RegValue { ty: 4, data: 10u32.to_le_bytes().to_vec() });
+    cv.insert("currentminorversionnumber".into(), RegValue { ty: 4, data: 0u32.to_le_bytes().to_vec() });
+    cv.insert("systemroot".into(), RegValue { ty: 1, data: reg_utf16_sz("C:\\Windows") });
+    m.insert("hklm\\software\\microsoft\\windows nt\\currentversion".into(), RegKey { values: cv });
+    m.insert("hklm\\software\\microsoft\\windows nt".into(), RegKey { values: BTreeMap::new() });
+    m.insert("hklm\\software\\microsoft".into(), RegKey { values: BTreeMap::new() });
+    m.insert("hklm\\software".into(), RegKey { values: BTreeMap::new() });
+    m.insert("hklm\\software\\dotnet".into(), RegKey { values: BTreeMap::new() });
+    m.insert("hklm\\system\\currentcontrolset\\control\\session manager\\environment".into(), RegKey { values: BTreeMap::new() });
+    m.insert("hkcu\\environment".into(), RegKey { values: BTreeMap::new() });
+    m.insert("hkcu\\software".into(), RegKey { values: BTreeMap::new() });
+    m.insert("hklm".into(), RegKey { values: BTreeMap::new() });
+    m.insert("hkcu".into(), RegKey { values: BTreeMap::new() });
+    m.insert("hkcr".into(), RegKey { values: BTreeMap::new() });
+    m.insert("hku".into(), RegKey { values: BTreeMap::new() });
+    m
+}
+
+fn reg_base_path(s: &State, hkey: u64) -> Option<String> {
+    match hkey as u32 {
+        0x8000_0000 => Some("hkcr".into()),
+        0x8000_0001 => Some("hkcu".into()),
+        0x8000_0002 => Some("hklm".into()),
+        0x8000_0003 => Some("hku".into()),
+        _ => s.reg_handles.get(&hkey).cloned(),
+    }
+}
+
+fn reg_join(base: &str, sub: &str) -> String {
+    let sub_clean = sub.trim_matches(['\\', '/']).replace('/', "\\").to_ascii_lowercase();
+    if sub_clean.is_empty() { base.into() } else { format!("{}\\{}", base, sub_clean) }
+}
+
+fn rtl_pc_to_module(p: &Process, pc: u64) -> Option<(u64, u64)> {
+    with(p, |s| {
+        if pc >= s.image_base && pc < s.image_base.saturating_add(s.image_size) {
+            return Some((s.image_base, s.image_size));
+        }
+        s.libraries.iter().find(|l| pc >= l.base && pc < l.base.saturating_add(l.size)).map(|l| (l.base, l.size))
+    })
+}
+
+/// Capture x64 CONTEXT (0x4D0 bytes) from the current TrapFrame and caller stack.
+fn rtl_capture_context(p: &Process, f: &TrapFrame, ctx_ptr: u64) -> Result<(), i64> {
+    if ctx_ptr == 0 { return Err(crate::syscall::EFAULT); }
+    let caller_rip = get64(p, f.rsp)?;
+    let caller_rsp = f.rsp.saturating_add(8);
+    let mut ctx = vec![0u8; 0x4D0];
+    // ContextFlags = CONTEXT_AMD64 (0x100000) | CONTEXT_CONTROL (0x1) | CONTEXT_INTEGER (0x2) | CONTEXT_SEGMENTS (0x8)
+    ctx[0x30..0x34].copy_from_slice(&0x0010_000Bu32.to_le_bytes());
+    ctx[0x34..0x38].copy_from_slice(&0x1F80u32.to_le_bytes()); // MxCsr
+    ctx[0x38..0x3A].copy_from_slice(&(f.cs as u16).to_le_bytes());
+    ctx[0x3A..0x3C].copy_from_slice(&(f.ss as u16).to_le_bytes());
+    ctx[0x3C..0x3E].copy_from_slice(&(f.ss as u16).to_le_bytes());
+    ctx[0x42..0x44].copy_from_slice(&(f.ss as u16).to_le_bytes());
+    ctx[0x44..0x48].copy_from_slice(&(f.rflags as u32).to_le_bytes());
+    let regs: [(usize, u64); 17] = [
+        (0x78, 0), (0x80, f.r10), (0x88, f.rdx), (0x90, f.rbx),
+        (0x98, caller_rsp), (0xA0, f.rbp), (0xA8, f.rsi), (0xB0, f.rdi),
+        (0xB8, f.r8), (0xC0, f.r9), (0xC8, f.r10), (0xD0, f.r11),
+        (0xD8, f.r12), (0xE0, f.r13), (0xE8, f.r14), (0xF0, f.r15),
+        (0xF8, caller_rip),
+    ];
+    for (off, val) in regs { ctx[off..off + 8].copy_from_slice(&val.to_le_bytes()); }
+    ctx[0x100..0x102].copy_from_slice(&0x027Fu16.to_le_bytes()); // XMM_SAVE_AREA32.ControlWord
+    ctx[0x118..0x11C].copy_from_slice(&0x1F80u32.to_le_bytes()); // XMM_SAVE_AREA32.MxCsr
+    copy_out(p, ctx_ptr, &ctx)
+}
+
+/// Binary-search the PE32+ Exception Directory (.pdata RUNTIME_FUNCTION table) for `pc`.
+fn rtl_lookup_function_entry(p: &Process, pc: u64) -> Result<(u64, u64), i64> {
+    let Some((base, size)) = rtl_pc_to_module(p, pc) else { return Ok((0, 0)); };
+    let rva = (pc - base) as u32;
+    let e_lfanew = u32::from_le_bytes(copy_in(p, base + 0x3C, 4)?.try_into().unwrap_or([0; 4])) as u64;
+    if e_lfanew + 0xA8 > size { return Ok((base, 0)); }
+    // PE32+ OptionalHeader starts at e_lfanew + 24; DataDirectory[3] (Exception) is at +112 + 3*8 = +136 => e_lfanew + 160 (0xA0).
+    let dd = copy_in(p, base + e_lfanew + 0xA0, 8)?;
+    let exc_rva = u32::from_le_bytes(dd[0..4].try_into().unwrap()) as u64;
+    let exc_size = u32::from_le_bytes(dd[4..8].try_into().unwrap()) as u64;
+    if exc_rva == 0 || exc_size < 12 || exc_rva + exc_size > size { return Ok((base, 0)); }
+    let count = (exc_size / 12) as usize;
+    let (mut lo, mut hi) = (0usize, count);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let entry_addr = base + exc_rva + (mid as u64) * 12;
+        let e = copy_in(p, entry_addr, 12)?;
+        let begin = u32::from_le_bytes(e[0..4].try_into().unwrap());
+        let end = u32::from_le_bytes(e[4..8].try_into().unwrap());
+        if rva < begin { hi = mid; }
+        else if rva >= end { lo = mid + 1; }
+        else { return Ok((base, entry_addr)); }
+    }
+    Ok((base, 0))
+}
+
+fn ctx_reg_off(reg: u8) -> Option<usize> {
+    Some(match reg & 0xF {
+        0 => 0x78, 1 => 0x80, 2 => 0x88, 3 => 0x90, 4 => 0x98, 5 => 0xA0, 6 => 0xA8, 7 => 0xB0,
+        8 => 0xB8, 9 => 0xC0, 10 => 0xC8, 11 => 0xD0, 12 => 0xD8, 13 => 0xE0, 14 => 0xE8, 15 => 0xF0,
+        _ => return None,
+    })
+}
+
+/// Real x64 UNWIND_INFO walker for RtlVirtualUnwind.
+fn rtl_virtual_unwind(p: &Process, image_base: u64, control_pc: u64, fn_entry: u64, ctx_ptr: u64, handler_data_out: u64, est_frame_out: u64) -> Result<u64, i64> {
+    if fn_entry == 0 || ctx_ptr == 0 { return Err(crate::syscall::EFAULT); }
+    let rf = copy_in(p, fn_entry, 12)?;
+    let begin_rva = u32::from_le_bytes(rf[0..4].try_into().unwrap());
+    let unwind_rva = u32::from_le_bytes(rf[8..12].try_into().unwrap()) as u64;
+    let ui_addr = image_base.checked_add(unwind_rva).ok_or(crate::syscall::EFAULT)?;
+    let hdr = copy_in(p, ui_addr, 4)?;
+    let flags = hdr[0] >> 3;
+    let count_of_codes = hdr[2] as usize;
+    let frame_reg = hdr[3] & 0xF;
+    let frame_off = ((hdr[3] >> 4) as u64) * 16;
+    let prolog_off = control_pc.saturating_sub(image_base + begin_rva as u64);
+
+    let mut ctx = copy_in(p, ctx_ptr, 0x300)?;
+    let read_reg = |c: &[u8], off: usize| u64::from_le_bytes(c[off..off + 8].try_into().unwrap());
+    let write_reg = |c: &mut [u8], off: usize, v: u64| c[off..off + 8].copy_from_slice(&v.to_le_bytes());
+
+    let mut rsp = read_reg(&ctx, 0x98);
+    let est_frame = if frame_reg != 0 {
+        if let Some(off) = ctx_reg_off(frame_reg) { read_reg(&ctx, off).saturating_sub(frame_off) } else { rsp }
+    } else { rsp };
+
+    let codes_bytes = copy_in(p, ui_addr + 4, (count_of_codes * 2) as u64)?;
+    let mut i = 0usize;
+    let mut mach_frame = false;
+    while i < count_of_codes {
+        let code_off = codes_bytes[i * 2] as u64;
+        let op = codes_bytes[i * 2 + 1] & 0xF;
+        let info = codes_bytes[i * 2 + 1] >> 4;
+        let active = prolog_off >= code_off;
+        match op {
+            0 => { // UWOP_PUSH_NONVOL
+                if active {
+                    let v = get64(p, rsp)?;
+                    if let Some(off) = ctx_reg_off(info) { write_reg(&mut ctx, off, v); }
+                    rsp = rsp.saturating_add(8);
+                }
+                i += 1;
+            }
+            1 => { // UWOP_ALLOC_LARGE
+                let alloc = if info == 0 {
+                    let s = if i + 1 < count_of_codes { u16::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1]]) as u64 * 8 } else { 0 };
+                    i += 2; s
+                } else {
+                    let s = if i + 2 < count_of_codes { u32::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1], codes_bytes[(i + 2) * 2], codes_bytes[(i + 2) * 2 + 1]]) as u64 } else { 0 };
+                    i += 3; s
+                };
+                if active { rsp = rsp.saturating_add(alloc); }
+            }
+            2 => { // UWOP_ALLOC_SMALL
+                if active { rsp = rsp.saturating_add((info as u64) * 8 + 8); }
+                i += 1;
+            }
+            3 => { // UWOP_SET_FPREG
+                if active && frame_reg != 0 {
+                    if let Some(off) = ctx_reg_off(frame_reg) { rsp = read_reg(&ctx, off).saturating_sub(frame_off); }
+                }
+                i += 1;
+            }
+            4 => { // UWOP_SAVE_NONVOL
+                if active && i + 1 < count_of_codes {
+                    let off_slots = u16::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1]]) as u64 * 8;
+                    let v = get64(p, est_frame.saturating_add(off_slots))?;
+                    if let Some(off) = ctx_reg_off(info) { write_reg(&mut ctx, off, v); }
+                }
+                i += 2;
+            }
+            5 => { // UWOP_SAVE_NONVOL_FAR
+                if active && i + 2 < count_of_codes {
+                    let off_bytes = u32::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1], codes_bytes[(i + 2) * 2], codes_bytes[(i + 2) * 2 + 1]]) as u64;
+                    let v = get64(p, est_frame.saturating_add(off_bytes))?;
+                    if let Some(off) = ctx_reg_off(info) { write_reg(&mut ctx, off, v); }
+                }
+                i += 3;
+            }
+            8 => { i += 2; } // UWOP_SAVE_XMM128
+            9 => { i += 3; } // UWOP_SAVE_XMM128_FAR
+            10 => { // UWOP_PUSH_MACHFRAME
+                if active {
+                    if info != 0 { rsp = rsp.saturating_add(8); }
+                    let rip = get64(p, rsp)?;
+                    let new_rsp = get64(p, rsp.saturating_add(24))?;
+                    write_reg(&mut ctx, 0xF8, rip);
+                    rsp = new_rsp;
+                    mach_frame = true;
+                }
+                i += 1;
+            }
+            _ => { i += 1; }
+        }
+    }
+    if !mach_frame {
+        let ret_rip = get64(p, rsp)?;
+        write_reg(&mut ctx, 0xF8, ret_rip);
+        rsp = rsp.saturating_add(8);
+    }
+    write_reg(&mut ctx, 0x98, rsp);
+    copy_out(p, ctx_ptr, &ctx)?;
+    put64(p, est_frame_out, est_frame)?;
+
+    let aligned_codes = (count_of_codes + 1) & !1;
+    let trailer_addr = ui_addr + 4 + (aligned_codes as u64) * 2;
+    if flags & 0x3 != 0 { // UNW_FLAG_EHANDLER (1) | UNW_FLAG_UHANDLER (2)
+        let h_rva = u32::from_le_bytes(copy_in(p, trailer_addr, 4)?.try_into().unwrap_or([0; 4])) as u64;
+        put64(p, handler_data_out, trailer_addr + 4)?;
+        Ok(if h_rva != 0 { image_base.saturating_add(h_rva) } else { 0 })
+    } else {
+        put64(p, handler_data_out, 0)?;
+        Ok(0)
+    }
 }
 
 // exports:kernel32
@@ -1697,6 +1960,309 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 with(p, |s| { let object = Arc::new(crate::sync::SpinLock::new(WaitObject::Thread { tid, code: None })); s.pending_threads -= 1; s.events.insert(handle, object.clone()); s.worker_threads.insert(tid, object); });
                 Ok(())
             }) { Ok(_) => Ok(handle), Err(_) => { with(p, |s| s.pending_threads -= 1); fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) } }
+        }
+        "RtlCaptureContext" => { rtl_capture_context(p, f, a[0])?; Ok(0) }
+        "RtlPcToFileHeader" => {
+            let base = rtl_pc_to_module(p, a[0]).map(|(b, _)| b).unwrap_or(0);
+            put64(p, a[1], base)?;
+            Ok(base)
+        }
+        "RtlLookupFunctionEntry" => {
+            let (base, entry) = rtl_lookup_function_entry(p, a[0])?;
+            put64(p, a[1], base)?;
+            Ok(entry)
+        }
+        "RtlVirtualUnwind" => {
+            let ctx_ptr = arg(p, f, 4)?;
+            let handler_data = arg(p, f, 5)?;
+            let est_frame = arg(p, f, 6)?;
+            rtl_virtual_unwind(p, a[1], a[2], a[3], ctx_ptr, handler_data, est_frame)
+        }
+        "AddVectoredExceptionHandler" => {
+            if a[1] == 0 { return Ok(0); }
+            let h = with(p, |s| {
+                let id = s.next_veh; s.next_veh = id.wrapping_add(1).max(1);
+                if a[0] != 0 { s.veh_handlers.insert(0, (id, a[1])); } else { s.veh_handlers.push((id, a[1])); }
+                id
+            });
+            Ok(h)
+        }
+        "RemoveVectoredExceptionHandler" => {
+            let removed = with(p, |s| {
+                let before = s.veh_handlers.len();
+                s.veh_handlers.retain(|(id, _)| *id != a[0]);
+                s.veh_handlers.len() != before
+            });
+            Ok(if removed { 1 } else { 0 })
+        }
+        "RegOpenKeyExW" | "RegOpenKeyExA" => {
+            let sub = if a[1] != 0 { cstr(p, a[1], w)? } else { String::new() };
+            let out = arg(p, f, 4)?;
+            if out == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
+            let res = with(p, |s| {
+                let base = reg_base_path(s, a[0])?;
+                let full = reg_join(&base, &sub);
+                if !s.reg_keys.contains_key(&full) { return None; }
+                let h = s.next_reg_handle; s.next_reg_handle += 4;
+                s.reg_handles.insert(h, full);
+                Some(h)
+            });
+            match res { Some(h) => { put64(p, out, h)?; Ok(0) } None => Ok(ERROR_FILE_NOT_FOUND as u64) }
+        }
+        "RegCreateKeyExW" | "RegCreateKeyExA" => {
+            let sub = if a[1] != 0 { cstr(p, a[1], w)? } else { String::new() };
+            let out = arg(p, f, 7)?;
+            let disp = arg(p, f, 8)?;
+            if out == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
+            let res = with(p, |s| {
+                let base = reg_base_path(s, a[0])?;
+                let full = reg_join(&base, &sub);
+                let existed = s.reg_keys.contains_key(&full);
+                if !existed {
+                    let mut cur = String::new();
+                    for part in full.split('\\') {
+                        if !cur.is_empty() { cur.push('\\'); }
+                        cur.push_str(part);
+                        s.reg_keys.entry(cur.clone()).or_insert_with(|| RegKey { values: BTreeMap::new() });
+                    }
+                }
+                let h = s.next_reg_handle; s.next_reg_handle += 4;
+                s.reg_handles.insert(h, full);
+                Some((h, if existed { 2u32 } else { 1u32 }))
+            });
+            match res { Some((h, d)) => { put64(p, out, h)?; put32(p, disp, d)?; Ok(0) } None => Ok(ERROR_INVALID_HANDLE as u64) }
+        }
+        "RegQueryValueExW" | "RegQueryValueExA" => {
+            let vname = if a[1] != 0 { cstr(p, a[1], w)?.to_ascii_lowercase() } else { String::new() };
+            let ty_out = a[3];
+            let data_out = arg(p, f, 4)?;
+            let len_inout = arg(p, f, 5)?;
+            let val = with(p, |s| {
+                let kpath = reg_base_path(s, a[0])?;
+                s.reg_keys.get(&kpath)?.values.get(&vname).cloned()
+            });
+            let Some(val) = val else { return Ok(ERROR_FILE_NOT_FOUND as u64); };
+            put32(p, ty_out, val.ty)?;
+            let bytes: Vec<u8> = if !w && (val.ty == 1 || val.ty == 2) {
+                let u16s: Vec<u16> = val.data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let s = String::from_utf16_lossy(&u16s);
+                let mut b = s.trim_end_matches('\0').as_bytes().to_vec(); b.push(0); b
+            } else { val.data };
+            if len_inout != 0 {
+                let cap = u32::from_le_bytes(copy_in(p, len_inout, 4)?.try_into().unwrap()) as usize;
+                put32(p, len_inout, bytes.len() as u32)?;
+                if data_out != 0 {
+                    if cap < bytes.len() { return Ok(234); } // ERROR_MORE_DATA
+                    copy_out(p, data_out, &bytes)?;
+                }
+            }
+            Ok(0)
+        }
+        "RegGetValueW" => {
+            let sub = if a[1] != 0 { cstr(p, a[1], true)? } else { String::new() };
+            let vname = if a[2] != 0 { cstr(p, a[2], true)?.to_ascii_lowercase() } else { String::new() };
+            let ty_out = arg(p, f, 4)?;
+            let data_out = arg(p, f, 5)?;
+            let len_inout = arg(p, f, 6)?;
+            let val = with(p, |s| {
+                let base = reg_base_path(s, a[0])?;
+                let full = reg_join(&base, &sub);
+                s.reg_keys.get(&full)?.values.get(&vname).cloned()
+            });
+            let Some(val) = val else { return Ok(ERROR_FILE_NOT_FOUND as u64); };
+            put32(p, ty_out, val.ty)?;
+            if len_inout != 0 {
+                let cap = u32::from_le_bytes(copy_in(p, len_inout, 4)?.try_into().unwrap()) as usize;
+                put32(p, len_inout, val.data.len() as u32)?;
+                if data_out != 0 {
+                    if cap < val.data.len() { return Ok(234); }
+                    copy_out(p, data_out, &val.data)?;
+                }
+            }
+            Ok(0)
+        }
+        "RegSetValueExW" | "RegSetValueExA" => {
+            let vname = if a[1] != 0 { cstr(p, a[1], w)?.to_ascii_lowercase() } else { String::new() };
+            let ty = a[3] as u32;
+            let data_ptr = arg(p, f, 4)?;
+            let cb = (arg(p, f, 5)? as u32 as u64).min(65536);
+            let raw = if cb > 0 && data_ptr != 0 { copy_in(p, data_ptr, cb)? } else { Vec::new() };
+            let data = if !w && (ty == 1 || ty == 2) {
+                let s = String::from_utf8_lossy(&raw);
+                reg_utf16_sz(s.trim_end_matches('\0'))
+            } else { raw };
+            let ok = with(p, |s| {
+                let kpath = reg_base_path(s, a[0])?;
+                s.reg_keys.get_mut(&kpath)?.values.insert(vname, RegValue { ty, data });
+                Some(())
+            }).is_some();
+            Ok(if ok { 0 } else { ERROR_INVALID_HANDLE as u64 })
+        }
+        "RegDeleteValueW" | "RegDeleteValueA" => {
+            let vname = if a[1] != 0 { cstr(p, a[1], w)?.to_ascii_lowercase() } else { String::new() };
+            let ok = with(p, |s| {
+                let kpath = reg_base_path(s, a[0])?;
+                s.reg_keys.get_mut(&kpath)?.values.remove(&vname)
+            }).is_some();
+            Ok(if ok { 0 } else { ERROR_FILE_NOT_FOUND as u64 })
+        }
+        "RegDeleteKeyW" | "RegDeleteKeyA" => {
+            let sub = if a[1] != 0 { cstr(p, a[1], w)? } else { String::new() };
+            let ok = with(p, |s| {
+                let base = reg_base_path(s, a[0])?;
+                let full = reg_join(&base, &sub);
+                s.reg_keys.remove(&full)
+            }).is_some();
+            Ok(if ok { 0 } else { ERROR_FILE_NOT_FOUND as u64 })
+        }
+        "RegEnumKeyExW" => {
+            let idx = a[1] as usize;
+            let name_ptr = a[2];
+            let cch_ptr = a[3];
+            let subkey = with(p, |s| {
+                let kpath = reg_base_path(s, a[0])?;
+                let prefix = format!("{}\\", kpath);
+                let mut children: Vec<String> = s.reg_keys.keys()
+                    .filter_map(|k| k.strip_prefix(&prefix))
+                    .filter(|rest| !rest.contains('\\') && !rest.is_empty())
+                    .map(|r| String::from(r))
+                    .collect();
+                children.sort(); children.dedup();
+                children.get(idx).cloned()
+            });
+            let Some(child) = subkey else { return Ok(259); }; // ERROR_NO_MORE_ITEMS
+            if cch_ptr == 0 || name_ptr == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
+            let cap = u32::from_le_bytes(copy_in(p, cch_ptr, 4)?.try_into().unwrap()) as u64;
+            match put_str(p, name_ptr, cap, &child, true)? {
+                Ok(n) => { put32(p, cch_ptr, n as u32)?; Ok(0) }
+                Err(need) => { put32(p, cch_ptr, need as u32)?; Ok(234) }
+            }
+        }
+        "RegEnumValueW" => {
+            let idx = a[1] as usize;
+            let name_ptr = a[2];
+            let cch_ptr = a[3];
+            let ty_out = arg(p, f, 5)?;
+            let data_out = arg(p, f, 6)?;
+            let len_inout = arg(p, f, 7)?;
+            let item = with(p, |s| {
+                let kpath = reg_base_path(s, a[0])?;
+                s.reg_keys.get(&kpath)?.values.iter().nth(idx).map(|(k, v)| (k.clone(), v.clone()))
+            });
+            let Some((vname, val)) = item else { return Ok(259); };
+            if cch_ptr == 0 || name_ptr == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
+            let cap = u32::from_le_bytes(copy_in(p, cch_ptr, 4)?.try_into().unwrap()) as u64;
+            match put_str(p, name_ptr, cap, &vname, true)? {
+                Ok(n) => put32(p, cch_ptr, n as u32)?,
+                Err(need) => { put32(p, cch_ptr, need as u32)?; return Ok(234); }
+            }
+            put32(p, ty_out, val.ty)?;
+            if len_inout != 0 {
+                let dcap = u32::from_le_bytes(copy_in(p, len_inout, 4)?.try_into().unwrap()) as usize;
+                put32(p, len_inout, val.data.len() as u32)?;
+                if data_out != 0 {
+                    if dcap < val.data.len() { return Ok(234); }
+                    copy_out(p, data_out, &val.data)?;
+                }
+            }
+            Ok(0)
+        }
+        "RegCloseKey" => {
+            let h = a[0];
+            if (h as u32) >= 0x8000_0000 && (h as u32) <= 0x8000_0007 { return Ok(0); }
+            let ok = with(p, |s| s.reg_handles.remove(&h).is_some());
+            Ok(if ok { 0 } else { ERROR_INVALID_HANDLE as u64 })
+        }
+        "WaitOnAddress" => {
+            let (addr, cmp_addr, sz, ms) = (a[0], a[1], a[2] as usize, a[3] as u32);
+            if addr == 0 || cmp_addr == 0 || !matches!(sz, 1 | 2 | 4 | 8) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let cmp = copy_in(p, cmp_addr, sz as u64)?;
+            let tid = sched::current_tid();
+            let deadline = if ms == u32::MAX { u64::MAX } else { crate::time::uptime_ms().saturating_add(ms as u64) };
+            with(p, |s| { s.addr_waiters.insert((addr, tid), false); });
+            let res = loop {
+                let cur = copy_in(p, addr, sz as u64)?;
+                if cur != cmp { break Ok(1); }
+                let woken = with(p, |s| s.addr_waiters.get(&(addr, tid)).copied().unwrap_or(false));
+                if woken { break Ok(1); }
+                if crate::time::uptime_ms() >= deadline { break fail(p, 1460, 0); } // ERROR_TIMEOUT
+                sched::yield_now();
+            };
+            with(p, |s| { s.addr_waiters.remove(&(addr, tid)); });
+            res
+        }
+        "WakeByAddressSingle" => {
+            with(p, |s| {
+                if let Some((&k, _)) = s.addr_waiters.iter().find(|(&(addr, _), &w)| addr == a[0] && !w) {
+                    s.addr_waiters.insert(k, true);
+                }
+            });
+            Ok(0)
+        }
+        "WakeByAddressAll" => {
+            with(p, |s| {
+                for (&(addr, _), w) in s.addr_waiters.iter_mut() { if addr == a[0] { *w = true; } }
+            });
+            Ok(0)
+        }
+        "BCryptGenRandom" => {
+            if a[1] == 0 && a[2] > 0 { return Ok(0xC000_000Du32 as u64); } // STATUS_INVALID_PARAMETER
+            fill_random_bytes(p, a[1], (a[2] as u32) as u64)?;
+            Ok(0) // STATUS_SUCCESS
+        }
+        "SystemFunction036" => {
+            if a[0] == 0 && a[1] > 0 { return Ok(0); }
+            fill_random_bytes(p, a[0], (a[1] as u32) as u64)?;
+            Ok(1)
+        }
+        "CoCreateGuid" => {
+            if a[0] == 0 { return Ok(0x8007_0057u32 as u64); } // E_INVALIDARG
+            let mut g = [0u8; 16];
+            g[0..8].copy_from_slice(&crate::random::u64().to_le_bytes());
+            g[8..16].copy_from_slice(&crate::random::u64().to_le_bytes());
+            g[6] = (g[6] & 0x0F) | 0x40; // RFC 4122 version 4
+            g[8] = (g[8] & 0x3F) | 0x80; // RFC 4122 variant 1
+            copy_out(p, a[0], &g)?;
+            Ok(0) // S_OK
+        }
+        "GetLongPathNameW" | "GetLongPathNameA" => {
+            let src = cstr(p, a[0], w)?;
+            let hp = win_path(p, &src);
+            if crate::fs::lookup(&hp).is_err() { return fail(p, ERROR_FILE_NOT_FOUND, 0); }
+            let out = to_win(&hp);
+            match put_str(p, a[1], a[2] as u32 as u64, &out, w)? { Ok(n) => Ok(n), Err(need) => Ok(need) }
+        }
+        "SearchPathW" | "SearchPathA" => {
+            let fname = cstr(p, a[1], w)?;
+            let ext = if a[2] != 0 { cstr(p, a[2], w)? } else { String::new() };
+            let candidate = if !ext.is_empty() && !fname.contains('.') { format!("{}{}", fname, ext) } else { fname };
+            let dirs: Vec<String> = if a[0] != 0 {
+                cstr(p, a[0], w)?.split(';').map(String::from).collect()
+            } else {
+                let mut v = vec![to_win(&with(p, |s| s.cwd.clone()))];
+                if let Some(pv) = env_get(p, "PATH") { v.extend(pv.split(';').map(String::from)); }
+                v
+            };
+            let mut found = None;
+            for d in dirs {
+                if d.is_empty() { continue; }
+                let joined = format!("{}\\{}", d.trim_end_matches(['\\', '/']), candidate);
+                let hp = win_path(p, &joined);
+                if crate::fs::lookup(&hp).is_ok() { found = Some(to_win(&hp)); break; }
+            }
+            let Some(res) = found else { return fail(p, ERROR_FILE_NOT_FOUND, 0); };
+            let (cap, buf, part_out) = (a[3] as u32 as u64, arg(p, f, 4)?, arg(p, f, 5)?);
+            match put_str(p, buf, cap, &res, w)? {
+                Ok(n) => {
+                    if part_out != 0 {
+                        let off = res.rfind('\\').map(|i| i + 1).unwrap_or(0) as u64;
+                        let step = if w { 2 } else { 1 };
+                        put64(p, part_out, buf + off * step)?;
+                    }
+                    Ok(n)
+                }
+                Err(need) => Ok(need),
+            }
         }
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })

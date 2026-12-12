@@ -606,15 +606,23 @@ pub fn remove_typed_as(path: &str, uid: u32, gid: u32, directory: bool) -> Resul
     remove_inner(path, true, Some(directory))
 }
 fn remove_inner(path: &str, trash: bool, directory: Option<bool>) -> Result<(), FsError> {
+    let canonical = alloc::format!("/{}", components(path)?.join("/"));
     let (p, name) = parent_of(path)?;
     if p.readonly { return Err(FsError::ReadOnly); }
+    let mut is_fat32 = false;
+    if canonical.starts_with("/mnt/") {
+        if let Some(res) = foreign::fat32_delete(&canonical) {
+            res?;
+            is_fat32 = true;
+        }
+    }
     let node = match &p.kind {
         Kind::Dir(ch) => { let mut ch = ch.lock(); let n = ch.get(&name).cloned().ok_or(FsError::NotFound)?; if n.readonly { return Err(FsError::ReadOnly); } if let Some(want_dir) = directory { if want_dir != n.is_dir() { return Err(if want_dir { FsError::NotDir } else { FsError::IsDir }); } } if let Kind::Dir(c) = &n.kind { if !c.lock().is_empty() { return Err(FsError::Exists); } } ch.remove(&name); touch(); n },
         _ => return Err(FsError::NotDir),
     };
     // Another name still refers to the data: drop only this name (no Recycle Bin copy, quota kept).
     { let mut l = LINKS.lock(); let k = node_key(&node); if let Some(c) = l.get_mut(&k) { *c -= 1; if *c == 0 { l.remove(&k); } return Ok(()); } }
-    if trash && !path.starts_with("/trash/") {
+    if trash && !is_fat32 && !path.starts_with("/trash/") {
         let mut target = alloc::format!("/trash/{}", name); let mut k = 1;
         while lookup(&target).is_ok() { target = alloc::format!("/trash/{}.{}", name, k); k += 1; }
         if insert(&target, node.clone(), true).is_err() { release_owner(&node); }
@@ -660,6 +668,10 @@ fn open_impl(path: &str, flags: u64, uid: u32, gid: u32, check: bool, mode: u16)
         Ok(n) => n,
         Err(FsError::NotFound) if flags & O_CREATE != 0 => {
             if check { writable_parent(path, uid, gid)?; }
+            let canonical = alloc::format!("/{}", components(path)?.join("/"));
+            if canonical.starts_with("/mnt/") {
+                if let Some(res) = foreign::fat32_create(&canonical, &[]) { res?; }
+            }
             // A checked create belongs to the caller (root-created records stay root's).
             let n = if check { let n = new_file_as(uid, gid); *n.mode.lock() = mode & 0o777; insert(path, n, false)? } else { create(path)? };
             if check { return open_new(path, n, flags, uid); }
@@ -680,6 +692,10 @@ fn finish_open(path: &str, node: Arc<Node>, flags: u64, uid: u32) -> Result<Arc<
     if writable && node.readonly { return Err(FsError::ReadOnly); }
     if writable && node.is_dir() { return Err(FsError::IsDir); }
     if flags & O_TRUNC != 0 && writable {
+        let canonical = alloc::format!("/{}", components(path)?.join("/"));
+        if canonical.starts_with("/mnt/") {
+            if let Some(res) = foreign::fat32_write(&canonical, &[]) { res?; }
+        }
         node.ensure_loaded()?;
         if let Kind::File(d) = &node.kind {
             let mut data = d.lock();
@@ -752,12 +768,20 @@ impl OpenFile {
     pub fn write(&self, data: &[u8]) -> Result<usize, FsError> {
         if !self.writable { return Err(FsError::ReadOnly); }
         self.node.ensure_loaded()?;
+        let canonical = alloc::format!("/{}", components(&self.path)?.join("/"));
         match &self.node.kind {
             Kind::File(d) => {
                 if data.is_empty() { return Ok(0); }
                 let mut d = d.lock(); let mut p = self.pos.lock();
                 let old = d.len(); let end = p.checked_add(data.len()).ok_or(FsError::Invalid)?.max(*p);
                 if end > old { reserve_growth(end - old)?; d.bytes.try_reserve(end - old).map_err(|_| FsError::Quota)?; }
+                if canonical.starts_with("/mnt/") {
+                    let mut staged = d.bytes.clone();
+                    if *p > staged.len() { staged.resize(*p, 0); }
+                    if end > staged.len() { staged.resize(end, 0); }
+                    staged[*p..end].copy_from_slice(data);
+                    if let Some(res) = foreign::fat32_write(&canonical, &staged) { res?; }
+                }
                 charge(self.node.uid, old, old.max(end))?;
                 if *p > d.len() { d.resize(*p, 0); }
                 if end > d.len() { d.resize(end, 0); }
@@ -773,9 +797,15 @@ impl OpenFile {
     pub fn set_len(&self, len: usize) -> Result<(), FsError> {
         if !self.writable { return Err(FsError::ReadOnly); }
         self.node.ensure_loaded()?;
+        let canonical = alloc::format!("/{}", components(&self.path)?.join("/"));
         let Kind::File(d) = &self.node.kind else { return Err(FsError::IsDir) };
         let mut d = d.lock(); let old = d.len();
         if len > old { reserve_growth(len - old)?; d.bytes.try_reserve(len - old).map_err(|_| FsError::Quota)?; }
+        if canonical.starts_with("/mnt/") {
+            let mut staged = d.bytes.clone();
+            staged.resize(len, 0);
+            if let Some(res) = foreign::fat32_write(&canonical, &staged) { res?; }
+        }
         charge(self.node.uid, old, len)?;
         d.resize(len, 0); d.size_hint = len; touch(); drop(d);
         crate::mm::page_cache::invalidate(&self.node); Ok(())

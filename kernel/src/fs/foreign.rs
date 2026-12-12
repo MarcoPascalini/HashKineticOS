@@ -16,7 +16,10 @@ pub static VOLUMES: crate::sync::SpinLock<alloc::vec::Vec<hkos_kernel::drive_let
 static SAVED: crate::sync::SpinLock<alloc::vec::Vec<(alloc::string::String, char)>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
 pub const LETTERS_FILE: &str = "/home/.hkos/drive-letters.conf";
 fn register(id: alloc::string::String, disk: usize, part: usize, fs: &str, sectors: u64, path: Option<alloc::string::String>) {
-    VOLUMES.lock().push(hkos_kernel::drive_letters::Volume { id, disk, part, fs: fs.into(), sectors, path, writable: false });
+    register_mode(id, disk, part, fs, sectors, path, false);
+}
+fn register_mode(id: alloc::string::String, disk: usize, part: usize, fs: &str, sectors: u64, path: Option<alloc::string::String>, writable: bool) {
+    VOLUMES.lock().push(hkos_kernel::drive_letters::Volume { id, disk, part, fs: fs.into(), sectors, path, writable });
 }
 /// Load the remembered letters, assign, and save the table back when it changed (root-owned 0644).
 fn remember_letters() {
@@ -74,12 +77,12 @@ fn sector(disk: usize, lba: u64) -> Option<[u8; 512]> {
     let mut b = [0; 512]; let disks = DISKS.lock(); let ok = disks.get(disk)?.lock().read(lba, &mut b); ok.then_some(b)
 }
 fn safe_name(s: &str) -> bool { !s.is_empty() && s != "." && s != ".." && !s.contains('/') && !s.contains('\0') }
-fn import(path: &str, entries: &[Entry], count: &mut usize) {
+fn import(path: &str, entries: &[Entry], count: &mut usize, readonly: bool) {
     for e in entries {
         if *count >= 4096 || !safe_name(&e.name) { continue; }
         *count += 1; let p = alloc::format!("{}/{}", path, e.name);
-        if e.dir { crate::fs::mkdir_p_system(&p, true); import(&p, &e.children, count); }
-        else { let _ = crate::fs::add_system_file(&p, e.data.clone(), true); }
+        if e.dir { crate::fs::mkdir_p_system(&p, readonly); import(&p, &e.children, count, readonly); }
+        else { let _ = crate::fs::add_system_file(&p, e.data.clone(), readonly); }
     }
 }
 static USAGE: crate::sync::SpinLock<alloc::vec::Vec<(usize,usize,u64,u64)>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
@@ -89,11 +92,97 @@ pub fn usage(disk: usize, part: usize) -> Option<(u64,u64)> {
 }
 // Partition bounds for live FAT32 preview; never grants write access.
 static LIVE_FAT: crate::sync::SpinLock<alloc::vec::Vec<(alloc::string::String,usize,u64,u64)>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
+// Partition bounds for validated clean FAT32 volumes eligible for VFS writes via pure/fat32w.rs.
+static WRITABLE_FAT: crate::sync::SpinLock<alloc::vec::Vec<(alloc::string::String,usize,u64,u64)>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
 impl hkos_kernel::fat32w::Part for DiskSource {
     fn sectors(&self) -> u64 { self.sectors }
     fn read(&mut self, lba:u64, b:&mut [u8])->bool { lba.checked_mul(512).is_some_and(|off| self.read_at(off,b)) }
     fn write(&mut self, _:u64, _:&[u8])->bool { false }
     fn flush(&mut self)->bool { false }
+}
+/// Dedicated partition-bounded read/write adapter used ONLY for validated clean FAT32 volumes.
+struct WritableFatPart { disk: usize, start: u64, sectors: u64 }
+impl hkos_kernel::fat32w::Part for WritableFatPart {
+    fn sectors(&self) -> u64 { self.sectors }
+    fn read(&mut self, lba: u64, b: &mut [u8]) -> bool {
+        if crate::drivers::block::is_removed(self.disk) || b.len() % 512 != 0 { return false; }
+        let n = (b.len() / 512) as u64;
+        if lba.checked_add(n).is_none_or(|end| end > self.sectors) { return false; }
+        let Some(phys) = self.start.checked_add(lba) else { return false; };
+        let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false; };
+        let ok = d.lock().read(phys, b); ok
+    }
+    fn write(&mut self, lba: u64, b: &[u8]) -> bool {
+        if crate::drivers::block::is_removed(self.disk) || b.len() % 512 != 0 { return false; }
+        let n = (b.len() / 512) as u64;
+        if lba.checked_add(n).is_none_or(|end| end > self.sectors) { return false; }
+        let Some(phys) = self.start.checked_add(lba) else { return false; };
+        let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false; };
+        let ok = d.lock().write(phys, b); ok
+    }
+    fn flush(&mut self) -> bool {
+        if crate::drivers::block::is_removed(self.disk) { return false; }
+        let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false; };
+        let ok = d.lock().flush(); ok
+    }
+}
+fn fat_err(e: hkos_kernel::fat32w::FatError) -> crate::fs::FsError {
+    use crate::fs::FsError;
+    use hkos_kernel::fat32w::FatError;
+    match e {
+        FatError::NotFound => FsError::NotFound,
+        FatError::Exists => FsError::Exists,
+        FatError::NoSpace | FatError::NoDirSlot | FatError::TooLarge => FsError::Quota,
+        FatError::BadName => FsError::Invalid,
+        FatError::Dirty | FatError::NotFat32 => FsError::ReadOnly,
+        FatError::Io | FatError::Corrupt => FsError::Io,
+    }
+}
+fn fat32_target(path: &str) -> Option<(usize, u64, u64, alloc::string::String, alloc::string::String)> {
+    let (base, disk, start, sectors) = WRITABLE_FAT.lock().iter()
+        .find(|(base, _, _, _)| path.strip_prefix(base.as_str()).is_some_and(|p| p.starts_with('/'))).cloned()?;
+    let rel = path.strip_prefix(base.as_str())?.trim_start_matches('/');
+    let (parent, name) = match rel.rsplit_once('/') {
+        Some((p, n)) => (alloc::string::String::from(p), alloc::string::String::from(n)),
+        None => (alloc::string::String::new(), alloc::string::String::from(rel)),
+    };
+    Some((disk, start, sectors, parent, name))
+}
+/// Create a new short-name file on a validated clean FAT32 volume. Returns None for non-FAT32 paths.
+pub fn fat32_create(path: &str, data: &[u8]) -> Option<Result<(), crate::fs::FsError>> {
+    let _guard = REFRESH.lock();
+    let (disk, start, sectors, parent, name) = fat32_target(path)?;
+    Some((|| {
+        if crate::drivers::block::is_removed(disk) { return Err(crate::fs::FsError::Io); }
+        let mut part = WritableFatPart { disk, start, sectors };
+        let vol = hkos_kernel::fat32w::Vol::open(&mut part).map_err(fat_err)?;
+        if !vol.clean(&mut part).map_err(fat_err)? { return Err(crate::fs::FsError::ReadOnly); }
+        hkos_kernel::fat32w::create_file(&mut part, &vol, &parent, &name, data).map_err(fat_err)
+    })())
+}
+/// Replace an existing short-name file on a validated clean FAT32 volume. Returns None for non-FAT32 paths.
+pub fn fat32_write(path: &str, data: &[u8]) -> Option<Result<(), crate::fs::FsError>> {
+    let _guard = REFRESH.lock();
+    let (disk, start, sectors, parent, name) = fat32_target(path)?;
+    Some((|| {
+        if crate::drivers::block::is_removed(disk) { return Err(crate::fs::FsError::Io); }
+        let mut part = WritableFatPart { disk, start, sectors };
+        let vol = hkos_kernel::fat32w::Vol::open(&mut part).map_err(fat_err)?;
+        if !vol.clean(&mut part).map_err(fat_err)? { return Err(crate::fs::FsError::ReadOnly); }
+        hkos_kernel::fat32w::replace_file(&mut part, &vol, &parent, &name, data).map_err(fat_err)
+    })())
+}
+/// Delete an existing short-name file on a validated clean FAT32 volume. Returns None for non-FAT32 paths.
+pub fn fat32_delete(path: &str) -> Option<Result<(), crate::fs::FsError>> {
+    let _guard = REFRESH.lock();
+    let (disk, start, sectors, parent, name) = fat32_target(path)?;
+    Some((|| {
+        if crate::drivers::block::is_removed(disk) { return Err(crate::fs::FsError::Io); }
+        let mut part = WritableFatPart { disk, start, sectors };
+        let vol = hkos_kernel::fat32w::Vol::open(&mut part).map_err(fat_err)?;
+        if !vol.clean(&mut part).map_err(fat_err)? { return Err(crate::fs::FsError::ReadOnly); }
+        hkos_kernel::fat32w::delete_file(&mut part, &vol, &parent, &name).map_err(fat_err)
+    })())
 }
 /// None means this path has no live FAT32 backend. Errors never fall back to stale data.
 pub fn preview(path:&str, max:usize)->Option<Result<alloc::vec::Vec<u8>, hkos_kernel::fat32w::FatError>> {
@@ -316,8 +405,7 @@ fn try_mount(id: alloc::string::String, disk: usize, part: usize, first: u64, la
         else if let Some(t) = linuxfs::xfs(&mut src) { ("XFS", Some(t)) }
         else { register(id, disk, part, "Unknown", sectors, None); crate::kprintln!("HKOS_DRIVE_UNREADABLE disk={} partition={}", disk, part); return; };
     let Some(tree) = tree else { return; };
-    let base = alloc::format!("/mnt/disk{}p{}", disk, part); crate::fs::mkdir_p_system(&base, true);
-    let mut count = 0; import(&base, &tree, &mut count);
+    let base = alloc::format!("/mnt/disk{}p{}", disk, part);
     let kind = if kind == "FAT" {
         match foreignfs::fat_usage(&mut src) {
             Some((bits, usage)) => {
@@ -333,9 +421,13 @@ fn try_mount(id: alloc::string::String, disk: usize, part: usize, first: u64, la
         if kind == "ext4" { if let Some((used,total)) = linuxfs::ext4_usage(&mut src) { USAGE.lock().push((disk,part,used,total)); } }
         kind
     };
+    let writable_fat32 = kind == "FAT32" && hkos_kernel::fat32w::Vol::open(&mut src).and_then(|v| v.clean(&mut src)).unwrap_or(false);
+    crate::fs::mkdir_p_system(&base, !writable_fat32);
+    let mut count = 0; import(&base, &tree, &mut count, !writable_fat32);
     if matches!(kind, "FAT12" | "FAT16" | "FAT32") && hkos_kernel::fat32w::Vol::open_read(&mut src).is_ok() { LIVE_FAT.lock().push((base.clone(),disk,first,sectors)); }
-    register(id, disk, part, kind, sectors, Some(base.clone()));
-    crate::kprintln!("HKOS_FOREIGN_MOUNTED disk={} partition={} fs={} path={} entries={} mode=read-only", disk, part, kind, base, count);
+    if writable_fat32 { WRITABLE_FAT.lock().push((base.clone(),disk,first,sectors)); }
+    register_mode(id, disk, part, kind, sectors, Some(base.clone()), writable_fat32);
+    crate::kprintln!("HKOS_FOREIGN_MOUNTED disk={} partition={} fs={} path={} entries={} mode={}", disk, part, kind, base, count, if writable_fat32 { "read-write" } else { "read-only" });
 }
 pub fn log_drives() { for d in drives() { crate::kprintln!("HKOS_DRIVE letter={} fs={} path={} id={}", d.letter.unwrap_or('-'), d.vol.fs, d.vol.path.as_deref().unwrap_or("none"), if d.vol.id.is_empty() { "none" } else { &d.vol.id }); } }
 
@@ -349,6 +441,7 @@ pub fn refresh() {
     let disks = DISKS.lock().len();
     let removed: alloc::vec::Vec<usize> = (0..disks).filter(|&d| crate::drivers::block::is_removed(d)).collect();
     LIVE_FAT.lock().retain(|x| !removed.contains(&x.1));
+    WRITABLE_FAT.lock().retain(|x| !removed.contains(&x.1));
     SECONDARY_ACTIVE.lock().retain(|x| !removed.contains(&x.disk));
     USAGE.lock().retain(|x| !removed.contains(&x.0));
     for v in hkos_kernel::drive_letters::drop_disks(&mut VOLUMES.lock(), &removed) {

@@ -504,7 +504,35 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             Err(EINTR)
         }
         34 => { loop { sched::sleep_ms(50); if interrupted() { return Err(EINTR); } } } // pause
-        435 => Err(ENOSYS), // clone3: glibc falls back to clone
+        435 => { // clone3(struct clone_args *cl_args, size_t size)
+            if a1 < 64 || a1 > 4096 { return Err(EINVAL); }
+            let raw = copy_in(&p, a0, a1)?;
+            // Reject non-zero trailing fields (set_tid, set_tid_size, cgroup) not yet supported.
+            if raw[64..].iter().any(|&b| b != 0) { return Err(ENOSYS); }
+            let word = |o: usize| u64::from_le_bytes(raw[o..o + 8].try_into().unwrap());
+            let (flags, _pidfd, ctid, ptid, exit_sig, stack, stack_size, tls) = (word(0), word(8), word(16), word(24), word(32), word(40), word(48), word(56));
+            if flags & (0x1000 | 0x2_0000_0000) != 0 { return Err(ENOSYS); } // CLONE_PIDFD / CLONE_INTO_CGROUP
+            if exit_sig > 64 || (flags & CLONE_THREAD != 0 && exit_sig != 0) { return Err(EINVAL); }
+            let newsp = match (stack, stack_size) {
+                (0, 0) => 0,
+                (0, _) | (_, 0) => return Err(EINVAL),
+                (s, sz) => s.checked_add(sz).ok_or(EINVAL)?,
+            };
+            fork_clone(&p, f, flags | (exit_sig & 0xff), newsp, ptid, ctid, tls)
+        }
+        437 => { // openat2(dirfd, pathname, struct open_how *how, size_t size)
+            if a3 < 24 || a3 > 4096 { return Err(EINVAL); }
+            let raw = copy_in(&p, a2, a3)?;
+            if raw[24..].iter().any(|&b| b != 0) { return Err(-7); } // E2BIG
+            let flags = u64::from_le_bytes(raw[0..8].try_into().unwrap());
+            let mode = u64::from_le_bytes(raw[8..16].try_into().unwrap());
+            let resolve = u64::from_le_bytes(raw[16..24].try_into().unwrap());
+            if resolve & !0x3f != 0 { return Err(EINVAL); }
+            if resolve != 0 { return Err(ENOSYS); }
+            if mode & !0o7777 != 0 { return Err(EINVAL); }
+            if mode != 0 && flags & (0x40 | 0x410000) == 0 { return Err(EINVAL); }
+            open(&p, a0, a1, flags, mode)
+        }
         436 => { // close_range: bounded descriptor table, optional CLOEXEC.
             let first = a0 as u32; let last = a1 as u32;
             if first > last || a2 & !6 != 0 { return Err(EINVAL); }
@@ -584,6 +612,81 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             fs::remove_typed_as(&path, p.uid, p.gid, want_dir).map_err(|e| if want_dir && matches!(e, fs::FsError::Exists) { -39 } else { e.errno() })?; Ok(0)
         }
         90 | 268 => { let (path, mode) = if n == 90 { (path_at(&p, AT_FDCWD as u64, a0)?, a1) } else { (path_at(&p, a0, a1)?, a2) }; fs::chmod_as(&path, mode as u16, p.uid, p.gid).map_err(|e| e.errno())?; Ok(0) }
+        91 => { // fchmod
+            let h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
+            let Object::File(file) = h.obj else { return Err(EINVAL); };
+            if file.node.readonly || (p.uid != 0 && p.uid != file.node.uid) { return Err(EPERM); }
+            if !file.node.is_symlink() { *file.node.mode.lock() = (a1 as u16) & 0o777; }
+            Ok(0)
+        }
+        74 | 75 => { // fsync / fdatasync
+            let h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
+            if !matches!(h.obj, Object::File(_)) { return Err(EINVAL); }
+            Ok(0)
+        }
+        280 => { // utimensat(dirfd, pathname, times[2], flags)
+            if a3 & !AT_SYMLINK_NOFOLLOW != 0 { return Err(EINVAL); }
+            const UTIME_NOW: u64 = 0x3fff_ffff; const UTIME_OMIT: u64 = 0x3fff_fffe;
+            if a2 != 0 {
+                let b = copy_in(&p, a2, 32)?;
+                for i in [0usize, 16] {
+                    let ns = u64::from_le_bytes(b[i + 8..i + 16].try_into().unwrap());
+                    if ns >= 1_000_000_000 && ns != UTIME_NOW && ns != UTIME_OMIT { return Err(EINVAL); }
+                }
+            }
+            let node = if a1 == 0 {
+                let h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
+                let Object::File(f) = h.obj else { return Err(EINVAL); };
+                f.node.clone()
+            } else {
+                let path = if a3 & AT_SYMLINK_NOFOLLOW != 0 { path_at_nofollow(&p, a0, a1)? } else { path_at(&p, a0, a1)? };
+                lookup_node(&p, &path)?
+            };
+            if node.readonly { return Err(EPERM); }
+            if p.uid != 0 && p.uid != node.uid { return Err(EPERM); }
+            Ok(0)
+        }
+        326 => { // copy_file_range(fd_in, off_in, fd_out, off_out, len, flags)
+            if a5 != 0 { return Err(EINVAL); }
+            let in_h = p.handles.lock().get(a0 as u32 as u64, RIGHT_READ).map_err(|_| EBADF)?;
+            let out_h = p.handles.lock().get(a2 as u32 as u64, RIGHT_WRITE).map_err(|_| EBADF)?;
+            let (Object::File(in_f), Object::File(out_f)) = (in_h.obj, out_h.obj) else { return Err(EINVAL); };
+            if in_f.node.is_dir() || out_f.node.is_dir() { return Err(-21); } // EISDIR
+            if !out_f.writable { return Err(EBADF); }
+            let want = a4.min(MAX_IO) as usize;
+            if want == 0 { return Ok(0); }
+            let in_off = if a1 != 0 {
+                let v = i64::from_le_bytes(copy_in(&p, a1, 8)?[..8].try_into().unwrap());
+                if v < 0 { return Err(EINVAL); }
+                Some(v)
+            } else { None };
+            let out_off = if a3 != 0 {
+                let v = i64::from_le_bytes(copy_in(&p, a3, 8)?[..8].try_into().unwrap());
+                if v < 0 { return Err(EINVAL); }
+                Some(v)
+            } else { None };
+            let data = match in_off {
+                Some(off) => pread(&in_f, off as u64, want)?,
+                None => in_f.read(want).map_err(|e| e.errno())?,
+            };
+            if data.is_empty() { return Ok(0); }
+            let written = match out_off {
+                Some(off) => {
+                    (off as u64).checked_add(data.len() as u64).filter(|v| *v <= (1u64 << 34)).ok_or(-27i64)?;
+                    let pos_f = OpenFile { node: out_f.node.clone(), pos: crate::sync::SpinLock::new(off as usize), writable: true, path: out_f.path.clone(), caller_uid: out_f.caller_uid };
+                    let n = pos_f.write(&data).map_err(|e| e.errno())?;
+                    let next = off.checked_add(n as i64).ok_or(EINVAL)?;
+                    copy_out(&p, a3, &next.to_le_bytes())?;
+                    n
+                }
+                None => out_f.write(&data).map_err(|e| e.errno())?,
+            };
+            if let Some(off) = in_off {
+                let next = off.checked_add(written as i64).ok_or(EINVAL)?;
+                copy_out(&p, a1, &next.to_le_bytes())?;
+            }
+            Ok(written as u64)
+        }
         4 => { let path = path_at(&p, AT_FDCWD as u64, a0)?; stat_path(&p, &path, a1) }
         6 => { let path = path_at_nofollow(&p, AT_FDCWD as u64, a0)?; stat_path(&p, &path, a1) } // lstat
         5 => fstat(&p, a0 as u32 as u64, a1),
@@ -672,7 +775,11 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             Ok(total)
         }
         21 => { let path = path_at(&p, AT_FDCWD as u64, a0)?; access(&p, &path, a1) }
-        269 | 439 => { if n == 439 && a3 != 0 { return Err(EINVAL); } let path = path_at(&p, a0, a1)?; access(&p, &path, a2) }
+        269 | 439 => { // faccessat / faccessat2(AT_SYMLINK_NOFOLLOW | AT_EACCESS)
+            if n == 439 && a3 & !(AT_SYMLINK_NOFOLLOW | 0x200) != 0 { return Err(EINVAL); }
+            let path = if n == 439 && a3 & AT_SYMLINK_NOFOLLOW != 0 { path_at_nofollow(&p, a0, a1)? } else { path_at(&p, a0, a1)? };
+            access(&p, &path, a2)
+        }
         24 => { sched::yield_now(); Ok(0) }
         27 => { // mincore: snapshot resident page-table mappings without faulting them in.
             if a0 % 4096 != 0 { return Err(EINVAL); }
