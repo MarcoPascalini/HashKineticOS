@@ -78,14 +78,20 @@
     },
     {
       "id": "M1-01-BIOS",
-      "status": "implemented",
+      "status": "verified_virtual",
       "tests": [
-        "test-bios.ps1",
-        "test-matrix.ps1"
+        "cargo test --manifest-path bios/Cargo.toml --locked --lib (5 passed)",
+        "cargo test --manifest-path boot-abi/Cargo.toml --locked (12 passed)",
+        "test-bios.ps1 -NoBuild (bios-q35, bios-pc, bios-data-1, bios-data-2)",
+        "test-matrix.ps1 (8/8 BIOS q35/pc cases)"
       ],
-      "limitations": "Historical SeaBIOS QEMU q35/i440fx evidence in STATUS.md; Release4 and Windows-host rerun pending; physical BIOS/CSM unqualified.",
+      "limitations": "Reconciled 2026-12-12: SeaBIOS QEMU q35 and i440fx (pc) boot, SMP (4 CPUs), desktop screenshot (1280x800), and persistent HKFS2 data disk verified on Windows; physical BIOS/CSM hardware remains unqualified.",
       "boot_matrix_qualification": "12 QEMU cases passed on Windows (test-matrix.ps1); physical BIOS/CSM pending.",
-      "g01a_windows_qualification": "verified_virtual on Windows (test-bios.ps1, test-matrix.ps1); physical BIOS/CSM pending."
+      "g01a_windows_qualification": "verified_virtual on Windows (test-bios.ps1, test-matrix.ps1); physical BIOS/CSM pending.",
+      "environment": "Windows 10 Home 10.0.19045 Build 19045, rustc 1.95.0 (LLVM 22.1.2), QEMU 11.1.0 (v11.1.0-12130-ge470268ff4)",
+      "build_id": "955a104ff950470c87d64ecd98fd13ca",
+      "kernel_sha256": "538B4B63F82ED44F74B895B87A59D193B2DA84A50009B234047736664E2691DB",
+      "date": "2026-12-12"
     },
     {
       "id": "M1-02-USERMODE",
@@ -124,10 +130,15 @@
     {
       "id": "M1-02-SIGNALS",
       "status": "partial",
-      "limitations": "Native handlers, masks, queued delivery and sigreturn implemented and observed on Windows (test-m102.ps1); Linux rt_sigaction/rt_sigprocmask/rt_sigreturn present. Full mixed-ABI application suite pending.",
+      "limitations": "Reconciled 2026-12-12: Native HKOS signals (caught SIGUSR1, masked queueing, default SIGTERM, SIGKILL-self refusal) verified on Windows QEMU (m102-avx-numa); Linux ABI layouts/masks/ucontext unit-tested in linux_abi (15 passed); fresh Windows-host Linux ELF signal runtime run remains separate.",
       "tests": [
-        "test-m102.ps1"
-      ]
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib linux_abi (15 passed)",
+        "test-m102.ps1 (m102-avx-numa: caught=true queued=true term=true)"
+      ],
+      "environment": "Windows 10 Home 10.0.19045 Build 19045, rustc 1.95.0 (LLVM 22.1.2), QEMU 11.1.0 (v11.1.0-12130-ge470268ff4)",
+      "build_id": "955a104ff950470c87d64ecd98fd13ca",
+      "kernel_sha256": "538B4B63F82ED44F74B895B87A59D193B2DA84A50009B234047736664E2691DB",
+      "date": "2026-12-12"
     },
     {
       "id": "M1-03-BUDDY-SLAB",
@@ -534,5 +545,23 @@
       "schema check: 291 active + 8 verification-only IDs mapped"
     ],
     "notes": "Reconciled REQUIREMENTS.md, requirements-matrix.json, STATUS.md, and docs/TICKET_STATUS.json (code, test, revision, owner, result, evidence, dependency, status) and created owner-approved Git baseline commit."
+  },
+  "ticket003_xh_reconciliation": {
+    "ticket": "003",
+    "status": "verified_virtual",
+    "evidence": "STATUS.md",
+    "date": "2026-12-12",
+    "environment": "Windows 10 Home 10.0.19045 Build 19045, rustc 1.95.0 (LLVM 22.1.2), QEMU 11.1.0 (v11.1.0-12130-ge470268ff4)",
+    "build_id": "955a104ff950470c87d64ecd98fd13ca",
+    "kernel_sha256": "538B4B63F82ED44F74B895B87A59D193B2DA84A50009B234047736664E2691DB",
+    "source_sha256": "1a663216218d9379b88a8fe98216f4394f3207783734c741bec62471b98235a7",
+    "tests": [
+      "cargo test --manifest-path bios/Cargo.toml --locked --lib",
+      "cargo test --manifest-path boot-abi/Cargo.toml --locked",
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib linux_abi",
+      "test-m102.ps1",
+      "test-bios.ps1 -NoBuild"
+    ],
+    "notes": "Resolved historical BIOS and signals status contradictions with fresh build-matched Windows host + QEMU 11.1.0 evidence."
   }
 }

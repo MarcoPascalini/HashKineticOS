@@ -1,5 +1,5 @@
 {
-  "basis": "As of 2026-12-12 (Git baseline 26bfd1c): 289 active remaining tickets + tickets 001 and 002 complete/verified, plus 8 verification-only obligations; 299 total obligations. Every ID is mapped to code, test, revision, owner, result, evidence, dependency, and status.",
+  "basis": "As of 2026-12-12 (Git baseline 26bfd1c): 288 active remaining tickets + tickets 001, 002, and 003 complete/verified, plus 8 verification-only obligations; 299 total obligations. Every ID is mapped to code, test, revision, owner, result, evidence, dependency, and status.",
   "tickets": [
     {
       "id": "001",
@@ -74,12 +74,12 @@
       "id": "003",
       "title": "X-H ",
       "lane": "01",
-      "status": "partial",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "None; establish exact source hash and last-good preview.",
       "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
-      "owner": "hkos-lane-01",
+      "owner": "marco",
       "code": [
         "STATUS.md",
         "REQUIREMENTS.md",
@@ -88,14 +88,21 @@
         "user/src/bin/m102.rs"
       ],
       "test": [
-        "test-bios.ps1",
-        "test-m102.ps1",
-        "test-matrix.ps1"
+        "cargo test --manifest-path bios/Cargo.toml --locked --lib (5 passed)",
+        "cargo test --manifest-path boot-abi/Cargo.toml --locked (12 passed)",
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib linux_abi (15 passed)",
+        "test-m102.ps1 (build 955a104ff950470c87d64ecd98fd13ca)",
+        "test-bios.ps1 -NoBuild (bios-q35, bios-pc, bios-data-1, bios-data-2)"
       ],
       "evidence": [
-        "Open checkbox; current qualification not established"
+        "Date: 2026-12-12; Environment: Windows 10 Home 10.0.19045 Build 19045, rustc 1.95.0 (LLVM 22.1.2), QEMU 11.1.0 (v11.1.0-12130-ge470268ff4)",
+        "Build ID: 955a104ff950470c87d64ecd98fd13ca; kernel SHA-256: 538B4B63F82ED44F74B895B87A59D193B2DA84A50009B234047736664E2691DB; source SHA-256: 1a663216218d9379b88a8fe98216f4394f3207783734c741bec62471b98235a7",
+        "build/m102-avx-numa.log: HKOS_M102_OK fpu=0 avx=ok tls=0 caught=true queued=true pi=true term=true ownerdied=true floor=true",
+        "build/bios-q35.log, bios-pc.log, bios-data-1.log, bios-data-2.log: HKOS_BIOS_STAGE2 -> HKOS_DESKTOP_READY 1280x800 + HKFS2 persistence",
+        "requirements-matrix.json M1-01-BIOS and M1-02-SIGNALS reconciled with explicit build/env/date/result and scope boundaries"
       ],
-      "result": "partial"
+      "result": "verified_virtual",
+      "notes": "Contradictions between historical matrix/REQUIREMENTS and STATUS.md resolved with fresh build-matched Windows QEMU evidence; physical BIOS and fresh Linux ELF signal runtime run remain explicitly distinguished."
     },
     {
       "id": "004",
