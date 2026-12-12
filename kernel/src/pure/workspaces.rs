@@ -1,0 +1,165 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! Virtual desktops: the active desktop's windows live in the caller's list, the others in `stash`.
+//! Switching swaps lists, so every window rule (focus, hit-testing, drawing) applies unchanged to the active desktop.
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use alloc::format;
+
+pub const COUNT: usize = 4;
+
+pub struct Desks<T> { pub cur: usize, pub stash: [Vec<T>; COUNT] }
+
+impl<T> Desks<T> {
+    pub fn new() -> Self { Desks { cur: 0, stash: [Vec::new(), Vec::new(), Vec::new(), Vec::new()] } }
+    /// Make `to` active; returns false (no change) when out of range or already active.
+    pub fn switch(&mut self, active: &mut Vec<T>, to: usize) -> bool {
+        if to >= COUNT || to == self.cur { return false; }
+        core::mem::swap(active, &mut self.stash[self.cur]);
+        core::mem::swap(active, &mut self.stash[to]);
+        self.cur = to; true
+    }
+    /// Move the window at `idx` of the active desktop onto desktop `to` (placed on top there).
+    pub fn move_to(&mut self, active: &mut Vec<T>, idx: usize, to: usize) -> bool {
+        if to >= COUNT || to == self.cur || idx >= active.len() { return false; }
+        let w = active.remove(idx); self.stash[to].push(w); true
+    }
+    /// Move item `idx` of desktop `from` onto desktop `to` (on top there), whichever desktops are active.
+    pub fn move_between(&mut self, active: &mut Vec<T>, from: usize, idx: usize, to: usize) -> bool {
+        if from >= COUNT || to >= COUNT || from == to { return false; }
+        let item = { let src = if from == self.cur { &mut *active } else { &mut self.stash[from] }; if idx >= src.len() { return false; } src.remove(idx) };
+        if to == self.cur { active.push(item); } else { self.stash[to].push(item); } true
+    }
+    /// Number of windows on desktop `i` (the active list is passed in).
+    pub fn count(&self, active: &[T], i: usize) -> usize { if i == self.cur { active.len() } else { self.stash.get(i).map_or(0, |v| v.len()) } }
+    /// Desktop holding the first item matching `f` among inactive desktops.
+    pub fn find(&self, f: impl Fn(&T) -> bool) -> Option<usize> { (0..COUNT).find(|&i| i != self.cur && self.stash[i].iter().any(&f)) }
+}
+
+/// One restorable window: which desktop, what it shows (`kind` + `arg`, e.g. "files" + a path) and where.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Saved { pub desk: usize, pub kind: String, pub arg: String, pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
+
+pub const MAX_NAME: usize = 24;
+pub const MAX_SAVED: usize = 32;
+
+pub fn default_names() -> [String; COUNT] { core::array::from_fn(|i| format!("Desktop {}", i + 1)) }
+
+/// Printable, single-line, bounded desktop name (empty falls back to "Desktop N").
+pub fn clean_name(s: &str, i: usize) -> String {
+    let t: String = s.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect();
+    let t = t.trim(); if t.is_empty() { format!("Desktop {}", i + 1) } else { t.to_string() }
+}
+
+/// Text format (`/home/.hkos/desktops.conf`): `name <i> <text>` and `win <desk> <kind> <x> <y> <w> <h> [arg]`.
+pub fn format_layout(names: &[String; COUNT], wins: &[Saved]) -> String {
+    let mut o = String::from("# HKOS virtual desktops v1\n");
+    for (i, n) in names.iter().enumerate() { o.push_str(&format!("name {} {}\n", i, clean_name(n, i))); }
+    for w in wins.iter().take(MAX_SAVED) { o.push_str(&format!("win {} {} {} {} {} {} {}\n", w.desk, w.kind, w.x, w.y, w.w, w.h, w.arg.replace('\n', " "))); }
+    o
+}
+
+/// Parse leniently: unknown or malformed lines are skipped, values are bounded.
+pub fn parse_layout(t: &str) -> ([String; COUNT], Vec<Saved>) {
+    let mut names = default_names(); let mut wins = Vec::new();
+    for l in t.lines() {
+        if let Some(r) = l.strip_prefix("name ") {
+            if let Some((i, n)) = r.split_once(' ') { if let Ok(i) = i.parse::<usize>() { if i < COUNT { names[i] = clean_name(n, i); } } }
+        } else if let Some(r) = l.strip_prefix("win ") {
+            let mut p = r.splitn(7, ' ');
+            let (Some(d), Some(k)) = (p.next().and_then(|v| v.parse::<usize>().ok()), p.next()) else { continue };
+            let n: Vec<i32> = (0..4).filter_map(|_| p.next().and_then(|v| v.parse().ok())).collect();
+            if d >= COUNT || n.len() != 4 || !matches!(k, "terminal" | "files" | "sysinfo" | "settings") || wins.len() >= MAX_SAVED { continue; }
+            let (w, h) = (n[2].clamp(200, 8192), n[3].clamp(120, 8192));
+            wins.push(Saved { desk: d, kind: k.to_string(), arg: p.next().unwrap_or("").trim().to_string(), x: n[0].clamp(-8192, 8192), y: n[1].clamp(0, 8192), w, h });
+        }
+    }
+    (names, wins)
+}
+
+/// Window groups used by the goal organiser.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Group { Dev, Files, System, Other }
+const GROUP_NAMES: [&str; 4] = ["Development", "Files", "System", "Other"];
+const KEYWORDS: [(Group, &[&str]); 3] = [
+    (Group::Dev, &["code", "coding", "program", "build", "debug", "develop", "dev", "terminal", "shell", "script", "compile", "test", "command", "rust"]),
+    (Group::Files, &["write", "writing", "document", "documents", "doc", "docs", "read", "file", "files", "report", "notes", "edit", "organize", "organise", "photo", "photos", "study"]),
+    (Group::System, &["install", "disk", "disks", "setup", "system", "settings", "configure", "hardware", "network", "partition", "update", "drive", "drives", "appearance", "theme"]),
+];
+
+/// Offline goal organiser: windows whose group (or title word) matches the goal go to desktop 1, named after the goal;
+/// the rest are grouped by kind onto the following desktops. Returns the desktop per window and the new names.
+pub fn plan(goal: &str, wins: &[(Group, &str)]) -> (Vec<usize>, [String; COUNT]) {
+    let words: Vec<String> = goal.split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 1).map(|w| w.to_lowercase()).collect();
+    let wanted: Vec<Group> = KEYWORDS.iter().filter(|(_, k)| words.iter().any(|w| k.contains(&w.as_str()))).map(|(g, _)| *g).collect();
+    let matches = |g: Group, title: &str| wanted.contains(&g) || title.split(|c: char| !c.is_alphanumeric()).any(|t| t.len() > 2 && words.iter().any(|w| *w == t.to_lowercase()));
+    let mut names = default_names(); names[0] = clean_name(goal, 0);
+    let mut slot: [Option<usize>; 4] = [None; 4]; let mut next = 1;
+    let mut out = Vec::new();
+    for &(g, title) in wins {
+        if matches(g, title) { out.push(0); continue; }
+        let gi = g as usize;
+        let d = match slot[gi] { Some(d) => d, None => { let d = next.min(COUNT - 1); if next < COUNT { names[d] = GROUP_NAMES[gi].to_string(); next += 1; } else { names[d] = "Other".to_string(); } slot[gi] = Some(d); d } };
+        out.push(d);
+    }
+    (out, names)
+}
+
+/// Side-by-side tiling of `n` windows inside `w`x`h` (columns, at most 3 per row).
+pub fn tile(n: usize, w: i32, h: i32) -> Vec<(i32, i32, i32, i32)> {
+    if n == 0 { return Vec::new(); }
+    let cols = n.min(3) as i32; let rows = ((n + 2) / 3) as i32; let (cw, rh) = (w / cols, h / rows);
+    (0..n as i32).map(|i| ((i % cols) * cw, (i / cols) * rh, cw, rh)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+    #[test]
+    fn switching_keeps_each_desktops_windows() {
+        let mut d = Desks::new(); let mut a = vec![1, 2];
+        assert!(d.switch(&mut a, 1)); assert!(a.is_empty()); a.push(7);
+        assert!(d.switch(&mut a, 0)); assert_eq!(a, vec![1, 2]);
+        assert!(d.switch(&mut a, 1)); assert_eq!(a, vec![7]);
+        assert!(!d.switch(&mut a, 1)); assert!(!d.switch(&mut a, COUNT));
+        assert_eq!(d.count(&a, 0), 2); assert_eq!(d.count(&a, 1), 1);
+    }
+    #[test]
+    fn moving_a_window_takes_it_to_the_other_desktop() {
+        let mut d = Desks::new(); let mut a = vec![1, 2, 3];
+        assert!(d.move_to(&mut a, 2, 3)); assert_eq!(a, vec![1, 2]);
+        assert_eq!(d.find(|w| *w == 3), Some(3));
+        assert!(!d.move_to(&mut a, 0, 0)); assert!(!d.move_to(&mut a, 9, 1));
+        d.switch(&mut a, 3); assert_eq!(a, vec![3]);
+    }
+
+    #[test]
+    fn moving_between_inactive_desktops() {
+        let mut d = Desks::new(); let mut a = vec![1];
+        d.stash[2].push(5);
+        assert!(d.move_between(&mut a, 2, 0, 3)); assert_eq!(d.find(|w| *w == 5), Some(3));
+        assert!(d.move_between(&mut a, 3, 0, 0)); assert_eq!(a, vec![1, 5]);
+        assert!(!d.move_between(&mut a, 1, 0, 2));
+    }
+    #[test]
+    fn layout_round_trips_names_and_windows() {
+        let mut names = default_names(); names[1] = "Work".into();
+        let wins = vec![Saved { desk: 1, kind: "files".into(), arg: "/home/user/My Docs".into(), x: 10, y: 20, w: 500, h: 400 }];
+        let (n, w) = parse_layout(&format_layout(&names, &wins));
+        assert_eq!(n[1], "Work"); assert_eq!(n[0], "Desktop 1"); assert_eq!(w, wins);
+    }
+    #[test]
+    fn layout_parser_rejects_bad_lines() {
+        let (n, w) = parse_layout("name 9 X\nname 2 \x07\nwin 7 files 0 0 1 1\nwin 0 evil 0 0 300 300\nwin 0 terminal a b c d\nwin 0 terminal 1 2 3 4");
+        assert_eq!(n[2], "Desktop 3"); assert_eq!(w.len(), 1); assert_eq!((w[0].w, w[0].h), (200, 120));
+    }
+    #[test]
+    fn goal_puts_matching_windows_on_first_desktop() {
+        let wins = [(Group::Dev, "Kinetic Terminal"), (Group::Files, "Files - /home/user/Documents"), (Group::System, "Settings")];
+        let (d, names) = plan("write my report", &wins);
+        assert_eq!(d, vec![1, 0, 2]); assert_eq!(names[0], "write my report"); assert_eq!(names[1], "Development"); assert_eq!(names[2], "System");
+        let (d, _) = plan("debug the installer settings", &wins);
+        assert_eq!(d, vec![0, 1, 0]);
+        assert_eq!(tile(2, 1000, 600), vec![(0, 0, 500, 600), (500, 0, 500, 600)]);
+    }
+}

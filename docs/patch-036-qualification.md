@@ -1,0 +1,3 @@
+# Patch 036 — G01-B configuration access
+
+Native width ECAM reads and feature-gated unsafe write primitive with no callers; existing validated mapping checks retained, writable leaf required. AML legacy access now uses serialized native-width port operations instead of dword read-modify-write (avoids adjacent W1C bits). Nonzero segments still rejected by AML. Existing drivers unchanged. System Information reports read widths and no write callers. Added pure width boundary test. Rust, PowerShell and QEMU unavailable; run scripts/test.ps1 and separately build with ecam-write-test; no actual ECAM writes authorized. No full ticket closure asserted.

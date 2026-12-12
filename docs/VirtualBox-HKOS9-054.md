@@ -1,0 +1,7 @@
+# VirtualBox compatibility patch 054
+
+Baseline HKOS9 + cumulative patch 053. Native PCnet PCI driver (experimental, polled style-2 DMA), common NIC dispatch, PCI inventory, network status (no driver / offline / configuring / connected; connected means address configured, not Internet reachability). Taskbar uses actual available space between workspace controls and tray; Documents has a distinct glyph. At 1024 pixels all five default pins fit. Display dialog no longer equates non-VirtIO with firmware-only. DISPI mode capacity uses reported VRAM only within the already mapped low 4 GiB aperture; existing strict firmware matching remains. Up to 1920x1080 candidates, with register readback and rollback. This does not guarantee VBoxSVGA binds in EFI mode.
+
+Login mode is selected by persistence state, not graphics backend: live session if no mounted persistent filesystem, account creation or unlock otherwise. No change to login authentication. No AC97, OHCI/EHCI, VMSVGA, guest resizing or storage changes in this patch.
+
+Test: rebuild ISO; boot VBoxSVGA EFI with 128 MB VRAM, PCnet-FAST III NAT, cable connected. Check System Logs for HKOS_NIC pcnet, My Network for DHCP and DNS, and try netdiag. Verify all five taskbar pins at 1024x768. Try display modes and confirm or let rollback expire. Compare Intel PRO/1000 MT Desktop. If firmware-only persists, collect PCI inventory and serial log. No compiler or VM available in authoring environment; runtime and build verification required.

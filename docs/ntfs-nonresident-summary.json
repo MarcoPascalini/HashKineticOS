@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-06",
+  "kernel_library": {
+    "passed": 96,
+    "ignored": 2
+  },
+  "host_harness": {
+    "passed": 49,
+    "ignored": 3
+  },
+  "python_safety_tests": 7,
+  "new_nonresident_fault_cases": 1908,
+  "fault_failures": 0,
+  "fault_fixture": "4 MiB NTFS-3G-created volume",
+  "foreign_windows_volume_cycle": "passed on disposable copy",
+  "linux_phase_checks": {
+    "Linux-created": 3,
+    "Windows-created": 3,
+    "previous_native_resident_GPT": 1
+  },
+  "windows_chkdsk": "not-run",
+  "full_native_nonresident_writes": false,
+  "full_OS_regression": "not-run",
+  "large_fault_attempts": "32 MiB foreground timed out; optimized background cancelled; neither claimed complete"
+}

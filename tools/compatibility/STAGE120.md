@@ -1,0 +1,2 @@
+# Stage 120
+Correct FLS trampoline branch displacement (-16, target mov eax). Initialize the inline TEB static Unicode string for both initial and worker threads. Expose one logical process heap in PEB and copy PE subsystem/version metadata from the optional header. Expand typed layout and compile-time assertions. The logical heap handle is not an NT heap header. No claim of full NT ABI, SEH, or SMP qualification. Rust kernel build and guest execution not performed.

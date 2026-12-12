@@ -1,0 +1,2 @@
+# Patch 010 — Btrfs logical usage
+Apply after 009. Adds single-device Btrfs superblock accounting with CRC32C, geometry and pending-log checks. My Computer and Drive Properties consume the cached counters and distinguish logical usage from writable free space. No write support is added. Multi-device and non-CRC32C volumes report unknown. Primary superblock only; no mirror recovery. Rust/QEMU tests not run (toolchain unavailable). Existing snapshot mount limitations remain.

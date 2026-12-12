@@ -1,0 +1,2 @@
+# FAT12/16 patch 065
+Based on Release1.zip. Adds offline same-parent short-name directory rename, preserving children and cluster identity, with collision checks, dot-entry checks and readback. Adds FAT12/16 drive-properties capability disclosure. Regression assertions added, not executed. No live writes enabled; no full UI mutation integration. Remaining: long-name mutations, cross-parent moves, recovery, formatting, VFS writes and certification.

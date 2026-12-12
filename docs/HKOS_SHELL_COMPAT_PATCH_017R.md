@@ -1,0 +1,5 @@
+# 017R — native stop/resume foundations
+
+Cumulative overlay from 017Q. Syscall 85 accepts 19 (stop) and 18 (continue) for authorized native group members. These requests set a per-process atomic flag, not a queued POSIX signal. The scheduler checks the flag at user trap return and sleeps in 10 ms intervals until continued or killed. SIGINT clears the flag before delivery. Linux and Windows personalities are excluded from these new operations. The terminal advertises `stoptest`, which starts a short-lived child, requests stop, checks that it has not exited after 700 ms, resumes it, and waits up to three seconds for successful exit.
+
+Limitations: no group-wide stop barrier, no inherited stop state for new descendants, no guarantee of immediate interruption of blocking kernel calls, no POSIX stopped-child wait status, no background jobs or fg/bg commands. The test is timing-dependent and does not prove all threads have parked. Scheduler source is taken from HKOS8 base archive; review against local changes before overwriting. No compiler or VM execution performed.

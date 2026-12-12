@@ -1,0 +1,2 @@
+# Patch 016
+Storage: refuse destructive type-conflict replacement; preserve specific errno including corruption. Network: skip invalid short RX frames and avoid ARP for missing gateway. E1000: DMA ordering fences. Desktop: clip gradient iteration before rendering. No new hardware drivers, DNS protocol or GPU acceleration. Runtime and Rust build unverified. Test hk update twice and after reboot; inspect serial HKOS_SYNC_FAILED.

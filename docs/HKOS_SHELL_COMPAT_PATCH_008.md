@@ -1,0 +1,2 @@
+# Patch 008 — POSIX-style script subset
+Run `shscript FILE.sh [ARGS]` in Kinetic Terminal. Supports assignments, export (local only), echo, pwd, true, false, exit, $NAME, ${NAME}, $0–$9, $?, and nested `if true; then` / `if false; then` / `if test -e PATH; then`, else, fi. UTF-8 only. Limits: 64 KiB, 4096 lines, 128 variables, 16 nested conditions, 8192 expanded bytes. No external commands, loops, functions, pipes, escapes or full POSIX tokenization. Unsupported active statements fail. This is not Bash. Compilation and VM testing pending.

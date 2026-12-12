@@ -1,0 +1,2 @@
+# Live RAM mode
+Package operations tolerate only ENODEV from sync; other errors remain fatal. Signature checks unchanged. RAM-scaled per-user quota applies to all boot modes (quarter of managed RAM, 64 MiB minimum, 4 GiB maximum). File growth has a best-effort free-memory guard, not a global reservation. Test with run.ps1 -Volatile -MemoryMB 8192; run hk update twice, hk search bash, reboot and confirm temporary index disappears. Test persistent boot and disk error propagation separately. No compiler or VM available here.

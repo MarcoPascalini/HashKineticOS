@@ -1,0 +1,2 @@
+Stage 32: mixed ABI launch-order regression and CPU accounting diagnostics.
+Run mixrun /home/user/mixwin.exe /home/user/mixlinux and repeat with reverse appended. Run both on one and four vCPUs. Require MIXRUN PASS in all four cases. CPU ticks observed during overlap are diagnostic only: sleeping fixtures may receive no sampled ticks. Host watchdog mandatory. No kernel compilation or guest execution performed. This stage changes shell test orchestration only, not runtime compatibility APIs. Previous files and fixtures retained unchanged.

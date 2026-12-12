@@ -1,0 +1,1 @@
+Stage 112: stable UTF-16 command line shared with PEB process parameters; GetCurrentThreadStackLimits obtains bounds from kernel-owned worker metadata, not mutable TEB fields. Main-thread fixture checks both APIs. PE32 fixture compiled and linked on host; kernel and guest unverified. No new FS scheduler changes or complete NT layout claimed.

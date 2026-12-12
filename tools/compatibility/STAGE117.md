@@ -1,0 +1,1 @@
+Stage 117: PE32 TEB locale and floating-point software status layout, initial locale 0x0409, explicit TLS/FLS zeroing at worker publication under state lock. No full NT ABI, FLS callbacks, activation contexts or SMP qualification claimed. Kernel compilation not performed. Locale is a fixed default, not a configurable locale service.

@@ -1,0 +1,2 @@
+# Patch 28
+Experimental HKFS3 per-member free extent index, using ordered sparse ranges, checked 64-bit aligned allocation, splitting and coalescing, overlap rejection and constant-time free count. Caller must supply verified free ranges excluding metadata. No persistent tree, ownership verification, pooling, encryption or mount integration. Drive Properties reports experimental status. HKFS2 capacity gate unchanged. Tests added, not run; Rust and VirtualBox unavailable. Apply cumulative archive at project root.

@@ -1,0 +1,32 @@
+; Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+LIBRARY msvcrt.dll
+EXPORTS
+printf
+sprintf
+snprintf
+strlen
+strcmp
+strstr
+_strdup
+malloc
+free
+realloc
+memset
+memcpy
+strtol
+atoi
+getenv
+atexit
+exit
+fopen
+fclose
+fprintf
+fgets
+fwrite
+fseek
+ftell
+remove
+__iob_func
+puts
+__getmainargs
+_initterm

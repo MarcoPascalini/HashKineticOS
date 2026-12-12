@@ -1,0 +1,55 @@
+# Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+[package]
+name = "hkos-kernel"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+ecam-probe = []
+ecam-segment-scan = ["ecam-probe"]
+ecam-write-test = ["ecam-probe"]
+fault-test = []
+update-test-key = [] # QEMU update tests only: trust kernel/update-keys/test/*.pub
+bad-boot-info-test = []
+panic-test = []
+page-fault-test = []
+double-fault-test = []
+boot-screen-test = []
+boot-fail-test = ["boot-screen-test"] # acceptance only: Network stage reported Failed + 600 concurrent log lines
+boot-panic-test = [] # acceptance only: panic while the boot screen is up # reduced motion on and the boot screen held 6 s, for screenshot acceptance only
+ext4-write-test = ["dep:hkos-ext4"]
+experimental-ntfs-write = []
+ntfs-write-test = ["experimental-ntfs-write"]
+gfx-perf-test = [] # acceptance-only frame counters
+
+[dependencies]
+hkos-boot-abi = { path = "../boot-abi" }
+hkos-boot = { path = ".." }
+hkos-ext4 = { path = "../ext4", optional = true }
+font8x8 = { version = "0.3", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+chacha20 = "0.9"
+aes = "0.8"
+hmac = "0.12"
+ed25519-dalek = { version = "2", default-features = false, features = ["fast", "zeroize"] }
+aml = { package = "stable-aml", version = "0.0.3" }
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+fontdue = { version = "0.9.5", default-features = false, features = ["hashbrown"] }
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+
+[profile.dev]
+panic = "abort"
+opt-level = 1
+# Keep line tables for diagnostics without embedding full variable/type debug data in the boot ELF.
+# The UEFI loader bounds the kernel file to 64 MiB.
+debug = 1
+[profile.release]
+panic = "abort"
+debug = 1
+
+# Keep the optional large reference port's debug sections out of the boot ELF;
+# the UEFI loader accepts at most 64 MiB, while kernel symbols remain intact.
+[profile.dev.package.hkos-ext4]
+debug = false
+[profile.release.package.hkos-ext4]
+debug = false

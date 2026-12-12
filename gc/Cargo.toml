@@ -1,0 +1,6 @@
+# Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+[package]
+name = "hkos-gc"
+version = "0.1.0"
+edition = "2021"
+description = "Generational tracing collector for HKOS managed runtimes"

@@ -1,0 +1,266 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! Win32 GUI model for the HKOS Windows personality (no Wine): window classes, HWNDs, the per-thread
+//! message queue (MSG layout, WM_PAINT synthesis, WM_QUIT), update regions and the GDI subset that
+//! draws into each window's own 0xRRGGBB client surface (brushes, pens, rectangles, lines, pixels).
+//! Pure and host-tested; kernel/src/windows.rs binds it to user32/gdi32 and the desktop shows the surfaces.
+use alloc::{collections::{BTreeMap, VecDeque}, string::String, vec, vec::Vec};
+
+pub const WM_NULL: u32 = 0; pub const WM_CREATE: u32 = 1; pub const WM_DESTROY: u32 = 2; pub const WM_MOVE: u32 = 3;
+pub const WM_SIZE: u32 = 5; pub const WM_ACTIVATE: u32 = 6; pub const WM_SETFOCUS: u32 = 7; pub const WM_KILLFOCUS: u32 = 8;
+pub const WM_SETTEXT: u32 = 0x0C; pub const WM_PAINT: u32 = 0x0F; pub const WM_CLOSE: u32 = 0x10; pub const WM_QUIT: u32 = 0x12;
+pub const WM_ERASEBKGND: u32 = 0x14; pub const WM_SHOWWINDOW: u32 = 0x18; pub const WM_NCCREATE: u32 = 0x81; pub const WM_NCDESTROY: u32 = 0x82;
+pub const WM_KEYDOWN: u32 = 0x100; pub const WM_KEYUP: u32 = 0x101; pub const WM_CHAR: u32 = 0x102; pub const WM_COMMAND: u32 = 0x111;
+pub const WM_TIMER: u32 = 0x113; pub const WM_MOUSEMOVE: u32 = 0x200; pub const WM_LBUTTONDOWN: u32 = 0x201; pub const WM_LBUTTONUP: u32 = 0x202;
+pub const WM_RBUTTONDOWN: u32 = 0x204; pub const WM_RBUTTONUP: u32 = 0x205; pub const WM_MOUSEWHEEL: u32 = 0x20A; pub const WM_USER: u32 = 0x400;
+pub const WS_CHILD: u32 = 0x4000_0000; pub const WS_VISIBLE: u32 = 0x1000_0000;
+pub const CW_USEDEFAULT: i32 = 0x8000_0000u32 as i32;
+pub const SW_HIDE: u32 = 0;
+/// Default client size for CW_USEDEFAULT (HKOS places top-level windows itself).
+pub const DEFAULT_W: i32 = 640; pub const DEFAULT_H: i32 = 420; pub const MAX_DIM: i32 = 4096;
+/// Bounded per-program resources so a buggy or hostile program cannot exhaust kernel memory.
+pub const MAX_WINDOWS: usize = 256; pub const MAX_QUEUE: usize = 4096; pub const MAX_OBJECTS: usize = 8192;
+
+/// COLORREF (0x00BBGGRR) -> 0xRRGGBB.
+pub fn colorref(c: u32) -> u32 { ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF) }
+/// GetSysColor values HKOS reports (Kinetic Glass light client area), indexed by COLOR_*.
+pub fn sys_color(i: u32) -> u32 { match i { 5 | 15 => 0xF4F6FA, 8 | 18 => 0x111827, 13 => 0x3B82F6, 14 => 0xFFFFFF, 1 | 2 => 0x1C2A44, _ => 0xE5E7EB } }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Msg { pub hwnd: u64, pub message: u32, pub wparam: u64, pub lparam: u64, pub time: u32, pub x: i32, pub y: i32 }
+/// x64 MSG: hwnd@0, message@8, wParam@16, lParam@24, time@32, pt@36, lPrivate@44; 48 bytes.
+pub fn encode_msg(m: &Msg) -> [u8; 48] {
+    let mut b = [0u8; 48];
+    b[0..8].copy_from_slice(&m.hwnd.to_le_bytes()); b[8..12].copy_from_slice(&m.message.to_le_bytes());
+    b[16..24].copy_from_slice(&m.wparam.to_le_bytes()); b[24..32].copy_from_slice(&m.lparam.to_le_bytes());
+    b[32..36].copy_from_slice(&m.time.to_le_bytes()); b[36..40].copy_from_slice(&m.x.to_le_bytes()); b[40..44].copy_from_slice(&m.y.to_le_bytes()); b
+}
+pub fn decode_msg(b: &[u8]) -> Option<Msg> {
+    if b.len() < 48 { return None; }
+    let q = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap()); let d = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+    Some(Msg { hwnd: q(0), message: d(8), wparam: q(16), lparam: q(24), time: d(32), x: d(36) as i32, y: d(40) as i32 })
+}
+pub fn make_lparam(lo: i32, hi: i32) -> u64 { ((lo as u32 & 0xFFFF) | ((hi as u32 & 0xFFFF) << 16)) as u64 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Class { pub name: String, pub wndproc: u64, pub style: u32, pub background: u64, pub extra: u32 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Obj { Brush(u32), NullBrush, Pen { color: u32, width: i32, null: bool }, Font { height: i32 } }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dc { pub hwnd: u64, pub text: u32, pub bk: u32, pub opaque: bool, pub brush: u64, pub pen: u64, pub font: u64, pub pos: (i32, i32) }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Win {
+    pub hwnd: u64, pub class: String, pub title: String, pub style: u32, pub ex_style: u32, pub parent: u64,
+    pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub wndproc: u64, pub visible: bool, pub invalid: bool, pub erase: bool,
+    pub user_data: u64, pub id: u64, pub surface: Vec<u32>, pub generation: u64, pub background: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuiError { ClassExists, NoClass, TooMany, BadSize, NoWindow }
+
+pub struct Session {
+    pub classes: BTreeMap<String, Class>, pub wins: BTreeMap<u64, Win>, pub queue: VecDeque<Msg>, pub quit: Option<i32>,
+    pub objects: BTreeMap<u64, Obj>, pub dcs: BTreeMap<u64, Dc>, next_hwnd: u64, next_obj: u64, pub focus: u64,
+    /// Characters waiting for TranslateMessage: (virtual key, character) in arrival order.
+    pub chars: VecDeque<(u32, u32)>, pub timers: BTreeMap<(u64, u64), (u64, u64, u64)>,
+}
+
+/// Stock objects (GetStockObject index -> handle 0x8000_0000 | index).
+pub const STOCK_BASE: u64 = 0x8000_0000;
+fn stock(i: u64) -> Option<Obj> {
+    Some(match i { 0 => Obj::Brush(0xFFFFFF), 1 => Obj::Brush(0xC0C0C0), 2 => Obj::Brush(0x808080), 3 => Obj::Brush(0x404040), 4 => Obj::Brush(0), 5 => Obj::NullBrush,
+        6 => Obj::Pen { color: 0xFFFFFF, width: 1, null: false }, 7 => Obj::Pen { color: 0, width: 1, null: false }, 8 => Obj::Pen { color: 0, width: 1, null: true },
+        10..=17 => Obj::Font { height: 16 }, 18 => Obj::Brush(0xFFFFFF), 19 => Obj::Pen { color: 0, width: 1, null: false }, _ => return None })
+}
+
+impl Default for Session { fn default() -> Self { Self::new() } }
+impl Session {
+    pub fn new() -> Self { Self { classes: BTreeMap::new(), wins: BTreeMap::new(), queue: VecDeque::new(), quit: None, objects: BTreeMap::new(), dcs: BTreeMap::new(), next_hwnd: 0x10010, next_obj: 0x20000, focus: 0, chars: VecDeque::new(), timers: BTreeMap::new() } }
+    pub fn register_class(&mut self, c: Class) -> Result<u16, GuiError> {
+        let key = c.name.to_ascii_lowercase(); if self.classes.contains_key(&key) { return Err(GuiError::ClassExists); }
+        if self.classes.len() >= 512 { return Err(GuiError::TooMany); }
+        self.classes.insert(key, c); Ok(0xC000 + self.classes.len() as u16)
+    }
+    pub fn class(&self, name: &str) -> Option<&Class> { self.classes.get(&name.to_ascii_lowercase()) }
+    /// CreateWindowEx bookkeeping: client size from the request (CW_USEDEFAULT -> HKOS default), surface allocated.
+    pub fn create(&mut self, class: &str, title: &str, style: u32, ex_style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, id: u64) -> Result<u64, GuiError> {
+        let c = self.class(class).ok_or(GuiError::NoClass)?.clone();
+        if self.wins.len() >= MAX_WINDOWS { return Err(GuiError::TooMany); }
+        let w = if w <= 0 { DEFAULT_W } else { w }; let h = if h <= 0 { DEFAULT_H } else { h };
+        if w > MAX_DIM || h > MAX_DIM { return Err(GuiError::BadSize); }
+        let (x, y) = (if x == CW_USEDEFAULT { 0 } else { x }, if y == CW_USEDEFAULT { 0 } else { y });
+        let hwnd = self.next_hwnd; self.next_hwnd += 2;
+        let bg = if c.background != 0 { c.background } else { 0 };
+        let fill = self.brush_color(bg).unwrap_or(0xFFFFFF);
+        self.wins.insert(hwnd, Win { hwnd, class: c.name.clone(), title: title.into(), style, ex_style, parent, x, y, w, h, wndproc: c.wndproc,
+            visible: style & WS_VISIBLE != 0, invalid: true, erase: true, user_data: 0, id, surface: vec![fill; (w * h) as usize], generation: 1, background: bg });
+        if parent == 0 && self.focus == 0 { self.focus = hwnd; }
+        Ok(hwnd)
+    }
+    /// Top-level windows the desktop should show.
+    pub fn shown(&self) -> impl Iterator<Item = &Win> { self.wins.values().filter(|w| w.visible && w.parent == 0) }
+    /// DestroyWindow order: the window, then its children (depth first). Callers send WM_DESTROY in this order.
+    pub fn destroy_order(&self, hwnd: u64) -> Vec<u64> {
+        let mut out = Vec::new(); if !self.wins.contains_key(&hwnd) { return out; }
+        let mut st = vec![hwnd];
+        while let Some(h) = st.pop() { out.push(h); for c in self.wins.values().filter(|w| w.parent == h) { st.push(c.hwnd); } }
+        out
+    }
+    pub fn remove(&mut self, hwnds: &[u64]) { for h in hwnds { self.wins.remove(h); self.dcs.retain(|_, d| d.hwnd != *h); self.timers.retain(|k, _| k.0 != *h); if self.focus == *h { self.focus = 0; } } }
+    pub fn post(&mut self, m: Msg) -> bool { if self.queue.len() >= MAX_QUEUE { return false; } self.queue.push_back(m); true }
+    pub fn post_quit(&mut self, code: i32) { self.quit = Some(code); }
+    /// GetMessage/PeekMessage order: posted messages, then WM_QUIT, then WM_PAINT for an invalid window.
+    /// `filter` is (hwnd, min, max) as in Win32 (0 = any). `remove` false peeks.
+    pub fn next(&mut self, filter: (u64, u32, u32), remove: bool, now: u32) -> Option<Msg> {
+        let (fh, lo, hi) = filter;
+        let ok = |m: &Msg| (fh == 0 || m.hwnd == fh) && ((lo == 0 && hi == 0) || (m.message >= lo && m.message <= hi));
+        if let Some(i) = self.queue.iter().position(ok) { return if remove { self.queue.remove(i) } else { self.queue.get(i).copied() }; }
+        if let Some(code) = self.quit { let m = Msg { message: WM_QUIT, wparam: code as u64, time: now, ..Msg::default() }; if ok(&m) { if remove { self.quit = None; } return Some(m); } }
+        let paint = self.wins.values().find(|w| w.visible && w.invalid && (fh == 0 || w.hwnd == fh)).map(|w| w.hwnd);
+        if let Some(h) = paint { let m = Msg { hwnd: h, message: WM_PAINT, time: now, ..Msg::default() }; if ok(&m) { return Some(m); } }
+        None
+    }
+    pub fn invalidate(&mut self, hwnd: u64, erase: bool) -> bool {
+        if hwnd == 0 { for w in self.wins.values_mut() { w.invalid = true; w.erase |= erase; } return true; }
+        match self.wins.get_mut(&hwnd) { Some(w) => { w.invalid = true; w.erase |= erase; true } None => false }
+    }
+    /// BeginPaint: returns (hdc, erase-requested) and validates the window.
+    pub fn begin_paint(&mut self, hwnd: u64) -> Option<(u64, bool)> {
+        let w = self.wins.get_mut(&hwnd)?; let erase = w.erase; w.invalid = false; w.erase = false;
+        let bg = w.background;
+        if erase { if let Some(c) = self.brush_color(bg) { let w = self.wins.get_mut(&hwnd).unwrap(); let (ww, hh) = (w.w, w.h); fill(&mut w.surface, ww, hh, 0, 0, ww, hh, c); } }
+        Some((self.get_dc(hwnd)?, erase))
+    }
+    pub fn get_dc(&mut self, hwnd: u64) -> Option<u64> {
+        if !self.wins.contains_key(&hwnd) { return None; }
+        let hdc = hwnd | 0x4000_0000;
+        self.dcs.entry(hdc).or_insert(Dc { hwnd, text: 0, bk: 0xFFFFFF, opaque: true, brush: STOCK_BASE, pen: STOCK_BASE | 7, font: STOCK_BASE | 13, pos: (0, 0) });
+        Some(hdc)
+    }
+    pub fn resize(&mut self, hwnd: u64, w: i32, h: i32) -> bool {
+        let w = w.clamp(1, MAX_DIM); let h = h.clamp(1, MAX_DIM); let bgc = self.wins.get(&hwnd).and_then(|x| self.brush_color(x.background)).unwrap_or(0xFFFFFF);
+        let Some(win) = self.wins.get_mut(&hwnd) else { return false };
+        if win.w == w && win.h == h { return false; }
+        let mut s = vec![bgc; (w * h) as usize];
+        for y in 0..h.min(win.h) { for x in 0..w.min(win.w) { s[(y * w + x) as usize] = win.surface[(y * win.w + x) as usize]; } }
+        win.surface = s; win.w = w; win.h = h; win.invalid = true; win.erase = true; win.generation += 1; true
+    }
+    pub fn add_object(&mut self, o: Obj) -> u64 { if self.objects.len() >= MAX_OBJECTS { return 0; } let h = self.next_obj; self.next_obj += 4; self.objects.insert(h, o); h }
+    pub fn object(&self, h: u64) -> Option<Obj> { if h & STOCK_BASE != 0 && h < STOCK_BASE + 32 { stock(h & 0xFF) } else { self.objects.get(&h).copied() } }
+    pub fn delete_object(&mut self, h: u64) -> bool { if h & STOCK_BASE != 0 { return true; } self.objects.remove(&h).is_some() }
+    /// A brush handle may also be a system color index + 1 (COLOR_WINDOW+1 etc.), as WNDCLASS.hbrBackground allows.
+    pub fn brush_color(&self, h: u64) -> Option<u32> {
+        if h == 0 { return None; } if h <= 31 { return Some(sys_color(h as u32 - 1)); }
+        match self.object(h)? { Obj::Brush(c) => Some(c), _ => None }
+    }
+    pub fn select(&mut self, hdc: u64, obj: u64) -> u64 {
+        let Some(o) = self.object(obj) else { return 0 }; let Some(dc) = self.dcs.get_mut(&hdc) else { return 0 };
+        let slot = match o { Obj::Brush(_) | Obj::NullBrush => &mut dc.brush, Obj::Pen { .. } => &mut dc.pen, Obj::Font { .. } => &mut dc.font };
+        core::mem::replace(slot, obj)
+    }
+    fn target(&mut self, hdc: u64) -> Option<(Dc, &mut Win)> { let dc = self.dcs.get(&hdc)?.clone(); let w = self.wins.get_mut(&dc.hwnd)?; w.generation += 1; Some((dc, w)) }
+    pub fn fill_rect(&mut self, hdc: u64, r: (i32, i32, i32, i32), brush: u64) -> bool {
+        let Some(c) = self.brush_color(brush) else { return false }; let Some((_, w)) = self.target(hdc) else { return false };
+        let (ww, hh) = (w.w, w.h); fill(&mut w.surface, ww, hh, r.0, r.1, r.2 - r.0, r.3 - r.1, c); true
+    }
+    /// Rectangle/Ellipse-free subset: Rectangle fills with the selected brush and outlines with the selected pen.
+    pub fn rectangle(&mut self, hdc: u64, r: (i32, i32, i32, i32)) -> bool {
+        let Some(dc) = self.dcs.get(&hdc).cloned() else { return false };
+        let brush = match self.object(dc.brush) { Some(Obj::Brush(c)) => Some(c), _ => None };
+        let pen = match self.object(dc.pen) { Some(Obj::Pen { color, width, null: false }) => Some((color, width.max(1))), _ => None };
+        let Some((_, w)) = self.target(hdc) else { return false }; let (ww, hh) = (w.w, w.h);
+        if let Some(c) = brush { fill(&mut w.surface, ww, hh, r.0, r.1, r.2 - r.0, r.3 - r.1, c); }
+        if let Some((c, t)) = pen { let (x, y, rw, rh) = (r.0, r.1, r.2 - r.0, r.3 - r.1);
+            fill(&mut w.surface, ww, hh, x, y, rw, t, c); fill(&mut w.surface, ww, hh, x, y + rh - t, rw, t, c); fill(&mut w.surface, ww, hh, x, y, t, rh, c); fill(&mut w.surface, ww, hh, x + rw - t, y, t, rh, c); }
+        true
+    }
+    pub fn set_pixel(&mut self, hdc: u64, x: i32, y: i32, c: u32) -> bool { let Some((_, w)) = self.target(hdc) else { return false }; if x >= 0 && y >= 0 && x < w.w && y < w.h { w.surface[(y * w.w + x) as usize] = c; } true }
+    pub fn get_pixel(&self, hdc: u64, x: i32, y: i32) -> Option<u32> { let w = self.wins.get(&self.dcs.get(&hdc)?.hwnd)?; if x >= 0 && y >= 0 && x < w.w && y < w.h { Some(w.surface[(y * w.w + x) as usize]) } else { None } }
+    pub fn move_to(&mut self, hdc: u64, x: i32, y: i32) -> Option<(i32, i32)> { let d = self.dcs.get_mut(&hdc)?; Some(core::mem::replace(&mut d.pos, (x, y))) }
+    /// LineTo with the selected pen (Bresenham, end point excluded as in GDI).
+    pub fn line_to(&mut self, hdc: u64, x1: i32, y1: i32) -> bool {
+        let Some(dc) = self.dcs.get(&hdc).cloned() else { return false };
+        let pen = match self.object(dc.pen) { Some(Obj::Pen { color, width, null }) => if null { None } else { Some((color, width.max(1))) }, _ => Some((0, 1)) };
+        if let Some(d) = self.dcs.get_mut(&hdc) { d.pos = (x1, y1); }
+        let Some((c, t)) = pen else { return true }; let Some((_, w)) = self.target(hdc) else { return false };
+        let (mut x, mut y) = dc.pos; let (dx, dy) = ((x1 - x).abs(), -(y1 - y).abs()); let (sx, sy) = (if x < x1 { 1 } else { -1 }, if y < y1 { 1 } else { -1 });
+        let mut err = dx + dy; let (ww, hh) = (w.w, w.h); let mut n = 0;
+        while (x, y) != (x1, y1) && n < 20000 { fill(&mut w.surface, ww, hh, x - (t - 1) / 2, y - (t - 1) / 2, t, t, c); let e2 = 2 * err; if e2 >= dy { err += dy; x += sx; } if e2 <= dx { err += dx; y += sy; } n += 1; }
+        true
+    }
+}
+
+/// Clipped solid fill on a w*h surface.
+pub fn fill(s: &mut [u32], w: i32, h: i32, x: i32, y: i32, rw: i32, rh: i32, c: u32) {
+    let (x0, y0) = (x.max(0), y.max(0)); let (x1, y1) = (x.saturating_add(rw).min(w), y.saturating_add(rh).min(h));
+    for yy in y0..y1 { for xx in x0..x1 { s[(yy * w + xx) as usize] = c; } }
+}
+
+/// Virtual-key code for an HKOS key character (letters as uppercase VK, digits, Enter/Esc/Back/Tab/Space).
+pub fn vk_for_char(ch: u8) -> u32 { match ch { b'a'..=b'z' => (ch - 32) as u32, b'A'..=b'Z' | b'0'..=b'9' | b' ' => ch as u32, b'\n' | b'\r' => 0x0D, 8 => 0x08, b'\t' => 0x09, 27 => 0x1B, _ => 0 } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sess() -> (Session, u64) {
+        let mut s = Session::new();
+        s.register_class(Class { name: "HKWin".into(), wndproc: 0x1000, style: 0, background: 6, extra: 0 }).unwrap(); // COLOR_WINDOW+1
+        let h = s.create("hkwin", "Hello", WS_VISIBLE, 0, CW_USEDEFAULT, CW_USEDEFAULT, 200, 100, 0, 0).unwrap(); (s, h)
+    }
+    #[test] fn msg_layout_round_trips() {
+        let m = Msg { hwnd: 0x10010, message: WM_KEYDOWN, wparam: 0x41, lparam: 7, time: 99, x: -3, y: 5 };
+        let b = encode_msg(&m); assert_eq!(b.len(), 48); assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), WM_KEYDOWN); assert_eq!(decode_msg(&b), Some(m));
+    }
+    #[test] fn class_names_case_insensitive_and_unique() {
+        let (mut s, _) = sess(); assert_eq!(s.register_class(Class { name: "HKWIN".into(), wndproc: 1, style: 0, background: 0, extra: 0 }), Err(GuiError::ClassExists));
+        assert_eq!(s.create("nope", "", 0, 0, 0, 0, 10, 10, 0, 0), Err(GuiError::NoClass));
+    }
+    #[test] fn create_uses_defaults_and_background() {
+        let mut s = Session::new(); s.register_class(Class { name: "a".into(), wndproc: 1, style: 0, background: 0, extra: 0 }).unwrap();
+        let h = s.create("a", "t", 0, 0, CW_USEDEFAULT, 0, CW_USEDEFAULT, 0, 0, 0).unwrap();
+        let w = &s.wins[&h]; assert_eq!((w.w, w.h, w.visible), (DEFAULT_W, DEFAULT_H, false)); assert_eq!(s.shown().count(), 0);
+        let (s2, h2) = sess(); assert_eq!(s2.wins[&h2].surface[0], sys_color(5)); assert_eq!(s2.shown().count(), 1);
+        assert_eq!(s.create("a", "t", 0, 0, 0, 0, 5000, 10, 0, 0), Err(GuiError::BadSize));
+    }
+    #[test] fn queue_order_posted_then_quit_then_paint() {
+        let (mut s, h) = sess();
+        assert_eq!(s.next((0, 0, 0), true, 0).unwrap().message, WM_PAINT); // newly created windows need painting
+        s.begin_paint(h).unwrap(); assert!(s.next((0, 0, 0), true, 0).is_none());
+        s.post(Msg { hwnd: h, message: WM_USER, ..Msg::default() }); s.post_quit(3); s.invalidate(h, false);
+        assert_eq!(s.next((0, 0, 0), false, 0).unwrap().message, WM_USER); // peek keeps it
+        assert_eq!(s.next((0, 0, 0), true, 0).unwrap().message, WM_USER);
+        let q = s.next((0, 0, 0), true, 0).unwrap(); assert_eq!((q.message, q.wparam), (WM_QUIT, 3));
+        assert_eq!(s.next((0, 0, 0), true, 0).unwrap().message, WM_PAINT);
+        assert_eq!(s.next((0, WM_KEYDOWN, WM_KEYUP), true, 0), None); // filter excludes WM_PAINT
+    }
+    #[test] fn begin_paint_erases_with_class_brush_and_validates() {
+        let (mut s, h) = sess(); let (dc, erase) = s.begin_paint(h).unwrap(); assert!(erase);
+        let red = s.add_object(Obj::Brush(colorref(0x0000FF))); assert!(s.fill_rect(dc, (10, 10, 20, 15), red));
+        assert_eq!(s.get_pixel(dc, 10, 10), Some(0xFF0000)); assert_eq!(s.get_pixel(dc, 20, 10), Some(sys_color(5))); assert_eq!(s.get_pixel(dc, 15, 15), Some(sys_color(5)));
+        assert!(!s.wins[&h].invalid);
+        assert!(!s.fill_rect(dc, (0, 0, 1, 1), 0x9999)); // unknown brush
+        assert!(s.fill_rect(dc, (-50, -50, 5000, 5000), red)); // clipped, no panic
+    }
+    #[test] fn rectangle_uses_selected_pen_and_brush_and_select_returns_old() {
+        let (mut s, h) = sess(); let dc = s.get_dc(h).unwrap();
+        let b = s.add_object(Obj::Brush(0x00FF00)); let p = s.add_object(Obj::Pen { color: 0x0000FF, width: 1, null: false });
+        assert_eq!(s.select(dc, b), STOCK_BASE); assert_eq!(s.select(dc, p), STOCK_BASE | 7);
+        s.rectangle(dc, (0, 0, 10, 10)); assert_eq!(s.get_pixel(dc, 0, 0), Some(0x0000FF)); assert_eq!(s.get_pixel(dc, 5, 5), Some(0x00FF00)); assert_eq!(s.get_pixel(dc, 9, 9), Some(0x0000FF));
+    }
+    #[test] fn lines_and_pixels() {
+        let (mut s, h) = sess(); let dc = s.get_dc(h).unwrap();
+        s.move_to(dc, 0, 0); s.line_to(dc, 10, 0); assert_eq!(s.get_pixel(dc, 9, 0), Some(0)); assert_ne!(s.get_pixel(dc, 10, 0), Some(0));
+        s.set_pixel(dc, 199, 99, 0x123456); assert_eq!(s.get_pixel(dc, 199, 99), Some(0x123456)); assert!(s.set_pixel(dc, 500, 500, 1));
+    }
+    #[test] fn destroy_includes_children_and_resize_keeps_pixels() {
+        let (mut s, h) = sess(); let c = s.create("hkwin", "child", WS_CHILD | WS_VISIBLE, 0, 0, 0, 10, 10, h, 7).unwrap();
+        assert_eq!(s.shown().count(), 1); assert_eq!(s.destroy_order(h), vec![h, c]);
+        let dc = s.get_dc(h).unwrap(); s.set_pixel(dc, 1, 1, 0xABCDEF); assert!(s.resize(h, 300, 50)); assert!(!s.resize(h, 300, 50));
+        assert_eq!(s.get_pixel(dc, 1, 1), Some(0xABCDEF)); assert!(s.wins[&h].invalid);
+        s.remove(&[h, c]); assert!(s.wins.is_empty()); assert!(s.dcs.is_empty());
+    }
+    #[test] fn colors_and_keys() { assert_eq!(colorref(0x00332211), 0x112233); assert_eq!(vk_for_char(b'a'), 0x41); assert_eq!(vk_for_char(b'\n'), 0x0D); assert_eq!(make_lparam(-1, 2), 0x2FFFF); }
+    #[test] fn queue_is_bounded() { let mut s = Session::new(); for _ in 0..MAX_QUEUE { assert!(s.post(Msg::default())); } assert!(!s.post(Msg::default())); }
+}

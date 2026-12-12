@@ -1,0 +1,4 @@
+# Stage 82
+Same-parent directory rename to an unused name is supported by the shared namespace engine, including Linux rename and Windows MoveFile. Cross-parent directory moves and directory replacement remain rejected to avoid cycles and unsafe locking. Native rm/rmdir now use kernel type checks under the parent lock. Windows CopyFile and MoveFile reject empty/invalid paths; unsupported MoveFileEx flags fail explicitly. No new entropy backend or foreign runtime. Kernel not compiled in this environment.
+
+Guest acceptance (fresh disposable directory): mkdir /home/user/s82-old; mv /home/user/s82-old /home/user/s82-new; rm /home/user/s82-new (must fail); rmdir /home/user/s82-new (must succeed). Verify existing destination is preserved on rename conflict. Run mixsuite /home/user. Test Windows MoveFileEx with unsupported flags and verify no mutation. Do not run destructive tests on real disks.

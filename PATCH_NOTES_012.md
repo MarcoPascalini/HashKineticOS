@@ -1,0 +1,3 @@
+# Patch 012 — bounded live FAT32 desktop preview
+Apply after patches 001–011. Complete replacement files included.
+File Manager preview now uses a read-only partition adapter for supported FAT32 mounts, after existing VFS permission checks. Live read failures do not fall back to cached content. Directory listings and other operations remain snapshots. No writes enabled. Preview is capped at 16 KiB; existing directory parser limits still apply. Not compiled or runtime tested. Test on disposable images, including removed devices and changed file contents. This is not full VFS dispatch or full read/write support.

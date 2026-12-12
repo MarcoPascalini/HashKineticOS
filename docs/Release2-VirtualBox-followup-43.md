@@ -1,0 +1,2 @@
+# Patch 43 — bounded native page lookup
+Existing HKFS2 read_file_page now resolves direct, indirect and double-indirect pointers without constructing a whole-file block list. Each selected pointer is range checked. This benefits existing page-cache/backing readers; it does not change ordinary VFS RAM staging or publish storage-backed destination files. Added a remount boundary regression test (not executed). Drive Properties updated. Restored user/src/bin/sh.rs omitted from Patch 42, from Patch 41. No Rust compiler or VM validation available.

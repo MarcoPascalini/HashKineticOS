@@ -1,0 +1,2 @@
+# 017X
+Adds jobclear (explicit completed-record discard), jobtest (retention, foreground collection and reclamation), help/completion and terminal discovery. Successful SIGKILL requests clear the shell's stop-request flag so jobwait can poll termination. jobclear discards retained exit codes and releases the group, including any remaining descendants, under existing group ownership policy. No Ctrl+Z implementation or graphical job panel in this increment. Runtime tests and compilation not performed.

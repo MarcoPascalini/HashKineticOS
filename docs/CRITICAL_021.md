@@ -1,0 +1,2 @@
+# Patch 021
+Package lock preflight propagates real storage failures; diskless ENODEV remains supported. Reject invalid UTF-8 index rather than allocating a lossy copy. E1000 partial DMA allocation cleanup before ring publication. Saturating canvas clip bounds. System Information reports free physical RAM in live mode. DNS avoids initial polling when configured. No new driver families or measured speed claims. Compile and runtime tests pending.

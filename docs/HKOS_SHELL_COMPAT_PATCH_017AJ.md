@@ -1,0 +1,3 @@
+# 017AJ — explicit suspension wait reason
+
+Native checkpoint blocking now publishes the generation, wait reason and blocked state under the scheduler lock. Ordinary prepare_block clears checkpoint metadata. Resume selects only explicit checkpoint waiters; parking diagnostics require that reason. Checkpoint metadata is cleared after schedule returns. Existing policy recheck and wakeup mechanism remain. Terminal jobinfo labels distinguish checkpoint waits from unrelated I/O. This is not an atomic SMP barrier and does not make arbitrary blocking syscalls interruptible. No new ABI. Compile and VM tests pending.

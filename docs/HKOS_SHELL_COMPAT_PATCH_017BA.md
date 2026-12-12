@@ -1,0 +1,2 @@
+# 017BA — parked group termination regression
+Adds parkedkilltest to the native shell, help, completion and graphical terminal discovery. It waits for three live tasks, requests stop, waits for three sampled parked tasks, terminates the group, checks rejection of late admission and waits for nonzero leader exit and zero active tasks. Bounded waits; group RAII cleanup retained. This is a regression test, not an atomic barrier or authorization certification. Run on four virtual CPUs. Compilation and execution not performed in authoring environment.

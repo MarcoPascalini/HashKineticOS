@@ -1,0 +1,358 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! Windows PE32+ (x86-64) executable parsing for the HKOS Windows personality (no Wine):
+//! headers, sections, imports and base relocations, all bounds-checked over untrusted bytes.
+//! Pure and host-tested; the kernel maps what this returns (kernel/src/windows.rs).
+use alloc::{string::String, vec::Vec};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeError { NotPe, NotX64, NotPe32Plus, BadHeader, BadSection, BadImport, BadReloc, Dll }
+
+pub const SCN_EXEC: u32 = 0x2000_0000; pub const SCN_READ: u32 = 0x4000_0000; pub const SCN_WRITE: u32 = 0x8000_0000;
+pub const SUBSYSTEM_GUI: u16 = 2; pub const SUBSYSTEM_CONSOLE: u16 = 3;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section { pub name: String, pub rva: u32, pub vsize: u32, pub raw_off: u32, pub raw_size: u32, pub flags: u32 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Symbol { Name(String), Ordinal(u16) }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Import { pub dll: String, pub symbol: Symbol, /// RVA of the IAT slot the loader fills.
+    pub iat_rva: u32 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub image_base: u64, pub entry_rva: u32, pub size_of_image: u32, pub size_of_headers: u32, pub subsystem: u16,
+    pub stack_reserve: u64, pub sections: Vec<Section>, pub imports: Vec<Import>, pub relocs: Vec<u32>, pub dynamic_base: bool,
+}
+
+fn u16_at(b: &[u8], o: usize) -> Option<u16> { Some(u16::from_le_bytes(b.get(o..o.checked_add(2)?)?.try_into().ok()?)) }
+fn u32_at(b: &[u8], o: usize) -> Option<u32> { Some(u32::from_le_bytes(b.get(o..o.checked_add(4)?)?.try_into().ok()?)) }
+fn u64_at(b: &[u8], o: usize) -> Option<u64> { Some(u64::from_le_bytes(b.get(o..o.checked_add(8)?)?.try_into().ok()?)) }
+
+/// File offset of an RVA inside a section's raw data (or the headers).
+pub fn rva_to_off(img: &Image, rva: u32) -> Option<usize> {
+    if rva < img.size_of_headers { return Some(rva as usize); }
+    let s = img.sections.iter().find(|s| rva >= s.rva && (rva as u64) < s.rva as u64 + s.vsize.max(s.raw_size) as u64)?;
+    let d = rva - s.rva; if d >= s.raw_size { return None; }
+    Some(s.raw_off.checked_add(d)? as usize)
+}
+/// Require the entire range to reside in one file-backed section or headers.
+fn raw_range(img: &Image, rva: u32, len: u32) -> Option<usize> {
+    let end = rva.checked_add(len)?;
+    if rva < img.size_of_headers { return (end <= img.size_of_headers).then_some(rva as usize); }
+    let section = img.sections.iter().find(|s| rva >= s.rva && end <= s.rva.checked_add(s.raw_size).unwrap_or(0))?;
+    Some(section.raw_off.checked_add(rva - section.rva)? as usize)
+}
+fn cstr(b: &[u8], off: usize, max: usize) -> Option<String> {
+    let s = b.get(off..)?; let n = s.iter().take(max).position(|&c| c == 0)?;
+    core::str::from_utf8(&s[..n]).ok().map(String::from)
+}
+
+/// Import strings must terminate within their own file-backed RVA range.
+fn raw_cstr(b: &[u8], img: &Image, rva: u32, max: usize) -> Option<String> {
+    let end = if rva < img.size_of_headers { img.size_of_headers } else {
+        img.sections.iter().find_map(|s| {
+            let end = s.rva.checked_add(s.raw_size)?;
+            (rva >= s.rva && rva < end).then_some(end)
+        })?
+    };
+    let len = max.min((end - rva) as usize);
+    let off = raw_range(img, rva, len as u32)?;
+    cstr(b.get(off..off.checked_add(len)?)?, 0, len)
+}
+
+pub fn parse(b: &[u8]) -> Result<Image, PeError> { parse_kind(b, false) }
+pub fn parse_library(b: &[u8]) -> Result<Image, PeError> { parse_kind(b, true) }
+fn parse_kind(b: &[u8], library: bool) -> Result<Image, PeError> {
+    if b.len() < 0x40 || &b[..2] != b"MZ" { return Err(PeError::NotPe); }
+    let pe = u32_at(b, 0x3c).ok_or(PeError::NotPe)? as usize;
+    if pe > b.len().saturating_sub(24) || b.get(pe..pe + 4) != Some(b"PE\0\0") { return Err(PeError::NotPe); }
+    let coff = pe + 4;
+    if u16_at(b, coff) != Some(0x8664) { return Err(PeError::NotX64); }
+    let nsec = u16_at(b, coff + 2).ok_or(PeError::BadHeader)? as usize; let opt_size = u16_at(b, coff + 16).ok_or(PeError::BadHeader)? as usize;
+    let chars = u16_at(b, coff + 18).ok_or(PeError::BadHeader)?;
+    if (chars & 0x2000 != 0) != library { return Err(PeError::Dll); }
+    let opt = coff + 20;
+    if u16_at(b, opt) != Some(0x20b) { return Err(PeError::NotPe32Plus); }
+    if opt.checked_add(opt_size).is_none_or(|end| end > b.len()) || opt_size < 112 || nsec == 0 || nsec > 96 { return Err(PeError::BadHeader); }
+    let g32 = |o: usize| u32_at(b, opt + o).ok_or(PeError::BadHeader); let g64 = |o: usize| u64_at(b, opt + o).ok_or(PeError::BadHeader);
+    let entry_rva = g32(16)?; let image_base = g64(24)?; let sect_align = g32(32)?; let size_of_image = g32(56)?; let size_of_headers = g32(60)?;
+    let subsystem = u16_at(b, opt + 68).ok_or(PeError::BadHeader)?; let dllchars = u16_at(b, opt + 70).ok_or(PeError::BadHeader)?;
+    let stack_reserve = g64(72)?; let ndirs = g32(108)? as usize;
+    if size_of_image % 4096 != 0 || image_base % 0x10000 != 0 || sect_align < 0x1000 || sect_align % 0x1000 != 0 || size_of_image == 0 || size_of_image > 1 << 30 || size_of_headers as usize > b.len() || size_of_headers >= size_of_image { return Err(PeError::BadHeader); }
+    let dir = |i: usize| -> Result<(u32, u32), PeError> { if i >= ndirs || 112 + i * 8 + 8 > opt_size { return Ok((0, 0)); } Ok((g32(112 + i * 8)?, g32(116 + i * 8)?)) };
+    if ndirs > (opt_size - 112) / 8 { return Err(PeError::BadHeader); }
+    let st = opt + opt_size;
+    if st.checked_add(nsec * 40).is_none_or(|end| end > size_of_headers as usize) { return Err(PeError::BadHeader); }
+    let mut sections = Vec::new();
+    for i in 0..nsec {
+        let o = st + i * 40; let h = b.get(o..o + 40).ok_or(PeError::BadSection)?;
+        let name = String::from_utf8_lossy(&h[..8]).trim_end_matches('\0').into();
+        let s = Section { name, vsize: u32_at(h, 8).unwrap(), rva: u32_at(h, 12).unwrap(), raw_size: u32_at(h, 16).unwrap(), raw_off: u32_at(h, 20).unwrap(), flags: u32_at(h, 36).unwrap() };
+        let span = s.vsize.max(s.raw_size);
+        if s.rva % 0x1000 != 0 || s.rva < ((size_of_headers + 4095) & !4095) || s.rva.checked_add(span).is_none_or(|e| e > size_of_image) { return Err(PeError::BadSection); }
+        if s.raw_size != 0 && (s.raw_off as usize).checked_add(s.raw_size as usize).is_none_or(|e| e > b.len()) { return Err(PeError::BadSection); }
+        if sections.iter().any(|t: &Section| s.rva < t.rva + t.vsize.max(t.raw_size).max(1) && t.rva < s.rva + span.max(1)) { return Err(PeError::BadSection); }
+        sections.push(s);
+    }
+    let mut img = Image { image_base, entry_rva, size_of_image, size_of_headers, subsystem, stack_reserve, sections, imports: Vec::new(), relocs: Vec::new(), dynamic_base: dllchars & 0x40 != 0 };
+    if !(library && entry_rva == 0) && (entry_rva == 0 || !img.sections.iter().any(|s| s.flags & SCN_EXEC != 0 && entry_rva >= s.rva && entry_rva < s.rva + s.vsize.max(s.raw_size))) { return Err(PeError::BadHeader); }
+    // Imports: IMAGE_IMPORT_DESCRIPTOR[20 bytes] until all-zero.
+    let (irva, isize) = dir(1)?;
+    if irva != 0 && isize != 0 {
+        let mut terminated = false;
+        for k in 0..(isize as usize / 20).min(512) {
+            let rva = irva.checked_add((k * 20) as u32).ok_or(PeError::BadImport)?;
+            let o = raw_range(&img, rva, 20).ok_or(PeError::BadImport)?;
+            let d = b.get(o..o + 20).ok_or(PeError::BadImport)?;
+            let (ilt, name, iat) = (u32_at(d, 0).unwrap(), u32_at(d, 12).unwrap(), u32_at(d, 16).unwrap());
+            if d.iter().all(|&v| v == 0) { terminated = true; break; }
+            if name == 0 || iat == 0 { return Err(PeError::BadImport); }
+            let dll = raw_cstr(b, &img, name, 256).ok_or(PeError::BadImport)?.to_ascii_lowercase();
+            let lookup = if ilt != 0 { ilt } else { iat };
+            let mut thunk_terminated = false;
+            for j in 0..65536u32 {
+                let rva = lookup.checked_add(j * 8).ok_or(PeError::BadImport)?;
+                let eo = raw_range(&img, rva, 8).ok_or(PeError::BadImport)?;
+                let e = u64_at(b, eo).ok_or(PeError::BadImport)?;
+                if e == 0 { thunk_terminated = true; break; }
+                let symbol = if e & (1 << 63) != 0 { { if e & 0x7fff_ffff_ffff_0000 != 0 { return Err(PeError::BadImport); } Symbol::Ordinal(e as u16) } } else {
+                    let name_rva = u32::try_from(e).map_err(|_| PeError::BadImport)?;
+                    raw_range(&img, name_rva, 2).ok_or(PeError::BadImport)?;
+                    Symbol::Name(raw_cstr(b, &img, name_rva.checked_add(2).ok_or(PeError::BadImport)?, 512).ok_or(PeError::BadImport)?)
+                };
+                let iat_rva = iat.checked_add(j * 8).ok_or(PeError::BadImport)?;
+                if iat_rva as u64 + 8 > size_of_image as u64 { return Err(PeError::BadImport); }
+                img.imports.push(Import { dll: dll.clone(), symbol, iat_rva });
+            }
+            if !thunk_terminated { return Err(PeError::BadImport); }
+        }
+        if !terminated { return Err(PeError::BadImport); }
+    } else if irva != 0 || isize != 0 {
+        return Err(PeError::BadImport);
+    }
+    // Base relocations: blocks of (page rva, size, u16 entries); only DIR64 (10) and ABSOLUTE (0) exist on x64.
+    let (rrva, rsize) = dir(5)?;
+    if rrva != 0 && rsize != 0 {
+        let mut off = 0u32;
+        while rsize - off >= 8 {
+            let rva = rrva.checked_add(off).ok_or(PeError::BadReloc)?;
+            let o = raw_range(&img, rva, 8).ok_or(PeError::BadReloc)?;
+            let page = u32_at(b, o).ok_or(PeError::BadReloc)?; let bsz = u32_at(b, o + 4).ok_or(PeError::BadReloc)?;
+            if bsz < 8 || bsz > rsize - off || bsz % 2 != 0 { return Err(PeError::BadReloc); }
+            raw_range(&img, rva, bsz).ok_or(PeError::BadReloc)?;
+            for k in 0..((bsz - 8) / 2) as usize {
+                let e = u16_at(b, o + 8 + k * 2).ok_or(PeError::BadReloc)?;
+                match e >> 12 { 0 => {}, 10 => { let r = page.checked_add((e & 0xfff) as u32).ok_or(PeError::BadReloc)?; if r as u64 + 8 > size_of_image as u64 { return Err(PeError::BadReloc); } img.relocs.push(r); } _ => return Err(PeError::BadReloc) }
+            }
+            off += bsz;
+        }
+        if off != rsize { return Err(PeError::BadReloc); }
+    }
+    if (rrva == 0) != (rsize == 0) { return Err(PeError::BadReloc); }
+    Ok(img)
+}
+
+/// Lay the image out as it appears in memory (headers + sections, zero-filled), size_of_image bytes.
+pub fn layout(b: &[u8], img: &Image) -> Vec<u8> {
+    let mut m = alloc::vec![0u8; img.size_of_image as usize];
+    let h = (img.size_of_headers as usize).min(b.len()); m[..h].copy_from_slice(&b[..h]);
+    for s in &img.sections {
+        let n = s.raw_size.min(s.vsize.max(s.raw_size)) as usize; if n == 0 { continue; }
+        let n = n.min(m.len() - s.rva as usize);
+        m[s.rva as usize..s.rva as usize + n].copy_from_slice(&b[s.raw_off as usize..s.raw_off as usize + n]);
+    }
+    m
+}
+/// Apply DIR64 relocations for a load at `base`.
+pub fn relocate(mem: &mut [u8], img: &Image, base: u64) {
+    let delta = base.wrapping_sub(img.image_base); if delta == 0 { return; }
+    for &r in &img.relocs { let o = r as usize; let v = u64::from_le_bytes(mem[o..o + 8].try_into().unwrap()); mem[o..o + 8].copy_from_slice(&v.wrapping_add(delta).to_le_bytes()); }
+}
+/// Windows command line quoting (CommandLineToArgvW rules) for the argv HKOS passes.
+pub fn command_line(args: &[&str]) -> String {
+    let mut out = String::new();
+    for (i, a) in args.iter().enumerate() {
+        if i > 0 { out.push(' '); }
+        if !a.is_empty() && !a.contains([' ', '\t', '"']) { out.push_str(a); continue; }
+        out.push('"'); let mut bs = 0;
+        for c in a.chars() {
+            match c { '\\' => bs += 1, '"' => { for _ in 0..bs * 2 + 1 { out.push('\\'); } bs = 0; out.push('"'); } _ => { for _ in 0..bs { out.push('\\'); } bs = 0; out.push(c); } }
+        }
+        for _ in 0..bs * 2 { out.push('\\'); } out.push('"');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Minimal PE32+: headers at 0, .text at 0x1000 (exec), .data at 0x2000 with an import table
+    /// (kernel32.dll!ExitProcess) and one DIR64 relocation.
+    fn sample() -> Vec<u8> {
+        let mut b = alloc::vec![0u8; 0x600];
+        b[..2].copy_from_slice(b"MZ"); b[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        b[0x80..0x84].copy_from_slice(b"PE\0\0");
+        let c = 0x84; b[c..c + 2].copy_from_slice(&0x8664u16.to_le_bytes()); b[c + 2..c + 4].copy_from_slice(&2u16.to_le_bytes());
+        b[c + 16..c + 18].copy_from_slice(&240u16.to_le_bytes()); b[c + 18..c + 20].copy_from_slice(&0x22u16.to_le_bytes());
+        let o = c + 20; let p32 = |b: &mut Vec<u8>, at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        b[o..o + 2].copy_from_slice(&0x20bu16.to_le_bytes()); p32(&mut b, o + 16, 0x1000);
+        b[o + 24..o + 32].copy_from_slice(&0x1_4000_0000u64.to_le_bytes()); p32(&mut b, o + 32, 0x1000); p32(&mut b, o + 36, 0x200);
+        p32(&mut b, o + 56, 0x3000); p32(&mut b, o + 60, 0x200); b[o + 68..o + 70].copy_from_slice(&3u16.to_le_bytes()); b[o + 70..o + 72].copy_from_slice(&0x60u16.to_le_bytes());
+        b[o + 72..o + 80].copy_from_slice(&0x100000u64.to_le_bytes()); p32(&mut b, o + 108, 16);
+        p32(&mut b, o + 112 + 8, 0x2000); p32(&mut b, o + 116 + 8, 40); // import dir
+        p32(&mut b, o + 112 + 40, 0x2100); p32(&mut b, o + 116 + 40, 12); // reloc dir
+        let s = o + 240;
+        b[s..s + 5].copy_from_slice(b".text"); p32(&mut b, s + 8, 0x10); p32(&mut b, s + 12, 0x1000); p32(&mut b, s + 16, 0x200); p32(&mut b, s + 20, 0x200); p32(&mut b, s + 36, SCN_EXEC | SCN_READ);
+        let s = s + 40;
+        b[s..s + 5].copy_from_slice(b".data"); p32(&mut b, s + 8, 0x200); p32(&mut b, s + 12, 0x2000); p32(&mut b, s + 16, 0x200); p32(&mut b, s + 20, 0x400); p32(&mut b, s + 36, SCN_READ | SCN_WRITE);
+        b[0x200] = 0xc3;
+        let d = 0x400; // .data at file 0x400 = rva 0x2000
+        p32(&mut b, d, 0x2040); p32(&mut b, d + 12, 0x2060); p32(&mut b, d + 16, 0x2050); // ILT, name, IAT
+        b[d + 0x40..d + 0x48].copy_from_slice(&0x2070u64.to_le_bytes()); b[d + 0x50..d + 0x58].copy_from_slice(&0x2070u64.to_le_bytes());
+        b[d + 0x60..d + 0x6c].copy_from_slice(b"KERNEL32.dll"); b[d + 0x72..d + 0x7d].copy_from_slice(b"ExitProcess");
+        p32(&mut b, d + 0x100, 0x2000); p32(&mut b, d + 0x104, 12); b[d + 0x108..d + 0x10a].copy_from_slice(&0xa080u16.to_le_bytes());
+        b[d + 0x80..d + 0x88].copy_from_slice(&0x1_4000_1000u64.to_le_bytes());
+        b
+    }
+    #[test] fn parses_sections_imports_and_relocations() {
+        let b = sample(); let i = parse(&b).unwrap();
+        assert_eq!((i.image_base, i.entry_rva, i.subsystem, i.dynamic_base), (0x1_4000_0000, 0x1000, SUBSYSTEM_CONSOLE, true));
+        assert_eq!(i.sections.len(), 2);
+        assert_eq!(i.imports, alloc::vec![Import { dll: "kernel32.dll".into(), symbol: Symbol::Name("ExitProcess".into()), iat_rva: 0x2050 }]);
+        assert_eq!(i.relocs, alloc::vec![0x2080]);
+        let mut m = layout(&b, &i); assert_eq!(m[0x1000], 0xc3);
+        relocate(&mut m, &i, 0x7_0000_0000);
+        assert_eq!(u64::from_le_bytes(m[0x2080..0x2088].try_into().unwrap()), 0x7_0000_1000);
+    }
+    #[test] fn rejects_malformed_or_unsupported_images() {
+        let b = sample();
+        assert_eq!(parse(&b[..0x30]), Err(PeError::NotPe));
+        let mut x = b.clone(); x[0x84] = 0x4c; x[0x85] = 0x01; assert_eq!(parse(&x), Err(PeError::NotX64)); // i386
+        let mut x = b.clone(); x[0x98] = 0x0b; x[0x99] = 0x01; assert_eq!(parse(&x), Err(PeError::NotPe32Plus));
+        let mut x = b.clone(); x[0x97] |= 0x20; assert_eq!(parse(&x), Err(PeError::Dll)); // IMAGE_FILE_DLL (0x2000 high byte)
+        let mut x = b.clone(); let s = 0x98 + 240 + 40; x[s + 12..s + 16].copy_from_slice(&0x1000u32.to_le_bytes()); assert_eq!(parse(&x), Err(PeError::BadSection)); // overlap
+        let mut x = b.clone(); x[0x400 + 12..0x400 + 16].copy_from_slice(&0x9000u32.to_le_bytes()); assert_eq!(parse(&x), Err(PeError::BadImport));
+        let mut x = b.clone(); x[0x508..0x50a].copy_from_slice(&0x3080u16.to_le_bytes()); assert_eq!(parse(&x), Err(PeError::BadReloc)); // HIGHLOW is not x64
+        let mut x = b.clone(); x[0x98 + 16..0x98 + 20].copy_from_slice(&0x2000u32.to_le_bytes()); assert_eq!(parse(&x), Err(PeError::BadHeader)); // entry in data
+    }
+    #[test] fn library_requires_dll_flag_and_allows_no_entry() {
+        let mut b=sample(); b[0x97]|=0x20; b[0xa8..0xac].fill(0);
+        assert!(parse_library(&b).is_ok()); assert_eq!(parse(&b),Err(PeError::Dll));
+        assert_eq!(parse_library(&sample()),Err(PeError::Dll));
+    }
+    #[test] fn relocation_overflows_and_partial_blocks_are_rejected() {
+        let b = sample();
+        let mut x = b.clone(); x[0x500..0x504].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(parse(&x), Err(PeError::BadReloc));
+        let mut x = b.clone(); x[0x504..0x508].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(parse(&x), Err(PeError::BadReloc));
+        let mut x = b.clone(); x[0x98 + 116 + 40..0x98 + 120 + 40].copy_from_slice(&13u32.to_le_bytes());
+        assert_eq!(parse(&x), Err(PeError::BadReloc));
+    }
+    #[test] fn import_directory_requires_a_bounded_terminator() {
+        let b = sample();
+        let mut x = b.clone(); x[0x98 + 116 + 8..0x98 + 120 + 8].copy_from_slice(&20u32.to_le_bytes());
+        assert_eq!(parse(&x), Err(PeError::BadImport));
+        let mut x = b.clone(); x[0x98 + 116 + 8..0x98 + 120 + 8].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(parse(&x), Err(PeError::BadImport));
+    }
+    #[test] fn parses_a_real_clang_lld_link_executable() {
+        let b = include_bytes!("../../tests-fixtures/windows/hkwin.exe"); let i = parse(b).unwrap();
+        assert_eq!((i.image_base, i.subsystem, i.dynamic_base), (0x1_4000_0000, SUBSYSTEM_CONSOLE, true));
+        assert!(i.imports.iter().all(|m| m.dll == "kernel32.dll") && i.imports.len() >= 20);
+        assert!(i.imports.iter().any(|m| m.symbol == Symbol::Name("CreateFileA".into())));
+        assert!(!i.relocs.is_empty()); // the pointer table needs DIR64 fixups
+        let m = parse(include_bytes!("../../tests-fixtures/windows/hkmsg.exe")).unwrap();
+        assert!(m.imports.iter().any(|x| x.dll == "user32.dll" && x.symbol == Symbol::Name("TrackPopupMenu".into())));
+        let g = parse(include_bytes!("../../tests-fixtures/windows/hkgui.exe")).unwrap();
+        assert_eq!(g.subsystem, SUBSYSTEM_GUI);
+        for (d, n) in [("user32.dll", "CreateWindowExA"), ("user32.dll", "DispatchMessageA"), ("gdi32.dll", "Rectangle"), ("kernel32.dll", "OutputDebugStringA")] { assert!(g.imports.iter().any(|x| x.dll == d && x.symbol == Symbol::Name(n.into())), "{}", n); }
+        let c = parse(include_bytes!("../../tests-fixtures/windows/hkcrt.exe")).unwrap();
+        assert!(c.imports.iter().any(|x| x.dll == "msvcrt.dll" && x.symbol == Symbol::Name("printf".into())));
+    }
+    #[test] fn rejects_inconsistent_directory_and_header_sizes() {
+        let mut b = sample(); b[0x98+108..0x98+112].copy_from_slice(&17u32.to_le_bytes());
+        assert_eq!(parse(&b), Err(PeError::BadHeader));
+        let mut b = sample(); b[0x98+60..0x98+64].copy_from_slice(&0x100u32.to_le_bytes());
+        assert_eq!(parse(&b), Err(PeError::BadHeader));
+        let mut b = sample(); b[0x98+116+40..0x98+120+40].fill(0);
+        assert_eq!(parse(&b), Err(PeError::BadReloc));
+        let mut b = sample(); b[0x400+24] = 1;
+        assert_eq!(parse(&b), Err(PeError::BadImport));
+    }
+    #[test] fn command_line_quotes_like_windows() {
+        assert_eq!(command_line(&["C:\\a b\\x.exe", "plain", "say \"hi\"", "end\\"]), "\"C:\\a b\\x.exe\" plain \"say \\\"hi\\\"\" end\\");
+        assert_eq!(command_line(&["", "tail\\ x"]), "\"\" \"tail\\ x\"");
+    }
+}
+
+/// Read a PE32+ data directory without trusting the directory count.
+pub fn directory(b: &[u8], index: usize) -> Option<(u32,u32)> {
+    if index >= 16 { return None; }
+    if b.get(..2)? != b"MZ" { return None; }
+    let pe = u32_at(b,0x3c)? as usize;
+    if b.get(pe..pe.checked_add(4)?)? != b"PE\0\0" {return None;}
+    let opt = pe.checked_add(24)?;
+    let size = u16_at(b,opt-4)? as usize;
+    let header = b.get(opt..opt.checked_add(size)?)?;
+    let (count, start) = match u16_at(header,0)? {0x10b => (92,96),0x20b => (108,112),_=>return None};
+    if u32_at(header,count)? as usize <= index {return None;}
+    let off=start+index*8;
+    Some((u32_at(header,off)?,u32_at(header,off+4)?))
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportTarget { Direct(u32), Forward(String, Symbol) }
+/// Resolve a direct or bounded forwarded export from a laid-out image.
+pub fn export_target(mem: &[u8], dir: (u32,u32), symbol: &Symbol) -> Option<ExportTarget> {
+    let (rva,size)=dir; let d=rva as usize;
+    let end=rva.checked_add(size)?;
+    if rva==0 || size<40 || end as usize>mem.len() { return None; }
+    let base=u32_at(mem,d+16)?; let count=u32_at(mem,d+20)?;
+    let names=u32_at(mem,d+24)?; let funcs=u32_at(mem,d+28)? as usize;
+    let nt=u32_at(mem,d+32)? as usize; let ot=u32_at(mem,d+36)? as usize;
+    if count>65536 || names>65536 { return None; }
+    let idx=match symbol {
+        Symbol::Ordinal(o)=> (*o as u32).checked_sub(base)?,
+        Symbol::Name(name)=> { let mut found=None; for i in 0..names as usize {
+            let n=u32_at(mem,nt.checked_add(i*4)?)? as usize;
+            if cstr(mem,n,512).as_ref()==Some(name) { found=Some(u16_at(mem,ot.checked_add(i*2)?)? as u32); break; }
+        } found? }
+    };
+    if idx>=count { return None; }
+    let target=u32_at(mem,funcs.checked_add(idx as usize*4)?)?;
+    if target==0 || target as usize>=mem.len() { return None; }
+    if target>=rva && target<end {
+        let f=cstr(mem,target as usize,((end-target) as usize).min(512))?;
+        let (dll,name)=f.rsplit_once('.')?;
+        if dll.is_empty() || name.is_empty() || !dll.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b,b'_'|b'-'|b'.')) { return None; }
+        let sym=if let Some(n)=name.strip_prefix('#') { Symbol::Ordinal(n.parse().ok()?) } else { Symbol::Name(String::from(name)) };
+        return Some(ExportTarget::Forward(String::from(dll),sym));
+    }
+    Some(ExportTarget::Direct(target))
+}
+
+/// Direct-only API retained for existing callers.
+pub fn export(mem: &[u8], dir: (u32,u32), symbol: &Symbol) -> Option<u32> {
+    match export_target(mem,dir,symbol)? { ExportTarget::Direct(r)=>Some(r), _=>None }
+}
+#[cfg(test)]
+mod forward_tests {
+    use super::*;
+    #[test] fn bounded_forwarder() {
+        let mut b=[0u8;256];
+        for (o,v) in [(48,1u32),(52,1),(60,100),(100,120)] { b[o..o+4].copy_from_slice(&v.to_le_bytes()); }
+        b[120..134].copy_from_slice(b"KERNEL32.Sleep");
+        assert_eq!(export_target(&b,(32,120),&Symbol::Ordinal(1)),Some(ExportTarget::Forward(String::from("KERNEL32"),Symbol::Name(String::from("Sleep")))));
+        assert_eq!(export(&b,(32,120),&Symbol::Ordinal(1)),None);
+        assert_eq!(export_target(&b,(32,101),&Symbol::Ordinal(1)),None);
+    }
+}
+
+#[cfg(test)]
+mod offset_overflow_tests {
+    use super::*;
+    #[test] fn oversized_offsets_are_rejected() {
+        assert_eq!(u16_at(&[], usize::MAX), None);
+        assert_eq!(u32_at(&[], usize::MAX), None);
+        assert_eq!(u64_at(&[], usize::MAX), None);
+    }
+}

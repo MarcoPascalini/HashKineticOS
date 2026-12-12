@@ -1,0 +1,4 @@
+# Stage 36 — Thread-local runtime state
+Windows callback continuations now use a map keyed by kernel TID, with per-thread nesting limits and exit cleanup. Callback stack arithmetic rejects underflow. Linux clone and fork inherit the calling thread's explicitly assigned name before scheduling the child, after user-memory setup succeeds. Default names still derive from process name.
+
+This is prerequisite work, not CreateThread support. Existing shared GUI/CRT state still requires concurrency review. No Rust toolchain or guest execution available in this environment. Run the existing mixed tests in both orders on 1 and 4 CPUs; additionally qualify nested callbacks, invalid callback stacks, PR_SET_NAME followed by clone/fork and independent child renaming. Preserve existing source changes when merging.

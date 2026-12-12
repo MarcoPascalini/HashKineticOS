@@ -1,0 +1,2 @@
+# Patch 049
+Adds a real initial PCI discovery stage before AP startup and driver binding. Ready means enumeration completed, not that drivers are operational. Counts PCI controller classes, not attached peripherals. Existing storage/network/input/shell stages retain their semantics. Boot report includes discovery and percentage. No USB/Bluetooth driver or automount changes. Rust and runtime tests not run. Tiny-screen layout remains unverified.

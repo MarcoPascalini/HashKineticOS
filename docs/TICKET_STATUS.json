@@ -1,0 +1,5114 @@
+{
+  "basis": "As of 2026-12-12: 290 active tickets, ticket 001 closed after exhaustive Object match check, QEMU fstat/statx verification across all nine Object variants, and full debug/release builds, plus 8 verification-only obligations; 299 total obligations. Remaining tickets are not closed by this result.",
+  "tickets": [
+    {
+      "id": "001",
+      "title": "NEW-BUILD-01 Resolve non-exhaustive Object match",
+      "lane": "01",
+      "status": "complete",
+      "verified": true,
+      "evidence": [
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib: 421 passed, 0 failed, 2 ignored",
+        "cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1: 16 passed, 0 failed",
+        "scripts/build-evidence.ps1 -Profile debug: passed (user, kernel, uefi loader, bios)",
+        "scripts/build-evidence.ps1 -Profile release: passed (user, kernel, uefi loader, bios)",
+        "test-boot.ps1 -NoBuild: passed (HKOS_LINUX_FSTAT_OK, HKOS_CORE_ARCH_OK, boot-512-4, boot-nohpet)",
+        "test-userspace.ps1 -NoBuild: passed",
+        "test-bios.ps1 -NoBuild: passed (bios-q35, bios-pc, bios-data-1, bios-data-2)"
+      ],
+      "notes": "kernel/src/linux.rs::object_kind covers all 9 process::Object variants (including Shm and Event); statx AT_EMPTY_PATH masks fd to 32 bits via statx_fd. Pure unit test object_fstat_and_statx_cover_all_variants and QEMU boot test linux::fstat_selftest (HKOS_LINUX_FSTAT_OK) both verify all 9 Object variants plus EBADF/EFAULT.",
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-01",
+      "code": [
+        "kernel/src/linux.rs",
+        "kernel/src/pure/linux_abi.rs",
+        "kernel/src/process.rs",
+        "kernel/src/selftest.rs"
+      ],
+      "test": [
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+        "cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1",
+        "scripts/build-evidence.ps1 -Profile debug",
+        "scripts/build-evidence.ps1 -Profile release",
+        "test-boot.ps1 -NoBuild",
+        "test-userspace.ps1 -NoBuild",
+        "test-bios.ps1 -NoBuild"
+      ],
+      "result": "verified_virtual"
+    },
+    {
+      "id": "002",
+      "title": "X-A ",
+      "lane": "01",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "marco (owner-review)",
+      "code": [
+        "STATUS.md",
+        "REQUIREMENTS.md",
+        "requirements-matrix.json",
+        "docs/TICKET_STATUS.json",
+        "scripts/source-baseline.py"
+      ],
+      "test": [
+        "scripts/source-baseline.py",
+        "scripts/test-dashboard-selftest.ps1"
+      ],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "003",
+      "title": "X-H ",
+      "lane": "01",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-01",
+      "code": [
+        "STATUS.md",
+        "REQUIREMENTS.md",
+        "requirements-matrix.json",
+        "bios/src/main.rs",
+        "user/src/bin/m102.rs"
+      ],
+      "test": [
+        "test-bios.ps1",
+        "test-m102.ps1",
+        "test-matrix.ps1"
+      ],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "004",
+      "title": "BUILD-01 Reproducible build",
+      "lane": "01",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-01",
+      "code": [
+        "scripts/build.ps1",
+        "scripts/build-evidence.ps1",
+        "scripts/hkos.ps1",
+        "rust-toolchain.toml",
+        ".github/workflows"
+      ],
+      "test": [
+        "scripts/build-evidence.ps1 -Profile debug",
+        "scripts/build-evidence.ps1 -Profile release"
+      ],
+      "evidence": [
+        "P \u2014 Cargo workspace, build-iso.ps1, scripts/build.ps1, run.ps1; no fresh build"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "005",
+      "title": "M1-A1 ",
+      "lane": "01",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-01",
+      "code": [
+        "scripts/package.ps1",
+        "scripts/preview-run.ps1",
+        "scripts/preview-integrity.ps1",
+        "PREVIEW.md",
+        "boot-abi/src/lib.rs"
+      ],
+      "test": [
+        "scripts/package.ps1",
+        "scripts/test-package.ps1",
+        "boot-abi: cargo test"
+      ],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "006",
+      "title": "M1-T1 Persistent Windows test dashboard",
+      "lane": "01",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-01",
+      "code": [
+        "scripts/test-dashboard.ps1",
+        "scripts/dashboard/index.html"
+      ],
+      "test": [
+        "scripts/test-dashboard-selftest.ps1"
+      ],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "007",
+      "title": "M1-T2 Real output and evidence",
+      "lane": "01",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-01",
+      "code": [
+        "scripts/test-dashboard.ps1",
+        "scripts/dashboard/step.ps1",
+        "scripts/dashboard/plan.json"
+      ],
+      "test": [
+        "scripts/test-dashboard-selftest.ps1"
+      ],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "008",
+      "title": "M1-T3 Viewable HKOS preview",
+      "lane": "01",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-01",
+      "code": [
+        "scripts/test-dashboard.ps1",
+        "scripts/dashboard/qmp.ps1",
+        "docs/dashboard-embedded-preview.md"
+      ],
+      "test": [
+        "scripts/test-dashboard-selftest.ps1"
+      ],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "009",
+      "title": "M1-T4 Practical run controls",
+      "lane": "01",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-01",
+      "code": [
+        "scripts/test-dashboard.ps1",
+        "scripts/dashboard/index.html"
+      ],
+      "test": [
+        "scripts/test-dashboard-selftest.ps1"
+      ],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "010",
+      "title": "M1-T5 Test the dashboard itself",
+      "lane": "01",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-01",
+      "code": [
+        "scripts/test-dashboard-selftest.ps1",
+        "scripts/test-dashboard.ps1"
+      ],
+      "test": [
+        "scripts/test-dashboard-selftest.ps1"
+      ],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "011",
+      "title": "TEST-01 Regression gate",
+      "lane": "01",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-01",
+      "code": [
+        "scripts/test.ps1",
+        "scripts/release-gate.ps1",
+        "tools/kernel-regressions/src/lib.rs"
+      ],
+      "test": [
+        "scripts/test.ps1",
+        "tools/kernel-regressions"
+      ],
+      "evidence": [
+        "P \u2014 scripts/test*.ps1, tools/kernel-regressions, qemu-acceptance"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "012",
+      "title": "X-B ",
+      "lane": "01",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "None; establish exact source hash and last-good preview.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "marco (owner-review)",
+      "code": [
+        "scripts/test.ps1",
+        "HARDWARE-TEST.md",
+        "COMPATIBILITY.md"
+      ],
+      "test": [
+        "scripts/test.ps1"
+      ],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "013",
+      "title": "BOOT-01 BIOS/UEFI, SMP",
+      "lane": "02",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-02",
+      "code": [
+        "src/main.rs",
+        "bios/src/main.rs",
+        "boot-abi/src/lib.rs",
+        "kernel/src/arch/smp.rs"
+      ],
+      "test": [
+        "test-boot.ps1",
+        "test-bios.ps1",
+        "test-matrix.ps1"
+      ],
+      "evidence": [
+        "I \u2014 src/, bios/, boot-abi/, arch/smp.rs; historical QEMU and Windows-host boot"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "014",
+      "title": "BOOT-02 Progress and branding",
+      "lane": "02",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-02",
+      "code": [
+        "kernel/src/ui/boot.rs",
+        "kernel/src/pure/boot_progress.rs",
+        "kernel/src/pure/boot_log.rs"
+      ],
+      "test": [
+        "test-boot.ps1",
+        "kernel: boot_progress"
+      ],
+      "evidence": [
+        "P \u2014 ui/boot.rs, pure/boot_progress.rs; hardware stages"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "015",
+      "title": "G01-A ",
+      "lane": "02",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "marco (owner-review)",
+      "code": [
+        "src/main.rs",
+        "bios/src/main.rs",
+        "kernel/src/acpi.rs",
+        "kernel/src/arch/apic.rs"
+      ],
+      "test": [
+        "test-boot.ps1",
+        "test-bios.ps1",
+        "test-matrix.ps1"
+      ],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "016",
+      "title": "G01-B ",
+      "lane": "02",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "marco (owner-review)",
+      "code": [
+        "kernel/src/pure/pci_res.rs",
+        "kernel/src/drivers/pci.rs",
+        "kernel/src/pure/msi.rs",
+        "kernel/src/aml.rs",
+        "kernel/src/acpi.rs"
+      ],
+      "test": [],
+      "evidence": [],
+      "result": "partial"
+    },
+    {
+      "id": "017",
+      "title": "G01-C ",
+      "lane": "02",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "marco (owner-review)",
+      "code": [
+        "scripts/package.ps1",
+        "scripts/test-package.ps1",
+        "tools/mkliveusb",
+        "HARDWARE-TEST.md",
+        "COMPATIBILITY.md"
+      ],
+      "test": [
+        "scripts/package.ps1",
+        "scripts/test-package.ps1",
+        "test-live-usb.ps1",
+        "test-matrix.ps1"
+      ],
+      "evidence": [
+        "QEMU UEFI/BIOS/xHCI live USB image packaged and verified; boot/recovery checklist and hardware matrix updated; ARM64/Apple silicon kept as separate ports; physical PCs unqualified."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "018",
+      "title": "G01-D ",
+      "lane": "02",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-02",
+      "code": [
+        "docs/upstream-research.json",
+        "DECISIONS.md",
+        "rust-toolchain.toml",
+        "kernel/Cargo.toml",
+        "Cargo.toml"
+      ],
+      "test": [
+        "cargo test --locked --lib",
+        "cargo test --manifest-path boot-abi/Cargo.toml --locked",
+        "cargo test --manifest-path bios/Cargo.toml --locked --lib",
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+        "test-boot.ps1",
+        "test-bios.ps1"
+      ],
+      "evidence": [
+        "Evaluated rust-osdev/uefi-rs and rust-osdev/acpi; pinned stable-aml 0.0.3 (Cargo.lock) on Rust 1.95.0; port assumptions tested in host crates and QEMU UEFI/BIOS; physical firmware unqualified."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "019",
+      "title": "G01-E ",
+      "lane": "02",
+      "status": "partial",
+      "verified": true,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-02",
+      "code": [
+        "boot-abi/src/lib.rs",
+        "src/main.rs",
+        "src/lib.rs",
+        "bios/src/lib.rs",
+        "kernel/src/main.rs"
+      ],
+      "test": [
+        "cargo test --manifest-path boot-abi/Cargo.toml --locked",
+        "cargo test --locked --lib",
+        "cargo test --manifest-path bios/Cargo.toml --locked --lib",
+        "test-bad-boot-info.ps1",
+        "test-boot.ps1",
+        "test-bios.ps1"
+      ],
+      "evidence": [
+        "Hardened BootInfo::valid, mapped-range checks, from_ptr_checked, and descriptor extent/alignment validation across boot-abi, UEFI loader, BIOS loader, and kernel."
+      ],
+      "result": "verified_virtual"
+    },
+    {
+      "id": "020",
+      "title": "G01-F ",
+      "lane": "02",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-02",
+      "code": [
+        "kernel/src/drivers/pci.rs",
+        "kernel/src/pure/pci_res.rs",
+        "kernel/src/pure/msi.rs",
+        "kernel/src/mm/paging.rs",
+        "kernel/src/pure/aarch64.rs"
+      ],
+      "test": [
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+        "test-boot.ps1",
+        "test-nvme.ps1",
+        "test-usb.ps1"
+      ],
+      "evidence": [
+        "x86-64 PCI/BAR/ECAM/APIC/MMIO foundations verified in QEMU; ARM64 table/ECAM/GIC foundations unit-tested in pure/aarch64.rs; ARM64 runtime and approved physical machines remain pending."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "021",
+      "title": "M1-A10 High priority: creator-branded boot",
+      "lane": "02",
+      "status": "partial",
+      "verified": true,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-02",
+      "code": [
+        "kernel/src/ui/boot.rs",
+        "kernel/assets/brand.bin",
+        "kernel/src/pure/boot_progress.rs"
+      ],
+      "test": [
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib boot_progress",
+        "scripts/test-package.ps1",
+        "test-live-usb.ps1"
+      ],
+      "evidence": [
+        "Original HKOS logo + 'by Marco Pascalini' byline, OFL fonts, HKOS_BOOT_BRAND text equivalent, reduced motion, and 320x240..3840x2160 layout verified in preview and live-USB QEMU."
+      ],
+      "result": "verified_virtual"
+    },
+    {
+      "id": "022",
+      "title": "M1-A2 ",
+      "lane": "02",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "marco (owner-review)",
+      "code": [
+        "test-live-usb.ps1",
+        "test-boot.ps1",
+        "test-bios.ps1",
+        "scripts/test-package.ps1"
+      ],
+      "test": [
+        "test-boot.ps1",
+        "test-live-usb.ps1",
+        "test-usb.ps1",
+        "test-nvme.ps1",
+        "scripts/test-package.ps1"
+      ],
+      "evidence": [
+        "Windows-hosted QEMU UEFI/BIOS and xHCI live-USB boot with keyboard, mouse, storage, and display verified; physical PCs remain unqualified."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "023",
+      "title": "M1-A3 ",
+      "lane": "02",
+      "status": "partial",
+      "verified": true,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-02",
+      "code": [
+        "kernel/src/ui/boot.rs",
+        "kernel/src/pure/boot_progress.rs"
+      ],
+      "test": [
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib boot_progress",
+        "test-boot.ps1"
+      ],
+      "evidence": [
+        "Stage-driven startup screen (Pending/Loading/Ready/Warning/Unavailable/Failed), real progress bar, reduced motion (M), and details on request (D) verified in unit tests and QEMU UEFI."
+      ],
+      "result": "verified_virtual"
+    },
+    {
+      "id": "026",
+      "title": "M1-A8 High priority: readable controls and failures",
+      "lane": "02",
+      "status": "partial",
+      "verified": true,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-02",
+      "code": [
+        "kernel/src/ui/boot.rs",
+        "kernel/src/pure/boot_progress.rs",
+        "kernel/src/pure/boot_log.rs"
+      ],
+      "test": [
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib boot_progress",
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib boot_log",
+        "test-boot.ps1"
+      ],
+      "evidence": [
+        "Pause/scrollback/live/large-view/save-report controls, pinned LAST_FAIL, panic_screen, and non-blocking serial fallback verified in unit tests and QEMU UEFI."
+      ],
+      "result": "verified_virtual"
+    },
+    {
+      "id": "027",
+      "title": "M1-A9 High priority: boot-screen acceptance",
+      "lane": "02",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "marco (owner-review)",
+      "code": [
+        "kernel/src/ui/boot.rs",
+        "kernel/src/pure/boot_progress.rs",
+        "kernel/src/pure/boot_log.rs"
+      ],
+      "test": [
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib boot_",
+        "test-boot.ps1",
+        "test-live-usb.ps1",
+        "test-kernel-panic.ps1"
+      ],
+      "evidence": [
+        "Buffering, wrapping, clipping, scrollback, 320x240..3840x2160 layout, QEMU UEFI boot/desktop transition, and panic path verified; physical display profiles remain pending."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "028",
+      "title": "CORE-01 Scheduler and IPC",
+      "lane": "03",
+      "status": "partial",
+      "verified": true,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [
+        "kernel/src/sched.rs"
+      ],
+      "test": [
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib sched_policy",
+        "cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1",
+        "test-userspace.ps1",
+        "test-m102.ps1",
+        "test-safety.ps1"
+      ],
+      "evidence": [
+        "SMP stress, priority inheritance, futex owner-death, RT starvation cap, channel rollback, and exit cleanup verified; concurrent mixed ABI fixture suite (mixsuite) separate."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "029",
+      "title": "CORE-02 Memory and GC",
+      "lane": "03",
+      "status": "partial",
+      "verified": true,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [
+        "kernel/src/mm/vmm.rs"
+      ],
+      "test": [
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib buddy",
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib srat",
+        "test-userspace.ps1",
+        "test-m102.ps1"
+      ],
+      "evidence": [
+        "OOM/fork rollback, m103 memory pressure/swap, W^X, 2-node NUMA buddy allocation, and GC/leak tests verified; multithreaded huge-page TLB shootdown exclusion remains."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "030",
+      "title": "CORE-03 Interrupts and ACPI",
+      "lane": "03",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [
+        "docs/patch-065-qualification.md"
+      ],
+      "test": [
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib msi",
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib pci_route",
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib power_thermal",
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib pci_res",
+        "test-boot.ps1"
+      ],
+      "evidence": [
+        "IRQ/MSI lifecycle, bridge routing, SCI, and ACPI thermal/battery decoding verified in host tests and QEMU (boot-512-4, boot-nohpet); physical machine tests remain pending."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "031",
+      "title": "G02-A ",
+      "lane": "03",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "032",
+      "title": "G02-B ",
+      "lane": "03",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "033",
+      "title": "G02-C ",
+      "lane": "03",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "034",
+      "title": "G02-D ",
+      "lane": "03",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [
+        "kernel/src/process.rs",
+        "kernel/src/syscall.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "036",
+      "title": "G03-A ",
+      "lane": "03",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "037",
+      "title": "G03-B ",
+      "lane": "03",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "038",
+      "title": "G03-C ",
+      "lane": "03",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "039",
+      "title": "G03-D ",
+      "lane": "03",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "041",
+      "title": "G03-F ",
+      "lane": "03",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [
+        "kernel/src/mm/vmm.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "042",
+      "title": "G03-G ",
+      "lane": "03",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "043",
+      "title": "M1-B1 ",
+      "lane": "03",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "047",
+      "title": "FS-01 HKFS2 (1.0 P0)",
+      "lane": "04",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "code": [
+        "fs/persist.rs",
+        "pure/hkfs2.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 pure/hkfs2.rs, fs/persist.rs; journal/COW, snapshots, quotas; historical tests"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "048",
+      "title": "NEW-STOR-01 Storage-backed transfers",
+      "lane": "04",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "049",
+      "title": "NEW-STOR-02 Extended HKFS2",
+      "lane": "04",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "050",
+      "title": "FS-10 Disk management (1.0 P0)",
+      "lane": "04",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 Drive letters, cached filesystem usage, access labels and Properties; stale-node checks (060)."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "051",
+      "title": "FS-11 Persistence (1.0 P0)",
+      "lane": "04",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "code": [
+        "persist.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 persist.rs ROOTS only /home and /trash; package payload durability not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "052",
+      "title": "G04-A ",
+      "lane": "04",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "053",
+      "title": "G04-C ",
+      "lane": "04",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "054",
+      "title": "M1-B5 ",
+      "lane": "04",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "055",
+      "title": "VB-04 Disk",
+      "lane": "04",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "code": [
+        "disk_safety.rs",
+        "fs/persist.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 fs/persist.rs, disk_safety.rs: 256 MiB autoformat cap"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "056",
+      "title": "G06-D ",
+      "lane": "05",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-05",
+      "code": [
+        "kernel/src/pure/net.rs",
+        "kernel/src/tcp.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "057",
+      "title": "G06-E ",
+      "lane": "05",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-05",
+      "code": [
+        "kernel/src/tcp.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "058",
+      "title": "G07-D ",
+      "lane": "05",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-05",
+      "code": [
+        "kernel/src/random.rs",
+        "kernel/src/syscall.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "059",
+      "title": "CORE-04 Security",
+      "lane": "05",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-05",
+      "code": [
+        "SECURITY.md",
+        "audit.rs",
+        "process.rs",
+        "pure/authorization.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 audit.rs, pure/authorization.rs, process.rs, SECURITY.md"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "060",
+      "title": "CORE-05 Account isolation",
+      "lane": "05",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-05",
+      "code": [
+        "STATUS.md",
+        "pure/login.rs",
+        "ui/login.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 ui/login.rs, pure/login.rs; STATUS.md reports home path/ownership gaps"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "061",
+      "title": "G07-A ",
+      "lane": "05",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-05",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "062",
+      "title": "G07-C ",
+      "lane": "05",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-05",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "063",
+      "title": "M1-B2 ",
+      "lane": "05",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-05",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "064",
+      "title": "DRV-02 Virtual graphics",
+      "lane": "06",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [
+        "display.rs",
+        "virtio_gpu.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 virtio_gpu.rs, display.rs"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "065",
+      "title": "DRV-03 Storage controllers",
+      "lane": "06",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [
+        "ahci.rs",
+        "block.rs",
+        "nvme.rs",
+        "xhci.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 ahci.rs, nvme.rs, block.rs, xhci.rs"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "066",
+      "title": "DRV-04 Audio",
+      "lane": "06",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 PC speaker effects, hardware detection"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "067",
+      "title": "DRV-06 Device Manager",
+      "lane": "06",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 PCI inventory and desktop reports"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "068",
+      "title": "G05-A ",
+      "lane": "06",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "069",
+      "title": "G05-B ",
+      "lane": "06",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "070",
+      "title": "G05-C ",
+      "lane": "06",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "071",
+      "title": "G05-D ",
+      "lane": "06",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "072",
+      "title": "G05-E ",
+      "lane": "06",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "073",
+      "title": "G05-F ",
+      "lane": "06",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [
+        "kernel/src/pure/gpu.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "074",
+      "title": "G05-G ",
+      "lane": "06",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "075",
+      "title": "G05-H ",
+      "lane": "06",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "076",
+      "title": "G05-J ",
+      "lane": "06",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "077",
+      "title": "G05-M ",
+      "lane": "06",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "078",
+      "title": "M1-C4 ",
+      "lane": "06",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "079",
+      "title": "UI-05 Display and accessibility",
+      "lane": "06",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [
+        "drivers/display.rs",
+        "pure/typography.rs",
+        "ui/fb.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 ui/fb.rs, drivers/display.rs, pure/typography.rs"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "080",
+      "title": "VB-01 Graphics",
+      "lane": "06",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [
+        "drivers/display.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 drivers/display.rs: DISPI requires matching firmware base/format/size/stride; VirtIO 2D"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "081",
+      "title": "VB-03 Audio",
+      "lane": "06",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [
+        "ui/sound.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 ui/sound.rs PC speaker; PCI audio report, amber tray"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "082",
+      "title": "VB-05 USB",
+      "lane": "06",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-06",
+      "code": [
+        "drivers/xhci.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 drivers/xhci.rs BOT/UAS, port changes; no OHCI/EHCI driver identified"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "083",
+      "title": "CORE-07 Updates",
+      "lane": "07",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-07",
+      "code": [
+        "pure/update.rs",
+        "updater.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 pure/update.rs, updater.rs, tools/hkupdate; historical signed manifest tests"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "084",
+      "title": "CORE-08 Installer",
+      "lane": "07",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-07",
+      "code": [
+        "fs/persist.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 pure/installer*.rs, tools/hkinstall, mkliveusb, fs/persist.rs"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "085",
+      "title": "G11-A ",
+      "lane": "07",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-07",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "086",
+      "title": "G11-B ",
+      "lane": "07",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-07",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "087",
+      "title": "G11-C ",
+      "lane": "07",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-07",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "088",
+      "title": "M1-A4 ",
+      "lane": "07",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-07",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "090",
+      "title": "NEW-EXP-01 Multi-selection and batch copy",
+      "lane": "08",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [
+        "kernel/src/ui/desktop.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "Unqualified; inspect latest baseline"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "091",
+      "title": "NEW-EXP-02 Cut, conflict resolution and undo",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "092",
+      "title": "G09-A ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "093",
+      "title": "G09-B ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "094",
+      "title": "G09-E ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "095",
+      "title": "G10-A ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "096",
+      "title": "G10-B ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "097",
+      "title": "G10-C ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "098",
+      "title": "G10-D ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "099",
+      "title": "M1-C1 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "100",
+      "title": "M1-C10 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "101",
+      "title": "M1-C11 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "102",
+      "title": "M1-C12 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "103",
+      "title": "M1-C13 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "104",
+      "title": "M1-C14 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "105",
+      "title": "M1-C15 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "106",
+      "title": "M1-C16 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "107",
+      "title": "M1-C17 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "108",
+      "title": "M1-C18 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "109",
+      "title": "M1-C19 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "110",
+      "title": "M1-C2 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "111",
+      "title": "M1-C20 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "112",
+      "title": "M1-C21 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "113",
+      "title": "M1-C22 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "114",
+      "title": "M1-C23 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "115",
+      "title": "M1-C24 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "116",
+      "title": "M1-C3 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "117",
+      "title": "M1-C9 ",
+      "lane": "08",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "118",
+      "title": "UI-01 Desktop shell",
+      "lane": "08",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [
+        "appearance.rs",
+        "pure/workspaces.rs",
+        "theme.rs",
+        "ui/desktop.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 ui/desktop.rs, pure/workspaces.rs, appearance.rs, theme.rs"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "119",
+      "title": "UI-02 File Explorer",
+      "lane": "08",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 Live bounded FAT reads/copy-out, metadata refresh and access labels (012\u2013019, 065); foreign mutations disabled."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "120",
+      "title": "UI-03 Process Manager",
+      "lane": "08",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [
+        "pure/taskmgr.rs",
+        "ui/desktop.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 pure/taskmgr.rs, ui/desktop.rs"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "121",
+      "title": "UI-04 Terminal and input",
+      "lane": "08",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [
+        "console.rs",
+        "drivers/ps2.rs",
+        "linux_tty.rs",
+        "pure/keymap.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 console.rs, linux_tty.rs, pure/keymap.rs, drivers/ps2.rs"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "122",
+      "title": "VB-06 Desktop/login",
+      "lane": "08",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-08",
+      "code": [
+        "ui/desktop.rs",
+        "ui/login.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 ui/desktop.rs, ui/login.rs; pins and live-session changes"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "123",
+      "title": "CORE-06 Services and recovery",
+      "lane": "09",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [
+        "panic.rs",
+        "process.rs",
+        "updater.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 process.rs, panic.rs, updater.rs; no general isolated service supervisor verified"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "124",
+      "title": "G06-A ",
+      "lane": "09",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "125",
+      "title": "G06-B ",
+      "lane": "09",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "126",
+      "title": "G06-C ",
+      "lane": "09",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "127",
+      "title": "G08-A ",
+      "lane": "09",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "128",
+      "title": "G08-B ",
+      "lane": "09",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "129",
+      "title": "G08-C ",
+      "lane": "09",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "130",
+      "title": "G08-D ",
+      "lane": "09",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "131",
+      "title": "G08-E ",
+      "lane": "09",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "132",
+      "title": "M1-B3 ",
+      "lane": "09",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "133",
+      "title": "M1-B4 ",
+      "lane": "09",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "134",
+      "title": "NET-01 Wired networking",
+      "lane": "09",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [
+        "linux_net.rs",
+        "net.rs",
+        "tcp.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 net.rs, tcp.rs, linux_net.rs; E1000/RTL8139/VirtIO/PCnet"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "135",
+      "title": "NET-02 Settings and tray",
+      "lane": "09",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [
+        "pure/netcfg.rs",
+        "ui/desktop.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 pure/netcfg.rs, ui/desktop.rs"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "136",
+      "title": "PKG-01 Debian packages",
+      "lane": "09",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [
+        "pure/debpkg.rs",
+        "ui/programs.rs",
+        "user/src/bin/hk.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 user/src/bin/hk.rs, pure/debpkg.rs, ui/programs.rs"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "137",
+      "title": "PKG-02 Native packages",
+      "lane": "09",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [
+        "pure/hkpkg.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 pure/hkpkg.rs, tools/hkdata, package scripts"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "138",
+      "title": "VB-02 Network",
+      "lane": "09",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [
+        "drivers/pcnet.rs",
+        "nic.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "E \u2014 drivers/pcnet.rs and nic.rs; 059 START flag correction"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "139",
+      "title": "X-D ",
+      "lane": "09",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-09",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "140",
+      "title": "COMP-01 HKCompat (1.0 P1)",
+      "lane": "10",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [
+        "tools/compatibility/QUALIFICATION.md"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 tools/compatibility/QUALIFICATION.md; no complete GUI inventory verified"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "141",
+      "title": "G12-A ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "142",
+      "title": "G12-B ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "143",
+      "title": "G12-C ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "144",
+      "title": "G13-A ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "145",
+      "title": "G13-B ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "146",
+      "title": "G13-C ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "147",
+      "title": "G13-D ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "148",
+      "title": "G13-F ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "149",
+      "title": "G14-A ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "150",
+      "title": "G14-B ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "151",
+      "title": "G14-C ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "152",
+      "title": "G14-D ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "153",
+      "title": "G14-E ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "154",
+      "title": "G16-A ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "155",
+      "title": "G16-B ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "156",
+      "title": "G16-C ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "157",
+      "title": "LIN-01 ELF64 (1.0 P0)",
+      "lane": "10",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [
+        "linux.rs",
+        "pure/linux_abi.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 linux.rs, pure/linux_abi.rs; historical Debian/Fedora/Alpine smoke tests"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "158",
+      "title": "M1-C5 ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "159",
+      "title": "M1-D1 ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "160",
+      "title": "M1-D2 ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "161",
+      "title": "M1-D3 ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "162",
+      "title": "M1-D4 ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "163",
+      "title": "M1-D5 ",
+      "lane": "10",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "164",
+      "title": "UI-06 Browser",
+      "lane": "10",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 desktop App::Browser opens HTTPS text preview, not full browser"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "165",
+      "title": "UI-07 Daily applications",
+      "lane": "10",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 native shell and utility programs; full office/browser not qualified"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "166",
+      "title": "WIN-01 PE32+ (1.0 P0)",
+      "lane": "10",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [
+        "pure/pe.rs",
+        "windows.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 windows.rs, pure/pe.rs; import thunks and loader"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "167",
+      "title": "WIN-02 PE32 (1.0 P0)",
+      "lane": "10",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [
+        "windows32.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 windows32.rs: restricted console personality, 57 API entries"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "168",
+      "title": "WIN-03 NT ABI (1.0 P0)",
+      "lane": "10",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 x86 NT 6.1 build 7601; x64 GetVersion 10.0 build 19045"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "169",
+      "title": "WIN-04 Core exports (1.0 P0)",
+      "lane": "10",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [
+        "windows_exports.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 windows_exports.rs: 579 pairs (258 kernel32, 159 msvcrt, 126 user32, 36 gdi32)"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "170",
+      "title": "WIN-05 GUI/CRT (1.0 P0)",
+      "lane": "10",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-10",
+      "code": [
+        "pure/win32_gui.rs",
+        "win_crt.rs",
+        "win_user.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 win_user.rs, win_crt.rs, pure/win32_gui.rs"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "171",
+      "title": "CORE-09 Performance",
+      "lane": "11",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [
+        "BENCHMARKS.md",
+        "pure/damage.rs",
+        "sched.rs",
+        "ui/fb.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 pure/damage.rs, ui/fb.rs, sched.rs; BENCHMARKS.md no comparative results"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "172",
+      "title": "CORE-10 Legal release",
+      "lane": "11",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [
+        "LICENSES.md"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 LICENSES.md: repository license not selected; attributed ext4/crates"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "173",
+      "title": "G17-A ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "174",
+      "title": "G17-B ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "175",
+      "title": "G17-C ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "176",
+      "title": "G18-A ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "177",
+      "title": "G18-B ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "178",
+      "title": "G18-C ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "179",
+      "title": "G26-A ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "180",
+      "title": "G26-B ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "181",
+      "title": "G26-C ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "182",
+      "title": "G26-D ",
+      "lane": "11",
+      "status": "partial",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [
+        "scripts/package.ps1"
+      ],
+      "test": [],
+      "evidence": [
+        "Open checkbox; current qualification not established"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "183",
+      "title": "G26-E ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "184",
+      "title": "M1-C25 ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "185",
+      "title": "M1-C6 ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "186",
+      "title": "M1-C7 ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "187",
+      "title": "M1-C8 Creator identity",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "188",
+      "title": "PERF-01 Cold boot",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "189",
+      "title": "PERF-02 Kernel init",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "190",
+      "title": "PERF-03 Idle footprint",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "191",
+      "title": "PERF-04 Desktop latency",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "192",
+      "title": "PERF-05 Gaming",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "193",
+      "title": "PERF-06 I/O and compute",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "194",
+      "title": "REL-01 Reliability",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "195",
+      "title": "REL-02 Compatibility",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "196",
+      "title": "X-C ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "197",
+      "title": "X-E ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "198",
+      "title": "X-F ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "199",
+      "title": "X-G ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "200",
+      "title": "X-I ",
+      "lane": "11",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P0",
+      "dependency": "All preceding release-scope lanes; tests run throughout.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-11",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "201",
+      "title": "FS-02 FAT12/16 (2.0 P1)",
+      "lane": "12",
+      "status": "partial",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [
+        "fat32w.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "E \u2014 fat32w.rs: live bounded reads; offline short-name file/directory writes, growth and rename (060\u2013065). Explorer writes disabled."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "202",
+      "title": "FS-03 FAT32 (1.0 P1)",
+      "lane": "12",
+      "status": "partial",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [
+        "fat32w.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "E \u2014 fat32w.rs: live reads and offline create/replace/delete/rename/offset writes (001\u2013021); VFS writes disabled."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "203",
+      "title": "FS-04 exFAT (2.0 P1)",
+      "lane": "12",
+      "status": "partial",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [
+        "foreignfs.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 foreignfs.rs reader; bitmap usage reporting in My Computer/Properties (007); no writes."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "204",
+      "title": "FS-05 NTFS (2.0 P0)",
+      "lane": "12",
+      "status": "partial",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "E \u2014 Experimental native NTFS; bounded $Bitmap usage reporting in UI (009); ordinary writes gated."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "205",
+      "title": "FS-06 ext4 (2.0 P0)",
+      "lane": "12",
+      "status": "partial",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "E \u2014 Native ext4 experimental; superblock usage reporting in UI (008); production writes gated."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "206",
+      "title": "FS-07 Btrfs (3.0 P1)",
+      "lane": "12",
+      "status": "partial",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 Read-only subset; checked single-device CRC32C usage reporting (010); no writes."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "207",
+      "title": "FS-08 XFS (3.0 P1)",
+      "lane": "12",
+      "status": "partial",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 Read-only subset; bounded v4/v5 usage estimate (011); no log replay or writes."
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "208",
+      "title": "FS-09 APFS/HFS+ (3.0 P2)",
+      "lane": "12",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "209",
+      "title": "G04-B ",
+      "lane": "12",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "210",
+      "title": "G04-D ",
+      "lane": "12",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "211",
+      "title": "G07-B ",
+      "lane": "12",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "212",
+      "title": "M2-D ",
+      "lane": "12",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "213",
+      "title": "NEW-CRYPT-01 HKCrypt",
+      "lane": "12",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "214",
+      "title": "NEW-FS-01 Remaining filesystem families",
+      "lane": "12",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Lane 4; qualify each format independently before enabling writes.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-12",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "215",
+      "title": "DRV-01 Physical GPUs",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "216",
+      "title": "DRV-05 Wireless and Bluetooth",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "217",
+      "title": "DRV-07 Linux drivers (P0)",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "218",
+      "title": "DRV-08 Windows drivers (P0)",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "219",
+      "title": "G05-I ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "220",
+      "title": "G05-K ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "221",
+      "title": "G05-L ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "222",
+      "title": "G05-N ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "223",
+      "title": "G09-C ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "224",
+      "title": "G09-D ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "225",
+      "title": "G13-E ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "226",
+      "title": "G19-A ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "227",
+      "title": "G19-B ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "228",
+      "title": "G19-C ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "229",
+      "title": "G19-D ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "230",
+      "title": "G19-E ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "231",
+      "title": "G19-F ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "232",
+      "title": "G19-G ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "233",
+      "title": "GAME-01 Graphics APIs",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "234",
+      "title": "GAME-02 Input/audio",
+      "lane": "13",
+      "status": "partial",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 PS/2 and USB foundation, PC speaker"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "235",
+      "title": "GAME-03 Game runtime",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "236",
+      "title": "GAME-04 Gaming performance",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "237",
+      "title": "LIN-02 ELF32 (2.0 P0)",
+      "lane": "13",
+      "status": "partial",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [
+        "linux_abi.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "N \u2014 linux_abi.rs requires ELF class 2"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "238",
+      "title": "LIN-03 GUI (2.0 P0)",
+      "lane": "13",
+      "status": "partial",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [
+        "ui/linux_apps.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 ui/linux_apps.rs, Linux personality"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "239",
+      "title": "M2-A ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "240",
+      "title": "M2-B ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "241",
+      "title": "M2-C ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "242",
+      "title": "M2-E ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "243",
+      "title": "M3-A ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "244",
+      "title": "M3-B ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "245",
+      "title": "M3-C ",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "246",
+      "title": "PKG-03 Universal installer",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "247",
+      "title": "WIN-06 Registry/COM (2.0 P0)",
+      "lane": "13",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "248",
+      "title": "WIN-07 .NET (2.0 P0)",
+      "lane": "13",
+      "status": "partial",
+      "verified": false,
+      "priority": "P1",
+      "dependency": "Initial release gates; individual hardware and application qualification.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-13",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 tools/compatibility, tests/dotnet; historical host import diagnostic, not managed execution"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "249",
+      "title": "ACE-01 Compute orchestration (P1)",
+      "lane": "14",
+      "status": "partial",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 CPU feature/NUMA scheduling foundations; no unified HKACE verified"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "250",
+      "title": "ACE-02 Adaptive performance (P1)",
+      "lane": "14",
+      "status": "partial",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [
+        "sched.rs"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 sched.rs, damage tracking, memory pressure"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "251",
+      "title": "AI-01 HKIntelligence (P1)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "252",
+      "title": "DEV-01 Native SDK (P1)",
+      "lane": "14",
+      "status": "partial",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [
+        "I",
+        "P",
+        "E"
+      ],
+      "test": [],
+      "evidence": [
+        "P \u2014 user/ native runtime, tools/"
+      ],
+      "result": "partial"
+    },
+    {
+      "id": "253",
+      "title": "FAB-01 Private Compute Fabric (P2)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "254",
+      "title": "G15-A ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "255",
+      "title": "G15-B ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "256",
+      "title": "G15-C ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "257",
+      "title": "G15-D ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "258",
+      "title": "G20-A ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "259",
+      "title": "G20-B ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "260",
+      "title": "G20-C ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "261",
+      "title": "G21-A ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "262",
+      "title": "G21-B ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "263",
+      "title": "G22-A ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "264",
+      "title": "G22-B ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "265",
+      "title": "G23-A ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "266",
+      "title": "G23-B ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "267",
+      "title": "G24-A ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "268",
+      "title": "G24-B ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "269",
+      "title": "G25-A ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "270",
+      "title": "G25-B ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "271",
+      "title": "M3-D ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "272",
+      "title": "M4-A ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "273",
+      "title": "M4-B ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "274",
+      "title": "M4-C ",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "275",
+      "title": "MAC-01 Mach-O/Darwin (P0)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "276",
+      "title": "MAC-02 Frameworks (P1)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "277",
+      "title": "MAC-03 Architecture (P1)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "278",
+      "title": "MATH-01 HKMath (P1)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "279",
+      "title": "NEW-POOL-01 HKFS2 multi-device pools",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "280",
+      "title": "Q-01 Virtual QPU (P1)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "281",
+      "title": "Q-02 Physical QPU (P1)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "282",
+      "title": "Q-03 Hybrid compute (P1)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "283",
+      "title": "Q-04 Quantum SDK/UI (P1)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "284",
+      "title": "Q-05 Post-quantum security (P1)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "285",
+      "title": "UX-08 Cross-device (P2)",
+      "lane": "14",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "P2",
+      "dependency": "Qualified core; explicit resource and privacy boundaries.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-14",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "286",
+      "title": "R-01 Simulation research (R)",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "287",
+      "title": "R-02 Math discovery (R)",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "288",
+      "title": "R-03 Kernel research (R)",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "289",
+      "title": "R-04 Quantum advantage (R)",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "290",
+      "title": "R01-A ",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "291",
+      "title": "R02-A ",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "292",
+      "title": "R03-A ",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "293",
+      "title": "R04-A ",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "294",
+      "title": "R05-A ",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "295",
+      "title": "R06-A ",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "296",
+      "title": "R07-A ",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "297",
+      "title": "R08-A ",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "298",
+      "title": "R09-A ",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    },
+    {
+      "id": "299",
+      "title": "R10-A ",
+      "lane": "15",
+      "status": "not_reconciled",
+      "verified": false,
+      "priority": "R&D",
+      "dependency": "Independent; never blocks first release.",
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-15",
+      "code": [],
+      "test": [],
+      "evidence": [],
+      "result": "not_reconciled"
+    }
+  ],
+  "verification_only_register": [
+    {
+      "id": "024",
+      "title": "M1-A6 High priority: live boot terminal",
+      "lane": "02",
+      "priority": "P0",
+      "status": "verification_only",
+      "verified": false,
+      "code": [],
+      "test": [],
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-02",
+      "result": "verification_only (listed in HKOS2_Release4_Verification_Register.md)",
+      "evidence": [
+        "HKOS2_Release4_Verification_Register.md"
+      ],
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts."
+    },
+    {
+      "id": "025",
+      "title": "M1-A7 High priority: truthful live events",
+      "lane": "02",
+      "priority": "P0",
+      "status": "verification_only",
+      "verified": false,
+      "code": [],
+      "test": [],
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-02",
+      "result": "verification_only (listed in HKOS2_Release4_Verification_Register.md)",
+      "evidence": [
+        "HKOS2_Release4_Verification_Register.md"
+      ],
+      "dependency": "Lane 1; BootInfo, interrupts and platform contracts."
+    },
+    {
+      "id": "035",
+      "title": "G02-E Roll back process registration, handles, threads and address-space resources when `fork` o",
+      "lane": "03",
+      "priority": "P0",
+      "status": "verification_only",
+      "verified": false,
+      "code": [],
+      "test": [],
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "result": "verification_only (listed in HKOS2_Release4_Verification_Register.md)",
+      "evidence": [
+        "HKOS2_Release4_Verification_Register.md"
+      ],
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts."
+    },
+    {
+      "id": "040",
+      "title": "G03-E Propagate file-page writeback and quota errors through `MSYNC` and unmap; retain dirty dat",
+      "lane": "03",
+      "priority": "P0",
+      "status": "verification_only",
+      "verified": false,
+      "code": [],
+      "test": [],
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-03",
+      "result": "verification_only (listed in HKOS2_Release4_Verification_Register.md)",
+      "evidence": [
+        "HKOS2_Release4_Verification_Register.md"
+      ],
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts."
+    },
+    {
+      "id": "044",
+      "title": "G04-E Move synchronized-file bookkeeping to successful commit boundaries and make HKFS2 commit f",
+      "lane": "04",
+      "priority": "P0",
+      "status": "verification_only",
+      "verified": false,
+      "code": [],
+      "test": [],
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "result": "verification_only (listed in HKOS2_Release4_Verification_Register.md)",
+      "evidence": [
+        "HKOS2_Release4_Verification_Register.md"
+      ],
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts."
+    },
+    {
+      "id": "045",
+      "title": "G04-F Make quota accounting decrease on truncation and removal and charge the actual file owner ",
+      "lane": "04",
+      "priority": "P0",
+      "status": "verification_only",
+      "verified": false,
+      "code": [],
+      "test": [],
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "result": "verification_only (listed in HKOS2_Release4_Verification_Register.md)",
+      "evidence": [
+        "HKOS2_Release4_Verification_Register.md"
+      ],
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts."
+    },
+    {
+      "id": "046",
+      "title": "G04-G Enforce caller traversal/read permissions for indexing and search and explicit ownership/a",
+      "lane": "04",
+      "priority": "P0",
+      "status": "verification_only",
+      "verified": false,
+      "code": [],
+      "test": [],
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-04",
+      "result": "verification_only (listed in HKOS2_Release4_Verification_Register.md)",
+      "evidence": [
+        "HKOS2_Release4_Verification_Register.md"
+      ],
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts."
+    },
+    {
+      "id": "089",
+      "title": "M1-A5 Offer clean shutdown and reboot. Expose suspend only after it is actually working on the s",
+      "lane": "07",
+      "priority": "P0",
+      "status": "verification_only",
+      "verified": false,
+      "code": [],
+      "test": [],
+      "revision": "uncommitted (pending owner-reviewed Git baseline; scripts/source-baseline.py)",
+      "owner": "hkos-lane-07",
+      "result": "verification_only (listed in HKOS2_Release4_Verification_Register.md)",
+      "evidence": [
+        "HKOS2_Release4_Verification_Register.md"
+      ],
+      "dependency": "Lanes 4\u20136; durable storage and signature verification."
+    }
+  ]
+}

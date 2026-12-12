@@ -1,0 +1,2 @@
+# Ticket 010 — M1-T5
+Extended existing HTTP acceptance suite with gated live UTF-8 output, incremental offsets, overlapping start protection, synthetic preview concurrency, persisted summary checks and AutoStart. Evidence retained by default; use -RemoveEvidence to delete temporary fixtures. Synthetic preview is not QEMU qualification. PowerShell unavailable in authoring environment; run on Windows with pwsh -File scripts/test-dashboard-selftest.ps1. Browser scrollback and real QEMU concurrency remain manual acceptance requirements. Ticket remains open.

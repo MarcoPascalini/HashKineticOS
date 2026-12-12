@@ -1,0 +1,2 @@
+# 017BB — owner isolation regression
+Run `groupauthtest` in Kinetic Terminal, then `pipestatus`. The probe is a separate process and attempts foreign group signal, active count, stop/park snapshot, release and explicit admission. Expected ESRCH (-3) for owner-scoped queries/actions and EPERM (-1) for admission. The parent verifies its target is still alive and not held, then terminates and reaps it. RAII group cleanup on failure. This tests owner isolation, not cross-UID desktop authorization or an atomic SMP barrier. Compile and runtime tests pending.

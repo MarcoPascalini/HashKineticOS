@@ -1,0 +1,2 @@
+# Patch 021 — screenshot regression
+The old checker assumed an edge-aligned blue bar, green Start button and always-open terminal. Current desktop.rs uses an inset glass dock/full bar, cyan Start orb and developer-only automatic terminal. Check four sectors of the Start ring and separate desktop branding ring. Synthetic PPM tests cover both layouts and rejection cases. Actual Windows screenshot was not supplied; QEMU rerun required. This is a visual smoke check, not proof of taskbar interaction or full rendering correctness.

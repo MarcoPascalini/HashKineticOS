@@ -1,0 +1,2 @@
+# Patch 33
+Adds bounded read-only allocation-tree lookup via a caller-provided block reader. Validates checksums, generation, member, selected child boundaries, descending levels and ancestor references. Does not validate unvisited branches, global metadata ownership or provide mounted disk I/O. Caller must ensure stable generation. Legacy capacity policy unchanged from patch 32. Extended mounting and writes remain disabled. Regression test added; Rust and VM execution unavailable.

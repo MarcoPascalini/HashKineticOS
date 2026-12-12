@@ -1,0 +1,496 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! xHCI USB host controller (polled): root-port reset, slot/address setup,
+//! control transfers, HID boot-protocol keyboards and mice, and USB mass
+//! storage (Bulk-Only Transport, SCSI) exposed through the block layer.
+use crate::mm::{frame, phys_ptr};
+use crate::sync::SpinLock;
+use alloc::vec::Vec;
+use core::ptr::{read_volatile, write_volatile};
+
+const RING: usize = 256; // TRBs per ring (one 4 KiB frame); last is a Link TRB
+struct Ring { phys: u64, idx: usize, cycle: u32 }
+impl Ring {
+    fn new() -> Option<Ring> { let p = frame::alloc()?; unsafe { core::ptr::write_bytes(phys_ptr::<u8>(p), 0, 4096); } Some(Ring { phys: p, idx: 0, cycle: 1 }) }
+    /// Enqueue one TRB; returns its physical address.
+    fn push(&mut self, d0: u32, d1: u32, d2: u32, ctl: u32) -> u64 {
+        let at = self.phys + self.idx as u64 * 16;
+        unsafe { let t = phys_ptr::<u32>(at); write_volatile(t, d0); write_volatile(t.add(1), d1); write_volatile(t.add(2), d2); write_volatile(t.add(3), (ctl & !1) | self.cycle); }
+        self.idx += 1;
+        if self.idx == RING - 1 {
+            unsafe { let t = phys_ptr::<u32>(self.phys + (RING as u64 - 1) * 16);
+                write_volatile(t, self.phys as u32); write_volatile(t.add(1), (self.phys >> 32) as u32); write_volatile(t.add(2), 0);
+                write_volatile(t.add(3), (6 << 10) | (1 << 1) | self.cycle); } // Link TRB, toggle cycle
+            self.idx = 0; self.cycle ^= 1;
+        }
+        at
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)] enum Kind { Keyboard, Mouse }
+/// Where a device sits: route string below its root port, speed, transaction-translator (dw2) and hub info.
+#[derive(Clone, Copy)] struct Dev { route: u32, root: u32, speed: u32, tt: u32, hub_ports: u32, depth: u32 }
+impl Dev { const NONE: Dev = Dev { route: 0, root: 0, speed: 0, tt: 0, hub_ports: 0, depth: 0 }; }
+struct Uas { cmd_dci: u8, st_dci: u8, cmd: Ring, st: Ring, streams: bool }
+struct Msc { uas: Option<Uas>, slot: u8, in_dci: u8, out_dci: u8, in_ep: u8, out_ep: u8, in_ring: Ring, out_ring: Ring, buf: u64, small: u64, tag: u32, pub sectors: u64, pub model: alloc::string::String, gone: bool }
+struct Hid { slot: u8, dci: u8, kind: Kind, ring: Ring, buf: u64, prev: [u8; 8], pending: bool }
+struct Xhci { op: u64, rt: u64, db: u64, ports: u32, ctx64: bool, dcbaa: u64, cmd: Ring, ev: u64, ev_idx: usize, ev_cycle: u32,
+    ep0: [Option<Ring>; 256], hids: Vec<Hid>, mscs: Vec<Msc>, devs: [Dev; 256] }
+static HC: SpinLock<Vec<Xhci>> = SpinLock::new(Vec::new());
+
+fn r32(a: u64) -> u32 { unsafe { read_volatile(a as *const u32) } }
+fn w32(a: u64, v: u32) { unsafe { write_volatile(a as *mut u32, v) } }
+/// Busy wait (callers may hold HC; sleeping with it held would stall other users of the controller).
+fn spin_ms(ms: u64) { let end = crate::time::uptime_ms() + ms; while crate::time::uptime_ms() < end { core::hint::spin_loop(); } }
+fn w64(a: u64, v: u64) { w32(a, v as u32); w32(a + 4, (v >> 32) as u32); }
+
+struct Event { kind: u32, ptr: u64, code: u32, slot: u8, ep: u8, d2: u32 }
+impl Xhci {
+    fn next_event(&mut self) -> Option<Event> {
+        let t = phys_ptr::<u32>(self.ev + self.ev_idx as u64 * 16);
+        let ctl = unsafe { read_volatile(t.add(3)) };
+        if ctl & 1 != self.ev_cycle { return None; }
+        let e = unsafe { Event { kind: (ctl >> 10) & 0x3f, ptr: read_volatile(t) as u64 | (read_volatile(t.add(1)) as u64) << 32, d2: read_volatile(t.add(2)), code: read_volatile(t.add(2)) >> 24, slot: (ctl >> 24) as u8, ep: ((ctl >> 16) & 0x1f) as u8 } };
+        self.ev_idx += 1; if self.ev_idx == RING { self.ev_idx = 0; self.ev_cycle ^= 1; }
+        w64(self.rt + 0x20 + 0x18, (self.ev + self.ev_idx as u64 * 16) | 8);
+        Some(e)
+    }
+    /// Wait for a command/transfer completion matching `ptr`; HID events seen meanwhile are handled.
+    fn wait(&mut self, ptr: u64, ms: u64) -> Option<Event> {
+        let end = crate::time::uptime_ms() + ms;
+        loop {
+            while let Some(e) = self.next_event() { if (e.kind == 33 || e.kind == 32) && e.ptr == ptr { return Some(e); } if e.kind == 32 { self.hid_event(&e); } }
+            if crate::time::uptime_ms() > end { return None; }
+            core::hint::spin_loop();
+        }
+    }
+    fn command(&mut self, d0: u32, d1: u32, d2: u32, ctl: u32) -> Option<Event> {
+        let p = self.cmd.push(d0, d1, d2, ctl); w32(self.db, 0);
+        self.wait(p, 500).filter(|e| e.code == 1)
+    }
+    fn ctx(&self, base: u64, i: usize) -> *mut u32 { unsafe { phys_ptr::<u32>(base).add(i * if self.ctx64 { 16 } else { 8 }) } }
+    /// Control transfer on EP0. `data` = physical buffer, `len` bytes, `inp` = device-to-host.
+    fn control(&mut self, slot: u8, req_type: u8, req: u8, value: u16, index: u16, data: u64, len: u16) -> bool {
+        let inp = req_type & 0x80 != 0;
+        let Some(ring) = self.ep0[slot as usize].as_mut() else { return false; };
+        let trt = if len == 0 { 0 } else if inp { 3 } else { 2 };
+        ring.push(req_type as u32 | (req as u32) << 8 | (value as u32) << 16, index as u32 | (len as u32) << 16, 8, (2 << 10) | (1 << 6) | (trt << 16));
+        if len > 0 { ring.push(data as u32, (data >> 32) as u32, len as u32, (3 << 10) | if inp { 1 << 16 } else { 0 }); }
+        let st = ring.push(0, 0, 0, (4 << 10) | (1 << 5) | if len > 0 && inp { 0 } else { 1 << 16 });
+        w32(self.db + slot as u64 * 4, 1);
+        matches!(self.wait(st, 500), Some(e) if e.code == 1 || e.code == 13)
+    }
+    fn hid_event(&mut self, e: &Event) {
+        let Some(h) = self.hids.iter_mut().find(|h| h.slot == e.slot && h.dci == e.ep) else { return; };
+        h.pending = false;
+        if e.code == 1 || e.code == 13 {
+            let mut r = [0u8; 8]; unsafe { core::ptr::copy_nonoverlapping(phys_ptr::<u8>(h.buf), r.as_mut_ptr(), 8); }
+            match h.kind {
+                Kind::Keyboard => { let mut out = [0u8; 64]; let n = hkos_kernel::keymap::hid_report_diff(&h.prev, &r, &mut out); h.prev = r; for &b in &out[..n] { super::ps2::scancode(b); } }
+                Kind::Mouse => crate::ui::desktop::on_mouse(r[1] as i8 as i32, r[2] as i8 as i32, r[0] & 7),
+            }
+        }
+        let _ = e.d2;
+    }
+    fn requeue(&mut self) {
+        for h in self.hids.iter_mut() {
+            if h.pending { continue; }
+            h.ring.push(h.buf as u32, (h.buf >> 32) as u32, 8, (1 << 10) | (1 << 5) | (1 << 2));
+            h.pending = true; w32(self.db + h.slot as u64 * 4, h.dci as u32);
+        }
+    }
+
+    fn setup_port(&mut self, port: u32) -> Option<()> {
+        let pr = self.op + 0x400 + 0x10 * port as u64;
+        let sc = r32(pr);
+        if sc & 1 == 0 { return None; }
+        let keep = sc & !(0x00FE_0002u32); // don't write-1 to change bits or PED
+        w32(pr, keep | (1 << 4)); // port reset
+        let end = crate::time::uptime_ms() + 500;
+        while r32(pr) & (1 << 21) == 0 { if crate::time::uptime_ms() > end { break; } core::hint::spin_loop(); }
+        w32(pr, (r32(pr) & !0x0000_0002) | (1 << 21)); // clear PRC
+        let sc = r32(pr); if sc & 2 == 0 { return None; }
+        let speed = (sc >> 10) & 0xF;
+        while let Some(_) = self.next_event() {}
+        self.enumerate(Dev { route: 0, root: port + 1, speed, tt: 0, hub_ports: 0, depth: 0 })
+    }
+    /// Slot context dwords 0..2 for `slot` with `entries` context entries.
+    unsafe fn write_slot_ctx(&self, input: u64, slot: u8, entries: u32) {
+        let d = self.devs[slot as usize]; let s = self.ctx(input, 1);
+        write_volatile(s, d.route | (d.speed << 20) | if d.hub_ports > 0 { 1 << 26 } else { 0 } | (entries << 27));
+        write_volatile(s.add(1), (d.root << 16) | (d.hub_ports << 24));
+        write_volatile(s.add(2), d.tt);
+    }
+    /// Address and configure one device (root port or behind hubs); hubs recurse into their ports.
+    fn enumerate(&mut self, dev: Dev) -> Option<()> {
+        let (speed, port) = (dev.speed, dev.root - 1);
+        let slot = self.command(0, 0, 0, 9 << 10)?.slot;
+        if slot == 0 { return None; }
+        let out = frame::alloc()?; let input = frame::alloc()?;
+        for f in [out, input] { unsafe { core::ptr::write_bytes(phys_ptr::<u8>(f), 0, 4096); } }
+        unsafe { write_volatile(phys_ptr::<u64>(self.dcbaa).add(slot as usize), out); }
+        self.devs[slot as usize] = dev;
+        let ep0 = Ring::new()?;
+        let mps: u32 = match speed { 2 => 8, 1 => 64, 3 => 64, _ => 512 }; // LS, FS (64 after descriptor), HS, SS
+        unsafe {
+            write_volatile(self.ctx(input, 0).add(1), 0b11); // add slot + EP0
+            self.write_slot_ctx(input, slot, 1);
+            let e = self.ctx(input, 2); write_volatile(e.add(1), (3 << 1) | (4 << 3) | (mps << 16));
+            write_volatile(e.add(2), ep0.phys as u32 | 1); write_volatile(e.add(3), (ep0.phys >> 32) as u32); write_volatile(e.add(4), 8);
+        }
+        self.ep0[slot as usize] = Some(ep0);
+        self.command(input as u32, (input >> 32) as u32, 0, (11 << 10) | (slot as u32) << 24)?;
+        let buf = frame::alloc()?;
+        if !self.control(slot, 0x80, 6, 0x0100, 0, buf, 18) { crate::kprintln!("HKOS_USB port {} device descriptor failed", port + 1); return None; }
+        let dd = unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(buf), 18) };
+        let (vid, pid) = (u16::from_le_bytes([dd[8], dd[9]]), u16::from_le_bytes([dd[10], dd[11]]));
+        let is_hub = dd[4] == 9;
+        if !self.control(slot, 0x80, 6, 0x0200, 0, buf, 255) { return None; }
+        let cfg: Vec<u8> = unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(buf), 255) }.to_vec();
+        let total = (u16::from_le_bytes([cfg[2], cfg[3]]) as usize).min(255); let cfg_val = cfg[5];
+        let (mut iface, mut kind, mut ep) = (None, None, None);
+        let (mut msc, mut bin, mut bout) = (false, None, None);
+        // UAS (USB Attached SCSI): pipes identified by Pipe Usage descriptors (1 cmd, 2 status, 3 data-in, 4 data-out).
+        let (mut in_uas, mut uas_if) = (false, None::<(u8, u8)>); let mut uas: [Option<(u8, u16, u8)>; 5] = [None; 5]; let mut last_ep: Option<(u8, u16, u8)> = None;
+        let mut i = 0;
+        while i + 2 <= total && cfg[i] >= 2 {
+            match cfg[i + 1] {
+                4 if kind.is_none() && cfg[i + 5] == 3 && cfg[i + 6] == 1 => { iface = Some(cfg[i + 2]); kind = match cfg[i + 7] { 1 => Some(Kind::Keyboard), 2 => Some(Kind::Mouse), _ => None }; }
+                4 => { in_uas = cfg[i + 5] == 8 && cfg[i + 6] == 6 && cfg[i + 7] == hkos_kernel::usb_msc::PROTO_UAS; if in_uas && uas_if.is_none() { uas_if = Some((cfg[i + 2], cfg[i + 3])); } else if in_uas { in_uas = uas_if == Some((cfg[i + 2], cfg[i + 3])); }
+                    msc = cfg[i + 5] == hkos_kernel::usb_msc::CLASS && cfg[i + 6] == hkos_kernel::usb_msc::SUBCLASS_SCSI && cfg[i + 7] == hkos_kernel::usb_msc::PROTO_BOT && bin.is_none(); }
+                5 if in_uas && cfg[i + 3] & 3 == 2 => last_ep = Some((cfg[i + 2], u16::from_le_bytes([cfg[i + 4], cfg[i + 5]]) & 0x7FF, 0)),
+                0x30 if in_uas => if let Some(e) = last_ep.as_mut() { e.2 = cfg[i + 3] & 0x1F; },
+                0x24 if in_uas && (1..=4).contains(&cfg[i + 2]) => uas[cfg[i + 2] as usize] = last_ep,
+                5 if msc && cfg[i + 3] & 3 == 2 => { let e = (cfg[i + 2], u16::from_le_bytes([cfg[i + 4], cfg[i + 5]]) & 0x7FF); if cfg[i + 2] & 0x80 != 0 { bin.get_or_insert(e); } else { bout.get_or_insert(e); } }
+                5 if kind.is_some() && ep.is_none() && cfg[i + 2] & 0x80 != 0 && cfg[i + 3] & 3 == 3 => ep = Some((cfg[i + 2] & 0xF, u16::from_le_bytes([cfg[i + 4], cfg[i + 5]]) & 0x7FF, cfg[i + 6])),
+                _ => {}
+            }
+            i += cfg[i] as usize;
+        }
+        if is_hub { crate::kprintln!("HKOS_USB_HUB port={} route={:#x} slot={} speed={} id={:04x}:{:04x}", port + 1, dev.route, slot, speed, vid, pid); return self.setup_hub(slot, input, cfg_val); }
+        crate::kprintln!("HKOS_USB_DEVICE port={} route={:#x} slot={} speed={} id={:04x}:{:04x} hid={}", port + 1, dev.route, slot, speed, vid, pid,
+            match kind { Some(Kind::Keyboard) => "keyboard", Some(Kind::Mouse) => "mouse", None => "none" });
+        if let (Some(i), Some(o)) = (bin, bout) { if kind.is_none() { return self.setup_msc(slot, speed, port, input, cfg_val, i, o); } }
+        if let (Some(ifc), Some(c), Some(st), Some(di), Some(dout)) = (uas_if, uas[1], uas[2], uas[3], uas[4]) { if kind.is_none() { return self.setup_uas(slot, speed, port, input, cfg_val, ifc, [c, st, di, dout]); } }
+        let (Some(iface), Some(kind), Some((epn, mpsz, interval))) = (iface, kind, ep) else { return Some(()); };
+        if !self.control(slot, 0x00, 9, cfg_val as u16, 0, 0, 0) { return None; }
+        let _ = self.control(slot, 0x21, 0x0B, 0, iface as u16, 0, 0); // SET_PROTOCOL boot
+        let _ = self.control(slot, 0x21, 0x0A, 0, iface as u16, 0, 0); // SET_IDLE
+        let dci = epn * 2 + 1;
+        let ring = Ring::new()?;
+        let ival = match speed { 3 | 4 => (interval.clamp(1, 16) - 1) as u32, _ => { let mut f = interval.max(1) as u32 * 8; let mut l = 0; while f > 1 { f >>= 1; l += 1; } l.clamp(3, 10) } };
+        unsafe {
+            core::ptr::write_bytes(phys_ptr::<u8>(input), 0, 4096);
+            write_volatile(self.ctx(input, 0).add(1), 1 | (1 << dci));
+            self.write_slot_ctx(input, slot, dci as u32);
+            let e = self.ctx(input, 1 + dci as usize);
+            write_volatile(e, ival << 16); write_volatile(e.add(1), (3 << 1) | (7 << 3) | ((mpsz as u32) << 16));
+            write_volatile(e.add(2), ring.phys as u32 | 1); write_volatile(e.add(3), (ring.phys >> 32) as u32); write_volatile(e.add(4), 8 | ((mpsz as u32) << 16));
+        }
+        self.command(input as u32, (input >> 32) as u32, 0, (12 << 10) | (slot as u32) << 24)?;
+        let hb = frame::alloc()?;
+        self.hids.push(Hid { slot, dci, kind, ring, buf: hb, prev: [0; 8], pending: false });
+        Some(())
+    }
+
+    /// USB 2.0 / 3.x hub: mark the slot as a hub, power and reset each port, enumerate what is attached.
+    fn setup_hub(&mut self, slot: u8, input: u64, cfg_val: u8) -> Option<()> {
+        let d = self.devs[slot as usize];
+        if d.depth >= 5 { crate::kprintln!("HKOS_USB_HUB too deep"); return Some(()); }
+        if !self.control(slot, 0x00, 9, cfg_val as u16, 0, 0, 0) { return None; }
+        let ss = d.speed >= 4; let buf = frame::alloc()?;
+        if ss { let _ = self.control(slot, 0x20, 12, d.depth as u16, 0, 0, 0); } // SET_HUB_DEPTH
+        if !self.control(slot, 0xA0, 6, if ss { 0x2A00 } else { 0x2900 }, 0, buf, 12) { return None; }
+        let hd = unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(buf), 12) };
+        let (nports, pwr) = ((hd[2] as u32).min(15), hd[5] as u64 * 2);
+        let ttt = if d.speed == 3 { ((u16::from_le_bytes([hd[3], hd[4]]) >> 5) & 3) as u32 } else { 0 };
+        { let x = &mut self.devs[slot as usize]; x.hub_ports = nports; x.tt = (x.tt & 0xFFFF) | (ttt << 16); }
+        unsafe { core::ptr::write_bytes(phys_ptr::<u8>(input), 0, 4096); write_volatile(self.ctx(input, 0).add(1), 1); self.write_slot_ctx(input, slot, 1); }
+        // Evaluate Context: tell the xHC this slot is a hub (ports, TT think time).
+        self.command(input as u32, (input >> 32) as u32, 0, (13 << 10) | (slot as u32) << 24)?;
+        for p in 1..=nports { let _ = self.control(slot, 0x23, 3, 8, p as u16, 0, 0); } // PORT_POWER
+        crate::sched::sleep_ms(pwr.max(20) + 20);
+        crate::kprintln!("HKOS_USB_HUB_OK slot={} ports={}", slot, nports);
+        for p in 1..=nports {
+            let st = |hc: &mut Self| -> Option<u32> { if hc.control(slot, 0xA3, 0, 0, p as u16, buf, 4) { Some(unsafe { read_volatile(phys_ptr::<u32>(buf)) }) } else { None } };
+            let Some(v) = st(self) else { continue };
+            if v & 1 == 0 { continue; }
+            let _ = self.control(slot, 0x23, 3, 4, p as u16, 0, 0); // PORT_RESET
+            let mut v = 0; let end = crate::time::uptime_ms() + 500;
+            while crate::time::uptime_ms() < end { crate::sched::sleep_ms(10); if let Some(x) = st(self) { v = x; if x & (1 << 4) == 0 && x & 2 != 0 { break; } } }
+            for c in [20u16, 16] { let _ = self.control(slot, 0x23, 1, c, p as u16, 0, 0); } // clear C_PORT_RESET, C_PORT_CONNECTION
+            if v & 2 == 0 { crate::kprintln!("HKOS_USB_HUB port {} did not enable", p); continue; }
+            crate::sched::sleep_ms(10);
+            let speed = if ss { 4 } else if v & (1 << 9) != 0 { 2 } else if v & (1 << 10) != 0 { 3 } else { 1 };
+            // LS/FS device behind a HS hub uses that hub's transaction translator; deeper FS hubs inherit it.
+            let tt = if d.speed == 3 && speed < 3 { slot as u32 | (p << 8) } else if speed < 3 { d.tt & 0xFFFF } else { 0 };
+            let child = Dev { route: d.route | (p.min(15) << (4 * d.depth)), root: d.root, speed, tt, hub_ports: 0, depth: d.depth + 1 };
+            if self.enumerate(child).is_none() { crate::kprintln!("HKOS_USB_HUB port {} device setup failed", p); }
+        }
+        Some(())
+    }
+    fn setup_msc(&mut self, slot: u8, _speed: u32, port: u32, input: u64, cfg_val: u8, (iep, imps): (u8, u16), (oep, omps): (u8, u16)) -> Option<()> {
+        if !self.control(slot, 0x00, 9, cfg_val as u16, 0, 0, 0) { return None; }
+        let (in_dci, out_dci) = ((iep & 0xF) * 2 + 1, (oep & 0xF) * 2);
+        let (in_ring, out_ring) = (Ring::new()?, Ring::new()?);
+        unsafe {
+            core::ptr::write_bytes(phys_ptr::<u8>(input), 0, 4096);
+            write_volatile(self.ctx(input, 0).add(1), 1 | (1 << in_dci) | (1 << out_dci));
+            self.write_slot_ctx(input, slot, in_dci.max(out_dci) as u32);
+            for (dci, ty, mps, r) in [(in_dci, 6u32, imps, &in_ring), (out_dci, 2u32, omps, &out_ring)] {
+                let e = self.ctx(input, 1 + dci as usize);
+                write_volatile(e.add(1), (3 << 1) | (ty << 3) | ((mps as u32) << 16));
+                write_volatile(e.add(2), r.phys as u32 | 1); write_volatile(e.add(3), (r.phys >> 32) as u32); write_volatile(e.add(4), 3072);
+            }
+        }
+        self.command(input as u32, (input >> 32) as u32, 0, (12 << 10) | (slot as u32) << 24)?;
+        let buf = frame::alloc_order(4)?; let small = frame::alloc()?; // 64 KiB data (64 KiB aligned: no TRB boundary crossing), CBW/CSW page
+        self.mscs.push(Msc { uas: None, slot, in_dci, out_dci, in_ep: iep, out_ep: oep, in_ring, out_ring, buf, small, tag: 1, sectors: 0, model: alloc::string::String::new(), gone: false });
+        crate::kprintln!("HKOS_USB_MSC port={} slot={} bulk_in={:#x} bulk_out={:#x}", port + 1, slot, iep, oep);
+        Some(())
+    }
+    /// UAS device: configure the 4 bulk pipes; at SuperSpeed the status/data pipes use one stream (ID 1 = command tag).
+    fn setup_uas(&mut self, slot: u8, speed: u32, port: u32, input: u64, cfg_val: u8, (ifc, alt): (u8, u8), eps: [(u8, u16, u8); 4]) -> Option<()> {
+        if !self.control(slot, 0x00, 9, cfg_val as u16, 0, 0, 0) { return None; }
+        if alt != 0 && !self.control(slot, 0x01, 11, alt as u16, ifc as u16, 0, 0) { return None; }
+        let streams = speed >= 4;
+        if streams && eps[1..].iter().any(|e| e.2 == 0) { crate::kprintln!("HKOS_USB_UAS needs streams but device reports none"); return None; }
+        let dci = |a: u8| (a & 0xF) * 2 + if a & 0x80 != 0 { 1 } else { 0 };
+        let rings = [Ring::new()?, Ring::new()?, Ring::new()?, Ring::new()?];
+        let mut mask = 1u32; let mut maxd = 0;
+        unsafe {
+            core::ptr::write_bytes(phys_ptr::<u8>(input), 0, 4096);
+            for (k, e) in eps.iter().enumerate() {
+                let d = dci(e.0); mask |= 1 << d; maxd = maxd.max(d);
+                let c = self.ctx(input, 1 + d as usize); let ty = if e.0 & 0x80 != 0 { 6u32 } else { 2 };
+                write_volatile(c.add(1), (3 << 1) | (ty << 3) | ((e.1 as u32) << 16)); write_volatile(c.add(4), 3072);
+                if streams && k > 0 {
+                    // Primary stream context array: 4 entries (MaxPStreams=1), entry 1 = our ring, SCT=1, DCS=1.
+                    let sca = frame::alloc()?; core::ptr::write_bytes(phys_ptr::<u8>(sca), 0, 4096);
+                    write_volatile(phys_ptr::<u64>(sca + 16), rings[k].phys | (1 << 1) | 1);
+                    write_volatile(c, (1 << 10) | (1 << 15)); write_volatile(c.add(2), sca as u32); write_volatile(c.add(3), (sca >> 32) as u32);
+                } else { write_volatile(c.add(2), rings[k].phys as u32 | 1); write_volatile(c.add(3), (rings[k].phys >> 32) as u32); }
+            }
+            write_volatile(self.ctx(input, 0).add(1), mask);
+            self.write_slot_ctx(input, slot, maxd as u32);
+        }
+        self.command(input as u32, (input >> 32) as u32, 0, (12 << 10) | (slot as u32) << 24)?;
+        let [cmd, st, di, dout] = rings;
+        let buf = frame::alloc_order(4)?; let small = frame::alloc()?;
+        self.mscs.push(Msc { uas: Some(Uas { cmd_dci: dci(eps[0].0), st_dci: dci(eps[1].0), cmd, st, streams }), slot, in_dci: dci(eps[2].0), out_dci: dci(eps[3].0), in_ep: eps[2].0, out_ep: eps[3].0, in_ring: di, out_ring: dout, buf, small, tag: 1, sectors: 0, model: alloc::string::String::new(), gone: false });
+        crate::kprintln!("HKOS_USB_UAS port={} slot={} streams={}", port + 1, slot, streams);
+        Some(())
+    }
+    /// Wait until every TRB in `ptrs` completed; events are matched by TRB address (no lost completions when several are queued).
+    fn wait_all(&mut self, ptrs: &[u64], ms: u64) -> Option<Vec<Event>> {
+        let end = crate::time::uptime_ms() + ms; let mut got: Vec<Option<Event>> = ptrs.iter().map(|_| None).collect();
+        loop {
+            while let Some(e) = self.next_event() { if e.kind == 32 { if let Some(k) = ptrs.iter().position(|&p| p == e.ptr) { got[k] = Some(e); continue; } self.hid_event(&e); } }
+            if got.iter().all(|g| g.is_some()) { return Some(got.into_iter().map(|g| g.unwrap()).collect()); }
+            if crate::time::uptime_ms() > end { return None; }
+            core::hint::spin_loop();
+        }
+    }
+    /// One UAS command (tag/stream 1). Strict: transport error, non-GOOD status or short data = false.
+    fn uas_cmd(&mut self, m: usize, cdb: &[u8], inp: bool, len: u32) -> bool {
+        use hkos_kernel::usb_msc as u;
+        let (slot, small, buf, ddci) = { let x = &self.mscs[m]; (x.slot, x.small, x.buf, if inp { x.in_dci } else { x.out_dci }) };
+        let iu = u::uas_command_iu(1, cdb); unsafe { core::ptr::copy_nonoverlapping(iu.as_ptr(), phys_ptr::<u8>(small), 32); core::ptr::write_bytes(phys_ptr::<u8>(small + 256), 0, 64); }
+        let streams = self.mscs[m].uas.as_ref().unwrap().streams; let sid = if streams { 1u32 << 16 } else { 0 };
+        let st_dci = self.mscs[m].uas.as_ref().unwrap().st_dci; let cmd_dci = self.mscs[m].uas.as_ref().unwrap().cmd_dci;
+        let push_st = |hc: &mut Self| { let p = hc.mscs[m].uas.as_mut().unwrap().st.push((small + 256) as u32, ((small + 256) >> 32) as u32, 64, (1 << 10) | (1 << 5) | (1 << 2)); w32(hc.db + slot as u64 * 4, st_dci as u32 | sid); p };
+        let push_data = |hc: &mut Self| { let r = if inp { &mut hc.mscs[m].in_ring } else { &mut hc.mscs[m].out_ring }; let p = r.push(buf as u32, (buf >> 32) as u32, len, (1 << 10) | (1 << 5) | (1 << 2)); w32(hc.db + slot as u64 * 4, ddci as u32 | sid); p };
+        let sp = push_st(self);
+        let dp = if streams && len > 0 { Some(push_data(self)) } else { None };
+        let cp = self.mscs[m].uas.as_mut().unwrap().cmd.push(small as u32, (small >> 32) as u32, 32, (1 << 10) | (1 << 5)); w32(self.db + slot as u64 * 4, cmd_dci as u32);
+        let mut ptrs = alloc::vec![cp, sp]; if let Some(d) = dp { ptrs.push(d); }
+        let Some(ev) = self.wait_all(&ptrs, 10_000) else { return false };
+        if ev.iter().any(|e| e.code != 1 && e.code != 13) { return false; }
+        let moved = |e: &Event| len - (e.d2 & 0xFF_FFFF).min(len);
+        let mut data_ok = len == 0 || dp.is_some() && moved(&ev[2]) == len;
+        let mut status = unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(small + 256), 64) }.to_vec();
+        if !streams && (status[0] == u::UAS_READ_READY || status[0] == u::UAS_WRITE_READY) {
+            // High-speed UAS: device announced the data phase; then the Sense IU follows.
+            let sp2 = push_st(self); let dp2 = if len > 0 { Some(push_data(self)) } else { None };
+            let mut ptrs = alloc::vec![sp2]; if let Some(d) = dp2 { ptrs.push(d); }
+            let Some(ev) = self.wait_all(&ptrs, 10_000) else { return false };
+            if ev.iter().any(|e| e.code != 1 && e.code != 13) { return false; }
+            data_ok = len == 0 || moved(&ev[1]) == len;
+            status = unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(small + 256), 64) }.to_vec();
+        }
+        data_ok && u::uas_sense_ok(&status, 1)
+    }
+    /// One bulk transfer; returns bytes moved.
+    fn bulk(&mut self, m: usize, inp: bool, phys: u64, len: u32) -> Option<u32> {
+        let (slot, dci) = { let x = &self.mscs[m]; (x.slot, if inp { x.in_dci } else { x.out_dci }) };
+        let r = if inp { &mut self.mscs[m].in_ring } else { &mut self.mscs[m].out_ring };
+        let p = r.push(phys as u32, (phys >> 32) as u32, len, (1 << 10) | (1 << 5) | (1 << 2));
+        w32(self.db + slot as u64 * 4, dci as u32);
+        match self.wait(p, 10_000) { Some(e) if e.code == 1 || e.code == 13 => Some(len - (e.d2 & 0xFF_FFFF).min(len)), Some(e) if e.code == 6 => { self.clear_stall(m, inp); None } _ => None }
+    }
+    /// Recover a halted bulk endpoint: Reset Endpoint, Set TR Dequeue to our enqueue point, CLEAR_FEATURE(HALT).
+    fn clear_stall(&mut self, m: usize, inp: bool) {
+        let x = &self.mscs[m]; let (slot, dci, ep) = (x.slot, if inp { x.in_dci } else { x.out_dci }, if inp { x.in_ep } else { x.out_ep });
+        let r = if inp { &x.in_ring } else { &x.out_ring }; let deq = (r.phys + r.idx as u64 * 16) | r.cycle as u64;
+        let _ = self.command(0, 0, 0, (14 << 10) | (dci as u32) << 16 | (slot as u32) << 24);
+        let _ = self.command(deq as u32, (deq >> 32) as u32, 0, (16 << 10) | (dci as u32) << 16 | (slot as u32) << 24);
+        let _ = self.control(slot, 0x02, 1, 0, ep as u16, 0, 0);
+    }
+    /// BOT command: CBW, optional data stage via the 64 KiB buffer, CSW. Strict: any failure/residue = false.
+    fn msc_cmd(&mut self, m: usize, cdb: &[u8], inp: bool, len: u32) -> bool {
+        use hkos_kernel::usb_msc as u;
+        if len > 65536 { return false; }
+        if self.mscs[m].gone { return false; }
+        if self.mscs[m].uas.is_some() { return self.uas_cmd(m, cdb, inp, len); }
+        let tag = { let x = &mut self.mscs[m]; x.tag = x.tag.wrapping_add(1); x.tag }; let small = self.mscs[m].small; let buf = self.mscs[m].buf;
+        let c = u::cbw(tag, len, inp, 0, cdb); unsafe { core::ptr::copy_nonoverlapping(c.as_ptr(), phys_ptr::<u8>(small), 31); }
+        if self.bulk(m, false, small, 31) != Some(31) { return false; }
+        let data_ok = len == 0 || self.bulk(m, inp, buf, len) == Some(len);
+        let Some(n) = self.bulk(m, true, small + 64, 13).or_else(|| self.bulk(m, true, small + 64, 13)) else { return false };
+        let csw = unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(small + 64), n as usize) };
+        data_ok && u::check_csw(csw, tag).is_ok()
+    }
+    fn msc_probe(&mut self, m: usize) -> bool {
+        use hkos_kernel::usb_msc as u;
+        let buf = self.mscs[m].buf;
+        if self.msc_cmd(m, &u::inquiry(), true, 36) { self.mscs[m].model = u::inquiry_name(unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(buf), 36) }); }
+        let mut ready = false;
+        for _ in 0..20 { if self.msc_cmd(m, &u::test_unit_ready(), false, 0) { ready = true; break; } let _ = self.msc_cmd(m, &u::request_sense(), true, 18); spin_ms(50); }
+        if !ready { return false; }
+        let mut cap = if self.msc_cmd(m, &u::read_capacity10(), true, 8) { u::parse_capacity10(unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(buf), 8) }) } else { None };
+        if cap.is_none() && self.msc_cmd(m, &u::read_capacity16(), true, 32) { cap = u::parse_capacity16(unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(buf), 32) }); }
+        match cap { Some((n, 512)) => { self.mscs[m].sectors = n; true } Some((_, bs)) => { crate::kprintln!("HKOS_USB_MSC unsupported block size {}", bs); false } None => false }
+    }
+    fn msc_rw(&mut self, m: usize, write: bool, mut lba: u64, data: &mut [u8]) -> bool {
+        use hkos_kernel::usb_msc as u;
+        let buf = self.mscs[m].buf;
+        for chunk in data.chunks_mut((u::MAX_SECTORS_PER_CMD * 512) as usize) {
+            let n = chunk.len() / 512; let (cdb, cl) = u::rw(write, lba, n as u16);
+            if write { unsafe { core::ptr::copy_nonoverlapping(chunk.as_ptr(), phys_ptr::<u8>(buf), chunk.len()); } }
+            if !self.msc_cmd(m, &cdb[..cl], !write, chunk.len() as u32) { return false; }
+            if !write { unsafe { core::ptr::copy_nonoverlapping(phys_ptr::<u8>(buf), chunk.as_mut_ptr(), chunk.len()); } }
+            lba += n as u64;
+        }
+        true
+    }
+}
+
+/// A USB stick / disk behind an xHCI controller, addressed through `HC`.
+pub struct UsbDisk { hc: usize, m: usize, pub sectors: u64, pub model: alloc::string::String }
+impl UsbDisk {
+    pub fn is(&self, hc: usize, m: usize) -> bool { self.hc == hc && self.m == m }
+    pub fn read(&mut self, lba: u64, out: &mut [u8]) -> bool { if out.len() % 512 != 0 { return false; } HC.lock().get_mut(self.hc).is_some_and(|h| h.msc_rw(self.m, false, lba, out)) }
+    pub fn write(&mut self, lba: u64, d: &[u8]) -> bool { if d.len() % 512 != 0 { return false; } let mut v = d.to_vec(); HC.lock().get_mut(self.hc).is_some_and(|h| h.msc_rw(self.m, true, lba, &mut v)) }
+    pub fn flush(&mut self) -> bool { HC.lock().get_mut(self.hc).is_some_and(|h| { let m = self.m; h.msc_cmd(m, &hkos_kernel::usb_msc::sync_cache10(), false, 0) }) }
+}
+
+fn init_one(bar: u64) -> Option<Xhci> {
+    let cap = crate::mm::paging::map_mmio(bar, 0x10000).ok()?;
+    let caplen = r32(cap) & 0xFF; let hcs1 = r32(cap + 4); let hcs2 = r32(cap + 8); let hcc1 = r32(cap + 0x10);
+    let op = cap + caplen as u64; let db = cap + (r32(cap + 0x14) & !3) as u64; let rt = cap + (r32(cap + 0x18) & !0x1F) as u64;
+    // BIOS hand-off (USB legacy support capability).
+    let mut x = ((hcc1 >> 16) & 0xFFFF) as u64 * 4;
+    while x != 0 {
+        let v = r32(cap + x);
+        if v & 0xFF == 1 { w32(cap + x, v | (1 << 24)); let end = crate::time::uptime_ms() + 1000; while r32(cap + x) & (1 << 16) != 0 && crate::time::uptime_ms() < end {} w32(cap + x + 4, 0); }
+        let next = (v >> 8) & 0xFF; if next == 0 { break; } x += next as u64 * 4;
+    }
+    w32(op, r32(op) & !1); let end = crate::time::uptime_ms() + 100; while r32(op + 4) & 1 == 0 && crate::time::uptime_ms() < end {}
+    w32(op, 2); let end = crate::time::uptime_ms() + 1000;
+    while (r32(op) & 2 != 0 || r32(op + 4) & (1 << 11) != 0) && crate::time::uptime_ms() < end {}
+    if r32(op + 4) & (1 << 11) != 0 { return None; }
+    let slots = hcs1 & 0xFF; w32(op + 0x38, slots);
+    let dcbaa = frame::alloc()?; unsafe { core::ptr::write_bytes(phys_ptr::<u8>(dcbaa), 0, 4096); }
+    let sp = ((hcs2 >> 27) & 0x1F) | (((hcs2 >> 21) & 0x1F) << 5);
+    if sp > 0 {
+        let arr = frame::alloc()?;
+        for i in 0..sp.min(512) as usize { let f = frame::alloc()?; unsafe { core::ptr::write_bytes(phys_ptr::<u8>(f), 0, 4096); write_volatile(phys_ptr::<u64>(arr).add(i), f); } }
+        unsafe { write_volatile(phys_ptr::<u64>(dcbaa), arr); }
+    }
+    w64(op + 0x30, dcbaa);
+    let cmd = Ring::new()?; w64(op + 0x18, cmd.phys | 1);
+    let ev = frame::alloc()?; unsafe { core::ptr::write_bytes(phys_ptr::<u8>(ev), 0, 4096); }
+    let erst = frame::alloc()?; unsafe { let e = phys_ptr::<u32>(erst); write_volatile(e as *mut u64, ev); write_volatile(e.add(2), RING as u32); write_volatile(e.add(3), 0); }
+    let ir = rt + 0x20; w32(ir + 8, 1); w64(ir + 0x18, ev); w64(ir + 0x10, erst); w32(ir, 0);
+    w32(op, 1); // run
+    let end = crate::time::uptime_ms() + 100; while r32(op + 4) & 1 != 0 && crate::time::uptime_ms() < end {}
+    const NONE: Option<Ring> = None;
+    Some(Xhci { op, rt, db, ports: (hcs1 >> 24) & 0xFF, ctx64: hcc1 & 4 != 0, dcbaa, cmd, ev, ev_idx: 0, ev_cycle: 1, ep0: [NONE; 256], hids: Vec::new(), mscs: Vec::new(), devs: [Dev::NONE; 256] })
+}
+
+pub fn init() -> usize {
+    let devs: Vec<_> = super::pci::DEVICES.lock().iter().filter(|d| d.class == 0x0C && d.subclass == 3 && d.prog_if == 0x30).copied().collect();
+    let mut hcs = Vec::new(); let mut hid = 0; let mut usb_disks = Vec::new();
+    for d in devs {
+        let lo = super::pci::read32(d.bus, d.dev, d.func, 0x10);
+        let bar = (lo as u64 & !0xF) | if lo & 0x6 == 0x4 { (super::pci::read32(d.bus, d.dev, d.func, 0x14) as u64) << 32 } else { 0 };
+        let cmd = super::pci::read32(d.bus, d.dev, d.func, 0x04); super::pci::write32(d.bus, d.dev, d.func, 0x04, cmd | 0x6);
+        let Some(mut hc) = init_one(bar) else { crate::kprintln!("HKOS_XHCI init failed"); continue; };
+        crate::sched::sleep_ms(50); // let ports report connections
+        for p in 0..hc.ports { let _ = hc.setup_port(p); }
+        hid += hc.hids.len();
+        for m in 0..hc.mscs.len() { if hc.msc_probe(m) { let x = &hc.mscs[m]; crate::kprintln!("HKOS_USB_DISK sectors={} ({} MiB) model='{}'", x.sectors, x.sectors / 2048, x.model); usb_disks.push(UsbDisk { hc: hcs.len(), m, sectors: x.sectors, model: x.model.clone() }); } }
+        crate::kprintln!("HKOS_XHCI_OK ports={} hid_devices={} storage={}", hc.ports, hc.hids.len(), hc.mscs.len());
+        hc.requeue(); hcs.push(hc);
+    }
+    *HC.lock() = hcs;
+    // Added after boot-time persistence selection: USB disks are never auto-formatted; the installer and file tools see them.
+    for d in usb_disks { super::block::add(super::block::Disk::Usb(d)); }
+    crate::fs::foreign::refresh(); // boot-time USB disks get letters too
+    if !HC.lock().is_empty() { crate::sched::spawn_kernel("usbd", usbd, 0, crate::sched::PRIO_IDLE_WORK); }
+    hid
+}
+impl Xhci {
+    /// Handle a root-port status change: enumerate a new device, or retire everything below a disconnected port.
+    /// Returns (new mass-storage indices, retired mass-storage indices).
+    fn port_change(&mut self, port: u32) -> (Vec<usize>, Vec<usize>) {
+        let (mut added, mut gone) = (Vec::new(), Vec::new());
+        if port >= self.ports { return (added, gone); }
+        let pr = self.op + 0x400 + 0x10 * port as u64;
+        let sc = r32(pr);
+        w32(pr, (sc & !0x00FE_0002) | (sc & 0x00FE_0000)); // write-1-to-clear the change bits, never PED
+        if sc & (1 << 17) == 0 { return (added, gone); }
+        let root = port + 1;
+        let attached: Vec<u8> = (1..256u32).map(|s| s as u8).filter(|&s| self.ep0[s as usize].is_some() && self.devs[s as usize].root == root).collect();
+        if sc & 1 != 0 && attached.is_empty() {
+            spin_ms(100); // debounce
+            let before = self.mscs.len();
+            let _ = self.setup_port(port);
+            for m in before..self.mscs.len() {
+                if self.msc_probe(m) { let x = &self.mscs[m]; crate::kprintln!("HKOS_USB_HOTPLUG added port={} sectors={} model='{}'", root, x.sectors, x.model); added.push(m); }
+                else { self.mscs[m].gone = true; }
+            }
+            self.requeue();
+        } else if sc & 1 == 0 && !attached.is_empty() {
+            for s in attached {
+                for (m, x) in self.mscs.iter_mut().enumerate() { if x.slot == s && !x.gone { x.gone = true; gone.push(m); } }
+                self.hids.retain(|h| h.slot != s);
+                let _ = self.command(0, 0, 0, (10 << 10) | (s as u32) << 24); // Disable Slot
+                self.ep0[s as usize] = None; self.devs[s as usize] = Dev::NONE;
+            }
+            crate::kprintln!("HKOS_USB_HOTPLUG removed port={} disks={}", root, gone.len());
+        }
+        (added, gone)
+    }
+}
+extern "C" fn usbd(_: u64) {
+    loop {
+        let mut changed: Vec<(usize, Vec<usize>, Vec<usize>, Vec<(u64, alloc::string::String)>)> = Vec::new();
+        { let mut g = HC.lock(); for (i, hc) in g.iter_mut().enumerate() {
+            let mut ports = Vec::new();
+            while let Some(e) = hc.next_event() { if e.kind == 32 { hc.hid_event(&e); } else if e.kind == 34 { ports.push(((e.ptr >> 24) & 0xFF) as u32); } }
+            // Change events can be consumed by command waits; the port's own change bit is the source of truth.
+            for p in 0..hc.ports { if r32(hc.op + 0x400 + 0x10 * p as u64) & (1 << 17) != 0 && !ports.contains(&(p + 1)) { ports.push(p + 1); } }
+            for p in ports { if p == 0 { continue; } let (a, r) = hc.port_change(p - 1); if !a.is_empty() || !r.is_empty() { let info = a.iter().map(|&m| (hc.mscs[m].sectors, hc.mscs[m].model.clone())).collect(); changed.push((i, a, r, info)); } }
+            hc.requeue();
+        } }
+        // Outside HC: block-list and partition updates do disk I/O that needs HC again.
+        if !changed.is_empty() {
+            for (hc, added, gone, info) in changed {
+                for m in gone { if let Some(i) = super::block::remove_usb(hc, m) { crate::kprintln!("HKOS_DISK_REMOVED disk={}", i); } }
+                for (m, (sectors, model)) in added.into_iter().zip(info) { let i = super::block::add(super::block::Disk::Usb(UsbDisk { hc, m, sectors, model })); crate::kprintln!("HKOS_DISK_ADDED disk={}", i); }
+            }
+            crate::fs::foreign::refresh();
+        }
+        crate::sched::sleep_ms(4);
+    }
+}

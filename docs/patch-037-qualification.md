@@ -1,0 +1,1 @@
+User reported E0382 in kernel/src/aml.rs: root moved into scopes and later borrowed for HKOS_AML_OK. Store root.clone() in scopes. No routing or UI behavior changes. Static inspection only; Windows rebuild and regression suite pending. No ticket closure changes.

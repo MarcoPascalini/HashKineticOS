@@ -1,0 +1,2 @@
+Stage 106: worker startup and normal-return TLS/DLL notifications.
+Worker startup invokes existing validated process-attach callback targets with DLL_THREAD_ATTACH (2), after FS/TEB and static TLS setup. Normal worker return invokes targets in reverse order with DLL_THREAD_DETACH (3), preserving the exit code. Explicit ExitThread, forced termination, loader serialization, DisableThreadLibraryCalls and complete NT layouts remain unsupported. No kernel compilation or guest validation performed. Source-only cumulative patch.

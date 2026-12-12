@@ -1,0 +1,13 @@
+# Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+[package]
+name = "hkos-kernel-regressions"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[dependencies]
+hkos-kernel = { path = "../../kernel" }
+hkos-boot = { path = "../.." }
+hkos-boot-abi = { path = "../../boot-abi" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("ext4-write-test", "ntfs-write-test"))'] }

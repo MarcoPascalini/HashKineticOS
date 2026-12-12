@@ -1,0 +1,2 @@
+# Patch 007
+DNS answer parser rejects oversized answer counts, non-IN address records and truncated RDATA; resolver explicitly checks QR. System Information lists PCI driver candidates (not binding results) without the previous 14-device cap. VirtIO command submission rejects device FAILED or NEEDS_RESET status. No new physical driver or live VirtualBox mode support. Rust and VM verification pending.

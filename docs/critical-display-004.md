@@ -1,0 +1,2 @@
+# Display 004
+VirtIO presentation counters are cumulative since boot, not GPU utilization. Successful transfer+flush counts one present; unchanged large regions count as skipped; bytes counts pixel payload only. Failed presentation increments failure counter before fallback. Inspect My Computer / System Information and Task Manager / Processes. Move windows, observe counters, then leave desktop idle. Confirm resolution persistence and rollback as in 003. CPU rasterization remains in use. No 3D acceleration or VirtualBox mode setting added.

@@ -1,0 +1,1 @@
+PTY slave reads now honor VMIN/VTIME, nonblocking reads, zero-length reads and partial reads on interruption. Preserve opened marker across flushes; mark slave opened at open, reject locked peer. Test mc -u and mc, then subshell Ctrl+O. Polling remains 2ms; canonical EOF ordering and full termios remain incomplete. Not compiled or boot tested.

@@ -1,0 +1,3 @@
+# Patch 25 — sparse large-volume qualification
+
+Adds a test-only sparse block device and 4/8/12/16 decimal TB format, high-address file write, commit, remount, readback, free-count, cache and partition translation checks. Private format and mount helpers share production logic; public entry points retain the 128 GiB policy. The test deliberately bypasses that policy only within the test module. Zero blocks are omitted from simulated media. Drive Properties continues to disclose the operational limit. No disk format change. Tests not executed: Rust and VirtualBox unavailable. Journal fault injection at large addresses and driver qualification remain outstanding.

@@ -1,0 +1,2 @@
+# Stage 65
+PE parser rejects directory counts exceeding optional header capacity, section tables outside SizeOfHeaders, incomplete relocation directory pairs, and nonzero import terminators. Checked raw-offset addition. Four synthetic regression cases added. Linux get_robust_list writes length before head, matching Linux syscall ordering. No new DLL initialization or static TLS support. No kernel compilation or guest tests performed; rustc unavailable. Run existing mixed fixtures in both launch orders on 1 and 4 CPUs. Source-only cumulative overlay.

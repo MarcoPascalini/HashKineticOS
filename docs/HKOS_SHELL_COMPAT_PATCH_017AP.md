@@ -1,0 +1,2 @@
+# 017AP — Desktop job actions
+Adds Hold, Resume and Terminate job buttons to Task Manager, targeting the selected native member's owner/group pair. The desktop entry checks session authorization against the owner and delegates to the existing owner-scoped operation. Individual End task remains available. Results report requests, not confirmed completion. No dedicated group rows or atomic suspension barrier. Selection still depends on PID identity; no PID reuse protection. Compilation and VM tests not performed.

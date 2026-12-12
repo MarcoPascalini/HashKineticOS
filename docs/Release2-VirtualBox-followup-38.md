@@ -1,0 +1,2 @@
+# Patch 38 — allocation metadata reclamation planning
+Adds read-only `plan_reclaim` for consecutive, fully audited generations. It excludes active metadata and refuses reservations from retired metadata. Reclaimed blocks enter only the proposed next generation. No publication integration, external ownership audit, or mounted I/O is enabled. Existing legacy capacity policy unchanged. Tests added but not executed (Rust and VirtualBox unavailable).

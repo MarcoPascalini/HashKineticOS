@@ -1,0 +1,2 @@
+# 017H — endpoint lifecycle regression
+Run `pipelifetest` in a disposable VM. It checks EPIPE after closing the only reader, EOF after closing the only writer, and repeats allocation/closure 128 times. It does not prove absence of leaks. A defective blocking kernel can hang the test. Process groups, descendant cancellation and session isolation remain pending. No compilation or guest execution performed.

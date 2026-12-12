@@ -1,0 +1,2 @@
+# 017AO — stable Task Manager selection
+Selection now stores PID rather than a mutable row index. Mouse and keyboard navigation resolve against the sampled rows; drawing and End task use PID lookup. No selection is implicit on opening. Footer clicks cannot select hidden rows. Group aggregation remains available. Dedicated group rows and group actions are deferred. PID reuse is not addressed by this change. Static validation only; no compiler or VM test.

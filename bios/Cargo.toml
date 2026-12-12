@@ -1,0 +1,16 @@
+# Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+[package]
+name = "hkos-bios"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+hkos-boot-abi = { path = "../boot-abi" }
+
+[profile.dev]
+panic = "abort"
+opt-level = "z"
+debug = false
+[profile.release]
+panic = "abort"
+opt-level = "z"

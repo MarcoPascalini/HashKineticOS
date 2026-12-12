@@ -1,0 +1,3 @@
+# 017AI — remote suspension notification and parking regression
+
+Native group stop requests now send a reschedule IPI to remote CPUs observed running an eligible member. CPU selection is under SCHED; IPIs are sent after releasing it. This is best effort, not an atomic barrier: migration and kernel execution can delay acknowledgement. Unrelated blocked syscalls are deliberately not woken, to avoid breaking their wait contracts. The threadstoptest now requires all three tasks to be parked off CPU for both stop generations. The graphical terminal advertises the test. No ABI changes. Rust compilation and VM execution not performed. Dedicated job manager and blocking syscall integration remain pending.

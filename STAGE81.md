@@ -1,0 +1,3 @@
+# Stage 81
+Shared detached-node copy for Explorer, Win32 CopyFile and native shell syscall 78. Failed staging releases quota; existing destination is not truncated. Publication checks destination identity and permissions. Shell mv uses no-replace flag on syscall 76; package manager retains replacement behavior.
+Limitations: in-memory namespace atomicity only; no durable transaction, background worker, source snapshot, or complete concurrent namespace protection. Replacement changes inode identity and metadata. No kernel compilation or guest tests performed. No new CLR, GUI framework, driver or entropy backend.

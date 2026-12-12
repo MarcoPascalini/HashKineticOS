@@ -1,0 +1,2 @@
+# Patch 09 — secondary HKFS2 directory revalidation
+Existing authorized directory entries are filtered against current clean HKFS2 metadata through list_as, including drive aliases. Removed or inaccessible entries are suppressed, errors fail closed. New entries still require remount. No writes or replay enabled. External concurrent changes remain unsupported; this is not a full live namespace. UI properties describe the limitation. No compiler or VM available; static inspection only.

@@ -1,0 +1,5 @@
+# Patch 026 — serial prompt synchronization
+
+Windows storage-2 log reports build b35537c839474126af0f2a112ce527cc, trusted entropy, password login, HKFS2 restoration and successful read of persisted content. Final prompt is followed by two asynchronous HKOS_PERSIST_SYNC records; explicit sync was not submitted. Previous end-of-stream regex rejects this prompt. New detector accepts only complete persistence telemetry after a bare prompt, retaining consumed-offset protection and rejecting ANSI redraws and arbitrary suffixes. Partial telemetry waits for completion. Other asynchronous record types remain unsupported deliberately; no filesystem or guest changes.
+
+Python equivalent of actual regex passed 11 synthetic cases and replay of uploaded storage-2 log (removed the extra newline appended by Set-Content). Actual PowerShell self-test is integrated into scripts/test.ps1 but not executed here; PowerShell and QEMU unavailable. Run scripts/test-terminal-prompt.ps1 then test-storage.ps1. Existing third-boot permission/deletion checks and damaged/legacy volume checks unchanged and pending. G01-B remains blocked on qualification.

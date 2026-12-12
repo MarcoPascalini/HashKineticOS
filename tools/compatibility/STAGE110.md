@@ -1,0 +1,1 @@
+Stage 110: typed PEB prefix, compile-time offset checks, initial mutant sentinel and processor count. No Windows version is advertised. This is a partial layout, not complete PEB/TEB compatibility. FS implementation unchanged. Kernel and guest tests outstanding.

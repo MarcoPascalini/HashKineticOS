@@ -1,0 +1,2 @@
+# Patch 042 — MSI ownership bookkeeping
+Baseline: Patch 041. Internal HAL signatures now require validated segment/BDF identity. Identity is not an unforgeable driver authorization token. Retirement is only for unpublished reservations; registered callbacks cannot be retired until quiescence and interrupt drain exist. No hardware writes or reuse. Pure regression covers wrong segment, invalid BDF, retirement and non-reuse. Run `pwsh -File scripts/test.ps1`. Rust/QEMU execution pending.

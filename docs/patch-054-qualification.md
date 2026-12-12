@@ -1,0 +1,2 @@
+# Patch 054 qualification
+Read four bitmap words per participating CPU with generation validation before and after. Aggregate only one sample per member; exclude reserved vector 0x80 and report missing CPU mask. Five pure assertions cover missing, duplicate, nonmember and reserved-bit behavior. This is asynchronous diagnostic collection, not a drain barrier. Run scripts/test.ps1 and inspect System Information on SMP guests. No Rust or QEMU execution here.

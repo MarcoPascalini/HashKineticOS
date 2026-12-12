@@ -1,0 +1,4 @@
+# Stage 64: fail-closed loader and robust-list hardening
+Windows executable startup now explicitly refuses PE static TLS and delay-import directories until their initialization semantics are implemented. This is a deliberate compatibility restriction, not support for those features. PE import lookup rejects reserved ordinal bits and name RVAs exceeding 32 bits instead of truncating them. Linux robust-list traversal compares pending node addresses independently of the PI tag, avoiding duplicate ordinary recovery for the pending node.
+
+All prior mixed fixtures are retained. Run build-robust.sh and mixrun in both launch orders on 1 and 4 CPUs. Also verify a PE with a TLS directory or delay imports is rejected, not reported as successfully launched. Kernel build and guest execution not performed here; Rust toolchain unavailable. No claim of full compatibility.

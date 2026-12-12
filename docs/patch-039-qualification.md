@@ -1,0 +1,3 @@
+# Patch 039 — G01-B MSI capability discovery hardening
+
+Reject misaligned capability pointers, repeated offsets, truncated MSI layouts and reserved vector-count encodings. System Information displays discovered MSI/MSI-X capability presence, not activation. Snapshot inventory before configuration reads. Existing MSI programming functions have no callers and are unchanged; interrupt activation, ownership, MSI-X BAR bounds and physical qualification remain open. Two Rust regression tests added; no Rust toolchain or QEMU available here. Patch 038 runtime evidence not supplied. Run scripts/test.ps1 and inspect System Information on supported guests.

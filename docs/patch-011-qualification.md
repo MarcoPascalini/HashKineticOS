@@ -1,0 +1,2 @@
+# BOOT-01 qualification
+Existing loader, BIOS and SMP implementation retained. Extended existing test-matrix.ps1 rather than adding a second harness. Exact SMP marker, live login and screenshot checks; fail fast, JSON records attempted cases only. Existing detailed boot and BIOS persistence tests remain in full suite. Windows PowerShell, Rust and QEMU unavailable; no runtime qualification. Physical USB requires separate authorized test.

@@ -1,0 +1,2 @@
+# Patch 39
+Shares the existing private ordered publication path between ordinary COW and reclamation. Reclamation requires two valid consecutive generations and exclusive device access. Retired pages are not overwritten during publication. Added a regression test for flush ordering, fallback preservation and reclaimed range visibility. No mounted-volume integration or cross-filesystem transfer changes. Legacy capacity policy unchanged. Rust and VM tests not executed (toolchain unavailable).

@@ -1,0 +1,3 @@
+# Patch 42 — persistence streaming bridge (partial)
+Ordinary file synchronization now feeds its existing snapshot into write_file_stream, using checked slice offsets. Existing outer edit keeps metadata updates in the same rollback scope; commit_batch remains responsible for publication and backing registration. Directory and hard-link marker paths are unchanged. Drive Properties reports the distinction between RAM staging and block-stream persistence.
+This does not eliminate the VFS snapshot allocation, enable direct Explorer streaming, or change file size limits. No compiler or VM available; runtime and nested edit behavior require qualification. Next: safe lazy destination publication and source reads without reentering the filesystem lock.

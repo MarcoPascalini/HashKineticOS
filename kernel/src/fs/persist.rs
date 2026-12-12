@@ -1,0 +1,606 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! Persistence of the user part of the VFS (/home, /trash) to an HKOS data
+//! partition using the crash-safe two-slot HKFS format. Foreign disks are
+//! never written; a completely blank disk is initialised with GPT.
+use crate::drivers::block::DISKS;
+use crate::sync::SpinLock;
+use alloc::{format, string::String, vec::Vec};
+use core::sync::atomic::{AtomicU64, Ordering};
+use hkos_kernel::storage as st;
+use hkos_kernel::disk_safety::{self, Scan};
+use hkos_kernel::hkfs2::{self, BlockDev, Block, Fs, BS};
+use alloc::collections::BTreeMap;
+
+struct Volume { disk: usize, first: u64, half: u64, active: Option<usize>, generation: u64 }
+static SAVED: AtomicU64 = AtomicU64::new(0);
+pub static STATUS: SpinLock<String> = SpinLock::new(String::new());
+const ROOTS: [&str; 2] = ["/home", "/trash"];
+// Only the repository index is persisted here. Installed-package status must
+// not outlive its payload, and transient locks must never survive reboot.
+const PACKAGE_INDEX: &str = "/var/lib/hk/Packages";
+fn package_parents() -> bool {
+    for path in ["/var", "/var/lib", "/var/lib/hk"] {
+        if crate::fs::lookup(path).is_err() && crate::fs::mkdir_as(path, 0, 0).is_err() { return false; }
+        let Ok(n) = crate::fs::lookup(path) else { return false; };
+        if !n.is_dir() || n.uid != 0 || *n.mode.lock() & 0o022 != 0 { return false; }
+    }
+    true
+}
+
+fn read(disk: usize, lba: u64, sectors: usize) -> Option<Vec<u8>> {
+    let disks = DISKS.lock(); let mut d = disks.get(disk)?.lock();
+    let bytes = sectors.checked_mul(512)?;
+    if lba.checked_add(sectors as u64)? > d.sectors() { return None; }
+    let mut b = Vec::new(); b.try_reserve_exact(bytes).ok()?; b.resize(bytes, 0); if d.read(lba, &mut b) { Some(b) } else { None }
+}
+fn write(disk: usize, lba: u64, data: &[u8]) -> bool {
+    let disks = DISKS.lock(); let Some(d) = disks.get(disk) else { return false; };
+    let mut p = data.to_vec(); p.resize(p.len().div_ceil(512).max(1) * 512, 0);
+    let mut g = d.lock(); let ok = g.write(lba, &p) && g.flush(); ok
+}
+
+/// Whole-device filesystems can have an all-zero partition-table area (notably Btrfs).
+/// Recognise their superblocks before the blank-disk formatting path is considered.
+fn foreign_whole_device(disk: usize, head: &[u8]) -> bool {
+    if head.len() >= 512 && (head.get(3..11) == Some(b"NTFS    ") || head.get(3..11) == Some(b"EXFAT   ") || head.get(0..4) == Some(b"XFSB")) { return true; }
+    if head.len() >= 512 && head[510..512] == [0x55, 0xaa] && head.get(54..62) == Some(b"FAT16   ") { return true; }
+    let ext = read(disk, 2, 1).is_some_and(|b| b.len() >= 58 && b[56..58] == [0x53, 0xef]);
+    let btrfs = read(disk, 128, 1).is_some_and(|b| b.len() >= 72 && b.get(64..72) == Some(b"_BHRfS_M"));
+    ext || btrfs
+}
+
+fn find_volume() -> Option<Volume> {
+    let n = DISKS.lock().len();
+    // Prefer existing HKOS partitions before considering blank devices.
+    for allow_format in [false, true] {
+    for disk in 0..n {
+        let sectors = DISKS.lock()[disk].lock().sectors();
+        crate::kprintln!("HKOS_STORAGE_PROBE disk={} sectors={} MiB={}",disk,sectors,sectors/2048);
+        if sectors < 34 { continue; }
+        let Some(head) = read(disk, 0, 2) else { crate::kprintln!("HKOS_STORAGE_PROBE_READ_FAILED disk={}",disk); continue; };
+        let parts = st::parse_gpt_bounded(&head[512..1024], 1, sectors, &mut |lba, bytes| read(disk, lba, bytes.div_ceil(512)).map(|mut v| { v.truncate(bytes); v }));
+        let part = match parts {
+            Some(ps) => {
+                crate::kprintln!("HKOS_GPT_OK disk={} partitions={}", disk, ps.len());
+                for p in &ps { crate::kprintln!("  partition '{}' lba {}..{}", p.name, p.first, p.last); }
+                ps.into_iter().find(|p| p.type_guid == st::HKOS_TYPE_GUID)
+            }
+            None if allow_format && head.iter().all(|&b| b == 0) && sectors > 8192 && !foreign_whole_device(disk, &head)
+                && autoformat_blank(disk, sectors) => {
+                let mut guid = [0u8; 16]; for (i, b) in guid.iter_mut().enumerate() { *b = (crate::arch::cpu::rdtsc() >> (i % 8 * 8)) as u8 ^ i as u8; }
+                let writes = st::build_gpt(sectors, guid);
+                // Publish backup first, then primary entries, MBR and primary header last.
+                for i in [3usize, 4, 2, 0, 1] { let (lba, data) = &writes[i]; if !write(disk, *lba, data) { crate::kprintln!("HKOS_STORAGE_GPT_WRITE_FAILED disk={} lba={}", disk, lba); return None; } }
+                crate::kprintln!("HKOS_STORAGE_FORMATTED disk={} (blank disk initialised with GPT + HKOSDATA)", disk);
+                Some(st::Partition { type_guid: st::HKOS_TYPE_GUID, first: 2048, last: sectors - 34, name: "HKOSDATA".into(), unique: [0; 16] })
+            }
+            None => {
+                if head.iter().all(|&b| b == 0) && sectors > disk_safety::MAX_AUTOFORMAT_BYTES / 512 {
+                    crate::kprintln!("HKOS_STORAGE_EXPLICIT_FORMAT_REQUIRED disk={} sectors={} (automatic initialization limit exceeded; disk untouched)", disk, sectors);
+                }
+                if let Some(m) = st::parse_mbr(&head[..512]) { crate::kprintln!("HKOS_STORAGE_FOREIGN_DISK disk={} mbr_partitions={} (left untouched)", disk, m.len()); }
+                else { crate::kprintln!("HKOS_STORAGE_FOREIGN_DISK disk={} (unrecognised; left untouched)", disk); }
+                None
+            }
+        };
+        if let Some(p) = part {
+            let Some(len) = disk_safety::partition_sectors(p.first, p.last, sectors) else {
+                crate::audit::log("storage: out-of-bounds HKOS partition refused"); continue;
+            };
+            if len < 64 { continue; }
+            return Some(Volume { disk, first: p.first, half: (len - 16) / 2, active: None, generation: 0 });
+        }
+    }
+    }
+    None
+}
+
+// Keep the full-device scan fail-closed, and expose its exact outcome in serial logs.
+fn autoformat_blank(disk: usize, sectors: u64) -> bool {
+    if sectors > disk_safety::MAX_AUTOFORMAT_BYTES / 512 { return false; }
+    let result = region_blank(disk, 0, sectors);
+    crate::kprintln!("HKOS_STORAGE_BLANK_SCAN disk={} sectors={} result={:?}", disk, sectors, result);
+    result == Scan::Blank
+}
+
+fn region_blank(disk: usize, first: u64, sectors: u64) -> Scan {
+    let device_sectors = { let disks = DISKS.lock(); let Some(d) = disks.get(disk) else { return Scan::Io; }; let n = d.lock().sectors(); n };
+    let Some(start) = first.checked_mul(512) else { return Scan::Invalid; };
+    let Some(len) = sectors.checked_mul(512) else { return Scan::Invalid; };
+    let Some(total) = device_sectors.checked_mul(512) else { return Scan::Invalid; };
+    disk_safety::blank_region(start, len, total, &mut |offset, out| {
+        let ok = {
+            let disks = DISKS.lock(); let Some(d) = disks.get(disk) else { return false; };
+            let result = d.lock().read(offset / 512, out); result
+        };
+        // Release IRQ-masking device locks between chunks so boot animation and
+        // other runnable tasks can progress during a full blankness scan.
+        crate::sched::yield_now();
+        ok
+    })
+}
+
+pub struct PartDev { disk: usize, first: u64, blocks: u64 }
+impl BlockDev for PartDev {
+    fn blocks(&self) -> u64 { self.blocks }
+    fn read(&mut self, blk: u64, buf: &mut Block) -> bool {
+        let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false; };
+        let mut d = d.lock();
+        let Some(lba) = hkfs2::partition_block_lba(self.first, self.blocks, blk, d.sectors()) else { return false; };
+        d.read(lba, buf)
+    }
+    fn write(&mut self, blk: u64, buf: &Block) -> bool {
+        let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false; };
+        let mut d = d.lock();
+        let Some(lba) = hkfs2::partition_block_lba(self.first, self.blocks, blk, d.sectors()) else { return false; };
+        d.write(lba, buf)
+    }
+    fn flush(&mut self) -> bool {
+        let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false; };
+        let mut d = d.lock();
+        if hkfs2::partition_block_lba(self.first, self.blocks, 0, d.sectors()).is_none() { return false; }
+        d.flush()
+    }
+}
+
+static SYSTEM_PARTITION: SpinLock<Option<(usize, u64)>> = SpinLock::new(None);
+/// Exact partition owned by the system persistence engine.
+pub fn owns_partition(disk: usize, first: u64) -> bool { *SYSTEM_PARTITION.lock() == Some((disk, first)) }
+
+static FS: SpinLock<Option<Fs<PartDev>>> = SpinLock::new(None);
+/// What was last written to disk: path -> (is_dir, crc, len).
+static SYNCED: SpinLock<BTreeMap<String, (bool, u32, usize)>> = SpinLock::new(BTreeMap::new());
+
+/// Read a legacy HKFS0001 two-slot snapshot (format used before HKFS2).
+fn legacy_snapshot(v: &Volume) -> Option<Vec<st::Record>> {
+    let mut best: Option<(st::SlotHeader, Vec<u8>)> = None;
+    for i in 0..2u64 {
+        let Some(h) = read(v.disk, v.first + i, 1).and_then(|b| st::decode_header(&b)) else { continue; };
+        if h.data_len > v.half * 512 { continue; }
+        let Some(mut d) = read(v.disk, v.first + 16 + i * v.half, (h.data_len as usize).div_ceil(512).max(1)) else { continue; };
+        d.truncate(h.data_len as usize);
+        if st::crc32(&d) == h.data_crc && best.as_ref().map_or(true, |b| h.generation > b.0.generation) { best = Some((h, d)); }
+    }
+    best.and_then(|(_, d)| st::deserialize(&d))
+}
+
+fn now() -> u64 { crate::time::uptime_ms() }
+
+/// Mount (or create) the HKFS2 volume and load /home and /trash into the VFS.
+pub fn init() {
+    let Some(v) = find_volume() else { let count = DISKS.lock().iter().filter(|d| d.lock().sectors() > 0).count(); *STATUS.lock() = if count == 0 { "No block devices detected; files stay in RAM".into() } else { format!("{} disk(s) detected, no usable HKOS data partition; files stay in RAM. Use Installer to configure a disk explicitly (back up first).", count) }; crate::kprintln!("HKOS_PERSIST_NONE"); return; };
+    let blocks = (v.half * 2 + 16) / 8;
+    let mut dev = PartDev { disk: v.disk, first: v.first, blocks };
+    let mut b0 = [0u8; BS];
+    if !dev.read(0, &mut b0) { *STATUS.lock() = "HKFS2 volume header read failed (I/O); disk untouched".into(); crate::kprintln!("HKOS_FS_MOUNT_ERROR Io"); return; }
+    if hkos_kernel::hkfs2::extended::recognized(&b0) {
+        *STATUS.lock() = "Extended or retired experimental HKFS2 volume detected; preserved without mounting. Extended format is not yet enabled.".into();
+        crate::kprintln!("HKOS_FS_HKFS2_EXTENDED_PRESERVED"); return;
+    }
+    let blank = b0.iter().all(|&b| b == 0) && region_blank(v.disk, v.first, blocks * 8) == Scan::Blank;
+    let legacy = st::decode_header(&b0[..512]).is_some() || st::decode_header(&b0[512..1024]).is_some();
+    if legacy {
+        let Some(recs) = legacy_snapshot(&v) else {
+            crate::kprintln!("HKOS_FS_MOUNT_REFUSED legacy snapshot damaged (volume left untouched)");
+            crate::audit::log("storage: invalid legacy snapshot refused; no reformat");
+            return;
+        };
+        let count = recs.len();
+        if recs.iter().any(|r| !disk_safety::persistent_path(&r.path)) {
+            crate::kprintln!("HKOS_FS_MOUNT_REFUSED legacy snapshot path outside user roots"); return;
+        }
+        for r in recs { if r.dir { crate::fs::mkdir_p_system(&r.path, false); } else { crate::fs::put_user_file(&r.path, r.data); } }
+        *SYSTEM_PARTITION.lock() = Some((v.disk, v.first));
+        *STATUS.lock() = "legacy HKFS0001 imported to RAM; disk preserved; backup required before migration".into();
+        crate::kprintln!("HKOS_FS_LEGACY_READONLY restored={} (in-place migration disabled to preserve rollback)", count);
+        return;
+    }
+    let fs = if hkfs2::is_hkfs2(&mut dev) || !blank {
+        match hkfs2::mount(dev) {
+            Ok((fs, replayed)) => { if replayed { crate::kprintln!("HKOS_FS_JOURNAL_REPLAYED"); } fs }
+            Err(e) => { crate::kprintln!("HKOS_FS_MOUNT_REFUSED {:?} (volume left untouched; files stay in RAM)", e); crate::audit::log("storage: damaged HKFS2 volume refused"); *STATUS.lock() = format!("HKFS2 volume damaged ({:?}); not mounted", e); return; }
+        }
+    } else {
+        match hkfs2::format(dev) { Ok(fs) => { crate::kprintln!("HKOS_FS_FORMATTED blocks={}", blocks); fs } Err(e) => { *STATUS.lock() = format!("HKFS2 initialization failed ({:?})", e); crate::kprintln!("HKOS_FS_FORMAT_ERROR {:?}", e); return; } }
+    };
+    *FS.lock() = Some(fs);
+    *SYSTEM_PARTITION.lock() = Some((v.disk, v.first));
+    let mut restored = 0;
+    {
+        let mut items = Vec::new();
+        let r = FS.lock().as_mut().map(|fs| fs.walk_meta(hkfs2::ROOT, "", &mut items));
+        if let Some(Err(e)) = r { crate::kprintln!("HKOS_FS_WALK_ERROR {:?}", e); }
+        items.retain(|(path, _, _, _)| disk_safety::persistent_path(path) || path == PACKAGE_INDEX);
+        let mut synced = SYNCED.lock();
+        // A newly mounted volume needs its own snapshot; stale paths from a prior
+        // mount must not suppress or redirect writes on this one.
+        synced.clear();
+        let mut links = Vec::new();
+        for (path, kind, ino, size) in items {
+            let dir = kind == hkfs2::KIND_DIR;
+            if path == PACKAGE_INDEX {
+                let meta = FS.lock().as_mut().and_then(|fs| fs.inode(ino).ok());
+                if kind != hkfs2::KIND_FILE || !meta.is_some_and(|m| m.uid == 0 && m.mode & (crate::fs::MODE_HARDLINK | crate::fs::MODE_SYMLINK | 0o022) == 0) || !package_parents() {
+                    crate::kprintln!("HKOS_PACKAGE_INDEX_RESTORE_REFUSED"); continue;
+                }
+                if crate::fs::add_lazy_file(&path, ino, size as usize, 0o644, 0, 0).is_ok() {
+                    synced.insert(path, (false, 0, size as usize)); restored += 1;
+                }
+                continue;
+            }
+            synced.insert(path.clone(), (dir, 0, size as usize));
+            let meta = FS.lock().as_mut().and_then(|fs| fs.inode(ino).ok());
+            if !dir && meta.is_some_and(|m| m.mode & crate::fs::MODE_HARDLINK != 0) { links.push((path, ino)); restored += 1; continue; }
+            if dir {
+                crate::fs::mkdir_p_system(&path, false);
+                if let (Some(i), Ok(n)) = (meta, crate::fs::lookup(&path)) { if i.mode != 0 { *n.mode.lock() = i.mode & 0o777; } }
+            } else if let Err(e) = crate::fs::add_lazy_file(&path, ino, size as usize, meta.map(|i| i.mode).unwrap_or(0), meta.map(|i| i.uid).unwrap_or(1000), meta.map(|i| i.gid).unwrap_or(1000)) { crate::kprintln!("HKOS_FS_LAZY_ERROR path={} {:?}", path, e); }
+            restored += 1;
+        }
+        // Second and later names of hard-linked files share the first name's node.
+        for (path, ino) in links {
+            let target = FS.lock().as_mut().and_then(|fs| fs.read_file(ino).ok()).and_then(|d| String::from_utf8(d).ok());
+            let r = target.ok_or(crate::fs::FsError::Io).and_then(|t| crate::fs::lookup(&t)).and_then(|n| crate::fs::link_node(&path, n));
+            if let Err(e) = r { crate::kprintln!("HKOS_FS_LINK_ERROR path={} {:?}", path, e); }
+        }
+    }
+    let free = FS.lock().as_ref().map(|f| f.free_blocks()).unwrap_or(0);
+    crate::kprintln!("HKOS_PERSIST_MOUNTED disk={} fs=HKFS2 restored={} free_blocks={}", v.disk, restored, free);
+    *STATUS.lock() = format!("disk {} HKOSDATA (HKFS2, journaled), {} entries, {} MiB free", v.disk, restored, free * BS as u64 / (1024 * 1024));
+    let requested = (crate::mm::frame::stats().total / 2).clamp(64, 16384);
+    let slots = swap_init(requested);
+    crate::mm::swap::init_disk(slots);
+    if slots != 0 { crate::mm::swap::self_test(); }
+    SAVED.store(crate::fs::DIRTY.load(Ordering::SeqCst), Ordering::SeqCst);
+}
+
+/// HKFS2 data-block usage (used, total); None when not mounted or busy (never blocks the UI).
+pub fn usage() -> Option<(u64, u64)> { let g = FS.try_lock()?; g.as_ref().map(|f| f.usage()) }
+pub fn mounted() -> bool { FS.lock().is_some() }
+
+/// Write changes since the last sync; each batch is one journaled transaction.
+pub fn sync() -> Result<u64, &'static str> {
+    static SYNC_LOCK: crate::sync::SpinLock<()> = crate::sync::SpinLock::new(());
+    let _serial = SYNC_LOCK.lock();
+    if FS.lock().is_none() { *STATUS.lock() = String::from("No persistent HKFS2 volume mounted"); return Err("no volume"); }
+    let mark = crate::fs::DIRTY.load(Ordering::SeqCst);
+    let mut items = Vec::new();
+    for r in ROOTS {
+        if let Ok(node) = crate::fs::lookup(r) { items.push(crate::fs::UserEntry { is_dir: true, path: String::from(r), node }); }
+        crate::fs::walk_user_entries(r, &mut items);
+    }
+    if let Ok(node) = crate::fs::lookup(PACKAGE_INDEX) {
+        if !package_parents() || node.is_dir() || node.uid != 0 || *node.mode.lock() & (crate::fs::MODE_SYMLINK | 0o022) != 0 || crate::fs::nlink(&node) > 1 { return Err("unsafe package index"); }
+        items.push(crate::fs::UserEntry { is_dir: false, path: String::from(PACKAGE_INDEX), node });
+    }
+    let mut synced = SYNCED.lock();
+    let mut pending = synced.clone();
+    let mut backings = Vec::new();
+    let mut current = BTreeMap::new();
+    // Hard links: the first path of a shared node is stored normally, later ones as markers.
+    let mut first: BTreeMap<usize, String> = BTreeMap::new(); let mut alias: BTreeMap<String, String> = BTreeMap::new();
+    for e in &items {
+        if e.is_dir || crate::fs::nlink(&e.node) < 2 { continue; }
+        let k = alloc::sync::Arc::as_ptr(&e.node) as usize;
+        match first.get(&k) { Some(t) => { alias.insert(e.path.clone(), t.clone()); } None => { first.insert(k, e.path.clone()); } }
+    }
+    for e in &items {
+        if let Some(t) = alias.get(&e.path) { current.insert(e.path.clone(), (false, st::crc32(t.as_bytes()) ^ 0x4c494e4b, t.len())); continue; }
+        if !e.is_dir && !e.node.loaded() && e.node.backing().is_some() {
+            if let Some(meta) = synced.get(&e.path) { current.insert(e.path.clone(), *meta); continue; }
+            // A lazy file with no sync record is unusual, but read it before taking the FS lock.
+            e.node.ensure_loaded().map_err(|_| "read failed")?;
+        }
+        let size = e.node.size();
+        let crc = if e.is_dir { 0 } else { st::crc32(&crate::fs::read_all(&e.path).map_err(|_| "read failed")?) };
+        current.insert(e.path.clone(), (e.is_dir, crc, size));
+    }
+    let mut removed: Vec<String> = synced.keys().filter(|k| !current.contains_key(*k)).cloned().collect();
+    removed.sort_by_key(|p| core::cmp::Reverse(p.len()));
+    let mut g = FS.lock(); let fs = g.as_mut().ok_or("no volume")?;
+    // Finish retained intent from a previous failed commit before staging changes.
+    fs.commit().map_err(|e| { crate::kprintln!("HKOS_FS_COMMIT_RETRY {:?}", e); persist_error(e) })?;
+    if current.contains_key(PACKAGE_INDEX) && !synced.contains_key(PACKAGE_INDEX) {
+        for path in ["/var", "/var/lib", "/var/lib/hk"] {
+            fs.edit(|fs| {
+                match fs.lookup(path) {
+                    Ok(ino) => { if fs.inode(ino)?.kind != hkfs2::KIND_DIR { return Err(hkfs2::Error::NotDir); } Ok(()) }
+                    Err(hkfs2::Error::NotFound) => { let ino = fs.mkdir(path, now())?; fs.set_metadata(ino, 0o755, 0, 0) }
+                    Err(e) => Err(e),
+                }
+            }).map_err(|e| { crate::kprintln!("HKOS_PACKAGE_PARENT {} {:?}", path, e); persist_error(e) })?;
+        }
+        fs.commit().map_err(persist_error)?;
+    }
+    let mut ops = 0u64; let mut batch = 0;
+    for p in &removed {
+        match fs.edit(|fs| fs.remove(p, now())) { Ok(()) | Err(hkfs2::Error::NotFound) => {} Err(e) => { crate::kprintln!("HKOS_FS_REMOVE {} {:?}", p, e); return Err(persist_error(e)); } }
+        pending.remove(p); ops += 1; batch += 1;
+        if batch >= 32 { commit_batch(fs, &mut synced, &pending, &mut backings)?; batch = 0; }
+    }
+    for e in &items {
+        let dir = e.is_dir; let path = &e.path;
+        let meta = current[path];
+        if synced.get(path) == Some(&meta) { continue; }
+        if let Some(t) = alias.get(path) {
+            let r = fs.edit(|fs| {
+                let ino = match fs.write_file(path, t.as_bytes(), now()) { Ok(i) => i, Err(hkfs2::Error::Exists) => { fs.remove(path, now())?; fs.write_file(path, t.as_bytes(), now())? } Err(e) => return Err(e) };
+                fs.set_metadata(ino, crate::fs::MODE_HARDLINK | 0o644, e.node.uid, e.node.gid)
+            });
+            match r { Ok(_) => {} Err(hkfs2::Error::NoSpace) => return Err("disk full"), Err(e) => { crate::kprintln!("HKOS_FS_WRITE {} {:?}", path, e); return Err(persist_error(e)); } }
+            pending.insert(path.clone(), meta); ops += 1; batch += 1;
+            if batch >= 32 { commit_batch(fs, &mut synced, &pending, &mut backings)?; batch = 0; }
+            continue;
+        }
+        if !dir && !e.node.loaded() && e.node.backing().is_some() && synced.contains_key(path) { continue; }
+        let data = if dir { Vec::new() } else { crate::fs::read_all(path).map_err(|_| "read failed")? };
+        let r = fs.edit(|fs| {
+            let ino = match if dir { fs.mkdir(path, now()) } else {
+                // The snapshot is already resident; feed the native block writer
+                // without another full-file allocation or VFS reentry under FS.
+                let mut offset = 0usize;
+                fs.write_file_stream(path, data.len(), now(), |out| {
+                    let end = offset.checked_add(out.len()).ok_or(hkfs2::Error::TooLarge)?;
+                    out.copy_from_slice(data.get(offset..end).ok_or(hkfs2::Error::Io)?);
+                    offset = end;
+                    Ok(())
+                })
+            } {
+                Ok(ino) => ino,
+                Err(hkfs2::Error::Exists) => {
+                    return Err(hkfs2::Error::Exists);
+                }
+                Err(e) => return Err(e),
+            };
+            fs.set_metadata(ino, *e.node.mode.lock(), e.node.uid, e.node.gid)?;
+            Ok(ino)
+        });
+        match r {
+            Ok(ino) => { if !dir { backings.push((e.node.clone(), ino)); } }
+            Err(hkfs2::Error::NoSpace) => return Err("disk full"),
+            Err(e) => { crate::kprintln!("HKOS_FS_WRITE {} {:?}", path, e); return Err(persist_error(e)); },
+        }
+        pending.insert(path.clone(), meta); ops += 1; batch += 1;
+        if batch >= 32 { commit_batch(fs, &mut synced, &pending, &mut backings)?; batch = 0; }
+    }
+    commit_batch(fs, &mut synced, &pending, &mut backings)?;
+    let free = fs.free_blocks();
+    drop(g);
+    SAVED.store(mark, Ordering::SeqCst);
+    *STATUS.lock() = format!("HKFS2 (journaled), {} entries, {} MiB free", synced.len(), free * BS as u64 / (1024 * 1024));
+    Ok(ops)
+}
+
+fn persist_error(e: hkfs2::Error) -> &'static str {
+    match e { hkfs2::Error::NoSpace => "disk full", hkfs2::Error::TooLarge => "transaction too large", hkfs2::Error::Corrupt => "filesystem corrupt", hkfs2::Error::Exists => "path conflict", hkfs2::Error::NotDir => "not a directory", hkfs2::Error::IsDir => "is a directory", hkfs2::Error::NotFound => "path missing", hkfs2::Error::Invalid => "invalid storage operation", hkfs2::Error::Io => "storage I/O failure" }
+}
+fn commit_batch(fs: &mut Fs<PartDev>, synced: &mut BTreeMap<String, (bool, u32, usize)>, pending: &BTreeMap<String, (bool, u32, usize)>, backings: &mut Vec<(alloc::sync::Arc<crate::fs::Node>, u32)>) -> Result<(), &'static str> {
+    fs.commit().map_err(|e| { crate::kprintln!("HKOS_FS_COMMIT {:?}", e); persist_error(e) })?;
+    *synced = pending.clone();
+    for (node, ino) in backings.drain(..) { node.set_backing(ino); }
+    Ok(())
+}
+
+fn swap_init(requested: u64) -> u64 {
+    let mut g = FS.lock(); let Some(fs) = g.as_mut() else { return 0; };
+    match fs.swap_init(requested) {
+        Ok(n) => { crate::kprintln!("HKOS_SWAP_DISK_OK slots={} MiB={}", n, n * 4 / 1024); n }
+        Err(e) => { crate::kprintln!("HKOS_SWAP_DISK_UNAVAILABLE {:?} (RAM fallback)", e); 0 }
+    }
+}
+/// Create an on-disk, crash-consistent copy of /home and /trash.
+pub fn snapshot_create(uid: u32) -> Result<u64, &'static str> {
+    if !hkos_kernel::authorization::system_snapshot(uid) { return Err("permission denied"); }
+    sync()?;
+    let mut g = FS.lock(); let fs = g.as_mut().ok_or("no volume")?;
+    let _ = fs.mkdir("/.snapshots", now());
+    let mut next = 1u64;
+    if let Ok(list) = fs.list_path("/.snapshots") {
+        for (name, _, _) in list { if let Ok(id) = name.parse::<u64>() { next = next.max(id + 1); } }
+    }
+    let base = format!("/.snapshots/{}", next); fs.mkdir(&base, now()).map_err(|_| "snapshot mkdir failed")?;
+    let mut items = Vec::new();
+    for root in ROOTS {
+        let ino = fs.lookup(root).map_err(|_| "missing user root")?;
+        let mut part = Vec::new(); fs.walk_meta(ino, root, &mut part).map_err(|_| "snapshot walk failed")?;
+        items.push((String::from(root), hkfs2::KIND_DIR, 0, 0)); items.extend(part);
+    }
+    let mut batch = 0;
+    for (path, kind, ino, _) in items {
+        let dest = format!("{}{}", base, path);
+        if kind == hkfs2::KIND_DIR { fs.mkdir(&dest, now()).map_err(|_| "snapshot directory failed")?; }
+        else { let data = fs.read_file(ino).map_err(|_| "snapshot read failed")?; fs.write_file(&dest, &data, now()).map_err(|_| "snapshot write failed")?; }
+        batch += 1; if batch >= 32 { fs.commit().map_err(|_| "snapshot commit failed")?; batch = 0; }
+    }
+    fs.commit().map_err(|_| "snapshot commit failed")?;
+    crate::kprintln!("HKOS_SNAPSHOT_CREATED id={}", next); Ok(next)
+}
+pub fn snapshot_list(uid: u32) -> Result<String, &'static str> {
+    if !hkos_kernel::authorization::system_snapshot(uid) { return Err("permission denied"); }
+    let mut g = FS.lock(); let Some(fs) = g.as_mut() else { return Ok(String::new()); };
+    let mut out = String::new();
+    if let Ok(list) = fs.list_path("/.snapshots") { for (name, _, _) in list { out.push_str(&name); out.push('\n'); } }
+    Ok(out)
+}
+pub fn snapshot_restore(id: u64, uid: u32) -> Result<u64, &'static str> {
+    if !hkos_kernel::authorization::system_snapshot(uid) { return Err("permission denied"); }
+    let base = format!("/.snapshots/{}", id);
+    let mut saved = Vec::new();
+    {
+        let mut g = FS.lock(); let fs = g.as_mut().ok_or("no volume")?;
+        let ino = fs.lookup(&base).map_err(|_| "not found")?;
+        let mut items = Vec::new(); fs.walk_meta(ino, &base, &mut items).map_err(|_| "not found")?;
+        for (path, kind, ino, _) in items {
+            let path = String::from(path.strip_prefix(&base).ok_or("invalid snapshot")?);
+            if !disk_safety::persistent_path(&path) { return Err("invalid snapshot path"); }
+            if kind == hkfs2::KIND_DIR { saved.push((path, true, Vec::new())); }
+            else { saved.push((path, false, fs.read_file(ino).map_err(|_| "snapshot read failed")?)); }
+        }
+    }
+    for (path, dir, data) in saved {
+        if dir { crate::fs::mkdir_p_system(&path, false); } else { crate::fs::put_user_file(&path, data); }
+    }
+    sync()?; crate::kprintln!("HKOS_SNAPSHOT_RESTORED id={}", id); Ok(id)
+}
+
+pub fn read_backing(ino: u32) -> Option<Vec<u8>> {
+    FS.lock().as_mut()?.read_file(ino).ok()
+}
+/// Read a bounded range of a lazy primary file. Serialize with persistence sync
+/// and verify the persisted path still names the expected inode before reading.
+pub fn read_backing_range(path: &str, ino: u32, size: usize, offset: usize, max: usize) -> Option<Vec<u8>> {
+    let synced = SYNCED.lock();
+    let &(dir, _, saved_size) = synced.get(path)?;
+    if dir || saved_size != size { return None; }
+    let mut guard = FS.lock();
+    let fs = guard.as_mut()?;
+    if fs.lookup(path).ok()? != ino || fs.inode(ino).ok()?.size != size as u64 { return None; }
+    let count = size.saturating_sub(offset).min(max).min(65536);
+    let mut out = Vec::new();
+    out.try_reserve_exact(count).ok()?;
+    while out.len() < count {
+        let pos = offset.checked_add(out.len())?;
+        let page = fs.read_file_page(ino, (pos / BS) as u64).ok()?;
+        let start = pos % BS;
+        let take = page.len().checked_sub(start)?.min(count - out.len());
+        if take == 0 { return None; }
+        out.extend_from_slice(&page[start..start + take]);
+    }
+    Some(out)
+}
+pub fn read_backing_page(ino: u32, page: u64) -> Option<Vec<u8>> {
+    FS.lock().as_mut()?.read_file_page(ino, page).ok()
+}
+/// Run the non-destructive HKFS2 consistency checker.
+pub fn fsck() -> String {
+    let mut g = FS.lock();
+    let Some(fs) = g.as_mut() else { return "fsck: no mounted HKFS2 volume\n".into(); };
+    let r = fs.fsck(); let mut out = format!("HKFS2 fsck: {} inodes, {} blocks, {} unreachable-inode warnings, {} errors\n", r.inodes, r.blocks, r.warnings, r.errors.len());
+    for e in &r.errors { out.push_str(&format!("  ERROR {}\n", e)); }
+    out.push_str(if r.ok() { "HKOS_FSCK_OK\n" } else { "HKOS_FSCK_FAILED (volume left unchanged)\n" }); out
+}
+pub fn swap_read(slot: u64, data: &mut [u8]) -> bool {
+    FS.lock().as_mut().is_some_and(|fs| fs.swap_read(slot, data).is_ok())
+}
+pub fn swap_write(slot: u64, data: &[u8]) -> bool {
+    FS.lock().as_mut().is_some_and(|fs| fs.swap_write(slot, data).is_ok())
+}
+
+extern "C" fn syncd(_: u64) {
+    loop {
+        crate::sched::sleep_ms(2000);
+        if crate::fs::DIRTY.load(Ordering::SeqCst) != SAVED.load(Ordering::SeqCst) {
+            match sync() { Ok(n) => crate::kprintln!("HKOS_PERSIST_SYNC changes={}", n), Err(e) => crate::kprintln!("HKOS_PERSIST_SYNC_FAILED {}", e) }
+        }
+    }
+}
+pub fn start() { if FS.lock().is_some() { crate::sched::spawn_kernel("syncd", syncd, 0, crate::sched::PRIO_IDLE_WORK); } }
+
+/// Disks for the installer wizard: identity, existing layout (blank only after a
+/// complete zero scan) and whether it carries the running HKOS live/boot ESP.
+/// Full zero scans above this size would stall the live session; such disks are refused until a background scan exists.
+const INSTALLER_SCAN_MAX: u64 = 16 << 21; // 16 GiB in sectors
+const CHUNK: u64 = disk_safety::MAX_AUTOFORMAT_BYTES / 512;
+pub fn installer_disks() -> Vec<hkos_kernel::installer_ui::DiskChoice> {
+    use hkos_kernel::installer::{self as ins, DiskIdentity, Existing};
+    let n = DISKS.lock().len();
+    let mut out = Vec::new();
+    for disk in 0..n {
+        let (sectors, model, hw_serial) = { let disks = DISKS.lock(); let d = disks[disk].lock(); (d.sectors(), d.model(), d.serial()) };
+        let table = ins::effective_table(&mut |lba, bytes| read(disk, lba, bytes.div_ceil(512)).map(|mut v| { v.truncate(bytes); v }), sectors);
+        let live = table.as_ref().is_some_and(|t| t.iter().any(|p| p.name == LIVE_ESP_NAME || p.name == "HKOS LIVE"));
+        let existing = match table { Some(t) => Existing::Gpt(t), None if sectors <= INSTALLER_SCAN_MAX && (0..sectors).step_by(CHUNK as usize).all(|f| region_blank(disk, f, CHUNK.min(sectors - f)) == Scan::Blank) => Existing::Blank, None => Existing::Unrecognised };
+        let model = if model.trim().is_empty() { alloc::format!("disk{}", disk) } else { model.trim().into() };
+        let boot_code_free = read(disk, 0, 1).is_some_and(|m| m[..440].iter().all(|&b| b == 0));
+        out.push(hkos_kernel::installer_ui::DiskChoice { id: DiskIdentity { model, serial: if hw_serial.is_empty() { String::from(NO_SERIAL) } else { hw_serial }, sectors }, existing, live_medium: live, boot_code_free });
+    }
+    out
+}
+
+/// Shown when the device reports no hardware serial; such disks are told apart only by model and size.
+pub const NO_SERIAL: &str = "(no serial reported)";
+/// Hardware identity of disk `i` now: (model, serial or NO_SERIAL, sectors).
+pub fn disk_identity(i: usize) -> Option<(String, String, u64)> { let disks = DISKS.lock(); let d = disks.get(i)?.lock(); let s = d.serial(); Some((d.model().trim().into(), if s.is_empty() { NO_SERIAL.into() } else { s }, d.sectors())) }
+/// Partition name mkliveusb gives the live USB's ESP (installed disks use "EFI System Partition").
+const LIVE_ESP_NAME: &str = "HKOS EFI System";
+/// (disk, first LBA, sectors) of the live USB ESP the installer clones.
+pub fn live_esp() -> Option<(usize, u64, u64)> {
+    use hkos_kernel::installer as ins;
+    let n = DISKS.lock().len();
+    for disk in 0..n {
+        let sectors = { let disks = DISKS.lock(); let s = disks[disk].lock().sectors(); s };
+        let Some(t) = ins::effective_table(&mut |lba, bytes| read(disk, lba, bytes.div_ceil(512)).map(|mut v| { v.truncate(bytes); v }), sectors) else { continue };
+        if let Some(p) = t.iter().find(|p| p.name == LIVE_ESP_NAME && p.type_guid == ins::ESP_TYPE_GUID) { return Some((disk, p.first, p.last - p.first + 1)); }
+    }
+    None
+}
+struct WholeDisk(usize);
+impl hkos_kernel::installer::SectorDev for WholeDisk {
+    fn sectors(&self) -> u64 { let disks = DISKS.lock(); disks.get(self.0).map(|d| d.lock().sectors()).unwrap_or(0) }
+    fn read(&mut self, lba: u64, buf: &mut [u8]) -> bool { let disks = DISKS.lock(); let Some(d) = disks.get(self.0) else { return false }; let ok = d.lock().read(lba, buf); drop(disks); crate::sched::yield_now(); ok }
+    fn write(&mut self, lba: u64, buf: &[u8]) -> bool { let disks = DISKS.lock(); let Some(d) = disks.get(self.0) else { return false }; let ok = d.lock().write(lba, buf); drop(disks); crate::sched::yield_now(); ok }
+    fn flush(&mut self) -> bool { let disks = DISKS.lock(); let Some(d) = disks.get(self.0) else { return false }; let ok = d.lock().flush(); ok }
+}
+struct LivePart { disk: usize, first: u64, n: u64 }
+impl hkos_kernel::fat32w::Part for LivePart {
+    fn sectors(&self) -> u64 { self.n }
+    fn read(&mut self, l: u64, b: &mut [u8]) -> bool { if l + (b.len() as u64).div_ceil(512) > self.n { return false; } let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false }; let ok = d.lock().read(self.first + l, b); ok }
+    fn write(&mut self, _: u64, _: &[u8]) -> bool { false } // the live medium is never written
+    fn flush(&mut self) -> bool { true }
+}
+/// Writable ESP of the installed system (never the live medium): (disk, first LBA, sectors, path prefix).
+pub fn installed_esp() -> Option<(usize, u64, u64, &'static str)> {
+    use hkos_kernel::installer as ins;
+    let n = DISKS.lock().len();
+    for disk in 0..n {
+        let sectors = { let disks = DISKS.lock(); let s = disks[disk].lock().sectors(); s };
+        let Some(t) = ins::effective_table(&mut |lba, bytes| read(disk, lba, bytes.div_ceil(512)).map(|mut v| { v.truncate(bytes); v }), sectors) else { continue };
+        for p in t.iter().filter(|p| p.type_guid == ins::ESP_TYPE_GUID && p.name != LIVE_ESP_NAME) {
+            let mut part = EspDisk { disk, first: p.first, n: p.last - p.first + 1 };
+            let Ok(v) = hkos_kernel::fat32w::Vol::open(&mut part) else { continue };
+            if v.lookup(&mut part, "EFI/HKOS/KERNEL.ELF").is_ok() { return Some((disk, p.first, part.n, "EFI/HKOS")); }
+            if v.lookup(&mut part, "HKOSKERNEL").is_ok() { return Some((disk, p.first, part.n, "HKOS")); }
+        }
+    }
+    None
+}
+/// Read/write access to one ESP partition (bounds-checked).
+pub struct EspDisk { pub disk: usize, pub first: u64, pub n: u64 }
+impl hkos_kernel::fat32w::Part for EspDisk {
+    fn sectors(&self) -> u64 { self.n }
+    fn read(&mut self, l: u64, b: &mut [u8]) -> bool { if l + (b.len() as u64).div_ceil(512) > self.n { return false; } let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false }; let ok = d.lock().read(self.first + l, b); ok }
+    fn write(&mut self, l: u64, b: &[u8]) -> bool { if l + (b.len() as u64).div_ceil(512) > self.n { return false; } let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false }; let ok = d.lock().write(self.first + l, b); ok }
+    fn flush(&mut self) -> bool { let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false }; let ok = d.lock().flush(); ok }
+}
+/// Read a file from the live USB ESP (read-only).
+pub fn live_file(path: &str, max: usize) -> Option<Vec<u8>> {
+    let (disk, first, n) = live_esp()?; let mut p = LivePart { disk, first, n };
+    let v = hkos_kernel::fat32w::Vol::open(&mut p).ok()?; v.read_file(&mut p, path, max).ok()
+}
+/// Write a confirmed installer plan to `disk`, cloning the live ESP (or adding \EFI\HKOS to a shared one). Refuses the live medium itself.
+pub fn install_to(disk: usize, id: &hkos_kernel::installer::DiskIdentity, ex: &hkos_kernel::installer::Existing, plan: &hkos_kernel::installer::Plan, progress: &mut dyn FnMut(hkos_kernel::installer::Stage)) -> Result<(), hkos_kernel::installer::InstallError> {
+    use hkos_kernel::installer::{InstallError, Role};
+    // Serialize installer writes against foreign mount publication. Never rewrite
+    // a disk containing a live system or secondary filesystem namespace.
+    let _mount_guard = super::foreign::REFRESH.lock();
+    if SYSTEM_PARTITION.lock().as_ref().is_some_and(|(d, _)| *d == disk)
+        || super::foreign::has_mounted_disk(disk) {
+        return Err(InstallError::Io("Target disk has mounted volumes; use an offline installation target"));
+    }
+
+    let (src, first, n) = live_esp().ok_or(InstallError::EspSource)?;
+    if src == disk { return Err(InstallError::DeviceChanged); }
+    // The disk at this index must still be the reviewed device (hardware serial + model + size), not a swapped one.
+    match disk_identity(disk) { Some((m, s, n)) if s == id.serial && n == id.sectors && (m == id.model || (m.is_empty() && id.model == alloc::format!("disk{}", disk))) => {} _ => return Err(InstallError::DeviceChanged) }
+    if let Some(e) = plan.parts.iter().find(|p| p.role == Role::Esp) { if e.sectors() != n { return Err(InstallError::EspSize); } }
+    let shared = !plan.parts.iter().any(|p| p.role == Role::Esp);
+    let need_bios = plan.parts.iter().any(|p| p.role == Role::BiosBoot);
+    let (efi, kernel, initrd) = if shared || need_bios {
+        (live_file("EFI/BOOT/BOOTX64.EFI", 8 << 20).ok_or(InstallError::EspSource)?, live_file("HKOSKERNEL", 64 << 20).ok_or(InstallError::EspSource)?, live_file("INITRAMFS", 64 << 20).ok_or(InstallError::EspSource)?)
+    } else { (Vec::new(), Vec::new(), Vec::new()) };
+    let loader = if need_bios { Some(live_file("HKBIOS.BIN", 64 << 10).ok_or(InstallError::BiosPayload)?) } else { None };
+    let slots = hkos_kernel::update::Slots::new(hkos_kernel::update::Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(hkos_kernel::update::Version(0, 0, 0))).format().map(|b| b.to_vec()).unwrap_or_default();
+    let files: [(&str, &[u8]); 4] = [("BOOTX64.EFI", &efi), ("KERNEL.ELF", &kernel), ("INITRD.TAR", &initrd), ("SLOTS", &slots)];
+    let mut esp = |off: u64, buf: &mut [u8]| -> bool { if off + (buf.len() as u64 / 512) > n { return false; } let disks = DISKS.lock(); let Some(d) = disks.get(src) else { return false }; let ok = d.lock().read(first + off, buf); ok };
+    hkos_kernel::installer::execute(&mut WholeDisk(disk), id, ex, plan, hkos_kernel::installer::Payload { esp_src: &mut esp, efi_files: if shared { &files } else { &[] }, bios: loader.as_deref().map(|l| (l, &kernel[..], &initrd[..])) }, progress)
+}

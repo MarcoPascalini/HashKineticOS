@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-06",
+  "upstream_revision": "143ee2a723f6d8f9c97d7b323cd85d6a7b3463aa",
+  "integrated_api_sweep": {
+    "phase": "summary",
+    "hkos_journal": true,
+    "fault_cases": 204,
+    "failed_recovery_or_atomicity": 0,
+    "additional_journal_recovery_cases": 630,
+    "additional_failures": 0,
+    "hkos_import_readback": false,
+    "source_unchanged": true,
+    "real_drive_writes_enabled": false
+  },
+  "native_resident_fault_cases": 34,
+  "native_resident_fault_failures": 0,
+  "host_harness_tests": {
+    "passed": 49,
+    "ignored": 1
+  },
+  "kernel_library_tests": {
+    "default": 83,
+    "api": 92,
+    "native": 93,
+    "ignored_each": 2
+  },
+  "staging_tests": 3,
+  "qemu_gpt_boots": [
+    {
+      "step": "write",
+      "desktop_ready": true,
+      "native_write": true,
+      "ntfscat_readback": true,
+      "untouched_preserved": true,
+      "ntfsfix_exit": 0,
+      "volume_sha256": "e5b7933bae128372f3a02c03802521c39ebabe0b6ef736a7ccadf1848098e762",
+      "journal_sha256": "9e286cb0573e9109c0d937f445db062e931df676b78ab4b334455f2a67793d5a"
+    },
+    {
+      "step": "reboot",
+      "desktop_ready": true,
+      "native_write": true,
+      "ntfscat_readback": true,
+      "untouched_preserved": true,
+      "ntfsfix_exit": 0,
+      "volume_sha256": "e5b7933bae128372f3a02c03802521c39ebabe0b6ef736a7ccadf1848098e762",
+      "journal_sha256": "9e286cb0573e9109c0d937f445db062e931df676b78ab4b334455f2a67793d5a"
+    },
+    {
+      "step": "normal",
+      "desktop_ready": true,
+      "native_write": false,
+      "ntfscat_readback": true,
+      "untouched_preserved": true,
+      "ntfsfix_exit": 0,
+      "volume_sha256": "e5b7933bae128372f3a02c03802521c39ebabe0b6ef736a7ccadf1848098e762",
+      "journal_sha256": "9e286cb0573e9109c0d937f445db062e931df676b78ab4b334455f2a67793d5a"
+    }
+  ],
+  "whole_volume_write_reboot_passed": true,
+  "windows_chkdsk_run": false,
+  "physical_drive_tests_run": false,
+  "production_ntfs_writes_enabled": false,
+  "native_scope": "disposable pre-existing same-size resident fixture only",
+  "full_native_upstream_port_complete": false,
+  "vhdx_raw_roundtrip_exact": true,
+  "vhdx_sha256": "99afaf510ae252a1e3ac72b81f963297a0e7b2c9051926d5293e88af8ac1929f",
+  "gpt_disk_sha256": "e5b7933bae128372f3a02c03802521c39ebabe0b6ef736a7ccadf1848098e762"
+}

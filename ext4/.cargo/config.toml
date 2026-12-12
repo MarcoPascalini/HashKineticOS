@@ -1,0 +1,3 @@
+[build]
+# Shared, already-excluded project output; never save ext4/target artifacts.
+target-dir = "../target/ext4-host"

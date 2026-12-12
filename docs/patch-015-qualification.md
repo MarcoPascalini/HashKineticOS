@@ -1,0 +1,2 @@
+# Patch 015 — G01-B continued
+Legacy FADT fixed-event discovery and System Information diagnostics only. No SCI handler, GPE dispatch, battery or thermal AML execution, or button actions are enabled. Extended GAS registers are not decoded. Legacy ports are candidates, not authorization for I/O. Tests cover truncated FADT, port overflow and hardware-reduced mode. Rust and QEMU execution unavailable; ticket remains open.

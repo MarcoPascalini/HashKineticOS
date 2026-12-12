@@ -1,0 +1,4 @@
+# Shell compatibility patch 002
+Cumulative replacement files based on patch 001. Adds bounded session-local variable storage (128 entries, 4096 bytes per value), variable listing and removal, literal text searches, text measurement, SHA-256 alias and alias discovery. Terminal header and help updated. Variables are case-sensitive, not expanded or inherited by children. PowerShell-style commands are HKOS subsets, not cmdlets or an object pipeline. No full shell parser or runtime is supplied.
+
+Manual VM checks (not executed): export DEMO=hello; printenv DEMO; set DEMO=world; Get-Variable DEMO; unset DEMO; printenv DEMO (not found); shellvars; Get-Alias; Measure-Object existing.txt; Select-String word existing.txt; findstr word existing.txt; sha256sum existing.txt; repeat in graphical terminal; check old commands and tab completion. Verify invalid variable names and missing files. Compiler unavailable; build and VM qualification pending.

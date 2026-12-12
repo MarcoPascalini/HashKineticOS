@@ -1,0 +1,2 @@
+# Live display preview
+Launch QEMU with `-Gpu` (primary virtio-vga). Right-click empty desktop, Set resolution, select a mode, Apply. Click OK within 10 seconds or wait for rollback. Escape or Revert cancels. Test 800x600, 1280x720, 1920x1080; check System Information and repeat. Firmware-only and VirtualBox graphics adapters do not yet support live switching; the dialog reports this. Mode is session-only. Driver failure can prevent rollback; restart to restore boot mode. Rust build and VM testing pending.

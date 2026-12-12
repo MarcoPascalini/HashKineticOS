@@ -1,0 +1,13 @@
+# Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+[package]
+name = "hkinstall"
+version = "0.1.0"
+edition = "2021"
+description = "HKOS installer front end for disposable disk images (M1-A4 first stage)."
+
+[dependencies]
+hkos-kernel = { path = "../../kernel" }
+fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc"] }
+crc32fast = "1.4"
+
+[workspace]

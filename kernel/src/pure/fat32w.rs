@@ -1,0 +1,892 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! FAT32 access for EFI System Partitions shared with Windows/Linux (M1-A4).
+//! Reads files by path and adds ONE new directory (e.g. \EFI\HKOS) with files.
+//!
+//! Safety model for the ESP add_dir operation: existing entries are not rewritten.
+//! Separate experimental replace/delete operations require exclusive checked volumes.
+//! Preflight refuses non-FAT32, non-512-byte sectors, a dirty/hard-error
+//! volume, an existing target name, too little space, or a parent directory
+//! without a free slot (it is never extended). Then, in order, each flushed:
+//! 1. file data + the new directory cluster go into FREE clusters only;
+//! 2. FAT entries for exactly those clusters (every FAT copy);
+//! 3. the single 32-byte entry in a free slot of the parent (the commit);
+//! 4. FSInfo hints (advisory; marked unknown if inconsistent).
+//! An interruption before 3 leaves only unreferenced allocated clusters,
+//! which chkdsk / fsck.fat reclaim; existing files are never touched.
+use alloc::{string::String, vec, vec::Vec};
+
+pub trait Part { fn sectors(&self) -> u64; fn read(&mut self, lba: u64, b: &mut [u8]) -> bool; fn write(&mut self, lba: u64, b: &[u8]) -> bool; fn flush(&mut self) -> bool; }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FatError { Io, NotFat32, Dirty, NotFound, Exists, NoSpace, NoDirSlot, BadName, TooLarge, Corrupt }
+
+pub struct Vol { spc: u64, reserved: u64, fats: u64, fat_size: u64, root: u32, clusters: u32, fsinfo: u64, bits: u8, root_sectors: u64, root_entries: usize, active: u64, mirrored: bool, legacy_write: bool }
+pub struct FileStream { cluster: u32, offset: usize, remaining: usize, size: usize }
+impl FileStream { pub fn size(&self) -> usize { self.size } }
+const EOC: u32 = 0x0FFF_FFFF;
+
+fn rd(p: &mut dyn Part, lba: u64, n: usize) -> Result<Vec<u8>, FatError> { let mut v = vec![0u8; n * 512]; if lba.checked_add(n as u64).map_or(true, |end| end > p.sectors()) || !p.read(lba, &mut v) { return Err(FatError::Io); } Ok(v) }
+
+impl Vol {
+    pub fn open(p: &mut dyn Part) -> Result<Vol, FatError> {
+        let v = Self::open_read(p)?;
+        if v.bits != 32 || !v.mirrored { return Err(FatError::NotFat32); }
+        Ok(v)
+    }
+    /// Experimental legacy mutation engine; caller must own an exclusive offline image.
+    pub fn open_legacy_write(p: &mut dyn Part) -> Result<Vol, FatError> {
+        let mut v = Self::open_read(p)?;
+        if v.bits == 32 || !v.clean(p)? { return Err(FatError::Dirty); }
+        v.legacy_write = true;
+        Ok(v)
+    }
+    /// Read-only geometry for FAT12/16/32. Mutation callers must use open().
+    pub fn open_read(p: &mut dyn Part) -> Result<Vol, FatError> {
+        let b = rd(p, 0, 1)?;
+        if b[510..512] != [0x55, 0xAA] { return Err(FatError::NotFat32); }
+        let u16a = |o: usize| u16::from_le_bytes([b[o], b[o+1]]) as u64;
+        let u32a = |o: usize| u32::from_le_bytes(b[o..o+4].try_into().unwrap()) as u64;
+        let (spc,reserved,fats,root_ent,fat16) = (b[13] as u64,u16a(14),b[16] as u64,u16a(17),u16a(22));
+        let total = if u16a(19)!=0 { u16a(19) } else { u32a(32) };
+        let fat_size = if fat16!=0 { fat16 } else { u32a(36) };
+        if u16a(11)!=512 || spc==0 || spc>128 || !spc.is_power_of_two() || reserved==0 || !(1..=2).contains(&fats) || fat_size==0 { return Err(FatError::Corrupt); }
+        let root_sectors = (root_ent*32).div_ceil(512);
+        let data = reserved+fats*fat_size+root_sectors;
+        if total>p.sectors() || data>=total { return Err(FatError::Corrupt); }
+        let clusters = (total-data)/spc;
+        let bits = if clusters<4085 {12} else if clusters<65525 {16} else {32};
+        if clusters==0 || clusters>0x0FFF_FFEE || ((clusters+2)*bits as u64).div_ceil(8)>fat_size*512 { return Err(FatError::Corrupt); }
+        if (bits==32 && (root_ent!=0 || fat16!=0)) || (bits!=32 && (root_ent==0 || fat16==0)) { return Err(FatError::Corrupt); }
+        let mirrored = bits!=32 || u16a(40)&0x80==0;
+        let active = if mirrored {0} else {u16a(40)&15};
+        let root = if bits==32 {u32a(44) as u32} else {0};
+        if active>=fats || (bits==32 && (root<2 || root as u64>=clusters+2)) { return Err(FatError::Corrupt); }
+        Ok(Vol {spc,reserved,fats,fat_size,root,clusters:clusters as u32,fsinfo:u16a(48),bits,root_sectors,root_entries:root_ent as usize,active,mirrored,legacy_write:false})
+    }
+    /// FAT[1] bit 27 = clean shutdown, bit 26 = no hard error (set by Windows and fsck).
+    pub fn clean(&self, p: &mut dyn Part) -> Result<bool, FatError> { if !self.mirrored { return Err(FatError::NotFat32); } if self.bits == 12 { return Ok(self.get(p, 1)? == EOC); } if self.bits == 16 { let b = rd(p, self.reserved, 1)?; return Ok(u16::from_le_bytes([b[2], b[3]]) & 0xc000 == 0xc000); } let f1 = self.get(p, 1)?; Ok(f1 & 0x0800_0000 != 0 && f1 & 0x0400_0000 != 0) }
+    fn cbytes(&self) -> usize { (self.spc * 512) as usize }
+    fn clba(&self, c: u32) -> u64 { self.reserved + self.fats * self.fat_size + self.root_sectors + (c as u64 - 2) * self.spc }
+    fn get(&self, p: &mut dyn Part, c: u32) -> Result<u32, FatError> {
+        let o = c as u64 * self.bits as u64 / 8;
+        let i = (o % 512) as usize;
+        let n = if self.bits==32 {4} else {2};
+        let sectors = (i+n).div_ceil(512);
+        if o/512+sectors as u64>self.fat_size { return Err(FatError::Corrupt); }
+        let s = rd(p,self.reserved+self.active*self.fat_size+o/512,sectors)?;
+        let raw = if self.bits==32 {u32::from_le_bytes(s[i..i+4].try_into().unwrap()) & 0x0FFF_FFFF} else {u16::from_le_bytes([s[i],s[i+1]]) as u32};
+        let value = if self.bits==12 {if c&1==0 {raw&0xfff} else {raw>>4}} else {raw};
+        let end = match self.bits {12=>0xff8,16=>0xfff8,_=>0x0fff_fff8};
+        Ok(if value>=end {if self.bits==32 {value} else {EOC}} else if self.bits!=32 && value>=end-8 {0x0fff_fff7} else {value})
+    }
+    fn chain(&self, p: &mut dyn Part, start: u32) -> Result<Vec<u32>, FatError> {
+        let mut out = Vec::new(); let mut c = start;
+        while c >= 2 && c < 0x0FFF_FFF8 { if c >= self.clusters + 2 || out.len() > self.clusters as usize || out.contains(&c) { return Err(FatError::Corrupt); } out.push(c); c = self.get(p, c)?; }
+        if start != 0 && (out.is_empty() || c < 0x0FFF_FFF8) { return Err(FatError::Corrupt); }
+        Ok(out)
+    }
+    fn slot_lba(&self, ch: &[u32], i: usize) -> Result<u64, FatError> {
+        if ch.is_empty() && self.bits != 32 {
+            let sec = i as u64 / 16;
+            if i >= self.root_entries || sec >= self.root_sectors { return Err(FatError::Corrupt); }
+            return Ok(self.reserved + self.fats*self.fat_size + sec);
+        }
+        let per = self.cbytes()/32;
+        Ok(self.clba(*ch.get(i/per).ok_or(FatError::Corrupt)?) + ((i%per)*32/512) as u64)
+    }
+    fn dir_raw(&self, p: &mut dyn Part, start: u32) -> Result<(Vec<u32>, Vec<u8>), FatError> {
+        if start==0 && self.bits!=32 { let mut raw = rd(p,self.reserved+self.fats*self.fat_size,self.root_sectors as usize)?; raw.truncate(self.root_entries * 32); return Ok((Vec::new(),raw)); }
+        let ch = self.chain(p, start)?; if ch.len() > 4096 { return Err(FatError::TooLarge); }
+        let mut d = Vec::new(); for &c in &ch { d.extend(rd(p, self.clba(c), self.spc as usize)?); } Ok((ch, d))
+    }
+    /// (name, is_dir, first cluster, size) entries, LFN-aware.
+    fn list(&self, p: &mut dyn Part, start: u32) -> Result<Vec<(String, bool, u32, u32)>, FatError> {
+        let (_, d) = self.dir_raw(p, start)?; let mut out = Vec::new(); let mut lfn: Vec<(u8, Vec<u16>)> = Vec::new();
+        for e in d.chunks_exact(32) {
+            if e[0] == 0 { break; } if e[0] == 0xE5 { lfn.clear(); continue; }
+            if e[11] == 0x0F { let mut w = Vec::new(); for r in [1..11, 14..26, 28..32] { for c in e[r].chunks_exact(2) { w.push(u16::from_le_bytes([c[0], c[1]])); } } lfn.push((e[0] & 0x1F, w)); continue; }
+            if e[11] & 0x08 != 0 { lfn.clear(); continue; }
+            let short = { let b = core::str::from_utf8(&e[0..8]).unwrap_or("").trim_end(); let x = core::str::from_utf8(&e[8..11]).unwrap_or("").trim_end(); if x.is_empty() { String::from(b) } else { alloc::format!("{}.{}", b, x) } };
+            let name = if lfn.is_empty() { short } else { lfn.sort_by_key(|x| x.0); let w: Vec<u16> = lfn.iter().flat_map(|x| x.1.iter().copied()).take_while(|&c| c != 0 && c != 0xFFFF).collect(); String::from_utf16_lossy(&w) };
+            lfn.clear();
+            let first = (if self.bits==32 { (u16::from_le_bytes([e[20], e[21]]) as u32) << 16 } else {0}) | u16::from_le_bytes([e[26], e[27]]) as u32;
+            out.push((name, e[11] & 0x10 != 0, first, u32::from_le_bytes(e[28..32].try_into().unwrap())));
+        }
+        Ok(out)
+    }
+    /// Enumerate a directory using current on-disk metadata.
+    pub fn directory_entries(&self, p: &mut dyn Part, path: &str) -> Result<Vec<(String, bool, usize)>, FatError> {
+        let (dir, first, _) = self.lookup(p, path)?;
+        if !dir || (first < 2 && !(first==0 && self.bits!=32 && path.is_empty())) { return Err(FatError::Corrupt); }
+        Ok(self.list(p, first)?.into_iter().filter(|(name, _, _, _)|
+            !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\') && !name.contains('\0'))
+            .map(|(name, dir, _, size)| (name, dir, size as usize)).collect())
+    }
+    /// Walk `path` like "EFI/BOOT/BOOTX64.EFI" (case-insensitive).
+    pub fn lookup(&self, p: &mut dyn Part, path: &str) -> Result<(bool, u32, u32), FatError> {
+        let mut cur = (true, self.root, 0u32);
+        for (index, comp) in path.split(['/', '\\']).filter(|s| !s.is_empty()).enumerate() {
+            if !cur.0 { return Err(FatError::NotFound); }
+            let dir = cur.1; if dir<2 && !(dir==0 && self.bits!=32 && index==0) { return Err(FatError::Corrupt); }
+            let e = self.list(p, dir)?.into_iter().find(|e| e.0.eq_ignore_ascii_case(comp)).ok_or(FatError::NotFound)?;
+            cur = (e.1, e.2, e.3);
+        }
+        Ok(cur)
+    }
+    pub fn read_file(&self, p: &mut dyn Part, path: &str, max: usize) -> Result<Vec<u8>, FatError> {
+        let (dir, first, size) = self.lookup(p, path)?; if dir { return Err(FatError::NotFound); }
+        if size as usize > max { return Err(FatError::TooLarge); }
+        let mut out = Vec::with_capacity(size as usize);
+        for c in self.chain(p, first)? { if out.len() >= size as usize { break; } out.extend(rd(p, self.clba(c), self.spc as usize)?); }
+        if out.len() < size as usize { return Err(FatError::Corrupt); }
+        out.truncate(size as usize); Ok(out)
+    }
+    /// Bounded preview: validate the chain prefix and never allocate the entire file.
+    pub fn read_prefix(&self, p: &mut dyn Part, path: &str, max: usize) -> Result<Vec<u8>, FatError> {
+        let (dir, mut c, size) = self.lookup(p,path)?;
+        if dir { return Err(FatError::NotFound); }
+        let target=(size as usize).min(max);
+        let mut out=Vec::new(); let mut seen=Vec::new();
+        while out.len()<target {
+            if c<2 || c>=self.clusters+2 || seen.contains(&c) { return Err(FatError::Corrupt); }
+            seen.push(c);
+            let n=(target-out.len()).min(self.cbytes());
+            let b=rd(p,self.clba(c),n.div_ceil(512))?;
+            out.extend_from_slice(&b[..n]);
+            if out.len()<target { c=self.get(p,c)?; }
+        }
+        Ok(out)
+    }
+    /// Open a bounded-memory sequential reader. Validate each link before use.
+    pub fn stream(&self, p: &mut dyn Part, path: &str) -> Result<FileStream, FatError> {
+        let (dir, first, size) = self.lookup(p, path)?;
+        if dir { return Err(FatError::NotFound); }
+        if size == 0 && first != 0 { return Err(FatError::Corrupt); }
+        // Reject impossible logical sizes before returning any file bytes.
+        if size as u64 > self.clusters as u64 * self.cbytes() as u64 { return Err(FatError::Corrupt); }
+        Ok(FileStream { cluster: first, offset: 0, remaining: size as usize, size: size as usize })
+    }
+    pub fn stream_next(&self, p: &mut dyn Part, stream: &mut FileStream, max: usize) -> Result<Vec<u8>, FatError> {
+        let mut out = Vec::new();
+        // Work on a local cursor: an I/O failure must not silently skip bytes on retry.
+        let mut next = FileStream { cluster: stream.cluster, offset: stream.offset, remaining: stream.remaining, size: stream.size };
+        let target = next.remaining.min(max).min(65536);
+        while out.len() < target {
+            let c = next.cluster;
+            if c < 2 || c >= self.clusters + 2 { return Err(FatError::Corrupt); }
+            let n = (target - out.len()).min(self.cbytes() - next.offset);
+            let within = next.offset % 512;
+            let b = rd(p, self.clba(c) + (next.offset / 512) as u64, (within+n).div_ceil(512))?;
+            out.extend_from_slice(&b[within..within+n]);
+            next.offset += n;
+            next.remaining -= n;
+            if next.remaining == 0 {
+                // A deterministic cyclic chain cannot terminate at EOC.
+                if self.get(p,c)? < 0x0FFF_FFF8 { return Err(FatError::Corrupt); }
+            } else if next.offset == self.cbytes() {
+                next.cluster = self.get(p,c)?;
+                next.offset = 0;
+            }
+        }
+        *stream = next;
+        Ok(out)
+    }
+    /// Rewrites an existing file of exactly `data.len()` bytes in place (same clusters, no metadata change),
+    /// then reads it back. Used for the fixed-size A/B slot state shared with the loader.
+    pub fn overwrite_in_place(&self, p: &mut dyn Part, path: &str, data: &[u8]) -> Result<(), FatError> {
+        if self.bits!=32 || !self.mirrored { return Err(FatError::NotFat32); }
+        let (dir, first, size) = self.lookup(p, path)?; if dir || size as usize != data.len() || data.is_empty() { return Err(FatError::NotFound); }
+        let cb = self.cbytes(); let ch = self.chain(p, first)?; if ch.len() < data.len().div_ceil(cb) { return Err(FatError::Corrupt); }
+        for (i, part) in data.chunks(cb).enumerate() {
+            let sectors = part.len().div_ceil(512); let mut b = rd(p, self.clba(ch[i]), sectors)?; b[..part.len()].copy_from_slice(part);
+            if !p.write(self.clba(ch[i]), &b) { return Err(FatError::Io); }
+        }
+        if !p.flush() { return Err(FatError::Io); }
+        if self.read_file(p, path, data.len())? != data { return Err(FatError::Corrupt); }
+        Ok(())
+    }
+    fn free_clusters(&self, p: &mut dyn Part, need: usize) -> Result<Vec<u32>, FatError> {
+        if need == 0 { return Ok(Vec::new()); }
+        let mut out = Vec::new();
+        if self.bits != 32 {
+            for c in 2..self.clusters+2 { if self.get(p,c)? == 0 { out.push(c); if out.len()==need { return Ok(out); } } }
+            return Err(FatError::NoSpace);
+        }
+        let per = 128u64; let n = (self.clusters as u64 + 2).div_ceil(per);
+        for s in 0..n { let b = rd(p, self.reserved + s, 1)?; for i in 0..per { let c = (s * per + i) as u32; if c < 2 || c >= self.clusters + 2 { continue; } if u32::from_le_bytes(b[i as usize * 4..i as usize * 4 + 4].try_into().unwrap()) & 0x0FFF_FFFF == 0 { out.push(c); if out.len() == need { return Ok(out); } } } }
+        Err(FatError::NoSpace)
+    }
+}
+
+// Select a reusable slot without attaching an orphaned live LFN.
+fn legacy_slot(raw: &[u8]) -> Result<usize,FatError> {
+    for (i,e) in raw.chunks_exact(32).enumerate() {
+        let orphan = i>0 && raw[(i-1)*32]!=0xe5 && raw[(i-1)*32+11]==0x0f;
+        if e[0]==0 { return if orphan {Err(FatError::Corrupt)} else {Ok(i)}; }
+        if e[0]==0xe5 && !orphan { return Ok(i); }
+    }
+    Err(FatError::NoDirSlot)
+}
+
+// Grow a non-root legacy directory by one zeroed cluster. The fixed root
+// cannot grow. Validate ownership before modifying the existing chain.
+fn legacy_writable_slot(p: &mut dyn Part, v: &Vol, pc: u32, ch: &mut Vec<u32>, raw: &mut Vec<u8>) -> Result<usize,FatError> {
+    match legacy_slot(raw) {
+        Ok(i) => return Ok(i),
+        Err(FatError::NoDirSlot) => {},
+        Err(e) => return Err(e),
+    }
+    if pc == 0 || ch.is_empty() || ch.len() >= 4096 { return Err(FatError::NoDirSlot); }
+    if raw.chunks_exact(32).last().is_some_and(|e| e[0]!=0xe5 && e[11]==0x0f) { return Err(FatError::Corrupt); }
+    // Find the unique parent entry through the directory's dotdot pointer.
+    if raw.len()<64 || &raw[..11]!=b".          " || &raw[32..43]!=b"..         " || u16::from_le_bytes([raw[26],raw[27]]) as u32 != pc { return Err(FatError::Corrupt); }
+    let parent=u16::from_le_bytes([raw[58],raw[59]]) as u32;
+    if parent==pc { return Err(FatError::Corrupt); }
+    let (pch,pr)=v.dir_raw(p,parent)?;
+    let mut owner=None;
+    for (i,e) in pr.chunks_exact(32).take_while(|e|e[0]!=0).enumerate() {
+        if e[0]!=0xe5 && e[11]&0x18==0x10 && &e[..11]!=b".          " && &e[..11]!=b"..         " && u16::from_le_bytes([e[26],e[27]]) as u32==pc {
+            if owner.is_some() { return Err(FatError::Corrupt); }
+            owner=Some((v.slot_lba(&pch,i)?,i*32%512));
+        }
+    }
+    exclusive_chain(p,v,owner.ok_or(FatError::Corrupt)?,ch)?;
+    let last=*ch.last().ok_or(FatError::Corrupt)?;
+    let fresh=v.free_clusters(p,1)?[0];
+    let fat=mutation_fat(p,v,&[(last,EOC,fresh),(fresh,0,EOC)])?;
+    if !p.write(v.clba(fresh),&vec![0;v.cbytes()]) || !p.flush() { return Err(FatError::Io); }
+    commit_fat(p,v,&fat)?;
+    let idx=raw.len()/32;
+    ch.push(fresh); raw.resize(raw.len()+v.cbytes(),0);
+    Ok(idx)
+}
+
+/// Create a new short-name file in an existing directory. Caller must hold
+/// exclusive volume access. Existing files are never replaced. A failed
+/// commit may leave orphan clusters requiring offline filesystem repair.
+pub fn create_file(p: &mut dyn Part, v: &Vol, parent: &str, name: &str, data: &[u8]) -> Result<(), FatError> {
+    if v.bits != 32 && !v.legacy_write { return Err(FatError::NotFat32); }
+    if !v.clean(p)? { return Err(FatError::Dirty); }
+    let nm = short_name(name)?;
+    if data.len() > u32::MAX as usize { return Err(FatError::TooLarge); }
+    let (is_dir, pc, _) = v.lookup(p, parent)?;
+    if !is_dir { return Err(FatError::NotFound); }
+    let pc = if pc == 0 { v.root } else { pc };
+    if v.list(p, pc)?.iter().any(|e| e.0.eq_ignore_ascii_case(name)) { return Err(FatError::Exists); }
+    let (mut chain, mut raw) = v.dir_raw(p, pc)?;
+    if raw.chunks_exact(32).take_while(|e| e[0] != 0).any(|e| e[0] != 0xe5 && e[11] != 0x0f && e[..11] == nm) { return Err(FatError::Exists); }
+    let idx = if v.bits != 32 { legacy_writable_slot(p,v,pc,&mut chain,&mut raw)? } else {
+        let i = raw.chunks_exact(32).position(|e| e[0]==0).ok_or(FatError::NoDirSlot)?;
+        if i>0 && raw[(i-1)*32+11]==0x0f { return Err(FatError::Corrupt); }
+        i
+    };
+    if raw[idx*32]==0 && raw.get((idx+1)*32).is_some_and(|&b| b!=0) { return Err(FatError::Corrupt); }
+    let cb = v.cbytes();
+    let clusters = v.free_clusters(p, data.len().div_ceil(cb))?;
+    // Validate all affected FAT sectors before any writes.
+    let changes: Vec<_> = clusters.iter().enumerate().map(|(i,&c)|(c,0,clusters.get(i+1).copied().unwrap_or(EOC))).collect();
+    let sectors = mutation_fat(p,v,&changes)?;
+    let lba = v.slot_lba(&chain,idx)?;
+    let o = idx*32%512;
+    let mut entry = rd(p,lba,1)?;
+    if entry[o] != raw[idx*32] { return Err(FatError::Corrupt); }
+    entry[o..o+32].copy_from_slice(&dirent(&nm,0x20,clusters.first().copied().unwrap_or(0),data.len() as u32));
+    for (&c, chunk) in clusters.iter().zip(data.chunks(cb)) {
+        let mut b = vec![0;cb]; b[..chunk.len()].copy_from_slice(chunk);
+        if !p.write(v.clba(c),&b) { return Err(FatError::Io); }
+    }
+    if !p.flush() { return Err(FatError::Io); }
+    // Invalidate advisory free-space hints before allocating clusters.
+    if v.bits == 32 && !clusters.is_empty() && v.fsinfo >= 1 && v.fsinfo < v.reserved {
+        let mut f = rd(p,v.fsinfo,1)?;
+        if &f[..4] == b"RRaA" && &f[484..488] == b"rrAa" {
+            f[488..496].fill(0xFF);
+            if !p.write(v.fsinfo,&f) || !p.flush() { return Err(FatError::Io); }
+        }
+    }
+    for (sec,b) in sectors { for f in 0..v.fats { if !p.write(v.reserved+f*v.fat_size+sec,&b) { return Err(FatError::Io); } } }
+    if !p.flush() || !p.write(lba,&entry) || !p.flush() { return Err(FatError::Io); }
+    Ok(())
+}
+
+
+/// Locate an ordinary short-name file. Refuse LFN aliases and read-only files.
+fn mutation_entry(p: &mut dyn Part, v: &Vol, parent: &str, name: &str) -> Result<(u64, usize, Vec<u8>, Vec<u32>), FatError> {
+    if v.bits != 32 && !v.legacy_write { return Err(FatError::NotFat32); }
+    if !v.clean(p)? { return Err(FatError::Dirty); }
+    let nm = short_name(name)?;
+    if parent.split(['/', '\\']).any(|x| x == "." || x == "..") { return Err(FatError::BadName); }
+    let (dir, pc, _) = v.lookup(p,parent)?;
+    if !dir || (pc < 2 && !(pc == 0 && v.bits != 32 && parent.trim_matches(['/', '\\']).is_empty())) { return Err(FatError::NotFound); }
+    let (ch, raw) = v.dir_raw(p,pc)?;
+    for (i,e) in raw.chunks_exact(32).enumerate() {
+        if e[0] == 0 { break; }
+        if e[0] == 0xE5 || e[11] == 0x0F || e[..11] != nm { continue; }
+        if e[11] & 0x19 != 0 || (i > 0 && raw[(i-1)*32] != 0xE5 && raw[(i-1)*32+11] == 0x0F) { return Err(FatError::BadName); }
+        let first = (if v.bits == 32 { (u16::from_le_bytes([e[20],e[21]]) as u32)<<16 } else {0}) | u16::from_le_bytes([e[26],e[27]]) as u32;
+        let size = u32::from_le_bytes(e[28..32].try_into().unwrap()) as usize;
+        let old = v.chain(p,first)?;
+        if old.len() != size.div_ceil(v.cbytes()) { return Err(FatError::Corrupt); }
+        let lba = v.slot_lba(&ch,i)?;
+        let o = i*32%512;
+        let b = rd(p,lba,1)?;
+        if &b[o..o+32] != e { return Err(FatError::Corrupt); }
+        return Ok((lba,o,b,old));
+    }
+    Err(FatError::NotFound)
+}
+
+// Validate that no other reachable directory entry owns any target cluster.
+fn exclusive_chain(p: &mut dyn Part, v: &Vol, target: (u64,usize), old: &[u32]) -> Result<(),FatError> {
+    use alloc::collections::BTreeSet;
+    let wanted: BTreeSet<u32> = old.iter().copied().collect();
+    let mut seen = BTreeSet::new();
+    let mut dirs = vec![v.root];
+    while let Some(c) = dirs.pop() {
+        if !seen.insert(c) { return Err(FatError::Corrupt); }
+        let (ch,raw) = v.dir_raw(p,c)?;
+        if ch.iter().any(|x| wanted.contains(x)) { return Err(FatError::Corrupt); }
+        for (i,e) in raw.chunks_exact(32).enumerate() {
+            if e[0] == 0 { break; }
+            if e[0] == 0xE5 || e[11] & 8 != 0 || &e[..11] == b".          " || &e[..11] == b"..         " { continue; }
+            if (v.slot_lba(&ch,i)?,i*32%512) == target { continue; }
+            let first = (if v.bits == 32 { (u16::from_le_bytes([e[20],e[21]]) as u32)<<16 } else {0}) | u16::from_le_bytes([e[26],e[27]]) as u32;
+            if e[11]&16 != 0 { if first < 2 { return Err(FatError::Corrupt); } dirs.push(first); }
+            else if v.chain(p,first)?.iter().any(|x| wanted.contains(x)) { return Err(FatError::Corrupt); }
+        }
+    }
+    Ok(())
+}
+
+// Build sector images without writing; check all mirrors and expected links.
+fn mutation_fat(p: &mut dyn Part,v: &Vol, changes: &[(u32,u32,u32)]) -> Result<Vec<(u64,Vec<u8>)>,FatError> {
+    if v.bits != 32 {
+        let n = ((v.clusters as u64 + 2)*v.bits as u64).div_ceil(4096) as usize;
+        let original = rd(p,v.reserved,n)?;
+        for f in 1..v.fats { if rd(p,v.reserved+f*v.fat_size,n)? != original { return Err(FatError::Corrupt); } }
+        let mut table = original.clone();
+        let mask = if v.bits == 12 {0xfff} else {0xffff};
+        for &(c,expected,next) in changes {
+            if c < 2 || c >= v.clusters+2 || v.get(p,c)? != expected { return Err(FatError::Corrupt); }
+            let o = c as usize * v.bits as usize / 8;
+            let raw = u16::from_le_bytes([table[o],table[o+1]]);
+            if next != EOC && next > mask as u32 { return Err(FatError::Corrupt); }
+            let value = if next == EOC {mask} else {next as u16};
+            if value > mask { return Err(FatError::Corrupt); }
+            let packed = if v.bits == 16 {value} else if c & 1 == 0 {(raw & 0xf000)|value} else {(raw & 0x000f)|(value<<4)};
+            table[o..o+2].copy_from_slice(&packed.to_le_bytes());
+        }
+        return Ok(table.chunks_exact(512).zip(original.chunks_exact(512)).enumerate().filter(|(_, (a,b))| a != b).map(|(i,(a,_))|(i as u64,a.to_vec())).collect());
+    }
+    let mut changes = changes.to_vec(); changes.sort_by_key(|x| x.0);
+    let mut out: Vec<(u64,Vec<u8>)> = Vec::new();
+    for (c,expected,next) in changes {
+        let sec = c as u64/128;
+        if out.last().map(|x| x.0) != Some(sec) {
+            let b = rd(p,v.reserved+sec,1)?;
+            for f in 1..v.fats { if rd(p,v.reserved+f*v.fat_size+sec,1)? != b { return Err(FatError::Corrupt); } }
+            out.push((sec,b));
+        }
+        let b = &mut out.last_mut().unwrap().1;
+        let o = c as usize%128*4;
+        let x = u32::from_le_bytes(b[o..o+4].try_into().unwrap());
+        if x&0x0FFF_FFFF != expected { return Err(FatError::Corrupt); }
+        b[o..o+4].copy_from_slice(&((x&0xF000_0000)|next).to_le_bytes());
+    }
+    Ok(out)
+}
+fn commit_fat(p: &mut dyn Part,v: &Vol,sectors: &[(u64,Vec<u8>)]) -> Result<(),FatError> {
+    for (sec,b) in sectors { for f in 0..v.fats { if !p.write(v.reserved+f*v.fat_size+*sec,b) { return Err(FatError::Io); } } }
+    if !p.flush() { return Err(FatError::Io); } Ok(())
+}
+
+/// Rename a regular short-name file within its existing directory on an
+/// exclusively held, checked FAT32 volume. No allocation changes are needed.
+/// Long-name aliases, read-only files and destination collisions are refused.
+pub fn rename_file(p: &mut dyn Part, v: &Vol, parent: &str, old: &str, new: &str) -> Result<(), FatError> {
+    let name = short_name(new)?;
+    let (lba, offset, mut sector, chain) = mutation_entry(p, v, parent, old)?;
+    let (dir, cluster, _) = v.lookup(p, parent)?;
+    if !dir { return Err(FatError::NotFound); }
+    if old == new { return Ok(()); }
+    if v.list(p, cluster)?.iter().any(|e| e.0.eq_ignore_ascii_case(new)) { return Err(FatError::Exists); }
+    let (_, raw) = v.dir_raw(p, cluster)?;
+    for e in raw.chunks_exact(32) {
+        if e[0] == 0 { break; }
+        if e[0] != 0xE5 && e[11] != 0x0F && e[..11] == name { return Err(FatError::Exists); }
+    }
+    exclusive_chain(p, v, (lba, offset), &chain)?;
+    sector[offset..offset+11].copy_from_slice(&name);
+    // Clear lowercase display flags for the new canonical uppercase name.
+    sector[offset+12] &= !0x18;
+    if !p.write(lba, &sector) || !p.flush() { return Err(FatError::Io); }
+    if rd(p, lba, 1)? != sector { return Err(FatError::Corrupt); }
+    Ok(())
+}
+
+/// Replace or delete a short-name file on an exclusively held, checked volume.
+/// Replacement uses fresh clusters; deletion commits the tombstone before freeing.
+/// On any I/O failure stop using the volume and run offline repair before retrying.
+fn mutate_file(p: &mut dyn Part,v: &Vol,parent: &str,name: &str,data: Option<&[u8]>) -> Result<(),FatError> {
+    if data.is_some_and(|d| d.len()>u32::MAX as usize) { return Err(FatError::TooLarge); }
+    let (lba,o,mut entry,old) = mutation_entry(p,v,parent,name)?;
+    exclusive_chain(p,v,(lba,o),&old)?;
+    let bytes = data.unwrap_or(&[]);
+    let fresh = v.free_clusters(p,bytes.len().div_ceil(v.cbytes()))?;
+    let alloc: Vec<_> = fresh.iter().enumerate().map(|(i,&c)|(c,0,fresh.get(i+1).copied().unwrap_or(EOC))).collect();
+    let mut release = Vec::new();
+    for &c in &old { release.push((c,v.get(p,c)?,0)); }
+    let a = mutation_fat(p,v,&alloc)?;
+    // Preflight release mirrors now; rebuild after allocation because sectors can overlap.
+    mutation_fat(p,v,&release)?;
+    if v.bits == 32 && v.fsinfo >= 1 && v.fsinfo < v.reserved {
+        let mut f = rd(p,v.fsinfo,1)?;
+        if &f[..4]==b"RRaA" && &f[484..488]==b"rrAa" {
+            f[488..496].fill(0xFF);
+            if !p.write(v.fsinfo,&f) || !p.flush() { return Err(FatError::Io); }
+        }
+    }
+    for (&c,chunk) in fresh.iter().zip(bytes.chunks(v.cbytes())) {
+        let mut b = vec![0;v.cbytes()]; b[..chunk.len()].copy_from_slice(chunk);
+        if !p.write(v.clba(c),&b) { return Err(FatError::Io); }
+    }
+    if !p.flush() { return Err(FatError::Io); }
+    commit_fat(p,v,&a)?;
+    if data.is_some() {
+        let first = fresh.first().copied().unwrap_or(0);
+        entry[o+11] |= 0x20;
+        entry[o+20..o+22].copy_from_slice(&((first>>16) as u16).to_le_bytes());
+        entry[o+26..o+28].copy_from_slice(&(first as u16).to_le_bytes());
+        entry[o+28..o+32].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
+    } else { entry[o]=0xE5; }
+    if !p.write(lba,&entry) || !p.flush() { return Err(FatError::Io); }
+    if rd(p,lba,1)? != entry { return Err(FatError::Corrupt); }
+    let r = mutation_fat(p,v,&release)?;
+    commit_fat(p,v,&r)
+}
+pub fn replace_file(p: &mut dyn Part,v: &Vol,parent: &str,name: &str,data: &[u8]) -> Result<(),FatError> { mutate_file(p,v,parent,name,Some(data)) }
+pub fn delete_file(p: &mut dyn Part,v: &Vol,parent: &str,name: &str) -> Result<(),FatError> { mutate_file(p,v,parent,name,None) }
+
+/// Valid upper-case 8.3 name -> 11-byte directory name.
+/// Append with an explicit caller-supplied memory budget. Exclusive access required.
+pub fn append_file(p: &mut dyn Part, v: &Vol, parent: &str, name: &str, tail: &[u8], max: usize) -> Result<(), FatError> {
+    let (_, o, entry, _) = mutation_entry(p, v, parent, name)?;
+    let size = u32::from_le_bytes(entry[o+28..o+32].try_into().unwrap()) as usize;
+    let total = size.checked_add(tail.len()).ok_or(FatError::TooLarge)?;
+    if total > max || total > u32::MAX as usize { return Err(FatError::TooLarge); }
+    if tail.is_empty() { return Ok(()); }
+    let path = alloc::format!("{}/{}", parent, name);
+    let mut bytes = v.read_file(p, &path, max)?;
+    bytes.try_reserve(tail.len()).map_err(|_| FatError::TooLarge)?;
+    bytes.extend_from_slice(tail);
+    replace_file(p, v, parent, name, &bytes)
+}
+/// Bounded random-access write using the existing copy-on-replace engine.
+/// Exclusive volume access is required. Gaps are zero-filled; no sparse
+/// allocation is implied. On commit failure the volume requires offline repair.
+pub fn write_at(p: &mut dyn Part, v: &Vol, parent: &str, name: &str, offset: usize, data: &[u8], max: usize) -> Result<(), FatError> {
+    let (_, o, entry, _) = mutation_entry(p, v, parent, name)?;
+    let size = u32::from_le_bytes(entry[o+28..o+32].try_into().unwrap()) as usize;
+    if data.is_empty() { return Ok(()); }
+    let end = offset.checked_add(data.len()).ok_or(FatError::TooLarge)?;
+    let total = size.max(end);
+    if total > max || total > u32::MAX as usize { return Err(FatError::TooLarge); }
+    let path = alloc::format!("{}/{}", parent, name);
+    let mut bytes = v.read_file(p, &path, max)?;
+    bytes.try_reserve(total.saturating_sub(size)).map_err(|_| FatError::TooLarge)?;
+    bytes.resize(total, 0);
+    bytes[offset..end].copy_from_slice(data);
+    replace_file(p, v, parent, name, &bytes)
+}
+/// Resize a regular file; newly exposed bytes are zero-filled.
+pub fn truncate_file(p: &mut dyn Part, v: &Vol, parent: &str, name: &str, len: usize, max: usize) -> Result<(), FatError> {
+    let (_, o, entry, _) = mutation_entry(p, v, parent, name)?;
+    let size = u32::from_le_bytes(entry[o+28..o+32].try_into().unwrap()) as usize;
+    if len.max(size) > max || len > u32::MAX as usize { return Err(FatError::TooLarge); }
+    if len == size { return Ok(()); }
+    if len == 0 { return replace_file(p, v, parent, name, &[]); }
+    let path = alloc::format!("{}/{}", parent, name);
+    let mut bytes = v.read_file(p, &path, max)?;
+    bytes.try_reserve(len.saturating_sub(size)).map_err(|_| FatError::TooLarge)?;
+    bytes.resize(len, 0);
+    replace_file(p, v, parent, name, &bytes)
+}
+
+pub fn short_name(n: &str) -> Result<[u8; 11], FatError> {
+    let (b, x) = match n.split_once('.') { Some((b, x)) => (b, x), None => (n, "") };
+    let ok = |s: &str, max: usize| !s.is_empty() && s.len() <= max && s.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_' || c == b'-');
+    if !ok(b, 8) || !(x.is_empty() || ok(x, 3)) { return Err(FatError::BadName); }
+    let mut o = [b' '; 11]; o[..b.len()].copy_from_slice(b.as_bytes()); o[8..8 + x.len()].copy_from_slice(x.as_bytes()); Ok(o)
+}
+fn dirent(name: &[u8; 11], attr: u8, first: u32, size: u32) -> [u8; 32] {
+    let mut e = [0u8; 32]; e[..11].copy_from_slice(name); e[11] = attr;
+    let (time, date) = (0u16, ((2026 - 1980) << 9 | 12 << 5 | 6) as u16); // fixed: reproducible
+    for o in [14, 22] { e[o..o + 2].copy_from_slice(&time.to_le_bytes()); } for o in [16, 18, 24] { e[o..o + 2].copy_from_slice(&date.to_le_bytes()); }
+    e[20..22].copy_from_slice(&((first >> 16) as u16).to_le_bytes()); e[26..28].copy_from_slice(&(first as u16).to_le_bytes()); e[28..32].copy_from_slice(&size.to_le_bytes()); e
+}
+
+/// Create an empty short-name directory on an exclusive legacy FAT image.
+/// Non-root directories grow when necessary; the fixed root cannot grow.
+pub fn create_legacy_dir(p: &mut dyn Part, v: &Vol, parent: &str, name: &str) -> Result<(), FatError> {
+    if !v.legacy_write || v.bits == 32 { return Err(FatError::NotFat32); }
+    if !v.clean(p)? { return Err(FatError::Dirty); }
+    if parent.split(['/', '\\']).any(|x| x == "." || x == "..") { return Err(FatError::BadName); }
+    let nm = short_name(name)?;
+    let (dir, pc, _) = v.lookup(p,parent)?;
+    if !dir { return Err(FatError::NotFound); }
+    let (mut ch, mut raw) = v.dir_raw(p,pc)?;
+    if v.list(p,pc)?.iter().any(|e| e.0.eq_ignore_ascii_case(name)) || raw.chunks_exact(32).take_while(|e| e[0]!=0).any(|e| e[0]!=0xe5 && e[11]!=0x0f && e[..11]==nm) { return Err(FatError::Exists); }
+    let idx = legacy_writable_slot(p,v,pc,&mut ch,&mut raw)?;
+    if raw[idx*32]==0 && raw.get((idx+1)*32).is_some_and(|&b| b!=0) { return Err(FatError::Corrupt); }
+    let c = v.free_clusters(p,1)?[0];
+    let fat = mutation_fat(p,v,&[(c,0,EOC)])?;
+    let lba = v.slot_lba(&ch,idx)?;
+    let o = idx*32%512;
+    let mut entry = rd(p,lba,1)?;
+    if entry[o]!=raw[idx*32] { return Err(FatError::Corrupt); }
+    entry[o..o+32].copy_from_slice(&dirent(&nm,0x10,c,0));
+    let mut data = vec![0;v.cbytes()];
+    data[..32].copy_from_slice(&dirent(b".          ",0x10,c,0));
+    data[32..64].copy_from_slice(&dirent(b"..         ",0x10,pc,0));
+    if !p.write(v.clba(c),&data) || !p.flush() { return Err(FatError::Io); }
+    commit_fat(p,v,&fat)?;
+    if !p.write(lba,&entry) || !p.flush() { return Err(FatError::Io); }
+    Ok(())
+}
+
+/// Rename a legacy directory in place without changing its cluster or children.
+pub fn rename_legacy_dir(p: &mut dyn Part, v: &Vol, parent: &str, old: &str, new: &str) -> Result<(), FatError> {
+    if !v.legacy_write || v.bits == 32 { return Err(FatError::NotFat32); }
+    if !v.clean(p)? { return Err(FatError::Dirty); }
+    if parent.split(['/', '\\']).any(|x| x == "." || x == "..") { return Err(FatError::BadName); }
+    let from = short_name(old)?;
+    let to = short_name(new)?;
+    let (dir, pc, _) = v.lookup(p, parent)?;
+    if !dir { return Err(FatError::NotFound); }
+    let (ch, raw) = v.dir_raw(p, pc)?;
+    for (i,e) in raw.chunks_exact(32).enumerate() {
+        if e[0] == 0 { break; }
+        if e[0] == 0xe5 || e[11] == 0x0f || e[..11] != from { continue; }
+        if e[11] & 0x19 != 0x10 || (i > 0 && raw[(i-1)*32] != 0xe5 && raw[(i-1)*32+11] == 0x0f) { return Err(FatError::BadName); }
+        let c = u16::from_le_bytes([e[26],e[27]]) as u32;
+        if c < 2 || c == pc { return Err(FatError::Corrupt); }
+        let (chain, data) = v.dir_raw(p,c)?;
+        if data.len() < 64 || &data[..11] != b".          " || &data[32..43] != b"..         " || u16::from_le_bytes([data[26],data[27]]) as u32 != c || u16::from_le_bytes([data[58],data[59]]) as u32 != pc { return Err(FatError::Corrupt); }
+        if from == to { return Ok(()); }
+        if v.list(p,pc)?.iter().any(|x| x.0.eq_ignore_ascii_case(new)) || raw.chunks_exact(32).take_while(|x| x[0]!=0).any(|x| x[0]!=0xe5 && x[11]!=0x0f && x[..11]==to) { return Err(FatError::Exists); }
+        let lba = v.slot_lba(&ch,i)?;
+        let o = i*32%512;
+        exclusive_chain(p,v,(lba,o),&chain)?;
+        let mut sector = rd(p,lba,1)?;
+        if &sector[o..o+32] != e { return Err(FatError::Corrupt); }
+        sector[o..o+11].copy_from_slice(&to);
+        sector[o+12] &= !0x18;
+        if !p.write(lba,&sector) || !p.flush() { return Err(FatError::Io); }
+        if rd(p,lba,1)? != sector { return Err(FatError::Corrupt); }
+        return Ok(());
+    }
+    Err(FatError::NotFound)
+}
+
+/// Remove an empty legacy directory, publishing its tombstone before freeing clusters.
+pub fn remove_legacy_dir(p: &mut dyn Part,v: &Vol,parent: &str,name: &str) -> Result<(),FatError> {
+    if !v.legacy_write || v.bits==32 { return Err(FatError::NotFat32); }
+    if !v.clean(p)? { return Err(FatError::Dirty); }
+    if parent.split(['/', '\\']).any(|x| x=="." || x=="..") { return Err(FatError::BadName); }
+    let nm=short_name(name)?;
+    let (dir,pc,_)=v.lookup(p,parent)?;
+    if !dir { return Err(FatError::NotFound); }
+    let (ch,raw)=v.dir_raw(p,pc)?;
+    for (i,e) in raw.chunks_exact(32).enumerate() {
+        if e[0]==0 { break; }
+        if e[0]==0xe5 || e[11]==0x0f || e[..11]!=nm { continue; }
+        if e[11]&0x19!=0x10 || (i>0 && raw[(i-1)*32]!=0xe5 && raw[(i-1)*32+11]==0x0f) { return Err(FatError::BadName); }
+        let c=u16::from_le_bytes([e[26],e[27]]) as u32;
+        if c<2 || c==pc { return Err(FatError::Corrupt); }
+        let (chain,data)=v.dir_raw(p,c)?;
+        if data.len()<64 { return Err(FatError::Corrupt); }
+        for (j,(alias,expected)) in [(b".          ",c),(b"..         ",pc)].iter().enumerate() {
+            let d=&data[j*32..j*32+32];
+            if &d[..11]!=*alias || d[11]!=0x10 || u16::from_le_bytes([d[26],d[27]]) as u32 != *expected { return Err(FatError::Corrupt); }
+        }
+        if data[64..].chunks_exact(32).take_while(|d| d[0]!=0).any(|d| d[0]!=0xe5) { return Err(FatError::Exists); }
+        let lba=v.slot_lba(&ch,i)?; let o=i*32%512;
+        exclusive_chain(p,v,(lba,o),&chain)?;
+        let mut release=Vec::new();
+        for &x in &chain { release.push((x,v.get(p,x)?,0)); }
+        let fat=mutation_fat(p,v,&release)?;
+        let mut sector=rd(p,lba,1)?;
+        if &sector[o..o+32]!=e { return Err(FatError::Corrupt); }
+        sector[o]=0xe5;
+        if !p.write(lba,&sector) || !p.flush() { return Err(FatError::Io); }
+        if rd(p,lba,1)?!=sector { return Err(FatError::Corrupt); }
+        return commit_fat(p,v,&fat);
+    }
+    Err(FatError::NotFound)
+}
+
+/// Count free data clusters without trusting cached hints.
+pub fn free_bytes(p: &mut dyn Part, v: &Vol) -> Result<u64,FatError> {
+    let mut count = 0u64;
+    for c in 2..v.clusters+2 { if v.get(p,c)? == 0 { count += 1; } }
+    Ok(count * v.cbytes() as u64)
+}
+
+/// Everything `add_dir` would do, computed without writing (also the preflight).
+pub struct AddPlan { parent: u32, slot: (u32, usize), dir_cluster: u32, files: Vec<(Vec<u32>, usize)>, name: [u8; 11] }
+pub fn plan_add(p: &mut dyn Part, v: &Vol, parent: &str, name: &str, files: &[(&str, &[u8])]) -> Result<AddPlan, FatError> {
+    if v.bits != 32 { return Err(FatError::NotFat32); }
+    if v.bits != 32 && !v.legacy_write { return Err(FatError::NotFat32); }
+    if !v.clean(p)? { return Err(FatError::Dirty); }
+    let nm = short_name(name)?; for (i, f) in files.iter().enumerate() { short_name(f.0)?; if f.1.len() > u32::MAX as usize { return Err(FatError::TooLarge); } if files[..i].iter().any(|other| other.0 == f.0) { return Err(FatError::Exists); } }
+    let (is_dir, pc, _) = v.lookup(p, parent)?; if !is_dir { return Err(FatError::NotFound); }
+    let pc = if pc == 0 { v.root } else { pc };
+    if v.list(p, pc)?.iter().any(|e| e.0.eq_ignore_ascii_case(name)) { return Err(FatError::Exists); }
+    if (files.len() + 2) * 32 > v.cbytes() { return Err(FatError::TooLarge); }
+    let (ch, raw) = v.dir_raw(p, pc)?;
+    let idx = raw.chunks_exact(32).position(|e| e[0] == 0 || e[0] == 0xE5).ok_or(FatError::NoDirSlot)?;
+    // A slot in a run of deleted LFN pieces would be fine for FAT, but stay strict: the entry before must not be an orphaned LFN.
+    if raw[idx * 32] == 0 && raw.get((idx + 1) * 32).is_some_and(|&b| b != 0) { return Err(FatError::Corrupt); }
+    let per = v.cbytes() / 32; let slot = (ch[idx / per], idx % per);
+    let need: Vec<usize> = files.iter().map(|f| f.1.len().div_ceil(v.cbytes())).collect();
+    let all = v.free_clusters(p, 1 + need.iter().sum::<usize>())?;
+    let mut it = all.into_iter(); let dir_cluster = it.next().unwrap();
+    let files = need.iter().zip(files).map(|(&n, f)| ((&mut it).take(n).collect(), f.1.len())).collect();
+    Ok(AddPlan { parent: pc, slot, dir_cluster, files, name: nm })
+}
+pub fn add_dir(p: &mut dyn Part, v: &Vol, parent: &str, name: &str, files: &[(&str, &[u8])]) -> Result<(), FatError> {
+    let pl = plan_add(p, v, parent, name, files)?;
+    let cb = v.cbytes();
+    // 1. data into free clusters.
+    let mut dir = vec![0u8; cb];
+    dir[..32].copy_from_slice(&dirent(b".          ", 0x10, pl.dir_cluster, 0));
+    dir[32..64].copy_from_slice(&dirent(b"..         ", 0x10, if pl.parent == v.root { 0 } else { pl.parent }, 0));
+    for (k, ((cl, len), f)) in pl.files.iter().zip(files).enumerate() {
+        dir[64 + k * 32..96 + k * 32].copy_from_slice(&dirent(&short_name(f.0)?, 0x20, if *len == 0 { 0 } else { cl[0] }, *len as u32));
+        for (i, &c) in cl.iter().enumerate() { let mut b = vec![0u8; cb]; let s = &f.1[(i * cb).min(*len)..((i + 1) * cb).min(*len)]; b[..s.len()].copy_from_slice(s); if !p.write(v.clba(c), &b) { return Err(FatError::Io); } }
+    }
+    if !p.write(v.clba(pl.dir_cluster), &dir) || !p.flush() { return Err(FatError::Io); }
+    // Empty files keep no cluster: release the one reserved for them.
+    let mut links: Vec<(u32, u32)> = vec![(pl.dir_cluster, EOC)];
+    for (cl, len) in &pl.files { if *len == 0 { continue; } for w in cl.windows(2) { links.push((w[0], w[1])); } links.push((*cl.last().unwrap(), EOC)); }
+    // 2. FAT entries, sector by sector, in every copy.
+    links.sort();
+    let mut i = 0;
+    while i < links.len() {
+        let sec = links[i].0 as u64 * 4 / 512;
+        let mut b = rd(p, v.reserved + sec, 1)?;
+        for f in 1..v.fats { if rd(p, v.reserved + f * v.fat_size + sec, 1)? != b { return Err(FatError::Corrupt); } }
+        while i < links.len() && links[i].0 as u64 * 4 / 512 == sec { let o = (links[i].0 as u64 * 4 % 512) as usize; let old = u32::from_le_bytes(b[o..o + 4].try_into().unwrap()); if old & 0x0FFF_FFFF != 0 { return Err(FatError::Corrupt); } b[o..o + 4].copy_from_slice(&((old & 0xF000_0000) | links[i].1).to_le_bytes()); i += 1; }
+        for f in 0..v.fats { if !p.write(v.reserved + f * v.fat_size + sec, &b) { return Err(FatError::Io); } }
+    }
+    if !p.flush() { return Err(FatError::Io); }
+    // 3. commit: one entry in a free parent slot.
+    let lba = v.clba(pl.slot.0) + (pl.slot.1 * 32 / 512) as u64; let mut s = rd(p, lba, 1)?; let o = pl.slot.1 * 32 % 512;
+    if !(s[o] == 0 || s[o] == 0xE5) { return Err(FatError::Corrupt); }
+    let was_end = s[o] == 0;
+    s[o..o + 32].copy_from_slice(&dirent(&pl.name, 0x10, pl.dir_cluster, 0));
+    // Replacing an end-of-directory marker: the next slot (if in this sector) must stay an end marker; it is, since it was zero already or beyond.
+    if was_end && o + 32 < 512 { s[o + 32] = 0; }
+    if !p.write(lba, &s) || !p.flush() { return Err(FatError::Io); }
+    // 4. FSInfo: advisory free count reduced by what we allocated (or "unknown" if it was not plausible).
+    if v.bits == 32 && v.fsinfo >= 1 && v.fsinfo < v.reserved { if let Ok(mut f) = rd(p, v.fsinfo, 1) { if &f[0..4] == b"RRaA" && &f[484..488] == b"rrAa" { let used = links.len() as u32; let free = u32::from_le_bytes(f[488..492].try_into().unwrap());
+                f[488..492].copy_from_slice(&(if free != u32::MAX && free >= used && free <= v.clusters { free - used } else { u32::MAX }).to_le_bytes()); let _ = p.write(v.fsinfo, &f) && p.flush(); } } }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn short_names() { assert_eq!(&short_name("BOOTX64.EFI").unwrap(), b"BOOTX64 EFI"); assert_eq!(&short_name("HKOS").unwrap(), b"HKOS       "); for bad in ["hkos", "TOOLONGNAME", "A.EFIX", "", "A B"] { assert_eq!(short_name(bad), Err(FatError::BadName)); } }
+}
+#[cfg(test)]
+mod overwrite_tests {
+    use super::*;
+    struct Img(Vec<u8>);
+    impl Part for Img { fn sectors(&self) -> u64 { self.0.len() as u64 / 512 } fn read(&mut self, l: u64, b: &mut [u8]) -> bool { let s = l as usize * 512; match self.0.get(s..s + b.len()) { Some(x) => { b.copy_from_slice(x); true } None => false } } fn write(&mut self, l: u64, b: &[u8]) -> bool { let s = l as usize * 512; match self.0.get_mut(s..s + b.len()) { Some(x) => { x.copy_from_slice(b); true } None => false } } fn flush(&mut self) -> bool { true } }
+    /// Minimal blank FAT32 volume (68 MiB, 1 sector/cluster) with clean flags.
+    fn blank() -> Img {
+        let sectors = 140_000u64; let mut d = vec![0u8; sectors as usize * 512];
+        let (res, fats, spc) = (32u64, 2u64, 1u64); let clusters = sectors; let fat_size = ((clusters + 2) * 4).div_ceil(512);
+        let b = &mut d[..512]; b[0..3].copy_from_slice(&[0xEB, 0x58, 0x90]); b[11..13].copy_from_slice(&512u16.to_le_bytes()); b[13] = spc as u8; b[14..16].copy_from_slice(&(res as u16).to_le_bytes()); b[16] = fats as u8;
+        b[32..36].copy_from_slice(&(sectors as u32).to_le_bytes()); b[36..40].copy_from_slice(&(fat_size as u32).to_le_bytes()); b[44..48].copy_from_slice(&2u32.to_le_bytes()); b[48..50].copy_from_slice(&0u16.to_le_bytes()); b[510] = 0x55; b[511] = 0xAA;
+        for f in 0..fats { let o = ((res + f * fat_size) * 512) as usize; d[o..o + 4].copy_from_slice(&0x0FFF_FFF8u32.to_le_bytes()); d[o + 4..o + 8].copy_from_slice(&0x0C00_0000u32.to_le_bytes()); d[o + 8..o + 12].copy_from_slice(&EOC.to_le_bytes()); }
+        Img(d)
+    }
+    #[test] fn legacy_fat_live_read_and_mutation_refusal() {
+        for (total, fat_size, bits) in [(2880usize,9usize,12u8),(10000,40,16)] {
+            let mut p = Img(vec![0;total*512]);
+            let b = &mut p.0[..512];
+            b[11..13].copy_from_slice(&512u16.to_le_bytes()); b[13]=1;
+            b[14..16].copy_from_slice(&1u16.to_le_bytes()); b[16]=1;
+            b[17..19].copy_from_slice(&16u16.to_le_bytes());
+            b[19..21].copy_from_slice(&(total as u16).to_le_bytes());
+            b[22..24].copy_from_slice(&(fat_size as u16).to_le_bytes()); b[510]=0x55; b[511]=0xaa;
+            if bits==12 { p.0[515]=0xff; p.0[516]=0x0f; }
+            else { p.0[516..518].copy_from_slice(&0xffffu16.to_le_bytes()); }
+            let root=(1+fat_size)*512;
+            p.0[root..root+11].copy_from_slice(b"TEST    TXT");
+            p.0[root+26..root+28].copy_from_slice(&2u16.to_le_bytes());
+            p.0[root+28..root+32].copy_from_slice(&3u32.to_le_bytes());
+            p.0[root+512..root+515].copy_from_slice(b"abc");
+            let v=Vol::open_read(&mut p).unwrap(); assert_eq!(v.bits,bits);
+            assert_eq!(v.directory_entries(&mut p,"").unwrap().len(),1);
+            let mut stream=v.stream(&mut p,"TEST.TXT").unwrap();
+            assert_eq!(v.stream_next(&mut p,&mut stream,2).unwrap(),b"ab");
+            assert_eq!(v.stream_next(&mut p,&mut stream,2).unwrap(),b"c");
+            assert_eq!(create_file(&mut p,&v,"","NEW.TXT",b"x"),Err(FatError::NotFat32));
+            assert!(Vol::open(&mut p).is_err());
+        }
+    }
+    #[test] fn legacy_write_roundtrip() {
+        for (total, fat_size, bits) in [(2880usize,9usize,12u8),(10000,40,16)] {
+            let mut p = Img(vec![0;total*512]);
+            let b = &mut p.0[..512];
+            b[11..13].copy_from_slice(&512u16.to_le_bytes()); b[13]=1;
+            b[14..16].copy_from_slice(&1u16.to_le_bytes()); b[16]=2;
+            b[17..19].copy_from_slice(&32u16.to_le_bytes());
+            b[19..21].copy_from_slice(&(total as u16).to_le_bytes());
+            b[22..24].copy_from_slice(&(fat_size as u16).to_le_bytes()); b[510]=0x55; b[511]=0xaa;
+            for f in 0..2 { let o=(1+f*fat_size)*512; p.0[o..o+4].copy_from_slice(if bits==12 { &[0xf8,0xff,0xff,0] } else { &[0xf8,0xff,0xff,0xff] }); }
+            let v=Vol::open_legacy_write(&mut p).unwrap();
+            let before = free_bytes(&mut p,&v).unwrap();
+            create_legacy_dir(&mut p,&v,"","SUB").unwrap();
+            create_legacy_dir(&mut p,&v,"SUB","NEST").unwrap();
+            create_file(&mut p,&v,"SUB/NEST","TEST.TXT",b"nested").unwrap();
+            assert_eq!(v.read_file(&mut p,"SUB/NEST/TEST.TXT",32).unwrap(),b"nested");
+            assert_eq!(free_bytes(&mut p,&v).unwrap(),before-3*512);
+            rename_legacy_dir(&mut p,&v,"","SUB","RENAMED").unwrap();
+            assert_eq!(v.read_file(&mut p,"RENAMED/NEST/TEST.TXT",32).unwrap(),b"nested");
+            assert_eq!(v.lookup(&mut p,"SUB"),Err(FatError::NotFound));
+            rename_legacy_dir(&mut p,&v,"","RENAMED","SUB").unwrap();
+            assert_eq!(remove_legacy_dir(&mut p,&v,"","SUB"),Err(FatError::Exists));
+            delete_file(&mut p,&v,"SUB/NEST","TEST.TXT").unwrap();
+            remove_legacy_dir(&mut p,&v,"SUB","NEST").unwrap();
+            remove_legacy_dir(&mut p,&v,"","SUB").unwrap();
+            assert_eq!(free_bytes(&mut p,&v).unwrap(),before);
+            create_legacy_dir(&mut p,&v,"","REUSED").unwrap();
+            remove_legacy_dir(&mut p,&v,"","REUSED").unwrap();
+            create_legacy_dir(&mut p,&v,"","GROW").unwrap();
+            for i in 0..40 { create_file(&mut p,&v,"GROW",&alloc::format!("F{:02}.TXT",i),b"").unwrap(); }
+            assert_eq!(v.read_file(&mut p,"GROW/F39.TXT",32).unwrap(),b"");
+            for i in 0..40 { delete_file(&mut p,&v,"GROW",&alloc::format!("F{:02}.TXT",i)).unwrap(); }
+            remove_legacy_dir(&mut p,&v,"","GROW").unwrap();
+            assert_eq!(free_bytes(&mut p,&v).unwrap(),before);
+            let data=vec![42; 350*512]; // FAT12 cluster 341 crosses a sector boundary.
+            create_file(&mut p,&v,"","A.BIN",&data).unwrap();
+            assert_eq!(v.read_file(&mut p,"A.BIN",data.len()).unwrap(),data);
+            rename_file(&mut p,&v,"","A.BIN","B.BIN").unwrap();
+            truncate_file(&mut p,&v,"","B.BIN",3,data.len()).unwrap();
+            append_file(&mut p,&v,"","B.BIN",b"xy",1024).unwrap();
+            assert_eq!(v.read_file(&mut p,"B.BIN",1024).unwrap(),b"***xy");
+            delete_file(&mut p,&v,"","B.BIN").unwrap();
+            assert_eq!(v.lookup(&mut p,"B.BIN"),Err(FatError::NotFound));
+            assert_eq!(&p.0[512..(1+fat_size)*512],&p.0[(1+fat_size)*512..(1+2*fat_size)*512]);
+        }
+    }
+    #[test] fn rename_preserves_data_and_refuses_collision() {
+        let mut p = blank(); let v = Vol::open(&mut p).unwrap();
+        create_file(&mut p, &v, "", "OLD.TXT", b"payload").unwrap();
+        create_file(&mut p, &v, "", "OTHER.TXT", b"other").unwrap();
+        assert_eq!(rename_file(&mut p, &v, "", "OLD.TXT", "OTHER.TXT"), Err(FatError::Exists));
+        rename_file(&mut p, &v, "", "OLD.TXT", "NEW.TXT").unwrap();
+        assert_eq!(v.read_file(&mut p, "NEW.TXT", 32).unwrap(), b"payload");
+        assert!(v.lookup(&mut p, "OLD.TXT").is_err());
+        assert_eq!(v.read_file(&mut p, "OTHER.TXT", 32).unwrap(), b"other");
+    }
+    #[test] fn failed_stream_read_does_not_advance_cursor() {
+        let mut p = blank(); let v = Vol::open(&mut p).unwrap();
+        create_file(&mut p, &v, "", "RETRY.TXT", b"abc").unwrap();
+        let mut stream = v.stream(&mut p, "RETRY.TXT").unwrap();
+        let c = stream.cluster;
+        let off = (v.reserved * 512 + c as u64 * 4) as usize;
+        let saved = p.0[off..off+4].to_vec();
+        p.0[off..off+4].fill(0);
+        assert_eq!(v.stream_next(&mut p, &mut stream, 3), Err(FatError::Corrupt));
+        assert_eq!(stream.remaining, 3);
+        assert_eq!(stream.offset, 0);
+        p.0[off..off+4].copy_from_slice(&saved);
+        assert_eq!(v.stream_next(&mut p, &mut stream, 3).unwrap(), b"abc");
+    }
+    #[test] fn stream_uneven_chunks_and_reject_cycle() {
+        let mut p = blank(); let v = Vol::open(&mut p).unwrap();
+        let data = vec![42; 1700];
+        create_file(&mut p,&v,"","A.BIN",&data).unwrap();
+        let mut stream = v.stream(&mut p,"A.BIN").unwrap();
+        let mut out = Vec::new();
+        loop { let b = v.stream_next(&mut p,&mut stream,333).unwrap(); if b.is_empty() { break; } out.extend(b); }
+        assert_eq!(out,data);
+        let (_,first,_) = v.lookup(&mut p,"A.BIN").unwrap();
+        let o = (v.reserved*512 + first as u64*4) as usize;
+        p.0[o..o+4].copy_from_slice(&first.to_le_bytes());
+        let mut stream = v.stream(&mut p,"A.BIN").unwrap();
+        assert_eq!(v.stream_next(&mut p,&mut stream,65536),Err(FatError::Corrupt));
+    }
+    #[test] fn random_write_preserves_unmodified_bytes_and_zero_fills_gap() {
+        let mut p = blank(); let v = Vol::open(&mut p).unwrap();
+        create_file(&mut p, &v, "", "A.BIN", b"abcdef").unwrap();
+        write_at(&mut p, &v, "", "A.BIN", 2, b"XY", 32).unwrap();
+        assert_eq!(v.read_file(&mut p, "A.BIN", 32).unwrap(), b"abXYef");
+        assert_eq!(write_at(&mut p, &v, "", "A.BIN", usize::MAX, b"x", 32), Err(FatError::TooLarge));
+        assert_eq!(write_at(&mut p, &v, "", "A.BIN", 32, b"x", 32), Err(FatError::TooLarge));
+        write_at(&mut p, &v, "", "A.BIN", 8, b"z", 32).unwrap();
+        let reopened = Vol::open(&mut p).unwrap();
+        assert_eq!(reopened.read_file(&mut p, "A.BIN", 32).unwrap(), b"abXYef\0\0z");
+    }
+    #[test] fn append_and_resize_regular_file() {
+        let mut p = blank(); let v = Vol::open(&mut p).unwrap();
+        create_file(&mut p, &v, "", "A.BIN", b"abc").unwrap();
+        assert_eq!(append_file(&mut p, &v, "", "A.BIN", b"de", 4), Err(FatError::TooLarge));
+        append_file(&mut p, &v, "", "A.BIN", b"de", 1024).unwrap();
+        truncate_file(&mut p, &v, "", "A.BIN", 700, 1024).unwrap();
+        let b = v.read_file(&mut p, "A.BIN", 1024).unwrap();
+        assert_eq!(&b[..5], b"abcde"); assert!(b[5..].iter().all(|&x| x == 0));
+        truncate_file(&mut p, &v, "", "A.BIN", 2, 1024).unwrap();
+        assert_eq!(v.read_file(&mut p, "A.BIN", 1024).unwrap(), b"ab");
+    }
+    #[test] fn replace_and_delete_regular_file() {
+        let mut p = blank(); let v = Vol::open(&mut p).unwrap();
+        create_file(&mut p,&v,"","A.BIN",&[1;700]).unwrap();
+        let old = v.chain(&mut p,3).unwrap();
+        replace_file(&mut p,&v,"","A.BIN",&[2;1500]).unwrap();
+        assert_eq!(v.read_file(&mut p,"A.BIN",2000).unwrap(),vec![2;1500]);
+        for c in old { assert_eq!(v.get(&mut p,c).unwrap(),0); }
+        replace_file(&mut p,&v,"","A.BIN",b"").unwrap();
+        assert_eq!(v.lookup(&mut p,"A.BIN").unwrap(),(false,0,0));
+        delete_file(&mut p,&v,"","A.BIN").unwrap();
+        assert_eq!(v.lookup(&mut p,"A.BIN"),Err(FatError::NotFound));
+    }
+    #[test] fn create_regular_files() {
+        let mut p = blank(); let v = Vol::open(&mut p).unwrap();
+        let data = vec![42u8; 1300];
+        create_file(&mut p,&v,"","NEW.BIN",&data).unwrap();
+        create_file(&mut p,&v,"","EMPTY",b"").unwrap();
+        let v = Vol::open(&mut p).unwrap();
+        assert_eq!(v.read_file(&mut p,"NEW.BIN",2000).unwrap(),data);
+        assert_eq!(v.lookup(&mut p,"EMPTY").unwrap(),(false,0,0));
+        assert_eq!(create_file(&mut p,&v,"","NEW.BIN",b"x"),Err(FatError::Exists));
+    }
+    #[test] fn empty_files_and_duplicate_names() {
+        let mut p = blank(); let v = Vol::open(&mut p).unwrap();
+        assert_eq!(add_dir(&mut p, &v, "", "BAD", &[("A", b""), ("A", b"x")]), Err(FatError::Exists));
+        add_dir(&mut p, &v, "", "EMPTY", &[("A", b"")]).unwrap();
+        assert_eq!(v.lookup(&mut p, "EMPTY/A").unwrap(), (false, 0, 0));
+        assert_eq!(v.read_file(&mut p, "EMPTY/A", 0).unwrap(), Vec::<u8>::new());
+    }
+    #[test] fn invalid_chain_is_rejected() {
+        let mut p = blank(); let v = Vol::open(&mut p).unwrap();
+        assert_eq!(v.chain(&mut p, 3), Err(FatError::Corrupt));
+        assert_eq!(v.chain(&mut p, 1), Err(FatError::Corrupt));
+    }
+    #[test] fn slot_state_is_rewritten_in_place_and_other_sizes_refused() {
+        let mut p = blank(); let v = Vol::open(&mut p).unwrap();
+        add_dir(&mut p, &v, "", "HKOS", &[("SLOTS", &[b'a'; 512])]).unwrap();
+        add_dir(&mut p, &v, "HKOS", "SLOT0001", &[("KERNEL.ELF", &[7u8; 3000]), ("INITRD.TAR", &[8u8; 700])]).unwrap();
+        v.overwrite_in_place(&mut p, "HKOS/SLOTS", &[b'b'; 512]).unwrap();
+        assert_eq!(v.read_file(&mut p, "HKOS/SLOTS", 512).unwrap(), vec![b'b'; 512]);
+        assert_eq!(v.read_file(&mut p, "HKOS/SLOT0001/KERNEL.ELF", 4096).unwrap(), vec![7u8; 3000], "neighbours untouched");
+        assert!(v.overwrite_in_place(&mut p, "HKOS/SLOTS", &[b'c'; 511]).is_err());
+        assert!(v.overwrite_in_place(&mut p, "HKOS/MISSING", &[b'c'; 512]).is_err());
+        assert_eq!(add_dir(&mut p, &v, "HKOS", "SLOT0001", &[("KERNEL.ELF", &[1])]), Err(FatError::Exists), "slot directories are never replaced");
+    }
+}

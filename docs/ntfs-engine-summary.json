@@ -1,0 +1,218 @@
+{
+  "upstream_revision": "143ee2a723f6d8f9c97d7b323cd85d6a7b3463aa",
+  "archive_sha256": "7e053e3242132b3cd48cf01d050d9d8c7514ba778e50620174fa5c55e0a526ef",
+  "original_preserved": true,
+  "summary": {
+    "phase": "summary",
+    "fault_cases": 204,
+    "failed_recovery_or_atomicity": 152,
+    "hkos_import_readback": false,
+    "source_unchanged": true,
+    "real_drive_writes_enabled": false
+  },
+  "replay_fixtures": [
+    {
+      "fixture": "windows-interrupted-1.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0x1063f0, newest record LSN 0x11d767), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 5396, applied: 3166, blocks_written: 270, checkpoint_lsn: 1074160, last_lsn: 1169255 }",
+      "windows_hashes_checked": 206,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-6.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0x2b42fb, newest record LSN 0x2b48b3), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 10511, applied: 4215, blocks_written: 275, checkpoint_lsn: 2835195, last_lsn: 2836659 }",
+      "windows_hashes_checked": 1175,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-freed.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0x107288, newest record LSN 0x10ac4b), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 1383, applied: 975, blocks_written: 62, checkpoint_lsn: 1077896, last_lsn: 1092683 }",
+      "windows_hashes_checked": 15,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-fresh-log.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0x204408, newest record LSN 0x22578d), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 6851, applied: 4998, blocks_written: 246, checkpoint_lsn: 2114568, last_lsn: 2250637 }",
+      "windows_hashes_checked": 125,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-index-vcn.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile's last checkpoint lists 0 bytes of open transactions and 6424 bytes of dirty pages, which this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 2184, applied: 1499, blocks_written: 237, checkpoint_lsn: 13836777, last_lsn: 13836777 }",
+      "windows_hashes_checked": 6298,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-open-at-checkpoint.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0x63337e, newest record LSN 0x634233), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 10667, applied: 2330, blocks_written: 101, checkpoint_lsn: 6501246, last_lsn: 6505011 }",
+      "windows_hashes_checked": 4388,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-quota-spilled.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile's last checkpoint lists 0 bytes of open transactions and 1944 bytes of dirty pages, which this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 661, applied: 503, blocks_written: 44, checkpoint_lsn: 2127183, last_lsn: 2127183 }",
+      "windows_hashes_checked": 339,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-quota.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0x33a386, newest record LSN 0x33eced), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 10754, applied: 1602, blocks_written: 88, checkpoint_lsn: 3384198, last_lsn: 3402989 }",
+      "windows_hashes_checked": 545,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-small-cluster.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0x822a2e, newest record LSN 0x82967f), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 5270, applied: 2880, blocks_written: 301, checkpoint_lsn: 8530478, last_lsn: 8558207 }",
+      "windows_hashes_checked": 4359,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-tail-continuation.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0x311711, newest record LSN 0x324e8a), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 6008, applied: 1494, blocks_written: 105, checkpoint_lsn: 3217169, last_lsn: 3296906 }",
+      "windows_hashes_checked": 1347,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-undo.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0x30b176, newest record LSN 0x3274ad), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 5301, applied: 3098, blocks_written: 447, checkpoint_lsn: 3191158, last_lsn: 3306669 }",
+      "windows_hashes_checked": 1971,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-wrap-boundary.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile's last checkpoint lists 0 bytes of open transactions and 5784 bytes of dirty pages, which this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 1756, applied: 1177, blocks_written: 216, checkpoint_lsn: 5292845, last_lsn: 5292845 }",
+      "windows_hashes_checked": 2255,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-wrap-continuation.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0xe84698, newest record LSN 0xe8fecf), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 5979, applied: 3661, blocks_written: 272, checkpoint_lsn: 15222424, last_lsn: 15269583 }",
+      "windows_hashes_checked": 6553,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-wrap-mft-grows.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0x50b375, newest record LSN 0x5213e3), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 5868, applied: 4118, blocks_written: 651, checkpoint_lsn: 5288821, last_lsn: 5379043 }",
+      "windows_hashes_checked": 3828,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    },
+    {
+      "fixture": "windows-interrupted-wrap-span.img",
+      "result": "replayed",
+      "before": "Ok(Pending(\"$LogFile holds records after its last checkpoint (checkpoint LSN 0x210ad8, newest record LSN 0x214840), which may be transactions this library cannot replay (rust-fs-ntfs#137)\"))",
+      "replay": "ReplayReport { records: 3670, applied: 2173, blocks_written: 280, checkpoint_lsn: 2165464, last_lsn: 2181184 }",
+      "windows_hashes_checked": 774,
+      "inventory_matches": true,
+      "idempotent": true,
+      "second": "None"
+    }
+  ],
+  "reference_checks": [
+    {
+      "image": "completed-create.raw",
+      "exit": 0,
+      "output": "Mounting volume... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nChecking the alternate boot sector... OK\nNTFS volume version is 3.1.\nNTFS partition DISPOSABLE_OUTPUT/fault-images/completed-create.raw was processed successfully.\n"
+    },
+    {
+      "image": "completed-grow.raw",
+      "exit": 0,
+      "output": "Mounting volume... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nChecking the alternate boot sector... OK\nNTFS volume version is 3.1.\nNTFS partition DISPOSABLE_OUTPUT/fault-images/completed-grow.raw was processed successfully.\n"
+    },
+    {
+      "image": "completed-rename.raw",
+      "exit": 0,
+      "output": "Mounting volume... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nChecking the alternate boot sector... OK\nNTFS volume version is 3.1.\nNTFS partition DISPOSABLE_OUTPUT/fault-images/completed-rename.raw was processed successfully.\n"
+    },
+    {
+      "image": "completed-unlink.raw",
+      "exit": 0,
+      "output": "Mounting volume... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nChecking the alternate boot sector... OK\nNTFS volume version is 3.1.\nNTFS partition DISPOSABLE_OUTPUT/fault-images/completed-unlink.raw was processed successfully.\n"
+    },
+    {
+      "image": "failed-create-1-false.raw",
+      "exit": 0,
+      "output": "Mounting volume... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nChecking the alternate boot sector... OK\nNTFS volume version is 3.1.\nNTFS partition DISPOSABLE_OUTPUT/fault-images/failed-create-1-false.raw was processed successfully.\n"
+    },
+    {
+      "image": "failed-create-2-false.raw",
+      "exit": 0,
+      "output": "Mounting volume... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nChecking the alternate boot sector... OK\nNTFS volume version is 3.1.\nNTFS partition DISPOSABLE_OUTPUT/fault-images/failed-create-2-false.raw was processed successfully.\n"
+    },
+    {
+      "image": "failed-create-3-false.raw",
+      "exit": 0,
+      "output": "Mounting volume... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nChecking the alternate boot sector... OK\nNTFS volume version is 3.1.\nNTFS partition DISPOSABLE_OUTPUT/fault-images/failed-create-3-false.raw was processed successfully.\n"
+    },
+    {
+      "image": "failed-create-6-false.raw",
+      "exit": 1,
+      "output": "Mounting volume... FAILED\nAttempting to correct errors... \nProcessing $MFT and $MFTMirr...\nReading $MFT... OK\nReading $MFTMirr... OK\nComparing $MFTMirr to $MFT... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nSetting required flags on partition... OK\nGoing to empty the journal ($LogFile)... OK\nIncomplete multi-sector transfer: magic: 0x58444e49  size: 4096  usa_ofs: 40  usa_count: 7  data: 14  usn: 15: Input/output error\nCorrupt index block signature: vcn 0 inode 5\nFailed to open $Secure: No such file or directory\nIncomplete multi-sector transfer: magic: 0x58444e49  size: 4096  usa_ofs: 40  usa_count: 7  data: 14  usn: 15: Input/output error\nCorrupt index block signature: vcn 0 inode 5\nFailed to open $Secure: No such file or directory\nRemount failed: No such file or directory\n"
+    }
+  ],
+  "real_drive_writes_enabled": false,
+  "host_test_results": {
+    "rust_passed": 27,
+    "rust_ignored": 1,
+    "python_passed": 3
+  },
+  "additional_dirty_copy_refusal": {
+    "mutation_exit": 1,
+    "copy_hash_unchanged": true
+  },
+  "qualification": "blocked: missing durable new-write transactions and native HKOS/security/Windows/physical qualification"
+}

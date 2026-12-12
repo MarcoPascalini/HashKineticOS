@@ -1,0 +1,1 @@
+Patch 052: Process Manager viewport follows keyboard selection; mouse hit testing uses the same first row. Home/End and PageUp/PageDown navigation added. Existing boot UI and context menu retained. Source-level change only; compile/runtime not tested.

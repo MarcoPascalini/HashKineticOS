@@ -1,0 +1,3 @@
+# MC terminal compatibility 038
+Ctrl+V is passed to raw applications; Ctrl+Shift+V remains paste. Alt+character sends ESC plus character in raw mode. PTY TCSETSF clears pending canonical input and EOF, TCFLSH implements input/output/both queue flushing, and TIOCSWINSZ only signals on change. linux_tty.rs was recovered from HKOS8.zip because it was not present in the cumulative 037 overlay. No Rust toolchain or VM runtime validation available.
+Manual checks: launch mc -u then mc; test Ctrl+V, Alt-letter shortcuts, subshell, resize and exit. On a PTY test tcflush for each selector and repeated identical TIOCSWINSZ. Mouse wheel, full termios and runtime compatibility remain open.

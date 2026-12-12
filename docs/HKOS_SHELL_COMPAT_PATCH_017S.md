@@ -1,0 +1,3 @@
+# 017S — shared native suspension policy
+Replaces per-process stop flags with group-shared state. SIGSTOP records the controlling UID; SIGCONT, cancellation and release clear suspension. Scheduler checkpoints apply the existing credential policy and exclude foreign personalities. Late explicit members and inherited descendants share the state. stoptest now exercises a late explicit join and requires both children to resume and exit. Terminal caption advertises the test.
+Limitations: no atomic scheduler barrier, no native Ctrl+Z or background jobs yet. A checkpoint does not stop blocked kernel work. Test covers late explicit join, not descendant creation or every scheduler race. Rust and VM testing not performed. Static overlay check only.

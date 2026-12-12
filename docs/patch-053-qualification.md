@@ -1,0 +1,2 @@
+# Patch 053 qualification
+Capture the same eight APIC banks as before, retain their bitmaps and publish with the existing generation acknowledgment. Sequentially consistent invalidation/publication protects readers from replacement; samples remain asynchronous and partial. UI lists observed active vectors, not proof of absence. Seven pure boundary assertions added. Run scripts/test.ps1 and compare per-vector observations on SMP guests; no Rust or QEMU execution here. No hardware writes or activation.

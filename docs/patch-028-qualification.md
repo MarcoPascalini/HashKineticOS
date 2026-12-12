@@ -1,0 +1,2 @@
+# Patch 028 — regression provenance gate
+Validate current source inventory against the receipt before starting QEMU, and compare complete guest build ID and source fingerprint lines, including repeated conflicting markers. Preserve pre-kernel fault tests that intentionally never enter the kernel. Add eight host-only PowerShell cases to the full gate. No kernel changes. PowerShell/QEMU execution pending. Source edits after Patch 027 require a fresh build. Ticket 016 remains blocked on runtime qualification.

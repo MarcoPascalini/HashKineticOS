@@ -1,0 +1,2 @@
+# 018I — shared POSIX words and pipeline operands
+Shared simple-word decoder, pipeline cat file operands with shell cwd, isolated cd directory validation, and posixpipetest (four status cases). Restores desktop shellselftest discovery marker. No Rust compiler or VM verification. The regression checks statuses, not byte-for-byte output; large-volume and broken-pipe tests remain outstanding. Pipeline cd validates the directory without changing parent state; no subsequent command runs inside that stage.

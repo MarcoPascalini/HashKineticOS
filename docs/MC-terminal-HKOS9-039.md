@@ -1,0 +1,2 @@
+# HKOS9 patch 039
+PS/2 IntelliMouse wheel negotiation, bounded wheel event delivery, xterm wheel and modifier reports, terminal scrollback when reporting is disabled. USB boot protocol remains unchanged (wheel not standardized there). Modifier-only events now update desktop state. Build and runtime verification required. Test PS/2 three-byte fallback, wheel up/down in mc and shell, Shift/Ctrl/Alt press/release, and ordinary clicks. No package persistence or dynamic loader changes.

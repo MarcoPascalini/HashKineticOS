@@ -1,0 +1,1 @@
+Stage 124: experimental PEB FLS callback mirror at DATA+0x5100 (128 x u32). The kernel remains authoritative. Allocation/free update the mirror and bitmap under the personality lock. Failed bitmap publication attempts callback rollback. This is a flat HKOS representation, not a verified version-specific NT callback-table ABI. Kernel compilation and guest testing not performed.

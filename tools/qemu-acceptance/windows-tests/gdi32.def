@@ -1,0 +1,14 @@
+; Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+LIBRARY gdi32.dll
+EXPORTS
+CreateSolidBrush
+SelectObject
+DeleteObject
+Rectangle
+TextOutA
+SetTextColor
+SetBkMode
+MoveToEx
+LineTo
+CreatePen
+GetPixel

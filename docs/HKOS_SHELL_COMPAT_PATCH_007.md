@@ -1,0 +1,2 @@
+# Patch 007 — bounded CMD scripts
+Run `batch FILE.bat [ARGS]` in Kinetic Terminal. Supports UTF-8 scripts, labels, GOTO, CALL :label, EXIT /B, REM, ECHO, SET, SETLOCAL, ENDLOCAL, IF EXIST (single unquoted path), IF ERRORLEVEL, %0..%9, %NAME%, %ERRORLEVEL%. Variables are script-local. No external commands, pipes, redirection, FOR, delayed expansion, nested script calls or full CMD semantics. Limits: 64 KiB, 4096 lines, 10000 instructions, 16 calls, 8 scopes. Exit status appears in pipestatus. No compile or VM test performed.

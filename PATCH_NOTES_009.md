@@ -1,0 +1,2 @@
+# Patch 009 — NTFS allocation accounting
+Apply after patches 001–008. Full replacement files. NTFS $Bitmap accounting uses the existing validated MFT/run mapping and bounded reads; ignores padding bits. Existing My Computer and Properties usage dispatch receives the cached result. Unsupported layouts remain unknown. No write permission changes. Mount-time snapshot only; no live refresh. Added bitmap unit test, not executed. Rust/Cargo unavailable; compilation and QEMU unverified. Full read/write remains outstanding.

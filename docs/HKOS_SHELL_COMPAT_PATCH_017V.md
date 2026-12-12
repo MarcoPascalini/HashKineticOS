@@ -1,0 +1,2 @@
+# 017V
+Completed jobs remain in the shell table until collected by jobwait or fg. Refresh announces completion once, at shell polling points. jobwait claims the native foreground lease for interrupt monitoring; Ctrl+C returns 130 without killing the background job. The 32-entry limit includes completed jobs; collect them to free slots. No asynchronous notifications or new graphical panel. Compile and VM tests pending.

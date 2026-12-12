@@ -1,0 +1,2 @@
+# 018G: ordered foreground built-in redirection
+Local descriptor map for echo, pwd, cd, true, false and colon. Supports ordered file opens, append, input open and descriptor duplication 0..2. Handles are closed on success or error; shell descriptors are untouched. Input is opened but these built-ins do not consume it. Pipelines still use native engine. Unsupported syntax is not certified. Test posixlisttest and `posixlist cd /nonexistent 2> errors.txt || echo failed`. Rust/VM tests pending.

@@ -1,0 +1,415 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! Automatic read-only mounting of foreign Windows filesystems.
+use crate::drivers::block::DISKS;
+use alloc::vec;
+use hkos_kernel::{foreignfs::{self, Entry, Source}, linuxfs, storage as st};
+#[cfg(feature = "ext4-write-test")]
+#[path = "native_ext4.rs"]
+mod native_ext4;
+#[cfg(feature = "ntfs-write-test")]
+#[path = "native_ntfs.rs"]
+mod native_ntfs;
+
+/// Every partition seen at boot, readable or not (C: is the HKOS system and is not listed here).
+pub static VOLUMES: crate::sync::SpinLock<alloc::vec::Vec<hkos_kernel::drive_letters::Volume>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
+/// Remembered (partition identity, letter) table, loaded from and saved to LETTERS_FILE at boot.
+static SAVED: crate::sync::SpinLock<alloc::vec::Vec<(alloc::string::String, char)>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
+pub const LETTERS_FILE: &str = "/home/.hkos/drive-letters.conf";
+fn register(id: alloc::string::String, disk: usize, part: usize, fs: &str, sectors: u64, path: Option<alloc::string::String>) {
+    VOLUMES.lock().push(hkos_kernel::drive_letters::Volume { id, disk, part, fs: fs.into(), sectors, path, writable: false });
+}
+/// Load the remembered letters, assign, and save the table back when it changed (root-owned 0644).
+fn remember_letters() {
+    let old = crate::fs::read_all(LETTERS_FILE).ok().map(|b| hkos_kernel::drive_letters::parse_table(&alloc::string::String::from_utf8_lossy(&b))).unwrap_or_default();
+    let (_, table) = hkos_kernel::drive_letters::assign_saved(system_volume(), VOLUMES.lock().clone(), &old);
+    if table != old {
+        if crate::fs::lookup("/home/.hkos").is_err() { let _ = crate::fs::mkdir_as("/home/.hkos", 0, 0); }
+        let text = hkos_kernel::drive_letters::format_table(&table);
+        let r = crate::fs::open_as(LETTERS_FILE, crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_TRUNC, 0, 0).and_then(|f| f.write(text.as_bytes()));
+        crate::kprintln!("HKOS_DRIVE_LETTERS_SAVED ok={} entries={} persistent={}", r.is_ok(), table.len(), crate::fs::persist::mounted());
+    } else { crate::kprintln!("HKOS_DRIVE_LETTERS_LOADED entries={}", table.len()); }
+    *SAVED.lock() = table;
+}
+fn system_volume() -> hkos_kernel::drive_letters::Volume {
+    hkos_kernel::drive_letters::Volume { id: alloc::string::String::new(), disk: usize::MAX, part: 0, fs: if crate::fs::persist::mounted() { "HKFS2".into() } else { "RAM".into() }, sectors: crate::fs::persist::usage().map_or(0, |(_, total)| total.saturating_mul(8)), path: Some("/".into()), writable: true }
+}
+/// Actual access mode, shared by desktop drive list and properties.
+pub fn access_label(v: &hkos_kernel::drive_letters::Volume) -> &'static str {
+    if v.path.is_none() { "Unavailable" }
+    else if v.disk == usize::MAX && v.fs == "RAM" { "Read/write (volatile)" }
+    else if v.writable { "Read/write" }
+    else if matches!(v.fs.as_str(), "FAT12" | "FAT16" | "FAT32") && v.path.as_ref().is_some_and(|p| LIVE_FAT.lock().iter().any(|(base, _, _, _)| base == p)) { "Read-only (live file reads)" }
+    else if v.fs == "HKFS2" { "Read-only (mounted HKFS2)" }
+    else { "Read-only (limited snapshot)" }
+}
+/// Current drive-letter table: C: = HKOS system root, then every other partition.
+pub fn drives() -> alloc::vec::Vec<hkos_kernel::drive_letters::Drive> {
+    let saved = SAVED.lock().clone();
+    hkos_kernel::drive_letters::assign_saved(system_volume(), VOLUMES.lock().clone(), &saved).0
+}
+struct DiskSource { disk: usize, start: u64, sectors: u64 }
+impl Source for DiskSource {
+    fn len(&self) -> u64 { self.sectors.saturating_mul(512) }
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> bool {
+        if offset.checked_add(out.len() as u64).is_none_or(|end| end > self.len()) { return false; }
+        let mut done = 0;
+        while done < out.len() {
+            let pos = offset + done as u64; let Some(lba) = self.start.checked_add(pos / 512) else { return false; }; let within = (pos % 512) as usize;
+            // Batch aligned sectors, bounded to the existing SATA/NVMe bounce size.
+            let aligned = ((out.len() - done) / 512).min(8) * 512;
+            if within == 0 && aligned != 0 {
+                let ok = { let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false; }; let ok = d.lock().read(lba, &mut out[done..done + aligned]); ok };
+                if !ok { return false; }
+                done += aligned; continue;
+            }
+            let mut sector = [0u8; 512];
+            let ok = { let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false; }; let ok = d.lock().read(lba, &mut sector); ok };
+            if !ok { return false; }
+            let n = (512 - within).min(out.len() - done); out[done..done + n].copy_from_slice(&sector[within..within + n]); done += n;
+        }
+        true
+    }
+}
+fn sector(disk: usize, lba: u64) -> Option<[u8; 512]> {
+    let mut b = [0; 512]; let disks = DISKS.lock(); let ok = disks.get(disk)?.lock().read(lba, &mut b); ok.then_some(b)
+}
+fn safe_name(s: &str) -> bool { !s.is_empty() && s != "." && s != ".." && !s.contains('/') && !s.contains('\0') }
+fn import(path: &str, entries: &[Entry], count: &mut usize) {
+    for e in entries {
+        if *count >= 4096 || !safe_name(&e.name) { continue; }
+        *count += 1; let p = alloc::format!("{}/{}", path, e.name);
+        if e.dir { crate::fs::mkdir_p_system(&p, true); import(&p, &e.children, count); }
+        else { let _ = crate::fs::add_system_file(&p, e.data.clone(), true); }
+    }
+}
+static USAGE: crate::sync::SpinLock<alloc::vec::Vec<(usize,usize,u64,u64)>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
+/// Allocation snapshot captured at mount, never performs disk I/O during desktop rendering.
+pub fn usage(disk: usize, part: usize) -> Option<(u64,u64)> {
+    USAGE.lock().iter().find(|x| x.0==disk && x.1==part).map(|x|(x.2,x.3))
+}
+// Partition bounds for live FAT32 preview; never grants write access.
+static LIVE_FAT: crate::sync::SpinLock<alloc::vec::Vec<(alloc::string::String,usize,u64,u64)>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
+impl hkos_kernel::fat32w::Part for DiskSource {
+    fn sectors(&self) -> u64 { self.sectors }
+    fn read(&mut self, lba:u64, b:&mut [u8])->bool { lba.checked_mul(512).is_some_and(|off| self.read_at(off,b)) }
+    fn write(&mut self, _:u64, _:&[u8])->bool { false }
+    fn flush(&mut self)->bool { false }
+}
+/// None means this path has no live FAT32 backend. Errors never fall back to stale data.
+pub fn preview(path:&str, max:usize)->Option<Result<alloc::vec::Vec<u8>, hkos_kernel::fat32w::FatError>> {
+    let _guard=REFRESH.lock();
+    let (base,disk,start,sectors)=LIVE_FAT.lock().iter().find(|(base,_,_,_)| path.strip_prefix(base.as_str()).is_some_and(|p| p.starts_with('/'))).cloned()?;
+    let relative=path.strip_prefix(base.as_str())?.trim_start_matches('/');
+    use hkos_kernel::fat32w::{Vol,FatError};
+    if relative.split('/').any(|p| p.is_empty() || p=="." || p==".." || p.contains('\\')) { return Some(Err(FatError::BadName)); }
+    if crate::drivers::block::is_removed(disk) { return Some(Err(FatError::Io)); }
+    let mut source=DiskSource{disk,start,sectors};
+    Some(Vol::open_read(&mut source).and_then(|v| v.read_prefix(&mut source,relative,max.min(16384))))
+}
+/// Live directory metadata, restricted by the VFS caller to authorized snapshot nodes.
+pub fn directory_entries(path: &str) -> Option<Result<alloc::vec::Vec<(alloc::string::String, bool, usize)>, crate::fs::FsError>> {
+    let _guard = REFRESH.lock();
+    if let Some(result) = secondary_directory_entries(path) { return Some(result); }
+    let (base,disk,start,sectors) = LIVE_FAT.lock().iter().find(|(base,_,_,_)| path == base.as_str() || path.strip_prefix(base.as_str()).is_some_and(|p| p.starts_with('/'))).cloned()?;
+    let relative = path.strip_prefix(base.as_str())?.trim_start_matches('/');
+    use crate::fs::FsError;
+    if !relative.is_empty() && relative.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p.contains('\\')) { return Some(Err(FsError::Invalid)); }
+    if crate::drivers::block::is_removed(disk) { return Some(Err(FsError::Io)); }
+    let mut source = DiskSource { disk,start,sectors };
+    Some(hkos_kernel::fat32w::Vol::open_read(&mut source).and_then(|v| v.directory_entries(&mut source, relative)).map_err(|_| FsError::Io))
+}
+/// Sequential live copy source. Never holds a refresh lock across UI callbacks.
+pub struct CopySource { base: alloc::string::String, source: DiskSource, vol: hkos_kernel::fat32w::Vol, stream: hkos_kernel::fat32w::FileStream }
+impl CopySource {
+    pub fn size(&self) -> usize { self.stream.size() }
+    pub fn read(&mut self, max: usize) -> Result<alloc::vec::Vec<u8>, crate::fs::FsError> {
+        let _guard = REFRESH.lock();
+        if crate::drivers::block::is_removed(self.source.disk) || !LIVE_FAT.lock().iter().any(|(base,disk,start,sectors)| base == &self.base && *disk == self.source.disk && *start == self.source.start && *sectors == self.source.sectors) { return Err(crate::fs::FsError::Io); }
+        self.vol.stream_next(&mut self.source,&mut self.stream,max).map_err(|_| crate::fs::FsError::Io)
+    }
+}
+pub fn copy_source(path: &str) -> Option<Result<CopySource, crate::fs::FsError>> {
+    let _guard = REFRESH.lock();
+    let (base,disk,start,sectors) = LIVE_FAT.lock().iter().find(|(base,_,_,_)| path.strip_prefix(base.as_str()).is_some_and(|p| p.starts_with('/'))).cloned()?;
+    let relative = path.strip_prefix(base.as_str())?.trim_start_matches('/');
+    use crate::fs::FsError;
+    if relative.split('/').any(|p| p.is_empty() || p=="." || p==".." || p.contains('\\')) { return Some(Err(FsError::Invalid)); }
+    if crate::drivers::block::is_removed(disk) { return Some(Err(FsError::Io)); }
+    let mut source = DiskSource { disk,start,sectors };
+    Some((|| {
+        let vol = hkos_kernel::fat32w::Vol::open_read(&mut source).map_err(|_| FsError::Io)?;
+        let stream = vol.stream(&mut source,relative).map_err(|_| FsError::Io)?;
+        Ok(CopySource { base, source, vol, stream })
+    })())
+}
+// Secondary HKFS2 imports use a physically read-only, partition-bounded adapter.
+struct SecondaryDev(DiskSource);
+#[derive(Clone, Copy)]
+pub struct SecondaryFile { pub generation: u64, pub disk: usize, pub first: u64, pub sectors: u64, pub ino: u32, pub size: usize }
+static SECONDARY_GENERATION: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+struct SecondaryMount {
+    base: alloc::string::String,
+    disk: usize, first: u64, sectors: u64, generation: u64,
+    fs: hkos_kernel::hkfs2::Fs<SecondaryDev>,
+}
+static SECONDARY_ACTIVE: crate::sync::SpinLock<alloc::vec::Vec<SecondaryMount>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
+pub struct SecondaryEntry { pub name: alloc::string::String, pub file: Option<SecondaryFile>, pub children: alloc::vec::Vec<SecondaryEntry> }
+impl SecondaryFile {
+    pub fn read(&self, offset: usize, max: usize) -> Result<alloc::vec::Vec<u8>, crate::fs::FsError> {
+        use crate::fs::FsError;
+        use hkos_kernel::hkfs2;
+        let _guard = REFRESH.lock();
+        if crate::drivers::block::is_removed(self.disk) { return Err(FsError::Io); }
+        let mut mounts = SECONDARY_ACTIVE.lock();
+        let mount = mounts.iter_mut().find(|m| m.disk == self.disk && m.first == self.first && m.sectors == self.sectors && m.generation == self.generation).ok_or(FsError::Io)?;
+        let fs = &mut mount.fs;
+        fs.check_clean_readonly().map_err(|_| FsError::Io)?;
+        let meta = fs.inode(self.ino).map_err(|_| FsError::Io)?;
+        if meta.kind != hkfs2::KIND_FILE || meta.size != self.size as u64 || meta.mode & 0o020004 != 0o020004 || meta.mode & (crate::fs::MODE_HARDLINK | crate::fs::MODE_SYMLINK) != 0 { return Err(FsError::Io); }
+        let end = offset.saturating_add(max.min(65536)).min(self.size);
+        let mut out = alloc::vec::Vec::new();
+        let mut pos = offset;
+        while pos < end {
+            let page = fs.read_file_page(self.ino, (pos / 4096) as u64).map_err(|_| FsError::Io)?;
+            let start = pos % 4096;
+            let n = (end-pos).min(page.len().saturating_sub(start));
+            if n == 0 { return Err(FsError::Io); }
+            out.extend_from_slice(&page[start..start+n]); pos += n;
+        }
+        Ok(out)
+    }
+}
+impl hkos_kernel::hkfs2::BlockDev for SecondaryDev {
+    fn blocks(&self) -> u64 { self.0.sectors / 8 }
+    fn read(&mut self, block: u64, out: &mut hkos_kernel::hkfs2::Block) -> bool {
+        let disks = DISKS.lock();
+        let Some(d) = disks.get(self.0.disk) else { return false; };
+        let mut d = d.lock();
+        let Some(lba) = hkos_kernel::hkfs2::partition_block_lba(self.0.start, self.0.sectors / 8, block, d.sectors()) else { return false; };
+        d.read(lba, out)
+    }
+    fn write(&mut self, _: u64, _: &hkos_kernel::hkfs2::Block) -> bool { false }
+    fn flush(&mut self) -> bool { false }
+}
+// Import only explicitly world-readable ordinary entries. Private metadata, links,
+// swap and system credentials must never be published through the foreign tree.
+fn secondary_tree(fs: &mut hkos_kernel::hkfs2::Fs<SecondaryDev>, ino: u32, depth: usize,
+    seen: &mut alloc::collections::BTreeSet<u32>, count: &mut usize, disk: usize, first: u64, sectors: u64, generation: u64)
+    -> hkos_kernel::hkfs2::R<alloc::vec::Vec<SecondaryEntry>> {
+    use hkos_kernel::hkfs2::{Error, KIND_DIR, KIND_FILE};
+    if depth > 16 || !seen.insert(ino) || fs.inode(ino)?.size > 256 * 1024 { return Err(Error::Corrupt); }
+    let mut out = alloc::vec::Vec::new();
+    let mut names = alloc::collections::BTreeSet::new();
+    for (name, child, kind) in fs.list(ino)? {
+        if !safe_name(&name) || name.contains('\\') || !names.insert(name.clone()) { return Err(Error::Corrupt); }
+        if name.starts_with('.') { continue; }
+        *count += 1; if *count > 4096 { return Err(Error::TooLarge); }
+        let meta = fs.inode(child)?;
+        if meta.kind != kind { return Err(Error::Corrupt); }
+        if meta.mode & (crate::fs::MODE_HARDLINK | crate::fs::MODE_SYMLINK) != 0 || meta.mode & 0o020000 == 0 { continue; }
+        if kind == KIND_DIR && meta.mode & 0o005 == 0o005 {
+            let children = secondary_tree(fs, child, depth + 1, seen, count, disk, first, sectors, generation)?;
+            out.push(SecondaryEntry { name, file: None, children });
+        } else if kind == KIND_FILE && meta.mode & 0o004 != 0 {
+            if meta.size > 4 * 1024 * 1024 { continue; }
+            out.push(SecondaryEntry { name, file: Some(SecondaryFile { generation, disk, first, sectors, ino: child, size: meta.size as usize }), children: alloc::vec::Vec::new() });
+        }
+    }
+    Ok(out)
+}
+fn secondary_snapshot(base: &str, disk: usize, first: u64, sectors: u64, generation: u64) -> hkos_kernel::hkfs2::R<(alloc::vec::Vec<SecondaryEntry>, (u64,u64), SecondaryMount)> {
+    use hkos_kernel::hkfs2::{self, Error};
+    let mut fs = hkfs2::mount_clean_readonly(SecondaryDev(DiskSource { disk, start: first, sectors }))?;
+    let root = fs.inode(hkfs2::ROOT)?;
+    if root.mode != 0 && root.mode & 0o005 != 0o005 { return Err(Error::Invalid); }
+    let mut seen = alloc::collections::BTreeSet::new();
+    let mut count = 0;
+    let tree = secondary_tree(&mut fs, hkfs2::ROOT, 0, &mut seen, &mut count, disk, first, sectors, generation)?;
+    let (used,total) = fs.usage();
+    Ok((tree,(used * 4096,total * 4096), SecondaryMount { base: base.into(), disk, first, sectors, generation, fs }))
+}
+// Caller holds REFRESH. Only existing authorized VFS nodes are exposed by list_as.
+fn secondary_directory_entries(path: &str) -> Option<Result<alloc::vec::Vec<(alloc::string::String, bool, usize)>, crate::fs::FsError>> {
+    use crate::fs::FsError;
+    use hkos_kernel::hkfs2::{ROOT, KIND_DIR, KIND_FILE};
+    let mut mounts = SECONDARY_ACTIVE.lock();
+    let mount = mounts.iter_mut().find(|m| path == m.base.as_str() || path.strip_prefix(m.base.as_str()).is_some_and(|p| p.starts_with('/')))?;
+    let relative = path.strip_prefix(mount.base.as_str())?.trim_start_matches('/');
+    Some((|| {
+        if crate::drivers::block::is_removed(mount.disk) { return Err(FsError::Io); }
+        let fs = &mut mount.fs;
+        fs.check_clean_readonly().map_err(|_| FsError::Io)?;
+        let mut ino = ROOT;
+        let root = fs.inode(ino).map_err(|_| FsError::Io)?;
+        if root.kind != KIND_DIR || (root.mode != 0 && root.mode & 5 != 5) { return Err(FsError::Io); }
+        if !relative.is_empty() {
+            for name in relative.split('/') {
+                if !safe_name(name) || name.starts_with('.') || name.contains('\\') { return Err(FsError::Invalid); }
+                if fs.inode(ino).map_err(|_| FsError::Io)?.size > 256 * 1024 { return Err(FsError::Io); }
+                let (_, child, kind) = fs.list(ino).map_err(|_| FsError::Io)?.into_iter().find(|(n,_,_)| n == name).ok_or(FsError::Io)?;
+                let meta = fs.inode(child).map_err(|_| FsError::Io)?;
+                if kind != KIND_DIR || meta.kind != KIND_DIR || meta.mode & 0o020005 != 0o020005 || meta.mode & (crate::fs::MODE_HARDLINK | crate::fs::MODE_SYMLINK) != 0 { return Err(FsError::Io); }
+                ino = child;
+            }
+        }
+        if fs.inode(ino).map_err(|_| FsError::Io)?.size > 256 * 1024 { return Err(FsError::Io); }
+        let mut entries = alloc::vec::Vec::new();
+        let mut names = alloc::collections::BTreeSet::new();
+        for (name, child, kind) in fs.list(ino).map_err(|_| FsError::Io)? {
+            if !safe_name(&name) || name.contains('\\') || !names.insert(name.clone()) { return Err(FsError::Io); }
+            if names.len() > 4096 { return Err(FsError::Io); }
+            if name.starts_with('.') { continue; }
+            let meta = fs.inode(child).map_err(|_| FsError::Io)?;
+            if meta.kind != kind { return Err(FsError::Io); }
+            if meta.mode & 0o020000 == 0 || meta.mode & (crate::fs::MODE_HARDLINK | crate::fs::MODE_SYMLINK) != 0 { continue; }
+            if kind == KIND_DIR && meta.mode & 5 == 5 { entries.push((name, true, 0)); }
+            else if kind == KIND_FILE && meta.mode & 4 != 0 && meta.size <= 4 * 1024 * 1024 { entries.push((name, false, meta.size as usize)); }
+        }
+        Ok(entries)
+    })())
+}
+pub(super) static REFRESH: crate::sync::SpinLock<()> = crate::sync::SpinLock::new(());
+/// Caller holds REFRESH to prevent publication during destructive operations.
+pub(super) fn has_mounted_disk(disk: usize) -> bool {
+    VOLUMES.lock().iter().any(|v| v.disk == disk && v.path.is_some())
+}
+
+/// Explicit logical detach of a read-only HKFS2 mount. Keep the volume record
+/// so periodic discovery cannot immediately remount it. No media writes.
+pub fn unmount_secondary(expected: &hkos_kernel::drive_letters::Volume) -> Result<(), crate::fs::FsError> {
+    use crate::fs::FsError;
+    if !crate::process::SESSION_ADMIN.load(core::sync::atomic::Ordering::SeqCst) { return Err(FsError::ReadOnly); }
+    let _guard = REFRESH.lock();
+    let mut volumes = VOLUMES.lock();
+    let v = volumes.iter_mut().find(|v| v.disk == expected.disk && v.part == expected.part && v.id == expected.id && v.path == expected.path).ok_or(FsError::NotFound)?;
+    if v.disk == usize::MAX || v.writable || v.fs != "HKFS2" { return Err(FsError::Invalid); }
+    let base = v.path.clone().ok_or(FsError::NotFound)?;
+    crate::fs::remove_system_tree(&base)?;
+    SECONDARY_ACTIVE.lock().retain(|m| m.base != base);
+    USAGE.lock().retain(|x| x.0 != v.disk || x.1 != v.part);
+    v.path = None;
+    v.fs = "HKFS2 (detached)".into();
+    Ok(())
+}
+
+fn try_mount(id: alloc::string::String, disk: usize, part: usize, first: u64, last: u64) {
+    if hkos_kernel::drive_letters::registered(&VOLUMES.lock(), disk, part) { return; }
+    let disk_sectors = { let disks = DISKS.lock(); let Some(d) = disks.get(disk) else { return; }; let n = d.lock().sectors(); n };
+    let Some(sectors) = hkos_kernel::disk_safety::partition_sectors(first, last, disk_sectors) else { return; };
+    #[cfg(feature = "ext4-write-test")]
+    native_ext4::exercise(disk, first, sectors);
+    #[cfg(feature = "ntfs-write-test")]
+    native_ntfs::exercise(disk, first, sectors);
+    let mut src = DiskSource { disk, start: first, sectors };
+    let mut boot=[0u8;512];
+    if src.read_at(0,&mut boot)&&&boot[3..11]==b"NTFS    "{
+        match hkos_kernel::ntfs_validate::inspect(&mut src,Default::default()){
+            Ok(report)=>crate::kprintln!("HKOS_NTFS_PREFLIGHT disk={} status=checked records={} security={} log={:?} bytes={} writes=disabled",disk,report.records_checked,report.security_descriptors,report.log,report.bytes_read),
+            Err(failure)=>crate::kprintln!("HKOS_NTFS_PREFLIGHT disk={} status=blocked stage={:?} reason={:?} writes=disabled",disk,failure.stage,failure.reason),
+        }
+    }
+    let (kind, tree) = if let Some(t) = foreignfs::exfat(&mut src) { ("exFAT", Some(t)) }
+        else if let Some(t) = foreignfs::ntfs(&mut src) { ("NTFS", Some(t)) }
+        else if let Some(t) = foreignfs::fat(&mut src) { ("FAT", Some(t)) }
+        else if let Some(t) = linuxfs::ext4(&mut src) { ("ext4", Some(t)) }
+        else if let Some(t) = linuxfs::btrfs(&mut src) { ("Btrfs", Some(t)) }
+        else if let Some(t) = linuxfs::xfs(&mut src) { ("XFS", Some(t)) }
+        else { register(id, disk, part, "Unknown", sectors, None); crate::kprintln!("HKOS_DRIVE_UNREADABLE disk={} partition={}", disk, part); return; };
+    let Some(tree) = tree else { return; };
+    let base = alloc::format!("/mnt/disk{}p{}", disk, part); crate::fs::mkdir_p_system(&base, true);
+    let mut count = 0; import(&base, &tree, &mut count);
+    let kind = if kind == "FAT" {
+        match foreignfs::fat_usage(&mut src) {
+            Some((bits, usage)) => {
+                if let Some((used,total)) = usage { USAGE.lock().push((disk,part,used,total)); }
+                match bits { 12=>"FAT12",16=>"FAT16",_=>"FAT32" }
+            }, None=>kind,
+        }
+    } else {
+        if kind == "exFAT" { if let Some((used,total)) = foreignfs::exfat_usage(&mut src) { USAGE.lock().push((disk,part,used,total)); } }
+        if kind == "NTFS" { if let Ok((used,total)) = hkos_kernel::ntfs_validate::allocation_usage(&mut src) { USAGE.lock().push((disk,part,used,total)); } }
+        if kind == "XFS" { if let Some((used,total)) = linuxfs::xfs_usage(&mut src) { USAGE.lock().push((disk,part,used,total)); } }
+        if kind == "Btrfs" { if let Some((used,total)) = linuxfs::btrfs_usage(&mut src) { USAGE.lock().push((disk,part,used,total)); } }
+        if kind == "ext4" { if let Some((used,total)) = linuxfs::ext4_usage(&mut src) { USAGE.lock().push((disk,part,used,total)); } }
+        kind
+    };
+    if matches!(kind, "FAT12" | "FAT16" | "FAT32") && hkos_kernel::fat32w::Vol::open_read(&mut src).is_ok() { LIVE_FAT.lock().push((base.clone(),disk,first,sectors)); }
+    register(id, disk, part, kind, sectors, Some(base.clone()));
+    crate::kprintln!("HKOS_FOREIGN_MOUNTED disk={} partition={} fs={} path={} entries={} mode=read-only", disk, part, kind, base, count);
+}
+pub fn log_drives() { for d in drives() { crate::kprintln!("HKOS_DRIVE letter={} fs={} path={} id={}", d.letter.unwrap_or('-'), d.vol.fs, d.vol.path.as_deref().unwrap_or("none"), if d.vol.id.is_empty() { "none" } else { &d.vol.id }); } }
+
+/// Scan GPT and MBR partitions. This module has no disk write call at all.
+pub fn init() { refresh(); }
+/// Reconcile partitions with the current disk list; safe to run any number of times. Removed disks lose their
+/// volumes (letters stay remembered for their next return); only partitions not yet registered are mounted.
+pub fn refresh() {
+    let _g = REFRESH.lock();
+    crate::fs::mkdir_p_system("/mnt", true);
+    let disks = DISKS.lock().len();
+    let removed: alloc::vec::Vec<usize> = (0..disks).filter(|&d| crate::drivers::block::is_removed(d)).collect();
+    LIVE_FAT.lock().retain(|x| !removed.contains(&x.1));
+    SECONDARY_ACTIVE.lock().retain(|x| !removed.contains(&x.disk));
+    USAGE.lock().retain(|x| !removed.contains(&x.0));
+    for v in hkos_kernel::drive_letters::drop_disks(&mut VOLUMES.lock(), &removed) {
+        if let Some(p) = v.path { let _ = crate::fs::remove_system_tree(&p); }
+        crate::kprintln!("HKOS_DRIVE_GONE disk={} partition={} fs={}", v.disk, v.part, v.fs);
+    }
+    for disk in 0..disks {
+        if removed.contains(&disk) { continue; }
+        let Some(head) = sector(disk, 0) else { continue; };
+        let sectors = { let d = DISKS.lock(); let Some(d) = d.get(disk) else { continue; }; let n = d.lock().sectors(); n };
+        let mut source = DiskSource { disk, start: 0, sectors };
+        if sectors == 0 { continue; }
+        if foreignfs::whole_ntfs_volume(&head){try_mount(alloc::string::String::new(),disk,0,0,sectors-1);continue;}
+        let parts = st::parse_gpt_bounded(&sector(disk, 1).unwrap_or([0; 512]), 1, sectors, &mut |lba, bytes| {
+            let mut b = vec![0u8; bytes.div_ceil(512) * 512]; if lba.checked_mul(512).is_some_and(|offset| source.read_at(offset, &mut b)) { b.truncate(bytes); Some(b) } else { None }
+        });
+        if let Some(parts) = parts {
+            // Refuse ambiguous partition maps before publishing any secondary mount.
+            if parts.iter().enumerate().any(|(i, p)| {
+                hkos_kernel::disk_safety::partition_sectors(p.first, p.last, sectors).is_none()
+                    || parts.iter().skip(i + 1).any(|q| p.first <= q.last && q.first <= p.last)
+            }) {
+                crate::kprintln!("HKOS_DRIVE_PARTITION_MAP_REFUSED disk={}", disk);
+                continue;
+            }
+            for (i, p) in parts.iter().enumerate() {
+                if p.type_guid == st::HKOS_TYPE_GUID {
+                    if crate::fs::persist::owns_partition(disk, p.first) { continue; }
+                    if hkos_kernel::drive_letters::registered(&VOLUMES.lock(), disk, i + 1) { continue; }
+                    let Some(len) = hkos_kernel::disk_safety::partition_sectors(p.first, p.last, sectors) else { continue; };
+                    let id = hkos_kernel::drive_letters::gpt_id(&p.unique);
+                    let base = alloc::format!("/mnt/disk{}p{}", disk, i + 1);
+                    let mut probe = SecondaryDev(DiskSource { disk, start: p.first, sectors: len });
+                    let mut header = [0u8; hkos_kernel::hkfs2::BS];
+                    if hkos_kernel::hkfs2::BlockDev::read(&mut probe, 0, &mut header) && hkos_kernel::hkfs2::extended::recognized(&header) {
+                        let label = if hkos_kernel::hkfs2::extended::Header::decode(&header, len / 8).is_ok() { "HKFS2 extended (experimental)" } else { "HKFS2 extended (invalid or unsupported)" };
+                        register(id, disk, i + 1, label, len, None); continue;
+                    }
+                    let generation = SECONDARY_GENERATION.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                    match secondary_snapshot(&base, disk, p.first, len, generation) {
+                        Ok((tree, usage, mount)) => {
+                            if crate::fs::publish_readonly_tree(&base, tree).is_ok() {
+                                SECONDARY_ACTIVE.lock().push(mount);
+                                USAGE.lock().push((disk, i + 1, usage.0, usage.1));
+                                register(id, disk, i + 1, "HKFS2", len, Some(base));
+                            } else { register(id, disk, i + 1, "HKFS2 (unmounted)", len, None); }
+                        }
+                        _ => register(id, disk, i + 1, "HKFS2 (unmounted)", len, None),
+                    }
+
+                } else { try_mount(hkos_kernel::drive_letters::gpt_id(&p.unique), disk, i + 1, p.first, p.last); }
+            }
+        } else if let Some(parts) = st::parse_mbr(&head) {
+            if parts.is_empty(){try_mount(alloc::string::String::new(),disk,0,0,sectors-1);continue;}
+            let sig = u32::from_le_bytes([head[440], head[441], head[442], head[443]]);
+            for (i, p) in parts.iter().enumerate() { if p.2 != 0 && p.0 != 0xee { if let Some(last) = p.1.checked_add(p.2 - 1) { try_mount(hkos_kernel::drive_letters::mbr_id(sig, p.1), disk, i + 1, p.1, last); } } }
+        } else {
+            let sectors = { let d = DISKS.lock(); let Some(d) = d.get(disk) else { continue; }; let n = d.lock().sectors(); n };
+            try_mount(alloc::string::String::new(), disk, 0, 0, sectors - 1);
+        }
+    }
+    remember_letters();
+    log_drives();
+}

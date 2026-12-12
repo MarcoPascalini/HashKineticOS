@@ -1,0 +1,2 @@
+# 017BE — personality publication static regression
+Adds scripts/check-personality-publication.py to check the six known loader publication sites, setter lock/update ordering, and direct lock assignments in the overlay. Run with Python 3 from the project root. This is a host-side static guard, not an HKOS runtime regression. Existing jobsuite and desktop remain unchanged. Indirect writes, simultaneous callers, atomic suspension, compilation and runtime certification remain outstanding.

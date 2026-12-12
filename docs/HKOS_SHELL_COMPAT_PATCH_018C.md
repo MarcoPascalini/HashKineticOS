@@ -1,0 +1,2 @@
+# 018C
+Explicit posixlist now strips unquoted boundary comments while preserving byte offsets, accepts newline separators, and expands $? from the previous executed list command or prior recorded pipeline status. Comment-only lists preserve status. Existing profile dispatch is unchanged. Parser tests added; compile and boot not performed. Interactive multiline input, escaped-dollar expansion correctness, full POSIX expansion, built-in redirection and direct Linux profile grammar remain open. The terminal idle hint advertises posixlist.

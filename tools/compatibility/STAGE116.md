@@ -1,0 +1,1 @@
+Stage 116: initialize independent empty TEB TLS list entries for initial and worker threads, name additional ABI fields and assert offsets. Tests inspect FS-relative list entries in both initial and concurrent worker threads. This is not a process-wide TLS list implementation or full NT ABI. Kernel compilation and guest SMP tests remain unverified.

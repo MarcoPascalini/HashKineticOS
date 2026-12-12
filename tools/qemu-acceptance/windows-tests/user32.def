@@ -1,0 +1,26 @@
+; Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+LIBRARY user32.dll
+EXPORTS
+MessageBoxA
+RegisterClassExA
+CreateWindowExA
+ShowWindow
+UpdateWindow
+GetMessageA
+TranslateMessage
+DispatchMessageA
+DefWindowProcA
+PostQuitMessage
+BeginPaint
+EndPaint
+FillRect
+GetClientRect
+DrawTextA
+InvalidateRect
+SetTimer
+KillTimer
+SetWindowTextA
+LoadCursorA
+SetWindowLongPtrA
+GetWindowLongPtrA
+TrackPopupMenu

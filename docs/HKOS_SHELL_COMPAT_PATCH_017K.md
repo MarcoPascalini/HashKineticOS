@@ -1,0 +1,3 @@
+# 017K — shared pipeline shutdown gate
+
+Group members share an Arc-backed locked shutdown flag. Explicit joins resolve the existing flag; missing groups fail closed at thread creation. SIGINT and SIGKILL close admission before taking the signal snapshot. Native and Windows thread creation helpers reject closed groups, including inherited descendants. Existing process registration remains infallible; rejected initial threads use existing discard paths where implemented. This is not a persistent registry or complete POSIX job control. Audit foreign loader cleanup and lock ordering before production. No new syscall. Compile and VM tests pending.

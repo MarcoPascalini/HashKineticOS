@@ -1,0 +1,6 @@
+# Stage 42 — mixed multithreaded acceptance fixtures
+Cumulative Stage 41 replacements. Added genuine x64 PE and static glibc ELF fixtures. Windows creates two workers, checks distinct IDs, waits for both, verifies return 42 and ExitThread(43), closes handles. Linux creates two pthreads, checks thread IDs and prctl names, joins and verifies return values. Linux fixture compiled and passed on Linux host; PE compiled and format verified only. No HKOS guest or Rust compiler available.
+
+Windows: reject unsupported alertable pseudo-handle waits even at zero timeout; report invalid non-executable worker entry as invalid parameter. Linux: require CLONE_SIGHAND with CLONE_THREAD as well as CLONE_VM.
+
+Copy fixtures/mixwinthreads.exe and fixtures/mixlinuxthreads into guest /home/user. Run `mixrun /home/user/mixwinthreads.exe /home/user/mixlinuxthreads` and repeat with `reverse`, on one and four CPUs. Require WIN_THREADS PASS, LINUX_THREADS PASS, MIXRUN PASS and no kernel fault. Use host timeout. Also repeat original fixtures. These tests are not evidence of HKOS success until executed there. Static glibc fixture may expose missing syscalls; record serial diagnostics. No new dynamic linking, GUI, robust futex or DLL initialization implementation in this stage.

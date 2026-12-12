@@ -1,0 +1,2 @@
+# VirtualBox cumulative patch 03
+Adds mouse-wheel resolution selection, sorted/deduplicated mode lists, fitted diagnostics and accurate restore logging. Storage serial output now distinguishes blank scan outcomes and GPT write failure. No new formatting permission, no new filesystem or graphics backend. Verify with a disposable VM and serial logging; check mouse wheel, keyboard, apply/revert and reboot. Compilation and VM testing unavailable.

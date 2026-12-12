@@ -1,0 +1,29 @@
+name: HKOS Windows build
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [debug, release]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        shell: pwsh
+        run: |
+          rustup show
+          if ($LASTEXITCODE -ne 0) { throw 'Toolchain setup failed' }
+      - name: Build and record evidence
+        shell: pwsh
+        run: ./scripts/build-evidence.ps1 -Profile ${{ matrix.profile }}
+      - name: Retain evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-evidence-${{ matrix.profile }}
+          path: build/evidence-${{ matrix.profile }}/
+          if-no-files-found: warn

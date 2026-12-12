@@ -1,0 +1,4 @@
+# Stage 127 — trusted TEB identity and initial-thread lifecycle
+Based on Stage 126. Every PE32 syscall now validates scheduler TEB against the personality's initial or worker thread identity. Initial-thread exit unlinks its FLS node and clears its backing; subsequent TLS/FLS slot operations skip that dead initial thread. The initial TEB remains mapped until process destruction. Heap/virtual release checks VMA removal even for untouched lazy allocations.
+
+Acceptance (not executed): initial thread creates worker then calls ExitThread; worker verifies PEB FLS list excludes initial thread, allocates/frees TLS and FLS, verifies FS self and PID/TID across Sleep; repeat with four CPUs and mixed Linux/Windows tasks. Allocate and immediately free untouched virtual memory and heap blocks; repeat 1025 times to detect leaked allocation records. Verify process exit and worker reaping. No complete NT ABI or SEH claim.

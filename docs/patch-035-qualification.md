@@ -1,0 +1,3 @@
+# Patch 035 — boot-only ECAM mapping
+Reuse map_mmio for known segment-zero functions only, during the existing opt-in pre-SMP probe. Reject RAM overlaps and conflicting existing mappings; verify translation and cache flags after mapping. Report newly mapped pages in serial and System Information. No configuration writes, no driver migration, no runtime mapping. Existing firmware aperture trust limitations remain.
+Qualification pending: run normal regression and ecam-probe q35; require HKOS_ECAM_MAPPED and successful comparisons. A zero mapped count is valid when all apertures were already mapped. High-address mapping requires a dedicated fixture. No Rust or QEMU execution here.

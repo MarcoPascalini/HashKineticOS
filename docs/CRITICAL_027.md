@@ -1,0 +1,1 @@
+Keyboard coverage: keypad PS/2 and USB HID, Num Lock and Shift inversion, ignore Pause sequence, Win32 navigation VK mappings, Explorer/This PC navigation and context menu Space, reverse Network tab. Pause is not delivered; Insert, modifier release delivery, full terminal editing and browser GUI remain pending. No runtime tests performed.

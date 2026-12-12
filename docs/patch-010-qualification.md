@@ -1,0 +1,2 @@
+# X-B qualification
+Run `pwsh -NoProfile -File scripts/release-gate.ps1` or the dashboard qualification step. Do not run competing builds or tests. Retain the printed evidence directory. Run `pwsh -File scripts/verify-release.ps1 -Evidence <directory>` before manual publication. This is a local integrity check, not signed evidence or automatic publication enforcement. Dashboard repeats earlier tests in the full gate. All Windows runtime results remain pending. Physical testing requires backup and explicit approval. See COMPATIBILITY.md and HARDWARE-TEST.md.

@@ -1,0 +1,282 @@
+{
+  "review_date": "2026-12-06",
+  "status": "discovery and dependency review only; not integration or certification",
+  "repositories": [
+    {
+      "repo": "rust-osdev/acpi",
+      "url": "https://github.com/rust-osdev/acpi",
+      "description": "Rust library for parsing ACPI tables and interpreting AML",
+      "license": "Apache-2.0",
+      "archived": false,
+      "pushed_at": "2026-11-26T17:58:31Z"
+    },
+    {
+      "repo": "smoltcp-rs/smoltcp",
+      "url": "https://github.com/smoltcp-rs/smoltcp",
+      "description": "a smol tcp/ip stack",
+      "license": "0BSD",
+      "archived": false,
+      "pushed_at": "2026-11-24T10:28:36Z"
+    },
+    {
+      "repo": "rustls/rustls",
+      "url": "https://github.com/rustls/rustls",
+      "description": "A modern TLS library in Rust",
+      "license": "NOASSERTION",
+      "archived": false,
+      "pushed_at": "2026-12-05T20:24:04Z"
+    },
+    {
+      "repo": "RustCrypto/AEADs",
+      "url": "https://github.com/RustCrypto/AEADs",
+      "description": "Authenticated Encryption with Associated Data Algorithms: high-level encryption ciphers",
+      "license": "review required",
+      "archived": false,
+      "pushed_at": "2026-11-23T10:02:47Z"
+    },
+    {
+      "repo": "tuxera/ntfs-3g",
+      "url": "https://github.com/tuxera/ntfs-3g",
+      "description": "NTFS-3G Safe Read/Write NTFS Driver",
+      "license": "GPL-2.0",
+      "archived": false,
+      "pushed_at": "2026-12-02T02:03:36Z"
+    },
+    {
+      "repo": "rpm-software-management/rpm",
+      "url": "https://github.com/rpm-software-management/rpm",
+      "description": "The RPM package manager",
+      "license": "NOASSERTION",
+      "archived": false,
+      "pushed_at": "2026-12-02T11:48:04Z"
+    },
+    {
+      "repo": "openSUSE/libsolv",
+      "url": "https://github.com/openSUSE/libsolv",
+      "description": "Library for solving packages and reading repositories",
+      "license": "NOASSERTION",
+      "archived": false,
+      "pushed_at": "2026-11-23T11:13:49Z"
+    },
+    {
+      "repo": "prefix-dev/resolvo",
+      "url": "https://github.com/prefix-dev/resolvo",
+      "description": "Fast package resolver written in Rust (CDCL based SAT solving)",
+      "license": "BSD-3-Clause",
+      "archived": false,
+      "pushed_at": "2026-12-03T13:57:09Z"
+    },
+    {
+      "repo": "awslabs/tough",
+      "url": "https://github.com/awslabs/tough",
+      "description": "Rust libraries and tools for using and generating TUF repositories",
+      "license": "review required",
+      "archived": false,
+      "pushed_at": "2026-12-04T19:01:23Z"
+    },
+    {
+      "repo": "flatpak/flatpak",
+      "url": "https://github.com/flatpak/flatpak",
+      "description": "Linux application sandboxing and distribution framework",
+      "license": "LGPL-2.1",
+      "archived": false,
+      "pushed_at": "2026-12-03T22:18:05Z"
+    },
+    {
+      "repo": "AppImage/AppImageKit",
+      "url": "https://github.com/AppImage/AppImageKit",
+      "description": "Package desktop applications as AppImages that run on common Linux-based operating systems, such as RHEL, CentOS, openSUSE, SLED, Ubuntu, Fedora, debian and derivatives. Join #AppImage on irc.libera.chat",
+      "license": "NOASSERTION",
+      "archived": false,
+      "pushed_at": "2026-07-26T18:38:02Z"
+    },
+    {
+      "repo": "uutils/coreutils",
+      "url": "https://github.com/uutils/coreutils",
+      "description": "Cross-platform Rust rewrite of the GNU coreutils",
+      "license": "MIT",
+      "archived": false,
+      "pushed_at": "2026-12-06T03:06:31Z"
+    },
+    {
+      "repo": "PowerShell/PowerShell",
+      "url": "https://github.com/PowerShell/PowerShell",
+      "description": "PowerShell for every system!",
+      "license": "MIT",
+      "archived": false,
+      "pushed_at": "2026-12-05T23:22:46Z"
+    },
+    {
+      "repo": "dotnet/runtime",
+      "url": "https://github.com/dotnet/runtime",
+      "description": ".NET is a cross-platform runtime for cloud, mobile, desktop, and IoT apps.",
+      "license": "MIT",
+      "archived": false,
+      "pushed_at": "2026-12-06T00:06:56Z"
+    },
+    {
+      "repo": "gfx-rs/wgpu",
+      "url": "https://github.com/gfx-rs/wgpu",
+      "description": "A cross-platform, safe, pure-Rust graphics API.",
+      "license": "Apache-2.0",
+      "archived": false,
+      "pushed_at": "2026-12-05T02:29:59Z"
+    },
+    {
+      "repo": "KhronosGroup/Vulkan-Loader",
+      "url": "https://github.com/KhronosGroup/Vulkan-Loader",
+      "description": "Vulkan Loader",
+      "license": "NOASSERTION",
+      "archived": false,
+      "pushed_at": "2026-12-05T18:51:18Z"
+    },
+    {
+      "repo": "doitsujin/dxvk",
+      "url": "https://github.com/doitsujin/dxvk",
+      "description": "Vulkan-based implementation of D3D8, 9, 10 and 11 for Linux / Wine",
+      "license": "Zlib",
+      "archived": false,
+      "pushed_at": "2026-12-05T12:43:43Z"
+    },
+    {
+      "repo": "HansKristian-Work/vkd3d-proton",
+      "url": "https://github.com/HansKristian-Work/vkd3d-proton",
+      "description": "Fork of VKD3D. Development branches for Proton's Direct3D 12 implementation.",
+      "license": "LGPL-2.1",
+      "archived": false,
+      "pushed_at": "2026-12-04T15:06:10Z"
+    },
+    {
+      "repo": "libsdl-org/SDL",
+      "url": "https://github.com/libsdl-org/SDL",
+      "description": "Simple DirectMedia Layer",
+      "license": "Zlib",
+      "archived": false,
+      "pushed_at": "2026-12-05T23:57:46Z"
+    },
+    {
+      "repo": "calamares/calamares",
+      "url": "https://github.com/calamares/calamares",
+      "description": "Distribution-independent installer framework",
+      "license": "review required",
+      "archived": true,
+      "pushed_at": "2025-05-06T15:12:22Z"
+    },
+    {
+      "repo": "smartmontools/smartmontools",
+      "url": "https://github.com/smartmontools/smartmontools",
+      "description": "2025-06-01: This is now the official upstream repository of smartmontools",
+      "license": "GPL-2.0",
+      "archived": false,
+      "pushed_at": "2026-12-03T18:18:43Z"
+    },
+    {
+      "repo": "bytecodealliance/wasmtime",
+      "url": "https://github.com/bytecodealliance/wasmtime",
+      "description": "A lightweight WebAssembly runtime that is fast, secure, and standards-compliant",
+      "license": "Apache-2.0",
+      "archived": false,
+      "pushed_at": "2026-12-05T15:54:49Z"
+    },
+    {
+      "repo": "ggml-org/llama.cpp",
+      "url": "https://github.com/ggml-org/llama.cpp",
+      "description": "LLM inference in C/C++",
+      "license": "MIT",
+      "archived": false,
+      "pushed_at": "2026-12-06T03:23:07Z"
+    },
+    {
+      "repo": "matrix-org/matrix-rust-sdk",
+      "url": "https://github.com/matrix-org/matrix-rust-sdk",
+      "description": "Matrix Client-Server SDK for Rust",
+      "license": "Apache-2.0",
+      "archived": false,
+      "pushed_at": "2026-12-04T14:43:59Z"
+    },
+    {
+      "repo": "localsend/localsend",
+      "url": "https://github.com/localsend/localsend",
+      "description": "An open-source cross-platform alternative to AirDrop",
+      "license": "Apache-2.0",
+      "archived": false,
+      "pushed_at": "2026-12-05T23:43:23Z"
+    },
+    {
+      "repo": "rustdesk/rustdesk",
+      "url": "https://github.com/rustdesk/rustdesk",
+      "description": "An open-source remote desktop application designed for self-hosting, as an alternative to TeamViewer.",
+      "license": "AGPL-3.0",
+      "archived": false,
+      "pushed_at": "2026-12-05T14:12:27Z"
+    },
+    {
+      "repo": "bitcoin/bitcoin",
+      "url": "https://github.com/bitcoin/bitcoin",
+      "description": "Bitcoin Core integration/staging tree",
+      "license": "MIT",
+      "archived": false,
+      "pushed_at": "2026-12-05T17:00:09Z"
+    },
+    {
+      "repo": "spesmilo/electrum",
+      "url": "https://github.com/spesmilo/electrum",
+      "description": "Electrum Bitcoin Wallet",
+      "license": "MIT",
+      "archived": false,
+      "pushed_at": "2026-12-05T17:52:43Z"
+    },
+    {
+      "repo": "Qiskit/qiskit",
+      "url": "https://github.com/Qiskit/qiskit",
+      "description": "Qiskit is an open-source SDK for working with quantum computers at the level of extended quantum circuits, operators, and primitives.",
+      "license": "Apache-2.0",
+      "archived": false,
+      "pushed_at": "2026-12-06T00:02:50Z"
+    },
+    {
+      "repo": "qemu/qemu",
+      "url": "https://github.com/qemu/qemu",
+      "description": "Official QEMU mirror. Please see https://www.qemu.org/contribute/ for how to submit changes to QEMU. Pull Requests are disabled. Please only use release tarballs from the QEMU website.",
+      "license": "NOASSERTION",
+      "archived": false,
+      "pushed_at": "2026-12-04T19:31:06Z"
+    },
+    {
+      "repo": "microsoft/Windows-driver-samples",
+      "url": "https://github.com/microsoft/Windows-driver-samples",
+      "description": "This repo contains driver samples prepared for use with Microsoft Visual Studio and the Windows Driver Kit (WDK). It contains both Universal Windows Driver and desktop-only driver samples.",
+      "license": "MS-PL",
+      "archived": false,
+      "pushed_at": "2026-12-03T23:09:15Z"
+    },
+    {
+      "repo": "antimatter-studios/rust-fs-ntfs",
+      "url": "https://github.com/antimatter-studios/rust-fs-ntfs",
+      "license": "MIT OR Apache-2.0",
+      "review": "Cargo.toml 0.11.0 and README inspected; upstream claims not reproduced in HKOS"
+    },
+    {
+      "repo": "ColinFinck/ntfs",
+      "url": "https://github.com/ColinFinck/ntfs",
+      "license": "Apache-2.0",
+      "review": "read-only candidate, not a full write engine"
+    },
+    {
+      "repo": "rust-osdev/uefi-rs",
+      "url": "https://github.com/rust-osdev/uefi-rs",
+      "description": "Safe Rust wrapper for UEFI",
+      "license": "MIT OR Apache-2.0",
+      "review": "Evaluated for G01-D; retained minimal zero-dependency hkos-boot (src/main.rs) for M1 to keep the 64 MiB loader freestanding on stable Rust 1.95.0 without extra crate coupling."
+    },
+    {
+      "crate": "stable-aml",
+      "url": "https://crates.io/crates/stable-aml",
+      "description": "Stable-Rust fork of rust-osdev/aml",
+      "license": "MIT OR Apache-2.0",
+      "pinned_version": "0.0.3",
+      "cargo_lock_checksum": "290e54b8df6a61a1c04153aee1c39c44c2ded223062369a51dc57fd658a08c11",
+      "review": "Integrated behind kernel/src/aml.rs; upstream rust-osdev/aml 0.16 and acpi 7 require nightly Rust."
+    }
+  ]
+}

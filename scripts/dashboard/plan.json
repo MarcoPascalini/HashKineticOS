@@ -1,0 +1,168 @@
+[
+  {
+    "name": "Host: boot-abi tests",
+    "group": "host",
+    "needs": [
+      "cargo"
+    ],
+    "cmd": ". ./scripts/hkos.ps1; Invoke-Cargo (Join-Path $script:Root 'boot-abi') @('test')",
+    "timeout": 900
+  },
+  {
+    "name": "Host: kernel library tests",
+    "group": "host",
+    "needs": [
+      "cargo"
+    ],
+    "cmd": ". ./scripts/hkos.ps1; Invoke-Cargo (Join-Path $script:Root 'kernel') @('test','--lib')",
+    "timeout": 1800
+  },
+  {
+    "name": "Host: kernel regressions (real VFS/process/VM)",
+    "group": "host",
+    "needs": [
+      "cargo"
+    ],
+    "cmd": ". ./scripts/hkos.ps1; Invoke-Cargo (Join-Path $script:Root 'tools/kernel-regressions') @('test','--lib','--target-dir',(Join-Path $script:Root 'target/kernel-regressions'),'--','--test-threads=1')",
+    "timeout": 1800
+  },
+  {
+    "name": "Host: loader + BIOS tests",
+    "group": "host",
+    "needs": [
+      "cargo"
+    ],
+    "cmd": ". ./scripts/hkos.ps1; Invoke-Cargo $script:Root @('test','--lib'); Invoke-Cargo (Join-Path $script:Root 'bios') @('test','--lib')",
+    "timeout": 1800
+  },
+  {
+    "name": "Build HKOS (debug)",
+    "group": "build",
+    "needs": [
+      "cargo"
+    ],
+    "cmd": ". ./scripts/hkos.ps1; Build-Hkos 'debug'",
+    "timeout": 3600
+  },
+  {
+    "name": "QEMU: UEFI boot",
+    "group": "qemu",
+    "needs": [
+      "cargo",
+      "qemu",
+      "firmware"
+    ],
+    "disk": "fresh ESP folder (build/esp)",
+    "cmd": "& ./test-boot.ps1 -NoBuild",
+    "timeout": 900
+  },
+  {
+    "name": "QEMU: user space",
+    "group": "qemu",
+    "needs": [
+      "qemu",
+      "firmware"
+    ],
+    "disk": "disposable data image",
+    "cmd": "& ./test-userspace.ps1 -NoBuild",
+    "timeout": 900
+  },
+  {
+    "name": "QEMU: storage safety",
+    "group": "qemu",
+    "needs": [
+      "qemu",
+      "firmware"
+    ],
+    "disk": "disposable images in build/",
+    "cmd": "& ./test-storage.ps1 -NoBuild",
+    "timeout": 1800
+  },
+  {
+    "name": "QEMU: legacy BIOS",
+    "group": "qemu",
+    "needs": [
+      "qemu"
+    ],
+    "disk": "build/hkos-bios.img",
+    "cmd": "& ./test-bios.ps1 -NoBuild",
+    "timeout": 900
+  },
+  {
+    "name": "QEMU: BOOT-01 CPU and firmware matrix",
+    "group": "qemu",
+    "needs": [
+      "cargo",
+      "qemu",
+      "firmware",
+      "python"
+    ],
+    "disk": "disposable generated boot media only",
+    "cmd": "& ./test-matrix.ps1 -NoBuild",
+    "timeout": 3600
+  },
+  {
+    "name": "QEMU: network + TCP",
+    "group": "qemu",
+    "needs": [
+      "qemu",
+      "firmware"
+    ],
+    "cmd": "& ./test-network.ps1 -NoBuild; & ./test-tcp.ps1 -NoBuild",
+    "timeout": 1200
+  },
+  {
+    "name": "QEMU: HTTPS + netdiag (needs internet)",
+    "group": "qemu",
+    "needs": [
+      "qemu",
+      "firmware"
+    ],
+    "cmd": "& ./test-https.ps1 -NoBuild",
+    "timeout": 600
+  },
+  {
+    "name": "QEMU: security",
+    "group": "qemu",
+    "needs": [
+      "qemu",
+      "firmware"
+    ],
+    "cmd": "& ./test-security.ps1 -NoBuild",
+    "timeout": 900
+  },
+  {
+    "name": "QEMU: NVMe + USB + Live USB",
+    "group": "qemu",
+    "needs": [
+      "cargo",
+      "qemu",
+      "firmware"
+    ],
+    "disk": "disposable images in build/",
+    "cmd": "& ./test-nvme.ps1 -NoBuild; & ./test-usb.ps1 -NoBuild; & ./test-live-usb.ps1",
+    "timeout": 1800
+  },
+  {
+    "name": "Package preview",
+    "group": "package",
+    "needs": [
+      "cargo"
+    ],
+    "cmd": "& ./scripts/package.ps1; & ./scripts/test-package.ps1",
+    "timeout": 1800
+  },
+  {
+    "name": "Release: full qualification gate",
+    "group": "qualification",
+    "needs": [
+      "cargo",
+      "qemu",
+      "firmware",
+      "python"
+    ],
+    "disk": "disposable test images only",
+    "cmd": "& ./scripts/release-gate.ps1",
+    "timeout": 14400
+  }
+]

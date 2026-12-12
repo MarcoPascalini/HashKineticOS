@@ -1,0 +1,269 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+use crate::*;
+use std::sync::atomic::Ordering;
+static SERIAL:std::sync::Mutex<()>=std::sync::Mutex::new(());
+fn reset(){for u in [1000,1001,1002]{fs::charge(u,usize::MAX,0).unwrap();}fs::init(&[]);mm::page_cache::init(1024);}
+#[test] fn created_modes_are_in_place_before_publication_and_existing_files_keep_their_modes(){
+    let _s=SERIAL.lock().unwrap();reset();
+    let f=fs::open_as_mode("/home/user/restricted",fs::O_CREATE|fs::O_WRITE,1000,1000,0).unwrap();
+    assert_eq!(*f.node.mode.lock(),0); assert_eq!(f.write(b"secret"),Ok(6));
+    assert!(matches!(fs::open_as("/home/user/restricted",0,1000,1000),Err(fs::FsError::ReadOnly)));
+    assert!(matches!(fs::open_as_mode("/home/user/restricted",fs::O_CREATE,1001,1001,0o777),Err(fs::FsError::ReadOnly)));
+    assert_eq!(*f.node.mode.lock(),0);
+    fs::mkdir_as_mode("/home/user/private-dir",1000,1000,0o700).unwrap();
+    assert_eq!(*fs::lookup("/home/user/private-dir").unwrap().mode.lock(),0o700);
+    assert!(matches!(fs::list_as("/home/user/private-dir",1001,1001),Err(fs::FsError::ReadOnly)));
+}
+#[test] fn zero_modes_and_link_metadata_survive_a_real_hkfs2_remount(){
+    let _s=SERIAL.lock().unwrap();reset();
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:vec![0;16*1024*1024],fail_flush:false,fail_read:false}));
+    fs::persist::init(); assert!(fs::persist::mounted());
+    let f=fs::open_as_mode("/home/user/reboot-private",fs::O_CREATE|fs::O_WRITE,1000,1000,0).unwrap();
+    f.write(b"secret").unwrap();
+    fs::mkdir_as_mode("/home/user/reboot-dir",1000,1000,0).unwrap();
+    fs::symlink_as("/home/user/reboot-link","/home/user/reboot-private",1000,1000).unwrap();
+    fs::link_as("/home/user/reboot-private","/home/user/reboot-hard",1000,1000).unwrap();
+    fs::persist::sync().unwrap();
+    fs::init(&[]); fs::persist::init();
+    let original=fs::lookup("/home/user/reboot-private").unwrap();
+    assert_eq!(*original.mode.lock() & 0o777,0);
+    assert!(matches!(fs::open_as("/home/user/reboot-private",0,1000,1000),Err(fs::FsError::ReadOnly)));
+    assert_eq!(*fs::lookup("/home/user/reboot-dir").unwrap().mode.lock() & 0o777,0);
+    assert_eq!(fs::lookup("/home/user/reboot-link").unwrap().link_target().as_deref(),Some("/home/user/reboot-private"));
+    assert!(std::sync::Arc::ptr_eq(&original,&fs::lookup("/home/user/reboot-hard").unwrap()));
+}
+#[test] fn rename_preserves_files_on_failure_and_moves_nodes_without_copying(){
+    let _s=SERIAL.lock().unwrap();reset();
+    fs::add_system_file("/home/user/source",b"source".to_vec(),false).unwrap();
+    fs::add_system_file("/home/user/target",b"target".to_vec(),false).unwrap();
+    fs::add_system_file("/home/user/readonly",b"immutable".to_vec(),true).unwrap();
+    assert_eq!(fs::rename_file_as("/home/user/readonly","/home/user/target",1000,1000,false),Err(fs::FsError::ReadOnly));
+    assert_eq!(fs::read_all("/home/user/target").unwrap(),b"target");
+    assert_eq!(fs::rename_file_as("/home/user/source","/home/user/target",1000,1000,true),Err(fs::FsError::Exists));
+    assert_eq!(fs::read_all("/home/user/source").unwrap(),b"source");
+    let held=fs::lookup("/home/user/source").unwrap();
+    fs::rename_file_as("/home/user/source","/home/user/target",1000,1000,false).unwrap();
+    assert!(fs::lookup("/home/user/source").is_err());
+    assert!(std::sync::Arc::ptr_eq(&held,&fs::lookup("/home/user/target").unwrap()));
+    assert_eq!(fs::read_all("/home/user/target").unwrap(),b"source");
+    fs::link_as("/home/user/target","/tmp/other-name",1000,1000).unwrap();
+    fs::rename_file_as("/home/user/target","/tmp/other-name",1000,1000,false).unwrap();
+    assert!(fs::lookup("/home/user/target").is_ok());
+    assert_eq!(fs::nlink(&held),2);
+    fs::rename_file_as("/home/user/target","/tmp/moved",1000,1000,false).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&held,&fs::lookup("/tmp/moved").unwrap()));
+    assert_eq!(fs::nlink(&held),2);
+    fs::symlink_as("/home/user/link","../user/target",1000,1000).unwrap();
+    let link=fs::lookup("/home/user/link").unwrap();
+    fs::rename_file_as("/home/user/link","/tmp/link",1000,1000,false).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&link,&fs::lookup("/tmp/link").unwrap()));
+    assert_eq!(link.link_target().as_deref(),Some("../user/target"));
+    assert_eq!(fs::rename_file_as("/tmp/link","/tmp/link",1000,1000,true),Err(fs::FsError::Exists));
+    assert_eq!(fs::rename_file_as("/home/user/missing","/home/user/missing",1000,1000,false),Err(fs::FsError::NotFound));
+}
+#[test] fn package_window_refuses_writable_tool_and_unapproved_commands(){
+    let _s=SERIAL.lock().unwrap();reset();
+    fs::add_system_file("/bin/hk",executable(),false).unwrap();
+    assert_eq!(process::spawn_package_ui("ui-browse installed - 0",Default::default()).err(),Some(-1));
+    assert_eq!(process::spawn_package_ui("get hello -y",Default::default()).err(),Some(-1));
+}
+#[test] fn package_window_inherits_nonadmin_and_elevates_only_admin(){
+    let _s=SERIAL.lock().unwrap();reset();
+    fs::add_system_file("/bin/hk",executable(),true).unwrap();
+    let uid=process::SESSION_UID.swap(1000,Ordering::SeqCst);
+    let was_admin=process::SESSION_ADMIN.swap(false,Ordering::SeqCst);
+    let p=process::spawn_package_ui("ui-browse installed - 0",process::default_handles()).unwrap();
+    assert_eq!(p.uid,1000);assert_eq!(p.handles.lock().count(),3);p.space.lock().destroy();
+    process::SESSION_ADMIN.store(true,Ordering::SeqCst);
+    let p=process::spawn_package_ui("ui-browse installed - 0",process::default_handles()).unwrap();
+    assert_eq!(p.uid,0);assert_eq!(p.handles.lock().count(),3);p.space.lock().destroy();
+    process::SESSION_UID.store(uid,Ordering::SeqCst);process::SESSION_ADMIN.store(was_admin,Ordering::SeqCst);
+}
+#[test] fn search_rechecks_modes_directories_and_does_not_load_denied_files(){
+    let _s=SERIAL.lock().unwrap();reset();
+    fs::add_system_file("/home/user/private",b"secretneedle".to_vec(),false).unwrap();
+    fs::chmod_as("/home/user/private",0o600,0,0).unwrap();
+    assert!(fs::index_search("secretneedle",1000,1000).contains("/home/user/private"));
+    fs::chmod_as("/home/user/private",0,0,0).unwrap();
+    assert!(fs::index_search("secretneedle",1000,1000).is_empty());
+    fs::chmod_as("/home/user/private",0o644,0,0).unwrap();
+    fs::chmod_as("/home/user",0o600,0,0).unwrap();
+    assert!(fs::index_search("secretneedle",1000,1000).is_empty());
+    assert!(fs::index_search("secretneedle",0,0).contains("/home/user/private"));
+    fs::chmod_as("/home/user",0o755,0,0).unwrap();
+    fs::chmod_as("/home/user/private",0,0,0).unwrap();
+    fs::add_lazy_file("/trash/foreign-secret",999,4096,0o600,1001,1001).unwrap();
+    assert!(fs::index_search("secretneedle",1000,1000).is_empty());
+    assert!(!fs::lookup("/trash/foreign-secret").unwrap().loaded());
+}
+#[test] fn failed_channel_publication_releases_both_handles(){
+    let mut table=process::HandleTable::default();
+    let h=process::Handle{obj:process::Object::Console,rights:1};
+    for _ in 0..512 {assert_eq!(table.publish_pair(h.clone(),h.clone(),|_,_|Err(-14)),Err(-14));assert_eq!(table.count(),0);}
+    for _ in 0..255 {table.insert(h.clone()).unwrap();}
+    assert_eq!(table.publish_pair(h.clone(),h.clone(),|_,_|Ok(())),Err(-24));assert_eq!(table.count(),255);
+    table.remove(254).unwrap();
+    assert_eq!(table.publish_pair(h.clone(),h,|a,b|{assert_ne!(a,b);Ok(())}),Ok(()));assert_eq!(table.count(),256);
+}
+#[test] fn msync_and_unmap_keep_changes_on_load_failure_then_retry(){
+    let _s=SERIAL.lock().unwrap();reset();
+    fs::add_lazy_file("/home/user/lazy",999,4096,0o600,1000,1000).unwrap();
+    let node=fs::lookup("/home/user/lazy").unwrap();let id=mm::page_cache::register(&node);
+    let mut space=mm::vmm::AddressSpace::new().unwrap();let va=mm::USER_BASE+4096;
+    space.add_file_vma(va,4096,3,id,0).unwrap();
+    let p=mm::frame::alloc().unwrap();unsafe{std::ptr::write_bytes(mm::phys_ptr::<u8>(p),0x5a,4096);}
+    mm::paging::map(space.root,va,p,3).unwrap();space.resident=1;
+    assert_eq!(space.sync(va,4096),Err(-5));assert_eq!(space.unmap(va,4096),Err(-5));
+    assert!(space.find(va).is_some());assert_eq!(space.resident,1);assert_eq!(mm::frame::ref_count(p),1);
+    assert!(mm::paging::entry(space.root,va).is_some());
+    space.add_vma(va+4096,4096,3).unwrap();
+    mm::frame::FAIL.store(true,Ordering::Relaxed);
+    assert_eq!(space.handle_fault(va+4096,true,false),Err(mm::vmm::Fault::OutOfMemory));
+    mm::frame::FAIL.store(false,Ordering::Relaxed);
+    assert_eq!(space.resident,1);assert_eq!(mm::frame::ref_count(p),1);
+    fs::put_user_file("/home/user/lazy",vec![0;4096]);
+    assert_eq!(space.sync(va,4096),Ok(1));assert_eq!(fs::read_all("/home/user/lazy").unwrap(),vec![0x5a;4096]);
+    assert_eq!(space.unmap(va,4096),Ok(true));assert_eq!(mm::frame::ref_count(p),0);space.destroy();
+}
+#[test] fn page_cache_quota_failure_is_reported_without_changing_file(){
+    let _s=SERIAL.lock().unwrap();reset();
+    // Restored metadata can already consume the caller's entire quota without allocating RAM.
+    fs::add_lazy_file("/home/user/full",999,fs::USER_QUOTA as usize,0o600,1000,1000).unwrap();
+    fs::add_system_file("/home/user/small",vec![0;4096],false).unwrap();
+    let node=fs::lookup("/home/user/small").unwrap();let id=mm::page_cache::register(&node);
+    assert_eq!(mm::page_cache::write(id,1,&[0x44;4096]),Err(fs::FsError::Quota));assert_eq!(node.size(),4096);
+    assert_eq!(mm::page_cache::write(id,u64::MAX,&[0;4096]),Err(fs::FsError::Invalid));
+    fs::put_user_file("/home/user/small",vec![]);
+    let mut space=mm::vmm::AddressSpace::new().unwrap();let va=mm::USER_BASE;
+    space.add_file_vma(va,4096,3,id,0).unwrap();
+    let p=mm::frame::alloc().unwrap();mm::paging::map(space.root,va,p,3).unwrap();space.resident=1;
+    assert_eq!(space.sync(va,4096),Err(-28));assert_eq!(space.unmap(va,4096),Err(-28));
+    assert_eq!(space.resident,1);assert!(space.find(va).is_some());
+    space.destroy();assert_eq!(mm::frame::ref_count(p),0); // explicit exit teardown cannot leak retained frames
+}
+#[test] fn failed_sync_keeps_unsaved_record_and_retries_actual_disk(){
+    let _s=SERIAL.lock().unwrap();reset();
+    // Use a real formatted HKFS2 on mock disk through the actual persistence adapter.
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:vec![0;16*1024*1024],fail_flush:false,fail_read:false}));
+    fs::persist::init();assert!(fs::persist::mounted());
+    fs::open("/home/user/sync-test",3).unwrap().write(b"save me").unwrap();
+    drivers::block::DISKS.lock()[0].lock().fail_flush=true;
+    assert!(fs::persist::sync().is_err());
+    assert_eq!(fs::lookup("/home/user/sync-test").unwrap().backing(),None);
+    drivers::block::DISKS.lock()[0].lock().fail_flush=false;
+    assert!(fs::persist::sync().unwrap()>0);
+    let ino=fs::lookup("/home/user/sync-test").unwrap().backing().unwrap();
+    assert_eq!(fs::persist::read_backing(ino).unwrap(),b"save me");
+    assert_eq!(fs::persist::sync(),Ok(0));
+    let id=fs::persist::snapshot_create(0).unwrap();
+    fs::open("/home/user/sync-test",5).unwrap().write(b"changed").unwrap();
+    assert_eq!(fs::persist::snapshot_restore(id,1000),Err("permission denied"));
+    assert_eq!(fs::read_all("/home/user/sync-test").unwrap(),b"changed");
+    assert_eq!(fs::persist::snapshot_create(1000),Err("permission denied"));
+    assert_eq!(fs::persist::snapshot_list(1000),Err("permission denied"));
+    assert!(fs::persist::snapshot_list(0).unwrap().contains(&id.to_string()));
+    assert_eq!(fs::persist::snapshot_restore(id,0),Ok(id));
+    assert_eq!(fs::read_all("/home/user/sync-test").unwrap(),b"save me");
+}
+
+fn executable()->Vec<u8>{
+    let mut b=vec![0;121];b[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+    b[16..18].copy_from_slice(&2u16.to_le_bytes());b[18..20].copy_from_slice(&62u16.to_le_bytes());
+    b[24..32].copy_from_slice(&mm::USER_BASE.to_le_bytes());b[32..40].copy_from_slice(&64u64.to_le_bytes());
+    b[54..56].copy_from_slice(&56u16.to_le_bytes());b[56..58].copy_from_slice(&1u16.to_le_bytes());
+    b[64..68].copy_from_slice(&1u32.to_le_bytes());b[68..72].copy_from_slice(&5u32.to_le_bytes());
+    b[72..80].copy_from_slice(&120u64.to_le_bytes());b[80..88].copy_from_slice(&mm::USER_BASE.to_le_bytes());
+    b[96..104].copy_from_slice(&1u64.to_le_bytes());b[104..112].copy_from_slice(&4096u64.to_le_bytes());b
+}
+#[test] fn failed_forks_and_execs_leave_no_child_or_address_space(){
+    let _s=SERIAL.lock().unwrap();reset();
+    fs::add_system_file("/tmp/executable",executable(),false).unwrap();
+    let pid=process::spawn("/tmp/executable",&[],0).unwrap();let parent=process::get(pid).unwrap();
+    let count=process::count();let pages=mm::frame::PAGES.lock().len();
+    sched::FAIL_THREAD.store(true,Ordering::Relaxed);
+    for _ in 0..64 {
+        assert_eq!(process::fork(&parent,&Default::default()),Err(-12));
+        assert_eq!(process::count(),count);assert_eq!(mm::frame::PAGES.lock().len(),pages);
+        assert_eq!(process::spawn("/tmp/executable",&[],0),Err(-12));
+        assert_eq!(process::count(),count);assert_eq!(mm::frame::PAGES.lock().len(),pages);
+    }
+    sched::FAIL_THREAD.store(false,Ordering::Relaxed);
+    let child=process::fork(&parent,&Default::default()).unwrap();
+    assert!(process::get(child).is_some());assert_eq!(process::count(),count+1);
+    let p=process::get(child).unwrap();p.space.lock().destroy();
+    parent.space.lock().destroy();
+}
+
+#[test] fn process_authorization_denies_other_users_but_allows_owner_and_root(){
+    let _s=SERIAL.lock().unwrap();reset();
+    fs::add_system_file("/tmp/executable",executable(),false).unwrap();
+    let pid=process::spawn("/tmp/executable",&[],0).unwrap();let target=process::get(pid).unwrap();
+    for (uid,expected) in [(1001,Err(-1)),(1000,Ok(())),(0,Ok(()))] {
+        // Use the real constructor, including private pipeline state and counters.
+        let old_uid=process::SESSION_UID.swap(uid,Ordering::SeqCst);
+        let p=process::register(0,"caller",mm::vmm::AddressSpace::new().unwrap(),Default::default());
+        process::SESSION_UID.store(old_uid,Ordering::SeqCst);
+        assert_eq!(p.uid,uid);
+        assert_eq!(process::authorize_control(&p,pid),expected);
+        assert_eq!(process::authorize_control(&p,u64::MAX),Err(-3));
+        process::discard_unstarted(&p);
+    }
+    assert_eq!(*target.state.lock(),process::PState::Running);target.space.lock().destroy();
+}
+fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap()}
+#[test] fn owner_pays_and_permanent_delete_releases_quota(){
+    let _s=SERIAL.lock().unwrap();reset();
+    fs::chmod_as("/home/user",0o777,0,0).unwrap();
+    let f=fs::open_as("/home/user/q",fs::O_WRITE|fs::O_CREATE,1000,1000).unwrap();f.write(&[7;4000]).unwrap();drop(f);
+    assert_eq!(used(1000),4000);
+    // Another user writing into the owner's file charges the owner, not the writer.
+    fs::chmod_as("/home/user/q",0o666,1000,1000).unwrap();
+    let g=fs::open_as("/home/user/q",fs::O_WRITE|fs::O_APPEND,1001,1001).unwrap();g.write(&[1;1000]).unwrap();drop(g);
+    assert_eq!((used(1000),used(1001)),(5000,0));
+    // Moving to the Recycle Bin keeps the charge; permanent deletion releases it.
+    fs::remove_as("/home/user/q",1000,1000).unwrap();assert_eq!(used(1000),5000);
+    fs::chmod_as("/trash",0o777,0,0).unwrap();
+    fs::remove_as("/trash/q",1000,1000).unwrap();assert_eq!(used(1000),0);
+}
+#[test] fn login_records_belong_to_root_and_are_hidden_from_the_session_user(){
+    let _s=SERIAL.lock().unwrap();reset();
+    fs::mkdir_p_system("/home/user",false);
+    fs::mkdir_as("/home/.hkos",0,0).unwrap();
+    fs::open_as("/home/.hkos/login",fs::O_WRITE|fs::O_CREATE|fs::O_TRUNC,0,0).unwrap().write(b"hash").unwrap();
+    assert_eq!(fs::lookup("/home/.hkos/login").unwrap().uid,0);assert_eq!(fs::lookup("/home/.hkos").unwrap().uid,0);
+    assert!(fs::open_as("/home/.hkos/login",fs::O_WRITE|fs::O_TRUNC,1000,1000).is_err());
+    assert!(fs::open_as("/home/.hkos/login",0,1000,1000).is_err());
+    assert!(fs::remove_as("/home/.hkos/login",1000,1000).is_err());
+    assert!(fs::remove_as("/home/.hkos",1000,1000).is_err());
+    assert!(fs::open_as("/home/.hkos/evil",fs::O_WRITE|fs::O_CREATE,1000,1000).is_err());
+    assert!(fs::index_search("hash",1000,1000).is_empty());
+    // A file the session user creates is theirs.
+    fs::open_as("/home/user/mine",fs::O_WRITE|fs::O_CREATE,1000,1000).unwrap();assert_eq!(fs::lookup("/home/user/mine").unwrap().uid,1000);
+}
+// M1-B1: cross-process isolation and fault injection.
+#[test] fn forked_address_spaces_do_not_see_each_others_writes(){
+    let _s=SERIAL.lock().unwrap();reset();
+    use mm::vmm::{AddressSpace,PROT_R,PROT_W};
+    let mut a=AddressSpace::new().unwrap();let at=mm::USER_BASE+0x10_0000;
+    a.add_vma(at,4096,PROT_R|PROT_W).unwrap();a.map_with_data(at,4096,b"parent",PROT_R|PROT_W).unwrap();
+    let mut b=a.fork().unwrap();
+    assert!(b.copy_out(at,b"childX"));assert!(a.copy_out(at+6,b"!"));
+    let (mut x,mut y)=([0u8;7],[0u8;7]);assert!(a.copy_in(at,&mut x));assert!(b.copy_in(at,&mut y));
+    assert_eq!(&x,b"parent!");assert_eq!(&y[..6],b"childX");assert_ne!(y[6],b'!');
+    let mut z=[0u8;1];assert!(!a.copy_in(at+0x10_0000,&mut z),"unmapped memory must not be readable");
+    b.destroy();a.destroy();
+}
+#[test] fn private_files_are_isolated_between_users(){
+    let _s=SERIAL.lock().unwrap();reset();
+    fs::chmod_as("/home/user",0o777,0,0).unwrap();
+    fs::open_as("/home/user/secret",fs::O_WRITE|fs::O_CREATE,1002,1002).unwrap().write(b"pin 1234").unwrap();
+    fs::chmod_as("/home/user/secret",0o600,1002,1002).unwrap();
+    assert!(fs::open_as("/home/user/secret",0,1001,1001).is_err());
+    assert!(fs::open_as("/home/user/secret",fs::O_WRITE|fs::O_TRUNC,1001,1001).is_err());
+    assert!(fs::chmod_as("/home/user/secret",0o666,1001,1001).is_err());
+    assert!(fs::index_search("1234",1001,1001).is_empty());
+    assert!(fs::open_as("/home/user/secret",0,1002,1002).is_ok());
+    assert!(fs::open_as("/home/user/secret",0,0,0).is_ok());
+}

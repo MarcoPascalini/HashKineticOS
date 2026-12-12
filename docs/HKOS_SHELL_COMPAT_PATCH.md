@@ -1,0 +1,8 @@
+# Shell compatibility increment 001 (HKOS8)
+Extract into the project root (the directory containing kernel/ and user/). Rebuild using the existing project build workflow. No new dependencies: sha2 is already in user/Cargo.toml.
+
+New commands: shellhelp, shellmode, basename, dirname, sort, uniq, rev, nl, tac, cut -c N, seq, sleep, date/Get-Date (Unix seconds), Write-Output, Test-Path, Get-FileHash (SHA256), Get-Command. Text utilities accept UTF-8 files up to 1 MiB. Existing commands retained. Linux/DOS find profiles provide limited tree/text behavior; not full find syntax. PowerShell profile is a label, not a PowerShell runtime. All commands are case insensitive as in baseline. UI terminal tab advertises shellhelp. Completion includes new commands.
+
+Manual acceptance after rebuild: open Kinetic Terminal; run shellhelp; echo abc > /home/user/shell-test.txt; Get-FileHash /home/user/shell-test.txt; Test-Path /home/user/shell-test.txt; rev /home/user/shell-test.txt (cba); seq 2 4 (2,3,4); shellmode dos; find abc /home/user/shell-test.txt; shellmode linux; find /home/user; shellmode universal. Check existing commands and Tab completion. Verify hash independently. Remove test file through existing rm (Recycle Bin).
+
+Outstanding: full POSIX/Bash parsing, pipes, redirection beyond existing echo, environment and job control; DOS batch and CMD semantics; PowerShell CLR, parser, object pipelines, providers, modules; comprehensive options, exit status, native ports and compatibility tests. No claim of full compatibility. Rust compiler unavailable in patch environment; no build or VM execution performed.

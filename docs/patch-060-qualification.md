@@ -1,0 +1,2 @@
+# Patch 060 qualification
+Read-only segment-zero PCI control snapshot, identity and command/status recheck. MSI-X function mask does not establish per-entry masking or PBA state. Missing decoded capability is unknown, not disabled. No device-specific source shutdown, posted-write flush, hardware drain, activation or recycling. Pure regression fixture added; Rust and QEMU unavailable. Run scripts/test.ps1 and inspect System Information on QEMU.

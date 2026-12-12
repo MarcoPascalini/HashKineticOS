@@ -1,0 +1,2 @@
+# 018J — Native pipeline streaming regression
+Extends posixpipetest with seven binary sizes from zero through 1 MiB, two cat relays and pipeverify byte comparison. Adds early consumer exit with 4 MiB producer and checks exact stage statuses. Each run has a 30-second deadline. No temporary files. Terminal hint and help updated. Tests require booted HKOS; no runtime certification. Direct Linux-profile parsing remains deferred.

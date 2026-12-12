@@ -1,0 +1,3 @@
+# Patch 006 — FAT allocation visibility
+Based on HKOS4 and patches 001–005. Replace files at repository root.
+FAT12/16/32 subtype and allocated/free data-cluster capacity are derived from on-disk geometry and FAT entries, with a 16 MiB scan cap. My Computer and Drive properties consume mount-time cached statistics; removal invalidates the cache. No writes are enabled. Statistics are snapshots, not live updates. Bad/reserved allocated clusters count as unavailable space. Compilation/QEMU not performed (no Rust toolchain). Test disposable FAT12/16/32 images against host filesystem tools, including removal and large tables. Full VFS mutation integration remains outstanding.

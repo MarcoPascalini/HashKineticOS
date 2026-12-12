@@ -1,0 +1,2 @@
+# Patch 19
+HKFS2 allocation search skips fully allocated bitmap bytes, respecting the data range, wraparound and remaining scan budget. Pending-free exclusions remain unchanged. Added regression test for wraparound, full volume and final block. Drive Properties reports the optimization. No format changes. Bitmap remains resident; 128 GiB limit retained. No Rust compiler or VM validation available. This is a preparatory optimization, not bounded caching or multi-terabyte support.

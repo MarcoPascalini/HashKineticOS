@@ -1,0 +1,3 @@
+# 017AG — parked-task diagnostics
+
+Based on 017AF_Fixed. Syscall 94 uses the same owner-scoped packed format as 93, but counts only current-generation acknowledged tasks that are Blocked and off CPU. Existing syscall 93 remains unchanged externally. `jobinfo %GROUP` displays both snapshots; the desktop terminal advertises jobinfo. These are separate point-in-time samples, not an atomic barrier. Timed checkpoint polling can temporarily make a parked task ready. No new regression execution or compilation is claimed. Manual check: start `nativebg groupchild sleep`, hold the returned group, inspect repeatedly with jobinfo, resume with bg and collect with jobwait.

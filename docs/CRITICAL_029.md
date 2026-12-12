@@ -1,0 +1,2 @@
+# Patch 029
+Package archive ingestion strips set-ID bits before strict path validation; installer already masks file modes to 0777. No privileged helper support is implied. Progress uses carriage return and trailing padding rather than CSI erase, for basic serial terminals. QEMU serial defaults to a log file; use -SerialConsole for interactive host serial (mixed diagnostics remain in that mode). GUI terminal remains available. No compilation or runtime test performed.

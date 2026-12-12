@@ -1,0 +1,8 @@
+# Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+[package]
+name = "hkos-boot-abi"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"

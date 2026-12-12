@@ -1,0 +1,2 @@
+# FAT12/16 experimental offline write engine
+Explicit open_legacy_write for exclusive images only. Shared short-name file mutations now handle packed FAT12, FAT16 and fixed roots. No live VFS writes enabled. FAT32 ESP open remains unchanged. Added roundtrip regression test; not executed (no Rust toolchain). Full directory operations, LFN writes, dirty lifecycle, live mounting and UI remain outstanding. Do not use on valuable disks.

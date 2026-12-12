@@ -1,0 +1,78 @@
+<!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>HKOS Test Dashboard</title>
+<style>
+:root{--bg:#0b1020;--panel:#121a33;--line:#24305a;--text:#e6ecff;--dim:#93a0c8;--cyan:#38e1ff;--violet:#a36bff;--ok:#39d98a;--bad:#ff5c7a;--warn:#ffb547;--skip:#8b93b0}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 "Segoe UI",system-ui,sans-serif;background:radial-gradient(circle at 20% 0,#1b2350,#0b1020 60%);color:var(--text);height:100vh;display:flex;flex-direction:column}
+header{display:flex;gap:16px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0;background:linear-gradient(90deg,var(--cyan),var(--violet));-webkit-background-clip:text;color:transparent}
+.meta{color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+button{background:#1a2550;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit}
+button:hover{border-color:var(--cyan)}button:disabled{opacity:.4;cursor:default}button.primary{background:linear-gradient(90deg,#1f6f8b,#5b3aa8)}
+main{flex:1;display:grid;grid-template-columns:minmax(280px,380px) 1fr;min-height:0}
+#steps{overflow:auto;border-right:1px solid var(--line);padding:8px}
+.step{padding:8px 10px;border-radius:8px;margin:3px 0;cursor:pointer;border:1px solid transparent}
+.step:hover,.step.sel{background:var(--panel);border-color:var(--line)}
+.row{display:flex;gap:8px;align-items:center}.name{flex:1;overflow-wrap:anywhere}
+.badge{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid currentColor;white-space:nowrap}
+.passed{color:var(--ok)}.failed,.timeout{color:var(--bad)}.running{color:var(--cyan)}.queued{color:var(--dim)}.skipped{color:var(--skip)}.cancelled{color:var(--warn)}
+.reason{color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+section{display:flex;flex-direction:column;min-height:0;padding:10px 14px;gap:8px}
+#status{padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}input{background:#0e1530;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:200px;font:inherit}
+pre{flex:1;margin:0;overflow:auto;background:#070b18;border:1px solid var(--line);border-radius:8px;padding:10px;font:12.5px/1.4 "JetBrains Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+mark{background:#5b3aa8;color:#fff}
+#guest{min-height:0;flex:2;overflow:auto;background:#070b18;border:1px solid var(--line);border-radius:8px;padding:8px}#guest[hidden]{display:none}#screen{display:block;width:100%;height:auto;max-height:65vh;object-fit:contain;outline:none;touch-action:none}#screen:focus{outline:2px solid var(--cyan)}
+</style></head><body>
+<header><h1>HKOS Test Dashboard</h1><div class="meta" id="meta"></div>
+<div class="bar"><button class="primary" id="start">Start</button><button id="stop">Stop</button><button id="rerun">Retry incomplete</button>
+<button id="pstart">Open QEMU preview</button><button id="prestart">Restart preview</button><button id="pstop">Close preview</button><button id="close">Close dashboard</button></div></header>
+<main><div id="steps"></div><section><div id="status"></div><div id="overview" class="meta" aria-live="polite"></div>
+<div class="tools"><strong id="title"></strong><input id="q" placeholder="Search this output"><span class="meta" id="hits"></span><a id="open" target="_blank" style="color:var(--cyan)">Open full log</a>
+<label class="meta"><input type="checkbox" id="follow" checked style="min-width:0"> Follow</label></div><div id="guest" hidden><div class="tools"><span id="gueststatus">Waiting for QEMU</span><button id="fullscreen">Fullscreen</button><span class="meta">Click display to capture keyboard · Tab away to release</span></div><canvas id="screen" tabindex="0" aria-label="Interactive HKOS guest display"></canvas></div><pre id="out"></pre></section></main>
+<script>
+const T='__TOKEN__';let S=null,sel=null,auto=true,off=0,buf='',logKey='';
+const $=id=>document.getElementById(id);
+const post=async p=>{try{const r=await fetch(p,{method:'POST',headers:{'X-HKOS-Token':T}});if(!r.ok)throw Error(await r.text());await tick();return true}catch(e){$('status').textContent='Action failed: '+e.message;return false}};
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const dur=s=>{if(!s.started)return'';const e=s.ended?new Date(s.ended):new Date();const t=Math.round((e-new Date(s.started))/1000);return t<60?t+'s':Math.floor(t/60)+'m '+t%60+'s'};
+$('start').onclick=()=>{auto=true;post('/api/start')};$('stop').onclick=()=>post('/api/stop');$('rerun').onclick=()=>{auto=true;post('/api/rerun-failed')};
+$('pstart').onclick=()=>{select(-1);post('/api/preview/start')};$('prestart').onclick=()=>{select(-1);post('/api/preview/restart')};$('pstop').onclick=()=>post('/api/preview/stop');
+$('close').onclick=()=>{if(confirm('Stop everything and close the dashboard?'))post('/api/close').then(ok=>{if(ok)document.body.innerHTML='<p style="padding:20px">Dashboard closed. You can close this tab.</p>'})};
+$('q').oninput=render;
+function select(i){sel=i;if(i!==null&&i!==S?.state.current)auto=false;off=0;buf='';logKey='';draw();}
+function draw(){if(!S)return;const st=S.state,p=S.preview;
+ $('meta').textContent='Kernel '+(S.release||'unknown')+' · '+(S.milestone||'Implementation status: see STATUS.md')+' · plan: '+S.plan;
+ const counts=Object.fromEntries(['queued','running','passed','failed','skipped','timeout','cancelled'].map(k=>[k,S.steps.filter(s=>s.status===k).length]));
+ $('overview').textContent='Current plan results (not implementation qualification): '+Object.entries(counts).map(([k,v])=>k+' '+v).join(' · ')+' · elapsed '+(dur({started:st.startedAt,ended:st.endedAt})||'—');
+ $('steps').innerHTML=S.steps.map((s,i)=>`<div class="step ${i===sel?'sel':''}" onclick="select(${i})"><div class="row"><span class="name">${i+1}. ${esc(s.name)}</span><span class="badge ${s.status}">${s.status}</span></div><div class="reason">${esc([s.group,'limit: '+s.timeout+'s',dur(s),s.exit!=null?'exit: '+s.exit:'',s.disk?'disk: '+s.disk:'',s.reason].filter(Boolean).join(' · '))}</div></div>`).join('')+
+ `<div class="step ${sel===-1?'sel':''}" onclick="select(-1)"><div class="row"><span class="name">QEMU interactive preview</span><span class="badge ${p.status=='running'?'running':p.status=='failed'?'failed':'queued'}">${p.status}</span></div><div class="reason">${esc([p.detail,p.package,p.exit!=null?'exit: '+p.exit:''].filter(Boolean).join(' · '))}</div></div>`;
+ const cur=st.current>=0?S.steps[st.current]:null;
+ $('status').innerHTML=esc(st.message)+(cur?`<br><b class="running">Now: ${esc(cur.name)}</b> · ${dur(cur)}${cur.disk?' · disk: '+esc(cur.disk):''}`:'');
+ $('start').disabled=st.running;$('stop').disabled=!st.running;$('rerun').disabled=st.running||!S.steps.some(s=>['failed','timeout','cancelled','skipped'].includes(s.status));
+ $('prestart').disabled=p.status==='closing';$('pstart').disabled=['starting','running','closing'].includes(p.status);$('pstop').disabled=!['starting','running'].includes(p.status);
+ $('guest').hidden=!(sel===-1&&p.embedded&&['starting','running'].includes(p.status));
+ $('title').textContent=sel===-1?'QEMU preview · '+p.log:sel!==null?S.steps[sel].name+' · '+S.steps[sel].log:'';$('open').href=sel!==null?'/log/'+sel:'#';}
+function render(){const q=$('q').value;let lines=buf.split('\n');if(q){lines=lines.filter(l=>l.toLowerCase().includes(q.toLowerCase()));$('hits').textContent=lines.length+' matching lines'}else $('hits').textContent='';
+ let h=esc(lines.join('\n'));if(q){const r=new RegExp(esc(q).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi');h=h.replace(r,m=>'<mark>'+m+'</mark>')}
+ const o=$('out');o.innerHTML=h;if($('follow').checked)o.scrollTop=o.scrollHeight;}
+let busy=false;
+async function tick(){if(busy)return;busy=true;try{await refresh()}catch(e){$('status').textContent='Dashboard refresh failed: '+e.message}finally{busy=false}}
+async function refresh(){try{S=await (await fetch('/api/state')).json()}catch(e){$('status').textContent='Dashboard server is not responding.';return}
+ if(!Array.isArray(S.steps))S.steps=[S.steps];
+ if(auto&&S.state.current>=0&&sel!==S.state.current){sel=S.state.current;off=0;buf=''}
+ if(sel===null&&S.steps.length)sel=0;draw();
+ if(sel!==null){const key=sel+'|'+(sel<0?S.preview.log:S.steps[sel].log);if(key!==logKey){logKey=key;off=0;buf=''}
+  const requested=sel;const r=await (await fetch(`/api/log?i=${sel}&from=${off}`)).json();if(sel!==requested||logKey!==key)return;if(r.reset||r.next<off)buf='';if(r.text){buf+=r.text;if(buf.length>4e6)buf='[Older output omitted here; open full log]\n'+buf.slice(-3e6)}off=r.next;render();}}
+const canvas=$('screen'),ctx=canvas.getContext('2d');let frameBusy=false,session='',inputChain=Promise.resolve();const held=new Set(),buttons=new Set();
+function requestPreview(path,body){return fetch('/api/preview/'+path,{method:'POST',headers:{'X-HKOS-Token':T,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});}
+function decodePPM(b64){const raw=atob(b64);let i=0;function token(){while(i<raw.length){if(raw[i]==='#'){while(i<raw.length&&raw[i]!=='\n')i++;}else if(/\s/.test(raw[i]))i++;else break;}const start=i;while(i<raw.length&&!/\s/.test(raw[i]))i++;return raw.slice(start,i)}if(token()!=='P6')throw Error('Unsupported framebuffer');const w=Number(token()),h=Number(token()),max=Number(token());if(raw[i]==='\r'&&raw[i+1]==='\n')i+=2;else i++;if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>8000000||max!==255||raw.length-i!==w*h*3)throw Error('Invalid framebuffer');const image=new ImageData(w,h);for(let j=0;j<image.data.length;j+=4){image.data[j]=raw.charCodeAt(i++);image.data[j+1]=raw.charCodeAt(i++);image.data[j+2]=raw.charCodeAt(i++);image.data[j+3]=255}if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}ctx.putImageData(image,0,0)}
+async function frame(){if(frameBusy||$('guest').hidden)return;frameBusy=true;const key=S.preview.log;try{const r=await requestPreview('frame');if(!r.ok)throw Error(await r.text());const data=await r.text();if(S.preview.log!==key||$('guest').hidden)return;if(session!==key){held.clear();buttons.clear();session=key}decodePPM(data);$('gueststatus').textContent='Live guest display · '+canvas.width+' × '+canvas.height}catch(e){$('gueststatus').textContent='Waiting for display: '+e.message}finally{frameBusy=false}}
+function sendInput(data){const key=S?.preview.log;inputChain=inputChain.catch(()=>{}).then(async()=>{if(S?.preview.log!==key||!key)return;const r=await requestPreview('input',data);if(!r.ok)throw Error(await r.text())}).catch(e=>{$('gueststatus').textContent='Input error: '+e.message});}
+const keys={Escape:'esc',Backspace:'backspace',Tab:'tab',Enter:'ret',Space:'spc',ShiftLeft:'shift',ShiftRight:'shift_r',ControlLeft:'ctrl',ControlRight:'ctrl_r',AltLeft:'alt',AltRight:'alt_r',MetaLeft:'meta_l',MetaRight:'meta_r',ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Delete:'delete',Insert:'insert',Home:'home',End:'end',PageUp:'pgup',PageDown:'pgdn',CapsLock:'caps_lock',Minus:'minus',Equal:'equal',BracketLeft:'bracket_left',BracketRight:'bracket_right',Backslash:'backslash',Semicolon:'semicolon',Quote:'apostrophe',Backquote:'grave_accent',Comma:'comma',Period:'dot',Slash:'slash'};
+function qcode(code){return keys[code]||(/^Key[A-Z]$/.test(code)?code.slice(3).toLowerCase():/^Digit[0-9]$/.test(code)?code.slice(5):/^F([1-9]|1[012])$/.test(code)?code.toLowerCase():null)}
+canvas.onkeydown=e=>{if(e.code==='Tab'&&!e.ctrlKey)return;const k=qcode(e.code);if(!k)return;e.preventDefault();if(!held.has(k)){held.add(k);sendInput({kind:'key',key:k,down:true})}};canvas.onkeyup=e=>{const k=qcode(e.code);if(!held.has(k))return;e.preventDefault();held.delete(k);sendInput({kind:'key',key:k,down:false})};
+let last={x:0,y:0},lastMove=0;function pointer(e){const r=canvas.getBoundingClientRect(),scale=Math.min(r.width/canvas.width,r.height/canvas.height),w=canvas.width*scale,h=canvas.height*scale;return {kind:'pointer',x:Math.round(Math.max(0,Math.min(1,(e.clientX-r.left-(r.width-w)/2)/w))*32767),y:Math.round(Math.max(0,Math.min(1,(e.clientY-r.top-(r.height-h)/2)/h))*32767)}}
+canvas.onpointermove=e=>{last=pointer(e);if(performance.now()-lastMove>100){lastMove=performance.now();sendInput(last)}};canvas.onpointerdown=e=>{canvas.focus();canvas.setPointerCapture(e.pointerId);const b=['left','middle','right'][e.button];if(b){buttons.add(b);last=pointer(e);sendInput({...last,button:b,down:true})}e.preventDefault()};canvas.onpointerup=e=>{const b=['left','middle','right'][e.button];if(b){buttons.delete(b);last=pointer(e);sendInput({...last,button:b,down:false})}};function release(){for(const k of held)sendInput({kind:'key',key:k,down:false});held.clear();for(const b of buttons)sendInput({...last,button:b,down:false});buttons.clear()}canvas.onblur=release;canvas.onpointercancel=release;window.addEventListener('blur',release);canvas.oncontextmenu=e=>e.preventDefault();canvas.onwheel=e=>{e.preventDefault();const b=e.deltaY<0?'wheel-up':'wheel-down';last=pointer(e);sendInput({...last,button:b,down:true});sendInput({...last,button:b,down:false})};$('fullscreen').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else $('guest').requestFullscreen()};
+setInterval(frame,400);setInterval(tick,700);tick();
+</script></body></html>

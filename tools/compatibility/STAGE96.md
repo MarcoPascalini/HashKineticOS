@@ -1,0 +1,1 @@
+Stage 96: restricted PE32 memory APIs, per-thread last error, timed sleep and pseudo handles. HeapSize reports rounded allocation capacity, not requested size. Only anonymous reserve+commit, read-only/read-write, whole release. No external DLLs, FS selector, TLS, SEH, threading, COM, CRT or GUI additions. Kernel compilation and guest tests not performed. Source-only fixtures.

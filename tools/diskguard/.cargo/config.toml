@@ -1,0 +1,4 @@
+# Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+[build]
+# Keep default host-tool output inside the excluded project target folder.
+target-dir = "../../target/diskguard"

@@ -1,0 +1,5 @@
+# Patch 44 — bounded lazy HKFS2 copy source reads
+
+Extends existing single-file and recursive copy paths. Clean, unloaded primary HKFS2 regular files with one namespace link are read via the existing page reader, at most 64 KiB per request. Persistence serializes range reads with SYNCED then FS locks, validates persisted path/inode/size, and rejects short or invalid pages. VFS checks node identity and backing state, advances position only after successful I/O. Hard-linked sources retain the old read path. Ordinary application handles are unchanged. Destination staging still uses RAM. No snapshot isolation against concurrent same-size edits is provided; renamed or unsynced lazy paths may fail closed. Foreign sources unchanged. Drive Properties describes the new behavior.
+
+Manual qualification: remount a persisted file larger than 64 KiB with a non-page-aligned tail; copy it singly and recursively, compare hashes and confirm source remains unloaded. Repeat with zero length, hard links, cancellation, concurrent rename and storage I/O failure; ensure failed copies do not publish. Rust and VirtualBox tests not run in this environment.

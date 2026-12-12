@@ -1,0 +1,2 @@
+# Patch 20: incremental free-space accounting
+Compute free blocks once after format or mount (after journal replay), then maintain the count on actual bitmap bit transitions in the data range. Restore the count with staged edit rollback. Commit retries do not double count because set ignores unchanged bits. Drive Properties documents the improvement. Existing on-disk layout and 128 GiB limit remain unchanged. Added regression test; compiler and VM unavailable. This is a prerequisite for bounded caching, not a bounded cache implementation. Bitmap remains resident.

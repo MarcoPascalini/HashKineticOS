@@ -1,0 +1,670 @@
+//! Restricted PE32 console personality. All application code executes at ring 3.
+use alloc::{vec, vec::Vec, string::String, collections::BTreeMap};
+use crate::{process, sched, arch::idt::TrapFrame, mm::vmm::{AddressSpace,PROT_R,PROT_W,PROT_X}};
+const BAD:i64=-8; const OOM:i64=-12;
+const STUB:u32=0x70000000; const DATA:u32=0x70010000; const STACK:u32=0x71000000;
+const TEB:u32=DATA+0x2000; const PARAM:u32=DATA+0x4000; const LDR:u32=DATA+0x6000;
+const MAGIC:u32=0x58320000;
+const NT_MAJOR:u32=6; const NT_MINOR:u32=1; const NT_BUILD:u32=7601;
+const NT_SP:u16=1; const NT_PLATFORM:u32=2; const NT_CSD:&str="Service Pack 1";
+pub struct State { initial_tid:Option<sched::Tid>, base:u32, allocations:BTreeMap<u32,u32>, protections:BTreeMap<u32,(u32,u32)>, tls:Vec<bool>, fls:[bool;128], fls_callbacks:[u32;128], fls_high:u32, fls_busy:[bool;128], fls_release:BTreeMap<sched::Tid,(usize,u32,Vec<u32>)>, templates:Vec<Vec<u8>>, workers:BTreeMap<sched::Tid,(u32,u32)>, slots:[bool;64], handles:BTreeMap<u32,(u32,Option<u32>)>, next_handle:u32, exiting:Vec<sched::Tid>, modules:Vec<(u32,String)>, static_modules:Vec<u32>, disabled:Vec<u32>, loader_owner:Option<sched::Tid>, loader_depth:u32, activation_frames:BTreeMap<sched::Tid,Vec<(u32,u32)>>, activation_cookie:u32, contexts:BTreeMap<u32,(u32,Vec<u8>)>, next_context:u32, seh:BTreeMap<sched::Tid,SehPending> }
+fn h(b:&[u8],o:usize)->Result<u16,i64>{Ok(u16::from_le_bytes(b.get(o..o.checked_add(2).ok_or(BAD)?).ok_or(BAD)?.try_into().map_err(|_|BAD)?))}
+fn w(b:&[u8],o:usize)->Result<u32,i64>{Ok(u32::from_le_bytes(b.get(o..o.checked_add(4).ok_or(BAD)?).ok_or(BAD)?.try_into().map_err(|_|BAD)?))}
+fn put(b:&mut[u8],o:usize,v:u32)->Result<(),i64>{b.get_mut(o..o.checked_add(4).ok_or(BAD)?).ok_or(BAD)?.copy_from_slice(&v.to_le_bytes());Ok(())}
+fn name(b:&[u8],o:usize)->Result<&str,i64>{let s=b.get(o..).ok_or(BAD)?;let n=s.iter().take(256).position(|&x|x==0).ok_or(BAD)?;core::str::from_utf8(&s[..n]).map_err(|_|BAD)}
+pub fn is_pe32(b:&[u8])->bool{w(b,60).ok().is_some_and(|o|h(b,o as usize+24)==Ok(0x10b))}
+const APIS:[(&str,u16);57]=[("ExitProcess",4),("GetStdHandle",4),("WriteFile",20),("GetCurrentProcessId",0),("GetLastError",0),("SetLastError",4),("GetModuleHandleA",4),("Sleep",4),("GetCurrentThreadId",0),("GetCommandLineA",0),("VirtualAlloc",16),("VirtualFree",12),("GetProcessHeap",0),("HeapAlloc",12),("HeapFree",12),("HeapSize",12),("GetCurrentProcess",0),("GetCurrentThread",0),("TlsAlloc",0),("TlsFree",4),("TlsGetValue",4),("TlsSetValue",8),("HeapValidate",12),("GetProcessId",4),("VirtualProtect",16),("GetModuleHandleW",4),("CreateThread",24),("ExitThread",4),("WaitForSingleObject",8),("GetExitCodeThread",8),("CloseHandle",4),("GetThreadId",4),("FlsAlloc",4),("FlsFree",4),("FlsGetValue",4),("FlsSetValue",8),("DisableThreadLibraryCalls",4),("GetCommandLineW",0),("GetCurrentThreadStackLimits",8),("DuplicateHandle",28),("GetEnvironmentStringsW",0),("FreeEnvironmentStringsW",4),("GetStartupInfoW",4),("GetCurrentDirectoryW",8),("GetCurrentActCtx",4),("ActivateActCtx",8),("DeactivateActCtx",8),("CreateActCtxW",4),("AddRefActCtx",4),("ReleaseActCtx",4),("RaiseException",16),("RtlUnwind",16),("RtlGetLastNtStatus",0),("RtlSetLastWin32Error",4),("GetVersion",0),("GetVersionExW",4),("GetVersionExA",4)];
+const fn api_offset(i:usize)->usize{if i<47{i*16}else{0xf000+(i-47)*16}}
+fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Result<(u32,u32),i64>{
+ let p=w(b,60)? as usize; if w(b,p)?!=0x4550 || h(b,p+4)?!=0x14c || (h(b,p+22)?&0x2000!=0)!=dll{return Err(BAD)}
+ let n=h(b,p+6)? as usize;let os=h(b,p+20)? as usize;let o=p+24;
+ if n==0||n>96||os<96||h(b,o)?!=0x10b||w(b,o+32)?!=4096{return Err(BAD)}
+ let size=w(b,o+56)? as usize;let headers=w(b,o+60)? as usize;let preferred=w(b,o+28)?;let entry=w(b,o+16)? as usize;
+ if size==0||size>8*1024*1024||size%4096!=0||headers==0||headers>size||headers>b.len()||entry>=size{return Err(BAD)}
+ if o.checked_add(os+n*40).is_none_or(|x|x>headers){return Err(BAD)} let dirs=w(b,o+92)? as usize; if dirs>16||96+dirs*8>os{return Err(BAD)}
+ let dir=|i:usize|->Result<(usize,usize),i64>{if i>=dirs{Ok((0,0))}else{Ok((w(b,o+96+i*8)? as usize,w(b,o+100+i*8)? as usize))}};
+ for i in [14]{if dir(i)?!=(0,0){return Err(BAD)}}
+ let base=if !dll && preferred>=0x10000&&preferred%4096==0&&(preferred as u64+size as u64)<0x6f000000{preferred}else if !dll{0x400000}else{let mut a=if preferred>=0x10000000&&preferred<=0x1f800000&&preferred%4096==0{preferred}else{0x10000000}; while ctx.ranges.iter().any(|&(x,y)| a<y && x<a+size as u32){a+=0x800000;} if a+size as u32>0x20000000{return Err(OOM)} a};
+ if ctx.ranges.iter().any(|&(x,y)|base<y&&x<base+size as u32){return Err(BAD)}ctx.ranges.push((base,base+size as u32));
+ let mut mem=Vec::new();mem.try_reserve_exact(size).map_err(|_|OOM)?;mem.resize(size,0u8);mem[..headers].copy_from_slice(&b[..headers]);let mut regions=Vec::new();let head=(headers+4095)&!4095;regions.push((0,head,PROT_R));let mut exec=false;
+ for i in 0..n{let t=o+os+i*40;let va=w(b,t+12)? as usize;let raw=w(b,t+16)? as usize;let off=w(b,t+20)? as usize;let len=(w(b,t+8)? as usize).max(raw);let flags=w(b,t+36)?;if len==0{continue}let end=va.checked_add(len).ok_or(BAD)?;let rounded=(end+4095)&!4095;
+ if va%4096!=0||rounded>size||off.checked_add(raw).is_none_or(|x|x>b.len())||flags&0xa0000000==0xa0000000{return Err(BAD)}
+ let prot=PROT_R|if flags&0x80000000!=0{PROT_W}else{0}|if flags&0x20000000!=0{PROT_X}else{0};if prot&PROT_X!=0&&entry>=va&&entry<va+raw{exec=true}mem[va..va+raw].copy_from_slice(&b[off..off+raw]);regions.push((va,rounded,prot));}
+ regions.sort_by_key(|r|r.0);if (!exec&&(!dll||entry!=0))||regions.windows(2).any(|r|r[0].1>r[1].0){return Err(BAD)}
+ if base!=preferred{let (mut r,len)=dir(5)?;let end=r.checked_add(len).ok_or(BAD)?;if r==0||len==0||end>size{return Err(BAD)}while r<end{let page=w(&mem,r)? as usize;let block=w(&mem,r+4)? as usize;if block<8||block%2!=0||block>end-r{return Err(BAD)}for j in (r+8..r+block).step_by(2){let v=h(&mem,j)?;match v>>12{0=>{},3=>{let at=page+(v&4095) as usize;let old=w(&mem,at)?;put(&mut mem,at,old.wrapping_add(base.wrapping_sub(preferred)))?},_=>return Err(BAD)}}r+=block;}}
+ let (mut d,len)=dir(1)?;if d!=0||len!=0{let end=d.checked_add(len).ok_or(BAD)?;if d==0||end>size{return Err(BAD)}let mut terminated=false;let mut count=0;while d+20<=end{let lookup=w(&mem,d)? as usize;let dllname=w(&mem,d+12)? as usize;let iat=w(&mem,d+16)? as usize;if lookup==0&&dllname==0&&iat==0{terminated=true;break}if iat==0{return Err(BAD)}let lib=String::from(name(&mem,dllname)?);bind(s,path,&lib,lookup,iat,&mut mem,ctx,&mut count)?;d+=20;}if !terminated{return Err(BAD)}}
+ // Eager binding of RVA-based delay descriptors; no runtime delay helper required.
+ let (mut d,len)=dir(13)?;if d!=0||len!=0{let end=d.checked_add(len).ok_or(BAD)?;if d==0||end>size{return Err(BAD)}let mut done=false;let mut count=0;while d+32<=end{if mem[d..d+32].iter().all(|&x|x==0){done=true;break}if w(&mem,d)?!=1||w(&mem,d+24)?!=0{return Err(BAD)}let lib=String::from(name(&mem,w(&mem,d+4)? as usize)?);let handle=w(&mem,d+8)? as usize;let iat=w(&mem,d+12)? as usize;let lookup=w(&mem,d+16)? as usize;if iat==0||lookup==0{return Err(BAD)}bind(s,path,&lib,lookup,iat,&mut mem,ctx,&mut count)?;if handle!=0{let module=if lib.eq_ignore_ascii_case("kernel32.dll"){STUB}else{load(s,path,&lib,ctx)?};put(&mut mem,handle,module)?;}d+=32;}if !done{return Err(BAD)}}
+ // Static TLS for the initial thread. Allocate a separate low-address template per image.
+ let (r,n)=dir(9)?;if r!=0||n!=0{if r==0||n<24||r.checked_add(n).is_none_or(|e|e>size){return Err(BAD)}let a=w(&mem,r)?;let e=w(&mem,r+4)?;let idx=w(&mem,r+8)?;let callbacks=w(&mem,r+12)?;let zero=w(&mem,r+16)? as usize;let off=|v:u32|v.checked_sub(base).map(|x|x as usize).filter(|&x|x<=size).ok_or(BAD);let raw=if a==0&&e==0{&mem[0..0]}else{mem.get(off(a)?..off(e)?).ok_or(BAD)?};let total=raw.len().checked_add(zero).ok_or(BAD)?;if total>65536||ctx.tls.len()>=17{return Err(BAD)}let addr=0x6f000000+ctx.tls.len() as u32*0x10000;let len=((total.max(1)+4095)&!4095) as u64;let mut template=vec![0;len as usize];template[..raw.len()].copy_from_slice(raw);s.add_vma(addr as u64,len,PROT_R|PROT_W)?;s.map_with_data(addr as u64,len,&template,PROT_R|PROT_W).map_err(|_|OOM)?;let slot=ctx.tls.len() as u32;ctx.tls.push(addr);ctx.static_modules.push(base);ctx.templates.push(template);put(&mut mem,off(idx)?,slot)?;if callbacks!=0{let c=off(callbacks)?;let mut done=false;for i in 0..32{let v=w(&mem,c+i*4)?;if v==0{done=true;break}let o=off(v)?;if !regions.iter().any(|&(a,e,p)|a<=o&&o<e&&p&PROT_X!=0){return Err(BAD)}ctx.attach.push((base,v,false));}if !done{return Err(BAD)}}}
+ if dll{let (r,n)=dir(0)?;let mut m=Module{base,size:size as u32,entry:if entry==0{0}else{base+entry as u32},path:String::from(path),names:BTreeMap::new(),ord:BTreeMap::new()};if r!=0||n!=0{let end=r.checked_add(n).ok_or(BAD)?;if r==0||n<40||end>size{return Err(BAD)}let first=w(&mem,r+16)?;let nf=w(&mem,r+20)? as usize;let nn=w(&mem,r+24)? as usize;let ft=w(&mem,r+28)? as usize;let nt=w(&mem,r+32)? as usize;let ot=w(&mem,r+36)? as usize;if nf>8192||nn>8192{return Err(BAD)}for i in 0..nf{let v=w(&mem,ft+i*4)? as usize;if v==0{continue}if v>=size{return Err(BAD)}if v>=r&&v<end{continue}m.ord.insert(first.checked_add(i as u32).ok_or(BAD)?,base+v as u32);}for i in 0..nn{let k=first.checked_add(h(&mem,ot+i*2)? as u32).ok_or(BAD)?;if let Some(&v)=m.ord.get(&k){m.names.insert(String::from(name(&mem,w(&mem,nt+i*4)? as usize)?),v);}}}ctx.modules.push(m);if entry!=0{ctx.attach.push((base,base+entry as u32,true));}}
+ for (a,e,prot) in regions{let addr=base as u64+a as u64;let len=(e-a) as u64;s.add_vma(addr,len,prot)?;s.map_with_data(addr,len,&mem[a..e],prot).map_err(|_|OOM)?;}
+ Ok((base,base+entry as u32))
+}
+fn bind(s:&mut AddressSpace,path:&str,lib:&str,lookup:usize,iat:usize,mem:&mut[u8],ctx:&mut Loader,count:&mut usize)->Result<(),i64>{let builtin=lib.eq_ignore_ascii_case("kernel32.dll")||lib.eq_ignore_ascii_case("ntdll.dll");let module=if builtin{0}else{load(s,path,lib,ctx)?};let mut j=0;loop{let v=w(mem,if lookup==0{iat+j}else{lookup+j})?;if v==0{break}*count+=1;if *count>4096{return Err(BAD)}let target=if builtin{if v&0x80000000!=0{return Err(BAD)}let api=name(mem,v as usize+2)?;if lib.eq_ignore_ascii_case("ntdll.dll") && !matches!(api,"RtlUnwind"|"_RtlUnwind@16"|"RtlGetLastNtStatus"|"_RtlGetLastNtStatus@0"|"RtlSetLastWin32Error"|"_RtlSetLastWin32Error@4"){return Err(BAD)}let slot=APIS.iter().position(|a|a.0==api || alloc::format!("_{}@{}",a.0,a.1)==api).ok_or(BAD)?;STUB+api_offset(slot) as u32}else{let m=ctx.modules.iter().find(|m|m.base==module).ok_or(BAD)?;if v&0x80000000!=0{*m.ord.get(&(v&0xffff)).ok_or(BAD)?}else{*m.names.get(name(mem,v as usize+2)?).ok_or(BAD)?}};put(mem,iat+j,target)?;j+=4;}Ok(())}
+struct Module{base:u32,size:u32,entry:u32,path:String,names:BTreeMap<String,u32>,ord:BTreeMap<u32,u32>}
+struct Loader{ranges:Vec<(u32,u32)>,modules:Vec<Module>,active:Vec<String>,attach:Vec<(u32,u32,bool)>,tls:Vec<u32>,templates:Vec<Vec<u8>>,static_modules:Vec<u32>,uid:u32,gid:u32}
+fn load(s:&mut AddressSpace,parent:&str,leaf:&str,ctx:&mut Loader)->Result<u32,i64>{
+ if leaf.is_empty()||leaf.contains('/')||leaf.contains('\\')||leaf.contains(':')||leaf=="."||leaf==".."{return Err(BAD)}
+ let dir=parent.rsplit_once('/').map(|x|x.0).unwrap_or("");let dir=if dir.is_empty(){"/"}else{dir};
+ let entries=crate::fs::list_as(dir,ctx.uid,ctx.gid).map_err(|e|e.errno())?;let mut matches=entries.iter().filter(|(n,d,_)| !*d&&n.eq_ignore_ascii_case(leaf));let (n,_,_)=matches.next().ok_or(-2i64)?;if matches.next().is_some(){return Err(BAD)}let path=alloc::format!("{}/{}",dir.trim_end_matches('/'),n);
+ if let Some(m)=ctx.modules.iter().find(|m|m.path==path){return Ok(m.base)}if ctx.ranges.len()>=17||ctx.active.iter().any(|x|x==&path){return Err(BAD)}
+ crate::fs::access(&path,ctx.uid,ctx.gid,4).map_err(|e|e.errno())?;let node=crate::fs::lookup(&path).map_err(|e|e.errno())?;if node.size()>8*1024*1024{return Err(OOM)}let bytes=crate::fs::read_all(&path).map_err(|e|e.errno())?;ctx.active.push(path.clone());let result=image(s,&bytes,&path,true,ctx);ctx.active.pop();result.map(|x|x.0)
+}
+fn emit_notification(code:&mut[u8],pos:&mut usize,module:u32,init:u32,reason:u8)->Result<(),i64>{
+ let mut guard=[0x68,0,0,0,0,0x6a,0,0xb8,0,0,0,0,0xcd,0x80,0x83,0xc4,8,0x85,0xc0,0x74,17];
+ put(&mut guard,1,module)?;put(&mut guard,8,MAGIC+0x101)?;
+ let end=pos.checked_add(guard.len()).ok_or(BAD)?;if end>code.len(){return Err(BAD)}code[*pos..end].copy_from_slice(&guard);*pos=end;
+ let mut bytes=[0x6a,0,0x6a,reason,0x68,0,0,0,0,0xb8,0,0,0,0,0xff,0xd0];
+ put(&mut bytes,5,module)?;put(&mut bytes,10,init)?;
+ let end=pos.checked_add(bytes.len()).ok_or(BAD)?;if end>code.len(){return Err(BAD)}code[*pos..end].copy_from_slice(&bytes);*pos=end;Ok(())
+}
+// Internal ring-3 trampoline calls. Never hold a kernel spinlock while
+// executing foreign callbacks or sleeping for the loader owner.
+fn emit_loader_gate(code:&mut[u8],pos:&mut usize,acquire:bool)->Result<(),i64>{
+ let end=pos.checked_add(7).ok_or(BAD)?;
+ if end>code.len(){return Err(BAD)}
+ code[*pos]=0xb8;put(code,*pos+1,MAGIC+if acquire{0x102}else{0x103})?;
+ code[*pos+5..end].copy_from_slice(&[0xcd,0x80]);*pos=end;Ok(())
+}
+fn build(s:&mut AddressSpace,b:&[u8],path:&str,args:&[u8],uid:u32,gid:u32)->Result<(TrapFrame,State),i64>{
+ let mut ctx=Loader{ranges:Vec::new(),modules:Vec::new(),active:Vec::new(),attach:Vec::new(),tls:Vec::new(),templates:Vec::new(),static_modules:Vec::new(),uid,gid};let (base,entry)=image(s,b,path,false,&mut ctx)?;
+ let mut code=vec![0xcc;65536];for (i,(_,pop)) in APIS.iter().enumerate(){let t=api_offset(i);code[t]=0xb8;put(&mut code,t+1,MAGIC+i as u32)?;code[t+5..t+7].copy_from_slice(&[0xcd,0x80]);code[t+7]=0xc2;code[t+8..t+10].copy_from_slice(&pop.to_le_bytes());} // entry return terminates with eax
+ code[768..771].copy_from_slice(&[0x50,0x6a,0]);code[771]=0xb8;put(&mut code,772,MAGIC)?;code[776..778].copy_from_slice(&[0xcd,0x80]);
+ code[800..803].copy_from_slice(&[0x50,0x6a,0]);code[803]=0xb8;put(&mut code,804,MAGIC+27)?;code[808..810].copy_from_slice(&[0xcd,0x80]);
+ // Initial-thread ExitThread cleanup, without DLL_THREAD_DETACH for the
+ // process's initial thread. ExitProcess remains a separate lifecycle.
+ let mut initial_cleanup=vec![0x50,0xbb,1,0,0,0,0xb8];
+ initial_cleanup.extend_from_slice(&(MAGIC+0x104).to_le_bytes());
+ initial_cleanup.extend_from_slice(&[0xcd,0x80,0x85,0xc0,0x74,5,0x52,0xff,0xd0,0xeb,0xf0]);
+ initial_cleanup.extend_from_slice(&[0x58,0x50,0x6a,0,0xb8]);
+ initial_cleanup.extend_from_slice(&(MAGIC+0x100).to_le_bytes());
+ initial_cleanup.extend_from_slice(&[0xcd,0x80]);
+ if 832+initial_cleanup.len()>896{return Err(BAD)}
+ code[832..832+initial_cleanup.len()].copy_from_slice(&initial_cleanup);
+ // FlsFree callback continuation: stdcall callback(value), then return BOOL.
+ // No kernel lock is held while application code runs.
+ let mut release=vec![0xb8];release.extend_from_slice(&(MAGIC+0x105).to_le_bytes());
+ release.extend_from_slice(&[0xcd,0x80,0x85,0xc0,0x74,5,0x52,0xff,0xd0,0xeb,0xf0,0xb8,1,0,0,0,0xc2,4,0]);
+ code[896..896+release.len()].copy_from_slice(&release);
+ // SEH handler return: EAX is disposition, transfer to kernel.
+ code[0xff00..0xff09].copy_from_slice(&[0x89,0xc2,0xb8,0x06,0x01,0x32,0x58,0xcd,0x80]);
+ let mut pos=1024usize;emit_loader_gate(&mut code,&mut pos,true)?;for &(module,init,check) in &ctx.attach{let mut bytes=vec![0x6a,0,0x6a,1,0x68];bytes.extend_from_slice(&module.to_le_bytes());bytes.push(0xb8);bytes.extend_from_slice(&init.to_le_bytes());bytes.extend_from_slice(&[0xff,0xd0]);if check{bytes.extend_from_slice(&[0x85,0xc0,0x75,0x0e,0x68,0x5a,0x04,0,0,0x6a,0,0xb8]);bytes.extend_from_slice(&MAGIC.to_le_bytes());bytes.extend_from_slice(&[0xcd,0x80]);}if pos+bytes.len()+14>0x8000{return Err(BAD)}code[pos..pos+bytes.len()].copy_from_slice(&bytes);pos+=bytes.len();}emit_loader_gate(&mut code,&mut pos,false)?;code[pos]=0xb8;put(&mut code,pos+1,entry)?;code[pos+5..pos+7].copy_from_slice(&[0xff,0xe0]);
+ // Worker startup receives [return, parameter, entry] on its stack.
+ // Callbacks run in user mode with the worker's own FS and TLS already installed.
+ let mut pos=0x8000usize;emit_loader_gate(&mut code,&mut pos,true)?;
+ for &(module,init,_) in &ctx.attach { if pos+38+11>0xc000{return Err(BAD)}emit_notification(&mut code,&mut pos,module,init,2)?; }
+ emit_loader_gate(&mut code,&mut pos,false)?;if pos+4>0xc000{return Err(BAD)}
+ // Tail jump to worker entry, preserving its stdcall return and argument.
+ code[pos..pos+4].copy_from_slice(&[0xff,0x64,0x24,0x08]);
+ // Normal worker return: preserve EAX across detach notifications.
+ let mut pos=0xc000usize;code[pos]=0x50;pos+=1;
+ // Preserve exit code on stack; EBX is the stdcall-preserved slot cursor.
+ // mov ebx,1; mov eax,MAGIC+104; int 80h; test eax,eax; jz done;
+ // push edx; call eax; jmp next. Kernel advances cursor and clears value.
+ let mut cleanup=vec![0xbb,1,0,0,0,0xb8];cleanup.extend_from_slice(&(MAGIC+0x104).to_le_bytes());
+ cleanup.extend_from_slice(&[0xcd,0x80,0x85,0xc0,0x74,5,0x52,0xff,0xd0,0xeb,0xf0]);
+ code[pos..pos+cleanup.len()].copy_from_slice(&cleanup);pos+=cleanup.len();emit_loader_gate(&mut code,&mut pos,true)?;
+ for &(module,init,_) in ctx.attach.iter().rev(){if pos+38+18>0xf000{return Err(BAD)}emit_notification(&mut code,&mut pos,module,init,3)?;}
+ emit_loader_gate(&mut code,&mut pos,false)?;if pos+11>0xf000{return Err(BAD)}code[pos]=0x58;pos+=1;code[pos..pos+3].copy_from_slice(&[0x50,0x6a,0]);pos+=3;code[pos]=0xb8;put(&mut code,pos+1,MAGIC+0x100)?;code[pos+5..pos+7].copy_from_slice(&[0xcd,0x80]);
+ s.add_vma(STUB as u64,65536,PROT_R|PROT_X)?;s.map_with_data(STUB as u64,65536,&code,PROT_R|PROT_X).map_err(|_|OOM)?;
+ let mut cmd=String::from(path);if !args.is_empty(){cmd.push(' ');cmd.push_str(core::str::from_utf8(args).map_err(|_|BAD)?);}if cmd.len()>2047{return Err(BAD)}
+ let mut data=process_data(base,entry,ctx.ranges[0].1-base,path,&cmd,&ctx)?;
+ let opt=w(b,60)? as usize+24;
+ for (off,value) in [(0xb4,h(b,opt+68)? as u32),(0xb8,h(b,opt+48)? as u32),(0xbc,h(b,opt+50)? as u32)] {put(&mut data,off,value)?;}
+ s.add_vma(DATA as u64,data.len() as u64,PROT_R|PROT_W)?;s.map_with_data(DATA as u64,data.len() as u64,&data,PROT_R|PROT_W).map_err(|_|OOM)?;
+ s.add_vma((STACK-0x100000) as u64,0x100000,PROT_R|PROT_W)?;let sp=STACK-16;if !s.copy_out(sp as u64,&(STUB+768).to_le_bytes()){return Err(OOM)}let mut f=sched::user_frame((STUB+1024) as u64,sp as u64,0,0);f.cs=crate::arch::gdt::USER_CS32 as u64;Ok((f,State{initial_tid:None,base,allocations:BTreeMap::new(),protections:BTreeMap::new(),tls:Vec::new(),fls:[false;128],fls_callbacks:[0;128],fls_high:0,fls_busy:[false;128],fls_release:BTreeMap::new(),templates:ctx.templates,workers:BTreeMap::new(),slots:[false;64],handles:BTreeMap::new(),next_handle:0x10000,exiting:Vec::new(),modules:ctx.modules.into_iter().map(|m|(m.base,m.path)).collect(),static_modules:ctx.static_modules,disabled:Vec::new(),loader_owner:None,loader_depth:0,activation_frames:BTreeMap::new(),activation_cookie:0,contexts:BTreeMap::new(),next_context:0x40000000,seh:BTreeMap::new()}))
+}
+// NT x86 ABI subset. Explicit padding keeps host pointer width irrelevant.
+#[repr(C)]
+struct Tib32 { exception:u32, stack_base:u32, stack_limit:u32, subsystem:u32,
+ fiber:u32, arbitrary:u32, self_ptr:u32 }
+#[repr(C)]
+struct Teb32Layout { tib:Tib32, environment:u32, pid:u32, tid:u32,
+ rpc:u32, static_tls:u32, peb:u32, last_error:u32,
+ critical_section_count:u32, csr_client_thread:u32, win32_thread_info:u32,
+ user32_reserved:[u32;26], user_reserved:[u32;5], wow32_reserved:u32, current_locale:u32, fp_software_status:u32,
+ system_reserved1:[u32;54], exception_code:i32, activation_stack:u32,
+ reserved_activation_instrumentation:[u8;0x1d4-0x1ac], gdi_batch_offset:u32, gdi_batch_hdc:u32, gdi_batch_buffer:[u32;310], real_client_pid:u32, real_client_tid:u32, gdi_cached_process_handle:u32, gdi_client_pid:u32, gdi_client_tid:u32, gdi_thread_local_info:u32, win32_client_info:[u32;62], gl_dispatch_table:[u32;233], gl_reserved1:[u32;29], gl_reserved2:u32, gl_section_info:u32, gl_section:u32, gl_table:u32, gl_current_rc:u32, gl_context:u32, last_status:u32, static_unicode_length:u16, static_unicode_maximum:u16, static_unicode_pointer:u32, static_unicode_buffer:[u16;261], unicode_padding:[u8;2], deallocation_stack:u32, tls_slots:[u32;64],
+ tls_links:[u32;2], vdm:u32, reserved_nt_rpc:u32, dbg_reserved:[u32;2], hard_error_mode:u32, instrumentation:[u32;9], activity_id:[u8;16], subprocess_tag:u32, perflib_data:u32, etw_trace_data:u32, winsock_data:u32, gdi_batch_count:u32, ideal_processor:u32, guaranteed_stack_bytes:u32, reserved_perf:u32, reserved_ole:u32, waiting_on_loader_lock:u32, saved_priority_state:u32, soft_patch_ptr:u32, thread_pool_data:u32, expansion:u32, mui_generation:u32, is_impersonating:u32, nls_cache:u32, shim_data:u32, heap_virtual_affinity:u32, current_transaction:u32, active_frame:u32, fls:u32,
+ preferred_languages:u32, user_pref_languages:u32, merged_pref_languages:u32, mui_impersonation:u32, cross_teb_flags:u16, same_teb_flags:u16, txn_scope_enter_callback:u32, txn_scope_exit_callback:u32, txn_scope_context:u32, lock_count:u32, spare_ulong:u32, resource_ret_value:u32 }
+const _: () = {
+ assert!(core::mem::size_of::<Tib32>()==0x1c);
+ assert!(core::mem::offset_of!(Tib32,exception)==0);
+ assert!(core::mem::offset_of!(Tib32,stack_base)==4);
+ assert!(core::mem::offset_of!(Tib32,stack_limit)==8);
+ assert!(core::mem::offset_of!(Tib32,subsystem)==0xc);
+ assert!(core::mem::offset_of!(Tib32,fiber)==0x10);
+ assert!(core::mem::offset_of!(Tib32,arbitrary)==0x14);
+ assert!(core::mem::offset_of!(Tib32,self_ptr)==0x18);
+ assert!(core::mem::offset_of!(Teb32Layout,environment)==0x1c);
+ assert!(core::mem::offset_of!(Teb32Layout,rpc)==0x28);
+ assert!(core::mem::offset_of!(Teb32Layout,static_unicode_pointer)==0xbfc);
+ assert!(core::mem::offset_of!(Teb32Layout,vdm)==0xf18);
+ assert!(core::mem::offset_of!(Teb32Layout,reserved_nt_rpc)==0xf1c);
+ assert!(core::mem::size_of::<Teb32Layout>()==0xfe4);
+ assert!(core::mem::offset_of!(Teb32Layout,preferred_languages)==0xfb8);
+ assert!(core::mem::offset_of!(Teb32Layout,same_teb_flags)==0xfca);
+ assert!(core::mem::offset_of!(Teb32Layout,lock_count)==0xfd8);
+ assert!(core::mem::offset_of!(Teb32Layout,resource_ret_value)==0xfe0);
+ assert!(core::mem::offset_of!(Teb32Layout, peb)==0x30);
+ assert!(core::mem::offset_of!(Teb32Layout, last_status)==0xbf4);
+ assert!(core::mem::offset_of!(Teb32Layout,system_reserved1)==0xcc);
+ assert!(core::mem::offset_of!(Teb32Layout,exception_code)==0x1a4);
+ assert!(core::mem::offset_of!(Teb32Layout,gdi_batch_offset)==0x1d4);
+ assert!(core::mem::offset_of!(Teb32Layout,real_client_pid)==0x6b4);
+ assert!(core::mem::offset_of!(Teb32Layout,real_client_tid)==0x6b8);
+ assert!(core::mem::offset_of!(Teb32Layout,win32_client_info)==0x6cc);
+ assert!(core::mem::offset_of!(Teb32Layout,gl_dispatch_table)==0x7c4);
+ assert!(core::mem::offset_of!(Teb32Layout,gl_reserved1)==0xb68);
+ assert!(core::mem::offset_of!(Teb32Layout,gl_context)==0xbf0);
+ assert!(core::mem::offset_of!(Teb32Layout, hard_error_mode)==0xf28);
+ assert!(core::mem::offset_of!(Teb32Layout, static_unicode_length)==0xbf8);
+ assert!(core::mem::offset_of!(Teb32Layout, static_unicode_buffer)==0xc00);
+ assert!(core::mem::offset_of!(Teb32Layout, deallocation_stack)==0xe0c);
+ assert!(core::mem::offset_of!(Teb32Layout, current_locale)==0xc4);
+ assert!(core::mem::offset_of!(Teb32Layout, fp_software_status)==0xc8);
+ assert!(core::mem::offset_of!(Teb32Layout, last_error)==0x34);
+ assert!(core::mem::offset_of!(Teb32Layout, activation_stack)==0x1a8);
+ assert!(core::mem::offset_of!(Teb32Layout, tls_slots)==0xe10);
+ assert!(core::mem::offset_of!(Teb32Layout, tls_links)==0xf10);
+ assert!(core::mem::offset_of!(Teb32Layout, pid)==0x20);
+ assert!(core::mem::offset_of!(Teb32Layout, tid)==0x24);
+ assert!(core::mem::offset_of!(Teb32Layout, static_tls)==0x2c);
+ assert!(core::mem::offset_of!(Teb32Layout, critical_section_count)==0x38);
+ assert!(core::mem::offset_of!(Teb32Layout, instrumentation)==0xf2c);
+ assert!(core::mem::offset_of!(Teb32Layout, activity_id)==0xf50);
+ assert!(core::mem::offset_of!(Teb32Layout, gdi_batch_count)==0xf70);
+ assert!(core::mem::offset_of!(Teb32Layout, waiting_on_loader_lock)==0xf84);
+ assert!(core::mem::offset_of!(Teb32Layout, expansion)==0xf94);
+ assert!(core::mem::offset_of!(Teb32Layout, active_frame)==0xfb0);
+ assert!(core::mem::offset_of!(Teb32Layout, fls)==0xfb4);
+};
+// NT x86 PEB subset through tracing flags. Reserved fields
+// are deliberately zero; this is not a claim of a complete NT version ABI.
+#[repr(C, align(8))]
+struct Peb32Layout {
+ flags:[u8;4], mutant:u32, image_base:u32, ldr:u32, parameters:u32,
+ subsystem:u32, heap:u32, fast_lock:u32, atl_thunk_slist_ptr:u32, ifeo_key:u32, cross_process_flags:u32, kernel_callback_table:u32, system_reserved:u32, atl_thunk_slist_ptr32:u32, api_set_map:u32,
+ tls_expansion_counter:u32, tls_bitmap:u32, tls_bits:[u32;2], read_only_shared_memory_base:u32, hotpatch_information:u32, read_only_static_server_data:u32, ansi_code_page_data:u32, oem_code_page_data:u32, unicode_case_table_data:u32,
+ processors:u32, global_flag:u32, alignment_6c:u32, critical_section_timeout:[u32;2], heap_segment_reserve:u32, heap_segment_commit:u32, heap_decommit_total_free_threshold:u32, heap_decommit_free_block_threshold:u32,
+ number_of_heaps:u32, maximum_number_of_heaps:u32, process_heaps:u32,
+ gdi_shared_handle_table:u32, process_starter_helper:u32, gdi_dc_attribute_list:u32, loader_lock:u32,
+ os_major:u32, os_minor:u32, os_build:u16, os_csd:u16, os_platform:u32,
+ image_subsystem:u32, image_subsystem_major:u32, image_subsystem_minor:u32, active_process_affinity_mask:u32, gdi_handle_buffer:[u32;34], post_process_init_routine:u32, expansion_bitmap:u32, expansion_bits:[u32;32],
+ session_id:u32, appcompat_flags:[u32;2], appcompat_flags_user:[u32;2],
+ shim_data:u32, appcompat_info:u32, csd_version:[u32;2],
+ activation_context_data:u32, process_assembly_storage_map:u32,
+ system_default_activation_context_data:u32, system_assembly_storage_map:u32,
+ minimum_stack_commit:u32, fls_callback:u32, fls_list_head:[u32;2],
+ fls_bitmap:u32, fls_bitmap_bits:[u32;4], fls_high_index:u32,
+ wer_registration_data:u32, wer_ship_assert_ptr:u32, context_data:u32,
+ image_header_hash:u32, tracing_flags:u32,
+}
+const _: () = {
+ assert!(core::mem::size_of::<Peb32Layout>()==0x248);
+ assert!(core::mem::offset_of!(Peb32Layout,image_base)==8);
+ assert!(core::mem::offset_of!(Peb32Layout,heap)==0x18);
+ assert!(core::mem::offset_of!(Peb32Layout,tls_expansion_counter)==0x3c);
+ assert!(core::mem::offset_of!(Peb32Layout,tls_bitmap)==0x40);
+ assert!(core::mem::offset_of!(Peb32Layout,tls_bits)==0x44);
+ assert!(core::mem::offset_of!(Peb32Layout,read_only_shared_memory_base)==0x4c);
+ assert!(core::mem::offset_of!(Peb32Layout,unicode_case_table_data)==0x60);
+ assert!(core::mem::offset_of!(Peb32Layout,api_set_map)==0x38);
+ assert!(core::mem::offset_of!(Peb32Layout,critical_section_timeout)==0x70);
+ assert!(core::mem::offset_of!(Peb32Layout,processors)==0x64);
+ assert!(core::mem::offset_of!(Peb32Layout,os_major)==0xa4);
+ assert!(core::mem::offset_of!(Peb32Layout,number_of_heaps)==0x88);
+ assert!(core::mem::offset_of!(Peb32Layout,process_heaps)==0x90);
+ assert!(core::mem::offset_of!(Peb32Layout,image_subsystem)==0xb4);
+ assert!(core::mem::offset_of!(Peb32Layout,active_process_affinity_mask)==0xc0);
+ assert!(core::mem::offset_of!(Peb32Layout,gdi_handle_buffer)==0xc4);
+ assert!(core::mem::offset_of!(Peb32Layout,post_process_init_routine)==0x14c);
+ assert!(core::mem::offset_of!(Peb32Layout,expansion_bitmap)==0x150);
+ assert!(core::mem::offset_of!(Peb32Layout,expansion_bits)==0x154);
+ assert!(core::mem::offset_of!(Peb32Layout,session_id)==0x1d4);
+ assert!(core::mem::offset_of!(Peb32Layout,csd_version)==0x1f0);
+ assert!(core::mem::offset_of!(Peb32Layout,minimum_stack_commit)==0x208);
+ assert!(core::mem::offset_of!(Peb32Layout,fls_callback)==0x20c);
+ assert!(core::mem::offset_of!(Peb32Layout,fls_list_head)==0x210);
+ assert!(core::mem::offset_of!(Peb32Layout,fls_bitmap)==0x218);
+ assert!(core::mem::offset_of!(Peb32Layout,fls_bitmap_bits)==0x21c);
+ assert!(core::mem::offset_of!(Peb32Layout,fls_high_index)==0x22c);
+ assert!(core::mem::offset_of!(Peb32Layout,tracing_flags)==0x240);
+};
+// Empty ACTIVATION_CONTEXT_STACK32: active frame null, circular frame cache,
+// flags and cookie sequence zero. No manifest activation is implied.
+fn init_activation(d:&mut [u8], teb_offset:usize, backing_offset:usize, base:u32)->Result<(),i64>{
+ let addr=base.checked_add(backing_offset as u32).ok_or(BAD)?;
+ put(d,teb_offset+0x1a8,addr)?;
+ put(d,backing_offset+4,addr+4)?;
+ put(d,backing_offset+8,addr+4)?;
+ Ok(())
+}
+// Initialize an unlinked LIST_ENTRY, rather than null pointers that crash
+// consumers testing whether the list is empty. Each thread owns its entry.
+fn init_teb_links(d:&mut [u8], offset:usize, teb:u32)->Result<(),i64>{
+ let link=teb.checked_add(0xf10).ok_or(BAD)?;
+ put(d,offset+0xf10,link)?;put(d,offset+0xf14,link)?;
+ // Empty per-thread UNICODE_STRING backed by the inline 261-WCHAR buffer.
+ put(d,offset+0xbf8,522u32<<16)?;
+ put(d,offset+0xbfc,teb.checked_add(0xc00).ok_or(BAD)?)?;
+ Ok(())
+}
+// NT 6.1 x86 compatibility target; only the verified prefix is represented.
+#[repr(C)]
+struct Unicode32 { length:u16, maximum:u16, buffer:u32 }
+#[repr(C)]
+struct Params32Prefix {
+ maximum:u32,length:u32,flags:u32,debug:u32,console:u32,console_flags:u32,
+ stdin:u32,stdout:u32,stderr:u32,cwd:Unicode32,cwd_handle:u32,
+ dll_path:Unicode32,image:Unicode32,command:Unicode32,environment:u32,
+ startup:[u32;9],window_title:Unicode32,desktop:Unicode32,shell:Unicode32,runtime:Unicode32,
+}
+const _: () = {
+ assert!(core::mem::size_of::<Params32Prefix>()==0x90);
+ assert!(core::mem::offset_of!(Params32Prefix,command)==0x40);
+ assert!(core::mem::offset_of!(Params32Prefix,environment)==0x48);
+ assert!(core::mem::offset_of!(Params32Prefix,window_title)==0x70);
+};
+// Windows 32-bit NT layout subset, with distinct PEB, TEB, parameters and loader storage.
+fn process_data(base:u32,entry:u32,size:u32,path:&str,cmd:&str,ctx:&Loader)->Result<Vec<u8>,i64>{
+ let mut d=vec![0u8;0x23000];let mut cursor=0x8000usize;
+ fn wide(d:&mut[u8],cursor:&mut usize,at:usize,value:&str)->Result<(),i64>{
+  let units:Vec<u16>=value.encode_utf16().collect();let bytes=units.len().checked_mul(2).ok_or(BAD)?;let end=cursor.checked_add(bytes+2).ok_or(BAD)?;if end>0x20000||bytes>65532{return Err(BAD)}
+  d[at..at+2].copy_from_slice(&(bytes as u16).to_le_bytes());d[at+2..at+4].copy_from_slice(&((bytes+2) as u16).to_le_bytes());put(d,at+4,DATA+*cursor as u32)?;for (i,v) in units.iter().enumerate(){d[*cursor+i*2..*cursor+i*2+2].copy_from_slice(&v.to_le_bytes());}*cursor=end;Ok(())
+ }
+ for (o,v) in [(8,base),(0xc,LDR),(0x10,PARAM),(0x18,1),(4,u32::MAX),(0x64,crate::arch::smp::AP_STARTED.load(core::sync::atomic::Ordering::Acquire).saturating_add(1))]{put(&mut d,o,v)?;}
+ // NT 6.1 SP1 is the target ABI, not a claim of full Windows compatibility.
+ for (o,v) in [(0xa4,NT_MAJOR),(0xa8,NT_MINOR),(0xac,NT_BUILD|((NT_SP as u32)<<24)),(0xb0,NT_PLATFORM)]{put(&mut d,o,v)?;}
+ let cpu_count=w(&d,0x64)?.clamp(1,32);
+ put(&mut d,0xc0,u32::MAX >> (32-cpu_count))?;
+ // One logical process heap; the handle matches GetProcessHeap, not an NT heap header.
+ for (o,v) in [(0x88,1),(0x8c,1),(0x90,DATA+0x5010),(0x5010,1)] {put(&mut d,o,v)?;}
+ // Service-pack string and initial default-fiber FLS list.
+ for (o,v) in [(0x1f0,(30u32<<16)|28),(0x1f4,DATA+0x5020),(0x210,DATA+0x21000),(0x214,DATA+0x21000),(0x21000,DATA+0x210),(0x21004,DATA+0x210),(0x20c,DATA+0x5100),(0x218,DATA+0x5040),(0x5040,128),(0x5044,DATA+0x21c),(0x21c,1)] {put(&mut d,o,v)?;}
+ for (i,c) in NT_CSD.encode_utf16().enumerate(){d[0x5020+i*2..0x5022+i*2].copy_from_slice(&c.to_le_bytes());}
+ // PEB TLS bitmap descriptors and backing words (NT x86 offsets).
+ for (o,v) in [(0x40,DATA+0x5000),(0x150,DATA+0x5008),(0x5000,64),(0x5004,DATA+0x44),(0x5008,1024),(0x500c,DATA+0x154)]{put(&mut d,o,v)?;}
+ // NT_TIB and commonly consumed TEB fields. Unsupported fields remain zero.
+ for (o,v) in [(0,u32::MAX),(4,STACK),(8,STACK-0x100000),(0x18,TEB),(0xc4,0x409),(0x2c,TEB+0x1000),(0x30,DATA),(0xe0c,STACK-0x100000),(0xf94,tls_expansion(TEB as u64) as u32),(0xfb4,fls_base(TEB as u64) as u32)]{put(&mut d,0x2000+o,v)?;}
+ init_activation(&mut d,0x2000,0x22000,DATA)?;
+ init_teb_links(&mut d,0x2000,TEB)?;
+ // SameTebFlags.InitialThread (bit 3), only for the process initial thread.
+ d[0x2000+0xfca..0x2000+0xfcc].copy_from_slice(&8u16.to_le_bytes());
+ for (i,&addr) in ctx.tls.iter().enumerate(){put(&mut d,0x3000+i*4,addr)?;}
+ d[0x800..0x800+cmd.len()].copy_from_slice(cmd.as_bytes());
+ for (o,v) in [(0,0x100),(4,0x90),(8,1),(0x18,0),(0x1c,1),(0x20,2),(0x48,DATA+0x7ff0),(0x68,0x100)]{put(&mut d,0x4000+o,v)?;}
+ wide(&mut d,&mut cursor,0x4024,path.rsplit_once('/').map(|x|if x.0.is_empty(){"/"}else{x.0}).unwrap_or("/"))?;
+ wide(&mut d,&mut cursor,0x4038,path)?;
+ wide(&mut d,&mut cursor,0x4030,"")?;
+ wide(&mut d,&mut cursor,0x4070,path)?;
+ wide(&mut d,&mut cursor,0x4078,"")?;
+ wide(&mut d,&mut cursor,0x4080,"")?;
+ wide(&mut d,&mut cursor,0x4088,"")?;
+ // Stable UTF-16 command line, separate from the ANSI buffer and TEB.
+ let mut units=0usize;
+ for v in cmd.encode_utf16(){if units>=2047{return Err(BAD)}let off=0x1000+units*2;d[off..off+2].copy_from_slice(&v.to_le_bytes());units+=1;}
+ d[0x4040..0x4042].copy_from_slice(&((units*2) as u16).to_le_bytes());
+ d[0x4042..0x4044].copy_from_slice(&((units*2+2) as u16).to_le_bytes());
+ put(&mut d,0x4044,DATA+0x1000)?;
+ put(&mut d,0x6000,0x30)?;d[0x6004]=1;
+ let mut modules=vec![(base,entry,size,path)];for m in &ctx.modules{modules.push((m.base,m.entry,m.size,m.path.as_str()));}
+ for (i,&(b,e,n,p)) in modules.iter().enumerate(){let o=0x6100+i*0x80;put(&mut d,o+0x18,b)?;put(&mut d,o+0x1c,e)?;put(&mut d,o+0x20,n)?;wide(&mut d,&mut cursor,o+0x24,p)?;wide(&mut d,&mut cursor,o+0x2c,p.rsplit('/').next().unwrap_or(p))?;}
+ // Load/memory order include the executable; initialization order contains dependencies only.
+ for (head,link,first) in [(0x600c,0usize,0usize),(0x6014,8,0),(0x601c,16,1)]{let count=modules.len();let node=|i:usize|0x6100+i*0x80+link;let addr=|o:usize|DATA+o as u32;put(&mut d,head,addr(if first<count{node(first)}else{head}))?;put(&mut d,head+4,addr(if first<count{node(count-1)}else{head}))?;for i in first..count{let o=node(i);put(&mut d,o,addr(if i+1<count{node(i+1)}else{head}))?;put(&mut d,o+4,addr(if i>first{node(i-1)}else{head}))?;}}
+ Ok(d)
+}
+pub fn spawn(path:&str,b:&[u8],args:&[u8],ppid:sched::Pid)->Result<sched::Pid,i64>{let mut s=AddressSpace::new().ok_or(OOM)?;let (f,st)=match build(&mut s,b,path,args,process::get(ppid).map_or(0,|p|p.uid),process::get(ppid).map_or(0,|p|p.gid)){Ok(x)=>x,Err(e)=>{s.destroy();return Err(e)}};let p=process::register(ppid,path.rsplit('/').next().unwrap_or(path),s,process::default_handles());p.set_windows32_personality(st);if let Err(e)=process::add_thread_with(&p,f,false,Some(TEB as u64),|tid| { let mut ids=[0u8;8]; ids[..4].copy_from_slice(&(p.pid as u32).to_le_bytes()); ids[4..].copy_from_slice(&(tid as u32).to_le_bytes()); {let mut sp=p.space.lock();if !sp.copy_out((TEB+0x20) as u64,&ids)||!sp.copy_out((TEB+0x6b4) as u64,&ids){return Err(-14)}} let mut g=p.windows32.lock();g.as_mut().ok_or(BAD)?.initial_tid=Some(tid);Ok(()) }){process::discard_unstarted(&p);return Err(e)}Ok(p.pid)}
+pub fn thread_cleanup(p:&process::Process,tid:sched::Tid,code:i64) {
+ if let Some(st)=p.windows32.lock().as_mut(){if st.initial_tid==Some(tid){st.initial_tid=None;let mut sp=p.space.lock();let _=publish_fls_list(&mut sp,st);let _=sp.copy_out(fls_base(TEB as u64),&[0;520]);}for (target,status) in st.handles.values_mut(){if *target==tid as u32{*status=Some(code as u32);}}st.exiting.retain(|&t|t!=tid);st.seh.remove(&tid);if let Some((i,_,_))=st.fls_release.remove(&tid){st.fls_busy[i]=false;}if let Some(frames)=st.activation_frames.remove(&tid){for (_,handle) in frames{context_release(st,handle);}}if st.loader_owner==Some(tid){st.loader_owner=None;st.loader_depth=0;}}
+ // TLS values reside in the TEB; worker storage is released by thread_reaped.
+}
+// NT x86 TEB.TlsSlots[64] and TlsExpansionSlots[1024]. The expansion
+// backing is private to each thread and separate from the static TLS vector.
+fn tls_expansion(teb:u64)->u64 {if teb==TEB as u64 {DATA as u64+0x20000} else {teb+0x112000}}
+fn tls_address(teb:u64,i:usize)->u64 {
+ if i<64 {teb+0xe10+i as u64*4} else {tls_expansion(teb)+(i-64) as u64*4}
+}
+// Publish the authoritative allocation state, never follow user-written pointers.
+fn publish_tls_bitmap(p:&process::Process,st:&State,i:usize,allocated:bool)->bool {
+ if i>=1088 {return false}
+ let start=if i<64 {0}else{64};
+ let word=(i-start)/32;
+ let mut bits=0u32;
+ for j in 0..32 {let k=start+word*32+j;if if k==i {allocated}else{st.tls.get(k)==Some(&true)} {bits|=1u32<<j;}}
+ let offset=if i<64 {0x44}else{0x154};
+ p.space.lock().copy_out(DATA as u64+offset+word as u64*4,&bits.to_le_bytes())
+}
+fn clear_tls_slot(p:&process::Process,st:&State,i:usize)->bool {
+ if i>=1088 {return false}
+ let mut sp=p.space.lock();
+ if st.initial_tid.is_some()&&!sp.copy_out(tls_address(TEB as u64,i),&[0;4]) {return false}
+ for &(base,_) in st.workers.values(){if !sp.copy_out(tls_address(base as u64,i),&[0;4]){return false}}
+ true
+}
+// FLS backing for the default (non-converted) fiber.
+fn fls_base(teb:u64)->u64 {if teb==TEB as u64 {DATA as u64+0x21000} else {teb+0x113000}}
+fn fls_address(teb:u64,i:usize)->u64 {fls_base(teb)+8+i as u64*4}
+// Rebuild the guest-visible circular list from trusted thread metadata only.
+// Caller holds the process personality lock and address-space lock.
+fn publish_fls_list(sp:&mut AddressSpace,st:&State)->bool {
+ let head=DATA as u64+0x210;
+ let mut nodes=[0u64;66];nodes[0]=head;let mut n=1;
+ if st.initial_tid.is_some(){nodes[n]=fls_base(TEB as u64);n+=1;}
+ for &(base,_) in st.workers.values(){if n==nodes.len(){return false}nodes[n]=fls_base(base as u64);n+=1;}
+ for i in 0..n {let mut links=[0u8;8];links[..4].copy_from_slice(&(nodes[(i+1)%n] as u32).to_le_bytes());links[4..].copy_from_slice(&(nodes[(i+n-1)%n] as u32).to_le_bytes());if !sp.copy_out(nodes[i],&links){return false}}
+ true
+}
+fn fls_has_values(p:&process::Process,st:&State,i:usize)->bool {
+ let mut sp=p.space.lock();let mut b=[0;4];
+ for teb in st.initial_tid.iter().map(|_|TEB).chain(st.workers.values().map(|&(base,_)|base)) {
+  if !sp.copy_in(fls_address(teb as u64,i),&mut b)||u32::from_le_bytes(b)!=0{return true}
+ }false
+}
+// Publish the FLS bitmap and high-water index as one contiguous write.
+// Slot zero is reserved. The kernel allocation table remains authoritative.
+fn publish_fls_bitmap(p:&process::Process,st:&State,i:usize,allocated:bool,callback:u32)->bool {
+ let mut bytes=[0u8;20];let mut words=[0u32;4];words[0]=1;
+ let mut high=st.fls_high;
+ for k in 1..128 {if if k==i {allocated}else{st.fls[k]} {words[k/32]|=1u32<<(k%32);high=high.max(k as u32);}}
+ for (j,w) in words.iter().enumerate(){bytes[j*4..j*4+4].copy_from_slice(&w.to_le_bytes());}
+ bytes[16..20].copy_from_slice(&high.to_le_bytes());
+ let mut sp=p.space.lock();
+ // Guest-visible callback mirror; never used as a kernel dispatch source.
+ let mut callbacks=[0u8;512];
+ for k in 1..128 {let cb=if k==i {callback}else{st.fls_callbacks[k]};callbacks[k*4..k*4+4].copy_from_slice(&cb.to_le_bytes());}
+ if !sp.copy_out(DATA as u64+0x5100,&callbacks){return false}
+ if !sp.copy_out(DATA as u64+0x21c,&bytes){let _=sp.copy_out(DATA as u64+0x5100+i as u64*4,&st.fls_callbacks[i].to_le_bytes());return false}
+ true
+}
+fn clear_fls(p:&process::Process,st:&State,i:usize)->bool {
+ let mut sp=p.space.lock();
+ if st.initial_tid.is_some()&&!sp.copy_out(fls_address(TEB as u64,i),&[0;4]){return false}
+ for &(base,_) in st.workers.values(){if !sp.copy_out(fls_address(base as u64,i),&[0;4]){return false}}
+ true
+}
+// Validate the actual split API trampoline layout, not a contiguous table.
+const _: () = {
+    let mut i = 0;
+    while i < APIS.len() {
+        let start = api_offset(i);
+        let end = start + 16;
+        assert!(end <= 768 || (start >= 0xf000 && end <= 0xff00));
+        if i > 0 { assert!(api_offset(i - 1) + 16 <= start); }
+        i += 1;
+    }
+};
+const _: () = assert!(0x113000+8+128*4 <= 0x120000);
+pub fn dispatch(f:&mut TrapFrame)->Result<u64,i64>{if f.cs!=crate::arch::gdt::USER_CS32 as u64||f.vector!=0x80{return Err(-38)}let p=process::current().ok_or(-3)?;let teb=sched::current_compat_teb().ok_or(-14)?;{let g=p.windows32.lock();let st=g.as_ref().ok_or(BAD)?;let tid=sched::current_tid();let expected=if st.initial_tid==Some(tid){TEB}else{st.workers.get(&tid).ok_or(BAD)?.0};if teb!=expected as u64{return Err(BAD)}}let mut error=[0u8;4];if !p.space.lock().copy_in(teb+0x34,&mut error){return Err(-14)}sched::set_win_last_error(u32::from_le_bytes(error));let id=(f.rax as u32).wrapping_sub(MAGIC);if id==0x106{return seh_return(&p,f);}let arg=|i:u64|->Result<u32,i64>{let a=(f.rsp as u32 as u64).checked_add(4+i*4).ok_or(-14)?;let mut b=[0;4];if !p.space.lock().copy_in(a,&mut b){return Err(-14)}Ok(u32::from_le_bytes(b))};if id==51 {
+ let target=arg(0)?;let ip=arg(1)?;let record=arg(2)?;let value=arg(3)?;
+ if begin_unwind(&p,f,target,ip,record,value){return Ok(f.rax)}
+ crate::syscall::kill_siblings_and_exit(p,0xc0000027u32 as i64)
+ }if id==50 {
+ let code=arg(0)?;let flags=arg(1)? & 1;let count=arg(2)?.min(15);let ptr=arg(3)?;
+ let mut info=[0u32;15];if count!=0 {let bytes=crate::syscall::copy_in(&p,ptr as u64,count as u64*4)?;for i in 0..count as usize{info[i]=w(&bytes,i*4)?;}}
+ let mut resume=*f;let ret={let mut b=[0;4];if !p.space.lock().copy_in(f.rsp,&mut b){return Err(-14)}u32::from_le_bytes(b)};resume.rip=ret as u64;resume.rsp=f.rsp.checked_add(20).ok_or(BAD)?;
+ if dispatch_exception_inner(&mut resume,code,flags,&info[..count as usize],f.rip as u32){*f=resume;return Ok(f.rax)}
+ crate::syscall::kill_siblings_and_exit(p,code as i64)
+ }let val=match id{0=>{let code=arg(0)?;crate::syscall::kill_siblings_and_exit(p,code as i64)},1=>match arg(0)? as i32{-10=>0,-11=>1,-12=>2,_=>u32::MAX},2=>{let h=arg(0)?;let ptr=arg(1)?;let len=arg(2)?;let out=arg(3)?;let overlap=arg(4)?;let mut ok=false;if overlap==0&&matches!(h,1|2)&&len<=65536&&out!=0{if let Ok(bytes)=crate::syscall::copy_in(&p,ptr as u64,len as u64){if p.space.lock().copy_out(out as u64,&len.to_le_bytes()){crate::console::user_write(&bytes);ok=true;}}}if !ok{sched::set_win_last_error(87);}ok as u32},3=>p.pid as u32,4=>sched::win_last_error(),5=>{let e=arg(0)?;sched::set_win_last_error(e);0},6=>module_handle(&p,arg(0)?,false),7=>{let ms=arg(0)?;if ms==0{sched::yield_now();}else{sched::sleep_ms(ms as u64);}0},8=>sched::current_tid() as u32,9=>DATA+0x800,
+10=>{let addr=arg(0)?;let size=arg(1)?;let kind=arg(2)?;let prot=arg(3)?;if addr!=0||kind!=0x3000||!matches!(prot,2|4){sched::set_win_last_error(87);0}else{allocate(&p,size,if prot==2{PROT_R}else{PROT_R|PROT_W},false)}},
+11=>{let addr=arg(0)?;if arg(1)?!=0||arg(2)?!=0x8000{sched::set_win_last_error(87);0}else{release(&p,addr,false) as u32}},
+12=>1,
+13=>{if arg(0)?!=1||arg(1)?&!8!=0{sched::set_win_last_error(87);0}else{allocate(&p,arg(2)?.max(1),PROT_R|PROT_W,true)}},
+14=>{if arg(0)?!=1||arg(1)?!=0{sched::set_win_last_error(87);0}else{release(&p,arg(2)?,true) as u32}},
+15=>{if arg(0)?!=1||arg(1)?!=0{u32::MAX}else{let a=arg(2)?;p.windows32.lock().as_ref().and_then(|s|s.allocations.get(&a)).filter(|n|**n&1!=0).map(|n|n&!1).unwrap_or(u32::MAX)}},
+16=>u32::MAX,17=>u32::MAX-1,
+18=>{let mut guard=p.windows32.lock();let st=guard.as_mut().ok_or(-3)?;let i=st.tls.iter().position(|v|!*v).unwrap_or(st.tls.len());if i>=1088||!clear_tls_slot(&p,st,i)||!publish_tls_bitmap(&p,st,i,true){sched::set_win_last_error(8);u32::MAX}else{if i==st.tls.len(){st.tls.push(true)}else{st.tls[i]=true}i as u32}},
+19=>{let i=arg(0)? as usize;let mut guard=p.windows32.lock();let st=guard.as_mut().ok_or(-3)?;if st.tls.get(i)==Some(&true)&&clear_tls_slot(&p,st,i)&&publish_tls_bitmap(&p,st,i,false){st.tls[i]=false;1}else{sched::set_win_last_error(87);0}},
+20=>{let i=arg(0)? as usize;let guard=p.windows32.lock();let st=guard.as_ref().ok_or(-3)?;let mut bytes=[0;4];if st.tls.get(i)==Some(&true)&&p.space.lock().copy_in(tls_address(teb,i),&mut bytes){sched::set_win_last_error(0);u32::from_le_bytes(bytes)}else{sched::set_win_last_error(87);0}},
+21=>{let i=arg(0)? as usize;let v=arg(1)?;let guard=p.windows32.lock();let st=guard.as_ref().ok_or(-3)?;if st.tls.get(i)==Some(&true)&&p.space.lock().copy_out(tls_address(teb,i),&v.to_le_bytes()){1}else{sched::set_win_last_error(87);0}},
+22=>{let h=arg(0)?;let flags=arg(1)?;let a=arg(2)?;if h!=1||flags!=0{0}else if a==0{1}else{p.windows32.lock().as_ref().and_then(|s|s.allocations.get(&a)).is_some_and(|n|n&1!=0) as u32}},
+23=>{if arg(0)?==u32::MAX{p.pid as u32}else{sched::set_win_last_error(6);0}},
+24=>{let a=arg(0)?;let n=arg(1)?;let prot=arg(2)?;let out=arg(3)?;let mut guard=p.windows32.lock();let st=guard.as_mut().ok_or(-3)?;let mut space=p.space.lock();if let Some(&(len,old))=st.protections.get(&a){if n==len&&matches!(prot,2|4)&&out!=0&&space.copy_out(out as u64,&old.to_le_bytes())&&space.protect(a as u64,n as u64,if prot==2{PROT_R}else{PROT_R|PROT_W}).is_ok(){st.protections.insert(a,(len,prot));1}else{sched::set_win_last_error(87);0}}else{sched::set_win_last_error(87);0}},
+25=>module_handle(&p,arg(0)?,true),26=>{let a=arg(0)?;let n=arg(1)?;let entry=arg(2)?;let param=arg(3)?;let flags=arg(4)?;let out=arg(5)?;if a!=0||flags!=0||n>0x100000{sched::set_win_last_error(87);0}else{match create_worker(&p,entry,param,out){Ok(t)=>t,Err(_)=>{sched::set_win_last_error(8);0}}}},27=>{let code=arg(0)?;let tid=sched::current_tid();let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if st.exiting.contains(&tid){drop(g);sched::exit_current(code as i64)}let target=if teb==TEB as u64{STUB+832}else if st.workers.get(&tid).is_some_and(|&(base,_)|base as u64==teb){STUB+0xc000}else{return Err(BAD)};st.exiting.push(tid);f.rip=target as u64;code},
+0x104=>{let tid=sched::current_tid();let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;let expected=if teb==TEB as u64{STUB+832+13}else if st.workers.get(&tid).is_some_and(|&(base,_)|base as u64==teb){STUB+0xc000+13}else{return Err(BAD)};if f.rip!=expected as u64{return Err(BAD)}if !st.exiting.contains(&tid){st.exiting.push(tid);}let mut sp=p.space.lock();let mut cb=0;let mut value=0;let mut i=(f.rbx as usize).clamp(1,128);while i<128{let slot=i;i+=1;if !st.fls[slot]||st.fls_callbacks[slot]==0{continue}let addr=fls_address(teb,slot);let mut b=[0;4];if !sp.copy_in(addr,&mut b){return Err(-14)}let v=u32::from_le_bytes(b);if v==0{continue}if !sp.copy_out(addr,&[0;4]){return Err(-14)}let candidate=st.fls_callbacks[slot];if sp.vmas.values().any(|v|v.start<=candidate as u64&&(candidate as u64)<v.end&&v.prot&PROT_X!=0){cb=candidate;value=v;break}}f.rbx=i as u64;f.rdx=value as u64;cb},
+0x100=>sched::exit_current(arg(0)? as i64),
+0x102=>{let tid=sched::current_tid();loop{let acquired={let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;match st.loader_owner{None=>{st.loader_owner=Some(tid);st.loader_depth=1;true},Some(t) if t==tid=>{st.loader_depth=st.loader_depth.checked_add(1).ok_or(BAD)?;true},_=>false}};if acquired{break 1}sched::sleep_ms(1);}},
+0x103=>{let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if st.loader_owner!=Some(sched::current_tid())||st.loader_depth==0{return Err(BAD)}st.loader_depth-=1;if st.loader_depth==0{st.loader_owner=None;}1},
+0x101=>{let m=arg(0)?;(!p.windows32.lock().as_ref().ok_or(BAD)?.disabled.contains(&m)) as u32},
+28=>{let h=arg(0)?;let ms=arg(1)?;let start=crate::time::uptime_ms();loop{let status=p.windows32.lock().as_ref().ok_or(BAD)?.handles.get(&h).copied();match status{None=>{sched::set_win_last_error(6);break u32::MAX},Some((_,Some(_)))=>break 0,Some((_,None))=>{if ms!=u32::MAX&&crate::time::uptime_ms().saturating_sub(start)>=ms as u64{break 258}sched::sleep_ms(1);}}}},
+29=>{let h=arg(0)?;let out=arg(1)?;let status=p.windows32.lock().as_ref().ok_or(BAD)?.handles.get(&h).copied();match status{Some((_,v))=>{if p.space.lock().copy_out(out as u64,&v.unwrap_or(259).to_le_bytes()){1}else{sched::set_win_last_error(998);0}},None=>{sched::set_win_last_error(6);0}}},
+30=>{let h=arg(0)?;if p.windows32.lock().as_mut().ok_or(BAD)?.handles.remove(&h).is_some(){1}else{sched::set_win_last_error(6);0}},
+31=>{let h=arg(0)?;if let Some(&(tid,_))=p.windows32.lock().as_ref().ok_or(BAD)?.handles.get(&h){tid}else{sched::set_win_last_error(6);0}},
+32=>{let cb=arg(0)?;let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if cb!=0&&!p.space.lock().vmas.values().any(|v|v.start<=cb as u64&&(cb as u64)<v.end&&v.prot&PROT_X!=0){sched::set_win_last_error(87);u32::MAX}else if let Some(i)=(1..128).find(|&i|!st.fls[i]&&!st.fls_busy[i]){if clear_fls(&p,st,i)&&publish_fls_bitmap(&p,st,i,true,cb){st.fls[i]=true;st.fls_high=st.fls_high.max(i as u32);st.fls_callbacks[i]=cb;i as u32}else{sched::set_win_last_error(998);u32::MAX}}else{sched::set_win_last_error(8);u32::MAX}},
+33=>{let i=arg(0)? as usize;let tid=sched::current_tid();let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;
+ if st.fls.get(i)!=Some(&true)||st.fls_busy[i]||st.fls_release.contains_key(&tid){sched::set_win_last_error(87);0}else{
+ let cb=st.fls_callbacks[i];let mut values=Vec::new();values.try_reserve_exact(65).map_err(|_|OOM)?;
+ if cb!=0{let mut sp=p.space.lock();if !sp.vmas.values().any(|v|v.start<=cb as u64&&(cb as u64)<v.end&&v.prot&PROT_X!=0){return Err(BAD)}
+ for base in st.initial_tid.iter().map(|_|TEB).chain(st.workers.values().map(|&(base,_)|base)){let mut bytes=[0;4];if !sp.copy_in(fls_address(base as u64,i),&mut bytes){return Err(-14)}let value=u32::from_le_bytes(bytes);if value!=0{values.push(value)}}}
+ if clear_fls(&p,st,i)&&publish_fls_bitmap(&p,st,i,false,0){st.fls[i]=false;st.fls_callbacks[i]=0;if !values.is_empty(){st.fls_busy[i]=true;st.fls_release.insert(tid,(i,cb,values));f.rip=(STUB+896) as u64;}1}else{sched::set_win_last_error(998);0}}},
+0x105=>{if f.rip!=(STUB+903) as u64{return Err(BAD)}let tid=sched::current_tid();let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;let (i,cb,values)=st.fls_release.get_mut(&tid).ok_or(BAD)?;if let Some(value)=values.pop(){let cb=*cb;if !p.space.lock().vmas.values().any(|v|v.start<=cb as u64&&(cb as u64)<v.end&&v.prot&PROT_X!=0){return Err(BAD)}f.rdx=value as u64;cb}else{let i=*i;st.fls_release.remove(&tid);st.fls_busy[i]=false;0}},
+34=>{let i=arg(0)? as usize;let g=p.windows32.lock();let st=g.as_ref().ok_or(BAD)?;let mut b=[0;4];if st.fls.get(i)==Some(&true)&&p.space.lock().copy_in(fls_address(teb,i),&mut b){sched::set_win_last_error(0);u32::from_le_bytes(b)}else{sched::set_win_last_error(87);0}},
+35=>{let i=arg(0)? as usize;let v=arg(1)?;let g=p.windows32.lock();let st=g.as_ref().ok_or(BAD)?;if st.fls.get(i)==Some(&true)&&p.space.lock().copy_out(fls_address(teb,i),&v.to_le_bytes()){1}else{sched::set_win_last_error(87);0}},36=>{let m=arg(0)?;let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if !st.modules.iter().any(|(b,_)|*b==m)||st.static_modules.contains(&m){sched::set_win_last_error(87);0}else{if !st.disabled.contains(&m){st.disabled.push(m);}1}},37=>DATA+0x1000,
+38=>{let low=arg(0)?;let high=arg(1)?;let top=if teb==TEB as u64{STACK}else{let g=p.windows32.lock();let st=g.as_ref().ok_or(BAD)?;let &(base,top)=st.workers.get(&sched::current_tid()).ok_or(BAD)?;if base as u64!=teb{return Err(BAD)}top};let mut sp=p.space.lock();if low==0||high==0||!sp.copy_out(low as u64,&(top-0x100000).to_le_bytes())||!sp.copy_out(high as u64,&top.to_le_bytes()){sched::set_win_last_error(998);}0},39=>{let src=arg(0)?;let h=arg(1)?;let dst=arg(2)?;let out=arg(3)?;let access=arg(4)?;let inherit=arg(5)?;let options=arg(6)?;let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if src!=u32::MAX||dst!=u32::MAX||access!=0||inherit!=0||options!=2||st.handles.len()>=1024{sched::set_win_last_error(87);0}else if let Some(record)=st.handles.get(&h).copied(){let new=st.next_handle;st.next_handle=st.next_handle.checked_add(1).ok_or(OOM)?;if p.space.lock().copy_out(out as u64,&new.to_le_bytes()){st.handles.insert(new,record);1}else{sched::set_win_last_error(998);0}}else{sched::set_win_last_error(6);0}},40=>DATA+0x7ff0,41=>{if arg(0)?==DATA+0x7ff0{1}else{sched::set_win_last_error(87);0}},42=>{let out=arg(0)?;let mut info=[0u8;68];put(&mut info,0,68)?;let mut params=[0u8;0x90];if !p.space.lock().copy_in(PARAM as u64,&mut params){return Err(-14)}for (dst,src) in [(8,0x7c),(12,0x74),(16,0x4c),(20,0x50),(24,0x54),(28,0x58),(32,0x5c),(36,0x60),(40,0x64),(44,0x68),(56,0x18),(60,0x1c),(64,0x20)]{put(&mut info,dst,w(&params,src)?)?;}if !p.space.lock().copy_out(out as u64,&info){sched::set_win_last_error(998);}0},43=>{let cap=arg(0)?;let out=arg(1)?;let mut sp=p.space.lock();let mut desc=[0u8;8];if !sp.copy_in((PARAM+0x24) as u64,&mut desc){return Err(BAD)}let n=h(&desc,0)? as u32;let addr=w(&desc,4)?;if n%2!=0||n>65532||addr<DATA+0x8000||addr.checked_add(n+2).is_none_or(|e|e>DATA+0x20000){sched::set_win_last_error(87);0}else if cap<=n/2{n/2+1}else{let mut buf=vec![0u8;n as usize+2];if sp.copy_in(addr as u64,&mut buf)&&sp.copy_out(out as u64,&buf){n/2}else{sched::set_win_last_error(998);0}}},44=>activation_current(&p,arg(0)?),45=>activation_push(&p,teb,arg(0)?,arg(1)?),46=>{let flags=arg(0)?;let cookie=arg(1)?;if flags&!1!=0{sched::set_win_last_error(87);0}else{activation_pop(&p,teb,cookie,flags==1)}},47=>context_create(&p,arg(0)?),48=>{let handle=arg(0)?;let mut g=p.windows32.lock();if !context_addref(g.as_mut().ok_or(BAD)?,handle){sched::set_win_last_error(6);}0},52=>{let mut b=[0;4];if !p.space.lock().copy_in(teb+0xbf4,&mut b){return Err(-14)}u32::from_le_bytes(b)},53=>{sched::set_win_last_error(arg(0)?);0},54=>NT_MAJOR|(NT_MINOR<<8)|(NT_BUILD<<16),55|56=>version_info(&p,arg(0)?,id==55),49=>{let handle=arg(0)?;let mut g=p.windows32.lock();context_release(g.as_mut().ok_or(BAD)?,handle);0},_=>return Err(-38)};if !p.space.lock().copy_out(teb+0x34,&sched::win_last_error().to_le_bytes()){return Err(-14)}Ok(val as u64)}
+
+// OSVERSIONINFO(A/W) and OSVERSIONINFOEX(A/W), sharing the PEB target.
+fn version_info(p:&process::Process,out:u32,wide:bool)->u32 {
+ let mut sp=p.space.lock();let mut size=[0u8;4];
+ if out==0||!sp.copy_in(out as u64,&mut size){sched::set_win_last_error(998);return 0}
+ let n=u32::from_le_bytes(size) as usize;let base=if wide{276}else{148};
+ if n!=base&&n!=base+8{sched::set_win_last_error(87);return 0}
+ let mut buf=[0u8;284];
+ for (i,v) in [n as u32,NT_MAJOR,NT_MINOR,NT_BUILD,NT_PLATFORM].iter().enumerate(){buf[i*4..i*4+4].copy_from_slice(&v.to_le_bytes());}
+ if wide{for (i,c) in NT_CSD.encode_utf16().enumerate(){buf[20+i*2..22+i*2].copy_from_slice(&c.to_le_bytes());}}else{buf[20..20+NT_CSD.len()].copy_from_slice(NT_CSD.as_bytes());}
+ if n==base+8{buf[base..base+2].copy_from_slice(&NT_SP.to_le_bytes());buf[base+6]=1;}
+ if !sp.copy_out(out as u64,&buf[..n]){sched::set_win_last_error(998);return 0}1
+}
+// Dedicated low-address allocation arena. Never unmap image, stack or another allocation.
+fn allocate(p:&process::Process,size:u32,prot:u8,heap:bool)->u32 {
+ let Some(len)=size.checked_add(4095).map(|n|n&!4095) else {sched::set_win_last_error(8);return 0};
+ if len==0||len>64*1024*1024 {sched::set_win_last_error(8);return 0}
+ let mut state=p.windows32.lock();let Some(st)=state.as_mut() else{return 0};
+ if st.allocations.len()>=1024 {sched::set_win_last_error(8);return 0}
+ let mut space=p.space.lock();let mut addr=0x20000000u32;
+ while addr<=0x60000000-len {
+  if space.add_vma(addr as u64,len as u64,prot).is_ok(){st.allocations.insert(addr,len|heap as u32);if !heap{st.protections.insert(addr,(len,if prot==PROT_R{2}else{4}));}return addr}
+  addr+=0x10000;
+ }
+ sched::set_win_last_error(8);0
+}
+fn release(p:&process::Process,addr:u32,heap:bool)->bool {
+ let mut state=p.windows32.lock();let Some(st)=state.as_mut() else{return false};
+ let Some(&n)=st.allocations.get(&addr) else{sched::set_win_last_error(87);return false};
+ if (n&1!=0)!=heap {sched::set_win_last_error(87);return false}
+ let mut sp=p.space.lock();let start=addr as u64;let len=(n&!1) as u64;let end=start+len;if sp.unmap(start,len).is_ok()&&!sp.vmas.values().any(|v|v.start<end&&v.end>start){st.allocations.remove(&addr);st.protections.remove(&addr);true}else{sched::set_win_last_error(87);false}
+}
+
+// Worker slots are never reused before the scheduler reaps the dead task.
+fn create_worker(p:&alloc::sync::Arc<process::Process>,entry:u32,param:u32,out:u32)->Result<u32,i64>{
+ let (base,top,handle)={let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if st.handles.len()>=1024{return Err(OOM)}let handle=st.next_handle;st.next_handle=st.next_handle.checked_add(1).ok_or(OOM)?;let slot=st.slots.iter().enumerate().find(|&(i,v)| !*v && worker_slot_clear(&p.space.lock(),0x72000000+i as u32*0x400000)).map(|(i,_)|i).ok_or(OOM)?;
+ let base=0x72000000+slot as u32*0x400000;let top=base+0x400000;
+ let mut sp=p.space.lock();if !sp.vmas.values().any(|v|v.start<=entry as u64&&(entry as u64)<v.end&&v.prot&PROT_X!=0){return Err(BAD)}
+ let mut data=vec![0u8;0x120000];for (o,v) in [(0,u32::MAX),(4,top),(8,top-0x100000),(0x18,base),(0xc4,0x409),(0x20,p.pid as u32),(0x2c,base+0x1000),(0x30,DATA),(0xe0c,top-0x100000),(0xf94,tls_expansion(base as u64) as u32),(0xfb4,fls_base(base as u64) as u32)]{put(&mut data,o,v)?;}
+ init_activation(&mut data,0,0x114000,base)?;
+ init_teb_links(&mut data,0,base)?;
+ for (i,t) in st.templates.iter().enumerate(){let off=0x2000+i*0x10000;put(&mut data,0x1000+i*4,base+off as u32)?;data[off..off+t.len()].copy_from_slice(t);}
+ sp.add_vma(base as u64,0x120000,PROT_R|PROT_W)?;
+ if sp.map_with_data(base as u64,0x120000,&data,PROT_R|PROT_W).is_err(){let _=sp.unmap(base as u64,0x120000);return Err(OOM)}
+ if let Err(e)=sp.add_vma((top-0x100000) as u64,0x100000,PROT_R|PROT_W){let _=sp.unmap(base as u64,0x120000);return Err(e)}
+ let mut args=[0u8;12];args[..4].copy_from_slice(&(STUB+0xc000).to_le_bytes());args[4..8].copy_from_slice(&param.to_le_bytes());args[8..].copy_from_slice(&entry.to_le_bytes());if !sp.copy_out((top-12) as u64,&args){let _=sp.unmap(base as u64,0x120000);let _=sp.unmap((top-0x100000) as u64,0x100000);return Err(OOM)}
+ st.slots[slot]=true;(base,top,handle)};
+ let mut f=sched::user_frame((STUB+0x8000) as u64,(top-12) as u64,0,0);f.cs=crate::arch::gdt::USER_CS32 as u64;
+ let result=process::add_thread_with(p,f,false,Some(base as u64),|tid|{let mut sp=p.space.lock();let mut ids=[0u8;8];ids[..4].copy_from_slice(&(p.pid as u32).to_le_bytes());ids[4..].copy_from_slice(&(tid as u32).to_le_bytes());if !sp.copy_out((base+0x24) as u64,&(tid as u32).to_le_bytes())||!sp.copy_out((base+0x6b4) as u64,&ids)||(out!=0&&!sp.copy_out(out as u64,&(tid as u32).to_le_bytes())){return Err(-14)}drop(sp);let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;// Synchronize unpublished TEB with the current TLS/FLS allocation state.
+ let mut sp=p.space.lock();
+ for i in 0..1088 { if !sp.copy_out(tls_address(base as u64,i),&[0;4]) {return Err(-14)} }
+ for i in 0..128 { if !sp.copy_out(fls_address(base as u64,i),&[0;4]) {return Err(-14)} }
+ drop(sp);
+ if st.handles.len()>=1024{return Err(OOM)}
+ st.workers.insert(tid,(base,top));
+ {let mut sp=p.space.lock();if !publish_fls_list(&mut sp,st){st.workers.remove(&tid);let _=publish_fls_list(&mut sp,st);return Err(-14)}}
+ st.handles.insert(handle,(tid as u32,None));Ok(())});
+ if result.is_err(){release_worker_slot(p,base,top);}result.map(|_|handle)
+}
+// unmap's boolean reports resident pages removed, not VMA removal.
+// Verify the entire reserved slot is free before allowing reuse.
+fn worker_slot_clear(sp:&AddressSpace,base:u32)->bool {
+ let start=base as u64;let end=start+0x400000;
+ !sp.vmas.values().any(|v|v.start<end&&v.end>start)
+}
+fn release_worker_slot(p:&process::Process,base:u32,top:u32){
+ let mut g=p.windows32.lock();let mut sp=p.space.lock();
+ let a=sp.unmap(base as u64,0x120000);let b=sp.unmap((top-0x100000) as u64,0x100000);
+ if a.is_ok()&&b.is_ok()&&worker_slot_clear(&sp,base){if let Some(st)=g.as_mut(){st.slots[((base-0x72000000)/0x400000) as usize]=false;}}
+}
+
+pub fn thread_reaped(p:&process::Process,tid:sched::Tid){let region={let mut g=p.windows32.lock();g.as_mut().and_then(|st|{let region=st.workers.remove(&tid);if region.is_some(){let _=publish_fls_list(&mut p.space.lock(),st);}region})};if let Some((base,top))=region{release_worker_slot(p,base,top);}}
+
+// Resolve only already loaded external modules. Never trust user PEB links.
+fn module_handle(p:&process::Process,ptr:u32,wide:bool)->u32 {
+ if ptr==0{return p.windows32.lock().as_ref().map(|s|s.base).unwrap_or(0)}
+ let mut units=Vec::new();let mut terminated=false;
+ {let mut space=p.space.lock();for i in 0..260u64 {let mut b=[0u8;2];let n=if wide{2}else{1};if !space.copy_in(ptr as u64+i*n as u64,&mut b[..n]){break}let v=u16::from_le_bytes(b);if v==0{terminated=true;break}units.push(v);}}
+ if terminated {if let Ok(name)=String::from_utf16(&units){let g=p.windows32.lock();if let Some(st)=g.as_ref(){if let Some((base,_))=st.modules.iter().find(|(_,path)|path.eq_ignore_ascii_case(&name)||path.rsplit('/').next().is_some_and(|x|x.eq_ignore_ascii_case(&name))){return *base}}}}
+ sched::set_win_last_error(126);0
+}
+
+// Restricted manifest contexts; no side-by-side redirection is advertised.
+// Trusted kernel stack metadata determines all frame addresses, never user pointers.
+fn activation_base(teb:u64)->u64 { if teb==TEB as u64 { DATA as u64+0x22000 } else { teb+0x114000 } }
+const ACT_LIMIT:usize=64;
+fn activation_push(p:&process::Process,teb:u64,handle:u32,out:u32)->u32 {
+ let tid=sched::current_tid();let mut g=p.windows32.lock();let Some(st)=g.as_mut() else{return 0};
+ if out==0 || (handle!=0 && !st.contexts.get(&handle).is_some_and(|(refs,_)|*refs<u32::MAX)){sched::set_win_last_error(87);return 0}
+ let depth=st.activation_frames.get(&tid).map_or(0,|v|v.len());
+ if depth>=ACT_LIMIT {sched::set_win_last_error(8);return 0}
+ let Some(cookie)=st.activation_cookie.checked_add(1) else {sched::set_win_last_error(8);return 0};
+ let base=activation_base(teb);let frame=base+0x40+depth as u64*16;
+ // Do not allow the cookie output to alias runtime activation storage.
+ if (out as u64)<base+4096 && (out as u64+4)>base {sched::set_win_last_error(87);return 0}
+ let prev=if depth==0{0}else{(frame-16) as u32};let mut bytes=[0u8;16];bytes[..4].copy_from_slice(&prev.to_le_bytes());bytes[4..8].copy_from_slice(&handle.to_le_bytes());
+ let mut sp=p.space.lock();
+ if !sp.copy_out(frame,&bytes)||!sp.copy_out(out as u64,&cookie.to_le_bytes())||!sp.copy_out(base,&(frame as u32).to_le_bytes()){sched::set_win_last_error(998);return 0}
+ st.activation_cookie=cookie;let _=context_addref(st,handle);st.activation_frames.entry(tid).or_default().push((cookie,handle));1
+}
+fn activation_pop(p:&process::Process,teb:u64,cookie:u32,force:bool)->u32 {
+ let tid=sched::current_tid();let mut g=p.windows32.lock();let Some(st)=g.as_mut() else{return 0};
+ let Some(frames)=st.activation_frames.get_mut(&tid) else{sched::set_win_last_error(87);return 0};
+ let Some(index)=frames.iter().position(|x|x.0==cookie) else{sched::set_win_last_error(87);return 0};
+ if !force && index+1!=frames.len(){sched::set_win_last_error(87);return 0}
+ let base=activation_base(teb);let prev=if index==0{0}else{(base+0x40+(index-1) as u64*16) as u32};
+ if !p.space.lock().copy_out(base,&prev.to_le_bytes()){sched::set_win_last_error(998);return 0}
+ let removed=frames.split_off(index);for (_,handle) in removed.into_iter().rev(){context_release(st,handle);}1
+}
+
+fn context_addref(st:&mut State,handle:u32)->bool {
+ if handle==0{return true} if let Some((refs,_))=st.contexts.get_mut(&handle){if let Some(n)=refs.checked_add(1){*refs=n;return true}}false
+}
+fn context_release(st:&mut State,handle:u32){
+ if let Some((refs,_))=st.contexts.get_mut(&handle){*refs-=1;if *refs==0{st.contexts.remove(&handle);}}
+}
+fn activation_current(p:&process::Process,out:u32)->u32 {
+ let mut g=p.windows32.lock();let Some(st)=g.as_mut() else{return 0};
+ let handle=st.activation_frames.get(&sched::current_tid()).and_then(|v|v.last()).map_or(0,|x|x.1);
+ if !context_addref(st,handle){sched::set_win_last_error(8);return 0}
+ if out==0||!p.space.lock().copy_out(out as u64,&handle.to_le_bytes()){context_release(st,handle);sched::set_win_last_error(998);return 0}1
+}
+// Deliberately narrow XML subset: empty assembly or one self-closing identity.
+// Reject dependencies, entities, DTDs, processing instructions and unknown tags.
+fn supported_manifest(bytes:&[u8])->bool {
+ let Ok(xml)=core::str::from_utf8(bytes) else{return false};
+ let xml=xml.trim_start_matches('\u{feff}').trim();
+ let xml=if let Some(rest)=xml.strip_prefix("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"){rest.trim_start()}else if let Some(rest)=xml.strip_prefix("<?xml version=\"1.0\"?>"){rest.trim_start()}else{xml};let Some(body)=xml.strip_prefix("<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">").and_then(|x|x.strip_suffix("</assembly>")) else{return false};
+ let body=body.trim();if body.is_empty(){return true}
+ let Some(attrs)=body.strip_prefix("<assemblyIdentity ").and_then(|x|x.strip_suffix("/>")) else{return false};
+ let mut seen=0u8;let mut rest=attrs.trim();while !rest.is_empty(){
+ let Some((key,value))=rest.split_once('=') else{return false};let bit=match key.trim(){"name"=>1,"version"=>2,"type"=>4,"processorArchitecture"=>8,_=>return false};if seen&bit!=0{return false}seen|=bit;
+ let Some(value)=value.trim_start().strip_prefix('"') else{return false};let Some((value,tail))=value.split_once('"') else{return false};
+ if value.is_empty()||!value.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'.'|b'_'|b'-'|b'*')){return false}
+ if bit==2&&(value.split('.').count()!=4||!value.split('.').all(|v|v.parse::<u16>().is_ok())){return false}
+ if bit==4&&value!="win32"{return false}if bit==8&&!matches!(value,"x86"|"*"){return false}
+ if !tail.is_empty()&&!tail.starts_with(char::is_whitespace){return false}rest=tail.trim_start();
+ }seen&3==3
+}
+fn context_create(p:&process::Process,ptr:u32)->u32 {
+ let path={let mut sp=p.space.lock();let mut desc=[0u8;32];if !sp.copy_in(ptr as u64,&mut desc)||w(&desc,0)!=Ok(32)||w(&desc,4)!=Ok(0){sched::set_win_last_error(87);return u32::MAX}
+ let source=w(&desc,8).unwrap_or(0);let mut units=Vec::new();let mut ended=false;for i in 0..1024u64{let mut b=[0;2];if !sp.copy_in(source as u64+i*2,&mut b){break}let v=u16::from_le_bytes(b);if v==0{ended=true;break}units.push(v)}
+ if !ended{sched::set_win_last_error(87);return u32::MAX}let Ok(path)=String::from_utf16(&units) else{sched::set_win_last_error(87);return u32::MAX};path};
+ if !path.starts_with('/')||path.split('/').any(|x|x=="..")||crate::fs::access(&path,p.uid,p.gid,4).is_err(){sched::set_win_last_error(5);return u32::MAX}
+ let Ok(node)=crate::fs::lookup(&path) else{sched::set_win_last_error(2);return u32::MAX};if node.size()>65536{sched::set_win_last_error(8);return u32::MAX}
+ let Ok(bytes)=crate::fs::read_all(&path) else{sched::set_win_last_error(2);return u32::MAX};if bytes.len()>65536||!supported_manifest(&bytes){sched::set_win_last_error(14001);return u32::MAX}
+ let mut g=p.windows32.lock();let Some(st)=g.as_mut() else{return u32::MAX};if st.contexts.len()>=64{sched::set_win_last_error(8);return u32::MAX}
+ let handle=st.next_context;let Some(next)=handle.checked_add(1).filter(|v|*v<0x50000000) else{sched::set_win_last_error(8);return u32::MAX};st.next_context=next;st.contexts.insert(handle,(1,bytes));handle
+}
+
+// Bounded x86 registration-chain dispatch. No kernel pointers enter user memory.
+struct SehPending { original:TrapFrame, next:u32, record:u32, context:u32, stack:u32, top:u32, count:u32, flags:u32, unwind:Option<(u32,u32,u32)>, active:u32 }
+fn seh_next(sp:&mut AddressSpace, pending:&mut SehPending, f:&mut TrapFrame)->bool {
+ let node=pending.next;
+ if node==u32::MAX||pending.count>=64||node%4!=0||node<pending.original.rsp as u32||node.checked_add(8).is_none_or(|e|e>pending.top){return false}
+ let mut link=[0u8;8];if !sp.copy_in(node as u64,&mut link){return false}
+ let next=w(&link,0).unwrap_or(0);let handler=w(&link,4).unwrap_or(0);
+ if next!=u32::MAX&&(next<=node||next>=pending.top){return false}
+ if !sp.vmas.values().any(|v|v.start<=handler as u64&&(handler as u64)<v.end&&v.prot&PROT_X!=0){return false}
+ let mut args=[0u8;20];for (i,v) in [STUB+0xff00,pending.record,node,pending.context,0].into_iter().enumerate(){if put(&mut args,i*4,v).is_err(){return false}}
+ if !sp.copy_out(pending.stack as u64,&args){return false}
+ pending.active=node;pending.next=next;pending.count+=1;*f=pending.original;f.rip=handler as u64;f.rsp=pending.stack as u64;true
+}
+pub fn dispatch_exception(f:&mut TrapFrame,code:u32,address:u64)->bool {
+ let info=[if f.error&16!=0{8}else if f.error&2!=0{1}else{0},address as u32];let ip=f.rip as u32;
+ dispatch_exception_inner(f,code,0,if code==0xc0000005{&info[..]}else{&[]},ip)
+}
+fn dispatch_exception_inner(f:&mut TrapFrame,code:u32,flags:u32,info:&[u32],exception_address:u32)->bool {
+ if f.cs!=crate::arch::gdt::USER_CS32 as u64{return false}
+ let Some(p)=process::current() else{return false};let Some(teb)=sched::current_compat_teb() else{return false};let tid=sched::current_tid();
+ let mut g=p.windows32.lock();let Some(st)=g.as_mut() else{return false};if st.seh.contains_key(&tid){return false}
+ let (base,top)=if st.initial_tid==Some(tid){(TEB,STACK)}else{let Some(&pair)=st.workers.get(&tid) else{return false};pair};if teb!=base as u64{return false}
+ let Some(stack)=(f.rsp as u32).checked_sub(1024).map(|v|v&!15) else{return false};if stack<top-0x100000||f.rsp>top as u64{return false}
+ let mut sp=p.space.lock();let mut head=[0u8;4];if !sp.copy_in(teb,&mut head){return false}
+ let record=stack+32;let context=stack+128;let mut rec=[0u8;80];let mut ctx=[0u8;716];
+ if info.len()>15{return false}
+ for (o,v) in [(0,code),(4,flags),(12,exception_address),(16,info.len() as u32)]{if put(&mut rec,o,v).is_err(){return false}}
+ for (i,&v) in info.iter().enumerate(){if put(&mut rec,20+i*4,v).is_err(){return false}}
+ // CONTEXT_i386 control and integer registers; no floating point state advertised.
+ for (o,v) in [(0,0x10003),(156,f.rdi as u32),(160,f.rsi as u32),(164,f.rbx as u32),(168,f.rdx as u32),(172,f.rcx as u32),(176,f.rax as u32),(180,f.rbp as u32),(184,f.rip as u32),(188,f.cs as u32),(192,f.rflags as u32),(196,f.rsp as u32),(200,f.ss as u32)]{if put(&mut ctx,o,v).is_err(){return false}}
+ if !sp.copy_out(record as u64,&rec)||!sp.copy_out(context as u64,&ctx)||!sp.copy_out(teb+0x1a4,&code.to_le_bytes()){return false}
+ let mut pending=SehPending{original:*f,next:u32::from_le_bytes(head),record,context,stack,top,count:0,flags,unwind:None,active:0};if !seh_next(&mut sp,&mut pending,f){return false}st.seh.insert(tid,pending);true
+}
+fn seh_return(p:&process::Process,f:&mut TrapFrame)->Result<u64,i64>{
+ if f.rip!=(STUB+0xff09) as u64{return Err(BAD)}
+ let tid=sched::current_tid();let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;let mut pending=st.seh.remove(&tid).ok_or(BAD)?;
+ let mut sp=p.space.lock();
+ if pending.unwind.is_some(){
+  if f.rdx as u32==1 && sp.copy_out(sched::current_compat_teb().ok_or(BAD)?,&pending.next.to_le_bytes()) && unwind_step(&mut sp,&mut pending,f){
+   if pending.unwind.is_some(){st.seh.insert(tid,pending);}return Ok(f.rax)
+  }
+  drop(sp);drop(g);crate::syscall::kill_siblings_and_exit(process::current().ok_or(BAD)?,0xc0000027u32 as i64)
+ }
+ match f.rdx as u32 {
+ 0 if pending.flags&1==0=>{let mut ctx=[0u8;716];if sp.copy_in(pending.context as u64,&mut ctx){let ip=w(&ctx,184)?;let stack=w(&ctx,196)?;if stack>=pending.top-0x100000&&stack<=pending.top&&sp.vmas.values().any(|v|v.start<=ip as u64&&(ip as u64)<v.end&&v.prot&PROT_X!=0){*f=pending.original;f.rip=ip as u64;f.rsp=stack as u64;f.rdi=w(&ctx,156)? as u64;f.rsi=w(&ctx,160)? as u64;f.rbx=w(&ctx,164)? as u64;f.rdx=w(&ctx,168)? as u64;f.rcx=w(&ctx,172)? as u64;f.rax=w(&ctx,176)? as u64;f.rbp=w(&ctx,180)? as u64;let mask=0x0000_0cd5u64;f.rflags=(pending.original.rflags&!mask)|(w(&ctx,192)? as u64&mask);return Ok(f.rax)}}},
+ 1=>{if seh_next(&mut sp,&mut pending,f){st.seh.insert(tid,pending);return Ok(f.rax)}},_=>{}
+ }drop(sp);drop(g);crate::syscall::kill_siblings_and_exit(process::current().ok_or(BAD)?, -11)
+}
+
+// Explicit target unwind outside an active exception. Exit unwind and collided
+// unwind are deliberately unsupported until nested dispatcher state is available.
+fn unwind_step(sp:&mut AddressSpace,pending:&mut SehPending,f:&mut TrapFrame)->bool {
+ let Some((target,ip,value))=pending.unwind else{return false};
+ if pending.next==target {
+  if !sp.vmas.values().any(|v|v.start<=ip as u64&&(ip as u64)<v.end&&v.prot&PROT_X!=0){return false}
+  *f=pending.original;f.rip=ip as u64;f.rsp=target as u64;f.rax=value as u64;pending.unwind=None;return true
+ }
+ if pending.next>target{return false}seh_next(sp,pending,f)
+}
+fn begin_unwind(p:&process::Process,f:&mut TrapFrame,target:u32,ip:u32,record:u32,value:u32)->bool {
+ let tid=sched::current_tid();let Some(teb)=sched::current_compat_teb() else{return false};
+ let mut g=p.windows32.lock();let Some(st)=g.as_mut() else{return false};if st.seh.contains_key(&tid){return false}
+ let (base,top)=if st.initial_tid==Some(tid){(TEB,STACK)}else{let Some(&pair)=st.workers.get(&tid) else{return false};pair};
+ if teb!=base as u64||target%4!=0||target<f.rsp as u32||target.checked_add(8).is_none_or(|e|e>top)||f.rsp>top as u64{return false}
+ let Some(stack)=(f.rsp as u32).checked_sub(1024).map(|v|v&!15) else{return false};if stack<top-0x100000{return false}
+ let mut sp=p.space.lock();let mut head=[0;4];if !sp.copy_in(teb,&mut head){return false}let head=u32::from_le_bytes(head);
+ if !sp.vmas.values().any(|v|v.start<=ip as u64&&(ip as u64)<v.end&&v.prot&PROT_X!=0){return false}
+ // Validate reachability before executing any termination handlers.
+ let mut node=head;let mut found=false;for _ in 0..64{if node%4!=0||node<f.rsp as u32||node.checked_add(8).is_none_or(|e|e>top){return false}if node==target{found=true;break}let mut link=[0;8];if !sp.copy_in(node as u64,&mut link){return false}let Ok(next)=w(&link,0) else{return false};if next<=node||next>target{return false}node=next;}if !found{return false}
+ let mut rec=[0u8;80];if record!=0{if !sp.copy_in(record as u64,&mut rec)||w(&rec,16).unwrap_or(16)>15{return false}}else{if put(&mut rec,0,0xc0000027).is_err()||put(&mut rec,12,ip).is_err(){return false}}
+ let flags=w(&rec,4).unwrap_or(0)|2;if put(&mut rec,4,flags).is_err(){return false}
+ let mut ctx=[0u8;716];for (o,v) in [(0,0x10003),(156,f.rdi as u32),(160,f.rsi as u32),(164,f.rbx as u32),(168,f.rdx as u32),(172,f.rcx as u32),(176,value),(180,f.rbp as u32),(184,ip),(188,f.cs as u32),(192,f.rflags as u32),(196,target),(200,f.ss as u32)]{if put(&mut ctx,o,v).is_err(){return false}}
+ if !sp.copy_out((stack+32) as u64,&rec)||!sp.copy_out((stack+128) as u64,&ctx){return false}
+ let mut pending=SehPending{original:*f,next:head,record:stack+32,context:stack+128,stack,top,count:0,flags,unwind:Some((target,ip,value)),active:0};
+ if !unwind_step(&mut sp,&mut pending,f){return false}if pending.unwind.is_some(){st.seh.insert(tid,pending);}true
+}

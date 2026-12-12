@@ -1,0 +1,7 @@
+<!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
+# user/
+- TLS runs here (src/tls.rs: rustls + rustls-rustcrypto soft backends via .cargo/config cfgs, webpki-roots, getrandom -> GETRANDOM, clock from TIME_UNIX); HTTP framing comes from kernel/src/pure/http.rs by path so it stays host-tested.
+- Terminal network tools (Windows/Linux/PowerShell names) live in src/nettools.rs and reuse kernel pure net/net6/netcfg by path so parsing and validation stay host-tested.
+- hk verifies Debian/Ubuntu Release.gpg and InRelease only through src/pgp.rs against HKOS-curated keyrings at the current time: expiry only from verified self-signatures, any revocation or HKOS-withdrawn fingerprint blocks the key, and InRelease callers use only the returned signed text; tested with real archive files in tools/hk-tests.
+- hk reads .deb files only through src/debx.rs (lzma-rust2 xz, ruzstd zstd, strict tar: bounded output, no traversal or symlink-parent writes, no setuid/devices); keyring changes only through src/hkkeys.rs (HKOS-signed bundles with rising serial; revocations/withdrawals never removed).
+- hk (src/bin/hk.rs) targets Debian 12 main amd64 with the shipped archive keys in user/keys; it runs as root only when the read-only /bin/hk is started by an administrator session (process::elevate_package_tool), deletes permanently via UNLINK flag 1 (root-only) and never runs maintainer scripts.

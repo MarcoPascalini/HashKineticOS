@@ -1,0 +1,527 @@
+{
+  "version": 2,
+  "evidence_environment": "Windows 10 Home host, Rust 1.95.0, QEMU 11.1.0 TCG q35/pc, OVMF",
+  "requirements": [
+    {
+      "id": "M1-01-BOOT",
+      "status": "implemented",
+      "tests": [
+        "test-boot.ps1",
+        "test-matrix.ps1"
+      ],
+      "boot_matrix_qualification": "12 QEMU cases passed on Windows (test-matrix.ps1); physical USB/bare-metal pending.",
+      "g01a_windows_qualification": "verified_virtual on Windows (test-boot.ps1, test-matrix.ps1); physical PC pending."
+    },
+    {
+      "id": "M1-01-DIAGNOSTICS",
+      "status": "implemented",
+      "tests": [
+        "test-kernel-fault.ps1",
+        "test-page-fault.ps1",
+        "test-kernel-panic.ps1",
+        "test-panic.ps1",
+        "test-fault.ps1"
+      ],
+      "g01a_windows_qualification": "verified_virtual on Windows (test-boot.ps1, fault tests); physical PC pending."
+    },
+    {
+      "id": "M1-01-DOUBLE-FAULT",
+      "status": "implemented",
+      "tests": [
+        "test-double-fault.ps1"
+      ],
+      "notes": "genuine nested fault via unmapped stack",
+      "g01a_windows_qualification": "verified_virtual on Windows (test-boot.ps1, fault tests); physical PC pending."
+    },
+    {
+      "id": "M1-01-BOOTINFO",
+      "status": "implemented",
+      "tests": [
+        "test-bad-boot-info.ps1",
+        "boot-abi: cargo test"
+      ],
+      "g01a_windows_qualification": "verified_virtual on Windows (test-boot.ps1, fault tests); physical PC pending."
+    },
+    {
+      "id": "M1-01-APIC-TIMER",
+      "status": "implemented",
+      "tests": [
+        "test-boot.ps1"
+      ],
+      "g01a_windows_qualification": "verified_virtual on Windows (test-boot.ps1, fault tests); physical PC pending."
+    },
+    {
+      "id": "M1-01-SMP",
+      "status": "implemented",
+      "tests": [
+        "test-boot.ps1 -Cpus 1|2|4|8",
+        "test-matrix.ps1"
+      ],
+      "boot_matrix_qualification": "12 QEMU cases passed on Windows (test-matrix.ps1); physical USB/bare-metal pending.",
+      "g01a_windows_qualification": "verified_virtual on Windows (test-boot.ps1, test-matrix.ps1); physical PC pending."
+    },
+    {
+      "id": "M1-01-PAGING-WX",
+      "status": "implemented",
+      "tests": [
+        "test-boot.ps1 (HKOS_KERNEL_WX_OK)"
+      ],
+      "g01a_windows_qualification": "verified_virtual on Windows (test-boot.ps1, fault tests); physical PC pending."
+    },
+    {
+      "id": "M1-01-PREVIEW",
+      "status": "implemented",
+      "tests": [
+        "scripts/package.ps1",
+        "scripts/test-package.ps1"
+      ]
+    },
+    {
+      "id": "M1-01-BIOS",
+      "status": "implemented",
+      "tests": [
+        "test-bios.ps1",
+        "test-matrix.ps1"
+      ],
+      "limitations": "Historical SeaBIOS QEMU q35/i440fx evidence in STATUS.md; Release4 and Windows-host rerun pending; physical BIOS/CSM unqualified.",
+      "boot_matrix_qualification": "12 QEMU cases passed on Windows (test-matrix.ps1); physical BIOS/CSM pending.",
+      "g01a_windows_qualification": "verified_virtual on Windows (test-bios.ps1, test-matrix.ps1); physical BIOS/CSM pending."
+    },
+    {
+      "id": "M1-02-USERMODE",
+      "status": "implemented",
+      "tests": [
+        "test-userspace.ps1 (crash)",
+        "test-boot.ps1 (HKOS_LINUX_FSTAT_OK)",
+        "kernel host: object_fstat_and_statx_cover_all_variants (1 passed)",
+        "kernel host: full library suite (421 passed, 2 ignored)",
+        "scripts/build-evidence.ps1 (debug & release)"
+      ],
+      "linux_fstat_object_mapping": "Exhaustive mapping in kernel/src/linux.rs::object_kind covers all 9 process::Object variants, including Shm and Event. Both unit serialization tests and QEMU fstat_selftest (HKOS_LINUX_FSTAT_OK) pass across all 9 variants plus EBADF/EFAULT."
+    },
+    {
+      "id": "M1-02-SCHED-SMP",
+      "status": "implemented",
+      "tests": [
+        "test-boot.ps1 (HKOS_SCHED_STRESS_OK)",
+        "test-userspace.ps1 (threads)"
+      ]
+    },
+    {
+      "id": "M1-02-SYSCALL-FUZZ",
+      "status": "implemented",
+      "tests": [
+        "test-userspace.ps1 (fuzz)"
+      ]
+    },
+    {
+      "id": "M1-02-IPC-FUTEX",
+      "status": "implemented",
+      "tests": [
+        "test-userspace.ps1 (ipc, threads)"
+      ]
+    },
+    {
+      "id": "M1-02-SIGNALS",
+      "status": "partial",
+      "limitations": "Native handlers, masks, queued delivery and sigreturn implemented and observed on Windows (test-m102.ps1); Linux rt_sigaction/rt_sigprocmask/rt_sigreturn present. Full mixed-ABI application suite pending.",
+      "tests": [
+        "test-m102.ps1"
+      ]
+    },
+    {
+      "id": "M1-03-BUDDY-SLAB",
+      "status": "implemented",
+      "tests": [
+        "kernel: cargo test --lib",
+        "test-boot.ps1"
+      ]
+    },
+    {
+      "id": "M1-03-DEMAND-COW",
+      "status": "implemented",
+      "tests": [
+        "test-userspace.ps1 (memtest, forktest)"
+      ]
+    },
+    {
+      "id": "M1-03-GC",
+      "status": "implemented",
+      "tests": [
+        "gc: cargo test",
+        "test-userspace.ps1 (gctest)"
+      ]
+    },
+    {
+      "id": "M1-03-SWAP-NUMA-OOM",
+      "status": "implemented",
+      "tests": [
+        "kernel: cargo test --lib (memory, buddy)",
+        "test-userspace.ps1 (m103 huge-page lifecycle)",
+        "test-storage.ps1 (disk swap readback)",
+        "test-m102.ps1 (NUMA)"
+      ],
+      "limitations": "HKFS2 disk swap with RAM fallback; single-threaded 2 MiB promotion; physical and QEMU low-memory OOM stress not run"
+    },
+    {
+      "id": "M1-04",
+      "status": "partial",
+      "tests": [
+        "kernel host tests + opt-in Linux-generated image test",
+        "QEMU m104",
+        "QEMU ext4/Btrfs/XFS nested reads and unchanged-image hashes",
+        "test-storage.ps1"
+      ],
+      "limitations": "HKFS2 journal/COW, fsck, lazy data, modes/quotas/snapshots/index implemented; FAT12/16/32, exFAT, NTFS, ext4, Btrfs and XFS are still read-only. New safe read/write request is not delivered. NTFS INDEX_ALLOCATION/ATTRIBUTE_LIST/LZNT1 implemented; no ADS/EFS, Btrfs compression/multi-device, XFS B-tree-root inodes, physical-device or exhaustive Windows validation"
+    },
+    {
+      "id": "M1-04-WRITE-SAFETY",
+      "status": "partial",
+      "tests": [
+        "kernel: disk_safety and storage host tests",
+        "test-storage.ps1 zero-header and unknown-tail preservation",
+        "tools/diskguard: 8 unit tests + 6 real e2fsprogs integration tests",
+        "DiskGuard real ext4 CLI creation/backup/verify/recover",
+        "ext4 process termination after staged write and original/backup restoration"
+      ],
+      "limitations": "experimental host-only new ext4 root-file creation in copied images; NTFS/Btrfs/XFS mutation backends fail closed; native foreign write engines, allocation/rename/delete/journal/security semantics, reviewed repair/format ports and physical power-loss recovery outstanding"
+    },
+    {
+      "id": "M1-01-BOOT-DISPLAY",
+      "status": "partial",
+      "tests": [
+        "kernel: boot_progress host tests",
+        "QEMU real-stage bouncing icon screenshots and desktop handoff",
+        "scripts/test.ps1 final exit 0"
+      ],
+      "limitations": "secure login and cross-OS boot-speed comparisons absent"
+    },
+    {
+      "id": "M1-04-NATIVE-EXT4",
+      "status": "partial",
+      "tests": [
+        "ext4/tests/native_ext4.rs: 9 native mutation, permissions, xattr/link/sticky-directory and unsafe-volume tests passed",
+        "1728 sector/flush-cut cases in two storage models; 33 checksum failures refused and restored from separate verified backups",
+        "test-native-ext4.ps1: UEFI SATA, UEFI NVMe and legacy BIOS SATA write/readback/reboot plus e2fsck",
+        "test-native-ext4-gate.ps1: normal kernel keeps marked volume read-only and whole-image hash unchanged",
+        "65 kernel host regression tests passed; existing opt-in Linux-image test ignored"
+      ],
+      "limitations": "opt-in disposable-UUID kernel test only; production VFS mounts remain read-only; backup restores lose post-backup changes; native non-root ownership, complete ACL/backup/mount integration, automatic torn-metadata repair, physical-drive/power-loss validation and native NTFS/Btrfs/XFS mutation engines unfinished"
+    },
+    {
+      "id": "M1-05",
+      "status": "partial",
+      "tests": [
+        "kernel: cargo test --lib (pci_res, msi, pci_route, power_thermal)",
+        "test-boot.ps1 (HKOS_PCI_RES_OK, HKOS_SCI_OK, HKOS_CORE_ARCH_OK)",
+        "test-nvme.ps1",
+        "test-usb.ps1"
+      ],
+      "limitations": "Patch 065 adds boot-time trusted BAR sizing (skipping active class-3 display), cross-device/RAM conflict detection, map_mmio_checked, exclusive device ownership, qualified MSI lifecycle + VEC_IRQ_DRAIN cross-CPU barrier, multi-root AML routing, and shared ACPI SCI fixed-button handling with task-context thermal/battery polling. Unqualified hardware MSI/MSI-X activation remains refused; physical PC qualification remains pending."
+    },
+    {
+      "id": "M1-09/M1-10",
+      "status": "partial",
+      "tests": [
+        "test-boot.ps1 screenshot check"
+      ],
+      "limitations": "in-kernel software desktop"
+    },
+    {
+      "id": "M1-06",
+      "status": "partial",
+      "tests": [
+        "test-network.ps1",
+        "test-tcp.ps1",
+        "test-https.ps1",
+        "test-nics.ps1",
+        "test-network-tools.ps1"
+      ],
+      "limitations": "IPv4/IPv6, TCP/UDP, DHCP, DNS, TLS 1.3 HTTPS and QEMU NIC drivers (e1000, virtio-net, rtl8139, pcnet) tested in QEMU; physical NICs, Wi-Fi and Bluetooth remain open."
+    },
+    {
+      "id": "M1-07",
+      "status": "partial",
+      "tests": [
+        "test-security.ps1",
+        "test-quota.ps1",
+        "tools/kernel-regressions"
+      ],
+      "limitations": "CSPRNG, Argon2id login, Ed25519 verification, W^X, ASLR, audit and quotas observed; Secure Boot, TPM and HKFS2 disk encryption remain open."
+    },
+    {
+      "id": "M1-08",
+      "status": "partial",
+      "tests": [
+        "kernel: cargo test --lib (update, hkpkg, debpkg)",
+        "tools/kernel-regressions"
+      ],
+      "limitations": "Signed A/B update parser, hk package resolver and Debian 12 Add/Remove Programs UI slice implemented; loader slot selection and non-Debian repos remain open."
+    },
+    {
+      "id": "M1-11",
+      "status": "partial",
+      "tests": [
+        "test-live-usb.ps1",
+        "scripts/test-package.ps1",
+        "kernel: cargo test --lib (installer)"
+      ],
+      "limitations": "Live USB image and pure installer logic verified in QEMU/host tests; physical bare-metal install remains pending."
+    },
+    {
+      "id": "M1-12",
+      "status": "partial",
+      "tests": [
+        "test-userspace.ps1"
+      ],
+      "limitations": "Native hkos_rt runtime and shell verified in QEMU; full external SDK/toolchain remains open."
+    },
+    {
+      "id": "M1-13",
+      "status": "partial",
+      "tests": [
+        "kernel: cargo test --lib (linux_abi)",
+        "test-boot.ps1 (HKOS_LINUX_FSTAT_OK)",
+        "scripts/test-compatibility-windows.ps1"
+      ],
+      "limitations": "Selected static/musl/glibc ELF64 and restricted ELF32 support; fixed low-address non-PIE binaries and full Linux app matrix remain open."
+    },
+    {
+      "id": "M1-14",
+      "status": "partial",
+      "tests": [
+        "kernel: cargo test --lib (pe, win32_gui, win_fmt)",
+        "scripts/test-compatibility-windows.ps1"
+      ],
+      "limitations": "Early PE32/PE32+ loader, CRT/TEB/Win32 probes only; general Windows apps, DirectX, registry, COM and .NET remain open."
+    },
+    {
+      "id": "M1-15..M1-25",
+      "status": "not_implemented",
+      "tests": []
+    },
+    {
+      "id": "M1-26",
+      "status": "partial",
+      "tests": [
+        "scripts/package.ps1",
+        "scripts/test-package.ps1",
+        "scripts/verify-release.ps1"
+      ],
+      "limitations": "Packaging hashes and partial license provenance in LICENSES.md; full SBOM, license audit and physical hardware matrix remain open."
+    },
+    {
+      "id": "M1-T1",
+      "status": "partial",
+      "tests": [
+        "scripts/test-dashboard-selftest.ps1"
+      ],
+      "notes": "Windows dashboard self-test passed 3/3 consecutive runs (scripts/test-dashboard-selftest.ps1); live interactive browser and embedded QEMU preview verification remain open."
+    }
+  ],
+  "ticket001_new_build_01": {
+    "ticket": "001",
+    "status": "verified_virtual",
+    "evidence": "kernel/src/linux.rs",
+    "tests": [
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+      "cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1",
+      "scripts/build-evidence.ps1 -Profile debug",
+      "scripts/build-evidence.ps1 -Profile release",
+      "test-boot.ps1 -NoBuild",
+      "test-userspace.ps1 -NoBuild",
+      "test-bios.ps1 -NoBuild"
+    ],
+    "notes": "Exhaustive Object matching in linux.rs::object_kind, 32-bit fd masking in statx_fd, pure unit test object_fstat_and_statx_cover_all_variants, QEMU fstat_selftest (HKOS_LINUX_FSTAT_OK) across all 9 Object variants + EBADF/EFAULT, and full debug/release builds verified."
+  },
+  "build_qualification_patch_002": {
+    "ticket": "BUILD-01",
+    "status": "partial",
+    "evidence": "docs/patch-002-qualification.md",
+    "tests": [
+      "scripts/build-evidence.ps1",
+      ".github/workflows/build-windows.yml"
+    ],
+    "runtime_verified": false
+  },
+  "patch_003": {
+    "tickets": [
+      "004",
+      "005"
+    ],
+    "status": "partial",
+    "evidence": "docs/patch-003-qualification.md",
+    "runtime_tested": false
+  },
+  "patch036_qualification": {
+    "ticket": "016",
+    "status": "partial",
+    "evidence": "docs/patch-036-qualification.md",
+    "runtime": "pending"
+  },
+  "patch048_qualification": {
+    "ticket": "016",
+    "status": "partial",
+    "evidence": "docs/patch-048-qualification.md",
+    "runtime": "pending"
+  },
+  "patch049_qualification": {
+    "ticket": "016",
+    "status": "partial",
+    "evidence": "docs/patch-049-qualification.md",
+    "runtime": "pending"
+  },
+  "patch065_qualification": {
+    "ticket": "016",
+    "status": "partial",
+    "evidence": "docs/patch-065-qualification.md",
+    "runtime": "QEMU UEFI/BIOS/userspace passed; physical hardware pending"
+  },
+  "ticket017_g01c_live_usb_matrix": {
+    "ticket": "017",
+    "status": "partial",
+    "evidence": "HARDWARE-TEST.md",
+    "tests": [
+      "scripts/package.ps1",
+      "scripts/test-package.ps1",
+      "test-live-usb.ps1",
+      "test-matrix.ps1"
+    ],
+    "notes": "QEMU UEFI/BIOS/xHCI live USB image packaged and verified; boot/recovery checklist and hardware matrix updated; ARM64/Apple silicon kept as separate ports; physical PCs unqualified."
+  },
+  "ticket018_g01d_firmware_eval": {
+    "ticket": "018",
+    "status": "partial",
+    "evidence": "docs/upstream-research.json",
+    "tests": [
+      "cargo test --locked --lib",
+      "cargo test --manifest-path boot-abi/Cargo.toml --locked",
+      "cargo test --manifest-path bios/Cargo.toml --locked --lib",
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+      "test-boot.ps1",
+      "test-bios.ps1"
+    ],
+    "notes": "Evaluated rust-osdev/uefi-rs and rust-osdev/acpi; pinned stable-aml 0.0.3 (Cargo.lock) on Rust 1.95.0; port assumptions tested in host crates and QEMU UEFI/BIOS; physical firmware unqualified."
+  },
+  "ticket019_g01e_boot_info_hardening": {
+    "ticket": "019",
+    "status": "verified_virtual",
+    "evidence": "boot-abi/src/lib.rs",
+    "tests": [
+      "cargo test --manifest-path boot-abi/Cargo.toml --locked",
+      "cargo test --locked --lib",
+      "cargo test --manifest-path bios/Cargo.toml --locked --lib",
+      "test-bad-boot-info.ps1",
+      "test-boot.ps1",
+      "test-bios.ps1"
+    ],
+    "notes": "Hardened BootInfo::valid, mapped-range checks, from_ptr_checked, and descriptor extent/alignment validation across boot-abi, UEFI loader, BIOS loader, and kernel."
+  },
+  "ticket020_g01f_arch_pci_irq_mmio": {
+    "ticket": "020",
+    "status": "partial",
+    "evidence": "kernel/src/pure/aarch64.rs",
+    "tests": [
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+      "test-boot.ps1",
+      "test-nvme.ps1",
+      "test-usb.ps1"
+    ],
+    "notes": "x86-64 PCI/BAR/ECAM/APIC/MMIO foundations verified in QEMU; ARM64 table/ECAM/GIC foundations unit-tested in pure/aarch64.rs; ARM64 runtime and approved physical machines remain pending."
+  },
+  "ticket021_m1_a10_branded_boot": {
+    "ticket": "021",
+    "status": "verified_virtual",
+    "evidence": "kernel/src/ui/boot.rs",
+    "tests": [
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib boot_progress",
+      "scripts/test-package.ps1",
+      "test-live-usb.ps1"
+    ],
+    "notes": "Original HKOS logo + 'by Marco Pascalini' byline, OFL fonts, HKOS_BOOT_BRAND text equivalent, reduced motion, and 320x240..3840x2160 layout verified in preview and live-USB QEMU."
+  },
+  "ticket022_m1_a2_qemu_and_live_usb": {
+    "ticket": "022",
+    "status": "partial",
+    "evidence": "test-live-usb.ps1",
+    "tests": [
+      "test-boot.ps1",
+      "test-live-usb.ps1",
+      "test-usb.ps1",
+      "test-nvme.ps1",
+      "scripts/test-package.ps1"
+    ],
+    "notes": "Windows-hosted QEMU UEFI/BIOS and xHCI live-USB boot with keyboard, mouse, storage, and display verified; physical PCs remain unqualified."
+  },
+  "ticket023_m1_a3_startup_screen": {
+    "ticket": "023",
+    "status": "verified_virtual",
+    "evidence": "kernel/src/ui/boot.rs",
+    "tests": [
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib boot_progress",
+      "test-boot.ps1"
+    ],
+    "notes": "Stage-driven startup screen (Pending/Loading/Ready/Warning/Unavailable/Failed), real progress bar, reduced motion (M), and details on request (D) verified in unit tests and QEMU UEFI."
+  },
+  "ticket026_m1_a8_boot_controls_and_failures": {
+    "ticket": "026",
+    "status": "verified_virtual",
+    "evidence": "kernel/src/ui/boot.rs",
+    "tests": [
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib boot_progress",
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib boot_log",
+      "test-boot.ps1"
+    ],
+    "notes": "Pause/scrollback/live/large-view/save-report controls, pinned LAST_FAIL, panic_screen, and non-blocking serial fallback verified in unit tests and QEMU UEFI."
+  },
+  "ticket027_m1_a9_boot_screen_acceptance": {
+    "ticket": "027",
+    "status": "partial",
+    "evidence": "kernel/src/pure/boot_progress.rs",
+    "tests": [
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib boot_",
+      "test-boot.ps1",
+      "test-live-usb.ps1",
+      "test-kernel-panic.ps1"
+    ],
+    "notes": "Buffering, wrapping, clipping, scrollback, 320x240..3840x2160 layout, QEMU UEFI boot/desktop transition, and panic path verified; physical display profiles remain pending."
+  },
+  "ticket028_core01_scheduler_ipc": {
+    "ticket": "028",
+    "status": "partial",
+    "evidence": "kernel/src/sched.rs",
+    "tests": [
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib sched_policy",
+      "cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1",
+      "test-userspace.ps1",
+      "test-m102.ps1",
+      "test-safety.ps1"
+    ],
+    "notes": "SMP stress, priority inheritance, futex owner-death, RT starvation cap, channel rollback, and exit cleanup verified; concurrent mixed ABI fixture suite (mixsuite) separate."
+  },
+  "ticket029_core02_memory_and_gc": {
+    "ticket": "029",
+    "status": "partial",
+    "evidence": "kernel/src/mm/vmm.rs",
+    "tests": [
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib buddy",
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib srat",
+      "test-userspace.ps1",
+      "test-m102.ps1"
+    ],
+    "notes": "OOM/fork rollback, m103 memory pressure/swap, W^X, 2-node NUMA buddy allocation, and GC/leak tests verified; multithreaded huge-page TLB shootdown exclusion remains."
+  },
+  "ticket030_core03_interrupts_and_acpi": {
+    "ticket": "030",
+    "status": "partial",
+    "evidence": "docs/patch-065-qualification.md",
+    "tests": [
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib msi",
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib pci_route",
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib power_thermal",
+      "cargo test --manifest-path kernel/Cargo.toml --locked --lib pci_res",
+      "test-boot.ps1"
+    ],
+    "notes": "IRQ/MSI lifecycle, bridge routing, SCI, and ACPI thermal/battery decoding verified in host tests and QEMU (boot-512-4, boot-nohpet); physical machine tests remain pending."
+  }
+}

@@ -1,0 +1,24 @@
+[package]
+name = "hkos-ext4"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bitflags = { version = "2", default-features = false }
+unicode-normalization = { version = "0.1", default-features = false }
+
+[dev-dependencies]
+hkos-diskguard = { path = "../tools/diskguard" }
+
+[features]
+cli = []
+
+[profile.dev]
+panic = "abort"
+[profile.release]
+panic = "abort"

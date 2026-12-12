@@ -1,0 +1,1 @@
+Stage 108: default-fiber FLS storage, four APIs, bounded indices, zero on reuse, stub relocation and compile-time arena bounds. Non-null callbacks and fiber switching unsupported. Fixtures built; kernel and guest unverified.

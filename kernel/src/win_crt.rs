@@ -1,0 +1,258 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! msvcrt / ucrt C-runtime subset for the HKOS Windows personality (no Wine): heap, strings, character
+//! classes, number parsing, printf family (pure/win_fmt.rs), stdio FILE streams over HKOS handles,
+//! environment, program arguments, startup (__getmainargs, _initterm) and exit with atexit handlers run in
+//! user mode through windows::run. Unknown CRT functions stop the program with an explicit message.
+use crate::arch::idt::TrapFrame;
+use crate::process::Process;
+use crate::syscall::{copy_in, copy_out};
+use crate::windows::{self as w, arg, cstr, cstr_bytes, get64, heap_alloc, heap_bytes, heap_free, put32, put64, read_units, with, Cont, Finish};
+use alloc::{collections::{BTreeMap, BTreeSet, VecDeque}, string::String, sync::Arc, vec, vec::Vec};
+use hkos_kernel::win_fmt;
+
+#[derive(Default)]
+pub struct Crt {
+    iob: u64, files: BTreeMap<u64, u64>, fbuf: BTreeMap<u64, VecDeque<u8>>, eof: BTreeSet<u64>, atexit: Vec<u64>,
+    args: Option<(u64, u64, u64, u64)>, errno: u64, rand: u64, env_cache: BTreeMap<String, u64>, locale: u64, ints: u64,
+}
+const FILE_SIZE: u64 = 48;
+
+/// printf arguments taken from the call itself (registers, then stack) starting at argument `start`.
+pub struct CallArgs<'a> { p: &'a Process, regs: [u64; 4], rsp: u64, i: u64, flip: bool }
+impl<'a> CallArgs<'a> { pub fn new(p: &'a Process, f: &TrapFrame, start: u64) -> Self { CallArgs { p, regs: [f.r10, f.rdx, f.r8, f.r9], rsp: f.rsp, i: start, flip: false } } }
+impl win_fmt::Args for CallArgs<'_> {
+    fn next(&mut self) -> u64 { let i = self.i; self.i += 1; if i < 4 { self.regs[i as usize] } else { get64(self.p, self.rsp + 0x28 + (i - 4) * 8).unwrap_or(0) } }
+    fn string(&mut self, ptr: u64, wide: bool) -> Option<Vec<u8>> { read_str(self.p, ptr, wide ^ self.flip) }
+}
+/// printf arguments from a Windows x64 va_list (a pointer to consecutive 8-byte slots).
+pub struct VaArgs<'a> { p: &'a Process, ptr: u64, flip: bool }
+impl win_fmt::Args for VaArgs<'_> {
+    fn next(&mut self) -> u64 { let v = get64(self.p, self.ptr).unwrap_or(0); self.ptr += 8; v }
+    fn string(&mut self, ptr: u64, wide: bool) -> Option<Vec<u8>> { read_str(self.p, ptr, wide ^ self.flip) }
+}
+/// Checked argument reader for the secure formatting entry point.
+struct CheckedWideArgs<'a> { p: &'a Process, ptr: u64, failed: bool }
+impl win_fmt::Args for CheckedWideArgs<'_> {
+    fn next(&mut self) -> u64 {
+        let value = match get64(self.p, self.ptr) { Ok(v) => v, Err(_) => { self.failed = true; 0 } };
+        match self.ptr.checked_add(8) { Some(next) => self.ptr = next, None => self.failed = true }
+        value
+    }
+    fn string(&mut self, ptr: u64, wide: bool) -> Option<Vec<u8>> {
+        let s = read_str(self.p, ptr, !wide); if s.is_none() { self.failed = true; } s
+    }
+}
+fn read_str(p: &Process, ptr: u64, wide: bool) -> Option<Vec<u8>> {
+    let u = read_units(p, ptr, wide, win_fmt::MAX_STR).ok()?;
+    Some(if wide { String::from_utf16_lossy(&u).into_bytes() } else { u.into_iter().map(|c| c as u8).collect() })
+}
+fn fmt_of(p: &Process, ptr: u64, wide: bool) -> Result<Vec<u8>, i64> { Ok(if wide { w::cstr_w(p, ptr)?.into_bytes() } else { cstr_bytes(p, ptr, 1 << 16)? }) }
+
+fn iob(p: &Process) -> Result<u64, i64> {
+    let cur = with(p, |s| s.crt.iob); if cur != 0 { return Ok(cur); }
+    let a = heap_alloc(p, FILE_SIZE * 3, true)?; with(p, |s| { s.crt.iob = a; for i in 0..3 { s.crt.files.insert(a + i * FILE_SIZE, i); } }); Ok(a)
+}
+fn fd_of(p: &Process, file: u64) -> Option<u64> { let _ = iob(p); with(p, |s| s.crt.files.get(&file).copied()) }
+fn write_stream(p: &Process, file: u64, data: &[u8]) -> Result<u64, i64> {
+    let Some(fd) = fd_of(p, file) else { return Ok(u64::MAX) };
+    match crate::linux::write_fd(p, fd, data) { Ok(n) => Ok(n as u64), Err(_) => Ok(u64::MAX) }
+}
+fn read_byte(p: &Process, file: u64) -> Option<u8> {
+    let fd = fd_of(p, file)?;
+    if let Some(b) = with(p, |s| s.crt.fbuf.get_mut(&file).and_then(|q| q.pop_front())) { return Some(b); }
+    let d = crate::linux::read_fd(p, fd, 4096).ok()?;
+    if d.is_empty() { with(p, |s| s.crt.eof.insert(file)); return None; }
+    with(p, |s| { let q = s.crt.fbuf.entry(file).or_default(); q.extend(d); q.pop_front() })
+}
+fn set_errno(p: &Process, e: u32) { let a = errno_ptr(p).unwrap_or(0); let _ = put32(p, a, e); }
+fn errno_ptr(p: &Process) -> Result<u64, i64> { let e = with(p, |s| s.crt.errno); if e != 0 { return Ok(e); } let a = heap_alloc(p, 16, true)?; with(p, |s| s.crt.errno = a); Ok(a) }
+fn ints(p: &Process) -> Result<u64, i64> { let e = with(p, |s| s.crt.ints); if e != 0 { return Ok(e); } let a = heap_alloc(p, 64, true)?; with(p, |s| s.crt.ints = a); Ok(a) }
+fn mainargs(p: &Process) -> Result<(u64, u64, u64, u64), i64> {
+    if let Some(a) = with(p, |s| s.crt.args) { return Ok(a); }
+    let (argv, env) = with(p, |s| (s.argv.clone(), s.env.iter().map(|(k, v)| alloc::format!("{}={}", k, v)).collect::<Vec<_>>()));
+    let table = |list: &[String], wide: bool| -> Result<u64, i64> {
+        let arr = heap_alloc(p, (list.len() as u64 + 1) * 8, true)?;
+        for (i, s) in list.iter().enumerate() { let b: Vec<u8> = if wide { s.encode_utf16().flat_map(|u| u.to_le_bytes()).collect() } else { s.as_bytes().to_vec() }; let at = heap_bytes(p, &b)?; put64(p, arr + i as u64 * 8, at)?; }
+        Ok(arr)
+    };
+    let r = (table(&argv, false)?, table(&argv, true)?, table(&env, false)?, table(&env, true)?);
+    let ip = ints(p)?; put32(p, ip, argv.len() as u32)?; put64(p, ip + 8, r.0)?; put64(p, ip + 16, r.1)?;
+    with(p, |s| s.crt.args = Some(r)); Ok(r)
+}
+/// exit(): run atexit handlers (last registered first) in the program, then end it.
+pub(crate) fn exit_with_atexit(p: &Arc<Process>, f: &mut TrapFrame, code: i64) -> Result<u64, i64> {
+    let hs: VecDeque<(u64, [u64; 4])> = with(p, |s| core::mem::take(&mut s.crt.atexit)).into_iter().rev().map(|h| (h, [0; 4])).collect();
+    if hs.is_empty() { w::exit(p.clone(), code) }
+    w::run(p, f, Cont::new(f, hs, Finish::Exit(code)))
+}
+fn strtoi(s: &[u8], base: u32) -> (i128, usize, bool) {
+    let mut i = 0; while i < s.len() && s[i].is_ascii_whitespace() { i += 1; }
+    let mut neg = false; if i < s.len() && (s[i] == b'+' || s[i] == b'-') { neg = s[i] == b'-'; i += 1; }
+    let mut base = base;
+    if (base == 0 || base == 16) && i + 1 < s.len() && s[i] == b'0' && (s[i + 1] | 0x20) == b'x' && s.get(i + 2).is_some_and(|c| c.is_ascii_hexdigit()) { base = 16; i += 2; }
+    else if base == 0 { base = if i < s.len() && s[i] == b'0' { 8 } else { 10 }; }
+    let start = i; let mut v: i128 = 0; let mut over = false;
+    while i < s.len() { let Some(d) = (s[i] as char).to_digit(36).filter(|&d| d < base) else { break }; v = v * base as i128 + d as i128; if v > u64::MAX as i128 { over = true; v = u64::MAX as i128; } i += 1; }
+    if i == start { return (0, 0, false); }
+    (if neg { -v } else { v }, i, over)
+}
+fn cmp_ret(o: core::cmp::Ordering) -> u64 { match o { core::cmp::Ordering::Less => (-1i64) as u64, core::cmp::Ordering::Equal => 0, _ => 1 } }
+fn open_mode(mode: &str) -> (bool, u64, bool) { // (write, disposition, append)
+    let plus = mode.contains('+');
+    match mode.chars().next() { Some('w') => (true, 2, false), Some('a') => (true, 4, true), _ => (plus, 3, false) }
+}
+
+// exports:msvcrt
+pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    let wide = name.starts_with("wcs") || name.starts_with('w') && name.contains("printf") || name.starts_with("_w") || name.starts_with("fw") || name.starts_with("vfw") || name.starts_with("vsw") || name.starts_with("vw");
+    Some((|| -> Result<u64, i64> { match name {
+        "malloc" => heap_alloc(p, a[0], false),
+        "calloc" => { let n = a[0].checked_mul(a[1]).filter(|&n| n < 1 << 32); match n { Some(n) => heap_alloc(p, n, true), None => Ok(0) } }
+        "realloc" => { if a[1] == 0 { heap_free(p, a[0]); return Ok(0); } w::heap_realloc(p, a[0], a[1], false) }
+        "free" => { if a[0] != 0 { heap_free(p, a[0]); } Ok(0) }
+        "_msize" => Ok(with(p, |s| s.heap_live.get(&a[0]).copied()).unwrap_or(u64::MAX)),
+        "memcpy" | "memmove" => { let mut off = 0; let n = a[2].min(1 << 30); let tmp: Vec<Vec<u8>> = { let mut v = Vec::new(); while off < n { let c = (n - off).min(1 << 20); v.push(copy_in(p, a[1] + off, c)?); off += c; } v };
+            let mut off = 0; for b in tmp { copy_out(p, a[0] + off, &b)?; off += b.len() as u64; } Ok(a[0]) }
+        "memset" => { let mut off = 0; let n = a[2].min(1 << 30); let blk = vec![a[1] as u8; n.min(1 << 20) as usize]; while off < n { let c = (n - off).min(1 << 20); copy_out(p, a[0] + off, &blk[..c as usize])?; off += c; } Ok(a[0]) }
+        "memcmp" => { let n = a[2].min(1 << 24); let (x, y) = (copy_in(p, a[0], n)?, copy_in(p, a[1], n)?); Ok(cmp_ret(x.cmp(&y))) }
+        "memchr" => { let n = a[2].min(1 << 24); let b = copy_in(p, a[0], n)?; Ok(b.iter().position(|&c| c == a[1] as u8).map(|i| a[0] + i as u64).unwrap_or(0)) }
+        "strlen" => Ok(cstr_bytes(p, a[0], 1 << 24)?.len() as u64),
+        "strnlen" => Ok(cstr_bytes(p, a[0], a[1].min(1 << 24) as usize)?.len() as u64),
+        "wcslen" => Ok(read_units(p, a[0], true, 1 << 23)?.len() as u64),
+        "strcpy" | "strcat" | "wcscpy" | "wcscat" => {
+            let wd = name.starts_with("wcs"); let src = read_units(p, a[1], wd, 1 << 22)?; let dst = if name.ends_with("cat") { a[0] + read_units(p, a[0], wd, 1 << 22)?.len() as u64 * if wd { 2 } else { 1 } } else { a[0] };
+            let mut b: Vec<u8> = if wd { src.iter().flat_map(|u| u.to_le_bytes()).collect() } else { src.iter().map(|&u| u as u8).collect() }; b.extend_from_slice(if wd { &[0, 0] } else { &[0] }); copy_out(p, dst, &b)?; Ok(a[0]) }
+        "strncpy" => { let n = a[2].min(1 << 24) as usize; let mut s = cstr_bytes(p, a[1], n)?; s.resize(n, 0); copy_out(p, a[0], &s)?; Ok(a[0]) }
+        "strncat" => { let d = cstr_bytes(p, a[0], 1 << 22)?.len() as u64; let mut s = cstr_bytes(p, a[1], a[2].min(1 << 22) as usize)?; s.push(0); copy_out(p, a[0] + d, &s)?; Ok(a[0]) }
+        "strcmp" | "strncmp" | "_stricmp" | "_strnicmp" | "stricmp" | "_strcmpi" | "wcscmp" | "_wcsicmp" => {
+            let wd = name.starts_with("wcs") || name.starts_with("_wcs"); let lim = if name.contains('n') && !name.starts_with("wcs") { a[2].min(1 << 22) as usize } else { 1 << 22 };
+            let (mut x, mut y) = (read_units(p, a[0], wd, lim)?, read_units(p, a[1], wd, lim)?);
+            if name.contains('i') && name != "strcmp" { for v in [&mut x, &mut y] { for c in v.iter_mut() { if (b'A' as u16..=b'Z' as u16).contains(c) { *c += 32; } } } }
+            Ok(cmp_ret(x.cmp(&y))) }
+        "strchr" | "strrchr" => { let s = cstr_bytes(p, a[0], 1 << 22)?; let c = a[1] as u8; if c == 0 { return Ok(a[0] + s.len() as u64); }
+            let pos = if name == "strchr" { s.iter().position(|&x| x == c) } else { s.iter().rposition(|&x| x == c) }; Ok(pos.map(|i| a[0] + i as u64).unwrap_or(0)) }
+        "strstr" => { let (h, n) = (cstr_bytes(p, a[0], 1 << 22)?, cstr_bytes(p, a[1], 1 << 16)?); if n.is_empty() { return Ok(a[0]); } Ok(h.windows(n.len()).position(|x| x == &n[..]).map(|i| a[0] + i as u64).unwrap_or(0)) }
+        "_strdup" | "strdup" => { let s = cstr_bytes(p, a[0], 1 << 22)?; heap_bytes(p, &s) }
+        "toupper" => Ok((a[0] as u8 as char).to_ascii_uppercase() as u64 | if a[0] > 255 { a[0] & !0xFF } else { 0 }),
+        "tolower" => Ok((a[0] as u8 as char).to_ascii_lowercase() as u64 | if a[0] > 255 { a[0] & !0xFF } else { 0 }),
+        "isdigit" | "isalpha" | "isalnum" | "isspace" | "isupper" | "islower" | "isxdigit" | "isprint" | "ispunct" | "iscntrl" => {
+            if a[0] > 255 { return Ok(0); } let c = a[0] as u8;
+            Ok(match name { "isdigit" => c.is_ascii_digit(), "isalpha" => c.is_ascii_alphabetic(), "isalnum" => c.is_ascii_alphanumeric(), "isspace" => c.is_ascii_whitespace() || c == 0x0B, "isupper" => c.is_ascii_uppercase(), "islower" => c.is_ascii_lowercase(), "isxdigit" => c.is_ascii_hexdigit(), "isprint" => (0x20..0x7F).contains(&c), "ispunct" => c.is_ascii_punctuation(), _ => c.is_ascii_control() } as u64) }
+        "atoi" | "atol" => Ok(strtoi(&cstr_bytes(p, a[0], 256)?, 10).0.clamp(i32::MIN as i128, i32::MAX as i128) as i32 as i64 as u64),
+        "atoll" | "_atoi64" => Ok(strtoi(&cstr_bytes(p, a[0], 256)?, 10).0.clamp(i64::MIN as i128, i64::MAX as i128) as i64 as u64),
+        "strtol" | "strtoul" | "strtoll" | "strtoull" | "_strtoi64" | "_strtoui64" => {
+            let s = cstr_bytes(p, a[0], 4096)?; let (v, used, over) = strtoi(&s, a[2] as u32);
+            if a[1] != 0 { put64(p, a[1], a[0] + used as u64)?; }
+            let (lo, hi): (i128, i128) = match name { "strtol" => (i32::MIN as i128, i32::MAX as i128), "strtoul" => (-(u32::MAX as i128), u32::MAX as i128), "strtoll" | "_strtoi64" => (i64::MIN as i128, i64::MAX as i128), _ => (-(u64::MAX as i128), u64::MAX as i128) };
+            if over || v < lo || v > hi { set_errno(p, 34); return Ok(if v < 0 { lo as i64 as u64 } else { hi as u64 }); } // ERANGE
+            Ok(if name.contains('u') { (v as i64 as u64) & if name == "strtoul" { 0xFFFF_FFFF } else { u64::MAX } } else { v as i64 as u64 }) }
+        "abs" | "labs" => Ok((a[0] as u32 as i32).unsigned_abs() as u64), "llabs" | "_abs64" => Ok((a[0] as i64).unsigned_abs()),
+        "printf" | "wprintf" => { let fm = fmt_of(p, a[0], wide)?; let mut ca = CallArgs::new(p, f, 1); ca.flip = wide; let out = win_fmt::format(&fm, &mut ca); let fl = iob(p)? + FILE_SIZE; write_stream(p, fl, &out)?; Ok(out.len() as u64) }
+        "fprintf" | "fwprintf" => { let fm = fmt_of(p, a[1], wide)?; let mut ca = CallArgs::new(p, f, 2); ca.flip = wide; let out = win_fmt::format(&fm, &mut ca); write_stream(p, a[0], &out)?; Ok(out.len() as u64) }
+        "vprintf" | "vwprintf" => { let fm = fmt_of(p, a[0], wide)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: a[1], flip: wide }); let fl = iob(p)? + FILE_SIZE; write_stream(p, fl, &out)?; Ok(out.len() as u64) }
+        "vfprintf" | "vfwprintf" => { let fm = fmt_of(p, a[1], wide)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: a[2], flip: wide }); write_stream(p, a[0], &out)?; Ok(out.len() as u64) }
+        "sprintf" | "snprintf" | "_snprintf" | "vsprintf" | "vsnprintf" | "_vsnprintf" => {
+            let counted = name.contains("nprintf"); let fi = if counted { 2 } else { 1 }; let cap = if counted { a[1] } else { u64::MAX };
+            let fm = fmt_of(p, a[fi], false)?;
+            let out = if name.starts_with('v') || name.starts_with("_v") { win_fmt::format(&fm, &mut VaArgs { p, ptr: a[fi + 1], flip: false }) } else { win_fmt::format(&fm, &mut CallArgs::new(p, f, fi as u64 + 1)) };
+            if cap == 0 { return Ok(out.len() as u64); }
+            let n = (out.len() as u64).min(cap.saturating_sub(if name.starts_with('_') { 0 } else { 1 }));
+            let mut b = out[..n as usize].to_vec(); if n < cap { b.push(0); } copy_out(p, a[0], &b)?;
+            Ok(if name.starts_with('_') && (out.len() as u64) > cap { u64::MAX } else { out.len() as u64 }) }
+        "__stdio_common_vfprintf" | "__stdio_common_vfwprintf" => { let wd = name.contains("vfw"); let fm = fmt_of(p, a[2], wd)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: arg(p, f, 4)?, flip: wd }); write_stream(p, a[1], &out)?; Ok(out.len() as u64) }
+        "__stdio_common_vsprintf" => { let (opts, buf, cap) = (a[0], a[1], a[2]); let fm = fmt_of(p, a[3], false)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: arg(p, f, 5)?, flip: false });
+            if buf == 0 || cap == 0 { return Ok(out.len() as u64); }
+            let n = (out.len() as u64).min(cap - 1); let mut b = out[..n as usize].to_vec(); b.push(0); copy_out(p, buf, &b)?;
+            Ok(if (out.len() as u64) < cap { out.len() as u64 } else if opts & 2 != 0 { out.len() as u64 } else { u64::MAX }) }
+        "__stdio_common_vsnwprintf_s" => {
+            // x64: options, buffer, capacity, count, format, locale, va_list.
+            let (opts, buf, cap, count) = (a[0], a[1], a[2], a[3]);
+            if buf == 0 && cap == 0 && count == 0 { return Ok(0); }
+            let fmt = arg(p, f, 4)?; let locale = arg(p, f, 5)?; let args = arg(p, f, 6)?;
+            if buf == 0 || cap == 0 { set_errno(p, 22); return Ok(u64::MAX); }
+            if fmt == 0 || opts != 0 || locale != 0 { copy_out(p, buf, &[0, 0])?; set_errno(p, 22); return Ok(u64::MAX); }
+            let fm = fmt_of(p, fmt, true)?;
+            if !win_fmt::supported_secure_wide_format(&fm) { copy_out(p, buf, &[0, 0])?; set_errno(p, 22); return Ok(u64::MAX); }
+            let mut reader = CheckedWideArgs { p, ptr: args, failed: false };
+            let out = win_fmt::format(&fm, &mut reader);
+            if reader.failed { copy_out(p, buf, &[0, 0])?; set_errno(p, 22); return Ok(u64::MAX); }
+            let (units, result, error) = win_fmt::secure_wide_ascii(&out, cap, count);
+            if let Some(e) = error { set_errno(p, e); }
+            let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+            copy_out(p, buf, &bytes)?;
+            Ok(result as u64)
+        }
+        "__acrt_iob_func" => Ok(iob(p)? + (a[0] & 3) * FILE_SIZE),
+        "__iob_func" => iob(p),
+        "puts" => { let mut s = cstr_bytes(p, a[0], 1 << 20)?; s.push(b'\n'); let fl = iob(p)? + FILE_SIZE; write_stream(p, fl, &s)?; Ok(0) }
+        "putchar" | "_putch" => { let fl = iob(p)? + FILE_SIZE; write_stream(p, fl, &[a[0] as u8])?; Ok(a[0] & 0xFF) }
+        "fputs" => { let s = cstr_bytes(p, a[0], 1 << 20)?; Ok(if write_stream(p, a[1], &s)? == u64::MAX { u64::MAX } else { 0 }) }
+        "fputc" | "putc" => Ok(if write_stream(p, a[1], &[a[0] as u8])? == u64::MAX { u64::MAX } else { a[0] & 0xFF }),
+        "fwrite" => { let n = a[1].saturating_mul(a[2]).min(1 << 26); if n == 0 { return Ok(0); } let mut off = 0; while off < n { let c = (n - off).min(1 << 20); let b = copy_in(p, a[0] + off, c)?; if write_stream(p, a[3], &b)? == u64::MAX { break; } off += c; } Ok(off / a[1].max(1)) }
+        "fflush" => Ok(0),
+        "fopen" | "_wfopen" | "fopen_s" | "_wfopen_s" => {
+            let s_ = name.ends_with("_s"); let (pn, pm) = if s_ { (a[1], a[2]) } else { (a[0], a[1]) };
+            let (path, mode) = (w::win_path(p, &cstr(p, pn, wide)?), cstr(p, pm, wide)?); let (wr, disp, app) = open_mode(&mode);
+            let r = w::open_path(p, &path, wr, disp)?;
+            let fd = match r { Ok(fd) => fd, Err(_) => { set_errno(p, 2); if s_ { put64(p, a[0], 0)?; return Ok(2); } return Ok(0) } };
+            if app { if let Some(of) = w::file_of(p, w::fd2h(fd)) { of.seek(of.node.size()); } }
+            let fl = heap_alloc(p, FILE_SIZE, true)?; with(p, |s| s.crt.files.insert(fl, fd)); if s_ { put64(p, a[0], fl)?; return Ok(0); } Ok(fl) }
+        "fclose" => { let Some(fd) = with(p, |s| { s.crt.fbuf.remove(&a[0]); s.crt.eof.remove(&a[0]); s.crt.files.remove(&a[0]) }) else { return Ok(u64::MAX) }; if fd > 2 { let _ = p.handles.lock().remove(fd); heap_free(p, a[0]); } Ok(0) }
+        "fread" => { let n = a[1].saturating_mul(a[2]).min(1 << 26); let mut got = Vec::new(); while (got.len() as u64) < n { match read_byte(p, a[3]) { Some(b) => got.push(b), None => break } if got.len() % 65536 == 0 { copy_out(p, a[0] + got.len() as u64 - 65536, &got[got.len() - 65536..])?; } }
+            let done = got.len() / 65536 * 65536; copy_out(p, a[0] + done as u64, &got[done..])?; Ok(got.len() as u64 / a[1].max(1)) }
+        "fgets" => { let cap = (a[1] as u32 as i32).max(0) as usize; if cap == 0 { return Ok(0); } let mut v = Vec::new();
+            while v.len() + 1 < cap { match read_byte(p, a[2]) { Some(b) => { v.push(b); if b == b'\n' { break; } } None => break } }
+            if v.is_empty() { return Ok(0); } v.push(0); copy_out(p, a[0], &v)?; Ok(a[0]) }
+        "fgetc" | "getc" => Ok(read_byte(p, a[0]).map(|b| b as u64).unwrap_or(u64::MAX & 0xFFFF_FFFF)),
+        "getchar" => { let fl = iob(p)?; Ok(read_byte(p, fl).map(|b| b as u64).unwrap_or(0xFFFF_FFFF)) }
+        "ungetc" => { if a[0] as u32 == u32::MAX { return Ok(0xFFFF_FFFF); } with(p, |s| s.crt.fbuf.entry(a[1]).or_default().push_front(a[0] as u8)); Ok(a[0] & 0xFF) }
+        "feof" => Ok(with(p, |s| s.crt.eof.contains(&a[0])) as u64), "ferror" => Ok(0), "clearerr" => { with(p, |s| s.crt.eof.remove(&a[0])); Ok(0) }
+        "fseek" | "_fseeki64" | "rewind" => { let Some(fd) = fd_of(p, a[0]) else { return Ok(u64::MAX) }; let Some(of) = w::file_of(p, w::fd2h(fd)) else { return Ok(u64::MAX) };
+            let (off, how) = if name == "rewind" { (0, 0) } else { (if name == "fseek" { a[1] as u32 as i32 as i64 } else { a[1] as i64 }, a[2]) };
+            let cur = *of.pos.lock() as i64 - with(p, |s| s.crt.fbuf.get(&a[0]).map(|q| q.len()).unwrap_or(0)) as i64;
+            let np = match how { 0 => off, 1 => cur + off, 2 => of.node.size() as i64 + off, _ => return Ok(u64::MAX) }; if np < 0 { return Ok(u64::MAX); }
+            of.seek(np as usize); with(p, |s| { s.crt.fbuf.remove(&a[0]); s.crt.eof.remove(&a[0]); }); Ok(0) }
+        "ftell" | "_ftelli64" => { let Some(fd) = fd_of(p, a[0]) else { return Ok(u64::MAX) }; let Some(of) = w::file_of(p, w::fd2h(fd)) else { return Ok(u64::MAX) };
+            let pos = *of.pos.lock() as u64; Ok(pos.saturating_sub(with(p, |s| s.crt.fbuf.get(&a[0]).map(|q| q.len()).unwrap_or(0)) as u64)) }
+        "remove" | "_unlink" | "_wremove" | "_wunlink" => { let path = w::win_path(p, &cstr(p, a[0], wide)?); match crate::fs::remove_as(&path, p.uid, p.gid) { Ok(()) => Ok(0), Err(_) => { set_errno(p, 2); Ok(u64::MAX) } } }
+        "rename" | "_wrename" => { let (s_, d) = (w::win_path(p, &cstr(p, a[0], wide)?), w::win_path(p, &cstr(p, a[1], wide)?)); match crate::linux::rename(p, &s_, &d, true) { Ok(_) => Ok(0), Err(_) => { set_errno(p, 13); Ok(u64::MAX) } } }
+        "_write" => { let b = copy_in(p, a[1], (a[2] as u32 as u64).min(1 << 20))?; Ok(crate::linux::write_fd(p, a[0] as u32 as u64, &b).map(|n| n as u64).unwrap_or(u64::MAX)) }
+        "_read" => match crate::linux::read_fd(p, a[0] as u32 as u64, (a[2] as u32 as usize).min(1 << 20)) { Ok(d) => { copy_out(p, a[1], &d)?; Ok(d.len() as u64) } Err(_) => Ok(u64::MAX) },
+        "_close" => Ok(if (a[0] as u32) > 2 && p.handles.lock().remove(a[0] as u32 as u64).is_ok() { 0 } else { u64::MAX }),
+        "_isatty" => Ok(matches!(p.handles.lock().get(a[0] as u32 as u64, 0).map(|h| h.obj), Ok(crate::process::Object::Console)) as u64),
+        "_fileno" => Ok(fd_of(p, a[0]).unwrap_or(u64::MAX)),
+        "_setmode" => Ok(0x4000), // _O_TEXT
+        "getenv" => { let k = cstr_a(p, a[0])?; let Some(v) = w::getenv(p, &k) else { return Ok(0) };
+            if let Some(&at) = with(p, |s| s.crt.env_cache.get(&k).copied()).as_ref() { if cstr_a(p, at).ok().as_deref() == Some(v.as_str()) { return Ok(at); } }
+            let at = heap_bytes(p, v.as_bytes())?; with(p, |s| s.crt.env_cache.insert(k, at)); Ok(at) }
+        "exit" => exit_with_atexit(p, f, a[0] as u32 as i32 as i64),
+        "_exit" | "_Exit" | "quick_exit" => w::exit(p.clone(), a[0] as u32 as i32 as i64),
+        "abort" => { let _ = crate::linux::write_fd(p, 2, b"\nThis application has requested the Runtime to terminate it in an unusual way.\n"); w::exit(p.clone(), 3) }
+        "_amsg_exit" => w::exit(p.clone(), 255),
+        "atexit" | "_onexit" | "_crt_atexit" => { with(p, |s| if s.crt.atexit.len() < 256 { s.crt.atexit.push(a[0]); }); Ok(if name == "_onexit" { a[0] } else { 0 }) }
+        "_cexit" | "_c_exit" => { let hs: VecDeque<(u64, [u64; 4])> = with(p, |s| core::mem::take(&mut s.crt.atexit)).into_iter().rev().map(|h| (h, [0; 4])).collect(); w::run(p, f, Cont::new(f, hs, Finish::Value(0))) }
+        "_initterm" | "_initterm_e" => { let n = (a[1].saturating_sub(a[0]) / 8).min(4096); let raw = copy_in(p, a[0], n * 8)?;
+            let steps: VecDeque<(u64, [u64; 4])> = raw.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).filter(|&x| x != 0).map(|x| (x, [0; 4])).collect();
+            let mut c = Cont::new(f, steps, Finish::Value(0)); c.stop_nonzero = name == "_initterm_e"; w::run(p, f, c) }
+        "__getmainargs" | "__wgetmainargs" => { let (av, wav, ev, wev) = mainargs(p)?; let n = with(p, |s| s.argv.len()) as u32;
+            put32(p, a[0], n)?; let wd = name.starts_with("__w"); put64(p, a[1], if wd { wav } else { av })?; put64(p, a[2], if wd { wev } else { ev })?; Ok(0) }
+        "__p___argc" => { mainargs(p)?; ints(p) }
+        "__p___argv" => { mainargs(p)?; Ok(ints(p)? + 8) }
+        "__p___wargv" => { mainargs(p)?; Ok(ints(p)? + 16) }
+        "_initialize_narrow_environment" | "_initialize_wide_environment" | "_configure_narrow_argv" | "_configure_wide_argv" | "_set_app_type" | "__set_app_type" | "__setusermatherr" | "_set_fmode" | "_set_new_mode" | "_configthreadlocale" | "_seh_filter_exe" | "_set_invalid_parameter_handler" | "__lconv_init" => { if name.starts_with("_configure") { mainargs(p)?; } Ok(0) }
+        "_get_initial_narrow_environment" => Ok(mainargs(p)?.2), "_get_initial_wide_environment" => Ok(mainargs(p)?.3),
+        "__p__commode" => Ok(ints(p)? + 24), "__p__fmode" => Ok(ints(p)? + 28),
+        "_controlfp" | "_controlfp_s" | "__control87_2" => { if name == "_controlfp_s" { put32(p, a[0], 0x9001F)?; return Ok(0); } Ok(0x9001F) }
+        "_errno" => errno_ptr(p),
+        "signal" => Ok(0),
+        "time" | "_time64" => { let t = crate::drivers::rtc::unix_now().unwrap_or(0); put64(p, a[0], t)?; Ok(t) }
+        "clock" => Ok(crate::time::uptime_ms() & 0x7FFF_FFFF),
+        "srand" => { with(p, |s| s.crt.rand = a[0] as u32 as u64); Ok(0) }
+        "rand" => Ok(with(p, |s| { s.crt.rand = (s.crt.rand.wrapping_mul(214013).wrapping_add(2531011)) & 0xFFFF_FFFF; (s.crt.rand >> 16) & 0x7FFF })),
+        "setlocale" => { let l = with(p, |s| s.crt.locale); if l != 0 { return Ok(l); } let at = heap_bytes(p, b"C")?; with(p, |s| s.crt.locale = at); Ok(at) }
+        "strerror" => { let m: &[u8] = match a[0] as u32 { 0 => b"No error", 2 => b"No such file or directory", 12 => b"Not enough space", 13 => b"Permission denied", 22 => b"Invalid argument", 34 => b"Result too large", _ => b"Unknown error" }; heap_bytes(p, m) }
+        _ => Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+fn cstr_a(p: &Process, ptr: u64) -> Result<String, i64> { w::cstr_a(p, ptr) }

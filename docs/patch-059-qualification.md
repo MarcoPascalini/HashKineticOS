@@ -1,0 +1,2 @@
+# Patch 059 qualification
+Registry ownership checked under lock before retrieval or consumption; lock order registry then APIC completion. Exact live token required. Missing result does not cancel; successful consume clears token and result atomically under completion lock. UI remains non-consuming. Added owner, malformed token and retired-vector assertions. No production requester, drain proof, or activation. Rust compilation, concurrent lifecycle tests and QEMU pending.

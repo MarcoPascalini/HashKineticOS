@@ -1,0 +1,2 @@
+# Patch 32
+Removed legacy 128 GiB format and mount policy checks; structural u32 block limit remains. Existing sparse 4/8/12/16 TB tests and power-loss tests now use public format/mount paths. Large media remain unqualified; no automatic migration or formatting policy change. Added experimental checksummed internal index-node codec, with bounded ordered child intervals, member/generation/address binding and duplicate/self child rejection. No tree traversal, cross-node validation or persistence yet. Drive Properties updated. Rust/VM tests not executed in this environment.

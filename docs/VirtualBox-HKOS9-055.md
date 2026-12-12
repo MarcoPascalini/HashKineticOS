@@ -1,0 +1,2 @@
+# Patch 055
+Conservative DISPI probe accepts implicit virtual width and missing LFB enable bit when active geometry, BGR format and BAR match. Mode programming explicitly enables LFB; failed readback restores prior register flags and virtual width. Single-mode dialog identifies active backend. No VMSVGA driver or full EFI reinitialization. Test VBoxSVGA EFI at 1024x768, select 1280x720, verify preview and timeout rollback, then keep. If still firmware-only, collect serial log. No compiler or VM test performed.

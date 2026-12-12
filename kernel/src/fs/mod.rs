@@ -1,0 +1,793 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! Virtual filesystem: an in-memory namespace backed by initramfs or HKFS2.
+//! HKFS2 file contents are lazy: metadata is mounted at boot and data is read on first access.
+pub mod tar;
+pub mod persist;
+pub mod foreign;
+pub static DIRTY: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+fn touch() { DIRTY.fetch_add(1, core::sync::atomic::Ordering::Relaxed); }
+use crate::sync::SpinLock;
+static USAGE: SpinLock<BTreeMap<u32, u64>> = SpinLock::new(BTreeMap::new());
+pub const USER_QUOTA: u64 = 64 * 1024 * 1024;
+/// All sessions use a RAM-scaled logical per-user quota, not a preallocation.
+pub fn user_quota() -> u64 {
+    let total = crate::mm::frame::stats().total.saturating_mul(4096);
+    (total / 4).clamp(USER_QUOTA, 4 * 1024 * 1024 * 1024)
+}
+fn reserve_growth(bytes: usize) -> Result<(), FsError> {
+    let free = crate::mm::frame::stats().free.saturating_mul(4096);
+    // Leave room for the kernel, UI and applications; this is a best-effort guard.
+    if (bytes as u64).saturating_mul(2).saturating_add(128 * 1024 * 1024) > free { return Err(FsError::Quota); }
+    Ok(())
+}
+/// Account a change in logical file size, including shrinkage. Overwrites must
+/// pass the unchanged size, not the write endpoint. Root remains quota-exempt.
+pub fn charge(uid: u32, old: usize, new: usize) -> Result<(), FsError> {
+    if uid == 0 || new == old { return Ok(()); }
+    let mut u = USAGE.lock(); let used = u.get(&uid).copied().unwrap_or(0);
+    let next = hkos_kernel::quota::adjusted(used, old, new, user_quota()).ok_or(FsError::Quota)?;
+    u.insert(uid, next); Ok(())
+}
+fn account_restore(uid: u32, size: usize) { let mut u = USAGE.lock(); let used = u.get(&uid).copied().unwrap_or(0); u.insert(uid, used.saturating_add(size as u64)); }
+/// Quota policy: the file owner pays for its logical size, whoever writes it
+/// (matching mapped writeback). Trash keeps the charge; permanent deletion
+/// releases it immediately, even if a process still holds the file open.
+fn release_owner(node: &Node) { if !node.is_dir() { let _ = charge(node.uid, node.size(), 0); } }
+pub fn quota_available(uid: u32) -> u64 { if uid == 0 { u64::MAX } else { user_quota().saturating_sub(USAGE.lock().get(&uid).copied().unwrap_or(0)) } }
+pub fn quota_info(uid: u32) -> String {
+    let used = USAGE.lock().get(&uid).copied().unwrap_or(0);
+    alloc::format!("uid={} used={} quota={} available={}\n", uid, used, user_quota(), user_quota().saturating_sub(used))
+}
+
+use alloc::{collections::BTreeMap, string::{String, ToString}, sync::Arc, vec::Vec};
+use core::ops::{Deref, DerefMut};
+
+pub struct FileData {
+    pub bytes: Vec<u8>,
+    pub backing: Option<u32>,
+    pub secondary: Option<foreign::SecondaryFile>,
+    pub loaded: bool,
+    pub size_hint: usize,
+}
+impl Deref for FileData { type Target = Vec<u8>; fn deref(&self) -> &Vec<u8> { &self.bytes } }
+impl DerefMut for FileData { fn deref_mut(&mut self) -> &mut Vec<u8> { &mut self.bytes } }
+
+pub enum Kind { Dir(SpinLock<BTreeMap<String, Arc<Node>>>), File(SpinLock<FileData>) }
+pub struct Node {
+    pub kind: Kind,
+    pub readonly: bool,
+    pub uid: u32,
+    pub gid: u32,
+    pub mode: SpinLock<u16>,
+}
+/// Symbolic links are file nodes whose contents are the target path and whose mode carries
+/// MODE_SYMLINK (kept in HKFS2's mode field, so links persist). The VFS itself never follows them;
+/// the Linux personality resolves them (native HKOS programs see a small file).
+pub const MODE_SYMLINK: u16 = 0o100000;
+/// Hard links share one Node under several names. HKFS2 stores one record per path, so every name
+/// after the first is persisted as a marker file (mode MODE_HARDLINK, contents = first path) that
+/// mount turns back into the shared node. LINKS counts the extra names per node (nlink - 1).
+pub const MODE_HARDLINK: u16 = 0o040000;
+static LINKS: SpinLock<BTreeMap<usize, u32>> = SpinLock::new(BTreeMap::new());
+fn node_key(n: &Arc<Node>) -> usize { Arc::as_ptr(n) as usize }
+/// Number of names a node has (Linux st_nlink).
+pub fn nlink(n: &Arc<Node>) -> u32 { if n.is_dir() { 2 } else { 1 + LINKS.lock().get(&node_key(n)).copied().unwrap_or(0) } }
+/// Give an existing file a second name (link(2)): same data, owner and mode under both names.
+pub fn link_as(old: &str, new: &str, uid: u32, gid: u32) -> Result<(), FsError> {
+    traverse(old, uid, gid)?; let n = lookup(old)?;
+    if n.is_dir() { return Err(FsError::IsDir); }
+    if n.readonly { return Err(FsError::ReadOnly); }
+    writable_parent(new, uid, gid)?;
+    link_node(new, n)
+}
+/// Kernel-only (mount): attach `node` under `path`.
+pub fn link_node(path: &str, node: Arc<Node>) -> Result<(), FsError> {
+    let k = node_key(&node);
+    insert(path, node, false)?;
+    *LINKS.lock().entry(k).or_insert(0) += 1; Ok(())
+}
+impl Node {
+    pub fn is_dir(&self) -> bool { matches!(self.kind, Kind::Dir(_)) }
+    pub fn is_symlink(&self) -> bool { !self.is_dir() && *self.mode.lock() & MODE_SYMLINK != 0 }
+    /// Target of a symbolic link node.
+    pub fn link_target(&self) -> Option<String> {
+        if !self.is_symlink() || self.ensure_loaded().is_err() { return None; }
+        match &self.kind { Kind::File(d) => String::from_utf8(d.lock().bytes.clone()).ok(), _ => None }
+    }
+    /// Names and directory flags of a directory node's children.
+    pub fn children(&self) -> Vec<(String, bool)> { match &self.kind { Kind::Dir(c) => c.lock().iter().map(|(k, v)| (k.clone(), v.is_dir())).collect(), _ => Vec::new() } }
+    pub fn size(&self) -> usize {
+        match &self.kind {
+            Kind::File(d) => { let d = d.lock(); if d.loaded { d.bytes.len() } else { d.size_hint } },
+            Kind::Dir(c) => c.lock().len(),
+        }
+    }
+    pub fn backing(&self) -> Option<u32> { match &self.kind { Kind::File(d) => d.lock().backing, _ => None } }
+    pub fn loaded(&self) -> bool { match &self.kind { Kind::File(d) => d.lock().loaded, _ => true } }
+    pub fn ensure_loaded(&self) -> Result<(), FsError> {
+        let Kind::File(file) = &self.kind else { return Ok(()); };
+        let secondary = file.lock().secondary;
+        if let Some(handle) = secondary {
+            let mut data = Vec::new();
+            while data.len() < handle.size { let chunk = handle.read(data.len(), 65536)?; if chunk.is_empty() { return Err(FsError::Io); } data.extend_from_slice(&chunk); }
+            let mut f = file.lock(); f.bytes = data; f.loaded = true; return Ok(());
+        }
+        let backing = { let f = file.lock(); if f.loaded { return Ok(()); } f.backing };
+        let Some(ino) = backing else {
+            let mut f = file.lock(); f.loaded = true; f.size_hint = f.bytes.len(); return Ok(());
+        };
+        let data = crate::fs::persist::read_backing(ino).ok_or(FsError::Io)?;
+        let mut f = file.lock();
+        // A concurrent writer may have loaded and changed the file while I/O was in flight.
+        if !f.loaded { f.bytes = data; f.loaded = true; f.size_hint = f.bytes.len(); }
+        Ok(())
+    }
+    pub fn set_backing(&self, ino: u32) {
+        if let Kind::File(f) = &self.kind { let mut f = f.lock(); f.backing = Some(ino); f.size_hint = f.bytes.len(); }
+    }
+}
+
+static ROOT: SpinLock<Option<Arc<Node>>> = SpinLock::new(None);
+fn root() -> Arc<Node> { ROOT.lock().as_ref().unwrap().clone() }
+fn new_dir(readonly: bool) -> Arc<Node> {
+    Arc::new(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o755 }) })
+}
+fn new_file(data: Vec<u8>, readonly: bool) -> Arc<Node> {
+    let size = data.len();
+    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: data, backing: None, secondary: None, loaded: true, size_hint: size })), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o644 }) })
+}
+pub fn lazy_file(ino: u32, size: usize) -> Arc<Node> {
+    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false, uid: 1000, gid: 1000, mode: SpinLock::new(0o644) })
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum FsError { NotFound, NotDir, IsDir, Exists, ReadOnly, Invalid, Io, Quota }
+impl FsError {
+    pub fn errno(self) -> i64 {
+        use crate::syscall::*;
+        match self { FsError::NotFound => ENOENT, FsError::NotDir => ENOTDIR, FsError::IsDir => EISDIR, FsError::Exists => EEXIST, FsError::ReadOnly => EPERM, FsError::Invalid => EINVAL, FsError::Io => EIO, FsError::Quota => ENOSPC }
+    }
+}
+
+pub fn components(path: &str) -> Result<Vec<&str>, FsError> {
+    if !path.starts_with('/') { return Err(FsError::Invalid); }
+    let mut out = Vec::new();
+    for c in path.split('/') {
+        match c { "" | "." => {}, ".." => { out.pop(); }, c if c.len() > 255 => return Err(FsError::Invalid), c => out.push(c) }
+    }
+    Ok(out)
+}
+
+pub fn lookup(path: &str) -> Result<Arc<Node>, FsError> {
+    let mut n = root();
+    for c in components(path)? {
+        let next = match &n.kind { Kind::Dir(ch) => ch.lock().get(c).cloned().ok_or(FsError::NotFound)?, Kind::File(_) => return Err(FsError::NotDir) };
+        n = next;
+    }
+    Ok(n)
+}
+fn parent_of(path: &str) -> Result<(Arc<Node>, String), FsError> {
+    let mut c = components(path)?;
+    let name = c.pop().ok_or(FsError::Invalid)?.to_string();
+    let mut n = root();
+    for part in c {
+        let next = match &n.kind { Kind::Dir(ch) => ch.lock().get(part).cloned().ok_or(FsError::NotFound)?, Kind::File(_) => return Err(FsError::NotDir) };
+        n = next;
+    }
+    Ok((n, name))
+}
+fn insert(path: &str, node: Arc<Node>, system: bool) -> Result<Arc<Node>, FsError> {
+    let (p, name) = parent_of(path)?;
+    if p.readonly && !system { return Err(FsError::ReadOnly); }
+    match &p.kind {
+        Kind::Dir(ch) => { let mut ch = ch.lock(); if ch.contains_key(&name) { return Err(FsError::Exists); } ch.insert(name, node.clone()); touch(); Ok(node) }
+        Kind::File(_) => Err(FsError::NotDir),
+    }
+}
+pub fn mkdir(path: &str) -> Result<(), FsError> { insert(path, new_dir(false), false).map(|_| ()) }
+fn owned(mut n: Node, uid: u32, gid: u32) -> Arc<Node> { n.uid = uid; n.gid = gid; Arc::new(n) }
+fn new_dir_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o755) }, uid, gid) }
+fn new_file_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: None, secondary: None, loaded: true, size_hint: 0 })), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o644) }, uid, gid) }
+/// Create a symbolic link owned by the caller (checked like file creation).
+pub fn symlink_as(path: &str, target: &str, uid: u32, gid: u32) -> Result<(), FsError> {
+    if target.is_empty() || target.len() > 4095 || target.contains('\0') { return Err(FsError::Invalid); }
+    writable_parent(path, uid, gid)?;
+    let n = new_file_as(uid, gid);
+    if let Kind::File(d) = &n.kind { let mut d = d.lock(); d.bytes = target.as_bytes().to_vec(); d.size_hint = target.len(); }
+    *n.mode.lock() = MODE_SYMLINK | 0o777;
+    account_restore(uid, 0);
+    insert(path, n, false).map(|_| ())
+}
+/// Read-only symbolic link from the initramfs.
+pub fn add_system_symlink(path: &str, target: &str) -> Result<(), FsError> {
+    if let Some(i) = path.rfind('/') { if i > 0 { mkdir_p_system(&path[..i], true); } }
+    let n = new_file(target.as_bytes().to_vec(), true); *n.mode.lock() = MODE_SYMLINK | 0o777;
+    insert(path, n, true).map(|_| ())
+}
+/// Detached read-only nodes for synthetic trees such as the Linux /proc view (never inserted in the VFS).
+pub fn memory_file(data: Vec<u8>, mode: u16) -> Arc<Node> { let n = new_file(data, true); *n.mode.lock() = mode; n }
+pub fn memory_dir(children: Vec<(String, Arc<Node>)>) -> Arc<Node> { let d = new_dir(true); if let Kind::Dir(c) = &d.kind { c.lock().extend(children); } d }
+/// Detached writable file for memfd_create (lives in RAM, never in the namespace; quota-exempt owner).
+pub fn anon_file() -> Arc<Node> { let n = new_file_as(0, 0); *n.mode.lock() = 0o666; n }
+pub fn create(path: &str) -> Result<Arc<Node>, FsError> { insert(path, new_file(Vec::new(), false), false) }
+pub fn mkdir_p_system(path: &str, readonly: bool) {
+    let mut cur = String::new();
+    if let Ok(c) = components(path) { for part in c { cur.push('/'); cur.push_str(part); if lookup(&cur).is_err() { let _ = insert(&cur, new_dir(readonly), true); } } }
+}
+/// Publish a fully staged read-only import in one namespace insertion.
+pub fn publish_readonly_tree(path: &str, entries: Vec<foreign::SecondaryEntry>) -> Result<(), FsError> {
+    fn build(entries: Vec<foreign::SecondaryEntry>) -> Arc<Node> {
+        let dir = new_dir(true);
+        if let Kind::Dir(children) = &dir.kind {
+            let mut children = children.lock();
+            for e in entries {
+                children.insert(e.name, if let Some(handle) = e.file {
+                    let n = new_file(Vec::new(), true);
+                    if let Kind::File(f) = &n.kind { let mut f = f.lock(); f.secondary = Some(handle); f.loaded = false; f.size_hint = handle.size; }
+                    n
+                } else { build(e.children) });
+            }
+        }
+        dir
+    }
+    if !path.starts_with("/mnt/") { return Err(FsError::Invalid); }
+    insert(path, build(entries), true).map(|_| ())
+}
+pub fn add_system_file(path: &str, data: Vec<u8>, readonly: bool) -> Result<(), FsError> {
+    if let Some(i) = path.rfind('/') { if i > 0 { mkdir_p_system(&path[..i], readonly); } }
+    insert(path, new_file(data, readonly), true).map(|_| ())
+}
+pub fn add_lazy_file(path: &str, ino: u32, size: usize, mode: u16, uid: u32, gid: u32) -> Result<(), FsError> {
+    if let Some(i) = path.rfind('/') { if i > 0 { mkdir_p_system(&path[..i], false); } }
+    account_restore(uid, size);
+    if let Ok(existing) = lookup(path) {
+        if existing.readonly { return Err(FsError::Exists); }
+        if let Kind::File(f) = &existing.kind {
+            *f.lock() = FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size };
+            if mode != 0 { *existing.mode.lock() = mode & (0o777 | MODE_SYMLINK); }
+            return Ok(());
+        }
+        return Err(FsError::Exists);
+    }
+    let node = Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false,
+        uid: if mode == 0 { 1000 } else { uid }, gid: if mode == 0 { 1000 } else { gid }, mode: SpinLock::new(if mode == 0 { 0o644 } else { mode & (0o777 | MODE_SYMLINK) }) });
+    insert(path, node, true).map(|_| ())
+}
+pub fn read_all(path: &str) -> Result<Vec<u8>, FsError> {
+    let n = lookup(path)?; n.ensure_loaded()?;
+    match &n.kind { Kind::File(d) => Ok(d.lock().bytes.clone()), Kind::Dir(_) => Err(FsError::IsDir) }
+}
+pub fn list(path: &str) -> Result<Vec<(String, bool, usize)>, FsError> {
+    let n = lookup(path)?;
+    match &n.kind { Kind::Dir(ch) => Ok(ch.lock().iter().map(|(k, v)| (k.clone(), v.is_dir(), v.size())).collect()), Kind::File(_) => Err(FsError::NotDir) }
+}
+pub fn list_as(path: &str, uid: u32, gid: u32) -> Result<Vec<(String, bool, usize)>, FsError> {
+    traverse(path, uid, gid)?; let n = lookup(path)?;
+    if !n.is_dir() { return Err(FsError::NotDir); }
+    if !allowed(&n, uid, gid, 4) { return Err(FsError::ReadOnly); }
+    let mut entries = list(path)?;
+    if let Some(live) = foreign::directory_entries(&alloc::format!("/{}", components(path)?.join("/"))) {
+        let live = live?;
+        // Keep only authorized imported nodes until live node creation is implemented.
+        entries.retain_mut(|(name, dir, size)| {
+            if let Some((_, _, current_size)) = live.iter().find(|(current, is_dir, _)| current == name && is_dir == dir) {
+                *size = *current_size; true
+            } else { false }
+        });
+    }
+    Ok(entries)
+}
+/// Kernel-only: create a directory owned by `uid` without checking the caller (account homes).
+pub fn mkdir_owned_system(path: &str, uid: u32, gid: u32) -> Result<(), FsError> { insert(path, new_dir_as(uid, gid), false).map(|_| ()) }
+pub fn mkdir_as(path: &str, uid: u32, gid: u32) -> Result<(), FsError> {
+    mkdir_as_mode(path, uid, gid, 0o755)
+}
+pub fn mkdir_as_mode(path: &str, uid: u32, gid: u32, mode: u16) -> Result<(), FsError> {
+    writable_parent(path, uid, gid)?;
+    let node = new_dir_as(uid, gid); *node.mode.lock() = mode & 0o777;
+    insert(path, node, false).map(|_| ())
+}
+pub fn remove_as(path: &str, uid: u32, gid: u32) -> Result<(), FsError> {
+    writable_parent(path, uid, gid)?; remove(path)
+}
+/// Atomically rename a file or same-parent directory within the in-memory namespace.
+/// Locks both parent directories in address order; failed validation changes neither name.
+pub fn rename_file_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: bool) -> Result<(), FsError> {
+    writable_parent(src, uid, gid)?;
+    writable_parent(dst, uid, gid)?;
+    let (sp, sn) = parent_of(src)?;
+    let (dp, dn) = parent_of(dst)?;
+    let (Kind::Dir(sc), Kind::Dir(dc)) = (&sp.kind, &dp.kind) else { return Err(FsError::NotDir); };
+    fn validate(source: &Arc<Node>, dest: Option<&Arc<Node>>, noreplace: bool) -> Result<bool, FsError> {
+        if source.readonly { return Err(FsError::ReadOnly); }
+        if let Some(d) = dest {
+            if noreplace { return Err(FsError::Exists); }
+            if d.is_dir() || source.is_dir() { return Err(FsError::IsDir); }
+            if d.readonly { return Err(FsError::ReadOnly); }
+            if Arc::ptr_eq(source, d) { return Ok(false); }
+        }
+        Ok(true)
+    }
+    let removed = if Arc::ptr_eq(&sp, &dp) {
+        let mut children = sc.lock();
+        let source = children.get(&sn).cloned().ok_or(FsError::NotFound)?;
+        if sn == dn { return if noreplace { Err(FsError::Exists) } else { Ok(()) }; }
+        if !validate(&source, children.get(&dn), noreplace)? { return Ok(()); }
+        children.remove(&sn);
+        children.insert(dn, source)
+    } else {
+        // All cross-directory renames acquire locks in the same order.
+        let (first, second, source_first) = if node_key(&sp) < node_key(&dp) { (sc, dc, true) } else { (dc, sc, false) };
+        let mut a = first.lock(); let mut b = second.lock();
+        let (source_children, dest_children) = if source_first { (&mut *a, &mut *b) } else { (&mut *b, &mut *a) };
+        let source = source_children.get(&sn).cloned().ok_or(FsError::NotFound)?;
+        // Cross-parent directory moves need namespace-wide ancestry serialization.
+        if source.is_dir() { return Err(FsError::Invalid); }
+        if !validate(&source, dest_children.get(&dn), noreplace)? { return Ok(()); }
+        source_children.remove(&sn);
+        dest_children.insert(dn, source)
+    };
+    touch();
+    if let Some(node) = removed {
+        // Replacement is an unlink, not a move to the Recycle Bin.
+        let mut links = LINKS.lock(); let key = node_key(&node);
+        if let Some(count) = links.get_mut(&key) { *count -= 1; if *count == 0 { links.remove(&key); } }
+        else { drop(links); release_owner(&node); }
+    }
+    Ok(())
+}
+/// Resolve the actual destination mount before staging any data. Unknown limits
+/// remain unknown; a recognized format never implies a writable driver.
+fn copy_destination(path: &str) -> Result<hkos_kernel::drive_letters::Volume, FsError> {
+    let parts = components(path)?;
+    if parts.is_empty() || parts.iter().any(|p| p.contains('\0')) { return Err(FsError::Invalid); }
+    let normalized = alloc::format!("/{}", parts.join("/"));
+    let volumes: Vec<_> = foreign::drives().into_iter().map(|d| d.vol).collect();
+    let volume = hkos_kernel::drive_letters::volume_for_path(&volumes, &normalized).ok_or(FsError::NotFound)?;
+    if !volume.accepts_copy() { return Err(FsError::ReadOnly); }
+    Ok(volume.clone())
+}
+fn copy_size_preflight(volume: &hkos_kernel::drive_letters::Volume, size: usize, uid: u32) -> Result<(), FsError> {
+    if volume.max_file_bytes().is_some_and(|max| size as u64 > max) { return Err(FsError::Invalid); }
+    if size as u64 > quota_available(uid) { return Err(FsError::Quota); }
+    // Current staging is RAM-backed, including persistent HKFS2 destinations.
+    if size != 0 { reserve_growth(size)?; }
+    Ok(())
+}
+/// Stage a regular file outside the namespace and publish only after complete I/O.
+/// Atomic namespace publication, not a durable on-disk transaction.
+pub fn copy_atomic_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: bool) -> Result<(), FsError> {
+    copy_controlled_as(src, dst, uid, gid, noreplace, |_, _| true)
+}
+/// Callback returns false to abort before namespace publication.
+pub fn copy_controlled_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: bool, mut progress: impl FnMut(usize, usize) -> bool) -> Result<(), FsError> {
+    let volume = copy_destination(dst)?;
+    let input = open_as(src, 0, uid, gid)?;
+    if input.node.is_dir() || input.node.is_symlink() { return Err(FsError::Invalid); }
+    writable_parent(dst, uid, gid)?;
+    let (parent, name) = parent_of(dst)?;
+    let Kind::Dir(children) = &parent.kind else { return Err(FsError::NotDir); };
+    let check = |old: Option<&Arc<Node>>| -> Result<(), FsError> {
+        if let Some(n) = old {
+            if noreplace { return Err(FsError::Exists); }
+            if n.is_dir() || n.is_symlink() || n.readonly || !allowed(n, uid, gid, 2) || Arc::ptr_eq(n, &input.node) { return Err(FsError::Invalid); }
+        }
+        Ok(())
+    };
+    let expected = children.lock().get(&name).cloned();
+    check(expected.as_ref())?;
+    let node = new_file_as(uid, gid);
+    let output = open_new(dst, node.clone(), O_WRITE, uid)?;
+    let result = (|| {
+        let mut live = foreign::copy_source(src).transpose()?;
+        let size = live.as_ref().map_or_else(|| input.node.size(), |b| b.size());
+        copy_size_preflight(&volume, size, uid)?;
+        let mut remaining = size;
+        if !progress(0, size) { return Err(FsError::Invalid); }
+        while remaining != 0 {
+            let b = match &mut live {
+                Some(data) => data.read(remaining.min(65536))?,
+                None => input.read_for_copy(remaining.min(65536))?,
+            };
+            if b.is_empty() || b.len() > remaining { return Err(FsError::Io); }
+            if output.write(&b)? != b.len() { return Err(FsError::Io); }
+            remaining -= b.len();
+            if !progress(size - remaining, size) { return Err(FsError::Invalid); }
+            crate::sched::yield_now();
+        }
+        if live.is_none() && input.node.size() != size { return Err(FsError::Io); }
+        *node.mode.lock() = *input.node.mode.lock() & 0o777;
+        if copy_destination(dst)? != volume { return Err(FsError::Io); }
+        writable_parent(dst, uid, gid)?;
+        let (current_parent, _) = parent_of(dst)?;
+        if !Arc::ptr_eq(&parent, &current_parent) { return Err(FsError::Io); }
+        let mut ch = children.lock();
+        let current = ch.get(&name);
+        check(current)?;
+        match (expected.as_ref(), current) {
+            (None, None) => {},
+            (Some(a), Some(b)) if Arc::ptr_eq(a,b) => {},
+            _ => return Err(FsError::Exists),
+        }
+        Ok(ch.insert(name, node.clone()))
+    })();
+    match result {
+        Ok(old) => {
+            touch();
+            if let Some(old) = old {
+                let mut links = LINKS.lock(); let key = node_key(&old);
+                if let Some(count) = links.get_mut(&key) { *count -= 1; if *count == 0 { links.remove(&key); } }
+                else { drop(links); release_owner(&old); }
+            }
+            Ok(())
+        }
+        Err(e) => { release_owner(&node); Err(e) }
+    }
+}
+/// Copy a directory into a detached tree; publish only after every child succeeds.
+/// Bounded depth and entry count; symlinks are refused rather than followed.
+pub fn copy_tree_as(src: &str, dst: &str, uid: u32, gid: u32, mut progress: impl FnMut(usize, usize) -> bool) -> Result<(), FsError> {
+    traverse(src, uid, gid)?;
+    let source = lookup(src)?;
+    if !source.is_dir() { return copy_controlled_as(src, dst, uid, gid, true, progress); }
+    let sc = components(src)?; let dc = components(dst)?;
+    if dc.starts_with(&sc) { return Err(FsError::Invalid); }
+    writable_parent(dst, uid, gid)?;
+    let (parent, name) = parent_of(dst)?;
+    let Kind::Dir(children) = &parent.kind else { return Err(FsError::NotDir); };
+    if children.lock().contains_key(&name) { return Err(FsError::Exists); }
+    let volume = copy_destination(dst)?;
+    let staged = new_dir_as(uid, gid);
+    let mut charged = Vec::new();
+    let mut count = 0usize; let mut copied = 0usize;
+    fn walk(src: &str, dest: &Arc<Node>, volume: &hkos_kernel::drive_letters::Volume, uid: u32, gid: u32, depth: usize, count: &mut usize, copied: &mut usize, charged: &mut Vec<Arc<Node>>, progress: &mut impl FnMut(usize, usize) -> bool) -> Result<(), FsError> {
+        if depth > 32 { return Err(FsError::Invalid); }
+        access(src, uid, gid, 5)?;
+        let Kind::Dir(out) = &dest.kind else { return Err(FsError::NotDir); };
+        for (name, _, _) in list_as(src, uid, gid)? {
+            *count += 1;
+            if *count > 4096 || !progress(*copied, 0) { return Err(FsError::Invalid); }
+            let path = alloc::format!("{}/{}", src.trim_end_matches('/'), name);
+            traverse(&path, uid, gid)?;
+            let n = lookup(&path)?;
+            if n.is_symlink() { return Err(FsError::Invalid); }
+            let child = if n.is_dir() {
+                let child = new_dir_as(uid, gid);
+                walk(&path, &child, volume, uid, gid, depth+1, count, copied, charged, progress)?;
+                child
+            } else {
+                let input = open_as(&path, 0, uid, gid)?;
+                if !Arc::ptr_eq(&input.node, &n) { return Err(FsError::Io); }
+                let child = new_file_as(uid, gid);
+                charged.push(child.clone());
+                let output = open_new(&path, child.clone(), O_WRITE, uid)?;
+                let mut live = foreign::copy_source(&path).transpose()?;
+                let size = live.as_ref().map_or_else(|| n.size(), |b| b.size());
+                copy_size_preflight(volume, size, uid)?;
+                let mut remaining = size;
+                while remaining != 0 {
+                    let b = match &mut live {
+                        Some(data) => data.read(remaining.min(65536))?,
+                        None => input.read_for_copy(remaining.min(65536))?,
+                    };
+                    if b.is_empty() || b.len() > remaining || output.write(&b)? != b.len() { return Err(FsError::Io); }
+                    remaining -= b.len(); *copied = copied.checked_add(b.len()).ok_or(FsError::Invalid)?;
+                    if !progress(*copied, 0) { return Err(FsError::Invalid); }
+                    crate::sched::yield_now();
+                }
+                if live.is_none() && n.size() != size { return Err(FsError::Io); }
+                *child.mode.lock() = *n.mode.lock() & 0o777;
+                child
+            };
+            out.lock().insert(name, child);
+            crate::sched::yield_now();
+        }
+        Ok(())
+    }
+    let result = (|| {
+        walk(src, &staged, &volume, uid, gid, 0, &mut count, &mut copied, &mut charged, &mut progress)?;
+        if !progress(copied, copied) { return Err(FsError::Invalid); }
+        if copy_destination(dst)? != volume { return Err(FsError::Io); }
+        writable_parent(dst, uid, gid)?;
+        if !Arc::ptr_eq(&parent, &parent_of(dst)?.0) { return Err(FsError::Io); }
+        let mut ch = children.lock();
+        if ch.contains_key(&name) { return Err(FsError::Exists); }
+        ch.insert(name, staged.clone());
+        touch(); Ok(())
+    })();
+    if result.is_err() { for n in charged { release_owner(&n); } }
+    result
+}
+pub fn chmod_as(path: &str, mode: u16, uid: u32, gid: u32) -> Result<(), FsError> {
+    traverse(path, uid, gid)?; let n = lookup(path)?;
+    if n.readonly || (uid != 0 && uid != n.uid) { return Err(FsError::ReadOnly); }
+    if n.is_symlink() { return Ok(()); } // like Linux: a link's own mode is not changed
+    *n.mode.lock() = mode & 0o777; touch(); Ok(())
+}
+pub fn stat_as(path: &str, uid: u32, gid: u32) -> Result<String, FsError> {
+    traverse(path, uid, gid)?; let n = lookup(path)?;
+    Ok(alloc::format!("path={} kind={} size={} uid={} gid={} mode={:03o} backing={} loaded={}\n", path, if n.is_dir() { "directory" } else { "file" }, n.size(), n.uid, n.gid, *n.mode.lock(), n.backing().is_some(), n.loaded()))
+}
+pub fn access(path: &str, uid: u32, gid: u32, need: u16) -> Result<(), FsError> {
+    traverse(path, uid, gid)?; let n = lookup(path)?;
+    if allowed(&n, uid, gid, need) { Ok(()) } else { Err(FsError::ReadOnly) }
+}
+
+fn tokens(data: &[u8]) -> Vec<String> {
+    let mut out = Vec::new(); let mut word = Vec::new();
+    for &b in data.iter().take(1024 * 1024) {
+        if b.is_ascii_alphanumeric() || b == b'_' {
+            if word.len() < 64 { word.push(b.to_ascii_lowercase()); }
+        } else if !word.is_empty() {
+            if let Ok(s) = String::from_utf8(core::mem::take(&mut word)) { if !out.contains(&s) { out.push(s); } }
+        }
+    }
+    if !word.is_empty() { if let Ok(s) = String::from_utf8(word) { if !out.contains(&s) { out.push(s); } } }
+    out
+}
+/// Search only readable files beneath searchable, readable directories. No global
+/// content cache can disclose stale matches after a permission change or rename.
+pub fn index_search(query: &str, uid: u32, gid: u32) -> String {
+    let q = query.to_ascii_lowercase();
+    let mut out = String::new();
+    for root in ["/home", "/trash"] { search_directory(root, &q, uid, gid, &mut out); }
+    out
+}
+fn search_directory(path: &str, query: &str, uid: u32, gid: u32, out: &mut String) {
+    if access(path, uid, gid, 5).is_err() { return; }
+    let Ok(dir) = lookup(path) else { return; };
+    let Kind::Dir(children) = &dir.kind else { return; };
+    let entries: Vec<_> = children.lock().iter().map(|(name, node)| (name.clone(), node.clone())).collect();
+    for (name, node) in entries {
+        let child = alloc::format!("{}/{}", path, name);
+        if node.is_dir() { search_directory(&child, query, uid, gid, out); continue; }
+        if access(&child, uid, gid, 4).is_err() || node.ensure_loaded().is_err() { continue; }
+        let Kind::File(file) = &node.kind else { continue; };
+        let matched = tokens(&file.lock().bytes).iter().any(|token| token == query);
+        if matched && access(&child, uid, gid, 4).is_ok() { out.push_str(&child); out.push('\n'); }
+    }
+}
+/// Delete moves user files to /trash (the Recycle Bin) unless already there.
+/// Kernel-only: detach a whole system subtree (an unplugged drive's read-only import). Never used for user paths.
+pub fn remove_system_tree(path: &str) -> Result<(), FsError> {
+    if !path.starts_with("/mnt/") { return Err(FsError::Invalid); }
+    let (p, name) = parent_of(path)?;
+    match &p.kind { Kind::Dir(ch) => { ch.lock().remove(&name).ok_or(FsError::NotFound)?; touch(); Ok(()) } _ => Err(FsError::NotDir) }
+}
+pub fn remove(path: &str) -> Result<(), FsError> { remove_inner(path, true, None) }
+/// Root-only permanent delete (package removal): skips the Recycle Bin.
+pub fn remove_permanent_as(path: &str, uid: u32, gid: u32) -> Result<(), FsError> {
+    if uid != 0 { return Err(FsError::ReadOnly); }
+    writable_parent(path, uid, gid)?; remove_inner(path, false, None)
+}
+/// Type-checked removal: validate the target while holding its parent lock.
+pub fn remove_typed_as(path: &str, uid: u32, gid: u32, directory: bool) -> Result<(), FsError> {
+    writable_parent(path, uid, gid)?;
+    remove_inner(path, true, Some(directory))
+}
+fn remove_inner(path: &str, trash: bool, directory: Option<bool>) -> Result<(), FsError> {
+    let (p, name) = parent_of(path)?;
+    if p.readonly { return Err(FsError::ReadOnly); }
+    let node = match &p.kind {
+        Kind::Dir(ch) => { let mut ch = ch.lock(); let n = ch.get(&name).cloned().ok_or(FsError::NotFound)?; if n.readonly { return Err(FsError::ReadOnly); } if let Some(want_dir) = directory { if want_dir != n.is_dir() { return Err(if want_dir { FsError::NotDir } else { FsError::IsDir }); } } if let Kind::Dir(c) = &n.kind { if !c.lock().is_empty() { return Err(FsError::Exists); } } ch.remove(&name); touch(); n },
+        _ => return Err(FsError::NotDir),
+    };
+    // Another name still refers to the data: drop only this name (no Recycle Bin copy, quota kept).
+    { let mut l = LINKS.lock(); let k = node_key(&node); if let Some(c) = l.get_mut(&k) { *c -= 1; if *c == 0 { l.remove(&k); } return Ok(()); } }
+    if trash && !path.starts_with("/trash/") {
+        let mut target = alloc::format!("/trash/{}", name); let mut k = 1;
+        while lookup(&target).is_ok() { target = alloc::format!("/trash/{}.{}", name, k); k += 1; }
+        if insert(&target, node.clone(), true).is_err() { release_owner(&node); }
+    } else { release_owner(&node); }
+    Ok(())
+}
+
+pub struct OpenFile { pub node: Arc<Node>, pub pos: SpinLock<usize>, pub writable: bool, pub path: String, pub caller_uid: u32 }
+pub const O_WRITE: u64 = 1; pub const O_CREATE: u64 = 2; pub const O_TRUNC: u64 = 4; pub const O_APPEND: u64 = 8; pub const O_EXCL: u64 = 16;
+fn allowed(node: &Node, uid: u32, gid: u32, need: u16) -> bool {
+    hkos_kernel::authorization::file_access(node.uid, node.gid, *node.mode.lock(), uid, gid, need)
+}
+/// `/home/.hkos` holds system records (login hash, drive letters, desktop layout). Directory
+/// ownership is not persisted, so the rule is by path: only root may see, create, change or remove anything there.
+pub fn system_protected(path: &str) -> bool { components(path).is_ok_and(|c| c.len() >= 2 && c[0] == "home" && c[1] == ".hkos") }
+fn traverse(path: &str, uid: u32, gid: u32) -> Result<(), FsError> {
+    if uid != 0 && system_protected(path) { return Err(FsError::ReadOnly); }
+    if !allowed(&root(), uid, gid, 1) { return Err(FsError::ReadOnly); }
+    let c = components(path)?;
+    for i in 0..c.len().saturating_sub(1) {
+        let p = alloc::format!("/{}", c[..=i].join("/"));
+        let n = lookup(&p)?;
+        if !allowed(&n, uid, gid, 1) { return Err(FsError::ReadOnly); }
+    }
+    Ok(())
+}
+fn writable_parent(path: &str, uid: u32, gid: u32) -> Result<(), FsError> {
+    traverse(path, uid, gid)?; let (p, _) = parent_of(path)?;
+    if p.readonly || !allowed(&p, uid, gid, 3) { Err(FsError::ReadOnly) } else { Ok(()) }
+}
+pub fn open_as(path: &str, flags: u64, uid: u32, gid: u32) -> Result<Arc<OpenFile>, FsError> {
+    open_impl(path, flags, uid, gid, true, 0o644)
+}
+/// A checked creation installs its final mode before making the node visible.
+pub fn open_as_mode(path: &str, flags: u64, uid: u32, gid: u32, mode: u16) -> Result<Arc<OpenFile>, FsError> {
+    open_impl(path, flags, uid, gid, true, mode)
+}
+pub fn open(path: &str, flags: u64) -> Result<Arc<OpenFile>, FsError> { open_impl(path, flags, 0, 0, false, 0o644) }
+fn open_impl(path: &str, flags: u64, uid: u32, gid: u32, check: bool, mode: u16) -> Result<Arc<OpenFile>, FsError> {
+    if check { traverse(path, uid, gid)?; }
+    let node = match lookup(path) {
+        Ok(_) if flags & (O_CREATE | O_EXCL) == (O_CREATE | O_EXCL) => return Err(FsError::Exists),
+        Ok(n) => n,
+        Err(FsError::NotFound) if flags & O_CREATE != 0 => {
+            if check { writable_parent(path, uid, gid)?; }
+            // A checked create belongs to the caller (root-created records stay root's).
+            let n = if check { let n = new_file_as(uid, gid); *n.mode.lock() = mode & 0o777; insert(path, n, false)? } else { create(path)? };
+            if check { return open_new(path, n, flags, uid); }
+            n
+        }
+        Err(e) => return Err(e),
+    };
+    let writable = flags & O_WRITE != 0;
+    if check && !allowed(&node, uid, gid, if writable { 2 } else { 4 }) { return Err(FsError::ReadOnly); }
+    finish_open(path, node, flags, uid)
+}
+fn open_new(path: &str, node: Arc<Node>, flags: u64, uid: u32) -> Result<Arc<OpenFile>, FsError> {
+    // Newly created nodes initially belong to the session user; finish_open applies truncation/append.
+    finish_open(path, node, flags, uid)
+}
+fn finish_open(path: &str, node: Arc<Node>, flags: u64, uid: u32) -> Result<Arc<OpenFile>, FsError> {
+    let writable = flags & O_WRITE != 0;
+    if writable && node.readonly { return Err(FsError::ReadOnly); }
+    if writable && node.is_dir() { return Err(FsError::IsDir); }
+    if flags & O_TRUNC != 0 && writable {
+        node.ensure_loaded()?;
+        if let Kind::File(d) = &node.kind {
+            let mut data = d.lock();
+            charge(node.uid, data.len(), 0)?;
+            data.clear(); data.size_hint = 0;
+            drop(data); touch(); crate::mm::page_cache::invalidate(&node);
+        }
+    }
+    let pos = if flags & O_APPEND != 0 { node.size() } else { 0 };
+    Ok(Arc::new(OpenFile { node, pos: SpinLock::new(pos), writable, path: path.into(), caller_uid: uid }))
+}
+impl OpenFile {
+    pub fn read(&self, max: usize) -> Result<Vec<u8>, FsError> {
+        // Canonicalize aliases before dispatch; stale handles must not reach a replacement mount.
+        let canonical = alloc::format!("/{}", components(&self.path)?.join("/"));
+        if self.node.readonly && canonical.starts_with("/mnt/disk") {
+            if !lookup(&canonical).is_ok_and(|current| Arc::ptr_eq(&current, &self.node)) { return Err(FsError::Io); }
+        }
+        if let Kind::File(f) = &self.node.kind {
+            let secondary = f.lock().secondary;
+            if let Some(handle) = secondary {
+                let mut pos = self.pos.lock();
+                let bytes = handle.read(*pos, max)?; *pos += bytes.len(); return Ok(bytes);
+            }
+        }
+        // Foreign handles must not silently return mount-time bytes.
+        if !self.node.is_dir() {
+            if let Some(result) = foreign::copy_source(&canonical) {
+                let mut source = result?;
+                let mut pos = self.pos.lock();
+                if max == 0 || *pos >= source.size() { return Ok(Vec::new()); }
+                let mut skip = *pos;
+                while skip != 0 {
+                    let chunk = source.read(skip.min(65536))?;
+                    if chunk.is_empty() || chunk.len() > skip { return Err(FsError::Io); }
+                    skip -= chunk.len();
+                }
+                let bytes = source.read(max.min(65536))?;
+                *pos += bytes.len();
+                return Ok(bytes);
+            }
+        }
+        self.node.ensure_loaded()?;
+        match &self.node.kind {
+            Kind::File(d) => { let d = d.lock(); let mut p = self.pos.lock(); if *p >= d.len() || max == 0 { return Ok(Vec::new()); } let s = *p; let e = (s.saturating_add(max)).min(d.len()); *p = e; Ok(d[s..e].to_vec()) }
+            Kind::Dir(_) => Err(FsError::IsDir),
+        }
+    }
+    /// Transfer-only read: avoid materializing a clean primary HKFS2 file.
+    /// Ordinary handle reads retain their existing semantics until inode lifetime
+    /// and namespace-independent backing references are implemented.
+    fn read_for_copy(&self, max: usize) -> Result<Vec<u8>, FsError> {
+        if nlink(&self.node) > 1 { return self.read(max); }
+        let Kind::File(file) = &self.node.kind else { return Err(FsError::IsDir); };
+        let lazy = { let f = file.lock(); if !f.loaded && f.secondary.is_none() { f.backing.map(|ino| (ino, f.size_hint)) } else { None } };
+        let Some((ino, size)) = lazy else { return self.read(max); };
+        let path = alloc::format!("/{}", components(&self.path)?.join("/"));
+        if !lookup(&path).is_ok_and(|n| Arc::ptr_eq(&n, &self.node)) { return Err(FsError::Io); }
+        // Copy handles are private to the transfer; do not hold their position
+        // lock across storage I/O or acquire it before the file-data lock.
+        let offset = *self.pos.lock();
+        let bytes = persist::read_backing_range(&path, ino, size, offset, max).ok_or(FsError::Io)?;
+        let f = file.lock();
+        if f.loaded || f.backing != Some(ino) || f.size_hint != size { return Err(FsError::Io); }
+        let mut pos = self.pos.lock();
+        if *pos != offset { return Err(FsError::Io); }
+        *pos = offset.checked_add(bytes.len()).ok_or(FsError::Invalid)?;
+        Ok(bytes)
+    }
+    pub fn write(&self, data: &[u8]) -> Result<usize, FsError> {
+        if !self.writable { return Err(FsError::ReadOnly); }
+        self.node.ensure_loaded()?;
+        match &self.node.kind {
+            Kind::File(d) => {
+                if data.is_empty() { return Ok(0); }
+                let mut d = d.lock(); let mut p = self.pos.lock();
+                let old = d.len(); let end = p.checked_add(data.len()).ok_or(FsError::Invalid)?.max(*p);
+                if end > old { reserve_growth(end - old)?; d.bytes.try_reserve(end - old).map_err(|_| FsError::Quota)?; }
+                charge(self.node.uid, old, old.max(end))?;
+                if *p > d.len() { d.resize(*p, 0); }
+                if end > d.len() { d.resize(end, 0); }
+                d[*p..end].copy_from_slice(data); *p = end; d.size_hint = d.len(); touch();
+                drop(d); crate::mm::page_cache::invalidate(&self.node);
+                Ok(data.len())
+            }
+            Kind::Dir(_) => Err(FsError::IsDir),
+        }
+    }
+    pub fn seek(&self, pos: usize) { *self.pos.lock() = pos; }
+    /// ftruncate: grow with zeros or shrink; the quota delta is charged to the owner under the file lock.
+    pub fn set_len(&self, len: usize) -> Result<(), FsError> {
+        if !self.writable { return Err(FsError::ReadOnly); }
+        self.node.ensure_loaded()?;
+        let Kind::File(d) = &self.node.kind else { return Err(FsError::IsDir) };
+        let mut d = d.lock(); let old = d.len();
+        if len > old { reserve_growth(len - old)?; d.bytes.try_reserve(len - old).map_err(|_| FsError::Quota)?; }
+        charge(self.node.uid, old, len)?;
+        d.resize(len, 0); d.size_hint = len; touch(); drop(d);
+        crate::mm::page_cache::invalidate(&self.node); Ok(())
+    }
+}
+
+/// Build the root tree and import the initramfs (files there are read-only).
+pub fn init(initramfs: &[u8]) -> usize {
+    // Namespace nodes are replaced here; stale pointer-keyed link counts must not follow them.
+    LINKS.lock().clear();
+    *ROOT.lock() = Some(new_dir(false));
+    for d in ["/home", "/home/user", "/home/user/Documents", "/tmp", "/trash", "/etc"] { mkdir_p_system(d, false); }
+    let mut n = 0;
+    for e in tar::entries(initramfs) {
+        let path = alloc::format!("/{}", e.name.trim_start_matches("./"));
+        if e.is_dir { mkdir_p_system(path.trim_end_matches('/'), true); continue; }
+        if let Some(t) = e.link { if add_system_symlink(&path, t).is_ok() { n += 1; } continue; }
+        if add_system_file(&path, e.data.to_vec(), true).is_ok() { n += 1; }
+    }
+    // Built-in terminal capabilities are available even on a diskless boot.
+    if lookup("/usr/share/terminfo/x/xterm").is_err() {
+        let _ = add_system_file("/usr/share/terminfo/x/xterm", include_bytes!("xterm.terminfo").to_vec(), true);
+    }
+    let _ = add_system_file("/home/user/Documents/welcome.txt", b"Welcome to HashKineticOS.\nThis file lives in HKFS2 and is loaded on first access.\n".to_vec(), false);
+    n
+}
+
+pub struct UserEntry { pub is_dir: bool, pub path: String, pub node: Arc<Node> }
+/// Collect user nodes without forcing lazy file contents into RAM.
+pub fn walk_user_entries(path: &str, out: &mut Vec<UserEntry>) {
+    let Ok(n) = lookup(path) else { return; };
+    if let Kind::Dir(ch) = &n.kind {
+        let items: Vec<(String, Arc<Node>)> = ch.lock().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        for (name, node) in items {
+            if node.readonly { continue; }
+            let p = if path == "/" { alloc::format!("/{}", name) } else { alloc::format!("{}/{}", path, name) };
+            let is_dir = node.is_dir();
+            out.push(UserEntry { is_dir, path: p.clone(), node: node.clone() });
+            if is_dir { walk_user_entries(&p, out); }
+        }
+    }
+}
+/// Compatibility helper for tools that intentionally need all data.
+pub fn walk_user(path: &str, out: &mut Vec<(bool, String, Vec<u8>)>) {
+    let mut entries = Vec::new(); walk_user_entries(path, &mut entries);
+    for e in entries {
+        if e.is_dir { out.push((true, e.path, Vec::new())); }
+        else if e.node.ensure_loaded().is_ok() { if let Kind::File(d) = &e.node.kind { out.push((false, e.path, d.lock().bytes.clone())); } }
+    }
+}
+/// Replace or create a user file (used by legacy snapshot migration and tests).
+pub fn put_user_file(path: &str, data: Vec<u8>) {
+    if let Ok(n) = lookup(path) { if let Kind::File(d) = &n.kind { if !n.readonly { *d.lock() = FileData { size_hint: data.len(), bytes: data, backing: None, secondary: None, loaded: true }; } } return; }
+    let _ = add_system_file(path, data, false);
+}

@@ -1,0 +1,7 @@
+; Author: Marco PASCALINI , Donate for a coffee or more on Paypal: marco@pascalini.com . Thank you.
+LIBRARY ntdll.dll
+EXPORTS
+RtlMoveMemory
+RtlCopyMemory
+RtlFillMemory
+RtlZeroMemory

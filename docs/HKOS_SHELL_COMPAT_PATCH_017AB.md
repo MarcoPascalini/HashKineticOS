@@ -1,0 +1,5 @@
+# 017AB — Native console mode authorization
+
+Native RAW_INPUT syscall now uses the same foreground lease lock and group authorization as native console reads, with an explicit lease-owner exception for shell restoration. Existing Linux and Windows paths are unchanged. `nativebgi PROGRAM` retains the console input descriptor rather than substituting EOF; `fg %GROUP` binds the group using the existing syscall 92. Background reads return EACCES, not a blocking job-control signal; applications may exit before foregrounding. Explicit file redirection still overrides stdin. Ordinary nativebg and trailing ampersand behavior is unchanged. This is not arbitrary descriptor reattachment or PTY support.
+
+Manual VM checks: start nativebgi with a native program that delays before reading stdin, foreground it before the read, and verify input; repeat without foregrounding and verify EACCES. Verify background raw-mode requests fail and foreground shell mode restoration works. Run shellselftest and jobtest. Compilation and VM tests not performed here.

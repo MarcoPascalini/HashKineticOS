@@ -1,0 +1,2 @@
+# Stage 47
+Normal-priority compatibility: Windows Get/SetPriorityClass and Get/SetThreadPriority; Linux raw getpriority/setpriority for PRIO_PROCESS and same-process live threads. No actual priority changes, process-group/user selectors, or real-time scheduling. Unsupported requests fail explicitly. Existing mixed ABI fixtures retained. Run mixrun with both thread fixtures in both launch orders on 1 and 4 CPUs. Rust compilation and guest tests not performed.

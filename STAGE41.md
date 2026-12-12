@@ -1,0 +1,6 @@
+# Stage 41 — experimental native Windows worker threads
+Complete cumulative replacements based on Stage 40. CreateThread supports immediate x64 worker entry, separate stack and minimal TEB, shared PEB, RCX parameter, thread return/ExitThread, process-local waitable handles, GetThreadId and GetExitCodeThread. Worker handles share the existing synchronization table and can be duplicated. Linux sched_get_priority_min/max supports SCHED_OTHER only.
+
+Limitations: no suspended creation, security attributes, DLL thread notifications, full TEB/TLS callbacks, CRT thread initialization or guard-page growth. Stack/TEB mappings remain until process exit, including partial failed allocations; 128 creation attempts per process bound this experimental implementation. Existing shared GUI/CRT and SMP VM paths require concurrency audit. No Rust compiler or guest execution available. Do not treat this as certified compatibility.
+
+Required tests: CreateThread worker returns 42; second worker calls ExitThread(43); wait for both, query codes, duplicate/close handles; verify parent survives. Run concurrently with Linux pthread workload on one and four CPUs, then repeat Stage 40 mixrun in both launch orders. Test invalid entry, flags, output pointer, exhaustion and process termination during worker creation. Run host-side timeout and inspect serial log.

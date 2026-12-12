@@ -1,0 +1,2 @@
+# 017AL — graphical job discovery
+Adds a Jobs button to Kinetic Terminal opening the existing Task Manager. Native pipeline member rows show their group ID beside the process name. Existing per-process End task authorization remains unchanged. This is not a dedicated group manager: no group resume/terminate controls or group-level state are added. Task Manager snapshots its rows before looking up process metadata to avoid nesting the UI model lock with the process table. Build and VM tests pending.

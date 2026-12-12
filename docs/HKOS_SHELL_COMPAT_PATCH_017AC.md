@@ -1,0 +1,2 @@
+# 017AC — native console regression
+Run consoletest from Kinetic Terminal. Checks background console read and raw-mode denial and foreground raw-mode permission using real child processes. Each wait is bounded to 3 seconds; group RAII requests cleanup on failure. Foreground read with actual keyboard input, scheduler acknowledgement, PTYs and graphical job panel remain pending. Static validation only; runtime untested.

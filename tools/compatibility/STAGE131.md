@@ -1,0 +1,2 @@
+# Stage 131
+Correct the legacy NT x86 PEB TLS layout: TlsExpansionCounter 0x3c, TlsBitmap 0x40, TlsBitmapBits 0x44. Update descriptor and publication together. Name remaining fields through 0x60; unsupported pointers stay zero. Counter remains zero (no expansion-counter semantics). No FS scheduler changes. Fixture checks descriptor and allocation/free bits. Compile fixture locally using build-windows32.sh; kernel and guest execution not verified. Apply over Stage 130. Earlier fixtures relying on incorrect offsets must be updated. Full NT compatibility not claimed.

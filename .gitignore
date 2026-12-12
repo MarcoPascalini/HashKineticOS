@@ -1,0 +1,10 @@
+/target/
+/build/
+/target/
+/kernel/target/
+/user/target/
+/gc/target/
+/boot-abi/target/
+/build/
+/bios/target/
+/tools/mkbios/target/

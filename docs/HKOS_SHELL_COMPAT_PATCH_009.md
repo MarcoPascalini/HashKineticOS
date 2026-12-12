@@ -1,0 +1,3 @@
+# Patch 009
+Cumulative patch 008 plus native bounded utility subsets: cksum (POSIX CRC), sum (BSD), od (octal words), fold, expand, unexpand, comm and paste. The first six also accept existing bounded pipeline input. Interactive dispatch, which, completion and desktop terminal header integrated. File operands required outside pipelines; ASCII column operations; 1 MiB input/output cap; comm uses bytewise sorted input. Not full GNU switch compatibility. No compiler or VM verification performed.
+Smoke tests: echo abc | cksum (compare with host cksum); cat file | fold -w 4; paste file1 file2; comm sorted1 sorted2; corehelp; which cksum. Check missing files and oversized inputs fail.

@@ -1,0 +1,5 @@
+# Patch 40 — VFS copy capability preflight
+
+Extends existing single-file and tree copy functions. Resolves normalized destination paths using longest component-boundary mount matching. Refuses registered read-only destinations before staging, checks structural file size, caller quota and existing RAM guard, and rechecks destination volume before namespace publication. Drive Properties displays the same capability model. Pure regression test covers mount boundaries and FAT/HKFS2 structural limits.
+
+HKFS2 v1 file ceiling derives from 12 direct, 1024 single-indirect and 1024² double-indirect 4096-byte blocks. This is not the volume capacity or a guarantee of available space. Unknown format limits are not invented. Existing permission checks remain authoritative. Current foreign drivers remain read-only; no write support added. Current destination staging remains RAM-backed; no disk-space reservation, durable copy, metadata conversion or ABI changes added. Mount recheck is not a namespace-wide mount lock. Rust compilation and VM tests unavailable in this environment.

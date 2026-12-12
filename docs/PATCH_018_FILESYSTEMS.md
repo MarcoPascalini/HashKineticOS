@@ -1,0 +1,2 @@
+# Patch 018 — legacy FAT live read backend
+Requires Patch 017. Extends the existing FAT32 read path to 512-byte-sector FAT12/16 and non-mirrored FAT32. Existing snapshot namespace limits remain; this is not full native mounting or write support. Mutation entrypoints retain FAT32 mirrored-only restrictions. Adds a synthetic legacy FAT streaming and mutation-refusal test. Desktop drive access labels and properties reflect the extended read backend. Rust compiler unavailable in patch environment; tests not executed. Validate on disposable images before use.

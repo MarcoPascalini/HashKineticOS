@@ -1,0 +1,4 @@
+# Patch 013 — provider discovery
+Cumulative patch. Read-only provider views, native stat and drive inventory, shell-local Env: and Variable: lookup, built-in extension inventory, unified command discovery and help routing. No actual PowerShell module loading, registry provider, provider navigation, or object pipeline integration. Environment values are session-local, not OS environment. Get-Help NAME routes to existing help groups rather than full per-command documentation. No compiler available; VM tests outstanding.
+
+Manual checks in Kinetic Terminal: `providerhelp`, `Get-PSProvider`, `Get-PSDrive`, `Get-Item .`, `Get-ItemProperty .`, `set TEST=hello`, `Get-Item Env:TEST`, `Get-Item Variable:TEST`, `Get-Module`, `Get-Command`, `Get-Command objecthelp`, `Get-Help Get-Item`, `Get-Item Env:missing`, `pipestatus` (expect 1), `Get-PSDrive extra` (expect 2). Verify tab caption and autocomplete. No privileged operations added.

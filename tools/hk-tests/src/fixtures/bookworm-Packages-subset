@@ -1,0 +1,3650 @@
+Package: acl2-infix-source
+Version: 8.5dfsg-5
+Architecture: all
+Depends: tex-common (>= 6.13)
+Breaks: acl2 (<= 2.7-9)
+Filename: pool/main/a/acl2/acl2-infix-source_8.5dfsg-5_all.deb
+Size: 72332
+SHA256: dcb133524143f3ba1e06dcbbf60be7d009dc47753b7226cf2b913f0e48463e25
+
+Package: adduser
+Version: 3.134
+Architecture: all
+Depends: passwd
+Multi-Arch: foreign
+Filename: pool/main/a/adduser/adduser_3.134_all.deb
+Size: 183272
+SHA256: c24fe4eb8e60d8632d72ed104cce7c92cff200847c897dc8ba764b6c47b519e0
+
+Package: adminer
+Version: 4.8.1-1
+Architecture: all
+Depends: libapache2-mod-php | php-cgi | php-fpm | php, php-mysql | php-sqlite3 | php-pgsql
+Filename: pool/main/a/adminer/adminer_4.8.1-1_all.deb
+Size: 795344
+SHA256: a29c3f34176f6322febada4f47412d6fbfd20760c7abd190276a7529e10ae5c7
+
+Package: android-libboringssl
+Version: 13.0.0+r24-2
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgcc-s1 (>= 3.0), libstdc++6 (>= 4.1.1)
+Multi-Arch: same
+Filename: pool/main/a/android-platform-external-boringssl/android-libboringssl_13.0.0+r24-2_amd64.deb
+Size: 675736
+SHA256: 638b90834022a5dfe46c13778481d1d22b9b54eabee26a7bddf83253c14c009b
+
+Package: apparmor
+Version: 3.0.8-3
+Architecture: amd64
+Depends: debconf, debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.36)
+Breaks: apparmor-profiles-extra (<< 1.21), fcitx-data (<< 1:4.2.9.1-1ubuntu2), snapd (<< 2.44.3+20.04~)
+Filename: pool/main/a/apparmor/apparmor_3.0.8-3_amd64.deb
+Size: 616144
+SHA256: 8185d7f9c14618bca0e0230f71b33f87a316182e35f569b4f25e1159904778b2
+
+Package: aspell-br
+Version: 0.50-2-10
+Architecture: all
+Provides: aspell-dictionary
+Depends: aspell, dictionaries-common (>= 1.23~)
+Filename: pool/main/a/aspell-br/aspell-br_0.50-2-10_all.deb
+Size: 69020
+SHA256: 75ae1427366d5ac9897673e0604e7c881effcef250aedebbf2b89bbfcfe0f356
+
+Package: atdts
+Version: 2.10.0-2+b3
+Architecture: amd64
+Depends: libc6 (>= 2.35)
+Filename: pool/main/o/ocaml-atd/atdts_2.10.0-2+b3_amd64.deb
+Size: 561876
+SHA256: 9ff0a7e7a9daaba48530f33a09bed52e6385747555a5d234ff6b29f2063fecc7
+
+Package: awesome-extra
+Version: 2023010601
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/a/awesome-extra/awesome-extra_2023010601_all.deb
+Size: 162924
+SHA256: 566480f27bfbfedf1c0e0b140ea3b1080c7362b1e062be84865fe683262b5a8b
+
+Package: balboa
+Version: 2.0.0+ds-5+b9
+Architecture: amd64
+Depends: libc6 (>= 2.34), adduser
+Filename: pool/main/b/balboa/balboa_2.0.0+ds-5+b9_amd64.deb
+Size: 3411944
+SHA256: 9302c245e5aedbaf90a36f8556576f02608492359c0f9378202479d0084407f1
+
+Package: bilibop-common
+Version: 0.6.3
+Architecture: amd64
+Depends: udev (>= 242-6)
+Filename: pool/main/b/bilibop/bilibop-common_0.6.3_amd64.deb
+Size: 75124
+SHA256: cc23c2c5a04c88575f7b9742a68866d33d632f4ca6feb4fc7bd7ce1c0b66ab6a
+
+Package: binutils-avr
+Version: 2.26.20160125+Atmel3.6.2-4
+Architecture: amd64
+Depends: libc6 (>= 2.33), zlib1g (>= 1:1.2.0)
+Breaks: avr-libc (<< 1:1.8.0+Atmel3.5.0-1)
+Multi-Arch: foreign
+Filename: pool/main/b/binutils-avr/binutils-avr_2.26.20160125+Atmel3.6.2-4_amd64.deb
+Size: 1487016
+SHA256: cbda4048ad79ddc82239afcbf0ed00f1a961deb2d4523aabc2e7ec00eb8cde83
+
+Package: binutils-or1k-elf
+Version: 2.40-2+1.0.7+b1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libzstd1 (>= 1.5.2), zlib1g (>= 1:1.2.0), binutils-common
+Multi-Arch: foreign
+Filename: pool/main/b/binutils-or1k-elf/binutils-or1k-elf_2.40-2+1.0.7+b1_amd64.deb
+Size: 1647648
+SHA256: 3826af5f32f4ced4fba7c08b3d82b2de7b67be445c7fbf19b5d186364549bd83
+
+Package: blasr
+Version: 5.3.5+dfsg-6
+Architecture: amd64
+Depends: libblasr5.3.5 (>= 5.3.5+dfsg), libc6 (>= 2.34), libgcc-s1 (>= 3.0), libhdf5-cpp-103-1 (>= 1.10.5), libpbbam2.1.0 (>= 2.1.0+dfsg), libpbcopper2.0.0 (>= 2.0.0+dfsg), libstdc++6 (>= 11), libpbseq (>= 5.3.5+dfsg-4~)
+Filename: pool/main/b/blasr/blasr_5.3.5+dfsg-6_amd64.deb
+Size: 222696
+SHA256: 43cfb5083537c068e76c5c364310624ee4b73ea13357653b7d73ef6704b38254
+
+Package: bootlogd
+Version: 3.06-4
+Architecture: amd64
+Depends: sysvinit-utils (>= 3.05-1), libc6 (>= 2.34)
+Breaks: manpages-fr (<< 4.15.0-9~)
+Filename: pool/main/s/sysvinit/bootlogd_3.06-4_amd64.deb
+Size: 64136
+SHA256: befab4113055833e2ec324b7f3c19d4808f0fc344e97ad4de0de90d7220a8263
+
+Package: budgie-wallstreet
+Version: 1.5.0-2
+Architecture: amd64
+Depends: budgie-extras-common, dconf-gsettings-backend | gsettings-backend, libc6 (>= 2.34), libglib2.0-0 (>= 2.56), libgtk-3-0 (>= 3.16.2)
+Filename: pool/main/b/budgie-extras/budgie-wallstreet_1.5.0-2_amd64.deb
+Size: 27404
+SHA256: e78537c1d5ff6a0ccead5b2646126d83c54560078e5296fbeefd0ff53a14f970
+
+Package: bumblebee-status
+Version: 2.1.6-1
+Architecture: amd64
+Depends: python3:any
+Filename: pool/main/b/bumblebee-status/bumblebee-status_2.1.6-1_amd64.deb
+Size: 102208
+SHA256: 4334111bd0ca36dd82c9b22feaf48e7380ae1a6ca35ab96337cf896c4e002e68
+
+Package: bzr
+Version: 2.7.0+bzr6622+brz
+Architecture: all
+Depends: brz
+Breaks: bzr-builddeb (<< 2.8.12+brz), bzr-email (<< 0.0.1~bzr58+brz), bzr-fastimport (<< 0.13.0+bzr361+brz), bzr-git (<< 0.6.13+bzr1650+brz), bzr-loom (<< 2.2.0+brz), bzr-stats (<< 0.1.0+bzr54+brz), bzr-upload (<< 1.1.0+brz), bzrtools (<< 2.6.0+brz), loggerhead (<< 1.19~bzr479+dfsg+brz), loggerhead-doc (<< 1.19~bzr479+dfsg+brz)
+Filename: pool/main/b/bzr/bzr_2.7.0+bzr6622+brz_all.deb
+Size: 21092
+SHA256: b893f3528ef8515d4a63071e4487bc0c5482dc73726df1a4dc567098fd9e55f3
+
+Package: cadabra
+Version: 1.46-6
+Architecture: amd64
+Depends: dvipng, lie, texlive, texlive-fonts-extra, texlive-latex-recommended, texlive-science, fonts-lyx | ttf-lyx, libatkmm-1.6-1v5 (>= 2.28.3), libc6 (>= 2.34), libcairomm-1.0-1v5 (>= 1.14.4), libgcc-s1 (>= 3.0), libglib2.0-0 (>= 2.12.0), libglibmm-2.4-1v5 (>= 2.66.5), libgmp10 (>= 2:6.2.1+dfsg1), libgmpxx4ldbl (>= 2:6.2.1+dfsg1), libgtk2.0-0 (>= 2.8.0), libgtkmm-2.4-1v5 (>= 1:2.24.0), libmodglue1v5, libpangomm-1.4-1v5 (>= 2.46.3), libpcrecpp0v5 (>= 7.7), libsigc++-2.0-0v5 (>= 2.8.0), libstdc++6 (>= 11)
+Filename: pool/main/c/cadabra/cadabra_1.46-6_amd64.deb
+Size: 624528
+SHA256: c90bb32a91d18e8e0d98666d01ddd1477205001950c3904ad8fb1e153d7149c0
+
+Package: cairo-dock-xgamma-plug-in
+Version: 3.4.1+git20201022.a0d3415c-1+b1
+Architecture: amd64
+Depends: libc6 (>= 2.4), libcairo2 (>= 1.8.0), libglib2.0-0 (>= 2.12.0), libgtk-3-0 (>= 3.0.0), libxxf86vm1, sgml-base (>= 1.28), cairo-dock-plug-in-data (= 3.4.1+git20201022.a0d3415c-1)
+Breaks: cairo-dock-xgamma-plugin (<< 2.4.0~2-1)
+Filename: pool/main/c/cairo-dock-plug-ins/cairo-dock-xgamma-plug-in_3.4.1+git20201022.a0d3415c-1+b1_amd64.deb
+Size: 52888
+SHA256: 857cdb6696c75a01129dcd34e1dd2b27bb850f60af35ef881191fda8b36e4309
+
+Package: carmetal
+Version: 3.5.2+dfsg-2
+Architecture: all
+Depends: default-jre | java7-runtime | java8-runtime | java9-runtime | java10-runtime | java11-runtime, jarwrapper (>= 0.5)
+Filename: pool/main/c/carmetal/carmetal_3.5.2+dfsg-2_all.deb
+Size: 2465552
+SHA256: 67a70df6ced8f5823e4700811a42f007207c2751589a649cec69a861a8bc25d3
+
+Package: cdebconf
+Version: 0.270
+Architecture: amd64
+Provides: debconf-2.0
+Depends: libc6 (>= 2.34), libdebian-installer4 (>= 0.124), libnewt0.52 (>= 0.52.23), libreadline8 (>= 6.0), libselinux1 (>= 3.1~), libslang2 (>= 2.2.4), libtextwrap1 (>= 0.1), debconf
+Filename: pool/main/c/cdebconf/cdebconf_0.270_amd64.deb
+Size: 136320
+SHA256: 2e9de88b4cb8a2ceadb785fabff028d883f9a6c3528916464fb38f4837c15627
+
+Package: ceph-base
+Version: 16.2.15+ds-0+deb12u2
+Architecture: amd64
+Depends: binutils, ceph-common (= 16.2.15+ds-0+deb12u2), cryptsetup-bin | cryptsetup, e2fsprogs, gdisk, hdparm | sdparm, logrotate, nvme-cli, parted, psmisc, smartmontools, uuid-runtime, xfsprogs, python3:any, libaio1 (>= 0.3.93), libc6 (>= 2.34), libgcc-s1 (>= 3.4), libleveldb1d (>= 1.23), liblz4-1 (>= 0.0~r130), libpmem1 (>= 1.4), librados2 (>= 16.2.15+ds), libsnappy1v5 (>= 1.1.9), libssl3 (>= 3.0.0), libstdc++6 (>= 12), zlib1g (>= 1:1.1.4)
+Filename: pool/main/c/ceph/ceph-base_16.2.15+ds-0+deb12u2_amd64.deb
+Size: 4483864
+SHA256: 958484b1f10af1ecb20224b66f8f80dcdf0594eb5c3ca700a249b069eee7ffef
+
+Package: cgoban
+Version: 1.9.14-19
+Architecture: amd64
+Depends: libc6 (>= 2.15), libx11-6
+Filename: pool/main/c/cgoban/cgoban_1.9.14-19_amd64.deb
+Size: 230212
+SHA256: cf5be9d2dd990762ed073384dcb0a94d4f2efba2004c46e1897005c1c2636c92
+
+Package: cmatrix
+Version: 2.0-3
+Architecture: amd64
+Depends: libc6 (>= 2.4), libncurses6 (>= 6), libtinfo6 (>= 6)
+Filename: pool/main/c/cmatrix/cmatrix_2.0-3_amd64.deb
+Size: 17464
+SHA256: 7cf0352ecc35f9d776a5e7c4b56a249828faeb4140894b8113351e1bf3b74f9a
+
+Package: curl
+Version: 7.88.1-10+deb12u15
+Architecture: amd64
+Depends: libc6 (>= 2.34), libcurl4 (= 7.88.1-10+deb12u15), zlib1g (>= 1:1.1.4)
+Multi-Arch: foreign
+Filename: pool/main/c/curl/curl_7.88.1-10+deb12u15_amd64.deb
+Size: 315764
+SHA256: 0dd9b6bf7a0bd11af2d68a52ec44c2a223fa7c11f9104c36ce1047e1137d4a8f
+
+Package: ddcui
+Version: 0.3.0-1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libddcutil4 (>= 1.2.2), libgcc-s1 (>= 3.0), libglib2.0-0 (>= 2.39.4), libqt5core5a (>= 5.15.1), libqt5gui5 (>= 5.9.0~beta) | libqt5gui5-gles (>= 5.9.0~beta), libqt5widgets5 (>= 5.9.0~beta), libstdc++6 (>= 5.2)
+Filename: pool/main/d/ddcui/ddcui_0.3.0-1_amd64.deb
+Size: 227848
+SHA256: 4334fda4cb21769b050ad86fc53646c19e5f3719f7599c64f2ffe4be9b7a3e95
+
+Package: debconf
+Version: 1.5.82
+Architecture: all
+Provides: debconf-2.0
+Conflicts: debconf-tiny, whiptail-utf8 (<= 0.50.17-13)
+Multi-Arch: foreign
+Filename: pool/main/d/debconf/debconf_1.5.82_all.deb
+Size: 121212
+SHA256: 74ab14194a3762b2fc717917dcfda42929ab98e3c59295a063344dc551cd7cc8
+
+Package: dict-freedict-eng-fra
+Version: 2022.04.21-1
+Architecture: all
+Provides: dictd-dictionary
+Filename: pool/main/f/freedict/dict-freedict-eng-fra_2022.04.21-1_all.deb
+Size: 217484
+SHA256: b8db6774b640ae8a372bee119b4304d88e6fd471a283d1326d7ec0abcc8b930e
+
+Package: douceur
+Version: 0.2.0-3+b6
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Filename: pool/main/g/golang-github-aymerick-douceur/douceur_0.2.0-3+b6_amd64.deb
+Size: 1195856
+SHA256: d6dfd258802cb767923845af2ae5f82e798ce011c08742c9116a81db6bb1b69b
+
+Package: dpkg
+Version: 1.21.23
+Architecture: amd64
+Depends: tar (>= 1.28-1)
+Pre-Depends: libbz2-1.0, libc6 (>= 2.34), liblzma5 (>= 5.4.0), libmd0 (>= 0.0.0), libselinux1 (>= 3.1~), libzstd1 (>= 1.5.2), zlib1g (>= 1:1.1.4)
+Breaks: libapt-pkg5.0 (<< 1.7~b), lsb-base (<< 10.2019031300)
+Multi-Arch: foreign
+Filename: pool/main/d/dpkg/dpkg_1.21.23_amd64.deb
+Size: 1567804
+SHA256: f89e9f8d1a4a50ade44be3ed59a6ec55460fce205d2f8520c5c492137c5b609b
+
+Package: draco
+Version: 1.5.5+dfsg-2
+Architecture: amd64
+Depends: libc6 (>= 2.34), libdraco7 (>= 1.5.5+dfsg), libgcc-s1 (>= 3.0), libstdc++6 (>= 11)
+Filename: pool/main/d/draco/draco_1.5.5+dfsg-2_amd64.deb
+Size: 584552
+SHA256: 835b753aff1573e4701bf0dae04992b159cd56a7d4ed9b211f347f391cf17eae
+
+Package: enscript
+Version: 1.6.5.90-3+b1
+Architecture: amd64
+Depends: libc6 (>= 2.14), libpaper1, perl:any
+Filename: pool/main/e/enscript/enscript_1.6.5.90-3+b1_amd64.deb
+Size: 415864
+SHA256: 7b8ae62b76337fd1d5fbf034efda09b76647ad1f57e926ed52b90a78491ce8df
+
+Package: etw
+Version: 3.6+svn162-6
+Architecture: amd64
+Depends: etw-data (>= 3.6+svn162-6), libc6 (>= 2.14), libglib2.0-0 (>= 2.12.0), libgtk2.0-0 (>= 2.8.0), libsdl1.2debian (>= 1.2.11)
+Filename: pool/main/e/etw/etw_3.6+svn162-6_amd64.deb
+Size: 158140
+SHA256: b68cad3344f0d54f3feb424cce371629aa536d6c3082f4a8d70d3a42230899e9
+
+Package: fcitx5-module-pinyinhelper-dev
+Version: 5.0.16-1
+Architecture: amd64
+Depends: fcitx5-module-pinyinhelper (= 5.0.16-1)
+Multi-Arch: same
+Filename: pool/main/f/fcitx5-chinese-addons/fcitx5-module-pinyinhelper-dev_5.0.16-1_amd64.deb
+Size: 7396
+SHA256: f23a8dd212e980c5fb54d92bb85b33110f66eb0650b3cfd2f37e2f89ad7925e4
+
+Package: fig2dev
+Version: 1:3.2.8b-3+deb12u2
+Architecture: amd64
+Provides: transfig
+Depends: gawk, ghostscript, netpbm, x11-common, libc6 (>= 2.34), libpng16-16 (>= 1.6.2-1), zlib1g (>= 1:1.1.4)
+Breaks: transfig (<< 1:3.2.6~beta-1~)
+Multi-Arch: foreign
+Filename: pool/main/f/fig2dev/fig2dev_3.2.8b-3+deb12u2_amd64.deb
+Size: 443484
+SHA256: 10943f2729d017a321cf091a46a96f96236d926ef41ab8b44e064602bfd0e0cb
+
+Package: fonts-dejavu-extra
+Version: 2.37-6
+Architecture: all
+Depends: fonts-dejavu-core
+Multi-Arch: foreign
+Filename: pool/main/f/fonts-dejavu/fonts-dejavu-extra_2.37-6_all.deb
+Size: 1985032
+SHA256: 6cb7ed32de6df209c065e9e5cc5154a2f36d4c334d9a0af534fabb67d38ab75b
+
+Package: fonts-lohit-taml-classical
+Version: 2.5.4-2
+Architecture: all
+Breaks: fonts-lohit-tamil-classical
+Multi-Arch: foreign
+Filename: pool/main/f/fonts-lohit-taml-classical/fonts-lohit-taml-classical_2.5.4-2_all.deb
+Size: 33040
+SHA256: 0356e916cb410191d2e86e7b3e9bfd3700d516f5bbfb82321ed1fd08f8c094b9
+
+Package: fpc
+Version: 3.2.2+dfsg-20
+Architecture: all
+Depends: fpc-3.2.2 (= 3.2.2+dfsg-20), fp-docs-3.2.2, fp-utils-3.2.2
+Filename: pool/main/f/fpc/fpc_3.2.2+dfsg-20_all.deb
+Size: 27472
+SHA256: 9fda1790f3cdf214e5f8c9d492d2c1171a2e2de8da98f3c65dcf458adf5ff9d5
+
+Package: freedink-dfarc
+Version: 3.14-5+b2
+Architecture: amd64
+Depends: libbz2-1.0, libc6 (>= 2.34), libgcc-s1 (>= 3.0), libstdc++6 (>= 5.2), libwxbase3.2-1 (>= 3.2.1+dfsg), libwxgtk3.2-1 (>= 3.2.1+dfsg-2)
+Filename: pool/main/f/freedink-dfarc/freedink-dfarc_3.14-5+b2_amd64.deb
+Size: 185584
+SHA256: 8260c140790446b315d9f95ecab898dd602fa0c56949b5a1ada0f515db8fe99e
+
+Package: freeradius-memcached
+Version: 3.2.1+dfsg-4+deb12u1
+Architecture: amd64
+Depends: freeradius (= 3.2.1+dfsg-4+deb12u1), libc6 (>= 2.4), libmemcached11 (>= 1.1.4)
+Filename: pool/main/f/freeradius/freeradius-memcached_3.2.1+dfsg-4+deb12u1_amd64.deb
+Size: 14352
+SHA256: e594b553469c03950fa163d07ef81d313e18bea3ae80beeae12674c2ecfabe37
+
+Package: galileo
+Version: 0.5.1-9.1
+Architecture: all
+Depends: python3-requests, python3-usb, python3:any
+Filename: pool/main/g/galileo/galileo_0.5.1-9.1_all.deb
+Size: 39912
+SHA256: d33af19098d14b34980d0583a40a80fc5546dcc936398e32e9ffb9acfa58cdf1
+
+Package: gawk
+Version: 1:5.2.1-2
+Architecture: amd64
+Provides: awk
+Pre-Depends: libc6 (>= 2.34), libgmp10 (>= 2:6.2.1+dfsg1), libmpfr6 (>= 3.1.3), libreadline8 (>= 6.0), libsigsegv2 (>= 2.9)
+Multi-Arch: foreign
+Filename: pool/main/g/gawk/gawk_5.2.1-2_amd64.deb
+Size: 672772
+SHA256: 9cd63c1b35ff082092c221a23dcb167f72c4d1c3de3a42e11f16181f42ab3b55
+
+Package: gcc-12-base
+Version: 12.2.0-14+deb12u1
+Architecture: amd64
+Breaks: gnat (<< 7)
+Multi-Arch: same
+Filename: pool/main/g/gcc-12/gcc-12-base_12.2.0-14+deb12u1_amd64.deb
+Size: 37596
+SHA256: 1896a2aacf4ad681ff5eacc24a5b0ca4d5d9c9b9c9e4b6de5197bc1e116ea619
+
+Package: gcc-mingw-w64-i686-win32
+Version: 12.2.0-14+deb12u1+25.2+b1
+Architecture: amd64
+Depends: binutils-mingw-w64-i686 (>= 2.30~), mingw-w64-i686-dev, gcc-mingw-w64-i686-win32-runtime (= 12.2.0-14+deb12u1+25.2+b1), gcc-mingw-w64-base (= 12.2.0-14+deb12u1+25.2+b1), libc6 (>= 2.34), libgcc-s1 (>= 4.2), libgmp10 (>= 2:6.2.1+dfsg1), libisl23 (>= 0.15), libmpc3 (>= 1.1.0), libmpfr6 (>= 3.1.3), libstdc++6 (>= 11), zlib1g (>= 1:1.1.4)
+Conflicts: gcc-mingw-w64-bootstrap
+Breaks: gcc-mingw-w64 (<< 4.6.3-3+4), gcc-mingw-w64-i686 (<< 9.3.0-8+22)
+Filename: pool/main/g/gcc-mingw-w64/gcc-mingw-w64-i686-win32_12.2.0-14+deb12u1+25.2+b1_amd64.deb
+Size: 31432176
+SHA256: 0d1f4d225f323b98bb73c4804d4033b352b350304f656764c20a557bd309aa98
+
+Package: gfortran-12-multilib-i686-linux-gnu
+Version: 12.2.0-14cross1
+Architecture: amd64
+Depends: gcc-12-i686-linux-gnu-base (= 12.2.0-14cross1), gfortran-12-i686-linux-gnu (= 12.2.0-14cross1), gcc-12-multilib-i686-linux-gnu (= 12.2.0-14cross1), lib64gfortran-12-dev-i386-cross (>= 12.2.0-14cross1), libx32gfortran-12-dev-i386-cross (>= 12.2.0-14cross1)
+Multi-Arch: foreign
+Filename: pool/main/g/gcc-12-cross/gfortran-12-multilib-i686-linux-gnu_12.2.0-14cross1_amd64.deb
+Size: 1140
+SHA256: 0391b2ce8c5899272198ec045953154e1ae853e5f6517d70b83c9211c35361df
+
+Package: gir1.2-itl-1.0
+Version: 0.3-1
+Architecture: amd64
+Depends: gir1.2-glib-2.0 (>= 1.31.0-2), libitl-gobject0 (>= 0.1)
+Filename: pool/main/libi/libitl-gobject/gir1.2-itl-1.0_0.3-1_amd64.deb
+Size: 5928
+SHA256: 3a9940efed19a79c05c80366edc22b8ab6f0d994ebb6039407125e932f3d9f73
+
+Package: git
+Version: 1:2.39.5-0+deb12u3
+Architecture: amd64
+Provides: git-completion, git-core
+Depends: libc6 (>= 2.34), libcurl3-gnutls (>= 7.56.1), libexpat1 (>= 2.0.1), libpcre2-8-0 (>= 10.34), zlib1g (>= 1:1.2.2), perl, liberror-perl, git-man (>> 1:2.39.5), git-man (<< 1:2.39.5-.)
+Breaks: bash-completion (<< 1:1.90-1), cogito (<= 0.18.2+), dgit (<< 5.1~), git-buildpackage (<< 0.6.5), git-el (<< 1:2.32.0~rc2-1~), gitosis (<< 0.2+20090917-7), gitpkg (<< 0.15), guilt (<< 0.33), openssh-client (<< 1:6.8), stgit (<< 0.15), stgit-contrib (<< 0.15)
+Multi-Arch: foreign
+Filename: pool/main/g/git/git_2.39.5-0+deb12u3_amd64.deb
+Size: 7264380
+SHA256: 637a85ddd6247fab13bdd0592f2f39aff04ce4dbf0655d3ab553ac359a38ce6f
+
+Package: git-man
+Version: 1:2.39.5-0+deb12u3
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/g/git/git-man_2.39.5-0+deb12u3_all.deb
+Size: 2053236
+SHA256: 904dbd8dbc3db34c6780fb0abfe35816d4a90a490126ef0a055a77a0c5dcab82
+
+Package: gnustep-make-doc
+Version: 2.9.1-2
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/g/gnustep-make/gnustep-make-doc_2.9.1-2_all.deb
+Size: 788576
+SHA256: 29e79caa8d0d832ababdc4080275920e0cb69b3ea1ba6c560e95e62616032fb7
+
+Package: golang-github-go-ldap-ldap-dev
+Version: 3.4.4-2
+Architecture: all
+Depends: golang-gopkg-asn1-ber.v1-dev (>= 1.5.4~), golang-github-azure-go-ntlmssp-dev (>= 0.0~git20220621.cb9428e~), golang-golang-x-crypto-dev
+Multi-Arch: foreign
+Filename: pool/main/g/golang-github-go-ldap-ldap/golang-github-go-ldap-ldap-dev_3.4.4-2_all.deb
+Size: 45328
+SHA256: b83fb66071e854773413658e45b67b9d0d91eaf0e6fa6069e942bb42797b365f
+
+Package: golang-github-goburrow-modbus-dev
+Version: 0.1.0-3
+Architecture: all
+Depends: golang-github-goburrow-serial-dev
+Filename: pool/main/g/golang-github-goburrow-modbus/golang-github-goburrow-modbus-dev_0.1.0-3_all.deb
+Size: 14880
+SHA256: d7cf3ce74d5981d43681dd92ad6a0181c834d592531d094fdb3bd66ea0dfa39d
+
+Package: golang-github-jackc-pgservicefile-dev
+Version: 0.0~git20200714.2b9c447-2
+Architecture: all
+Depends: golang-github-stretchr-testify-dev
+Multi-Arch: foreign
+Filename: pool/main/g/golang-github-jackc-pgservicefile/golang-github-jackc-pgservicefile-dev_0.0~git20200714.2b9c447-2_all.deb
+Size: 4220
+SHA256: ab071f0ffd8415c34e0ea9e9614f1fe4fe2ad0f5e7a60b0315d43bbdf1544300
+
+Package: golang-github-mattn-go-xmpp-dev
+Version: 0.0~git20220712.2eb2349-1
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/g/golang-github-mattn-go-xmpp/golang-github-mattn-go-xmpp-dev_0.0~git20220712.2eb2349-1_all.deb
+Size: 16476
+SHA256: e19ad5dae34d6512305b7f3b93cb9faf2fc60ac502bdec4ac433a311e56fdf45
+
+Package: golang-github-minio-dsync-dev
+Version: 0.0~git20170209.0.b9f7da7-3
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/g/golang-github-minio-dsync/golang-github-minio-dsync-dev_0.0~git20170209.0.b9f7da7-3_all.deb
+Size: 20616
+SHA256: f351735ea9268487858ca9a6958bcb6c09d27c55846935731f6440b11a45e9b1
+
+Package: golang-github-mmcdole-gofeed-dev
+Version: 1.1.3-1
+Architecture: all
+Depends: golang-github-mmcdole-goxpp-dev, golang-github-puerkitobio-goquery-dev, golang-github-stretchr-testify-dev, golang-golang-x-net-dev, golang-golang-x-text-dev, golang-github-json-iterator-go-dev
+Filename: pool/main/g/golang-github-mmcdole-gofeed/golang-github-mmcdole-gofeed-dev_1.1.3-1_all.deb
+Size: 80624
+SHA256: a92cf52c2920f23e50b83ece99dc1bf3180fe643f45e18c5049a1990cc5d3217
+
+Package: golang-github-openshift-api-dev
+Version: 4.0+git20190508.81d064c-4
+Architecture: all
+Depends: golang-github-emicklei-go-restful-dev, golang-github-google-gofuzz-dev, golang-github-json-iterator-go-dev, golang-github-spf13-pflag-dev, golang-glog-dev, golang-gogoprotobuf-dev, golang-golang-x-net-dev, golang-gopkg-inf.v0-dev
+Filename: pool/main/g/golang-github-openshift-api/golang-github-openshift-api-dev_4.0+git20190508.81d064c-4_all.deb
+Size: 898392
+SHA256: 6cbfe7c70a53234f6f49266a76661143da2bb86d2b7994099fd8cac96162fdba
+
+Package: golang-github-sebdah-goldie-dev
+Version: 2.5.3+dfsg-2
+Architecture: all
+Depends: golang-github-pmezard-go-difflib-dev, golang-github-sergi-go-diff-dev, golang-github-stretchr-testify-dev
+Multi-Arch: foreign
+Filename: pool/main/g/golang-github-sebdah-goldie/golang-github-sebdah-goldie-dev_2.5.3+dfsg-2_all.deb
+Size: 10272
+SHA256: 5a02f61acf0ec77cd0bfc9331e8a410ce88a251801d5231960da34f0836b85e6
+
+Package: golang-github-yudai-gojsondiff-dev
+Version: 1.0.0+git20180504.0525c87-3
+Architecture: all
+Depends: golang-github-onsi-ginkgo-dev, golang-github-sergi-go-diff-dev, golang-github-urfave-cli-dev, golang-github-yudai-golcs-dev, golang-gomega-dev, golang-github-k0kubun-pp-dev
+Filename: pool/main/g/golang-github-yudai-gojsondiff/golang-github-yudai-gojsondiff-dev_1.0.0+git20180504.0525c87-3_all.deb
+Size: 15988
+SHA256: ee72289f8a557d49f72ac72680b331db7181168cc5a3c6131d4e5232dd91f257
+
+Package: gopchop
+Version: 1.1.8-7+b1
+Architecture: amd64
+Depends: libatk1.0-0 (>= 1.12.4), libc6 (>= 2.14), libgcc-s1 (>= 3.0), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0 (>= 2.12.0), libgtk2.0-0 (>= 2.8.0), libmpeg2-4 (>= 0.5.1), libstdc++6 (>= 5), libx11-6, libxext6, libxml2 (>= 2.7.4), libxv1
+Filename: pool/main/g/gopchop/gopchop_1.1.8-7+b1_amd64.deb
+Size: 124952
+SHA256: 2c4c01b81851b0ac6cf656e67e7650e3fb6b4507d91b7664d547040c70c4c71c
+
+Package: grr.app
+Version: 1.0-1+b8
+Architecture: amd64
+Depends: dpkg (>= 1.17.14), gnustep-back0.29 (>= 0.29.0), gnustep-base-runtime (>= 1.28.0), gnustep-gui-runtime (>= 0.29.0), libc6 (>= 2.34), libgcc-s1 (>= 3.0), libgnustep-base1.28 (>= 1.28.0), libgnustep-gui0.29 (>= 0.29.0), libobjc4 (>= 4.2.1), librsskit0d
+Filename: pool/main/g/grr.app/grr.app_1.0-1+b8_amd64.deb
+Size: 144200
+SHA256: c3f394041bf7ccbb91e4293b0a6c6d6aa3b9f80851306dc501d784027a307930
+
+Package: gstreamer1.0-libcamera
+Version: 0.0.3-6
+Architecture: amd64
+Depends: libc6 (>= 2.32), libcamera0.0.3 (>= 0.0.3), libgcc-s1 (>= 3.0), libglib2.0-0 (>= 2.37.3), libgstreamer-plugins-base1.0-0 (>= 1.12.0), libgstreamer1.0-0 (>= 1.18.0), libstdc++6 (>= 11)
+Breaks: libcamera0 (<< 0.0.3-1~)
+Multi-Arch: same
+Filename: pool/main/libc/libcamera/gstreamer1.0-libcamera_0.0.3-6_amd64.deb
+Size: 44344
+SHA256: a0783947b85e0b37ab7a0429ecfb4837030f8b7b98e64ea2f878f77d9ae6b194
+
+Package: guile-3.0-libs
+Version: 3.0.8-2
+Architecture: amd64
+Depends: libc6 (>= 2.33), libcrypt1 (>= 1:4.1.0), libffi8 (>= 3.4), libgc1 (>= 1:7.4.2), libgmp10 (>= 2:6.2.1+dfsg), libreadline8 (>= 6.0), libunistring2 (>= 0.9.7)
+Multi-Arch: same
+Filename: pool/main/g/guile-3.0/guile-3.0-libs_3.0.8-2_amd64.deb
+Size: 6645224
+SHA256: 440dd5572ec396b38e6cdf3510026d3bc558027ba5d7d3992aff66d7d3c3ad4e
+
+Package: gupnp-dlna-tools
+Version: 0.12.0-3
+Architecture: amd64
+Depends: libc6 (>= 2.4), libglib2.0-0 (>= 2.32), libgupnp-dlna-2.0-4 (>= 0.9.4), libxml2 (>= 2.6.27)
+Filename: pool/main/g/gupnp-dlna/gupnp-dlna-tools_0.12.0-3_amd64.deb
+Size: 10428
+SHA256: cd8422b693f2d3a61b611c8175927863f28f02c58f69e84cdec506d99971f4dd
+
+Package: haskell-debian-utils
+Version: 4.0.4-1+b1
+Architecture: amd64
+Depends: libbz2-1.0, libc6 (>= 2.34), libffi8 (>= 3.4), libgmp10 (>= 2:6.2.1+dfsg1), zlib1g (>= 1:1.1.4)
+Filename: pool/main/h/haskell-debian/haskell-debian-utils_4.0.4-1+b1_amd64.deb
+Size: 1187408
+SHA256: f7cc096c3e69381c4456cad9de2f1ee980904d1ce423f50547ebe7f9c8357f85
+
+Package: idle3-tools
+Version: 0.9.1-6
+Architecture: amd64
+Depends: libc6 (>= 2.4)
+Filename: pool/main/i/idle3-tools/idle3-tools_0.9.1-6_amd64.deb
+Size: 12728
+SHA256: 478a2c767b68804be99172b51412331c6fb540550c43dab935fa02a64aee8ae3
+
+Package: ifcico
+Version: 2.14tx8.10-27+b1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libfl2 (>= 2.5.33), libgdbm-compat4 (>= 1.16), ifmail, openbsd-inetd | inet-superserver
+Filename: pool/main/i/ifmail/ifcico_2.14tx8.10-27+b1_amd64.deb
+Size: 194032
+SHA256: bdd8cab9143af8571d44f322d6832ac3e57314008a63c40f64e5656e914dfcfd
+
+Package: install-info
+Version: 6.8-6+b1
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: foreign
+Filename: pool/main/t/texinfo/install-info_6.8-6+b1_amd64.deb
+Size: 171088
+SHA256: 015b1986fd8a2dc8e37fe8cddffe6263750bcecce7946dc4df80eff940dfe900
+
+Package: iselect
+Version: 1.4.0-4
+Architecture: amd64
+Depends: libc6 (>= 2.14), libncurses6 (>= 6), libtinfo6 (>= 6)
+Filename: pool/main/i/iselect/iselect_1.4.0-4_amd64.deb
+Size: 32340
+SHA256: 363cc45e90b04beaf5863637e9e20e4706b50a6fb0f484c6746b52720830b654
+
+Package: joint-state-publisher
+Version: 1.15.1-1
+Architecture: all
+Depends: python3:any, python3-sensor-msgs, python3-rospy
+Filename: pool/main/r/ros-joint-state-publisher/joint-state-publisher_1.15.1-1_all.deb
+Size: 9888
+SHA256: 68b4032ea5a8b17b9c73464e4ab6cb725b2676bdd732d0759af838d8268e9484
+
+Package: juce-tools
+Version: 7.0.5+ds-1
+Architecture: amd64
+Depends: libc6 (>= 2.35), libfreetype6 (>= 2.2.1), libgcc-s1 (>= 3.0), libjpeg62-turbo (>= 1.3.1), libpng16-16 (>= 1.6.2-1), libstdc++6 (>= 12), zlib1g (>= 1:1.1.4)
+Conflicts: introjucer
+Breaks: introjucer
+Multi-Arch: foreign
+Filename: pool/main/j/juce/juce-tools_7.0.5+ds-1_amd64.deb
+Size: 2882920
+SHA256: df859751c1d04eec7d884a9a25c08cb422b5e311fb2c3db42aaad063a5e5cce2
+
+Package: kirigami-addons-data
+Version: 0.7.0-2
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/k/kirigami-addons/kirigami-addons-data_0.7.0-2_all.deb
+Size: 24180
+SHA256: c2ab89f44f6a3b7dc19e57c7cc0011930231e0e35e65fc0cc2f2d4fda882e18d
+
+Package: kodi-pvr-vdr-vnsi
+Version: 20.4.0+ds1-1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgcc-s1 (>= 3.0), libgl1, libstdc++6 (>= 11), kodi-api-pvr (>= 8.2.0), kodi-api-pvr (<< 8.3.0)
+Multi-Arch: same
+Filename: pool/main/k/kodi-pvr-vdr-vnsi/kodi-pvr-vdr-vnsi_20.4.0+ds1-1_amd64.deb
+Size: 194800
+SHA256: e746d717596f991c1cc8d2a3d7d575f18194b533e0b892b8547c98f9ea8a99dd
+
+Package: kylin-display-switch
+Version: 3.0.14-1+b1
+Architecture: amd64
+Depends: dconf-gsettings-backend | gsettings-backend, libc6 (>= 2.34), libgcc-s1 (>= 3.0), libglib2.0-0 (>= 2.12.0), libgsettings-qt1 (>= 0.1+14.04.20140408), libgtk-3-0 (>= 3.0.0), libkf5screen-bin (>= 4:5.17.5~), libkf5screen8 (>= 4:5.17.5), libkf5windowsystem5 (>= 4.96.0), libmate-desktop-2-17 (>= 1.10.0), libqt5core5a (>= 5.15.1), libqt5dbus5 (>= 5.14.1), libqt5gui5 (>= 5.7.0) | libqt5gui5-gles (>= 5.7.0), libqt5network5 (>= 5.0.2), libqt5widgets5 (>= 5.15.1), libstdc++6 (>= 5), libx11-6, libxi6 (>= 2:1.2.0), libxtst6
+Filename: pool/main/k/kylin-display-switch/kylin-display-switch_3.0.14-1+b1_amd64.deb
+Size: 128496
+SHA256: 543bfc7519292091c0d44f9e4e20e0df141a31c3c49a251896328366dcfee3e4
+
+Package: lib32atomic1-ppc64-cross
+Version: 12.2.0-13cross1
+Architecture: all
+Depends: gcc-12-cross-base-ports (= 12.2.0-13cross1), libc6-powerpc-ppc64-cross (>= 2.36)
+Conflicts: libc6-i386 (<< 2.9-22)
+Filename: pool/main/g/gcc-12-cross-ports/lib32atomic1-ppc64-cross_12.2.0-13cross1_all.deb
+Size: 8356
+SHA256: 6fcbdacc74ba60e52e33c751d5606da02daddd7e46ce5d5577de5ef894924db6
+
+Package: lib32gphobos-11-dev
+Version: 11.3.0-12
+Architecture: amd64
+Depends: gcc-11-base (= 11.3.0-12), lib32gphobos2 (>= 11.3.0-12), lib32gcc-11-dev (= 11.3.0-12), lib32z1-dev
+Filename: pool/main/g/gcc-11/lib32gphobos-11-dev_11.3.0-12_amd64.deb
+Size: 5216524
+SHA256: 826f010162d745158005b8f22cb3c9f0eb0ab9c3ed76db6748a3d9bcac6a6c1b
+
+Package: lib4ti2-dev
+Version: 1.6.9+ds-8
+Architecture: amd64
+Depends: lib4ti2-0 (= 1.6.9+ds-8)
+Breaks: 4ti2 (<< 1.6.9+ds-6)
+Multi-Arch: same
+Filename: pool/main/4/4ti2/lib4ti2-dev_1.6.9+ds-8_amd64.deb
+Size: 538696
+SHA256: 7059a0e44819edca52fde5129bf2f5c46a125f773d0d519f1dab4dfe39af7515
+
+Package: lib64go-12-dev-mipsr6-cross
+Version: 12.2.0-14cross5
+Architecture: all
+Depends: gcc-12-cross-base-mipsen (= 12.2.0-14cross5), lib64gcc-12-dev-mipsr6-cross (= 12.2.0-14cross5), lib64go21-mipsr6-cross (>= 12.2.0-14cross5)
+Filename: pool/main/g/gcc-12-cross-mipsen/lib64go-12-dev-mipsr6-cross_12.2.0-14cross5_all.deb
+Size: 16958064
+SHA256: 06350a570e197b9aaa14a30b70a21cad5960c2124ae88f8f9ad7e38d3597dcb7
+
+Package: lib64stdc++6-x32-cross
+Version: 12.2.0-13cross1
+Architecture: all
+Provides: lib64stdc++6-x32-dcv1
+Depends: gcc-12-cross-base-ports (= 12.2.0-13cross1), lib64gcc-s1-x32-cross (>= 12.2.0-13cross1), libc6 (>= 2.36)
+Filename: pool/main/g/gcc-12-cross-ports/lib64stdc++6-x32-cross_12.2.0-13cross1_all.deb
+Size: 570088
+SHA256: 861957f199cf9d659d5e7747eb3a74fa31f83e8303edaef8a44d902f6439ac6c
+
+Package: libacl1
+Version: 2.3.1-3
+Architecture: amd64
+Depends: libc6 (>= 2.33)
+Multi-Arch: same
+Filename: pool/main/a/acl/libacl1_2.3.1-3_amd64.deb
+Size: 31488
+SHA256: 8be9df5795114bfe90e2be3d208ef47a5edd3fc7b3e20d387a597486d444e5e2
+
+Package: libadacgi6-dev
+Version: 1.6-32
+Architecture: amd64
+Depends: gnat (<< 13), gnat (>= 12), libadacgi4 (= 1.6-32)
+Breaks: libadacgi2-dev, libadacgi3-dev, libadacgi4-dev, libadacgi5-dev
+Filename: pool/main/a/adacgi/libadacgi6-dev_1.6-32_amd64.deb
+Size: 66520
+SHA256: 9916c296e255f58afe7e478c167f6cf8995343af110ef4ec232f213a5dd0c14c
+
+Package: libags-gui-doc
+Version: 4.4.3-1
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/g/gsequencer/libags-gui-doc_4.4.3-1_all.deb
+Size: 112552
+SHA256: 8152e86f0e69fd442da1adf30676448e36e04ab30083e5371359467b4f061412
+
+Package: libatspi2.0-dev
+Version: 2.46.0-5
+Architecture: amd64
+Depends: gir1.2-atspi-2.0 (= 2.46.0-5), libatspi2.0-0 (= 2.46.0-5), libglib2.0-dev, libdbus-1-dev, libxtst-dev
+Multi-Arch: same
+Filename: pool/main/a/at-spi2-core/libatspi2.0-dev_2.46.0-5_amd64.deb
+Size: 76272
+SHA256: 89f5c744c85ae6526bcfe64c81142132583a2afea75a3c849b7942ed0d57f2c6
+
+Package: libaudit-common
+Version: 1:3.0.9-1
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/a/audit/libaudit-common_3.0.9-1_all.deb
+Size: 10448
+SHA256: 17d0341ca6ce604ce59c296780ac2c2a24141a769823c50669af942c025e6591
+
+Package: libaudit1
+Version: 1:3.0.9-1
+Architecture: amd64
+Depends: libaudit-common (>= 1:3.0.9-1), libc6 (>= 2.33), libcap-ng0 (>= 0.7.9)
+Multi-Arch: same
+Filename: pool/main/a/audit/libaudit1_3.0.9-1_amd64.deb
+Size: 46764
+SHA256: 30954df4b5a7c505661ba8ae5e6ea94f5805e408899fb400783bb166eb5ff306
+
+Package: libbliss2
+Version: 0.73-5
+Architecture: amd64
+Provides: libbliss
+Depends: libc6 (>= 2.14), libgcc-s1 (>= 3.0), libgmp10, libstdc++6 (>= 5)
+Conflicts: libbliss
+Multi-Arch: same
+Filename: pool/main/b/bliss/libbliss2_0.73-5_amd64.deb
+Size: 55108
+SHA256: 268882949ce92b395247ef5b7a83c68f56ff06ca7882d7b193566716ec136a81
+
+Package: libbotan-2-doc
+Version: 2.19.3+dfsg-1+deb12u1
+Architecture: all
+Depends: sphinx-doc, libjs-jquery, libjs-underscore, node-html5shiv
+Multi-Arch: foreign
+Filename: pool/main/b/botan/libbotan-2-doc_2.19.3+dfsg-1+deb12u1_all.deb
+Size: 534404
+SHA256: 9d5daf8a2d754a7bc3e6326c57f397161e16c5d7132b4e07ed3d0eab77107151
+
+Package: libbrotli1
+Version: 1.0.9-2+b6
+Architecture: amd64
+Depends: libc6 (>= 2.29)
+Multi-Arch: same
+Filename: pool/main/b/brotli/libbrotli1_1.0.9-2+b6_amd64.deb
+Size: 275248
+SHA256: 563b4caec1aa5e876bd3355b36e7a38e1484baf5a293b48d1e8bd22db786e4d7
+
+Package: libbsd0
+Version: 0.11.7-2
+Architecture: amd64
+Depends: libc6 (>= 2.34), libmd0 (>= 1.0.3-2)
+Multi-Arch: same
+Filename: pool/main/libb/libbsd/libbsd0_0.11.7-2_amd64.deb
+Size: 117416
+SHA256: bb31cc8b40f962a85b2cec970f7f79cc704a1ae4bad24257a822055404b2c60b
+
+Package: libbusiness-issn-perl
+Version: 1.005-2
+Architecture: all
+Depends: perl:any
+Multi-Arch: foreign
+Filename: pool/main/libb/libbusiness-issn-perl/libbusiness-issn-perl_1.005-2_all.deb
+Size: 10436
+SHA256: c9c5cde4fe63dd4ada53ce98cdc8cb7f76b68e73ae8ca1a2355f7c58f3e975ab
+
+Package: libbusiness-onlinepayment-transactioncentral-perl
+Version: 0.06-5
+Architecture: all
+Depends: perl:any, libbusiness-onlinepayment-perl
+Filename: pool/main/libb/libbusiness-onlinepayment-transactioncentral-perl/libbusiness-onlinepayment-transactioncentral-perl_0.06-5_all.deb
+Size: 8932
+SHA256: 1531e0e9ea4215258c8157d9d6ec1b7679c6b3872c925a4f5c4d9a9a26eebbb8
+
+Package: libbwa-dev
+Version: 0.7.17-7+b2
+Architecture: amd64
+Filename: pool/main/b/bwa/libbwa-dev_0.7.17-7+b2_amd64.deb
+Size: 156340
+SHA256: ad35ceed59264305d8fd0cac7ed38f4a9a269d535d21a16cf533e6fe73be1f6f
+
+Package: libbz2-1.0
+Version: 1.0.8-5+b1
+Architecture: amd64
+Depends: libc6 (>= 2.4)
+Multi-Arch: same
+Filename: pool/main/b/bzip2/libbz2-1.0_1.0.8-5+b1_amd64.deb
+Size: 47348
+SHA256: 54149da3f44b22d523b26b692033b84503d822cc5122fed606ea69cc83ca5aeb
+
+Package: libc6
+Version: 2.36-9+deb12u14
+Architecture: amd64
+Depends: libgcc-s1
+Breaks: aide (<< 0.17.3-4+b3), busybox (<< 1.30.1-6), chrony (<< 4.2-3~), fakechroot (<< 2.19-3.5), firefox (<< 91~), firefox-esr (<< 91~), gnumach-image-1.8-486 (<< 2:1.8+git20210923~), gnumach-image-1.8-486-dbg (<< 2:1.8+git20210923~), gnumach-image-1.8-xen-486 (<< 2:1.8+git20210923~), gnumach-image-1.8-xen-486-dbg (<< 2:1.8+git20210923~), hurd (<< 1:0.9.git20220301-2), ioquake3 (<< 1.36+u20200211.f2c61c1~dfsg-2~), iraf-fitsutil (<< 2018.07.06-4), libgegl-0.4-0 (<< 0.4.18), libtirpc1 (<< 0.2.3), locales (<< 2.36), locales-all (<< 2.36), macs (<< 2.2.7.1-3~), nocache (<< 1.1-1~), nscd (<< 2.36), openarena (<< 0.8.8+dfsg-4~), openssh-server (<< 1:8.1p1-5), python3-iptables (<< 1.0.0-2), r-cran-later (<< 0.7.5+dfsg-2), tinydns (<< 1:1.05-14), valgrind (<< 1:3.19.0-1~), wcc (<< 0.0.2+dfsg-3)
+Multi-Arch: same
+Filename: pool/main/g/glibc/libc6_2.36-9+deb12u14_amd64.deb
+Size: 2759320
+SHA256: ba4f88f73dbc3ae9055f3c20f4523bfdbaf1ad13ff95e258924f77d20b4fbedf
+
+Package: libcache-lru-perl
+Version: 0.04-3
+Architecture: all
+Depends: perl:any
+Multi-Arch: foreign
+Filename: pool/main/libc/libcache-lru-perl/libcache-lru-perl_0.04-3_all.deb
+Size: 8568
+SHA256: 04365c9c392240ea64de3c54aed959f009ed46db2cc58e7e61d4942948be3341
+
+Package: libcap-ng0
+Version: 0.8.3-1+b3
+Architecture: amd64
+Depends: libc6 (>= 2.33)
+Multi-Arch: same
+Filename: pool/main/libc/libcap-ng/libcap-ng0_0.8.3-1+b3_amd64.deb
+Size: 17068
+SHA256: b4b54769c77e4a71c8b33aee4d600ba28a9994a1c6f60d55d4ebe7fc44882e07
+
+Package: libcbor0.8
+Version: 0.8.0-2+b1
+Architecture: amd64
+Depends: libc6 (>= 2.14)
+Multi-Arch: same
+Filename: pool/main/libc/libcbor/libcbor0.8_0.8.0-2+b1_amd64.deb
+Size: 27436
+SHA256: 8cbd111e1ad1c1357afb18f916c88c7ebb8cc860b8fac04ccc66a9eefe5a53af
+
+Package: libcheese-dev
+Version: 43.0-1
+Architecture: amd64
+Depends: libcheese8 (= 43.0-1), gir1.2-cheese-3.0 (= 43.0-1), libglib2.0-dev (>= 2.28.0), libclutter-1.0-dev (>= 1.10.0), libgstreamer1.0-dev (>= 0.11.0), libgstreamer-plugins-bad1.0-dev (>= 1.4), libgstreamer-plugins-base1.0-dev (>= 0.11.0), libclutter-gst-3.0-dev, libgdk-pixbuf-2.0-dev
+Multi-Arch: same
+Filename: pool/main/c/cheese/libcheese-dev_43.0-1_amd64.deb
+Size: 21452
+SHA256: aa31b7659cd02a5f31cf2792424b2c43b9fae96f108b357ba0254f1a834ec774
+
+Package: libclass-date-perl
+Version: 1.1.17-2
+Architecture: all
+Depends: perl:any
+Filename: pool/main/libc/libclass-date-perl/libclass-date-perl_1.1.17-2_all.deb
+Size: 33160
+SHA256: 843628dfe16fc77f46d8f0e5aa759989a98c8d3c20f84c7ab5a1631e030f0f73
+
+Package: libclass-mixinfactory-perl
+Version: 0.92-5
+Architecture: all
+Depends: perl:any
+Multi-Arch: foreign
+Filename: pool/main/libc/libclass-mixinfactory-perl/libclass-mixinfactory-perl_0.92-5_all.deb
+Size: 26924
+SHA256: b941a41f54361da7236c4f1efb3220e8f06572695438ae615e3b651ddd757593
+
+Package: libcolord-dev
+Version: 1.4.6-2.2
+Architecture: amd64
+Depends: gir1.2-colord-1.0 (= 1.4.6-2.2), libcolord2 (= 1.4.6-2.2), libglib2.0-dev (>= 2.58)
+Multi-Arch: same
+Filename: pool/main/c/colord/libcolord-dev_1.4.6-2.2_amd64.deb
+Size: 69316
+SHA256: 8d693b4a5ec1d15239b076efdfaa0501c97f8540f07d3448126e80ca82b94d96
+
+Package: libcom-err2
+Version: 1.47.0-2+b2
+Architecture: amd64
+Provides: libcomerr2 (= 1.47.0-2+b2)
+Depends: libc6 (>= 2.17)
+Breaks: libcomerr2 (<< 1.43.9-1~)
+Multi-Arch: same
+Filename: pool/main/e/e2fsprogs/libcom-err2_1.47.0-2+b2_amd64.deb
+Size: 20044
+SHA256: a2bac7015e78fbc0c504df3e441f3a22292f1d2d77f9ccda760057f3690e22f2
+
+Package: libcrypt1
+Version: 1:4.4.33-2
+Architecture: amd64
+Depends: libc6 (>= 2.36)
+Conflicts: libpam0g (<< 1.4.0-10)
+Multi-Arch: same
+Filename: pool/main/libx/libxcrypt/libcrypt1_4.4.33-2_amd64.deb
+Size: 89464
+SHA256: f5f60a5cdfd4e4eaa9438ade5078a57741a7a78d659fcb0c701204f523e8bd29
+
+Package: libcupsfilters-dev
+Version: 1.28.17-3+deb12u2
+Architecture: amd64
+Depends: libcupsfilters1 (= 1.28.17-3+deb12u2)
+Multi-Arch: same
+Filename: pool/main/c/cups-filters/libcupsfilters-dev_1.28.17-3+deb12u2_amd64.deb
+Size: 139528
+SHA256: d9a77bc56ad6b515643b7510620ba6e8a0f13fc94f9202a29a0fc306d29cf53b
+
+Package: libcurl3-gnutls
+Version: 7.88.1-10+deb12u15
+Architecture: amd64
+Depends: libbrotli1 (>= 0.6.0), libc6 (>= 2.34), libgnutls30 (>= 3.7.5), libgssapi-krb5-2 (>= 1.17), libidn2-0 (>= 0.6), libldap-2.5-0 (>= 2.5.4), libnettle8, libnghttp2-14 (>= 1.50.0), libpsl5 (>= 0.16.0), librtmp1 (>= 2.3), libssh2-1 (>= 1.7.0), libzstd1 (>= 1.5.2), zlib1g (>= 1:1.1.4)
+Multi-Arch: same
+Filename: pool/main/c/curl/libcurl3-gnutls_7.88.1-10+deb12u15_amd64.deb
+Size: 386008
+SHA256: bf430ecf80f7808704e0187cddc582fd57fc98789ea356d4797651edad387ef3
+
+Package: libcurl4
+Version: 7.88.1-10+deb12u15
+Architecture: amd64
+Depends: libbrotli1 (>= 0.6.0), libc6 (>= 2.34), libgssapi-krb5-2 (>= 1.17), libidn2-0 (>= 0.6), libldap-2.5-0 (>= 2.5.4), libnghttp2-14 (>= 1.50.0), libpsl5 (>= 0.16.0), librtmp1 (>= 2.3), libssh2-1 (>= 1.7.0), libssl3 (>= 3.0.0), libzstd1 (>= 1.5.2), zlib1g (>= 1:1.1.4)
+Conflicts: libcurl3
+Multi-Arch: same
+Filename: pool/main/c/curl/libcurl4_7.88.1-10+deb12u15_amd64.deb
+Size: 392184
+SHA256: 3042904de01f9c4fbdcf1452b8f81abedcf2b015f9b9deba109063322b5bd68b
+
+Package: libdata-password-perl
+Version: 1.12-3
+Architecture: all
+Depends: perl:any
+Multi-Arch: foreign
+Filename: pool/main/libd/libdata-password-perl/libdata-password-perl_1.12-3_all.deb
+Size: 8992
+SHA256: 2f7a869dafe7e3659f37f71898dc56ae1984ea0672cd59e54e196d0c3411ca91
+
+Package: libdb5.3
+Version: 5.3.28+dfsg2-1
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/d/db5.3/libdb5.3_5.3.28+dfsg2-1_amd64.deb
+Size: 697412
+SHA256: 7dc5127b8dd0da80e992ba594954c005ae4359d839a24eb65d0d8129b5235c84
+
+Package: libdebian-installer4
+Version: 0.124
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/libd/libdebian-installer/libdebian-installer4_0.124_amd64.deb
+Size: 34780
+SHA256: a0789026dc62af3e3d2a33975daca8d7def115553152e49254abf08fbeb4295b
+
+Package: libdevel-ptkdb-perl
+Version: 1.1091-3.1
+Architecture: all
+Depends: perl:any, perl-tk
+Filename: pool/main/libd/libdevel-ptkdb-perl/libdevel-ptkdb-perl_1.1091-3.1_all.deb
+Size: 45832
+SHA256: b3fd40834ce425dc4a2742149324001679d80020328d272046f6a83189059e13
+
+Package: libdfp1
+Version: 1.0.16-1+b1
+Architecture: amd64
+Depends: libc6 (>= 2.25), libgcc-s1 (>= 3.0)
+Multi-Arch: same
+Filename: pool/main/libd/libdfp/libdfp1_1.0.16-1+b1_amd64.deb
+Size: 1430604
+SHA256: 8db677578edd4e65433371940bfbd3d5497a091e521347cd3321d84dfe4fb5a3
+
+Package: libdsfmt-86243-1
+Version: 2.2.3+dfsg-5
+Architecture: amd64
+Depends: libc6 (>= 2.2.5)
+Multi-Arch: same
+Filename: pool/main/d/dsfmt/libdsfmt-86243-1_2.2.3+dfsg-5_amd64.deb
+Size: 8784
+SHA256: 7b61596e291b41db38adbb4dca13e21a772364649be91811743435e7934071d3
+
+Package: libebml5
+Version: 1.4.4-1+deb12u1
+Architecture: amd64
+Depends: libc6 (>= 2.14), libgcc-s1 (>= 3.0), libstdc++6 (>= 9)
+Multi-Arch: same
+Filename: pool/main/libe/libebml/libebml5_1.4.4-1+deb12u1_amd64.deb
+Size: 47140
+SHA256: 3124397c803bc6e1127e19a871e13a7f490f4515da72ac744b2a3106d66fd8cd
+
+Package: libedit2
+Version: 3.1-20221030-2
+Architecture: amd64
+Depends: libbsd0 (>= 0.1.3), libc6 (>= 2.33), libtinfo6 (>= 6)
+Multi-Arch: same
+Filename: pool/main/libe/libedit/libedit2_3.1-20221030-2_amd64.deb
+Size: 92992
+SHA256: 1cf14abf2716d3279db12d0657a5737cf70074a1e71d3bdf73206625e3c89ce6
+
+Package: liberror-perl
+Version: 0.17029-2
+Architecture: all
+Depends: perl:any
+Multi-Arch: foreign
+Filename: pool/main/libe/liberror-perl/liberror-perl_0.17029-2_all.deb
+Size: 29032
+SHA256: 5a466348531b9c38c8e5ccb18c231f27a98b9fdab61b37ea22592553de5d2ced
+
+Package: libespeak1
+Version: 1.48.15+dfsg-3
+Architecture: amd64
+Depends: libc6 (>= 2.29), libportaudio2 (>= 19+svn20101113), libpulse0 (>= 0.99.1), libsonic0 (>= 0.1.10), espeak-data (= 1.48.15+dfsg-3)
+Multi-Arch: same
+Filename: pool/main/e/espeak/libespeak1_1.48.15+dfsg-3_amd64.deb
+Size: 157724
+SHA256: 67b45053e5dac4f281d5daf9a09e1c06495d1d2a5a74bbaf3b8f1b107fe28569
+
+Package: libexpat1
+Version: 2.5.0-1+deb12u2
+Architecture: amd64
+Depends: libc6 (>= 2.36)
+Multi-Arch: same
+Filename: pool/main/e/expat/libexpat1_2.5.0-1+deb12u2_amd64.deb
+Size: 99888
+SHA256: 2255e62fc22a86d2c544b8a3f516da9aee19383ad5742722ab4ce7f66a30dbc8
+
+Package: libfest-reflect-java-doc
+Version: 1.4.1-4
+Architecture: all
+Depends: default-jdk-doc
+Filename: pool/main/f/fest-reflect/libfest-reflect-java-doc_1.4.1-4_all.deb
+Size: 272788
+SHA256: 762402a245dcfeff77a612445a268eed3fc2027d8ea8578bc3b37d00d1c92465
+
+Package: libffi8
+Version: 3.4.4-1
+Architecture: amd64
+Provides: libffi8ubuntu1 (= 3.4.4-1)
+Depends: libc6 (>= 2.34)
+Breaks: libffi8ubuntu1 (<< 3.4.2-1)
+Multi-Arch: same
+Filename: pool/main/libf/libffi/libffi8_3.4.4-1_amd64.deb
+Size: 22856
+SHA256: 6d9f6c25c30efccce6d4bceaa48ea86c329a3432abb360a141f76ac223a4c34a
+
+Package: libfido2-1
+Version: 1.12.0-2+b1
+Architecture: amd64
+Depends: libc6 (>= 2.36), libcbor0.8 (>= 0.8.0), libssl3 (>= 3.0.0), libudev1 (>= 183), zlib1g (>= 1:1.1.4)
+Multi-Arch: same
+Filename: pool/main/libf/libfido2/libfido2-1_1.12.0-2+b1_amd64.deb
+Size: 77216
+SHA256: dba89cd91adcb886ce1972122e55768aa3652cb562a6b26c5983c2d482a30a1e
+
+Package: libfli2
+Version: 2.0+20221221182632-1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libusb-1.0-0 (>= 2:1.0.16)
+Filename: pool/main/libf/libfli/libfli2_2.0+20221221182632-1_amd64.deb
+Size: 43216
+SHA256: 43d97c6451308346d3e61757a5ae1810f40cbda938ba032260187c34b120cf4e
+
+Package: libfribidi0
+Version: 1.0.8-2.1
+Architecture: amd64
+Depends: libc6 (>= 2.3.4)
+Multi-Arch: same
+Filename: pool/main/f/fribidi/libfribidi0_1.0.8-2.1_amd64.deb
+Size: 64952
+SHA256: 87fce56627aab7b2968501d370aa3ed6d1c792119efa765e71a690bdfe570e62
+
+Package: libgatbcore-dev
+Version: 1.4.2+dfsg-11
+Architecture: amd64
+Depends: libgatbcore3 (= 1.4.2+dfsg-11)
+Multi-Arch: same
+Filename: pool/main/g/gatb-core/libgatbcore-dev_1.4.2+dfsg-11_amd64.deb
+Size: 3848288
+SHA256: 28cad76b4ee71c8bae5f336fee545b732b7b7b3de06d2d51e81a747f43835caa
+
+Package: libgc1
+Version: 1:8.2.2-3
+Architecture: amd64
+Depends: libc6 (>= 2.34), libstdc++6 (>= 4.1.1)
+Conflicts: libgc1c2
+Multi-Arch: same
+Filename: pool/main/libg/libgc/libgc1_8.2.2-3_amd64.deb
+Size: 245116
+SHA256: c7fecfc533d31980e93faeb9bc529dc2d393fc066100550c0e28a760a2eab72e
+
+Package: libgcc-s1
+Version: 12.2.0-14+deb12u1
+Architecture: amd64
+Provides: libgcc1 (= 1:12.2.0-14+deb12u1)
+Depends: gcc-12-base (= 12.2.0-14+deb12u1), libc6 (>= 2.35)
+Multi-Arch: same
+Filename: pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_amd64.deb
+Size: 49856
+SHA256: 3016e62cb4b7cd8038822870601f5ed131befe942774d0f745622cc77d8a88f7
+
+Package: libgdbm-compat4
+Version: 1.23-3
+Architecture: amd64
+Depends: libc6 (>= 2.33), libgdbm6 (>= 1.16)
+Multi-Arch: same
+Filename: pool/main/g/gdbm/libgdbm-compat4_1.23-3_amd64.deb
+Size: 48156
+SHA256: 4af36a590b68d415a78d9238b932b6a4579f515ec8a8016597498acff5b515a4
+
+Package: libgdbm6
+Version: 1.23-3
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/g/gdbm/libgdbm6_1.23-3_amd64.deb
+Size: 72248
+SHA256: 95fe4a1336532450e67bd067892f46eaa484139919ea8d067a9ffcbf5a4bf883
+
+Package: libgeronimo-j2ee-connector-1.5-spec-java
+Version: 2.0.0-2
+Architecture: all
+Filename: pool/main/g/geronimo-j2ee-connector-1.5-spec/libgeronimo-j2ee-connector-1.5-spec-java_2.0.0-2_all.deb
+Size: 27060
+SHA256: 8671f663cc81a49c268298cfdd3fbdacf65fa0ca785abbdeacbb73f1cb61270f
+
+Package: libghc-cpu-prof
+Version: 0.1.2-11+b2
+Architecture: amd64
+Provides: libghc-cpu-prof-0.1.2-9e1f8
+Depends: libghc-base-prof-4.15.1.0-6a406, libghc-cpu-dev (= 0.1.2-11+b2)
+Filename: pool/main/h/haskell-cpu/libghc-cpu-prof_0.1.2-11+b2_amd64.deb
+Size: 24852
+SHA256: 6b24f4b17164d5607f917c3ed5c6c0901fb50c737fd0d73a0bac7fa659115c4a
+
+Package: libghc-data-fix-prof
+Version: 0.3.2-1+b4
+Architecture: amd64
+Provides: libghc-data-fix-prof-0.3.2-bba0c
+Depends: libghc-base-prof-4.15.1.0-6a406, libghc-data-fix-dev (= 0.3.2-1+b4), libghc-deepseq-prof-1.4.5.0-118cf, libghc-hashable-prof-1.3.5.0-3fad8
+Filename: pool/main/h/haskell-data-fix/libghc-data-fix-prof_0.3.2-1+b4_amd64.deb
+Size: 48336
+SHA256: c837c3979975b9070a27eac776627547ef30519c5c9ed682a04b2e4b695becd9
+
+Package: libghc-hsopenssl-dev
+Version: 0.11.7.2-2+b2
+Architecture: amd64
+Provides: libghc-hsopenssl-dev-0.11.7.2-2d030
+Depends: libghc-base-dev-4.15.1.0-6a406, libghc-bytestring-dev-0.10.12.1-ced9a, libghc-network-dev-3.1.2.7-bb8a0, libghc-time-dev-1.9.3-bda76, libc6 (>= 2.14), libgmp10 (>= 2:6.2.1+dfsg1), libssl3 (>= 3.0.0), libssl-dev
+Filename: pool/main/h/haskell-hsopenssl/libghc-hsopenssl-dev_0.11.7.2-2+b2_amd64.deb
+Size: 463656
+SHA256: 08a13bde3e6eb238c8f92c91beac670fb4471cd77f82add8449b1a00d8ea2356
+
+Package: libghc-hspec-wai-doc
+Version: 0.11.1-1
+Architecture: all
+Depends: haddock-interface-38, sgml-base (>= 1.28)
+Filename: pool/main/h/haskell-hspec-wai/libghc-hspec-wai-doc_0.11.1-1_all.deb
+Size: 68848
+SHA256: fe65be99eb1c0c4678391711517e857ba9d0982959ba3ad87b1bc2ca4320bece
+
+Package: libghc-http-common-prof
+Version: 0.8.3.4-1+b1
+Architecture: amd64
+Provides: libghc-http-common-prof-0.8.3.4-2cdd9
+Depends: libghc-base-prof-4.15.1.0-6a406, libghc-base64-bytestring-prof-1.2.1.0-ba29f, libghc-blaze-builder-prof-0.4.2.2-91bf6, libghc-bytestring-prof-0.10.12.1-ced9a, libghc-case-insensitive-prof-1.2.1.0-ea097, libghc-directory-prof-1.3.6.2-311c9, libghc-http-common-dev (= 0.8.3.4-1+b1), libghc-mtl-prof-2.2.2-e3bae, libghc-network-prof-3.1.2.7-bb8a0, libghc-random-prof-1.2.1.1-f840d, libghc-text-prof-1.2.5.0-8553e, libghc-transformers-prof-0.5.6.2-fc6f3, libghc-unordered-containers-prof-0.2.17.0-1d16d
+Filename: pool/main/h/haskell-http-common/libghc-http-common-prof_0.8.3.4-1+b1_amd64.deb
+Size: 113048
+SHA256: 56d0a605c7c29d2cfe8df0e99e717710f2793d530bb9a40248bc5cb48e2bebdf
+
+Package: libghc-infer-license-doc
+Version: 0.2.0-4
+Architecture: all
+Depends: haddock-interface-38, sgml-base (>= 1.28)
+Filename: pool/main/h/haskell-infer-license/libghc-infer-license-doc_0.2.0-4_all.deb
+Size: 42712
+SHA256: ee678336241e31da3cf818b5fef45b80fdc8cc9b860abaf18be027da165b2e37
+
+Package: libghc-invariant-prof
+Version: 0.5.6-1+b3
+Architecture: amd64
+Provides: libghc-invariant-prof-0.5.6-40702
+Depends: libghc-array-prof-0.5.4.0-0b6fa, libghc-base-prof-4.15.1.0-6a406, libghc-bifunctors-prof-5.5.13-864ee, libghc-comonad-prof-5.0.8-83da6, libghc-containers-prof-0.6.4.1-31c3b, libghc-contravariant-prof-1.5.5-b4054, libghc-ghc-prim-prof-0.7.0-65cf5, libghc-invariant-dev (= 0.5.6-1+b3), libghc-profunctors-prof-5.6.2-f056f, libghc-statevar-prof-1.2.2-07a0a, libghc-stm-prof-2.5.0.0-4cba8, libghc-tagged-prof-0.8.6.1-38317, libghc-template-haskell-prof-2.17.0.0-7274a, libghc-th-abstraction-prof-0.4.5.0-4048c, libghc-transformers-compat-prof-0.6.6-856c2, libghc-transformers-prof-0.5.6.2-fc6f3, libghc-unordered-containers-prof-0.2.17.0-1d16d
+Filename: pool/main/h/haskell-invariant/libghc-invariant-prof_0.5.6-1+b3_amd64.deb
+Size: 199508
+SHA256: 9c0b27246eb6a970c170d1abd4c9affbfc7dd49932ef0b4e1583ec9544592353
+
+Package: libghc-ofx-doc
+Version: 0.4.4.0-2
+Architecture: all
+Depends: haddock-interface-38, sgml-base (>= 1.28)
+Filename: pool/main/h/haskell-ofx/libghc-ofx-doc_0.4.4.0-2_all.deb
+Size: 86264
+SHA256: c911b8c321f34469217ee37197762e803a560168d17d7c0aeab99a5ce9ea48b8
+
+Package: libghc-puremd5-dev
+Version: 2.1.4-1+b3
+Architecture: amd64
+Provides: libghc-puremd5-dev-2.1.4-583a7
+Depends: libghc-base-dev-4.15.1.0-6a406, libghc-binary-dev-0.8.8.0-507cc, libghc-bytestring-dev-0.10.12.1-ced9a, libghc-cereal-dev-0.5.8.3-8b478, libghc-crypto-api-dev-0.13.3-cfd5d, libghc-tagged-dev-0.8.6.1-38317, libc6 (>= 2.14), libgmp10 (>= 2:6.2.1+dfsg1)
+Filename: pool/main/h/haskell-puremd5/libghc-puremd5-dev_2.1.4-1+b3_amd64.deb
+Size: 52884
+SHA256: 638e74e03c2a291650a57e567a13f8d6e33d376d23dbd71c1181c2fab4b73c34
+
+Package: libghc-tasty-smallcheck-doc
+Version: 0.8.2-1
+Architecture: all
+Depends: haddock-interface-38, sgml-base (>= 1.28)
+Filename: pool/main/h/haskell-tasty-smallcheck/libghc-tasty-smallcheck-doc_0.8.2-1_all.deb
+Size: 47888
+SHA256: 2bd0aab2d236d0a403117ff8b70105ce711757b8656b557afdef75646bfc3ab1
+
+Package: libghc-tree-monad-doc
+Version: 0.3.2-1
+Architecture: all
+Depends: haddock-interface-38, sgml-base (>= 1.28)
+Filename: pool/main/h/haskell-tree-monad/libghc-tree-monad-doc_0.3.2-1_all.deb
+Size: 41684
+SHA256: 5bd808bc5720fd66df22ecb0aada0cc81ebdc543b94efd89a4080375404fc7f5
+
+Package: libghc-witch-prof
+Version: 1.0.2.0-1
+Architecture: amd64
+Provides: libghc-witch-prof-1.0.2.0-c8d80
+Depends: libghc-base-prof-4.15.1.0-6a406, libghc-bytestring-prof-0.10.12.1-ced9a, libghc-containers-prof-0.6.4.1-31c3b, libghc-tagged-prof-0.8.6.1-38317, libghc-template-haskell-prof-2.17.0.0-7274a, libghc-text-prof-1.2.5.0-8553e, libghc-time-prof-1.9.3-bda76, libghc-witch-dev (= 1.0.2.0-1)
+Filename: pool/main/h/haskell-witch/libghc-witch-prof_1.0.2.0-1_amd64.deb
+Size: 120488
+SHA256: 6da1ab007c2f70cecdbf7cc1032a50283a044844ced91c8ac248ff458239af66
+
+Package: libglbsp3
+Version: 2.24-8
+Architecture: amd64
+Depends: libc6 (>= 2.14), zlib1g (>= 1:1.1.4)
+Filename: pool/main/g/glbsp/libglbsp3_2.24-8_amd64.deb
+Size: 43732
+SHA256: 0e7910dec99e4fbbd43c044cd03c612d8644fd1405f12dc2b260875cd50c21ba
+
+Package: libgmp10
+Version: 2:6.2.1+dfsg1-1.1
+Architecture: amd64
+Depends: libc6 (>= 2.14)
+Breaks: libmath-gmp-perl (<< 2.20-1), libmath-prime-util-gmp-perl (<< 0.51-2), postgresql-pgmp (<< 1.0.3-1)
+Multi-Arch: same
+Filename: pool/main/g/gmp/libgmp10_6.2.1+dfsg1-1.1_amd64.deb
+Size: 562588
+SHA256: 187aedef2ed763f425c1e523753b9719677633c7eede660401739e9c893482bd
+
+Package: libgnat-12-mips-cross
+Version: 12.2.0-14cross5
+Architecture: all
+Depends: gcc-12-cross-base-mipsen (= 12.2.0-14cross5), libc6-mips-cross (>= 2.36), libgcc-s1-mips-cross (>= 4.2)
+Filename: pool/main/g/gcc-12-cross-mipsen/libgnat-12-mips-cross_12.2.0-14cross5_all.deb
+Size: 979704
+SHA256: eface25e8d53650e01fcaee8ba77d4d52f2d5eba4d73ecabc1a6fa8f158f9bc9
+
+Package: libgnuradio-analog3.10.5
+Version: 3.10.5.1-3
+Architecture: amd64
+Depends: libc6 (>= 2.32), libfmt9 (>= 9.1.0+ds1), libgcc-s1 (>= 3.0), libgnuradio-blocks3.10.5 (>= 3.10.5.1), libgnuradio-fft3.10.5 (>= 3.10.5.1), libgnuradio-pmt3.10.5 (>= 3.10.5.1), libgnuradio-runtime3.10.5 (>= 3.10.5.1), libspdlog1.10-fmt9, libstdc++6 (>= 11), libvolk2.5 (>= 2.5.2)
+Multi-Arch: same
+Filename: pool/main/g/gnuradio/libgnuradio-analog3.10.5_3.10.5.1-3_amd64.deb
+Size: 177204
+SHA256: 007ae3c1e157f89a16787845905993f60201108b62cd51fa6e751fa3c7dfa71b
+
+Package: libgnutls30
+Version: 3.7.9-2+deb12u7
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgmp10 (>= 2:6.2.1+dfsg1), libhogweed6 (>= 3.6), libidn2-0 (>= 2.0.0), libnettle8 (>= 3.7~), libp11-kit0 (>= 0.23.18.1), libtasn1-6 (>= 4.14), libunistring2 (>= 0.9.7)
+Multi-Arch: same
+Filename: pool/main/g/gnutls28/libgnutls30_3.7.9-2+deb12u7_amd64.deb
+Size: 1409084
+SHA256: 30abec8c824feb1d2d7e9000a34083cccd19d139625e1b21547e3ac53b922f8e
+
+Package: libgoocanvasmm-2.0-6
+Version: 1.90.11-3+b1
+Architecture: amd64
+Depends: libatkmm-1.6-1v5 (>= 2.24.0), libc6 (>= 2.4), libcairomm-1.0-1v5 (>= 1.12.0), libgcc-s1 (>= 3.0), libglib2.0-0 (>= 2.16.0), libglibmm-2.4-1v5 (>= 2.64.2), libgoocanvas-2.0-9 (>= 2.0.2), libgtkmm-3.0-1v5 (>= 3.24.0), libsigc++-2.0-0v5 (>= 2.2.0), libstdc++6 (>= 5)
+Filename: pool/main/g/goocanvasmm-2.0/libgoocanvasmm-2.0-6_1.90.11-3+b1_amd64.deb
+Size: 96612
+SHA256: c0fb0cc5eda1101ad34ca532e05d12a2ab0c7312bfe9060915050c77202b3941
+
+Package: libgraphics-ocaml
+Version: 5.1.2-1+b1
+Architecture: amd64
+Provides: libgraphics-ocaml-yu298
+Depends: ocaml-base-4.13.1, libc6 (>= 2.15), libx11-6
+Breaks: libfindlib-ocaml (<< 1.8.1-2~)
+Filename: pool/main/o/ocaml-graphics/libgraphics-ocaml_5.1.2-1+b1_amd64.deb
+Size: 48784
+SHA256: df4e3076a5a2da47c94fd75f55f138e9062ca454a196c8cc87b5d54646e695d0
+
+Package: libgsasl18
+Version: 2.2.0-1+deb12u1
+Architecture: amd64
+Depends: libc6 (>= 2.26), libgssglue1 (>= 0.4), libidn12 (>= 1.13), libntlm0 (>= 1.2)
+Multi-Arch: same
+Filename: pool/main/g/gsasl/libgsasl18_2.2.0-1+deb12u1_amd64.deb
+Size: 206432
+SHA256: 8921584d7a93c3cc1fe986d03fbebf88e601d2f06dd5e8db08813d27fa577fcf
+
+Package: libgssapi-krb5-2
+Version: 1.20.1-2+deb12u5
+Architecture: amd64
+Depends: libc6 (>= 2.33), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkrb5-3 (= 1.20.1-2+deb12u5), libkrb5support0 (>= 1.15~beta1)
+Breaks: moonshot-gss-eap (<= 1.0)
+Multi-Arch: same
+Filename: pool/main/k/krb5/libgssapi-krb5-2_1.20.1-2+deb12u5_amd64.deb
+Size: 135168
+SHA256: d8b87aea91b956b416c01a28c44ff6228315ae3b73de40acddac3dc5043607d2
+
+Package: libgssglue1
+Version: 0.7-1.1
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/libg/libgssglue/libgssglue1_0.7-1.1_amd64.deb
+Size: 20084
+SHA256: d11ff36f94673e1f3b9257088b523ecdd91d67d4746e2126ca308ae0adfae54e
+
+Package: libgtop2-common
+Version: 2.40.0-2
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/libg/libgtop2/libgtop2-common_2.40.0-2_all.deb
+Size: 95200
+SHA256: 7d8c3f3e2bbbfba2f06b7c9107c3ed2b42166a03c9fd6e7235dba116393e21a6
+
+Package: libhdf5-mpich-hl-cpp-100
+Version: 1.10.8+repack1-1
+Architecture: amd64
+Depends: libc6 (>= 2.4), libgcc-s1 (>= 3.0), libhdf5-mpich-hl-100 (>= 1.10.0), libstdc++6 (>= 5)
+Conflicts: libhdf5-cpp-100, libhdf5-cpp-101, libhdf5-cpp-102, libhdf5-cpp-103 (<< 1.10.5)
+Multi-Arch: same
+Filename: pool/main/h/hdf5/libhdf5-mpich-hl-cpp-100_1.10.8+repack1-1_amd64.deb
+Size: 25524
+SHA256: 9d025ba599da935fa238b1ad08e456fb365566e704af90d54dde6e76c703072a
+
+Package: libhdf5-openmpi-fortran-102
+Version: 1.10.8+repack1-1
+Architecture: amd64
+Depends: libc6 (>= 2.14), libgfortran5 (>= 8), libhdf5-openmpi-103-1 (>= 1.10.7), libopenmpi3 (>= 4.1.4)
+Multi-Arch: same
+Filename: pool/main/h/hdf5/libhdf5-openmpi-fortran-102_1.10.8+repack1-1_amd64.deb
+Size: 94028
+SHA256: f7f0e2da6c2297d31448b2e87d30f360ec3a3a5322665c36a2e74a5eeaf50fde
+
+Package: libhealpix-java
+Version: 3.60+ds-5
+Architecture: all
+Depends: libfits-java
+Filename: pool/main/h/healpix-java/libhealpix-java_3.60+ds-5_all.deb
+Size: 76800
+SHA256: 4cf2a2847bbf264fa84a9693ae86f12f74ae8c28d74faeb8027679a7aefbd60a
+
+Package: libhogweed6
+Version: 3.8.1-2
+Architecture: amd64
+Depends: libc6 (>= 2.14), libgmp10 (>= 2:6.2.1+dfsg1), libnettle8
+Multi-Arch: same
+Filename: pool/main/n/nettle/libhogweed6_3.8.1-2_amd64.deb
+Size: 327524
+SHA256: ed8185c28b2cb519744a5a462dcd720d3b332c9b88a1d0002eac06dc8550cb94
+
+Package: libhttp-message-perl
+Version: 6.44-1
+Architecture: all
+Depends: perl:any, libclone-perl (>= 0.46), libcompress-raw-bzip2-perl, libcompress-raw-zlib-perl, libencode-locale-perl, libencode-perl (>= 3.01), libhttp-date-perl, libio-html-perl, liblwp-mediatypes-perl, liburi-perl
+Filename: pool/main/libh/libhttp-message-perl/libhttp-message-perl_6.44-1_all.deb
+Size: 81724
+SHA256: 185cb8f009674ace6e2d9873bb43774e9ca1afc86f1a925894dd904f0028e470
+
+Package: libidn12
+Version: 1.41-1
+Architecture: amd64
+Depends: libc6 (>= 2.14)
+Multi-Arch: same
+Filename: pool/main/libi/libidn/libidn12_1.41-1_amd64.deb
+Size: 83832
+SHA256: 42b89a25fadc6ba31cbb70d6e60fbda0adf1494025f8a434209fe9929e2d7df8
+
+Package: libidn2-0
+Version: 2.3.3-1+b1
+Architecture: amd64
+Depends: libc6 (>= 2.14), libunistring2 (>= 0.9.7)
+Multi-Arch: same
+Filename: pool/main/libi/libidn2/libidn2-0_2.3.3-1+b1_amd64.deb
+Size: 123636
+SHA256: d50716d5824083d667427817d506b45d3f59dc77e1ca52de000f3f62d4918afa
+
+Package: libio-socket-inet6-perl
+Version: 2.73-1
+Architecture: all
+Depends: perl:any, libsocket6-perl
+Filename: pool/main/libi/libio-socket-inet6-perl/libio-socket-inet6-perl_2.73-1_all.deb
+Size: 17456
+SHA256: e9bdf2ef7541dbc89c9035e81cbc544026f1258641b24687186bf085d3dec780
+
+Package: libio-tee-perl
+Version: 0.66-2
+Architecture: all
+Depends: perl:any
+Multi-Arch: foreign
+Filename: pool/main/libi/libio-tee-perl/libio-tee-perl_0.66-2_all.deb
+Size: 9348
+SHA256: 94c0c63d50e67aa80aebc77fc0764eb67de1531eecd836a64cb49558bf611bc4
+
+Package: libjs-handlebars
+Version: 3:4.7.7+~4.1.0-1
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/n/node-handlebars/libjs-handlebars_4.7.7+~4.1.0-1_all.deb
+Size: 24572
+SHA256: a6367d4c5df7eb56d5747cdcd1692a1bce9fcc8a3051f3955e606c5b50d89772
+
+Package: libjs-jquery-migrate-1
+Version: 1.4.1-2
+Architecture: all
+Depends: libjs-jquery
+Multi-Arch: foreign
+Filename: pool/main/j/jquery-migrate-1/libjs-jquery-migrate-1_1.4.1-2_all.deb
+Size: 13124
+SHA256: 902a4fedd0708a186f895c256072bb7cbe6b496866d1b1a5a56d724bf390b626
+
+Package: libjs-jquery-reflection
+Version: 1.1-3
+Architecture: all
+Depends: libjs-jquery
+Multi-Arch: foreign
+Filename: pool/main/j/jquery-reflection/libjs-jquery-reflection_1.1-3_all.deb
+Size: 4368
+SHA256: b582f658edfdaa5942e5840091a201554edd4302acd0ef62847a82e709a55343
+
+Package: libjs-require-css
+Version: 0.1.10+ds-2.1
+Architecture: all
+Depends: libjs-jquery
+Multi-Arch: foreign
+Filename: pool/main/libj/libjs-require-css/libjs-require-css_0.1.10+ds-2.1_all.deb
+Size: 15788
+SHA256: af1184ac89d499102b029564e22a6ec0013399c9400848f1ff7ef8dc2168bd2e
+
+Package: libk5crypto3
+Version: 1.20.1-2+deb12u5
+Architecture: amd64
+Depends: libc6 (>= 2.33), libkrb5support0 (>= 1.20)
+Breaks: libgssapi-krb5-2 (<= 1.18~), libkrb5-3 (<= 1.18~)
+Multi-Arch: same
+Filename: pool/main/k/krb5/libk5crypto3_1.20.1-2+deb12u5_amd64.deb
+Size: 79712
+SHA256: 7b6e47d15c5c9cdcd456137533d8308aeba608a54cec73b28bd59bfc4b54cf06
+
+Package: libkeyutils1
+Version: 1.6.3-2
+Architecture: amd64
+Depends: libc6 (>= 2.14)
+Multi-Arch: same
+Filename: pool/main/k/keyutils/libkeyutils1_1.6.3-2_amd64.deb
+Size: 8808
+SHA256: cfac89e6a7a54ff3c6a4f843310e25efeddaa771baeae470bd98bd588c373563
+
+Package: libkf5baloowidgets5
+Version: 4:22.12.3-1
+Architecture: amd64
+Depends: libkf5filemetadata-bin, kio, libc6 (>= 2.14), libkf5baloo5 (>= 5.90.0~), libkf5configcore5 (>= 5.90.0~), libkf5configgui5 (>= 5.90.0~), libkf5coreaddons5 (>= 5.69.0), libkf5filemetadata3 (>= 5.90.0), libkf5i18n5 (>= 5.90.0~), libkf5kiocore5 (>= 5.90.0~), libkf5service-bin, libkf5service5 (>= 5.90.0~), libkf5widgetsaddons5 (>= 4.96.0), libqt5core5a (>= 5.15.2~), libqt5gui5 (>= 5.15.2~) | libqt5gui5-gles (>= 5.15.2~), libqt5widgets5 (>= 5.15.2~), libstdc++6 (>= 5)
+Breaks: dolphin (<< 4:17.08)
+Multi-Arch: same
+Filename: pool/main/b/baloo-widgets/libkf5baloowidgets5_22.12.3-1_amd64.deb
+Size: 98688
+SHA256: 030669835ca3ec28332deb09ef0e155640aae1894afd475e6ee494bc8747a70c
+
+Package: libkf5emoticons-doc
+Version: 5.103.0-1
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/k/kemoticons/libkf5emoticons-doc_5.103.0-1_all.deb
+Size: 149280
+SHA256: e008b48938347ea152a6089ca4368872d028e8b7e31bd2d81866056e7942aaeb
+
+Package: libkf5su5
+Version: 5.103.0-1
+Architecture: amd64
+Depends: libkf5su-data (= 5.103.0-1), sudo, libc6 (>= 2.15), libkf5configcore5 (>= 5.103.0~), libkf5coreaddons5 (>= 5.103.0~), libkf5pty5 (>= 5.103.0~), libqt5core5a (>= 5.15.2~), libstdc++6 (>= 5)
+Multi-Arch: same
+Filename: pool/main/k/kdesu/libkf5su5_5.103.0-1_amd64.deb
+Size: 33360
+SHA256: f8d899c588f53a331a7cca65f64ca8f95556ef6527bd8fc4b53c11008c51f5de
+
+Package: libkrb5-3
+Version: 1.20.1-2+deb12u5
+Architecture: amd64
+Depends: libc6 (>= 2.34), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkeyutils1 (>= 1.5.9), libkrb5support0 (= 1.20.1-2+deb12u5), libssl3 (>= 3.0.0)
+Breaks: libapache2-mod-auth-kerb (<= 5.4-2.4), libsmbclient (<= 2:3.6.1-2), sssd (<= 1.2.1-4.3)
+Multi-Arch: same
+Filename: pool/main/k/krb5/libkrb5-3_1.20.1-2+deb12u5_amd64.deb
+Size: 332280
+SHA256: c90801be09701af221b54dd502a59cb378b7284ff31e480738baca317d2f7653
+
+Package: libkrb5support0
+Version: 1.20.1-2+deb12u5
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Breaks: libgssapi-krb5-2 (<< 1.20), libk5crypto3 (<< 1.20), libkadm5clnt-mit9 (<< 1.13~alpha1-1), libkadm5srv-mit9 (<< 1.13~alpha1-1), libkdb5-8 (<< 1.16)
+Multi-Arch: same
+Filename: pool/main/k/krb5/libkrb5support0_1.20.1-2+deb12u5_amd64.deb
+Size: 33212
+SHA256: 8b9c05f2d8d461a10d657b118f572af5bf8fd6c8f93dcef81e852c5ab0f428ab
+
+Package: libldap-2.5-0
+Version: 2.5.13+dfsg-5
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgnutls30 (>= 3.7.5), libsasl2-2 (>= 2.1.28+dfsg)
+Conflicts: ldap-utils (<= 2.1.23-1)
+Multi-Arch: same
+Filename: pool/main/o/openldap/libldap-2.5-0_2.5.13+dfsg-5_amd64.deb
+Size: 183248
+SHA256: 4b6c30f6554149c594628d945edc6003f0eea8d0cc1341638c0e71375db147ed
+
+Package: liblemonldap-ng-handler-perl
+Version: 2.16.1+ds-deb12u8
+Architecture: all
+Depends: perl:any, liblemonldap-ng-common-perl (= 2.16.1+ds-deb12u8)
+Filename: pool/main/l/lemonldap-ng/liblemonldap-ng-handler-perl_2.16.1+ds-deb12u8_all.deb
+Size: 125716
+SHA256: ab4870692ddd02d31dc0c2f0ee6959edd8b24807b758582f4944e2d6c98f5ab4
+
+Package: liblingua-en-inflect-perl
+Version: 1.905-2
+Architecture: all
+Depends: perl:any
+Multi-Arch: foreign
+Filename: pool/main/libl/liblingua-en-inflect-perl/liblingua-en-inflect-perl_1.905-2_all.deb
+Size: 52680
+SHA256: 942421b9726407a94e2a45c2e6348bf8bcf4668bf62efa74b5dc799e3e39f1cf
+
+Package: libltdl7
+Version: 2.4.7-7~deb12u1
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/libt/libtool/libltdl7_2.4.7-7~deb12u1_amd64.deb
+Size: 393000
+SHA256: 8070b550321d4bd1c298f52f75374898d39112b709026d2ea5362ef1277b775a
+
+Package: liblua5.1-0-dbg
+Version: 5.1.5-9
+Architecture: amd64
+Depends: liblua5.1-0 (= 5.1.5-9)
+Multi-Arch: same
+Filename: pool/main/l/lua5.1/liblua5.1-0-dbg_5.1.5-9_amd64.deb
+Size: 1182792
+SHA256: b32548a53ad9734885a9383c18a22e85b3e18ccd452378392c5026b32f67aea8
+
+Package: liblwp-online-perl
+Version: 1.08-3
+Architecture: all
+Depends: perl:any, liburi-perl, libwww-perl
+Multi-Arch: foreign
+Filename: pool/main/libl/liblwp-online-perl/liblwp-online-perl_1.08-3_all.deb
+Size: 12544
+SHA256: 031d33719172be0ee51e07b70237fb880167603111884ae58a3d722ad6ffdb22
+
+Package: liblzma5
+Version: 5.4.1-1+deb12u1
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Breaks: liblzma2 (<< 5.1.1alpha+20110809-3~)
+Multi-Arch: same
+Filename: pool/main/x/xz-utils/liblzma5_5.4.1-1+deb12u1_amd64.deb
+Size: 205732
+SHA256: f96d8876b53ec89d76a992bc199679b818cf518225a768954d9451fb556a4eb7
+
+Package: libmailutils9
+Version: 1:3.15-4
+Architecture: amd64
+Depends: mailutils-common (>= 1:3.15-4), guile-3.0-libs, libc6 (>= 2.34), libcrypt1 (>= 1:4.1.0), libgnutls30 (>= 3.7.5), libgsasl18 (>= 1.1), libldap-2.5-0 (>= 2.5.4), libltdl7 (>= 2.4.7), libmariadb3 (>= 3.0.0), libpam0g (>= 0.99.7.1), libpq5, libpython3.11 (>= 3.11.0)
+Multi-Arch: same
+Filename: pool/main/m/mailutils/libmailutils9_3.15-4_amd64.deb
+Size: 921712
+SHA256: a853a63e7f10ac2c47f4afe0b670456f060a5302cafef03d90c917812eb32096
+
+Package: libmariadb3
+Version: 1:10.11.18-0+deb12u1
+Architecture: amd64
+Depends: mariadb-common, libc6 (>= 2.34), libssl3 (>= 3.0.0), zlib1g (>= 1:1.1.4)
+Conflicts: mariadb-galera-server-10.0, mariadb-galera-server-5.5, mariadb-server-10.0, mariadb-server-5.1, mariadb-server-5.2, mariadb-server-5.3, mariadb-server-5.5
+Breaks: libmariadbclient18
+Multi-Arch: same
+Filename: pool/main/m/mariadb/libmariadb3_10.11.18-0+deb12u1_amd64.deb
+Size: 176244
+SHA256: 85a6c4f9aa64a1878a494c7c54419a543a0568d5333a90f55bd28e5e8d73bff2
+
+Package: libmd0
+Version: 1.0.4-2
+Architecture: amd64
+Depends: libc6 (>= 2.33)
+Multi-Arch: same
+Filename: pool/main/libm/libmd/libmd0_1.0.4-2_amd64.deb
+Size: 29456
+SHA256: 03539fd30c509e27101d13a56e52eda9062bdf1aefe337c07ab56def25a13eab
+
+Package: libmdbsql3
+Version: 1.0.0+dfsg-1.1
+Architecture: amd64
+Depends: libmdb3 (= 1.0.0+dfsg-1.1), libc6 (>= 2.14), libglib2.0-0 (>= 2.12.0)
+Multi-Arch: same
+Filename: pool/main/m/mdbtools/libmdbsql3_1.0.0+dfsg-1.1_amd64.deb
+Size: 18468
+SHA256: 528f7cef21d999bd3fb7e18b47ea3859a731d07aff154450ca3f2348cd55a567
+
+Package: libmedc-dev
+Version: 4.1.0+repack-3+b4
+Architecture: amd64
+Depends: libhdf5-mpi-dev, libmedc11 (= 4.1.0+repack-3+b4)
+Multi-Arch: same
+Filename: pool/main/m/med-fichier/libmedc-dev_4.1.0+repack-3+b4_amd64.deb
+Size: 453032
+SHA256: db7bfe96ee8c08f9fb562fc25b2855ebbcb5dd1a14ae2e6874dfb1629b9f6b68
+
+Package: libmm-glib0
+Version: 1.20.4-1
+Architecture: amd64
+Depends: libc6 (>= 2.14), libglib2.0-0 (>= 2.61.2)
+Multi-Arch: same
+Filename: pool/main/m/modemmanager/libmm-glib0_1.20.4-1_amd64.deb
+Size: 237064
+SHA256: fb71a47c3d00e4c5978364fdb639b6869796c52367149bdaef0878e1c7ee648a
+
+Package: libmono-simd4.0-cil
+Version: 6.8.0.105+dfsg-3.3+deb12u1
+Architecture: all
+Depends: libmono-corlib4.5-cil (>= 5.18.0.240)
+Filename: pool/main/m/mono/libmono-simd4.0-cil_6.8.0.105+dfsg-3.3+deb12u1_all.deb
+Size: 30004
+SHA256: 706a77cea994e0388dda9f41a772f9fccb5fb556c74f27f0ca770269767e472b
+
+Package: libmoose-perl
+Version: 2.2203-1
+Architecture: amd64
+Depends: perl (>= 5.36.0-7), perlapi-5.36.0, libc6 (>= 2.4), libclass-load-perl, libclass-load-xs-perl, libdata-optlist-perl, libdevel-globaldestruction-perl, libdevel-overloadinfo-perl, libdevel-stacktrace-perl, libeval-closure-perl, libmodule-runtime-conflicts-perl, libmodule-runtime-perl, libmro-compat-perl, libpackage-deprecationmanager-perl, libpackage-stash-perl, libpackage-stash-xs-perl, libparams-util-perl, libscalar-list-utils-perl (>= 1:1.56), libsub-exporter-perl, libtry-tiny-perl
+Breaks: libcatalyst-perl (<< 5.90050+), libconfig-mvp-perl (<< 2.200004+), libdevel-repl-perl (<< 1.003020+), libdist-zilla-perl (<< 5.043+), libdist-zilla-plugin-git-perl (<< 2.016+), libfey-orm-perl (<< 0.42+), libfey-perl (<< 0.36+), libfile-changenotify-perl (<< 0.15+), libhttp-throwable-perl (<< 0.017+), libmarkdent-perl (<< 0.16+), libmason-perl (<< 2.18+), libmoose-autobox-perl (<< 0.15+), libmoosex-abc-perl (<< 0.05+), libmoosex-aliases-perl (<< 0.08+), libmoosex-alwayscoerce-perl (<< 0.13+), libmoosex-app-perl (<< 1.41-2~), libmoosex-attribute-deflator-perl (<< 2.1.7+), libmoosex-attribute-dependent-perl (<< 1.1.0+), libmoosex-attribute-prototype-perl (<< 0.10+), libmoosex-attributehelpers-perl (<< 0.22+), libmoosex-attributeindexes-perl (<< 1.0.0+), libmoosex-attributeinflate-perl (<< 0.02+), libmoosex-cascadeclearing-perl (<< 0.03+), libmoosex-classattribute-perl (<< 0.26+), libmoosex-constructor-allerrors-perl (<< 0.021+), libmoosex-declare-perl (<< 0.35+), libmoosex-followpbp-perl (<< 0.02+), libmoosex-getopt-perl (<< 0.56+), libmoosex-instancetracking-perl (<< 0.04+), libmoosex-lazyrequire-perl (<< 0.06+), libmoosex-meta-attribute-index-perl (<< 0.04+), libmoosex-meta-attribute-lvalue-perl (<< 0.05+), libmoosex-method-signatures-perl (<< 0.44+), libmoosex-methodattributes-perl (<< 0.22+), libmoosex-nonmoose-perl (<< 0.24+), libmoosex-object-pluggable-perl (<< 0.0011+), libmoosex-params-validate-perl (<< 0.05+), libmoosex-poe-perl (<< 0.214+), libmoosex-privatesetters-perl (<< 0.03+), libmoosex-role-cmd-perl (<< 0.06+), libmoosex-role-parameterized-perl (<< 1.00+), libmoosex-role-withoverloading-perl (<< 0.14+), libmoosex-runnable-perl (<< 0.03+), libmoosex-scaffold-perl (<< 0.05+), libmoosex-semiaffordanceaccessor-perl (<< 0.05+), libmoosex-setonce-perl (<< 0.100473+), libmoosex-singleton-perl (<< 0.25+), libmoosex-slurpycontructor-perl (<< 1.1+), libmoosex-storage-perl (<< 0.42+), libmoosex-strictconstructor-perl (<< 0.12+), libmoosex-traits-perl (<< 0.11+), libmoosex-types-parameterizable-perl (<< 0.05+), libmoosex-types-perl (<< 0.19+), libmoosex-types-set-object-perl (<< 0.03+), libmoosex-types-signal-perl (<< 1.101930+), libmoosex-undeftolerant-perl (<< 0.11+), libnamespace-autoclean-perl (<< 0.08+), libpod-elemental-perl (<< 0.093280+), libpod-weaver-perl (<< 3.101638+), libprang-perl (<< 0.14+), libreaction-perl (<< 0.002003+), libtest-able-perl (<< 0.10+), libtest-cleannamespaces-perl (<< 0.03+), libtest-moose-more-perl (<< 0.022+), libtest-tempdir-perl (<< 0.05+), libthrowable-perl (<< 0.102080+)
+Multi-Arch: same
+Filename: pool/main/libm/libmoose-perl/libmoose-perl_2.2203-1_amd64.deb
+Size: 794288
+SHA256: e7c4c723e389b975c2d16dfaec9c807782931a1310b31e7d460b53d830fdd0e4
+
+Package: libmrpt-img-dev
+Version: 1:2.5.8+ds-2
+Architecture: amd64
+Depends: libmrpt-img2.5 (= 1:2.5.8+ds-2), libmrpt-common-dev, libmrpt-io-dev, libmrpt-math-dev, libmrpt-config-dev
+Breaks: libmrpt-dev (<< 1:2)
+Multi-Arch: same
+Filename: pool/main/m/mrpt/libmrpt-img-dev_2.5.8+ds-2_amd64.deb
+Size: 41660
+SHA256: 239e5b70653b55b24f1543f10918d226bb66bb9823e47c175d73e9cef35ac4c4
+
+Package: libmsi-dev
+Version: 0.101+repack-1
+Architecture: amd64
+Depends: gir1.2-libmsi-1.0 (= 0.101+repack-1), libmsi0 (= 0.101+repack-1)
+Multi-Arch: same
+Filename: pool/main/m/msitools/libmsi-dev_0.101+repack-1_amd64.deb
+Size: 16844
+SHA256: 7aa2ca1b6d175b886ecbc34f4fd8357514bd6163d5ba38db5f2f4c1d30a392fa
+
+Package: libmtp-dev
+Version: 1.1.20-1
+Architecture: amd64
+Depends: libmtp9 (= 1.1.20-1), libusb-1.0-0-dev
+Multi-Arch: same
+Filename: pool/main/libm/libmtp/libmtp-dev_1.1.20-1_amd64.deb
+Size: 52136
+SHA256: 3cbd869ae43490deb66f4e5ece7598be7e99dcd8d05145de6df86f5c5b21fb69
+
+Package: libncurses6
+Version: 6.4-4
+Architecture: amd64
+Depends: libtinfo6 (= 6.4-4), libc6 (>= 2.34)
+Breaks: cowdancer (<< 0.89~)
+Multi-Arch: same
+Filename: pool/main/n/ncurses/libncurses6_6.4-4_amd64.deb
+Size: 103136
+SHA256: 72300f09f02669c06c99b641ea795d52300ec7eb65eaccddf7bc3b72934f0ef5
+
+Package: libncursesw6
+Version: 6.4-4
+Architecture: amd64
+Depends: libtinfo6 (= 6.4-4), libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/n/ncurses/libncursesw6_6.4-4_amd64.deb
+Size: 133824
+SHA256: 98fa7a53dc565a38b65fb70422ad08001bf5361d8fbc74255280c329996a6bec
+
+Package: libnettle8
+Version: 3.8.1-2
+Architecture: amd64
+Depends: libc6 (>= 2.17)
+Multi-Arch: same
+Filename: pool/main/n/nettle/libnettle8_3.8.1-2_amd64.deb
+Size: 287764
+SHA256: 45922e6e289ffd92f0f92d2bb9159e84236ff202d552a461bf10e5335b3f0261
+
+Package: libnewt0.52
+Version: 0.52.23-1+b1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libslang2 (>= 2.2.4)
+Multi-Arch: same
+Filename: pool/main/n/newt/libnewt0.52_0.52.23-1+b1_amd64.deb
+Size: 59236
+SHA256: 4b0eca370e8e65268a0a7917dd82a2d615ef5ae7cba1032db6b51f998cfb25d5
+
+Package: libnexus1
+Version: 4.4.3-5
+Architecture: amd64
+Depends: libc6 (>= 2.14), libgcc-s1 (>= 3.0), libhdf4-0 (>= 4.1r2), libhdf5-103-1, libstdc++6 (>= 9)
+Filename: pool/main/n/nexus/libnexus1_4.4.3-5_amd64.deb
+Size: 102656
+SHA256: 3d39b08d1986e68c01a6b87edb19d5112765d493446db8d5a5c9096c0155eb5b
+
+Package: libnghttp2-14
+Version: 1.52.0-1+deb12u3
+Architecture: amd64
+Depends: libc6 (>= 2.17)
+Multi-Arch: same
+Filename: pool/main/n/nghttp2/libnghttp2-14_1.52.0-1+deb12u3_amd64.deb
+Size: 72404
+SHA256: 5a5736cee57e51c1baed869979e6ecdbc6495e939e33203d6cfe3b6e5a149e3f
+
+Package: libnsl2
+Version: 1.3.0-2
+Architecture: amd64
+Depends: libc6 (>= 2.14), libtirpc3 (>= 1.0.2)
+Multi-Arch: same
+Filename: pool/main/libn/libnsl/libnsl2_1.3.0-2_amd64.deb
+Size: 39480
+SHA256: c0d83437fdb016cb289436f49f28a36be44b3e8f1f2498c7e3a095f709c0d6f8
+
+Package: libnss-sudo
+Version: 1.9.13p3-1+deb12u4
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/s/sudo/libnss-sudo_1.9.13p3-1+deb12u4_all.deb
+Size: 670080
+SHA256: 855a5f5279537dd04c9e024093a9c8554c51c481255c9f5692eccb59b40b1b0c
+
+Package: libntlm0
+Version: 1.6-4
+Architecture: amd64
+Depends: libc6 (>= 2.14)
+Multi-Arch: same
+Filename: pool/main/libn/libntlm/libntlm0_1.6-4_amd64.deb
+Size: 84820
+SHA256: e389501a09f88caf9dd43906161d29d7f83694a9b120dda382d8a40ca6161d15
+
+Package: libobjc-11-dev-amd64-cross
+Version: 11.3.0-11cross1
+Architecture: all
+Depends: gcc-11-cross-base (>= 11.3.0-11), libgcc-11-dev-amd64-cross (= 11.3.0-11cross1), libobjc4-amd64-cross (>= 11.3.0-11cross1)
+Filename: pool/main/g/gcc-11-cross/libobjc-11-dev-amd64-cross_11.3.0-11cross1_all.deb
+Size: 159644
+SHA256: 21b38eec63e7e41727dd24befa9b49b28e6269d5b61493321d01b018a11e604f
+
+Package: libopendkim-dev
+Version: 2.11.0~beta2-8+deb12u1
+Architecture: amd64
+Depends: libopendkim11 (= 2.11.0~beta2-8+deb12u1)
+Multi-Arch: same
+Filename: pool/main/o/opendkim/libopendkim-dev_2.11.0~beta2-8+deb12u1_amd64.deb
+Size: 141924
+SHA256: 04271168c233e55ad107e31ac3f32dc63ca5913ecf9eff07fb8d22c063e7fdba
+
+Package: libopenjpip7
+Version: 2.5.0-2+deb12u3
+Architecture: amd64
+Depends: libc6 (>= 2.33), libopenjp2-7 (>= 2.0.0)
+Multi-Arch: same
+Filename: pool/main/o/openjpeg2/libopenjpip7_2.5.0-2+deb12u3_amd64.deb
+Size: 74388
+SHA256: dd01b4ac801497f19768b723e4cfec749402a30f3a8992be971f3d186ecbf6d6
+
+Package: libossp-uuid-dev
+Version: 1.6.2-1.5+b11
+Architecture: amd64
+Depends: libossp-uuid16 (= 1.6.2-1.5+b11)
+Multi-Arch: same
+Filename: pool/main/o/ossp-uuid/libossp-uuid-dev_1.6.2-1.5+b11_amd64.deb
+Size: 52640
+SHA256: 46c2b6444bef21f47fa84132391df1deeeba00b9df4d6cde71b1e1e49dd43cbb
+
+Package: libp11-kit0
+Version: 0.24.1-2
+Architecture: amd64
+Depends: libc6 (>= 2.34), libffi8 (>= 3.4)
+Multi-Arch: same
+Filename: pool/main/p/p11-kit/libp11-kit0_0.24.1-2_amd64.deb
+Size: 345080
+SHA256: 251330faddbf013f060fcdb41f4b0c037c8a6e89ba7c09b04bfcc4e3f0807b22
+
+Package: libpam-heimdal
+Version: 4.11-1+b1
+Architecture: amd64
+Depends: krb5-config, libpam-runtime, libpam0g (>= 0.99.7.1), libc6 (>= 2.33), libkrb5-26-heimdal (>= 1.7~git20161112)
+Conflicts: libpam-krb5
+Multi-Arch: same
+Filename: pool/main/libp/libpam-krb5/libpam-heimdal_4.11-1+b1_amd64.deb
+Size: 89712
+SHA256: 3d40d5596178c0fb74e89224f5ae6c0ccc5d5a11173ac33d4e16f22c4471ddf7
+
+Package: libpam-modules
+Version: 1.5.2-6+deb12u2
+Architecture: amd64
+Provides: libpam-mkhomedir, libpam-motd, libpam-umask
+Pre-Depends: libaudit1 (>= 1:2.2.1), libc6 (>= 2.34), libcrypt1 (>= 1:4.3.0), libdb5.3, libpam0g (>= 1.4.1), libselinux1 (>= 3.1~), debconf (>= 0.5) | debconf-2.0, libpam-modules-bin (= 1.5.2-6+deb12u2)
+Conflicts: libpam-mkhomedir, libpam-motd, libpam-umask
+Multi-Arch: same
+Filename: pool/main/p/pam/libpam-modules_1.5.2-6+deb12u2_amd64.deb
+Size: 291056
+SHA256: 19fb4838168e68bc15a5606070f14b1162bb34a3899686913f5d661f1707f483
+
+Package: libpam-modules-bin
+Version: 1.5.2-6+deb12u2
+Architecture: amd64
+Depends: libaudit1 (>= 1:2.2.1), libc6 (>= 2.34), libcrypt1 (>= 1:4.3.0), libpam0g (>= 0.99.7.1), libselinux1 (>= 3.1~)
+Multi-Arch: foreign
+Filename: pool/main/p/pam/libpam-modules-bin_1.5.2-6+deb12u2_amd64.deb
+Size: 75676
+SHA256: e7b1f6c60a51398920c5da792016161a65bf1c7caaa64140dd2099176ed51280
+
+Package: libpam0g
+Version: 1.5.2-6+deb12u2
+Architecture: amd64
+Depends: libaudit1 (>= 1:2.2.1), libc6 (>= 2.34), debconf (>= 0.5) | debconf-2.0
+Multi-Arch: same
+Filename: pool/main/p/pam/libpam0g_1.5.2-6+deb12u2_amd64.deb
+Size: 92060
+SHA256: a06f889caf9e97ccf04dedec0905573916bc6ec3366ade2c6ef8900047fd5cc1
+
+Package: libparmap-ocaml
+Version: 1.2.5-1
+Architecture: amd64
+Provides: libparmap-ocaml-2isd3
+Depends: libc6 (>= 2.34), ocaml-base-4.13.1
+Filename: pool/main/p/parmap/libparmap-ocaml_1.2.5-1_amd64.deb
+Size: 84348
+SHA256: a065b390d445cdbc37cafff757ea5e28ec87d79a4b61719705d8e86e2403eea2
+
+Package: libpcre2-8-0
+Version: 10.42-1
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/p/pcre2/libpcre2-8-0_10.42-1_amd64.deb
+Size: 260776
+SHA256: 030db54f4d76cdfe2bf0e8eb5f9efea0233ab3c7aa942d672c7b63b52dbaf935
+
+Package: libperl5.36
+Version: 5.36.0-7+deb12u3
+Architecture: amd64
+Depends: libbz2-1.0, libc6 (>= 2.35), libcrypt1 (>= 1:4.1.0), libdb5.3, libgdbm-compat4 (>= 1.18-3), libgdbm6 (>= 1.21), zlib1g (>= 1:1.2.2.3), perl-modules-5.36 (>= 5.36.0-7+deb12u3)
+Breaks: libcompress-raw-bzip2-perl (<< 2.103), libcompress-raw-zlib-perl (<< 2.105), libcompress-zlib-perl (<< 2.106), libdigest-md5-perl (<< 2.58), libdigest-sha-perl (<< 6.02), libencode-perl (<< 3.17), libfilter-perl (<< 1.60), libio-compress-base-perl (<< 2.106), libio-compress-bzip2-perl (<< 2.106), libio-compress-perl (<< 2.106), libio-compress-zlib-perl (<< 2.106), libmime-base64-perl (<< 3.16), libstorable-perl (<< 3.26), libsys-syslog-perl (<< 0.36), libthreads-perl (<< 2.27), libthreads-shared-perl (<< 1.64), libtime-hires-perl (<< 1.9770), libtime-piece-perl (<< 1.3401)
+Multi-Arch: same
+Filename: pool/main/p/perl/libperl5.36_5.36.0-7+deb12u3_amd64.deb
+Size: 4195924
+SHA256: 591903643119c7e1735011369287976eccab1d79b1d2f210760e2138d0a3aa46
+
+Package: libpixelmed-imageio-java
+Version: 20200328-5
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/p/pixelmed-codec/libpixelmed-imageio-java_20200328-5_all.deb
+Size: 46044
+SHA256: d0fa5695c61984f1225fa8e2cacebbb3852d1c1c84b9f066e5e66d8b0f6d146b
+
+Package: libplack-middleware-expires-perl
+Version: 0.06-2
+Architecture: all
+Depends: libhttp-date-perl, libhttp-message-perl, libplack-perl, libtry-tiny-perl, sgml-base (>= 1.28), perl:any
+Filename: pool/main/libp/libplack-middleware-expires-perl/libplack-middleware-expires-perl_0.06-2_all.deb
+Size: 12760
+SHA256: 4cbf3f11607bb53213144b51cba6f1d6e2f66306b55dead1c8c06b6b86d27c0c
+
+Package: libplexus-digest-java
+Version: 1.1-6
+Architecture: all
+Depends: libplexus-utils2-java (>= 3.1.0)
+Filename: pool/main/p/plexus-digest/libplexus-digest-java_1.1-6_all.deb
+Size: 13000
+SHA256: 017bb9a227671f23dfdd22f9ce7bf9f4acf5472aef1daa268b29e46e151c500b
+
+Package: libpoke-dev
+Version: 2.4+dfsg-1
+Architecture: amd64
+Depends: libpoke0 (= 2.4+dfsg-1)
+Filename: pool/main/p/poke/libpoke-dev_2.4+dfsg-1_amd64.deb
+Size: 138144
+SHA256: 663ca26cf3dc1450720ca075e6b7d245cd0d056c6c5203bcda8b7f7d61cde6eb
+
+Package: libppd-dev
+Version: 2:0.10-9
+Architecture: amd64
+Depends: libc6-dev, libppd0 (= 2:0.10-9)
+Filename: pool/main/libp/libppd/libppd-dev_0.10-9_amd64.deb
+Size: 32796
+SHA256: 29b8c7d2ee3a920f67094283c51ce474f924692d038ed71467d498e3cae833b0
+
+Package: libpq5
+Version: 15.18-0+deb12u1
+Architecture: amd64
+Depends: libc6 (>= 2.33), libgssapi-krb5-2 (>= 1.17), libldap-2.5-0 (>= 2.5.4), libssl3 (>= 3.0.0)
+Multi-Arch: same
+Filename: pool/main/p/postgresql-15/libpq5_15.18-0+deb12u1_amd64.deb
+Size: 196908
+SHA256: baef57c288d7d8c09c84cd461da35d28f981aa71c60448c1d95b52110cc9faf9
+
+Package: libproc-invokeeditor-perl
+Version: 1.13-3
+Architecture: all
+Depends: perl:any, libcarp-assert-perl
+Multi-Arch: foreign
+Filename: pool/main/libp/libproc-invokeeditor-perl/libproc-invokeeditor-perl_1.13-3_all.deb
+Size: 10928
+SHA256: 974b436d5da740f5d23a285b4ee3285c00f7b3fb9ec8ea5096182782ca40dd8e
+
+Package: libpsl5
+Version: 0.21.2-1
+Architecture: amd64
+Depends: libidn2-0 (>= 0.16), libc6 (>= 2.33), libunistring2 (>= 0.9.7)
+Multi-Arch: same
+Filename: pool/main/libp/libpsl/libpsl5_0.21.2-1_amd64.deb
+Size: 58684
+SHA256: 4f0d35610204e4e754b057748719744114621f2f6f4202d846c314860a981afb
+
+Package: libpystring0
+Version: 1.1.4-1
+Architecture: amd64
+Depends: libc6 (>= 2.14), libgcc-s1 (>= 3.0), libstdc++6 (>= 5.2)
+Multi-Arch: same
+Filename: pool/main/p/pystring/libpystring0_1.1.4-1_amd64.deb
+Size: 23484
+SHA256: ff05af51e875eb4fcbe7869b4b56459bd02819bea3d566d2e7cef8562780d8e7
+
+Package: libpython3-stdlib
+Version: 3.11.2-1+b1
+Architecture: amd64
+Depends: libpython3.11-stdlib (>= 3.11.2-1~)
+Multi-Arch: same
+Filename: pool/main/p/python3-defaults/libpython3-stdlib_3.11.2-1+b1_amd64.deb
+Size: 9312
+SHA256: 4e58891d5c951a1e360ed9eaa814413cb5e84deadce3f08e801ac680434c786e
+
+Package: libpython3.11
+Version: 3.11.2-6+deb12u8
+Architecture: amd64
+Depends: libpython3.11-stdlib (= 3.11.2-6+deb12u8), libc6 (>= 2.35), libexpat1 (>= 2.1~beta3), zlib1g (>= 1:1.2.0)
+Multi-Arch: same
+Filename: pool/main/p/python3.11/libpython3.11_3.11.2-6+deb12u8_amd64.deb
+Size: 1988456
+SHA256: 63845d53d5f64d2362cfb6007ec175ad1c6044cebe60a1885eff76d2ce637c35
+
+Package: libpython3.11-minimal
+Version: 3.11.2-6+deb12u8
+Architecture: amd64
+Depends: libc6 (>= 2.14), libssl3 (>= 3.0.0)
+Conflicts: binfmt-support (<< 1.1.2)
+Multi-Arch: same
+Filename: pool/main/p/python3.11/libpython3.11-minimal_3.11.2-6+deb12u8_amd64.deb
+Size: 817740
+SHA256: f3beaa03994ffedacf73c43a0843d53b062d347115d8af65bee2034552a4e6f9
+
+Package: libpython3.11-stdlib
+Version: 3.11.2-6+deb12u8
+Architecture: amd64
+Depends: libpython3.11-minimal (= 3.11.2-6+deb12u8), media-types | mime-support, libbz2-1.0, libc6 (>= 2.34), libcrypt1 (>= 1:4.1.0), libdb5.3, libffi8 (>= 3.4), liblzma5 (>= 5.1.1alpha+20120614), libncursesw6 (>= 6.1), libnsl2 (>= 1.0), libreadline8 (>= 7.0~beta), libsqlite3-0 (>= 3.36.0), libtinfo6 (>= 6), libtirpc3 (>= 1.0.2), libuuid1 (>= 2.20.1)
+Breaks: python3-gdbm (<< 3.9.9-1~)
+Multi-Arch: same
+Filename: pool/main/p/python3.11/libpython3.11-stdlib_3.11.2-6+deb12u8_amd64.deb
+Size: 1798560
+SHA256: 890b3540dad8a1ccc0deeca025db735bcc82629a76adacbe3b50fcc06ed528ca
+
+Package: libqcodeeditor0
+Version: 1.0+1gitdc644d-1+b1
+Architecture: amd64
+Depends: libc6 (>= 2.14), libgcc-s1 (>= 3.0), libqt5core5a (>= 5.15.1), libqt5gui5 (>= 5.11.0~rc1) | libqt5gui5-gles (>= 5.11.0~rc1), libqt5widgets5 (>= 5.10.0), libstdc++6 (>= 4.1.1)
+Multi-Arch: same
+Filename: pool/main/q/qcodeeditor/libqcodeeditor0_1.0+1gitdc644d-1+b1_amd64.deb
+Size: 57572
+SHA256: 6b6d45123ee953c8ed8e8ca70b73e47070e13279a6ab1ba2c5188318eb119fb9
+
+Package: libqt5datavisualization5-dev
+Version: 5.15.8-2
+Architecture: amd64
+Depends: libqt5datavisualization5 (= 5.15.8-2), qtbase5-dev
+Multi-Arch: same
+Filename: pool/main/q/qtdatavis3d-everywhere-src/libqt5datavisualization5-dev_5.15.8-2_amd64.deb
+Size: 25740
+SHA256: 4035ee9cb74d3e67f5d41b0cdb358c7b13d360d3ed3fe36e436b6ee76c16aa2d
+
+Package: libqt5quick5-gles
+Version: 5.15.8+dfsg-1
+Architecture: amd64
+Depends: libc6 (>= 2.29), libqt5core5a (>= 5.15.1), libqt5gui5 (>= 5.15.1) | libqt5gui5-gles (>= 5.15.1), libqt5network5 (>= 5.15.1), libqt5qml5 (>= 5.15.1), libqt5qmlmodels5 (>= 5.14.1), libstdc++6 (>= 5), qtbase-abi-5-15-8, qtdeclarative-abi-5-15-8
+Conflicts: libqt5quick5
+Multi-Arch: same
+Filename: pool/main/q/qtdeclarative-opensource-src-gles/libqt5quick5-gles_5.15.8+dfsg-1_amd64.deb
+Size: 1591592
+SHA256: 5a4c62893662fc721ac939b68c19971609a0eb6f74c72c9538d4ecf604473f7c
+
+Package: libqt6network6
+Version: 6.4.2+dfsg-10
+Architecture: amd64
+Depends: libssl3, libbrotli1 (>= 0.6.0), libc6 (>= 2.34), libgcc-s1 (>= 3.4), libglib2.0-0 (>= 2.43.2), libgssapi-krb5-2 (>= 1.17), libproxy1v5 (>= 0.4.18), libqt6core6 (>= 6.4.0), libqt6dbus6 (>= 6.4.0), libstdc++6 (>= 11), libzstd1 (>= 1.5.2), qt6-base-abi (= 6.4.2), zlib1g (>= 1:1.1.4)
+Breaks: qt6-qpa-plugins (<< 6.2.4+dfsg-5~)
+Multi-Arch: same
+Filename: pool/main/q/qt6-base/libqt6network6_6.4.2+dfsg-10_amd64.deb
+Size: 682408
+SHA256: db62b72165863181fcdfdb95b134f5b7e769aa1479daa20bcc9e3ccf92754efc
+
+Package: libqxmpp-dev
+Version: 1.4.0-2
+Architecture: amd64
+Depends: libgstreamer1.0-dev, libqxmpp3 (= 1.4.0-2), qtbase5-dev
+Multi-Arch: same
+Filename: pool/main/q/qxmpp/libqxmpp-dev_1.4.0-2_amd64.deb
+Size: 57384
+SHA256: c8e11e222e10dc4e2a25c32ab8d4874a3f3a65027ec5377c7f0d07f010ba978a
+
+Package: librccui0
+Version: 0.2.13+ds-2
+Architecture: amd64
+Depends: libc6 (>= 2.4), librcc0 (>= 0.2.12), libxml2 (>= 2.7.4)
+Multi-Arch: same
+Filename: pool/main/libr/librcc/librccui0_0.2.13+ds-2_amd64.deb
+Size: 23216
+SHA256: 083484f3c05072bc0a4542cfaa90b4091e10666a976e2f31e75c1fa9d1b3408e
+
+Package: libreadline8
+Version: 8.2-1.3
+Architecture: amd64
+Depends: readline-common, libc6 (>= 2.33), libtinfo6 (>= 6)
+Multi-Arch: same
+Filename: pool/main/r/readline/libreadline8_8.2-1.3_amd64.deb
+Size: 165760
+SHA256: e02ebbd3701cf468dbf98d6d917fbe0325e881f07fe8b316150c8d2a64486e66
+
+Package: libreoffice-report-builder-bin-nogui
+Version: 4:7.4.7-1+deb12u14
+Architecture: amd64
+Depends: libreoffice-base-nogui | libreoffice-base, libreoffice-core-nogui | libreoffice-core, libc6 (>= 2.32), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 11), libuno-cppu3 (>= 4.4.0~alpha), libuno-cppuhelpergcc3-3 (>= 4.0.0~alpha), libuno-sal3 (>= 1:7.3.0~beta1), libuno-salhelpergcc3-3 (>= 1.4.0), uno-libs-private
+Conflicts: libreoffice-report-builder-bin
+Filename: pool/main/libr/libreoffice/libreoffice-report-builder-bin-nogui_7.4.7-1+deb12u14_amd64.deb
+Size: 473760
+SHA256: de0b5cbb2a5143b336d106753fff1232bb6744769640507986a54cb7aa6fa2a6
+
+Package: librobot-state-publisher-solver1d
+Version: 1.15.2-5+b1
+Architecture: amd64
+Depends: libc6 (>= 2.32), libgcc-s1 (>= 3.0), liborocos-kdl1.5 (>= 1.5.1), librosconsole3d (>= 1.14.3), libroscpp4d (>= 1.15.15+ds), librostime1d (>= 0.7.2), libstdc++6 (>= 5.2), libtf2-ros1d (>= 0.7.6)
+Multi-Arch: same
+Filename: pool/main/r/ros-robot-state-publisher/librobot-state-publisher-solver1d_1.15.2-5+b1_amd64.deb
+Size: 25380
+SHA256: 60f7e4c93ef9dbe09c7fb406ea0b03e66f7df50355187cb2aa5fcc04ce0f30b3
+
+Package: librtmp1
+Version: 2.4+20151223.gitfa8646d.1-2+b2
+Architecture: amd64
+Depends: libc6 (>= 2.14), libgmp10, libgnutls30 (>= 3.6.14), libhogweed6, libnettle8, zlib1g (>= 1:1.1.4)
+Multi-Arch: same
+Filename: pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b2_amd64.deb
+Size: 60824
+SHA256: e1f69020dc2c466e421ec6a58406b643be8b5c382abf0f8989011c1d3df91c87
+
+Package: librust-async-executor-dev
+Version: 1.5.0-3
+Architecture: all
+Provides: librust-async-executor+default-dev (= 1.5.0-3), librust-async-executor-1+default-dev (= 1.5.0-3), librust-async-executor-1-dev (= 1.5.0-3), librust-async-executor-1.5-dev (= 1.5.0-3), librust-async-executor-1.5.0-dev (= 1.5.0-3)
+Depends: librust-async-lock-2+default-dev, librust-async-task-4+default-dev, librust-concurrent-queue-2+default-dev, librust-fastrand-1+default-dev, librust-futures-lite-1+default-dev, librust-slab-0.4+default-dev (>= 0.4.4)
+Multi-Arch: foreign
+Filename: pool/main/r/rust-async-executor/librust-async-executor-dev_1.5.0-3_all.deb
+Size: 11272
+SHA256: c635262eda44e3611d3ab5cd5929927808c213b9482909e2ca69799ca34608fb
+
+Package: librust-atk-sys-dev
+Version: 0.14.0-4
+Architecture: amd64
+Provides: librust-atk-sys+default-dev (= 0.14.0-4), librust-atk-sys+dox-dev (= 0.14.0-4), librust-atk-sys+v2-30-dev (= 0.14.0-4), librust-atk-sys+v2-32-dev (= 0.14.0-4), librust-atk-sys+v2-34-dev (= 0.14.0-4), librust-atk-sys-0+default-dev (= 0.14.0-4), librust-atk-sys-0+dox-dev (= 0.14.0-4), librust-atk-sys-0+v2-30-dev (= 0.14.0-4), librust-atk-sys-0+v2-32-dev (= 0.14.0-4), librust-atk-sys-0+v2-34-dev (= 0.14.0-4), librust-atk-sys-0-dev (= 0.14.0-4), librust-atk-sys-0.14+default-dev (= 0.14.0-4), librust-atk-sys-0.14+dox-dev (= 0.14.0-4), librust-atk-sys-0.14+v2-30-dev (= 0.14.0-4), librust-atk-sys-0.14+v2-32-dev (= 0.14.0-4), librust-atk-sys-0.14+v2-34-dev (= 0.14.0-4), librust-atk-sys-0.14-dev (= 0.14.0-4), librust-atk-sys-0.14.0+default-dev (= 0.14.0-4), librust-atk-sys-0.14.0+dox-dev (= 0.14.0-4), librust-atk-sys-0.14.0+v2-30-dev (= 0.14.0-4), librust-atk-sys-0.14.0+v2-32-dev (= 0.14.0-4), librust-atk-sys-0.14.0+v2-34-dev (= 0.14.0-4), librust-atk-sys-0.14.0-dev (= 0.14.0-4)
+Depends: librust-glib-sys-0.14+default-dev, librust-gobject-sys-0.14+default-dev, librust-libc-0.2+default-dev, librust-system-deps-6+default-dev, libatk1.0-dev
+Multi-Arch: same
+Filename: pool/main/r/rust-atk-sys/librust-atk-sys-dev_0.14.0-4_amd64.deb
+Size: 22136
+SHA256: 7bd0853d775517bcd6137c953c48367ea9ca211a7ee1b383f318f20642d86381
+
+Package: librust-instant-dev
+Version: 0.1.12-3
+Architecture: amd64
+Provides: librust-instant+default-dev (= 0.1.12-3), librust-instant+inaccurate-dev (= 0.1.12-3), librust-instant+js-sys-dev (= 0.1.12-3), librust-instant+now-dev (= 0.1.12-3), librust-instant+wasm-bindgen-dev (= 0.1.12-3), librust-instant+wasm-bindgen-rs-dev (= 0.1.12-3), librust-instant-0+default-dev (= 0.1.12-3), librust-instant-0+inaccurate-dev (= 0.1.12-3), librust-instant-0+js-sys-dev (= 0.1.12-3), librust-instant-0+now-dev (= 0.1.12-3), librust-instant-0+wasm-bindgen-dev (= 0.1.12-3), librust-instant-0+wasm-bindgen-rs-dev (= 0.1.12-3), librust-instant-0-dev (= 0.1.12-3), librust-instant-0.1+default-dev (= 0.1.12-3), librust-instant-0.1+inaccurate-dev (= 0.1.12-3), librust-instant-0.1+js-sys-dev (= 0.1.12-3), librust-instant-0.1+now-dev (= 0.1.12-3), librust-instant-0.1+wasm-bindgen-dev (= 0.1.12-3), librust-instant-0.1+wasm-bindgen-rs-dev (= 0.1.12-3), librust-instant-0.1-dev (= 0.1.12-3), librust-instant-0.1.12+default-dev (= 0.1.12-3), librust-instant-0.1.12+inaccurate-dev (= 0.1.12-3), librust-instant-0.1.12+js-sys-dev (= 0.1.12-3), librust-instant-0.1.12+now-dev (= 0.1.12-3), librust-instant-0.1.12+wasm-bindgen-dev (= 0.1.12-3), librust-instant-0.1.12+wasm-bindgen-rs-dev (= 0.1.12-3), librust-instant-0.1.12-dev (= 0.1.12-3)
+Depends: librust-cfg-if-1+default-dev, librust-js-sys-0.3+default-dev, librust-wasm-bindgen-0.2+default-dev
+Multi-Arch: same
+Filename: pool/main/r/rust-instant/librust-instant-dev_0.1.12-3_amd64.deb
+Size: 8580
+SHA256: e3962f4402d33a73fb375384f1ed26d76ec7826d1b4535b72e46e20bf24c38e2
+
+Package: librust-libudev-dev
+Version: 0.3.0-1+b2
+Architecture: amd64
+Provides: librust-libudev+default-dev (= 0.3.0-1+b2), librust-libudev-0+default-dev (= 0.3.0-1+b2), librust-libudev-0-dev (= 0.3.0-1+b2), librust-libudev-0.3+default-dev (= 0.3.0-1+b2), librust-libudev-0.3-dev (= 0.3.0-1+b2), librust-libudev-0.3.0+default-dev (= 0.3.0-1+b2), librust-libudev-0.3.0-dev (= 0.3.0-1+b2)
+Depends: librust-libc-0.2+default-dev, librust-libudev-sys-0.1+default-dev (>= 0.1.3-~~)
+Multi-Arch: same
+Filename: pool/main/r/rust-libudev/librust-libudev-dev_0.3.0-1+b2_amd64.deb
+Size: 14200
+SHA256: 660d0d4236ef76b726bc28bbe05229c52cd91889a828d22e993fc0693314b994
+
+Package: librust-log-reroute-dev
+Version: 0.1.8-1
+Architecture: amd64
+Provides: librust-log-reroute+default-dev (= 0.1.8-1), librust-log-reroute-0+default-dev (= 0.1.8-1), librust-log-reroute-0-dev (= 0.1.8-1), librust-log-reroute-0.1+default-dev (= 0.1.8-1), librust-log-reroute-0.1-dev (= 0.1.8-1), librust-log-reroute-0.1.8+default-dev (= 0.1.8-1), librust-log-reroute-0.1.8-dev (= 0.1.8-1)
+Depends: librust-arc-swap-1+default-dev, librust-log-0.4+default-dev, librust-once-cell-1+default-dev
+Multi-Arch: same
+Filename: pool/main/r/rust-log-reroute/librust-log-reroute-dev_0.1.8-1_amd64.deb
+Size: 11100
+SHA256: 99663287a00e4f0f0ad1ce97421cc65b039abf55be944d1d81e6cc2ae3e8cd99
+
+Package: librust-netlink-sys+tokio-dev
+Version: 0.8.3-3
+Architecture: amd64
+Provides: librust-netlink-sys-0+tokio-dev (= 0.8.3-3), librust-netlink-sys-0.8+tokio-dev (= 0.8.3-3), librust-netlink-sys-0.8.3+tokio-dev (= 0.8.3-3)
+Depends: librust-netlink-sys-dev (= 0.8.3-3), librust-tokio-1+net-dev (>= 1.0.1-~~)
+Multi-Arch: same
+Filename: pool/main/r/rust-netlink-sys/librust-netlink-sys+tokio-dev_0.8.3-3_amd64.deb
+Size: 1224
+SHA256: 9d792daff2ae98e9ca64fcd1b598835e58bda20052947b5f1c1b59a1cba8c85b
+
+Package: librust-secret-service-dev
+Version: 2.0.1-2
+Architecture: amd64
+Provides: librust-secret-service+default-dev (= 2.0.1-2), librust-secret-service-2+default-dev (= 2.0.1-2), librust-secret-service-2-dev (= 2.0.1-2), librust-secret-service-2.0+default-dev (= 2.0.1-2), librust-secret-service-2.0-dev (= 2.0.1-2), librust-secret-service-2.0.1+default-dev (= 2.0.1-2), librust-secret-service-2.0.1-dev (= 2.0.1-2)
+Depends: librust-aes-0.6+default-dev, librust-block-modes-0.7+default-dev, librust-hkdf-0.12+default-dev, librust-lazy-static-1+default-dev (>= 1.4.0-~~), librust-num-0.4+default-dev, librust-rand-0.8+default-dev, librust-serde-1+default-dev, librust-serde-1+derive-dev, librust-sha2-0.10+default-dev, librust-zbus-1+default-dev (>= 1.9-~~), librust-zbus-macros-1+default-dev (>= 1.9-~~), librust-zvariant-2+default-dev (>= 2.8-~~), librust-zvariant-derive-2+default-dev (>= 2.8-~~)
+Multi-Arch: same
+Filename: pool/main/r/rust-secret-service/librust-secret-service-dev_2.0.1-2_amd64.deb
+Size: 20900
+SHA256: 65408ef7cc251b4afe588e8f1fd9447005e1d6435e7bd8228b0ba36f178204fa
+
+Package: librust-sequoia-openpgp+compression-dev
+Version: 1.12.0-2
+Architecture: amd64
+Provides: librust-sequoia-openpgp-1+compression-dev (= 1.12.0-2), librust-sequoia-openpgp-1.12+compression-dev (= 1.12.0-2), librust-sequoia-openpgp-1.12.0+compression-dev (= 1.12.0-2)
+Depends: librust-sequoia-openpgp-dev (= 1.12.0-2), librust-sequoia-openpgp+compression-deflate-dev (= 1.12.0-2), librust-sequoia-openpgp+compression-bzip2-dev (= 1.12.0-2)
+Multi-Arch: same
+Filename: pool/main/r/rust-sequoia-openpgp/librust-sequoia-openpgp+compression-dev_1.12.0-2_amd64.deb
+Size: 1232
+SHA256: 1a6057714ee0464f1b4ef4faf075e2e0bd5c1358d11bfa260c277eb7751c1779
+
+Package: librust-serial-unix-dev
+Version: 0.4.0-1+b2
+Architecture: amd64
+Provides: librust-serial-unix+default-dev (= 0.4.0-1+b2), librust-serial-unix-0+default-dev (= 0.4.0-1+b2), librust-serial-unix-0-dev (= 0.4.0-1+b2), librust-serial-unix-0.4+default-dev (= 0.4.0-1+b2), librust-serial-unix-0.4-dev (= 0.4.0-1+b2), librust-serial-unix-0.4.0+default-dev (= 0.4.0-1+b2), librust-serial-unix-0.4.0-dev (= 0.4.0-1+b2)
+Depends: librust-ioctl-rs-0.2+default-dev, librust-libc-0.2+default-dev (>= 0.2.1-~~), librust-serial-core-0.4+default-dev, librust-termios-0.3+default-dev (>= 0.3.3-~~)
+Multi-Arch: same
+Filename: pool/main/r/rust-serial-unix/librust-serial-unix-dev_0.4.0-1+b2_amd64.deb
+Size: 9912
+SHA256: c714dbf0e3c8ad65ce75c1d6f2c71d1622a2f041d59bd60edbb88cc7da5bd575
+
+Package: librust-symbolic-demangle-dev
+Version: 9.2.1-1
+Architecture: amd64
+Provides: librust-symbolic-demangle+cc-dev (= 9.2.1-1), librust-symbolic-demangle+cpp-demangle-dev (= 9.2.1-1), librust-symbolic-demangle+cpp-dev (= 9.2.1-1), librust-symbolic-demangle+default-dev (= 9.2.1-1), librust-symbolic-demangle+rust-dev (= 9.2.1-1), librust-symbolic-demangle+rustc-demangle-dev (= 9.2.1-1), librust-symbolic-demangle-9+cc-dev (= 9.2.1-1), librust-symbolic-demangle-9+cpp-demangle-dev (= 9.2.1-1), librust-symbolic-demangle-9+cpp-dev (= 9.2.1-1), librust-symbolic-demangle-9+default-dev (= 9.2.1-1), librust-symbolic-demangle-9+rust-dev (= 9.2.1-1), librust-symbolic-demangle-9+rustc-demangle-dev (= 9.2.1-1), librust-symbolic-demangle-9-dev (= 9.2.1-1), librust-symbolic-demangle-9.2+cc-dev (= 9.2.1-1), librust-symbolic-demangle-9.2+cpp-demangle-dev (= 9.2.1-1), librust-symbolic-demangle-9.2+cpp-dev (= 9.2.1-1), librust-symbolic-demangle-9.2+default-dev (= 9.2.1-1), librust-symbolic-demangle-9.2+rust-dev (= 9.2.1-1), librust-symbolic-demangle-9.2+rustc-demangle-dev (= 9.2.1-1), librust-symbolic-demangle-9.2-dev (= 9.2.1-1), librust-symbolic-demangle-9.2.1+cc-dev (= 9.2.1-1), librust-symbolic-demangle-9.2.1+cpp-demangle-dev (= 9.2.1-1), librust-symbolic-demangle-9.2.1+cpp-dev (= 9.2.1-1), librust-symbolic-demangle-9.2.1+default-dev (= 9.2.1-1), librust-symbolic-demangle-9.2.1+rust-dev (= 9.2.1-1), librust-symbolic-demangle-9.2.1+rustc-demangle-dev (= 9.2.1-1), librust-symbolic-demangle-9.2.1-dev (= 9.2.1-1)
+Depends: librust-cc-1+default-dev (>= 1.0.50-~~), librust-cpp-demangle-0.4+default-dev, librust-rustc-demangle-0.1+default-dev (>= 0.1.16-~~), librust-symbolic-common-9+default-dev (>= 9.2.1-~~)
+Multi-Arch: same
+Filename: pool/main/r/rust-symbolic-demangle/librust-symbolic-demangle-dev_9.2.1-1_amd64.deb
+Size: 168296
+SHA256: 2e6a3e29ce5160bb3379ba45296c2cbe7dd41d3ca9b632d232b6eea91507d52d
+
+Package: librust-tabwriter-dev
+Version: 1.2.1-1
+Architecture: amd64
+Provides: librust-tabwriter+default-dev (= 1.2.1-1), librust-tabwriter-1+default-dev (= 1.2.1-1), librust-tabwriter-1-dev (= 1.2.1-1), librust-tabwriter-1.2+default-dev (= 1.2.1-1), librust-tabwriter-1.2-dev (= 1.2.1-1), librust-tabwriter-1.2.1+default-dev (= 1.2.1-1), librust-tabwriter-1.2.1-dev (= 1.2.1-1)
+Depends: librust-unicode-width-0.1+default-dev
+Multi-Arch: same
+Filename: pool/main/r/rust-tabwriter/librust-tabwriter-dev_1.2.1-1_amd64.deb
+Size: 10992
+SHA256: b0cdfd63bd851bbb1769d3334a5d81416c067fcd94233c9c4e4219c90ceb9c8a
+
+Package: librust-typed-builder-dev
+Version: 0.11.0-1
+Architecture: amd64
+Provides: librust-typed-builder+default-dev (= 0.11.0-1), librust-typed-builder-0+default-dev (= 0.11.0-1), librust-typed-builder-0-dev (= 0.11.0-1), librust-typed-builder-0.11+default-dev (= 0.11.0-1), librust-typed-builder-0.11-dev (= 0.11.0-1), librust-typed-builder-0.11.0+default-dev (= 0.11.0-1), librust-typed-builder-0.11.0-dev (= 0.11.0-1)
+Depends: librust-proc-macro2-1+default-dev, librust-quote-1+default-dev, librust-syn-1+default-dev, librust-syn-1+extra-traits-dev, librust-syn-1+full-dev
+Multi-Arch: same
+Filename: pool/main/r/rust-typed-builder/librust-typed-builder-dev_0.11.0-1_amd64.deb
+Size: 28096
+SHA256: 440b1ed5af7741b5ba1d2d5cb0d1ca505fd732a72bf0f0c95fb1094f45be8df0
+
+Package: librust-wasmer-enumset+serde-dev
+Version: 1.0.1-1+b1
+Architecture: amd64
+Provides: librust-wasmer-enumset-1+serde-dev (= 1.0.1-1+b1), librust-wasmer-enumset-1.0+serde-dev (= 1.0.1-1+b1), librust-wasmer-enumset-1.0.1+serde-dev (= 1.0.1-1+b1)
+Depends: librust-wasmer-enumset-dev (= 1.0.1-1+b1), librust-wasmer-enumset+serde2-dev (= 1.0.1-1+b1), librust-wasmer-enumset-derive-0.5+serde-dev
+Multi-Arch: same
+Filename: pool/main/r/rust-wasmer-enumset/librust-wasmer-enumset+serde-dev_1.0.1-1+b1_amd64.deb
+Size: 1268
+SHA256: 6960b0d9e13c620e2bd2b08c653d7c5a6c54b04cf3724ecbb4faee1e76311227
+
+Package: libsaga-dev
+Version: 8.5.0+dfsg-2
+Architecture: amd64
+Depends: libsaga-api8 (= 8.5.0+dfsg-2), libsaga-gdi8 (= 8.5.0+dfsg-2)
+Multi-Arch: same
+Filename: pool/main/s/saga/libsaga-dev_8.5.0+dfsg-2_amd64.deb
+Size: 78872
+SHA256: 820b1e8f90452701563afa9dd639e9175ce4fa35aceab688fc618b8f2059c7a9
+
+Package: libsasl2-2
+Version: 2.1.28+dfsg-10
+Architecture: amd64
+Depends: libsasl2-modules-db (>= 2.1.28+dfsg-10), libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg-10_amd64.deb
+Size: 59712
+SHA256: 11ee190ad39f8d7af441d2c8347388b9449434c73acc67b4b372445ac4152efa
+
+Package: libsasl2-modules-db
+Version: 2.1.28+dfsg-10
+Architecture: amd64
+Depends: libc6 (>= 2.14), libdb5.3
+Multi-Arch: same
+Filename: pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28+dfsg-10_amd64.deb
+Size: 20336
+SHA256: 3ac4fd6cbe3b3b06e68d24b931bf3eb9385b42f15604a37ed25310e948ca0ee6
+
+Package: libselinux1
+Version: 3.4-1+b6
+Architecture: amd64
+Depends: libc6 (>= 2.34), libpcre2-8-0 (>= 10.22)
+Multi-Arch: same
+Filename: pool/main/libs/libselinux/libselinux1_3.4-1+b6_amd64.deb
+Size: 73720
+SHA256: 2b07f5287b9105f40158b56e4d70cc1652dac56a408f3507b4ab3d061eed425f
+
+Package: libsemanage-common
+Version: 3.4-1
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/libs/libsemanage/libsemanage-common_3.4-1_all.deb
+Size: 21632
+SHA256: 835f806c21ae25e39053bd3057051640341b0cf08e1db9746fd82e370d82fa30
+
+Package: libsemanage2
+Version: 3.4-1+b5
+Architecture: amd64
+Depends: libsemanage-common (>= 3.4-1), libaudit1 (>= 1:2.2.1), libbz2-1.0, libc6 (>= 2.34), libselinux1 (>= 3.4), libsepol2 (>= 3.4)
+Breaks: policycoreutils (<< 3.0)
+Multi-Arch: same
+Filename: pool/main/libs/libsemanage/libsemanage2_3.4-1+b5_amd64.deb
+Size: 89884
+SHA256: fd36d0972866adde5a52269a309fcecd76a8e45e557dd0ecd33aa221cabc2a8c
+
+Package: libsepol2
+Version: 3.4-2.1
+Architecture: amd64
+Depends: libc6 (>= 2.33)
+Multi-Arch: same
+Filename: pool/main/libs/libsepol/libsepol2_3.4-2.1_amd64.deb
+Size: 275900
+SHA256: b998946bb9818a97b387a962826caae33bc7fdcb6d706b2782c0470510be6b48
+
+Package: libshell-command-perl
+Version: 0.06-6
+Architecture: all
+Depends: perl:any
+Filename: pool/main/libs/libshell-command-perl/libshell-command-perl_0.06-6_all.deb
+Size: 4884
+SHA256: 041fa0ae4aef816fddafb67bca90f3886e20ef0e19636cf38aa6d93907efecd3
+
+Package: libslang2
+Version: 2.3.3-3
+Architecture: amd64
+Depends: libc6 (>= 2.35)
+Multi-Arch: same
+Filename: pool/main/s/slang2/libslang2_2.3.3-3_amd64.deb
+Size: 554316
+SHA256: 5b3cecc829ef229125b340ccd2ca45ced75d24e9aa191912105016b1af94413f
+
+Package: libsql-abstract-more-perl
+Version: 1.39-1
+Architecture: all
+Depends: perl:any, libmro-compat-perl, libnamespace-clean-perl, libparams-validate-perl, libsql-abstract-classic-perl | libsql-abstract-perl
+Filename: pool/main/libs/libsql-abstract-more-perl/libsql-abstract-more-perl_1.39-1_all.deb
+Size: 43368
+SHA256: bc249c755efaff62be7ba2ce38f08a126c0e3c03a19a3d7f130882b8c6e83651
+
+Package: libsqlite3-0
+Version: 3.40.1-2+deb12u2
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Breaks: crowdsec (<< 1.4), python-migrate (<< 0.11.0-4~), python3-migrate (<< 0.11.0-4~)
+Multi-Arch: same
+Filename: pool/main/s/sqlite3/libsqlite3-0_3.40.1-2+deb12u2_amd64.deb
+Size: 838808
+SHA256: a8d78b40e9b4e422224aeebfe0e4dfc243f6acf3532490b0c05480d4283d41e2
+
+Package: libsrtp2-1
+Version: 2.5.0-3
+Architecture: amd64
+Depends: libc6 (>= 2.14), libnspr4 (>= 2:4.9-2~), libnss3 (>= 2:3.15)
+Multi-Arch: same
+Filename: pool/main/libs/libsrtp2/libsrtp2-1_2.5.0-3_amd64.deb
+Size: 43924
+SHA256: 348cea2b97d09705db3ccbd19d1bb159dab2ff35ed2a8aee9490c689898290ce
+
+Package: libssh2-1
+Version: 1.10.0-3+b1
+Architecture: amd64
+Depends: libc6 (>= 2.14), libssl3 (>= 3.0.0), zlib1g (>= 1:1.1.4)
+Multi-Arch: same
+Filename: pool/main/libs/libssh2/libssh2-1_1.10.0-3+b1_amd64.deb
+Size: 178704
+SHA256: d20a3ee34fa84ad8bd381e8be6e9c2c2ea32347cff5e1169c10e978d43f54f24
+
+Package: libssl3
+Version: 3.0.20-1~deb12u2
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/o/openssl/libssl3_3.0.20-1~deb12u2_amd64.deb
+Size: 2036016
+SHA256: 89be24b41bff568ee6e7caf5680a3d808e80315ed92e407056ce0fa7a5bda025
+
+Package: libstdc++6
+Version: 12.2.0-14+deb12u1
+Architecture: amd64
+Depends: gcc-12-base (= 12.2.0-14+deb12u1), libc6 (>= 2.36), libgcc-s1 (>= 4.2)
+Conflicts: scim (<< 1.4.2-1)
+Breaks: gcc-4.3 (<< 4.3.6-1), gcc-4.4 (<< 4.4.6-4), gcc-4.5 (<< 4.5.3-2)
+Multi-Arch: same
+Filename: pool/main/g/gcc-12/libstdc++6_12.2.0-14+deb12u1_amd64.deb
+Size: 612604
+SHA256: 5cd3171216d4ab0fc911cfe9c35509bf2dd8f47761c43b7f6a4296701551a24d
+
+Package: libsys-virt-perl
+Version: 9.0.0-1
+Architecture: amd64
+Depends: perl (>= 5.36.0-7), perlapi-5.36.0, libc6 (>= 2.14), libvirt0 (>= 9.0.0)
+Filename: pool/main/libs/libsys-virt-perl/libsys-virt-perl_9.0.0-1_amd64.deb
+Size: 277172
+SHA256: d01c051a9feff916b41ba7e112d373054a1021601b70b165f9af0bce0d7f78ee
+
+Package: libt3highlight-dev
+Version: 0.5.0-1
+Architecture: amd64
+Depends: libt3highlight2 (= 0.5.0-1), libt3config-dev (>= 0.2.5), libpcre2-dev
+Filename: pool/main/libt/libt3highlight/libt3highlight-dev_0.5.0-1_amd64.deb
+Size: 10408
+SHA256: 3e76d430d83e4e0a692c94ea76a852ed273f197e61f8d971d69bd7b7eb2c06ce
+
+Package: libtasn1-6
+Version: 4.19.0-2+deb12u1
+Architecture: amd64
+Depends: libc6 (>= 2.14)
+Multi-Arch: same
+Filename: pool/main/libt/libtasn1-6/libtasn1-6_4.19.0-2+deb12u1_amd64.deb
+Size: 48596
+SHA256: 2c27c613b69be248d09432839ea3d3382f6ee27fabaa65987aa2d884cd00afda
+
+Package: libtest-signature-perl
+Version: 1.11-4
+Architecture: all
+Depends: perl:any
+Multi-Arch: foreign
+Filename: pool/main/libt/libtest-signature-perl/libtest-signature-perl_1.11-4_all.deb
+Size: 10680
+SHA256: 2d6f7f255aa73047158d9f60957cfe8de7f59f9137abb7fd8a4fb3d19705b98d
+
+Package: libtextwrap1
+Version: 0.1-16
+Architecture: amd64
+Depends: libc6 (>= 2.4)
+Multi-Arch: same
+Filename: pool/main/libt/libtextwrap/libtextwrap1_0.1-16_amd64.deb
+Size: 9580
+SHA256: d9c6196344f05bdc831292152d73fc91f5448f1fd10e468ba183ffc45ef21f13
+
+Package: libthrowable-perl
+Version: 1.001-1
+Architecture: all
+Depends: perl:any, libdevel-stacktrace-perl, libmodule-runtime-perl, libmoo-perl
+Filename: pool/main/libt/libthrowable-perl/libthrowable-perl_1.001-1_all.deb
+Size: 15652
+SHA256: ed8db0e1c7b194edd8b5c63c18b9b284bbb04344e0f846e0557a53a8d6850f09
+
+Package: libtinfo-dev
+Version: 6.4-4
+Architecture: amd64
+Depends: libtinfo6 (= 6.4-4), libncurses-dev (= 6.4-4)
+Multi-Arch: same
+Filename: pool/main/n/ncurses/libtinfo-dev_6.4-4_amd64.deb
+Size: 924
+SHA256: e1935c2006661f1cda0bfd35f12ea30f9d64a110f30a074d512efe6c9466bf86
+
+Package: libtinfo6
+Version: 6.4-4
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/n/ncurses/libtinfo6_6.4-4_amd64.deb
+Size: 331352
+SHA256: 072d908f38f51090ca28ca5afa3b46b2957dc61fe35094c0b851426859a49a51
+
+Package: libtirpc-common
+Version: 1.3.3+ds-1
+Architecture: all
+Breaks: libtirpc1, libtirpc3 (<< 1.1.4-0.1~)
+Multi-Arch: foreign
+Filename: pool/main/libt/libtirpc/libtirpc-common_1.3.3+ds-1_all.deb
+Size: 14048
+SHA256: 3e3ef129b4bf61513144236e15e1b4ec57fa5ae3dc8a72137abdbefb7a63af85
+
+Package: libtirpc3
+Version: 1.3.3+ds-1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgssapi-krb5-2 (>= 1.17), libtirpc-common (>= 1.3.3+ds-1)
+Breaks: nfs-common (<< 1:1.2.8-7), nfs-kernel-server (<< 1:1.2.8-7)
+Multi-Arch: same
+Filename: pool/main/libt/libtirpc/libtirpc3_1.3.3+ds-1_amd64.deb
+Size: 85192
+SHA256: 2a46d5a5e9486da11ffeff5740931740d6deae4f92cd6098df060dc5dff1e1c7
+
+Package: libtraildb0
+Version: 0.6+dfsg1-1+b1
+Architecture: amd64
+Depends: libarchive13 (>= 3.0.4), libc6 (>= 2.14), libjudydebian1
+Filename: pool/main/t/traildb/libtraildb0_0.6+dfsg1-1+b1_amd64.deb
+Size: 32172
+SHA256: ed2a817f51606b922c6d7e339e0bf489bda44d408546d9f549ebc72dbd0e3bdf
+
+Package: libtrove-java-doc
+Version: 2.1.0-3
+Architecture: all
+Filename: pool/main/t/trove/libtrove-java-doc_2.1.0-3_all.deb
+Size: 530052
+SHA256: 6a9e1b2bb434de996985506b583380cc73ac85945a566047d3bee23661ca304a
+
+Package: libudev1
+Version: 252.39-1~deb12u2
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/s/systemd/libudev1_252.39-1~deb12u2_amd64.deb
+Size: 108880
+SHA256: 6f7e08f11c4809d2e5998c775f7b423ab5ec2ce0309494b4a2615037052245e2
+
+Package: libunistring2
+Version: 1.0-2
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/libu/libunistring/libunistring2_1.0-2_amd64.deb
+Size: 436708
+SHA256: d466bbfe011d764d793c1d9d777cad9c7cf65b938e11598f27408171ad95a951
+
+Package: libusermetricsoutput-dev
+Version: 1.3.0-1
+Architecture: amd64
+Depends: libusermetricsoutput1 (= 1.3.0-1)
+Multi-Arch: same
+Filename: pool/main/libu/libusermetrics/libusermetricsoutput-dev_1.3.0-1_amd64.deb
+Size: 18220
+SHA256: 606270b802a339f287e0625d3714d2e5b0316bc4ad9e8abae297bb6f74cca14d
+
+Package: libuuid1
+Version: 2.38.1-5+deb12u3
+Architecture: amd64
+Depends: libc6 (>= 2.25)
+Multi-Arch: same
+Filename: pool/main/u/util-linux/libuuid1_2.38.1-5+deb12u3_amd64.deb
+Size: 28784
+SHA256: 5fff398321da62d28a842bcbabd193d72ae21724962c029dc32b1dc6b2deaeaf
+
+Package: libwacom-dev
+Version: 2.6.0-1
+Architecture: amd64
+Depends: libwacom9 (= 2.6.0-1), libglib2.0-dev, libgudev-1.0-dev
+Multi-Arch: same
+Filename: pool/main/libw/libwacom/libwacom-dev_2.6.0-1_amd64.deb
+Size: 9204
+SHA256: 6bbd4242a1c01f005b9dde5de277ae68bbf4d1e3719f305dadcfb9408c7a597c
+
+Package: libwhisker2-perl
+Version: 2.5-1.2
+Architecture: all
+Depends: perl:any
+Filename: pool/main/libw/libwhisker2-perl/libwhisker2-perl_2.5-1.2_all.deb
+Size: 108616
+SHA256: 34ea0c1cf7af9dfbea39b3b965fe0394e9ed557a85edbfe6fe8af6d6f9072627
+
+Package: libwreport-doc
+Version: 3.35-2
+Architecture: all
+Depends: libjs-sphinxdoc (>= 4.3)
+Filename: pool/main/w/wreport/libwreport-doc_3.35-2_all.deb
+Size: 441916
+SHA256: a9750f505f8e699151d88f9e9da1579e6a674997a76a58427e740c9e53563b2d
+
+Package: libxcb-damage0
+Version: 1.15-1
+Architecture: amd64
+Depends: libc6 (>= 2.4), libxcb1
+Multi-Arch: same
+Filename: pool/main/libx/libxcb/libxcb-damage0_1.15-1_amd64.deb
+Size: 104704
+SHA256: 7ae68150039fa8f9eb3f01de27d7ec12b6e06d4429c3c3d50eb74512026927a3
+
+Package: libxine2-bin
+Version: 1.2.13-1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libfreetype6 (>= 2.2.1), zlib1g (>= 1:1.1.4)
+Breaks: libxine2-doc (<< 1.2.10)
+Filename: pool/main/x/xine-lib-1.2/libxine2-bin_1.2.13-1_amd64.deb
+Size: 1581668
+SHA256: b63db5c4c1c4e65dce12fc15b29216806f5e0a15a68a329150cff31ecd5b82fa
+
+Package: libzstd1
+Version: 1.5.4+dfsg2-5
+Architecture: amd64
+Depends: libc6 (>= 2.34)
+Multi-Arch: same
+Filename: pool/main/libz/libzstd/libzstd1_1.5.4+dfsg2-5_amd64.deb
+Size: 290036
+SHA256: 6315b5ac38b724a710fb96bf1042019398cb656718b1522279a5185ed39318fa
+
+Package: lie
+Version: 2.2.2+dfsg-3+b1
+Architecture: amd64
+Depends: libc6 (>= 2.14), libreadline8 (>= 6.0)
+Filename: pool/main/l/lie/lie_2.2.2+dfsg-3+b1_amd64.deb
+Size: 138508
+SHA256: 18832275e7bdc99af8a9722527ccd83641c7693b7ba84a9877f7694210798c4b
+
+Package: link-grammar
+Version: 5.12.0~dfsg-2
+Architecture: amd64
+Depends: link-grammar-dictionaries-en, libc6 (>= 2.34), libedit2 (>= 3.1-20140620-0), liblink-grammar5 (>= 5.12.0~dfsg)
+Filename: pool/main/l/link-grammar/link-grammar_5.12.0~dfsg-2_amd64.deb
+Size: 110580
+SHA256: 736aa78d01e7ece248a1855cf04270e27c3abb8f71b3b3b8253474a2964a667c
+
+Package: lomiri-camera-app
+Version: 4.0.2+dfsg-1
+Architecture: amd64
+Depends: libqt5multimedia5 (>= 5.6.0~beta), qml-module-qtquick2, qml-module-qtmultimedia | qml-module-qtmultimedia-gles, qml-module-lomiri-components, qml-module-lomiri-action, qml-module-qtquick-window2, qml-module-usermetrics, qml-module-lomiri-content, qml-module-lomiri-thumbnailer, qml-module-qtpositioning, qml-module-qtsensors, qml-module-qzxing, qml-module-lomiri-components-extras, libc6 (>= 2.34), libexiv2-27 (>= 0.25), libgcc-s1 (>= 3.0), libqt5core5a (>= 5.15.1), libqt5gui5 (>= 5.2.0) | libqt5gui5-gles (>= 5.2.0), libqt5qml5 (>= 5.1.0), libqzxing3 (>= 3.3.0), libstdc++6 (>= 5.2)
+Filename: pool/main/l/lomiri-camera-app/lomiri-camera-app_4.0.2+dfsg-1_amd64.deb
+Size: 2824308
+SHA256: 0efbfe43deaf1dd81b2544eadad10d378028baa0c0306b85430cf788073ee5e8
+
+Package: lxqt-runner
+Version: 1.2.0-1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgcc-s1 (>= 3.0), libkf5windowsystem5 (>= 4.96.0), liblxqt-globalkeys-ui1 (>= 1.1.0~), liblxqt-globalkeys1 (>= 1.1.0~), liblxqt1 (>= 1.2.0~), libmuparser2v5 (>= 2.3.3), libqt5core5a (>= 5.15.1), libqt5gui5 (>= 5.10.0) | libqt5gui5-gles (>= 5.10.0), libqt5widgets5 (>= 5.11.0~rc1), libqt5xdg3 (>= 3.10.0~), libqt5xml5 (>= 5.0.2), libstdc++6 (>= 5.2)
+Filename: pool/main/l/lxqt-runner/lxqt-runner_1.2.0-1_amd64.deb
+Size: 78332
+SHA256: 7bb5f40c0b25fe109ae28a686aebc6b0282383fc8254d41d9570c061ccec5d8b
+
+Package: mailcap
+Version: 3.70+nmu1
+Architecture: all
+Provides: run-mailcap
+Depends: perl, media-types
+Breaks: mime-support (<< 3.65)
+Multi-Arch: foreign
+Filename: pool/main/m/mailcap/mailcap_3.70+nmu1_all.deb
+Size: 31968
+SHA256: d6c1e3c60a4b6feb107bd2d4134ea01694e9e8c9fd513639d58b649705a18fcf
+
+Package: mailutils
+Version: 1:3.15-4
+Architecture: amd64
+Provides: mail-reader, mailx
+Depends: mailutils-common (= 1:3.15-4), libc6 (>= 2.34), libcrypt1 (>= 1:4.1.0), libfribidi0 (>= 0.19.2), libgnutls30 (>= 3.7.0), libgsasl18 (>= 1.1), libldap-2.5-0 (>= 2.5.4), libmailutils9, libncurses6 (>= 6), libpam0g (>= 0.99.7.1), libreadline8 (>= 6.0), libtinfo6 (>= 6), libunistring2 (>= 0.9.7)
+Breaks: elm-me+ (<< 2.4pl25ME+99c-3), heirloom-mailx (<< 12.3-3)
+Filename: pool/main/m/mailutils/mailutils_3.15-4_amd64.deb
+Size: 566956
+SHA256: 1f50dec7ba2855ed8a7745696025f5982fd2b36a9d4d357209dc1f7e89e0f195
+
+Package: mailutils-common
+Version: 1:3.15-4
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/m/mailutils/mailutils-common_3.15-4_all.deb
+Size: 781060
+SHA256: 718d6c2e82a26b32b9f7d0c801eb93a0d7c8747f3da92e3e70ceb575132c2398
+
+Package: mariadb-common
+Version: 1:10.11.18-0+deb12u1
+Architecture: all
+Depends: mysql-common (>= 5.6.25)
+Multi-Arch: foreign
+Filename: pool/main/m/mariadb/mariadb-common_10.11.18-0+deb12u1_all.deb
+Size: 27040
+SHA256: 9c6218e7a85f388dfab90660a2ba089fb798b72116f1693534547fcd20b429c6
+
+Package: mdevctl
+Version: 1.2.0-3+b1
+Architecture: amd64
+Depends: udev, libc6 (>= 2.34), libgcc-s1 (>= 4.2)
+Multi-Arch: foreign
+Filename: pool/main/m/mdevctl/mdevctl_1.2.0-3+b1_amd64.deb
+Size: 647936
+SHA256: 182e8a3765954b53e31bd484f6d3127a943054dd21b45b1a54ebdb236d32a4e2
+
+Package: media-types
+Version: 10.0.0
+Architecture: all
+Breaks: mime-support (<< 3.65)
+Multi-Arch: foreign
+Filename: pool/main/m/media-types/media-types_10.0.0_all.deb
+Size: 26136
+SHA256: aaa46dcb3b39948ae2e0fdb72cfcb2f48c0b59f19785a3da8045c05eb19955dd
+
+Package: mime-support
+Version: 3.66
+Architecture: all
+Depends: mailcap, media-types
+Multi-Arch: foreign
+Filename: pool/main/m/mime-support/mime-support_3.66_all.deb
+Size: 10916
+SHA256: b964e671e6c47674879a3e54130b6737e8760fbd3da6afcc015faa174af98ba0
+
+Package: mir-platform-graphics-eglstream-kms
+Version: 2.12.1-1
+Architecture: amd64
+Depends: mir-platform-graphics-eglstream-kms20, mir-platform-input-evdev8
+Multi-Arch: same
+Filename: pool/main/m/mir/mir-platform-graphics-eglstream-kms_2.12.1-1_amd64.deb
+Size: 19140
+SHA256: f3404f5389065369146b9e0b3a0c9ba314cab307fbea2f1c11a381bc6a09cb5f
+
+Package: mkdocstrings-python-legacy
+Version: 0.2.3-4
+Architecture: all
+Depends: mkdocstrings (>> 0.19.0-1), python3-pytkdocs, python3:any
+Conflicts: mkdocstrings-python-handlers
+Filename: pool/main/m/mkdocstrings-python-legacy/mkdocstrings-python-legacy_0.2.3-4_all.deb
+Size: 18060
+SHA256: 147362cdd53ed570ed370ffdfd35cd331dabfb48e0b93b96c8a6ac2123adc4f4
+
+Package: mokomaze
+Version: 0.7.1-1+b1
+Architecture: amd64
+Depends: fonts-liberation, libargtable2-0 (>= 7), libc6 (>= 2.29), libcairo2 (>= 1.2.4), libgcc-s1 (>= 3.0), libglib2.0-0 (>= 2.12.0), libguichan-0.8.1-1v5 (>= 0.8.2), libguichan-sdl-0.8.1-1v5 (>= 0.8.2), libjson-glib-1.0-0 (>= 1.5.2), libode8 (>= 2:0.16.2), libpng16-16 (>= 1.6.2-1), librsvg2-2 (>= 2.14.4), libsdl-image1.2 (>= 1.2.10), libsdl-ttf2.0-0, libsdl1.2debian (>= 1.2.11), libstdc++6 (>= 5.2)
+Filename: pool/main/m/mokomaze/mokomaze_0.7.1-1+b1_amd64.deb
+Size: 552300
+SHA256: 3beeaaad638ca85dcadb1c12b2e6e96cd28fdb0adc7d51703dd855e472be57ba
+
+Package: mosh
+Version: 1.4.0-1+b1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgcc-s1 (>= 3.0), libprotobuf32 (>= 3.21.9), libssl3 (>= 3.0.0), libstdc++6 (>= 11), libtinfo6 (>= 6), libutempter0 (>= 1.1.5), zlib1g (>= 1:1.1.4), openssh-client
+Pre-Depends: dpkg (>= 1.15.7.2)
+Filename: pool/main/m/mosh/mosh_1.4.0-1+b1_amd64.deb
+Size: 202216
+SHA256: c0860f46a412303acd21dc6d65f3e37f2909e700b88747bebc141cbb54dee366
+
+Package: myspell-lv
+Version: 1.4.0-4
+Architecture: all
+Depends: hunspell-lv, hyphen-lv
+Filename: pool/main/h/hunspell-lv/myspell-lv_1.4.0-4_all.deb
+Size: 6212
+SHA256: fa84ae9c56d6652ba983c1428d3ead8137efd4cc650ddc0d8efcddede5477bdd
+
+Package: mysql-common
+Version: 5.8+1.1.0
+Architecture: all
+Provides: mysql-common-5.6
+Conflicts: mariadb-server-5.5, mysql-common-5.6, mysql-server-5.5, percona-xtradb-cluster-common-5.5
+Breaks: mariadb-common (<< 10.0.20-3~)
+Multi-Arch: foreign
+Filename: pool/main/m/mysql-defaults/mysql-common_5.8+1.1.0_all.deb
+Size: 6636
+SHA256: 4ed466bda89528440ba41f46dbac4336aef2a0fcc074645c3320d82b114a2741
+
+Package: ncl-tools
+Version: 2.1.21+git20210811.b1213a7-4
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgcc-s1 (>= 3.0), libncl2 (>= 2.1.21+git20171002.4becff7), libstdc++6 (>= 11)
+Filename: pool/main/libn/libncl/ncl-tools_2.1.21+git20210811.b1213a7-4_amd64.deb
+Size: 199444
+SHA256: fb12d0e44b391f3336fa2e9b374f57c6dc3c9a3c32f36688e70e370ec446b8dc
+
+Package: nitpic
+Version: 0.1-19
+Architecture: amd64
+Depends: libc6 (>= 2.34), libx11-6, libxaw7 (>= 2:1.0.14), libxt6, libzstd1 (>= 1.5.2), zlib1g (>= 1:1.2.0)
+Filename: pool/main/n/nitpic/nitpic_0.1-19_amd64.deb
+Size: 489032
+SHA256: cf6b41e5d24fdb1991806421f93977ab75efa37d0d93c691cf4421c90cbe709e
+
+Package: node-ap
+Version: 0.2.0-2
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/n/node-ap/node-ap_0.2.0-2_all.deb
+Size: 3864
+SHA256: 1d9a063362cc452307d0c3677cb7c36f9abef58eafa744dfa402ac224e8c30ef
+
+Package: node-dom-serializer
+Version: 2.0.0-3
+Architecture: all
+Depends: node-entities (>= 4.2.0~), node-domelementtype (>= 2.3.0~), node-domhandler (>= 5.0.2~)
+Breaks: node-cheerio (<< 1.0.0~rc~5+~cs6.1.2~)
+Filename: pool/main/n/node-dom-serializer/node-dom-serializer_2.0.0-3_all.deb
+Size: 8280
+SHA256: 740ba9c61e47b24af17a1655f0b66b7acb63af00988d39347445a2e2b592a3d3
+
+Package: node-grunt-contrib-clean
+Version: 2.0.1-1
+Architecture: all
+Depends: node-async, node-rimraf
+Filename: pool/main/n/node-grunt-contrib-clean/node-grunt-contrib-clean_2.0.1-1_all.deb
+Size: 8676
+SHA256: ea71cf5b7884a91bf1bbfa9c75f02cf5a980c542cee14994182d88f3ac8ae375
+
+Package: node-indent-string
+Version: 4.0.0-2
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/n/node-indent-string/node-indent-string_4.0.0-2_all.deb
+Size: 4144
+SHA256: a33e844a7df2005d6525579b07d9bb40d2ca066c23ce3b3e4d07d389e95a7b2d
+
+Package: node-locate-character
+Version: 2.0.5+repack-5
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/n/node-locate-character/node-locate-character_2.0.5+repack-5_all.deb
+Size: 5880
+SHA256: 82038ff5cfbb5df9ae4810e13082b8f2d079f5d40a9d23088de8f894de234e3b
+
+Package: node-v8-compile-cache
+Version: 2.3.0-3+deb12u1
+Architecture: all
+Depends: nodejs:any (>= 14)
+Multi-Arch: foreign
+Filename: pool/main/n/node-v8-compile-cache/node-v8-compile-cache_2.3.0-3+deb12u1_all.deb
+Size: 8464
+SHA256: 577d4d5c80ff7d6a51c877c0f3ca6e50b7578ceacf71303972a8aad66752ac5c
+
+Package: open-roms
+Version: 0.0~git20210824.e4e324c-1
+Architecture: all
+Filename: pool/main/o/open-roms/open-roms_0.0~git20210824.e4e324c-1_all.deb
+Size: 41932
+SHA256: 3dc66f6abe8f769269c0c63ac9f96b0435357638506e1babf7bc6d2eba37c10a
+
+Package: openssh-client
+Version: 1:9.2p1-2+deb12u10
+Architecture: amd64
+Provides: ssh-client
+Depends: adduser, passwd, libc6 (>= 2.36), libedit2 (>= 2.11-20080614-0), libfido2-1 (>= 1.8.0), libgssapi-krb5-2 (>= 1.17), libselinux1 (>= 3.1~), libssl3 (>= 3.0.19), zlib1g (>= 1:1.1.4)
+Conflicts: sftp
+Breaks: openssh-sk-helper
+Multi-Arch: foreign
+Filename: pool/main/o/openssh/openssh-client_9.2p1-2+deb12u10_amd64.deb
+Size: 993532
+SHA256: 42c250b8b9110382488c53c066a960bc564ddac2cb9e449f47b6cdbb5fc1cb60
+
+Package: p11-kit-doc
+Version: 0.24.1-2
+Architecture: all
+Breaks: libp11-kit-dev (<= 0.24.0-4~)
+Multi-Arch: foreign
+Filename: pool/main/p/p11-kit/p11-kit-doc_0.24.1-2_all.deb
+Size: 204148
+SHA256: 2e52fd2997fb250b0686d9960349b3bbbbd04a83325ea28063c7c9058f163c84
+
+Package: packmol
+Version: 1:20.14.0-1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgfortran5 (>= 10)
+Filename: pool/main/p/packmol/packmol_20.14.0-1_amd64.deb
+Size: 114208
+SHA256: 617a25c69f34fe741b1f414a0d071062f51047c1cfb9263e1c130d357c85ae97
+
+Package: paje.app
+Version: 1.98-1.1
+Architecture: amd64
+Depends: gnustep-back0.29 (>= 0.29.0), gnustep-base-runtime (>= 1.28.0), gnustep-gui-runtime (>= 0.29.0), libc6 (>= 2.29), libgcc-s1 (>= 3.0), libgnustep-base1.28 (>= 1.28.0), libgnustep-gui0.29 (>= 0.29.0), libobjc4 (>= 4.2.1)
+Filename: pool/main/p/paje.app/paje.app_1.98-1.1_amd64.deb
+Size: 620060
+SHA256: 00e3d680d778c22e2797c1fbd8de86265f2c2c7dc354d55b2a143193bfbb2b20
+
+Package: passwd
+Version: 1:4.13+dfsg1-1+deb12u2
+Architecture: amd64
+Depends: libaudit1 (>= 1:2.2.1), libc6 (>= 2.36), libcrypt1 (>= 1:4.1.0), libpam0g (>= 0.99.7.1), libselinux1 (>= 3.1~), libsemanage2 (>= 2.0.32), libpam-modules
+Multi-Arch: foreign
+Filename: pool/main/s/shadow/passwd_4.13+dfsg1-1+deb12u2_amd64.deb
+Size: 972180
+SHA256: fb787363372903e03627e53fd483e51dfb6861047a1e02c7d5a5f27d66546d08
+
+Package: perl
+Version: 5.36.0-7+deb12u3
+Architecture: amd64
+Provides: libansicolor-perl (= 5.01), libarchive-tar-perl (= 2.40), libattribute-handlers-perl (= 1.02), libautodie-perl (= 2.34), libcompress-raw-bzip2-perl (= 2.103), libcompress-raw-zlib-perl (= 2.105), libcompress-zlib-perl (= 2.106), libcpan-meta-perl (= 2.150010), libcpan-meta-requirements-perl (= 2.140), libcpan-meta-yaml-perl (= 0.018), libdigest-md5-perl (= 2.58), libdigest-perl (= 1.20), libdigest-sha-perl (= 6.02), libencode-perl (= 3.17), libexperimental-perl (= 0.028), libextutils-cbuilder-perl (= 0.280236), libextutils-command-perl (= 7.64), libextutils-install-perl (= 2.20), libextutils-parsexs-perl (= 3.450000), libfile-spec-perl (= 3.8400), libhttp-tiny-perl (= 0.080), libi18n-langtags-perl (= 0.45), libio-compress-base-perl (= 2.106), libio-compress-bzip2-perl (= 2.106), libio-compress-perl (= 2.106), libio-compress-zlib-perl (= 2.106), libio-zlib-perl (= 1.11), libjson-pp-perl (= 4.07000), liblocale-maketext-perl (= 1.31), liblocale-maketext-simple-perl (= 0.21.01), libmath-bigint-perl (= 1.999830), libmath-complex-perl (= 1.5902), libmime-base64-perl (= 3.16), libmodule-corelist-perl (= 5.20220520), libmodule-load-conditional-perl (= 0.74), libmodule-load-perl (= 0.36), libmodule-metadata-perl (= 1.000037), libnet-perl (= 1:3.14), libnet-ping-perl (= 2.74), libparams-check-perl (= 0.38), libparent-perl (= 0.238), libparse-cpan-meta-perl (= 2.150010), libperl-ostype-perl (= 1.010), libpod-escapes-perl (= 1.07), libpod-simple-perl (= 3.43), libstorable-perl (= 3.26), libsys-syslog-perl (= 0.36), libtest-harness-perl (= 3.44), libtest-simple-perl (= 1.302190), libtest-tester-perl (= 1.302190), libtest-use-ok-perl (= 1.302190), libtext-balanced-perl (= 2.04), libthread-queue-perl (= 3.14), libthreads-perl (= 2.27), libthreads-shared-perl (= 1.64), libtime-hires-perl (= 1.9770), libtime-local-perl (= 1.3000), libtime-piece-perl (= 1.3401), libunicode-collate-perl (= 1.31), libversion-perl (= 1:0.9929), libversion-requirements-perl, podlators-perl (= 4.14)
+Depends: perl-base (= 5.36.0-7+deb12u3), perl-modules-5.36 (>= 5.36.0-7+deb12u3), libperl5.36 (= 5.36.0-7+deb12u3)
+Pre-Depends: dpkg (>= 1.17.17)
+Conflicts: libjson-pp-perl (<< 2.27200-2)
+Breaks: apt-show-versions (<< 0.22.10), libdist-inkt-perl (<< 0.024-5), libmarc-charset-perl (<< 1.35-3), libperl-dev (<< 5.24.0~), perl-doc (<< 5.36.0-1), perl-modules-5.22, perl-modules-5.24, perl-modules-5.26 (<< 5.26.2-5)
+Multi-Arch: allowed
+Filename: pool/main/p/perl/perl_5.36.0-7+deb12u3_amd64.deb
+Size: 238900
+SHA256: afa50ec7d9b1a407cd0187dae033644ef13578d4f3792435e0c41b962ffec0c4
+
+Package: perl-base
+Version: 5.36.0-7+deb12u3
+Architecture: amd64
+Provides: libfile-path-perl (= 2.18), libfile-temp-perl (= 0.2311), libio-socket-ip-perl (= 0.41), libscalar-list-utils-perl (= 1:1.62), libsocket-perl (= 2.033), libxsloader-perl (= 0.31), perlapi-5.36.0
+Pre-Depends: libc6 (>= 2.35), libcrypt1 (>= 1:4.1.0), dpkg (>= 1.17.17)
+Conflicts: defoma (<< 0.11.12), doc-base (<< 0.10.3), mono-gac (<< 2.10.8.1-3), safe-rm (<< 0.8), update-inetd (<< 4.41)
+Breaks: amanda-common (<< 1:3.3.9-2), backuppc (<< 4.4.0-7~), bucardo (<< 5.5.0-1.1), debconf (<< 1.5.61), dh-haskell (<< 0.3), duck (<< 0.14.1), intltool (<< 0.51.0-4), kio-perldoc (<< 20.04.1-1), latexml (<< 0.8.4-2), libdevel-mat-dumper-perl (<< 0.42-3), libencode-arabic-perl (<< 14.2-2), libexception-class-perl (<< 1.42), libfile-path-perl (<< 2.18), libfile-spec-perl (<< 3.8400), libfile-temp-perl (<< 0.2311), libio-socket-ip-perl (<< 0.41), libmp3-tag-perl (<< 1.13-1.2), libsbuild-perl (<< 0.67.0-1), libscalar-list-utils-perl (<< 1:1.62), libsocket-perl (<< 2.033), libxsloader-perl (<< 0.31), mailagent (<< 1:3.1-81-2), perl (<< 5.36.0~), perl-modules (<< 5.36.0~), pod2pdf (<< 0.42-5.1), slic3r (<< 1.2.9+dfsg-6.1), slic3r-prusa (<< 1.37.0+dfsg-1.1), texinfo (<< 6.1.0.dfsg.1-8)
+Filename: pool/main/p/perl/perl-base_5.36.0-7+deb12u3_amd64.deb
+Size: 1607712
+SHA256: 8ec874926e211807cde71e1b0a2311d2534ab3539dffcb2c8553633f542efc1a
+
+Package: perl-modules-5.36
+Version: 5.36.0-7+deb12u3
+Architecture: all
+Provides: perl-modules
+Depends: perl-base (>= 5.36.0-1)
+Pre-Depends: dpkg (>= 1.17.17)
+Conflicts: perl-modules (<< 5.22.0~)
+Breaks: libansicolor-perl (<< 5.01), libarchive-tar-perl (<< 2.40), libattribute-handlers-perl (<< 1.02), libautodie-perl (<< 2.34), libcpan-meta-perl (<< 2.150010), libcpan-meta-requirements-perl (<< 2.140), libcpan-meta-yaml-perl (<< 0.018), libdigest-perl (<< 1.20), libexperimental-perl (<< 0.028), libextutils-cbuilder-perl (<< 0.280236), libextutils-command-perl (<< 7.64), libextutils-install-perl (<< 2.20), libextutils-parsexs-perl (<< 3.450000), libfile-spec-perl (<< 3.8400), libhttp-tiny-perl (<< 0.080), libi18n-langtags-perl (<< 0.45), libio-zlib-perl (<< 1.11), libjson-pp-perl (<< 4.07000), liblocale-maketext-perl (<< 1.31), liblocale-maketext-simple-perl (<< 0.21.01), libmath-bigint-perl (<< 1.999830), libmath-complex-perl (<< 1.5902), libmodule-corelist-perl (<< 5.20220520), libmodule-load-conditional-perl (<< 0.74), libmodule-load-perl (<< 0.36), libmodule-metadata-perl (<< 1.000037), libnet-perl (<< 1:3.14), libnet-ping-perl (<< 2.74), libparams-check-perl (<< 0.38), libparent-perl (<< 0.238), libparse-cpan-meta-perl (<< 2.150010), libperl-ostype-perl (<< 1.010), libpod-escapes-perl (<< 1.07), libpod-simple-perl (<< 3.43), libtest-harness-perl (<< 3.44), libtest-simple-perl (<< 1.302190), libtest-tester-perl (<< 1.302190), libtest-use-ok-perl (<< 1.302190), libtext-balanced-perl (<< 2.04), libthread-queue-perl (<< 3.14), libtime-local-perl (<< 1.3000), libunicode-collate-perl (<< 1.31), libversion-perl (<< 1:0.9929), maildirsync (<< 1.2-2.1), perl (<< 5.36.0~), podlators-perl (<< 4.14)
+Multi-Arch: foreign
+Filename: pool/main/p/perl/perl-modules-5.36_5.36.0-7+deb12u3_all.deb
+Size: 2815332
+SHA256: 3d237ccb1ea32727b6573d43c67d78337aa928a81148d36cef54b369a07c240a
+
+Package: phog
+Version: 0.1.3-2
+Architecture: amd64
+Depends: dconf-gsettings-backend | gsettings-backend, libc6 (>= 2.34), libcairo2 (>= 1.2.4), libgcr-ui-3-1 (>= 3.8.0), libglib2.0-0 (>= 2.72.0), libgnome-desktop-3-20 (>= 3.17.92), libgtk-3-0 (>= 3.21.5), libhandy-1-0 (>= 1.1.90), libjson-glib-1.0-0 (>= 1.5.2), libnm0 (>= 1.24.0), libpango-1.0-0 (>= 1.14.0), libsystemd0 (>= 217), libupower-glib3 (>= 0.99.4-3~), libwayland-client0 (>= 1.20.0), fonts-lato, gnome-shell-common, greetd (>= 0.9.0-3), phoc (>= 0.21.0+ds1), polkitd, squeekboard | phosh-osk-stub
+Filename: pool/main/p/phog/phog_0.1.3-2_amd64.deb
+Size: 184868
+SHA256: c8ecdc9cf3210f7e44d7bfc1691f42b57b81153f97302464a5b32b63dfcf7544
+
+Package: php
+Version: 2:8.2+93
+Architecture: all
+Depends: php8.2
+Filename: pool/main/p/php-defaults/php_8.2+93_all.deb
+Size: 3628
+SHA256: bed3564e74fbddb87d80c56f2b9b6f6be35b6519a80f1819257b2e3cdeb56057
+
+Package: php-symfony-free-mobile-notifier
+Version: 5.4.53+dfsg-0+deb12u1
+Architecture: all
+Depends: php-common, php-symfony-http-client, php-symfony-notifier
+Filename: pool/main/s/symfony/php-symfony-free-mobile-notifier_5.4.53+dfsg-0+deb12u1_all.deb
+Size: 18200
+SHA256: a2221495a1bed3ba4281a2b08404f69404a1f674ad0e55cfd575303c63b22395
+
+Package: php8.2-apcu
+Version: 5.1.22+4.0.11-2
+Architecture: amd64
+Provides: php-apcu
+Depends: php8.2-common, phpapi-20220829, libc6 (>= 2.34)
+Pre-Depends: php-common (>= 2:69~)
+Conflicts: php-xcache, php-yac
+Breaks: php-apcu (<< 5.1.22+4.0.11-2~)
+Filename: pool/main/p/php-apcu/php8.2-apcu_5.1.22+4.0.11-2_amd64.deb
+Size: 42480
+SHA256: 04114fbfd47259af8e4fe5ab22d804665c583cb25094c6ca59faa3d01f64bdf1
+
+Package: php8.2-bz2
+Version: 8.2.32-1~deb12u1
+Architecture: amd64
+Provides: php-bz2
+Depends: php-common (>= 1:81~), ucf, php8.2-common (= 8.2.32-1~deb12u1), libbz2-1.0, libc6 (>= 2.14)
+Filename: pool/main/p/php8.2/php8.2-bz2_8.2.32-1~deb12u1_amd64.deb
+Size: 10616
+SHA256: 75446ecdb86b05dbc1cb57ee2a953d30b539b0e3e905b702eaff50792bc33d89
+
+Package: pidgin-librvp
+Version: 0.9.7cvs-4
+Architecture: amd64
+Provides: gaim-librvp
+Depends: pidgin (<< 3.0), pidgin (>= 2.14), libc6 (>= 2.34), libxml2 (>= 2.7.4)
+Conflicts: gaim-librvp (<< 0.9.5-2), pidgin (>= 3.0)
+Filename: pool/main/p/pidgin-librvp/pidgin-librvp_0.9.7cvs-4_amd64.deb
+Size: 145732
+SHA256: dd69faad85c79e5c6e12e75188e0ebfaf5e8941e0008e4d07345f3f62e18ec62
+
+Package: pkgconf
+Version: 1.8.1-1
+Architecture: amd64
+Provides: pkg-config (= 1.8.1-1)
+Depends: pkgconf-bin
+Breaks: pkg-config (<< 1.8)
+Multi-Arch: same
+Filename: pool/main/p/pkgconf/pkgconf_1.8.1-1_amd64.deb
+Size: 25892
+SHA256: 4e3ce982b5fedc6c6119268435504a64f5ffcc6d93aaecaea902d816eba1215f
+
+Package: polylib-utils
+Version: 5.22.5-4+dfsg
+Architecture: amd64
+Depends: libc6 (>= 2.7), libpolylib64-8 (= 5.22.5-4+dfsg)
+Filename: pool/main/p/polylib/polylib-utils_5.22.5-4+dfsg_amd64.deb
+Size: 14172
+SHA256: 124fbfb47fb1017c5bf70052c6750a7322631deb0caa59e9b86c40abaf367a19
+
+Package: postgresql
+Version: 15+248+deb12u1
+Architecture: all
+Depends: postgresql-15
+Filename: pool/main/p/postgresql-common/postgresql_15+248+deb12u1_all.deb
+Size: 10224
+SHA256: 94303dea28f19cecbfa1a6fe8ebcd6f6f771434727653f33a1ac7fb3e84b0e43
+
+Package: prewikka
+Version: 5.2.0-2
+Architecture: all
+Depends: python3:any, debconf (>= 0.5) | debconf-2.0, libjs-jquery, libjs-jquery-ui, python3-croniter (>= 0.3.6), python3-mako (>= 0.8.1), python3-prelude (>= 5.2.0), python3-preludedb (>= 5.2.0), python3-pkg-resources, python3-babel, python3-dateutil, python3-requests, python3-passlib, python3-tz, python3-werkzeug, python3-yaml, python3-gevent, python3-voluptuous, python3-lark, fonts-font-awesome, libjs-underscore, ucf, dbconfig-common, libpreludedb7-mysql | libpreludedb7-pgsql
+Filename: pool/main/p/prewikka/prewikka_5.2.0-2_all.deb
+Size: 805228
+SHA256: 470c62cc9b0ec472dac2a9cce88d553ac9ead32ca25b33a347b894e115803c28
+
+Package: puppet-module-placement
+Version: 8.0.0-1
+Architecture: all
+Depends: puppet, puppet-module-keystone (>= 21.0.0), puppet-module-openstacklib (>= 21.0.0), puppet-module-oslo (>= 21.0.0), puppet-module-puppetlabs-inifile, puppet-module-puppetlabs-stdlib
+Filename: pool/main/p/puppet-module-placement/puppet-module-placement_8.0.0-1_all.deb
+Size: 23996
+SHA256: 022c1a90254820884ba41f98c4a304af1fb539c0a16ed948a60e6205c30863c2
+
+Package: pyosmium-doc
+Version: 3.6.0-1
+Architecture: all
+Depends: libjs-sphinxdoc (>= 5.2)
+Filename: pool/main/p/pyosmium/pyosmium-doc_3.6.0-1_all.deb
+Size: 57812
+SHA256: 37451683972fc29d4ef135a3eeb62fe3ca60d381fea2c76e841031c9b86dff1c
+
+Package: python-cymruwhois-doc
+Version: 1.6-4
+Architecture: all
+Depends: libjs-sphinxdoc (>= 4.3)
+Multi-Arch: foreign
+Filename: pool/main/p/python-cymruwhois/python-cymruwhois-doc_1.6-4_all.deb
+Size: 14604
+SHA256: c90117493b0e199a886f9c118cf9d0ce883baea9bcc232ac8e2ac2654bddd055
+
+Package: python-django-debug-toolbar-doc
+Version: 1:3.8.1-1
+Architecture: all
+Depends: libjs-sphinxdoc (>= 4.3)
+Multi-Arch: foreign
+Filename: pool/main/p/python-django-debug-toolbar/python-django-debug-toolbar-doc_3.8.1-1_all.deb
+Size: 64348
+SHA256: d9d8e7212d123debb96158fcdb8a792eb701f31a1021edae3a14aad3667189de
+
+Package: python3
+Version: 3.11.2-1+b1
+Architecture: amd64
+Provides: python3-profiler, python3-supported-max (= 3.11), python3-supported-min (= 3.11)
+Depends: python3.11 (>= 3.11.2-1~), libpython3-stdlib (= 3.11.2-1+b1)
+Pre-Depends: python3-minimal (= 3.11.2-1+b1)
+Multi-Arch: allowed
+Filename: pool/main/p/python3-defaults/python3_3.11.2-1+b1_amd64.deb
+Size: 26300
+SHA256: 33f6dafbd1a6902d9063172ec7dbd4b2225e12009e0d7ec5c933a72c2f5f3b74
+
+Package: python3-afdko
+Version: 3.6.2+dfsg1-1
+Architecture: all
+Depends: python3-booleanoperations (>= 0.9.0), python3-defcon (>= 0.7.2), python3-fontmath (>= 0.6.0), python3-fonttools (>= 4.21.1), python3-lxml, python3-psautohint (>= 2.3.0), python3-tqdm (>= 4.57.0), python3-ufonormalizer (>= 0.5.3), python3-ufoprocessor (>= 1.9.0), python3:any, afdko-bin (>= 3.6.2+dfsg1-1), afdko-bin (<< 3.6.2+dfsg1.0~), python3-fontpens
+Filename: pool/main/a/afdko/python3-afdko_3.6.2+dfsg1-1_all.deb
+Size: 513296
+SHA256: b870ef91bc1ea3c278c8def97263882ced325746d8caeecf9edccc15b10d9994
+
+Package: python3-annexremote
+Version: 1.6.0-1
+Architecture: all
+Depends: python3:any
+Filename: pool/main/a/annexremote/python3-annexremote_1.6.0-1_all.deb
+Size: 16700
+SHA256: 6d6e788d7210b5ef5732191bd41eba84b48866687312dbe4fdc0da3a12e8ce7d
+
+Package: python3-chargebee2
+Version: 2.22.0-1
+Architecture: all
+Depends: python3-requests, python3:any
+Conflicts: python3-chargebee
+Filename: pool/main/c/chargebee2-python/python3-chargebee2_2.22.0-1_all.deb
+Size: 155392
+SHA256: e0e498edefbe86501105d49c58175d6b153bdbe7270f334037e5dc423e32dfbc
+
+Package: python3-charon
+Version: 4.13.0-2
+Architecture: all
+Depends: python3-dbus, python3-gi, python3-pyqt5, python3:any
+Multi-Arch: foreign
+Filename: pool/main/libc/libcharon/python3-charon_4.13.0-2_all.deb
+Size: 24328
+SHA256: da7bbd1d115083bc58baa1106a62a38bafb0a0acaf39a3662fc76bd414cc9077
+
+Package: python3-colcon-ros
+Version: 0.3.23-2
+Architecture: all
+Depends: python3-catkin-pkg, python3-colcon-cmake, python3-colcon-core, python3-colcon-pkg-config, python3-colcon-python-setup-py, python3-colcon-recursive-crawl, python3:any
+Multi-Arch: foreign
+Filename: pool/main/r/ros2-colcon-ros/python3-colcon-ros_0.3.23-2_all.deb
+Size: 13012
+SHA256: 65f7b0baffa1846793e4bd0845150e8807d49e394368994c245e37f9de5718fa
+
+Package: python3-cupshelpers
+Version: 1.5.18-1
+Architecture: all
+Depends: python3-cups (>= 1.9.42), python3-dbus, python3:any
+Breaks: python-cupshelpers (<= 1.5)
+Filename: pool/main/s/system-config-printer/python3-cupshelpers_1.5.18-1_all.deb
+Size: 127296
+SHA256: 21c897af68ee79778bf261f08c6284a72e4116989b6209152e4f3608dc66797e
+
+Package: python3-cutadapt
+Version: 4.2-1+b1
+Architecture: amd64
+Depends: python3 (<< 3.12), python3 (>= 3.11~), python3-dnaio, python3-xopen, python3:any, libc6 (>= 2.14), pigz
+Filename: pool/main/p/python-cutadapt/python3-cutadapt_4.2-1+b1_amd64.deb
+Size: 221780
+SHA256: 85b446f744116dcdf0dca47db911a206909546fc622a6e909a694a20121ce6ee
+
+Package: python3-django-organizations
+Version: 2.1.0-1
+Architecture: all
+Depends: python3-django, python3-six, python3:any
+Filename: pool/main/d/django-organizations/python3-django-organizations_2.1.0-1_all.deb
+Size: 34000
+SHA256: 5f7ce70a3f2832d1e152df99f74829c18f0b3b4f8748d594f26c6a2b92804a62
+
+Package: python3-ewmh
+Version: 0.1.6-3
+Architecture: all
+Depends: python3-xlib, python3:any
+Filename: pool/main/p/python-ewmh/python3-ewmh_0.1.6-3_all.deb
+Size: 7644
+SHA256: e29b5c3e262c3169a22084bcd9d7320985bd73ac077b3d8f9fff07231dec3bb2
+
+Package: python3-guzzle-sphinx-theme
+Version: 0.7.11-6
+Architecture: all
+Depends: fonts-liberation, libjs-bootstrap, libjs-jquery, python3-sphinx, python3:any
+Filename: pool/main/g/guzzle-sphinx-theme/python3-guzzle-sphinx-theme_0.7.11-6_all.deb
+Size: 1345712
+SHA256: 6938aea14efe90f4fda865e63c8ac5ebc96b14c0aa32b000f9b39828dc8e29e9
+
+Package: python3-icmplib
+Version: 2.1.1-2
+Architecture: all
+Depends: python3:any
+Filename: pool/main/p/python-icmplib/python3-icmplib_2.1.1-2_all.deb
+Size: 20588
+SHA256: 0172713ac844658f54c62bb72290682dff06ed6aa44cb9e0e74051f5d291233a
+
+Package: python3-ipython-genutils
+Version: 0.2.0-5
+Architecture: all
+Depends: python3:any
+Multi-Arch: foreign
+Filename: pool/main/i/ipython-genutils/python3-ipython-genutils_0.2.0-5_all.deb
+Size: 21448
+SHA256: 53c213ee47dc9981ebb19f390040cc4a71e212c4341138225fdbcf7ad48fc764
+
+Package: python3-marathon
+Version: 0.13.0-4
+Architecture: all
+Depends: python3-requests, python3-requests-toolbelt, python3:any
+Filename: pool/main/p/python-marathon/python3-marathon_0.13.0-4_all.deb
+Size: 32860
+SHA256: 0db08917d66fcdb73a47afb15672b109d08cb0624dac9fb0a27fa27fd6d6e002
+
+Package: python3-minimal
+Version: 3.11.2-1+b1
+Architecture: amd64
+Depends: dpkg (>= 1.13.20)
+Pre-Depends: python3.11-minimal (>= 3.11.2-1~)
+Multi-Arch: allowed
+Filename: pool/main/p/python3-defaults/python3-minimal_3.11.2-1+b1_amd64.deb
+Size: 26312
+SHA256: 30f9618670e686d781afbfc713eb0830c29d2819e9cb2a0488800dad6bb99faa
+
+Package: python3-mutatormath
+Version: 3.0.1-1
+Architecture: all
+Depends: python3-defcon (>= 0.6.0), python3-fontmath (>= 0.4.8), python3-fonttools (>= 0.3.32), python3:any
+Multi-Arch: foreign
+Filename: pool/main/m/mutatormath/python3-mutatormath_3.0.1-1_all.deb
+Size: 173340
+SHA256: 2d4276223191cf15e7ecd1f08ee3d592f061ee5634fa7968d2050778504bc3fd
+
+Package: python3-opcodes
+Version: 0.0~git20180424.6e2b0cd-3
+Architecture: all
+Depends: python3-pkg-resources, python3:any
+Filename: pool/main/p/python-opcodes/python3-opcodes_0.0~git20180424.6e2b0cd-3_all.deb
+Size: 147556
+SHA256: ba3f0b2130182e60174c5d64856ab2a48227b1a154efb8ab870ec87dad261247
+
+Package: python3-pygtrie
+Version: 2.2-2
+Architecture: all
+Depends: python3:any
+Filename: pool/main/p/python-pygtrie/python3-pygtrie_2.2-2_all.deb
+Size: 16800
+SHA256: 30c4d4e57f50f0c1cdb8d94395c271a482085f859d8d471e08db69c1d0b324eb
+
+Package: python3-pymoc
+Version: 0.5.0-5
+Architecture: all
+Depends: python3-astropy, python3:any
+Filename: pool/main/p/pymoc/python3-pymoc_0.5.0-5_all.deb
+Size: 18816
+SHA256: 9b42680d91a7c92f692d24e24bb6a84b968bf8823ab758c94e78a5d49ae733f8
+
+Package: python3-pyngus
+Version: 2.3.0-4
+Architecture: all
+Depends: python3-qpid-proton, python3:any
+Filename: pool/main/p/python-pyngus/python3-pyngus_2.3.0-4_all.deb
+Size: 27560
+SHA256: 425da53475a07ba489cf81d5b402e66b453b99b7ec7df8d5c2c2f31ed326209d
+
+Package: python3-pynput-doc
+Version: 1.7.5-2
+Architecture: all
+Depends: libjs-sphinxdoc (>= 4.3)
+Filename: pool/main/p/pynput/python3-pynput-doc_1.7.5-2_all.deb
+Size: 69268
+SHA256: a6f612b617796d4109ebecaace61a8eb7aa24256ad3f8dab6b65d8b21db7379f
+
+Package: python3-pyqt6.qtmultimedia
+Version: 6.4.2-1
+Architecture: amd64
+Depends: python3-pyqt6 (= 6.4.2-1), python3 (>= 3~), libc6 (>= 2.14), libqt6core6 (>= 6.4.0), libqt6gui6 (>= 6.2.4+dfsg-3~), libqt6multimedia6 (>= 6.4.0), libqt6multimediawidgets6 (>= 6.2.1), libqt6widgets6 (>= 6.2.4+dfsg-3~), libstdc++6 (>= 5)
+Filename: pool/main/p/pyqt6/python3-pyqt6.qtmultimedia_6.4.2-1_amd64.deb
+Size: 137492
+SHA256: 75c367c56117b8caad6bf3c6a51e03e4fd4bd446300128639032db14ab748160
+
+Package: python3-qcelemental
+Version: 0.25.1+dfsg-1
+Architecture: all
+Depends: python3-numpy, python3-pint, python3-pydantic, python3:any
+Filename: pool/main/q/qcelemental/python3-qcelemental_0.25.1+dfsg-1_all.deb
+Size: 207044
+SHA256: ed5f33765d13e52a75eb4c006e5083177ba0e071f02d4045be8d535367915c7f
+
+Package: python3-raccoon
+Version: 3.0.0-2
+Architecture: all
+Depends: python3-tabulate, python3:any, python3-pkg-resources
+Filename: pool/main/p/python-raccoon/python3-raccoon_3.0.0-2_all.deb
+Size: 18304
+SHA256: 10831b229020b0d9bfc62efca0e5fc31d5d680de8e90da015cb837e3c52572a1
+
+Package: python3-ruffus
+Version: 2.8.4-5
+Architecture: all
+Depends: python3:any, graphviz
+Multi-Arch: foreign
+Filename: pool/main/p/python-ruffus/python3-ruffus_2.8.4-5_all.deb
+Size: 150896
+SHA256: 20ba7934e5de314295cd783c241ed8963c9bbf08bb722c141f769dcc8a7172b8
+
+Package: python3-sptag
+Version: 0.0~git20230301.0207479+ds-1
+Architecture: amd64
+Depends: python3 (<< 3.12), python3 (>= 3.11~), python3:any, libc6 (>= 2.34), libgcc-s1 (>= 3.0), libgomp1 (>= 6), libpython3.11 (>= 3.11.0), libstdc++6 (>= 12), libzstd1 (>= 1.5.2)
+Filename: pool/main/s/sptag/python3-sptag_0.0~git20230301.0207479+ds-1_amd64.deb
+Size: 806880
+SHA256: 3453def4c55c9a6ac3fdef1c71deef847b7c7c50414e968406e1c77bf03a0126
+
+Package: python3-typer
+Version: 0.7.0-1
+Architecture: all
+Depends: python3-click, python3:any
+Filename: pool/main/t/typer/python3-typer_0.7.0-1_all.deb
+Size: 32100
+SHA256: 569f3c807a404261b5fb1bc54077817a5cf8ff23c2e57d61d6c7d58828e2c7c9
+
+Package: python3-xarray-sentinel
+Version: 0.9.5+ds-1
+Architecture: all
+Depends: python3-fsspec (>= 2021.4.0), python3-numpy, python3-pandas, python3-rioxarray, python3-xarray (>= 0.18.0), python3-xmlschema (>= 1.9.0), python3:any
+Filename: pool/main/x/xarray-sentinel/python3-xarray-sentinel_0.9.5+ds-1_all.deb
+Size: 59948
+SHA256: 490e894d365d429c9f4988488295dede09a46a834bda26e1924a22e3c6d051ee
+
+Package: python3-xstatic-angular-schema-form
+Version: 0.8.13.0-4
+Architecture: all
+Depends: libjs-angular-schema-form, libjs-angularjs (>= 1.2.24), libjs-objectpath, libjs-tv4, python3-xstatic, python3-xstatic-tv4, python3:any
+Filename: pool/main/p/python-xstatic-angular-schema-form/python3-xstatic-angular-schema-form_0.8.13.0-4_all.deb
+Size: 5100
+SHA256: e2342db1f0f29632e25e1a92548183430c52dc1c2e05bb7b5b311daa7f498f09
+
+Package: python3.11
+Version: 3.11.2-6+deb12u8
+Architecture: amd64
+Depends: python3.11-minimal (= 3.11.2-6+deb12u8), libpython3.11-stdlib (= 3.11.2-6+deb12u8), media-types | mime-support
+Breaks: python3-all (<< 3.6.5~rc1-1), python3-dev (<< 3.6.5~rc1-1), python3-venv (<< 3.6.5-2)
+Multi-Arch: allowed
+Filename: pool/main/p/python3.11/python3.11_3.11.2-6+deb12u8_amd64.deb
+Size: 574236
+SHA256: cd7b10c24281416a6acb22cd23ed7391c7dddd4a3d4d4a63d37faa786639b5de
+
+Package: python3.11-minimal
+Version: 3.11.2-6+deb12u8
+Architecture: amd64
+Depends: libpython3.11-minimal (= 3.11.2-6+deb12u8), libexpat1 (>= 2.1~beta3), zlib1g (>= 1:1.2.0)
+Pre-Depends: libc6 (>= 2.35)
+Conflicts: binfmt-support (<< 1.1.2)
+Multi-Arch: allowed
+Filename: pool/main/p/python3.11/python3.11-minimal_3.11.2-6+deb12u8_amd64.deb
+Size: 2064968
+SHA256: 4aba533f7cc5e7b93b7ff24482840e96813f5bcde9cce028395b65a0d799ccee
+
+Package: qgis-common
+Version: 3.22.16+dfsg-1
+Architecture: all
+Depends: libjs-jquery, libjs-leaflet, qml-module-qtcharts
+Breaks: qgis (<< 2.18.17)
+Filename: pool/main/q/qgis/qgis-common_3.22.16+dfsg-1_all.deb
+Size: 23118244
+SHA256: 8c46e9da78b82772b23777643e02210c43945f01faee2316899f6438b65a5960
+
+Package: r-bioc-annotationhub
+Version: 3.6.0+dfsg-1
+Architecture: all
+Depends: r-base-core (>= 4.2.2.20221110-1), r-api-4.0, r-api-bioc-3.16, r-bioc-biocgenerics (>= 0.15.10), r-bioc-biocfilecache (>= 1.5.1), r-cran-rsqlite, r-cran-biocmanager, r-bioc-biocversion, r-cran-curl, r-cran-rappdirs, r-bioc-annotationdbi (>= 1.31.19), r-bioc-s4vectors, r-bioc-interactivedisplaybase, r-cran-httr, r-cran-yaml, r-cran-dplyr
+Filename: pool/main/r/r-bioc-annotationhub/r-bioc-annotationhub_3.6.0+dfsg-1_all.deb
+Size: 434996
+SHA256: fedb75c12aa7e9885f27338abb0e7e9114dfbfe4be46d690e6be42f310ba4c33
+
+Package: r-cran-enrichwith
+Version: 0.3.1+dfsg-2
+Architecture: all
+Depends: r-base-core (>= 4.2.1-1), r-api-4.0
+Filename: pool/main/r/r-cran-enrichwith/r-cran-enrichwith_0.3.1+dfsg-2_all.deb
+Size: 212940
+SHA256: 52e0f34c06718f836885427924fad9bb857111ae43ae0c93caccfd0df3d8abde
+
+Package: r-cran-ggrastr
+Version: 1.0.1-2
+Architecture: all
+Depends: r-base-core (>= 4.2.2.20221110-1), r-api-4.0, r-cran-ggplot2 (>= 2.1.0), r-cran-cairo (>= 1.5.9), r-cran-ggbeeswarm, r-cran-png, r-cran-ragg
+Filename: pool/main/r/r-cran-ggrastr/r-cran-ggrastr_1.0.1-2_all.deb
+Size: 2500320
+SHA256: c797bc38e47d414995db2b796dfa8247e2b547c88db303a22d5f81d69b75cbb0
+
+Package: r-cran-lpsolve
+Version: 5.6.18-1
+Architecture: amd64
+Depends: libc6 (>= 2.34), r-base-core (>= 4.2.2.20221110-2), r-api-4.0
+Filename: pool/main/r/r-cran-lpsolve/r-cran-lpsolve_5.6.18-1_amd64.deb
+Size: 321780
+SHA256: d11f7e06c5fcc35dfd8b0419ef4aca8043e786549ed305be7264ea0aadc608de
+
+Package: r-cran-palmerpenguins
+Version: 0.1.1-1
+Architecture: all
+Depends: r-base-core (>= 4.2.1-2), r-api-4.0
+Filename: pool/main/r/r-cran-palmerpenguins/r-cran-palmerpenguins_0.1.1-1_all.deb
+Size: 2974568
+SHA256: 9bbfc099acc6764738f3c0c778093e905bc28c9c0cff94ef630c3c1d1aa9c34c
+
+Package: r-cran-sftime
+Version: 0.2-0-5
+Architecture: all
+Depends: r-base-core (>= 4.2.2.20221110-2), r-api-4.0, r-cran-sf (>= 1.0-7)
+Filename: pool/main/r/r-cran-sftime/r-cran-sftime_0.2-0-5_all.deb
+Size: 167728
+SHA256: 5d78afb3659a52100dee1b041958c576aa97090dd6b2e52dcb97abefc8976ee7
+
+Package: r-cran-survmisc
+Version: 0.5.6-1
+Architecture: all
+Depends: r-base-core (>= 4.2.0-1), r-api-4.0, r-cran-survival, r-cran-knitr, r-cran-kmsurv, r-cran-ggplot2, r-cran-data.table, r-cran-zoo, r-cran-gridextra, r-cran-km.ci, r-cran-xtable
+Filename: pool/main/r/r-cran-survmisc/r-cran-survmisc_0.5.6-1_all.deb
+Size: 335604
+SHA256: 99da28fd8782ea037e39bbc43c172923f45e0ec1b70976a1d8f20c8cb78ac33a
+
+Package: r-cran-svglite
+Version: 2.1.1-1
+Architecture: amd64
+Depends: r-base-core (>= 4.2.2.20221110-1), r-api-4.0, r-cran-systemfonts (>= 1.0.0), r-cran-cpp11, libc6 (>= 2.32), libgcc-s1 (>= 3.0), libpng16-16 (>= 1.6.2-1), libstdc++6 (>= 11)
+Filename: pool/main/r/r-cran-svglite/r-cran-svglite_2.1.1-1_amd64.deb
+Size: 193424
+SHA256: 8d13e196b4b358d074d974f1dc16e5c4ee8eea58e90c6f20acf418a1ddaf6982
+
+Package: r-cran-tsp
+Version: 1.2-2-1
+Architecture: amd64
+Depends: r-base-core (>= 4.2.2.20221110-2), r-api-4.0, r-cran-foreach, libc6 (>= 2.4)
+Filename: pool/main/r/r-cran-tsp/r-cran-tsp_1.2-2-1_amd64.deb
+Size: 911612
+SHA256: 11216e1febaa94fdafacd31aa815e2e887e77b59d2e015d1b0f2dfd366d94741
+
+Package: ratt
+Version: 0.0~git20190123.9e77a6d-1+b6
+Architecture: amd64
+Depends: sbuild, libc6 (>= 2.34)
+Filename: pool/main/r/ratt/ratt_0.0~git20190123.9e77a6d-1+b6_amd64.deb
+Size: 1085276
+SHA256: ccd431a57352c2848e6472f3054cb78ea85b9d5ea97a04b43cbaec175791c86d
+
+Package: readline-common
+Version: 8.2-1.3
+Architecture: all
+Depends: dpkg (>= 1.15.4) | install-info
+Conflicts: libreadline-common, libreadline5 (<< 5.0-11)
+Multi-Arch: foreign
+Filename: pool/main/r/readline/readline-common_8.2-1.3_all.deb
+Size: 68988
+SHA256: 69317523fe56429aa361545416ad339d138c1500e5a604856a80dd9074b4e35c
+
+Package: remaster-iso
+Version: 0.9.4-1
+Architecture: all
+Depends: isolinux, rsync, squashfs-tools, xorriso
+Filename: pool/main/r/remaster-iso/remaster-iso_0.9.4-1_all.deb
+Size: 7616
+SHA256: a09921fe516b66600974da6b1e5ef08c257b4b839c06910bc352cb250ddbf38e
+
+Package: ros-move-base-msgs
+Version: 1.14.1-2
+Architecture: all
+Depends: ros-actionlib-msgs, ros-geometry-msgs
+Multi-Arch: foreign
+Filename: pool/main/r/ros-navigation-msgs/ros-move-base-msgs_1.14.1-2_all.deb
+Size: 4296
+SHA256: 5be77d996889085cb3a1ed98e65880e4f94c593d244e9f8cde9f002ba5fc0251
+
+Package: ruby-actionpack-page-caching
+Version: 1.2.4-1
+Architecture: all
+Depends: ruby-actionpack (>= 2:4.0.0)
+Breaks: ruby-actionpack-2.3
+Filename: pool/main/r/ruby-actionpack-page-caching/ruby-actionpack-page-caching_1.2.4-1_all.deb
+Size: 11176
+SHA256: 4d52fc93a15f34a1b72ec8781c9c82ad31a7310509e4c87b2b8ec3ea48bc0209
+
+Package: ruby-adsf
+Version: 1.4.6+dfsg1-1
+Architecture: all
+Depends: ruby, ruby-rack (>= 1.0.0), ruby-rack (<< 3.0.0)
+Filename: pool/main/r/ruby-adsf/ruby-adsf_1.4.6+dfsg1-1_all.deb
+Size: 9304
+SHA256: 33946716a27cb33d3f233929274843654cfe5fe50b73a5d268d87de0c9d95d34
+
+Package: ruby-atomic
+Version: 1.1.16-3+b5
+Architecture: amd64
+Depends: ruby | ruby-interpreter, libc6 (>= 2.2.5), libruby3.1 (>= 3.1.0~preview1), libruby (>= 1:3.1~0), libruby (<< 1:3.2~)
+Filename: pool/main/r/ruby-atomic/ruby-atomic_1.1.16-3+b5_amd64.deb
+Size: 10280
+SHA256: 0578a384cdc5abb2860de6635da575726d0b5cc2c5ab246b5435f29b2942b915
+
+Package: ruby-htmlentities
+Version: 4.3.3-1.1
+Architecture: all
+Depends: ruby | ruby-interpreter
+Filename: pool/main/r/ruby-htmlentities/ruby-htmlentities_4.3.3-1.1_all.deb
+Size: 23416
+SHA256: 31dacd2e5a830c95db9d474d0b900c97a117291a21db432c7ca3f0f347ed9b14
+
+Package: ruby-libxml
+Version: 3.2.4-2
+Architecture: amd64
+Depends: libc6 (>= 2.14), libxml2 (>= 2.9.12), libruby3.1 (>= 3.1.0~preview1), libruby (>= 1:3.1~0), libruby (<< 1:3.2~)
+Multi-Arch: same
+Filename: pool/main/r/ruby-libxml/ruby-libxml_3.2.4-2_amd64.deb
+Size: 83324
+SHA256: 4e67a41c772733295e9e538e4e6af12529b498ba45f6341df06de6264e94034b
+
+Package: ruby-xmlparser
+Version: 0.7.3-4+b4
+Architecture: amd64
+Depends: libc6 (>= 2.4), libexpat1 (>= 2.0.1), libruby3.1 (>= 3.1.2), libruby (>= 1:3.1~0), libruby (<< 1:3.2~)
+Multi-Arch: same
+Filename: pool/main/r/ruby-xmlparser/ruby-xmlparser_0.7.3-4+b4_amd64.deb
+Size: 77244
+SHA256: 3bc31f31a0a418a9121ff3cbc30e1d8c86ebb0f18247a3779f06b181df38eba4
+
+Package: s3dx11gate
+Version: 0.2.2.1-5
+Architecture: amd64
+Depends: libc6 (>= 2.34), libs3d2 (>= 0.2.2.1), libx11-6, libxext6, libxtst6
+Filename: pool/main/s/s3d/s3dx11gate_0.2.2.1-5_amd64.deb
+Size: 19632
+SHA256: bb858fa86d587100b1cda44b0cae27944b15775eec76d998706bdf40f95c6b02
+
+Package: safeeyes
+Version: 2.1.5-0.1
+Architecture: all
+Depends: python3-babel, python3-croniter, python3-gi, python3-psutil, python3-xlib, python3:any, python3-dbus, gir1.2-gtk-3.0, gir1.2-notify-0.7
+Filename: pool/main/s/safeeyes/safeeyes_2.1.5-0.1_all.deb
+Size: 253360
+SHA256: 42897c62e717cc5f9ce26e193ceeee70a7e4d5333a899ed0cb38be6f8077e8a1
+
+Package: scim-tables-ja
+Version: 0.5.14-2.1
+Architecture: all
+Depends: scim-modules-table (>= 0.5.14-2.1)
+Filename: pool/main/s/scim-tables/scim-tables-ja_0.5.14-2.1_all.deb
+Size: 102548
+SHA256: a398a2a7009d99809d4471fe4c2a8f5233579c1097779e07cbb5cd97d00a8d52
+
+Package: slapi-nis
+Version: 0.60.0-1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libnsl2 (>= 1.0), libnspr4 (>= 2:4.10.9), libpam0g (>= 0.99.7.1), libsss-nss-idmap0 (>= 2.7.4), libtirpc3 (>= 1.0.2), libwrap0 (>= 7.6-4~)
+Filename: pool/main/s/slapi-nis/slapi-nis_0.60.0-1_amd64.deb
+Size: 103068
+SHA256: fda9ebfdc53f312a20e6565283e0fdd0034e178963da83c0ae01267795d2d431
+
+Package: snd-doc
+Version: 23.1-1
+Architecture: all
+Multi-Arch: foreign
+Filename: pool/main/s/snd/snd-doc_23.1-1_all.deb
+Size: 7838836
+SHA256: bfcab8aef30cf8c7a15125931c975fbe2d751928cda41a909053fa58a2ff3ac9
+
+Package: squeezelite
+Version: 1.9.9-1414+git20221121.dbe69eb-1
+Architecture: amd64
+Depends: lsb-base, libasound2 (>= 1.0.16), libavcodec59 (>= 7:5.0), libavformat59 (>= 7:5.0), libavutil57 (>= 7:5.0), libc6 (>= 2.34), libfaad2 (>= 2.7), libflac12 (>= 1.3.0), liblirc-client0, libmad0 (>= 0.15.1b-3), libmpg123-0 (>= 1.26.0), libopusfile0 (>= 0.5), libsoxr0 (>= 0.1.0), libssl3 (>= 3.0.0), libvorbisfile3 (>= 1.1.2)
+Pre-Depends: init-system-helpers (>= 1.54~)
+Conflicts: squeezelite-pa, squeezelite-pulseaudio
+Filename: pool/main/s/squeezelite/squeezelite_1.9.9-1414+git20221121.dbe69eb-1_amd64.deb
+Size: 78680
+SHA256: 9b7b129eea9a366c68eab55a42a653cb735a43b3cd3ec6da91b4eb118cf29797
+
+Package: standardskriver
+Version: 0.0.4-1
+Architecture: all
+Depends: cups-client, net-tools, python3, python3-netaddr
+Filename: pool/main/s/standardskriver/standardskriver_0.0.4-1_all.deb
+Size: 9076
+SHA256: 47532e83f515f30f9e6f96bbfef3331c7ef6bdbb33f0d7d6e90942974de80785
+
+Package: tango-db
+Version: 9.3.4+dfsg1-2+deb12u1
+Architecture: amd64
+Depends: dbconfig-mysql | dbconfig-no-thanks, libtango-tools, lsb-base, debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.34), libgcc-s1 (>= 3.0), libmariadb3 (>= 3.0.0), libomniorb4-2 (>= 4.2.5+ds1), libomnithread4 (>= 4.2.5+ds1), libstdc++6 (>= 11), libtango9 (>= 9.3.4+dfsg1)
+Pre-Depends: init-system-helpers (>= 1.54~)
+Filename: pool/main/t/tango/tango-db_9.3.4+dfsg1-2+deb12u1_amd64.deb
+Size: 206700
+SHA256: e63aa3f53d7a8edc3b02020e8dc3369776d3db3973124eabd37edb47e2f396db
+
+Package: tar
+Version: 1.34+dfsg-1.2+deb12u1
+Architecture: amd64
+Pre-Depends: libacl1 (>= 2.2.23), libc6 (>= 2.34), libselinux1 (>= 3.1~)
+Conflicts: cpio (<= 2.4.2-38)
+Breaks: dpkg-dev (<< 1.14.26)
+Multi-Arch: foreign
+Filename: pool/main/t/tar/tar_1.34+dfsg-1.2+deb12u1_amd64.deb
+Size: 836288
+SHA256: 24fb92e98c2969171f81a8b589263d705f6b1670f95d121cd74c810d4605acc3
+
+Package: task-amharic-desktop
+Version: 3.73
+Architecture: all
+Depends: tasksel (= 3.73)
+Filename: pool/main/t/tasksel/task-amharic-desktop_3.73_all.deb
+Size: 928
+SHA256: cdda654fc034c2a06cda4ddb9938a3fb177a9d560e52c9728dad580a4b0b7507
+
+Package: tesseract-ocr-bos
+Version: 1:4.1.0-2
+Architecture: all
+Provides: tesseract-ocr-lang, tesseract-ocr-language
+Breaks: tesseract-ocr (<< 4.9.9)
+Multi-Arch: foreign
+Filename: pool/main/t/tesseract-lang/tesseract-ocr-bos_4.1.0-2_all.deb
+Size: 967312
+SHA256: 41707aed380f3a206cba9245624311db59748a0dd1568dbc6b34a49bba900ebc
+
+Package: tgt-rbd
+Version: 1:1.0.85-1+deb12u1
+Architecture: amd64
+Depends: tgt (= 1:1.0.85-1+deb12u1), libc6 (>= 2.4), librados2 (>= 16.2.11+ds), librbd1 (>= 0.72.2)
+Filename: pool/main/t/tgt/tgt-rbd_1.0.85-1+deb12u1_amd64.deb
+Size: 10208
+SHA256: 0ea8cd01a04ffc7d1c1b0e2d0c93ff9201b43738e456f501e9c6127d4c54ce05
+
+Package: tilix
+Version: 1.9.5-2
+Architecture: amd64
+Provides: x-terminal-emulator
+Depends: tilix-common (= 1.9.5-2), python3-nautilus, dconf-gsettings-backend | gsettings-backend, libc6 (>= 2.34), libgtkd-3-0 (>= 3.10.0), libphobos2-ldc-shared100 (>= 1:1.30.0), libunwind8, libvted-3-0 (>= 3.10.0), libx11-6
+Filename: pool/main/t/tilix/tilix_1.9.5-2_amd64.deb
+Size: 646668
+SHA256: 98582ee136bcd9ef4f37b50d340b41abdef292f3f8659ebffbe701f961dbd7f6
+
+Package: trim-galore
+Version: 0.6.10-1
+Architecture: all
+Depends: perl:any, cutadapt
+Filename: pool/main/t/trim-galore/trim-galore_0.6.10-1_all.deb
+Size: 17819680
+SHA256: 76b6a5b9ceed3089b667a2636393ad49998e85b01bf10e63ca37f53105278de3
+
+Package: twiggy
+Version: 0.1026+dfsg-1
+Architecture: all
+Depends: perl:any, libanyevent-perl, libplack-perl, libtry-tiny-perl, libwww-perl
+Filename: pool/main/t/twiggy/twiggy_0.1026+dfsg-1_all.deb
+Size: 18360
+SHA256: 5d8ad8603770d4c0e51d2d5ae5c7bf2fd932633340dd0436fd9831f81dd583a8
+
+Package: userbindmount
+Version: 0.1-3
+Architecture: amd64
+Depends: libc6 (>= 2.34), libuserbindmount0 (>= 0.1)
+Filename: pool/main/u/userbindmount/userbindmount_0.1-3_amd64.deb
+Size: 7064
+SHA256: 4cd262bc5e51384cfc4b9ac25c5a826af4fc92d145dd09c0cac3290e7773bbf3
+
+Package: vamps
+Version: 0.99.2-5+b1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libdvdread8 (>= 4.1.3)
+Filename: pool/main/v/vamps/vamps_0.99.2-5+b1_amd64.deb
+Size: 37588
+SHA256: 368649e2c9c3e73a5fb4e64eb550c7e344de89f2abfac7b51708a5837efe9011
+
+Package: vdr-plugin-dvd
+Version: 0.3.6~b03+git20211216-2
+Architecture: amd64
+Depends: liba52-0.7.4 (>= 0.7.4), libc6 (>= 2.14), libdvdnav4 (>= 4.1.3), libgcc-s1 (>= 3.0), libstdc++6 (>= 5), vdr-abi-2.6.0-debian
+Filename: pool/main/v/vdr-plugin-dvd/vdr-plugin-dvd_0.3.6~b03+git20211216-2_amd64.deb
+Size: 58476
+SHA256: 108a7c8cf05b8352f916bc2b098020ace89d594f794c93e7e946bd7a61ded6e8
+
+Package: vdr-plugin-epgsearch
+Version: 2.4.1-2
+Architecture: amd64
+Depends: libc6 (>= 2.33), libgcc-s1 (>= 3.0), libstdc++6 (>= 9), vdr-abi-2.6.0-debian, sendemail
+Filename: pool/main/v/vdr-plugin-epgsearch/vdr-plugin-epgsearch_2.4.1-2_amd64.deb
+Size: 651008
+SHA256: 46eee8aecf6f9d3642f10d46cda1c5833f021a244b2c1c9f2198d0cad0c2a8aa
+
+Package: vim-tjp
+Version: 3.7.1-1
+Architecture: all
+Filename: pool/main/t/tj3/vim-tjp_3.7.1-1_all.deb
+Size: 10760
+SHA256: 577c52787545755c965941ea2bdb9e715e3e28bdf9adc57491ba00707eb26981
+
+Package: vim-youcompleteme
+Version: 0+20230109+git7620d87+ds-3
+Architecture: all
+Depends: python3:any, python3-future, ycmd-core-version (= 45), vim-nox | vim-python3 | neovim
+Filename: pool/main/v/vim-youcompleteme/vim-youcompleteme_0+20230109+git7620d87+ds-3_all.deb
+Size: 154084
+SHA256: 19b03c2a66d36ba0ca0f68b7daeb34183551a501aad85a53f9895ec893dc2733
+
+Package: vulkan-tools
+Version: 1.3.239.0+dfsg1-1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgcc-s1 (>= 3.0), libstdc++6 (>= 11), libvulkan1 (>= 1.3.239.0), libwayland-client0 (>= 1.20.0), libx11-6, libxcb1
+Breaks: vulkan-sdk-runtime
+Filename: pool/main/v/vulkan-tools/vulkan-tools_1.3.239.0+dfsg1-1_amd64.deb
+Size: 242228
+SHA256: ea9063a46be2ffb275db005f4f87fbec0df80fb219a0780e1c5eef59f421ec7c
+
+Package: webalizer
+Version: 2.23.08-3.3
+Architecture: amd64
+Depends: libc6 (>= 2.34), libdb5.3, libgd3 (>= 2.1.0~alpha~), libgeoip1 (>= 1.6.12), zlib1g (>= 1:1.1.4)
+Pre-Depends: debconf (>= 1.4.58) | debconf-2.0
+Filename: pool/main/w/webalizer/webalizer_2.23.08-3.3_amd64.deb
+Size: 280740
+SHA256: 0b02f90cff404169f80c3da24da5e94ab1c6d90688b1ef0c071cf622e5d0c23c
+
+Package: wmxres
+Version: 1.4-3+b1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libdockapp3 (>= 0.7.3), libx11-6, libxxf86vm1
+Filename: pool/main/w/wmxres/wmxres_1.4-3+b1_amd64.deb
+Size: 13704
+SHA256: ebf48128f2101769e36abd402fcb77a28c508457b2e5609e0b0b7ebf7f991926
+
+Package: x2goserver
+Version: 4.1.0.3-7+deb12u1
+Architecture: amd64
+Depends: bc, libfile-basedir-perl, libfile-which-perl, libswitch-perl, libtry-tiny-perl, libx2go-server-perl (<< 4.1.0.3-7+deb12u1.1~), libx2go-server-perl (>= 4.1.0.3-7+deb12u1), lsb-base, lsof, net-tools, openssh-client, openssh-server, perl, psmisc, pwgen, x2goserver-common (<< 4.1.0.3-7+deb12u1.1~), x2goserver-common (>= 4.1.0.3-7+deb12u1), x2goserver-x2goagent (<< 4.1.0.3-7+deb12u1.1~), x2goserver-x2goagent (>= 4.1.0.3-7+deb12u1), xauth, xkb-data, debconf (>= 0.5) | debconf-2.0
+Pre-Depends: init-system-helpers (>= 1.54~)
+Breaks: x2godesktopsharing (<< 3.1.1.2-0~), x2goserver-compat (<< 4.0.1.99~), x2goserver-home, x2goserver-one, x2goserver-pyhoca (<< 4.0.1.99~)
+Filename: pool/main/x/x2goserver/x2goserver_4.1.0.3-7+deb12u1_amd64.deb
+Size: 114040
+SHA256: f6dd78e4c161edd1c812a7d9898611c1aff4e2a5d27e0c9349da3bf6abad26d3
+
+Package: x42-plugins
+Version: 20221119-1
+Architecture: amd64
+Depends: libc6 (>= 2.34), libcairo2 (>= 1.12.10~), libfftw3-single3 (>= 3.3.5), libftgl2 (>= 2.4.0), libgcc-s1 (>= 4.0), libgl1, libglib2.0-0 (>= 2.12.0), libjack-jackd2-0 (>= 1.9.10+20150825) | libjack-0.125, liblo7 (>= 0.26~repack), libltc11 (>= 1.2.0), libpango-1.0-0 (>= 1.32.6~), libpangocairo-1.0-0 (>= 1.32.6~), libsamplerate0 (>= 0.1.7), libsndfile1 (>= 1.0.20), libstdc++6 (>= 5.2), libx11-6, libzita-convolver4 (>= 4.0.3)
+Filename: pool/main/x/x42-plugins/x42-plugins_20221119-1_amd64.deb
+Size: 1464412
+SHA256: d434ab94ef4b2fda8c67b1443d9ca70820f79372bad98dfa98008b45af925be2
+
+Package: xapian-tools
+Version: 1.4.22-1
+Architecture: amd64
+Depends: libxapian30 (= 1.4.22-1), libc6 (>= 2.34), libgcc-s1 (>= 3.0), libstdc++6 (>= 5.2)
+Filename: pool/main/x/xapian-core/xapian-tools_1.4.22-1_amd64.deb
+Size: 472868
+SHA256: bd98944b84a9bf92667e7dcdf1163d6273d0c9da9942abfa720ea1d9e074fbbf
+
+Package: xfce4-genmon-plugin
+Version: 4.1.1-1
+Architecture: amd64
+Depends: libc6 (>= 2.4), libglib2.0-0 (>= 2.18.0), libgtk-3-0 (>= 3.16.2), libpango-1.0-0 (>= 1.14.0), libxfce4panel-2.0-4 (>= 4.13.0), libxfce4ui-2-0 (>= 4.13.0), libxfce4util7 (>= 4.9.0)
+Multi-Arch: same
+Filename: pool/main/x/xfce4-genmon-plugin/xfce4-genmon-plugin_4.1.1-1_amd64.deb
+Size: 92928
+SHA256: ea6be0d2bc215d7bd95da2e8a55f9395ddc77725d8e8362d1b792fd3c87af6b6
+
+Package: xless
+Version: 1.7-14.4
+Architecture: amd64
+Depends: libc6 (>= 2.33), libx11-6, libxaw7, libxmu6, libxt6
+Filename: pool/main/x/xless/xless_1.7-14.4_amd64.deb
+Size: 25572
+SHA256: d6dc269aa9db644de9e69177ce3f82d8a2ce1213a1e7134925a007d6690ffadb
+
+Package: xserver-xorg-video-r128
+Version: 6.12.1-1
+Architecture: amd64
+Provides: xorg-driver-video
+Depends: libc6 (>= 2.14), xorg-video-abi-25, xserver-xorg-core (>= 2:21.1.1)
+Filename: pool/main/x/xserver-xorg-video-r128/xserver-xorg-video-r128_6.12.1-1_amd64.deb
+Size: 184940
+SHA256: 5aa72e3420df31bfc1a1d0dfa23894187f05f904be8443f67bc901cefb8189b6
+
+Package: zlib1g
+Version: 1:1.2.13.dfsg-1
+Architecture: amd64
+Provides: libz1
+Depends: libc6 (>= 2.14)
+Conflicts: zlib1 (<= 1:1.0.4-7)
+Breaks: libxml2 (<< 2.7.6.dfsg-2), texlive-binaries (<< 2009-12)
+Multi-Arch: same
+Filename: pool/main/z/zlib/zlib1g_1.2.13.dfsg-1_amd64.deb
+Size: 86684
+SHA256: d7dd1d1411fedf27f5e27650a6eff20ef294077b568f4c8c5e51466dc7c08ce4
+
+Package: zookeeper-bin
+Version: 3.8.0-11+deb12u2
+Architecture: amd64
+Depends: libzookeeper-mt2 (= 3.8.0-11+deb12u2), libc6 (>= 2.34)
+Filename: pool/main/z/zookeeper/zookeeper-bin_3.8.0-11+deb12u2_amd64.deb
+Size: 21012
+SHA256: fda11d8ed15d76fe92a50bc551f87246bf2df55aff5e9cd780f7d219f65dab13

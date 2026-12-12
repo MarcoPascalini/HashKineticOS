@@ -1,0 +1,3 @@
+# 017AN — Task Manager group totals
+
+Task Manager now aggregates sampled process CPU shares (clamped to 100%), summed mapped memory and thread/member counts by (owner PID, group ID), filtering by session authorization. Selecting a member displays the group summary in the footer when no action message is present. Group parking snapshots are reused within each draw. Individual process rows and End task behavior are unchanged. Memory totals can double-count shared pages. Samples are not atomic; selection remains index-based. No group action buttons or dedicated group rows are added. Static overlay check only; Rust and VM tests not run.

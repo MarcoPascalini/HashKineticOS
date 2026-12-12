@@ -1,0 +1,2 @@
+# 018E
+Explicit posixlist uses case-sensitive POSIX session expansion, preserves escaped dollars and removes escaped newlines outside single quotes. Simple foreground echo/pwd accept one trailing stdout file redirect (> or >>). Trailing pipe continuation is supported by the list parser. Existing native stage parser is not fully escape-aware; built-in pipelines, arbitrary descriptor redirection and full POSIX expansion remain unsupported. Static checks only; compile and boot required.

@@ -1,0 +1,4 @@
+; Author: Marco PASCALINI , Donate for a coffee or more on Paypal: marco@pascalini.com . Thank you.
+LIBRARY ucrtbase.dll
+EXPORTS
+__stdio_common_vsnwprintf_s

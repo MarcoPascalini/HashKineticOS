@@ -1,0 +1,5 @@
+# Stage 34 — process-local compatibility state
+Windows GetStdHandle/SetStdHandle now maintain independent per-process slots. Invalid selectors return ERROR_INVALID_PARAMETER. Setting a slot does not close or validate its handle, matching the Win32 slot contract. Existing CRT internals and inherited handle setup are unchanged; GetStartupInfo remains incomplete.
+Linux fork clears inherited per-thread temporary signal suspension records, in addition to clear-tid and queued signal state. This avoids copying transient parent thread bookkeeping into a child.
+Mixed-ABI fixtures and tests retained. Run mixrun in both launch orders on 1 and 4 vCPUs. Additional manual tests: set and restore stdout, verify invalid selector and independent process slots; fork during another thread's signal suspension and verify child signal handling. These additional tests have not been automated or executed.
+No Rust toolchain or guest execution available in this environment. No claim of full compatibility or successful mixed execution.

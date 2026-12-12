@@ -1,0 +1,7 @@
+# Release3 patch 45 — desktop and Explorer copy
+
+Baseline: user-provided Release3.zip. Full replacement file, not a diff.
+
+Uses existing copy_tree_as and background worker; no foreign write gates changed. Desktop is a real account-specific Desktop directory, created with user permissions. Ctrl+C/V, context menus and threshold-based copy-only drag/drop use the same worker. Same-folder keyboard paste uses existing duplicate naming; same-folder drag is ignored. Existing destination conflicts are rejected without overwrite. Desktop overflow is accessible through Open Desktop folder. Desktop refresh via F5 or context menu; successful transfers refresh matching open Explorer windows and desktop.
+
+Manual qualification (not executed): sign in; copy a file and nested folder via keyboard and menus between Explorer windows; paste to desktop with all windows minimized; open desktop items; drag desktop item to Explorer and Explorer item to desktop, folder row and writable drive row; verify contents and source retained; reject read-only drive and recursive self-copy; cancel transfer; test duplicate paste; lock/unlock and check clipboard cleared; reboot after normal sync and verify persistence. Test small resolutions and widgets enabled. Test account isolation. Existing transfer RAM staging, symlink limitations, queue limits, and native foreign write restrictions remain. Single selected item per operation; no multi-select or external application clipboard protocol. No compiler or VM available in this environment.

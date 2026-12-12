@@ -1,0 +1,2 @@
+# Stage 129
+Preserves Stage 128 FS code. Names the PEB affinity mask, GDI handle buffer and post-process initialization pointer, preserving the existing offsets. Initializes an informational low-32-bit CPU mask from the existing processor count. This is not a scheduler affinity restriction. GDI and post-process initialization remain unsupported. Existing ABI is not certified against a particular NT build. Test PEB offsets c0, c4, 14c, 150 and 154 on 1 and 4 CPU guests; verify TLS and FS regressions and mixed ABI execution. Kernel compilation and guest testing not performed.

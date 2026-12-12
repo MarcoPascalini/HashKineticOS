@@ -1,0 +1,1 @@
+Stage 85: transitional VirtIO RNG runtime recovery. Serialize requests with atomic lease; permanently quarantine device after unconfirmed reset; collect entropy outside DRBG lock. No modern transport or periodic VirtIO reseed. Kernel not compiled. Host fixtures compiled and Linux robust/sync passed. No other runtime subsystem completed.

@@ -1,0 +1,12 @@
+[package]
+name = "mkiso"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.73"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.5", features = ["derive"] }
+fatfs = "0.3.6"
+sha2 = "0.10"
+tempfile = "3"

@@ -1,0 +1,3 @@
+# Patch 034 — opt-in ECAM read qualification
+
+Adds explicit segment-aware aligned dword ECAM reads, using validated MCFG and existing uncached direct mappings only. Rejects RAM overlap, unmapped addresses, nonmatching translations, user mappings and cache flags other than PCD+PWT. No new mappings, writes, enumeration or AML behavior changes. Firmware claims and page flags cannot establish physical hardware safety or effective PAT/MTRR type; probe is default-off and intended for disposable QEMU qualification. Existing segment-zero drivers remain on legacy ports. Probe compares vendor/device IDs of already enumerated functions and exposes counts in serial and System Information. No runtime tests executed in author environment.

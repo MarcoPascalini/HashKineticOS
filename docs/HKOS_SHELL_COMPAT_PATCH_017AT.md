@@ -1,0 +1,2 @@
+# 017AT — stable graphical job selection
+The Jobs view retains a DesktopJobToken from selection through Hold, Resume and termination confirmation. Each action checks current registry identity and owner authorization before signaling the original gate. Stale selections are not highlighted. Process view is unchanged. No new ABI. Manual regression: select a job, let it exit, refresh, attempt Hold/Resume/Terminate; stale actions must fail. Select another live job and repeat actions. Atomic SMP barrier remains outstanding. Static overlay checks only; no compile or VM test.

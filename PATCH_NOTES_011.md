@@ -1,0 +1,2 @@
+# Patch 011 — XFS allocation estimate and desktop integration
+Requires patches 001–010. Replace files at repository root. Adds bounded XFS v4/v5 superblock accounting, v5 CRC32C validation, geometry checks, and cached desktop usage. External logs and realtime volumes are excluded. Lazy counters and pending journal changes can make estimates stale; no journal replay or writes are enabled. Compilation and runtime tests not performed. Full filesystem read/write remains outstanding.

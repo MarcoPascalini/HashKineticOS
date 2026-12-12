@@ -1,0 +1,2 @@
+# Stage 140
+NT 6.1 SP1 x86 target, partial only. Typed process parameter prefix, normalized string descriptors, startup metadata and two NTDLL thread error APIs. RtlGetLastNtStatus reads guest TEB; this does not establish complete NTSTATUS publication. Existing empty environment retained. No full ABI, API-set namespace, loader-lock ABI, multiple heaps, guard pages, NLS, GUI, CRT or SMP qualification delivered. Version values are a compatibility target, not a certification. Rust build and guest tests not run. C fixture compiled to i386 COFF on host.

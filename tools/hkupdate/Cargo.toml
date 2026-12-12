@@ -1,0 +1,12 @@
+# Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+[package]
+name = "hkupdate"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[dependencies]
+ed25519-dalek = "2"
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+getrandom = "0.2"
+[workspace]

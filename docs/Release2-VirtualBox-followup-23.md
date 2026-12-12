@@ -1,0 +1,2 @@
+# Patch 23: early HKFS2 journal admission
+Checks prospective metadata homes before inode writes and first dirtying of bitmap pages. Deferred frees validate their combined bitmap homes before insertion. Existing final preflight remains. Adds an allocation rejection regression test and updates Drive Properties. No disk format change. This bounds distinct journal homes, not all transaction memory; pointer overlays and deferred block lists remain potentially large. Repeated union scans may cost CPU. Capacity cap remains 128 GiB. Rust and VM tests not run.

@@ -1,0 +1,2 @@
+Stage 132: TLS expansion boundary qualification source update.
+Adds explicit 1088-slot bounds to internal bitmap publication and clearing, and asserts the expansion bitmap descriptor offset. The PE32 fixture exercises all inline and expansion slots, direct TEB values, exhaustion, reverse release and zeroed reuse. This fixture assumes a fresh process with no dynamic TLS allocations. Compile-only verification; kernel and guest execution not verified. No changes to FS switching, FLS, activation contexts or SEH. Apply after Stage 131.

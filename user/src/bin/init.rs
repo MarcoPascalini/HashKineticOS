@@ -1,0 +1,22 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+#![no_std]
+#![no_main]
+//! /bin/init: first user process; supervises the shell and restarts it.
+use hkos_rt::*;
+entry!(main);
+fn main(_: &str) -> i32 {
+    println!("init: HashKineticOS user space started (pid {})", getpid());
+    log("HKOS_USER_MODE_OK");
+    let mut restarts = 0;
+    loop {
+        match spawn("/bin/sh", "") {
+            Ok(pid) => {
+                let code = wait(pid).unwrap_or(-1);
+                println!("init: shell exited with code {}; restarting", code);
+                restarts += 1;
+                if restarts > 20 { println!("init: too many restarts; giving up"); return 1; }
+            }
+            Err(e) => { println!("init: cannot start /bin/sh: {}", errname(e)); sleep_ms(1000); }
+        }
+    }
+}

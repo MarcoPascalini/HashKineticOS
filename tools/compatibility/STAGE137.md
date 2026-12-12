@@ -1,0 +1,2 @@
+Stage 137 (requires Stage 136 including build hotfix)
+Adds RaiseException with up to 15 exception parameters, stdcall return context, and kernel-owned noncontinuable flag. Uses existing bounded FS registration dispatcher. Noncontinuable continuation attempts terminate rather than dispatch a secondary exception. Nested exceptions, RtlUnwind, full SxS and SMP qualification remain unsupported/unverified. No Rust toolchain or guest run available in this environment.

@@ -1,0 +1,1 @@
+Live login: clickable action, no password input or reveal toggle, explicit temporary session footer. DISPI: tolerate implicit virtual width on readback and avoid writing zero virtual width on rollback. No compilation or hardware test performed.

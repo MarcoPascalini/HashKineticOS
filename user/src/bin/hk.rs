@@ -1,0 +1,513 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! hk: the HKOS package manager. Installs and removes Debian 12 (bookworm, main, amd64) packages.
+//! Trust chain: InRelease signed by the shipped Debian archive keys -> SHA256 of Packages.xz -> SHA256 + size of every .deb.
+//! Maintainer scripts (preinst/postinst/...) are not run; hk says so for packages that have them.
+#![no_std]
+#![no_main]
+use hkos_rt::*;
+use hkos_rt::{debpkg, debx, hkdb, hkpkg, pgp, programs, tls};
+use sha2::{Digest, Sha256};
+entry!(main);
+
+const MIRROR: &str = "https://deb.debian.org/debian";
+const SUITE: &str = "bookworm";
+const ARCH: &str = "amd64";
+const INDEX_PATH: &str = "main/binary-amd64/Packages.xz";
+const STATE: &str = "/var/lib/hk";
+const LIST: &str = "/var/lib/hk/Packages";
+const STATUS: &str = "/var/lib/hk/status";
+const TIMEOUT: u64 = 120_000;
+const MAX_INDEX: usize = 256 << 20;
+const MAX_DEB: usize = 128 << 20;
+const CACHE: &str = "/var/lib/hk/cache";
+const LOCK: &str = "/var/lib/hk/lock";
+
+fn usage() -> i32 {
+    println!("hk - HKOS package manager (Debian 12 packages)\n  hk update            download the signed package list\n  hk search <words>    find packages\n  hk show <package>    package details\n  hk get <pkg...> [-y] download and install with dependencies\n  hk remove <pkg...> [-y]  remove installed packages\n  hk download <pkg...> download verified packages only\n  hk plan <pkg...>     preview dependencies\n  hk list              installed packages\n  hk upgradable        list available upgrades\n  hk upgrade [-y]      upgrade installed packages\n  hk check             check installed file presence\n  hk verify-cache      verify cached archives against current index");
+    2
+}
+fn main(args: &str) -> i32 {
+    let a: Vec<&str> = args.split_whitespace().collect();
+    let yes = a.iter().any(|x| *x == "-y" || *x == "--yes");
+    let rest: Vec<&str> = a.iter().skip(1).copied().filter(|x| !x.starts_with('-')).collect();
+    if a.iter().skip(1).any(|x| x.starts_with('-') && *x != "-y" && *x != "--yes") { return usage(); }
+    let r = match a.first().copied() {
+        Some("update") if rest.is_empty() => locked(update),
+        Some("ui-browse") | Some("ui-plan") | Some("ui-apply") if programs::command_ok(args) => ui_command(&a),
+        Some("search") if !rest.is_empty() => search(&rest),
+        Some("show") if rest.len() == 1 => show(rest[0]),
+        Some("get") | Some("install") if !rest.is_empty() => locked(|| get(&rest, yes, None)),
+        Some("remove") | Some("uninstall") if !rest.is_empty() => locked(|| remove(&rest, yes, None)),
+        Some("download") if !rest.is_empty() => locked(|| download(&rest)),
+        Some("plan") if !rest.is_empty() => preview(&rest),
+        Some("list") if rest.is_empty() => list(),
+        Some("upgradable") if rest.is_empty() => upgrades().map(|_| ()),
+        Some("upgrade") if rest.is_empty() => locked(|| { ensure_index()?; let names=upgrades()?; let refs: Vec<&str>=names.iter().map(|n| n.as_str()).collect(); if refs.is_empty() { Ok(()) } else { get(&refs,yes,None) } }),
+        Some("check") if rest.is_empty() => check_installed(),
+        Some("verify-cache") if rest.is_empty() => locked(verify_cache),
+        _ => return usage(),
+    };
+    match r { Ok(()) => 0, Err(e) => { println!("hk: {}", e); 1 } }
+}
+
+fn keys() -> Result<Vec<pgp::Key>, String> {
+    let mut k = pgp::keyring(include_bytes!("../../keys/archive-key-12.asc")).map_err(|e| format!("built-in keys: {:?}", e))?;
+    k.extend(pgp::keyring(include_bytes!("../../keys/release-12.asc")).map_err(|e| format!("built-in keys: {:?}", e))?);
+    Ok(k)
+}
+fn sha256(b: &[u8]) -> [u8; 32] { let d = Sha256::digest(b); let mut o = [0; 32]; o.copy_from_slice(&d); o }
+fn fetch(url: &str, max: usize) -> Result<Vec<u8>, String> {
+    let filename = url.rsplit('/').next().unwrap_or(url);
+    println!("Downloading {}", filename);
+    let mut attempt = 0;
+    let r = loop {
+        attempt += 1;
+        let start = sysinfo().uptime_ms;
+        let mut last = start;
+        let mut previous = 0usize;
+        let mut shown = false;
+        let mut previous_width = 0usize;
+        let mut smoothed = 0u64;
+        let result = tls::get_progress(url, max, TIMEOUT, Family::Any, |bytes, total| {
+            let now = sysinfo().uptime_ms;
+            let dt = now.saturating_sub(last);
+            if dt < 250 { return; }
+            let speed = (bytes.saturating_sub(previous) as u64).saturating_mul(1000) / dt.max(1);
+            smoothed = if smoothed == 0 { speed } else { smoothed.saturating_mul(3).saturating_add(speed) / 4 };
+            let line = if let Some(total) = total.filter(|n| *n > 0) {
+                let pct = (bytes.saturating_mul(100) / total).min(100);
+                let fill = pct / 5;
+                let eta = if smoothed > 0 { format!("{}s", (total.saturating_sub(bytes) as u64).div_ceil(smoothed)) } else { "--".into() };
+                format!("[{}{}] {:3}% {} KiB  {} KiB/s ETA {}", "#".repeat(fill), "-".repeat(20-fill), pct, bytes/1024, speed/1024, eta)
+            } else { format!("Received {} KiB  {} KiB/s (total unknown)", bytes/1024, speed/1024) };
+            let width = line.len();
+            print!("\r{}{}", line, " ".repeat(previous_width.saturating_sub(width)));
+            previous_width = width;
+            shown = true; last = now; previous = bytes;
+        });
+        if let Ok(ref response) = result {
+            if response.status == 200 {
+                let elapsed = sysinfo().uptime_ms.saturating_sub(start);
+                let speed = (response.body.len() as u64).saturating_mul(1000) / elapsed.max(1);
+                let line = format!("[####################] 100% {} KiB  {} KiB/s ETA 0s", response.body.len()/1024, speed/1024);
+                println!("\r{}{}", line, " ".repeat(previous_width.saturating_sub(line.len())));
+                println!("Received {} ({} bytes) in {} ms", filename, response.body.len(), elapsed);
+            } else if shown { println!(""); }
+        } else if shown { println!(""); }
+        match result {
+            Ok(r) => break r,
+            Err(e) if attempt < 3 && (e.contains("receive failed") || e.contains("send failed") || e.contains("download incomplete")) => {
+                println!("Download attempt {} failed: {}; retrying from start", attempt, e);
+            }
+            Err(e) => return Err(format!("download failed ({}, attempt {}): {}", url, attempt, e)),
+        }
+    };
+    if r.status != 200 { return Err(format!("download failed ({}): HTTP {}", url, r.status)); }
+    Ok(r.body)
+}
+fn mkdir_p(path: &str) -> Result<(), String> {
+    let mut cur = String::new();
+    for c in path.split('/').filter(|c| !c.is_empty()) {
+        cur.push('/'); cur.push_str(c);
+        match mkdir(&cur) {
+            Ok(_) | Err(-17) => {},
+            Err(e) => return Err(format!("create directory {}: {} (errno {})", cur, errname(e), e)),
+        }
+        match stat(&cur) {
+            Ok(info) if info.contains("kind=directory") => {},
+            Ok(_) => return Err(format!("not a directory: {}", cur)),
+            Err(e) => return Err(format!("inspect directory {}: {} (errno {})", cur, errname(e), e)),
+        }
+    }
+    Ok(())
+}
+fn write_all(path: &str, data: &[u8]) -> Result<(), i64> {
+    let h = open(path, O_WRITE | O_CREATE | O_TRUNC)?;
+    let mut off = 0;
+    while off < data.len() { let n = write(h, &data[off..(off + (512 << 10)).min(data.len())]); match n { Ok(0) | Err(_) => { let _ = close(h); return Err(n.err().unwrap_or(-5)); } Ok(n) if n as usize <= (data.len() - off).min(512 << 10) => off += n as usize, Ok(_) => { let _ = close(h); return Err(-5); } } }
+    close(h)?; Ok(())
+}
+fn read_big(path: &str) -> Result<Vec<u8>, i64> {
+    let h = open(path, 0)?;
+    let result = (|| { let mut out = Vec::new(); let mut b = vec![0u8; 1 << 20];
+        loop { let n = read(h, &mut b)?; if n == 0 { break; }
+            if n > b.len() || out.len().saturating_add(n) > MAX_INDEX { return Err(-27); }
+            out.extend_from_slice(&b[..n]); }
+        Ok(out) })();
+    let _ = close(h); result
+}
+fn need_root() -> Result<(), String> {
+    if getuid() != 0 { return Err(String::from("administrator account required")); }
+    let mut cur = String::new();
+    for component in STATE.split('/').filter(|c| !c.is_empty()) {
+        cur.push('/'); cur.push_str(component);
+        if let Err(e) = mkdir(&cur) {
+            if e != -17 { return Err(format!("create package directory {}: {} (errno {})", cur, errname(e), e)); }
+        }
+    }
+    Ok(())
+}
+struct Lock;
+impl Drop for Lock { fn drop(&mut self) { let _ = unlink_permanent(&format!("{}/install-payload", LOCK)); let _ = unlink_permanent(LOCK); } }
+fn locked(f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    need_root()?;
+    mkdir(LOCK).map_err(|e| format!("cannot acquire package lock ({}); another hk operation may be running", errname(e)))?;
+    let _guard = Lock;
+    match sync() { Ok(_) => {}, Err(-19) => println!("Live RAM mode: changes will be lost on reboot."), Err(e) => return Err(format!("storage preflight: {} (errno {})", errname(e), e)), }
+    f()
+}
+// ENODEV means there is no mounted persistent volume. RAM writes remain valid.
+// Do not suppress real disk errors or claim durability in a live session.
+fn package_sync() -> Result<u64, i64> {
+    match sync() { Err(-19) => Ok(0), other => other }
+}
+fn atomic_write(path: &str, data: &[u8]) -> Result<(), String> {
+    let tmp = format!("{}.new", path);
+    if let Err(e) = write_all(&tmp, data) { let _ = unlink_permanent(&tmp); return Err(format!("write {}: {} (errno {})", tmp, errname(e), e)); }
+    if let Err(e) = package_sync() { let _ = unlink_permanent(&tmp); return Err(format!("sync {}: {} (errno {}); previous index retained; check persistent storage and free space", tmp, errname(e), e)); }
+    if let Err(e) = rename_file(&tmp, path) { let _ = unlink_permanent(&tmp); return Err(format!("publish {}: {} (errno {})", path, errname(e), e)); }
+    package_sync().map_err(|e| format!("post-publication sync {}: {} (errno {}); durability not confirmed", path, errname(e), e))?; Ok(())
+}
+fn load_db() -> Result<hkdb::Db, String> {
+    match read_big(STATUS) { Ok(b) => hkdb::Db::parse(core::str::from_utf8(&b).map_err(|_| String::from("invalid status encoding"))?).map_err(|_| String::from("package database is damaged (/var/lib/hk/status)")), Err(-2) => Ok(hkdb::Db::default()), Err(e) => Err(format!("cannot read package database: {}", errname(e))) }
+}
+fn save_db(db: &hkdb::Db) -> Result<(), String> { atomic_write(STATUS, db.serialize().as_bytes()) }
+fn load_index() -> Result<Vec<debpkg::Stanza>, String> {
+    let b = read_big(LIST).map_err(|e| if e == -2 { String::from("no package list yet: run 'hk update' first") } else { format!("read package index: {} (errno {})", errname(e), e) })?;
+    debpkg::parse_stanzas(&String::from_utf8_lossy(&b)).ok_or_else(|| String::from("saved package list is damaged: run 'hk update'"))
+}
+
+fn update() -> Result<(), String> {
+    need_root()?;
+    println!("Checking persistent storage before downloading...");
+    match sync() {
+        Ok(_) => {},
+        Err(-19) => {
+            let free_mib = sysinfo().free_pages / 256;
+            println!("Live RAM session: package changes are temporary ({} MiB free RAM).", free_mib);
+            if free_mib < 768 { return Err(String::from("insufficient free RAM for package index; increase VM memory or attach writable storage")); }
+        },
+        Err(e) => return Err(format!("storage preflight: {} (errno {})", errname(e), e)),
+    }
+    let now = time_unix().map_err(|_| String::from("clock unavailable"))?;
+    println!("Getting {} {} signed release file...", MIRROR, SUITE);
+    let raw = fetch(&format!("{}/dists/{}/InRelease", MIRROR, SUITE), 2 << 20)?;
+    let text = pgp::verify_inrelease(&raw, &keys()?, now, &[]).map_err(|e| format!("release signature check failed: {:?} - nothing changed", e))?;
+    let entry = hkpkg::release_sha256(&text).and_then(|v| v.into_iter().find(|e| e.path == INDEX_PATH)).ok_or_else(|| String::from("signed release lists no package index for amd64"))?;
+    println!("Signature OK. Downloading package list ({} KiB)...", entry.size / 1024);
+    let xz = fetch(&format!("{}/dists/{}/{}", MIRROR, SUITE, INDEX_PATH), bounded_size(entry.size, MAX_INDEX)?)?;
+    if !hkpkg::check_download(&entry, xz.len() as u64, &sha256(&xz)) { return Err(String::from("package list does not match the signed checksum - nothing changed")); }
+    let plain = debx::decompress(INDEX_PATH, &xz, &debx::DEFAULT_LIMITS).map_err(|e| format!("package list unpack failed: {:?}", e))?;
+    drop(xz);
+    let text = core::str::from_utf8(&plain).map_err(|_| String::from("repository index is not valid UTF-8"))?;
+    let trimmed = hkpkg::trim_index(text);
+    drop(plain);
+    let n = trimmed.matches("\nPackage: ").count() + trimmed.starts_with("Package: ") as usize;
+    if n == 0 || debpkg::parse_stanzas(&trimmed).is_none() { return Err(String::from("invalid repository index")); }
+    atomic_write(LIST, trimmed.as_bytes())?;
+    println!("{} packages available.", n);
+    Ok(())
+}
+
+fn first_line(s: &debpkg::Stanza) -> &str { s.get("Description").unwrap_or("").lines().next().unwrap_or("") }
+fn search(words: &[&str]) -> Result<(), String> {
+    let st = load_index()?; let db = load_db()?;
+    let mut shown = 0;
+    let w: Vec<String> = words.iter().map(|x| x.to_ascii_lowercase()).collect();
+    for s in &st {
+        let name = s.get("Package").unwrap_or(""); let d = first_line(s);
+        let hay = format!("{} {}", name, d).to_ascii_lowercase();
+        if w.iter().all(|x| hay.contains(x.as_str())) {
+            if shown < 50 { println!("{}{} {} - {}", name, if db.pkgs.contains_key(name) { " [installed]" } else { "" }, s.get("Version").unwrap_or(""), d); }
+            shown += 1;
+        }
+    }
+    if shown > 50 { println!("... {} more; add words to narrow the search", shown - 50); }
+    if shown == 0 { println!("No packages match."); }
+    Ok(())
+}
+fn show(name: &str) -> Result<(), String> {
+    let st = load_index()?;
+    let s = st.iter().filter(|s| s.get("Package") == Some(name)).max_by(|a, b| debpkg::compare(a.get("Version").unwrap_or("0"), b.get("Version").unwrap_or("0")).unwrap_or(core::cmp::Ordering::Equal)).ok_or_else(|| format!("no package named '{}'", name))?;
+    for (k, v) in &s.fields { if k != "SHA256" { println!("{}: {}", k, v); } }
+    Ok(())
+}
+fn list() -> Result<(), String> {
+    let db = load_db()?;
+    if db.pkgs.is_empty() { println!("No packages installed with hk."); }
+    for p in db.pkgs.values() { println!("{} {} ({} files)", p.name, p.version, p.files.iter().filter(|f| !f.ends_with('/')).count()); }
+    Ok(())
+}
+fn upgrades() -> Result<Vec<String>, String> {
+    let st=load_index()?; let db=load_db()?; let mut names=Vec::new();
+    for p in db.pkgs.values() {
+        let best=st.iter().filter(|s| s.get("Package")==Some(p.name.as_str()) && matches!(s.get("Architecture"),Some("amd64" | "all")))
+            .filter_map(|s| s.get("Version"))
+            .max_by(|a,b| debpkg::compare(a,b).unwrap_or(core::cmp::Ordering::Equal));
+        if let Some(v)=best { if debpkg::compare(v,&p.version)==Some(core::cmp::Ordering::Greater) {
+            println!("{} {} -> {}",p.name,p.version,v); names.push(p.name.clone());
+        } }
+    }
+    println!("{} package(s) upgradable",names.len()); Ok(names)
+}
+fn check_installed() -> Result<(), String> {
+    let db=load_db()?; let mut errors=0usize;
+    for p in db.pkgs.values() { for f in &p.files {
+        let path=format!("/{}",f.trim_end_matches('/'));
+        if let Err(e)=stat(&path) { println!("{}: {} ({})",p.name,path,errname(e)); errors+=1; }
+    } }
+    if errors!=0 { return Err(format!("{} installed paths unavailable",errors)); }
+    println!("All recorded paths accessible (presence check only)."); Ok(())
+}
+fn confirm(yes: bool) -> bool {
+    if yes { return true; }
+    print!("Continue? [Y/n] ");
+    let l = read_line(); let l = l.trim(); l.is_empty() || l.eq_ignore_ascii_case("y") || l.eq_ignore_ascii_case("yes")
+}
+
+fn bounded_size(size: u64, max: usize) -> Result<usize, String> {
+    if size == 0 || size >= max as u64 { return Err(format!("download size {} exceeds supported limit {}", size, max)); }
+    Ok(size as usize + 1)
+}
+fn ensure_index() -> Result<(), String> {
+    match stat(LIST) { Ok(_) => Ok(()), Err(-2) => update(), Err(e) => Err(format!("package index: {}", errname(e))) }
+}
+fn verified_deb(p: &hkpkg::PlanItem) -> Result<Vec<u8>, String> {
+    let limit = bounded_size(p.size, MAX_DEB)?;
+    let entry = hkpkg::IndexEntry { sha256: p.sha256, size: p.size, path: p.filename.clone() };
+    let path = format!("/{}/{}.deb", CACHE.trim_start_matches('/'), programs::hex_bytes(&p.sha256));
+    if let Ok(b) = read_big(&path) { if hkpkg::check_download(&entry, b.len() as u64, &sha256(&b)) { println!("Verified cache: {} ({} bytes, 100%)", p.filename.rsplit('/').next().unwrap_or(&p.filename), b.len()); return Ok(b); } }
+    let b = fetch(&format!("{}/{}", MIRROR, p.filename), limit)?;
+    if !hkpkg::check_download(&entry, b.len() as u64, &sha256(&b)) { return Err(format!("{}: signed checksum mismatch", p.package)); }
+    mkdir_p(CACHE)?; atomic_write(&path, &b)?; Ok(b)
+}
+// Verify cached archives referenced by the authenticated local package index.
+fn verify_cache() -> Result<(), String> {
+    let mut checked = 0usize;
+    let mut bad = 0usize;
+    for stanza in load_index()? {
+        let (Some(hash), Some(size)) = (stanza.get("SHA256"), stanza.get("Size")) else { continue; };
+        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { continue; }
+        let Ok(size) = size.parse::<u64>() else { continue; };
+        let path = format!("{}/{}.deb", CACHE, hash.to_ascii_lowercase());
+        match stat(&path) { Err(-2) => continue, Err(e) => return Err(format!("{}: {}", path, errname(e))), Ok(_) => {} }
+        checked += 1;
+        match read_big(&path) {
+            Ok(b) if b.len() as u64 == size && programs::hex_bytes(&sha256(&b)).eq_ignore_ascii_case(hash) => {},
+            _ => { bad += 1; println!("Invalid cached archive: {}", path); }
+        }
+    }
+    println!("{} indexed cache entries checked; {} invalid", checked, bad);
+    if bad != 0 { Err(String::from("cache verification failed; hk download can refresh invalid archives")) } else { Ok(()) }
+}
+fn preview(names: &[&str]) -> Result<(), String> {
+    let plan = resolve(load_index()?, &load_db()?, names)?;
+    for p in &plan { println!("{} {} ({} bytes)", p.package, p.version, p.size); }
+    println!("{} package(s) planned", plan.len()); Ok(())
+}
+fn download(names: &[&str]) -> Result<(), String> {
+    ensure_index()?;
+    let plan = resolve(load_index()?, &load_db()?, names)?;
+    for p in &plan { verified_deb(p)?; println!("Verified {} {}", p.package, p.version); }
+    println!("{} package(s) cached in {}", plan.len(), CACHE); Ok(())
+}
+fn resolve(st: Vec<debpkg::Stanza>, db: &hkdb::Db, names: &[&str]) -> Result<Vec<hkpkg::PlanItem>, String> {
+    if names.iter().any(|n| !programs::name_ok(n)) { return Err(String::from("invalid package name")); }
+    let idx = hkpkg::Index::for_arch(st, ARCH);
+    let inst = hkpkg::Installed::from_versions(&db.versions());
+    hkpkg::plan(&idx, names, &inst).map_err(|e| match e {
+        hkpkg::ResolveError::NotFound(n) => format!("no package named '{}' (try 'hk search')", n),
+        hkpkg::ResolveError::Unsatisfiable(n) => format!("cannot satisfy dependencies of '{}'", n),
+        hkpkg::ResolveError::Conflict(a, b) => format!("'{}' conflicts with '{}'", a, b),
+        hkpkg::ResolveError::Malformed(n) => format!("package list entry for '{}' is incomplete", n),
+        hkpkg::ResolveError::TooComplex => String::from("dependencies too complex to resolve"),
+    })
+
+}
+
+fn get(names: &[&str], yes: bool, reviewed: Option<&str>) -> Result<(), String> {
+    need_root()?;
+    if reviewed.is_none() { ensure_index()?; }
+    let st = load_index()?; let mut db = load_db()?;
+    let plan = resolve(st, &db, names)?;
+    check_review(reviewed, &install_review(&db, names, &plan))?;
+    if plan.is_empty() { println!("Already installed and up to date."); return Ok(()); }
+    let total: u64 = plan.iter().map(|p| p.size).sum();
+    println!("Will install {} package(s), {} KiB to download:", plan.len(), total / 1024);
+    for p in &plan { println!("  {} {}", p.package, p.version); }
+    println!("Warning: {}", programs::SCRIPT_WARNING);
+    println!("Package setuid/setgid permissions are stripped; privileged helpers may not work.");
+    if !confirm(yes) { println!("Cancelled."); return Ok(()); }
+    // Preflight every archive before modifying installed files. Keep only path metadata
+    // between packages, not decompressed payloads.
+    let mut claims: Vec<(String, String)> = Vec::new();
+    for (i, p) in plan.iter().enumerate() {
+        println!("[{}/{}] Checking {}", i + 1, plan.len(), p.package);
+        let deb = verified_deb(p)?;
+        let d = debx::read_deb(&deb, &debx::DEFAULT_LIMITS).map_err(|e| format!("{}: preflight: {:?}", p.package, e))?;
+        if d.control.get("Package") != Some(p.package.as_str()) || d.control.get("Version") != Some(p.version.as_str()) || !matches!(d.control.get("Architecture"), Some("amd64" | "all")) { return Err(format!("{}: archive identity mismatch", p.package)); }
+        let mut files = Vec::new();
+        for e in &d.files {
+            let Some(path) = hkdb::check_entry(&e.path, e.kind, e.link.as_deref(), e.mode).map_err(|x| format!("{}: unsafe entry: {:?}", p.package, x))? else { continue; };
+            let full = format!("/{}", path);
+            match stat(&full) {
+                Ok(info) if e.kind == hkdb::Kind::Dir && info.contains("kind=directory") => {},
+                Ok(info) if e.kind != hkdb::Kind::Dir && !info.contains("kind=directory") && db.owner(&path) == Some(p.package.as_str()) => {},
+                Ok(_) => return Err(format!("{}: preflight refuses overwrite of {}", p.package, full)),
+                Err(-2) => {},
+                Err(x) => return Err(format!("{}: {}", full, errname(x))),
+            }
+            if e.kind != hkdb::Kind::Dir {
+                if files.contains(&path) { return Err(format!("duplicate archive path {}", path)); }
+                files.push(path.clone());
+                claims.push((path, p.package.clone()));
+            }
+        }
+        db.plan_install(&p.package, &files).map_err(|x| format!("{}: {:?}", p.package, x))?;
+    }
+    claims.sort_unstable_by(|a,b| a.0.cmp(&b.0));
+    for pair in claims.windows(2) {
+        if pair[0].0 == pair[1].0 { return Err(format!("package path conflict: {} ({} and {})", pair[0].0, pair[0].1, pair[1].1)); }
+    }
+    drop(claims);
+    let mut scripts_skipped = Vec::new();
+    for (i, p) in plan.iter().enumerate() {
+        println!("[{}/{}] {} {}: downloading {} KiB", i + 1, plan.len(), p.package, p.version, p.size / 1024);
+        let deb = verified_deb(p)?;
+        let d = debx::read_deb(&deb, &debx::DEFAULT_LIMITS).map_err(|e| format!("{}: package unreadable: {:?}", p.package, e))?;
+        drop(deb);
+        if d.control.get("Package") != Some(p.package.as_str()) || d.control.get("Version") != Some(p.version.as_str()) || !matches!(d.control.get("Architecture"), Some("amd64" | "all")) { return Err(format!("{}: archive identity mismatch", p.package)); }
+        // Check every entry and file ownership before writing anything.
+        let mut files = Vec::new(); let mut ok_entries = Vec::new();
+        for e in &d.files {
+            let kind = match e.kind { hkdb::Kind::Dir => hkdb::Kind::Dir, k => k };
+            let Some(path) = hkdb::check_entry(&e.path, kind, e.link.as_deref(), e.mode).map_err(|x| format!("{}: unsafe entry refused: {:?}", p.package, x))? else { continue; };
+            let full = format!("/{}", path);
+            match stat(&full) {
+                Ok(info) if e.kind == hkdb::Kind::Dir && info.contains("kind=directory") => {},
+                Ok(info) if e.kind != hkdb::Kind::Dir && !info.contains("kind=directory") && db.owner(&path) == Some(p.package.as_str()) => {},
+                Ok(_) => return Err(format!("{}: refusing to overwrite unowned or incompatible path {}", p.package, full)),
+                Err(-2) => {},
+                Err(x) => return Err(format!("{}: cannot inspect {} ({})", p.package, full, errname(x))),
+            }
+            if e.kind != hkdb::Kind::Dir { if files.contains(&path) { return Err(format!("duplicate archive path {}", path)); } files.push(path.clone()); }
+            ok_entries.push((path, e));
+        }
+        db.plan_install(&p.package, &files).map_err(|x| format!("{}: {:?}", p.package, x))?;
+        let mut recorded = Vec::new();
+        for (path, e) in ok_entries {
+            let full = format!("/{}", path);
+            match e.kind {
+                hkdb::Kind::Dir => { if stat(&full).is_err() { mkdir_p(&full)?; recorded.push(format!("{}/", path)); } }
+                hkdb::Kind::File => {
+                    if let Some((parent, _)) = full.rsplit_once('/') { mkdir_p(parent)?; }
+                    // Stage in the administrator-owned package state directory; publish only
+                    // after data and permissions are ready. Never truncate the old file.
+                    let tmp = format!("{}/install-payload", LOCK);
+                    write_all(&tmp, &e.data).map_err(|x| format!("stage {} ({})", full, errname(x)))?;
+                    chmod(&tmp, (e.mode & 0o777) as u16).map_err(|x| format!("chmod {} ({})", tmp, errname(x)))?;
+                    package_sync().map_err(|x| format!("sync: {}", errname(x)))?;
+                    rename_file(&tmp, &full).map_err(|x| format!("publish {} ({})", full, errname(x)))?;
+                    recorded.push(path);
+                }
+                hkdb::Kind::Symlink => {
+                    if let Some((parent, _)) = full.rsplit_once('/') { mkdir_p(parent)?; }
+                    let tmp = format!("{}/install-payload", LOCK);
+                    symlink(&tmp, e.link.as_deref().unwrap_or("")).map_err(|x| format!("{}: could not stage link {} ({})", p.package, full, errname(x)))?;
+                    package_sync().map_err(|x| format!("sync: {}", errname(x)))?;
+                    rename_file(&tmp, &full).map_err(|x| format!("publish link {} ({})", full, errname(x)))?;
+                    recorded.push(path);
+                }
+            }
+        }
+        let stale = db.commit_install(&p.package, &p.version, recorded).map_err(|x| format!("{}: {:?}", p.package, x))?;
+        db.set_depends(&p.package, &[d.control.get("Pre-Depends").unwrap_or(""), d.control.get("Depends").unwrap_or("")].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", "));
+        for f in stale { if !f.ends_with('/') { let _ = unlink_permanent(&format!("/{}", f)); } }
+        if d.scripts.iter().any(|(n, _)| n == "postinst" || n == "preinst") { scripts_skipped.push(p.package.clone()); }
+        save_db(&db)?;
+    }
+    if !scripts_skipped.is_empty() { println!("Note: setup scripts were not run for: {} (HKOS does not run maintainer scripts yet).", scripts_skipped.join(", ")); }
+    println!("Done. {} package(s) installed.", plan.len());
+    Ok(())
+}
+
+fn remove(names: &[&str], yes: bool, reviewed: Option<&str>) -> Result<(), String> {
+    need_root()?;
+    let mut db = load_db()?;
+    for n in names { if !db.pkgs.contains_key(*n) { return Err(format!("'{}' is not installed with hk", n)); } }
+    let deps = db.dependents(names);
+    if !deps.is_empty() { return Err(format!("still needed by: {} (remove those too, or first)", deps.join(", "))); }
+    check_review(reviewed, &remove_review(&db, names))?;
+    println!("Will remove: {}", names.join(" "));
+    println!("Warning: {}", programs::SCRIPT_WARNING);
+    println!("Package setuid/setgid permissions are stripped; privileged helpers may not work.");
+    if !confirm(yes) { println!("Cancelled."); return Ok(()); }
+    for n in names {
+        let files = db.remove(n).map_err(|_| format!("'{}' is not installed", n))?;
+        let (mut dirs, plain): (Vec<String>, Vec<String>) = files.into_iter().partition(|f| f.ends_with('/'));
+        let mut removed = 0;
+        for f in &plain { match unlink_permanent(&format!("/{}", f)) {
+            Ok(_) => removed += 1, Err(-2) => {}, Err(e) => return Err(format!("cannot remove {}: {}; database retained, retry removal",f,errname(e))),
+        } }
+        // Directories the package created, deepest first; non-empty ones (shared with other software) stay.
+        dirs.sort_by_key(|d| core::cmp::Reverse(d.matches('/').count()));
+        for d in &dirs { let _ = unlink_permanent(&format!("/{}", d.trim_end_matches('/'))); }
+        save_db(&db)?;
+        println!("Removed {} ({} files).", n, removed);
+    }
+    Ok(())
+}
+
+// Reviews bind the exact dependency plan AND installed state; a changed plan requires a fresh confirmation.
+fn install_review(db: &hkdb::Db, names: &[&str], plan: &[hkpkg::PlanItem]) -> String {
+    let mut s = format!("install {}\n{}", names.join(" "), db.serialize());
+    for p in plan { s.push_str(&format!("{} {} {} {} {:?}\n", p.package, p.version, p.filename, p.size, p.sha256)); }
+    programs::hex_bytes(&sha256(s.as_bytes()))
+}
+fn remove_review(db: &hkdb::Db, names: &[&str]) -> String { programs::hex_bytes(&sha256(format!("remove {}\n{}", names.join(" "), db.serialize()).as_bytes())) }
+fn check_review(reviewed: Option<&str>, actual: &str) -> Result<(), String> {
+    if !programs::review_matches(reviewed, actual) { return Err(String::from("package state or dependency plan changed; review again before continuing")); } Ok(())
+}
+fn clean(s: &str) -> String { s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect() }
+fn ui_command(a: &[&str]) -> Result<(), String> {
+    if a[0] == "ui-browse" {
+        let query = programs::unhex(a[2]).ok_or_else(|| String::from("invalid search"))?.to_ascii_lowercase();
+        let offset = a[3].parse::<usize>().map_err(|_| String::from("invalid page"))?;
+        let db = load_db()?;
+        let mut rows = Vec::new();
+        if a[1] == "installed" {
+            for p in db.pkgs.values() { if query.split_whitespace().all(|w| p.name.contains(w)) { rows.push(programs::Row { name: p.name.clone(), version: p.version.clone(), description: format!("{} tracked files", p.files.len()), installed: true, depends: p.depends.clone() }); } }
+        } else {
+            let st = load_index()?;
+            for p in st { let name = p.get("Package").unwrap_or(""); let desc = first_line(&p);
+                if programs::name_ok(name) && query.split_whitespace().all(|w| format!("{} {}", name, desc).to_ascii_lowercase().contains(w)) {
+                    rows.push(programs::Row { name: name.into(), version: p.get("Version").unwrap_or("").into(), description: clean(desc), installed: db.pkgs.contains_key(name), depends: clean(p.get("Depends").unwrap_or("")) });
+                }
+            }
+            rows.sort_by(|a,b| a.name.cmp(&b.name));
+        }
+        println!("Total: {}\n", rows.len());
+        for p in rows.iter().skip(offset).take(programs::PAGE) { println!("Package: {}\nVersion: {}\nInstalled: {}\nDescription: {}\nDepends: {}\n", p.name, p.version, if p.installed { "yes" } else { "no" }, p.description, p.depends); }
+        return Ok(());
+    }
+    let names = [a[2]];
+    if a[0] == "ui-apply" { return locked(|| if a[1] == "install" { get(&names, true, Some(a[3])) } else { remove(&names, true, Some(a[3])) }); }
+    let db = load_db()?;
+    if a[1] == "install" {
+        let plan = resolve(load_index()?, &db, &names)?;
+        if plan.is_empty() { println!("Already installed and up to date."); return Ok(()); }
+        println!("Review: {}", install_review(&db, &names, &plan));
+        println!("Install {} with dependencies: {} packages, {} KiB download.", a[2], plan.len(), plan.iter().map(|p| p.size).sum::<u64>() / 1024);
+        for p in &plan { println!("{} {}{}", p.package, p.version, if p.package == a[2] { " (requested)" } else { " (dependency)" }); }
+        println!("Dependency conflicts and unavailable versions stop installation. Signed checksums are verified before unpacking.");
+    } else {
+        let p = db.pkgs.get(a[2]).ok_or_else(|| String::from("not installed with hk"))?;
+        let deps = db.dependents(&names);
+        if !deps.is_empty() { return Err(format!("Removal blocked: still needed by {}. Remove dependent applications first.", deps.join(", "))); }
+        println!("Review: {}", remove_review(&db, &names));
+        println!("Remove {} {}: {} tracked files. Files are permanently deleted. Dependencies stay installed; other software and untracked settings stay.", p.name, p.version, p.files.len());
+    }
+    println!("Warning: {}", programs::SCRIPT_WARNING);
+    println!("Package setuid/setgid permissions are stripped; privileged helpers may not work.");
+    Ok(())
+}

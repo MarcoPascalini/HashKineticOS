@@ -1,0 +1,1 @@
+Stage 93: ring-3 32-bit code descriptor on BSP/AP GDT (no x86 loader or ABI dispatch yet); bounded PE import strings; transitional RNG bus mastering disabled on reset failure; bounded boot entropy retries; cancellation stops duplicate-name retries. No CoreCLR, foreign driver host, or new GUI framework. Kernel compilation and guest tests not performed.

@@ -1,0 +1,3 @@
+# 017AQ — shell/desktop job policy reconciliation
+
+Refresh samples syscall 93 for active tracked jobs; successful samples update the cached stop policy, errors retain the last observation. Completed jobs clear the cache. Foreground activation requests resume for any unfinished job after console binding, including when a desktop Hold raced refresh. Desktop terminal caption advertises synchronization. No new ABI. This is sampled reconciliation, not an atomic barrier; dedicated group rows and action confirmation remain pending. Test manually: nativebg groupchild sleep; use Task Manager Hold/Resume, run jobs and jobinfo after each, then fg. Compile and VM tests not run.

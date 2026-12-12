@@ -1,0 +1,2 @@
+# Stage 121 — PE32 ABI metadata
+Based on Stage 120. Extends the typed PEB subset from 0x1d4 to 0x244, names additional TEB fields and initializes an empty service-pack string and empty FLS list head. The list is not synchronized with HKOS FLS storage. No claim of complete version-specific NT ABI or FLS internals. Existing FS scheduling unchanged. Python ctypes independently checked named offsets and sizes; Rust build and guest tests not performed (toolchain unavailable). Source-only replacement.

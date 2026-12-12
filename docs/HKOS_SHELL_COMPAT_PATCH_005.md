@@ -1,0 +1,3 @@
+# Patch 005 — bounded wildcard listing
+Cumulative over 004. Adds ls -a/-l/-r/-1 (combined switches), dir /b /a, Get-ChildItem -Name/-Force, single-directory * and ? matching, ASCII case folding for DOS/PowerShell listing and DOS *.* handling. -l is a simplified size listing, not POSIX metadata. Hidden filtering is dot-name based, not Windows attributes. Quoted wildcard operands still match; no general shell glob expansion, recursive patterns, character classes or mutation wildcards. Existing copy/delete safety unchanged. UI terminal tab and shell help updated. No compiler or VM verification performed.
+Manual checks: ls -al; ls *.txt; dir /b *.*; Get-ChildItem -Name *.txt; ls -r; ls missing/*.txt; ls */*.txt (reject); ls -z (reject). Verify no files change.

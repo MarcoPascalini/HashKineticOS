@@ -1,0 +1,6 @@
+# 017T — native background job table
+Cumulative overlay on 017S. `nativebg PROGRAM | PROGRAM` starts a native group without claiming the foreground console. Default stdin is an EOF pipe; explicit input redirection overrides it. `jobs` polls and lists jobs, removing completed entries after reporting. `hold %GROUP` requests SIGSTOP, `bg %GROUP` requests SIGCONT, and `fg %GROUP` claims the console, resumes a held job and waits for remaining stages. Group identifiers are kernel group IDs. A shell-local limit of 32 entries applies. The terminal caption and shell help/completion advertise the commands.
+
+Manual regression: nativebg groupchild sleep; jobs; hold %<printed ID>; jobs; bg %<ID>; fg %<ID>; pipestatus. Repeat with nativebg pipeproduce 1048576 | pipeverify 1048576. Run grouptest and stoptest. Check that Ctrl+C cancels a foregrounded job and that background stdin does not consume shell input.
+
+Limitations: no native Ctrl+Z, no trailing ampersand grammar, no interactive stdin reattachment on fg, no background timeout, no asynchronous job completion notification, no dedicated graphical job manager. Output may interleave with prompt. Polling occurs at prompts and job commands, not while idle in line editor. Stop requested is not proof of scheduler suspension. Compilation and VM tests not performed.

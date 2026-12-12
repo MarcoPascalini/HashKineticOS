@@ -1,0 +1,5 @@
+Stage 72 — cumulative source overlay
+
+Windows: correct WIN32_FIND_DATAW size (592 bytes); iterative wildcard matching; reject null strings, invalid attribute information levels, unsupported FindFirstFileEx options; return Win32 failures for selected invalid output buffers; stop falsely reporting SetFileAttributes success. FindNextFile still consumes an entry on non-null invalid output; ANSI encoding and DOS wildcard semantics remain incomplete.
+Linux: normalize 32-bit arguments in dup/dup2/dup3, AT_EMPTY_PATH newfstatat, prlimit64, clock_nanosleep and access. Extended Linux regression fixture passed on host. Windows exchange fixture includes negative API checks and compiled successfully.
+All 14 fixtures compiled with build-all.sh. No Rust toolchain or guest execution available; kernel changes uncompiled. Existing six-pair mixsuite unchanged; exchange test requires clean request/response paths and separate execution. No DLL initialization or static TLS implementation in this stage. No claim of verified mixed execution.

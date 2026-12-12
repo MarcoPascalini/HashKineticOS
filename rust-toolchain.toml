@@ -1,0 +1,6 @@
+# Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+# Pinned toolchain for reproducible HKOS builds (M1-A1). rustup honours this in every subcrate.
+[toolchain]
+channel = "1.95.0"
+targets = ["x86_64-unknown-none", "x86_64-unknown-uefi"]
+profile = "minimal"

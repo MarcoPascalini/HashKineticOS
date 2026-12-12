@@ -1,0 +1,5 @@
+# Patch 06 — bounded secondary HKFS2 read-only import
+
+Extends patch 05. Clean GPT HKOSDATA partitions can publish a bounded read-only VFS snapshot using an independent HKFS2 instance and a partition-bounded adapter that refuses all writes and flushes. Dirty journals and invalid layouts are refused. No replay or formatting. Explicitly public ordinary entries only; hidden entries, links and legacy metadata excluded. Limits: 16 levels, 4096 entries, 256 KiB directory, 4 MiB per file, 8 MiB total per volume. No live reads or independent writes. Existing drive-letter, terminal and Explorer paths consume the snapshot. Allocation is an estimate. Snapshot handles may survive removal as with existing foreign imports. This is not a full integrity checker or production qualification.
+
+Added clean mount regression; not run (cargo/rustc unavailable). VirtualBox runtime not tested. Next: volume-aware backing handles, live authorization and transactional writes, recovery and explicit disk management.

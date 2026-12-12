@@ -1,0 +1,13 @@
+# Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+[package]
+name = "mkliveusb"
+version = "0.1.0"
+edition = "2021"
+description = "Builds a raw GPT + FAT32 UEFI live-USB image for HKOS (write to a USB stick with any raw imager)."
+
+[dependencies]
+fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc"] } # MIT; chrono off = fixed timestamps (reproducible)
+crc32fast = "1.4"
+hkos-kernel = { path = "../../kernel" } # shared BIOS boot-partition layout (installer::bios_image) # MIT/Apache, GPT header/entry CRCs
+
+[workspace]
