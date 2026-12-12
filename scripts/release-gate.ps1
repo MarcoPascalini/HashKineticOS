@@ -33,4 +33,33 @@ try {
     $result.manifest_sha256 = (Get-FileHash -LiteralPath (Join-Path $package 'SHA256SUMS.txt')).Hash
     $result.status = 'passed'
 } catch { $result.status='failed'; $result.error=$_.Exception.Message; throw }
-finally { Remove-Item Env:HKOS_GATE_EVIDENCE -ErrorAction SilentlyContinue; $result.finished=[DateTime]::UtcNow.ToString('o'); Save-GateResult; Write-Host "Qualification evidence: $dir" }
+finally {
+    Remove-Item Env:HKOS_GATE_EVIDENCE -ErrorAction SilentlyContinue
+    $stepsPath = Join-Path $dir 'steps.json'
+    if (Test-Path -LiteralPath $stepsPath) {
+        $steps = @(Get-Content -Raw -LiteralPath $stepsPath | ConvertFrom-Json)
+        $result.steps = 'steps.json'
+        $result.steps_summary = [ordered]@{
+            total = $steps.Count
+            passed = @($steps | Where-Object { $_.status -eq 'passed' }).Count
+            failed = @($steps | Where-Object { $_.status -eq 'failed' }).Count
+            skipped = @($steps | Where-Object { $_.status -eq 'skipped' }).Count
+            failed_steps = @($steps | Where-Object { $_.status -eq 'failed' } | ForEach-Object { $_.name })
+            skipped_steps = @($steps | Where-Object { $_.status -eq 'skipped' } | ForEach-Object { $_.name })
+        }
+    }
+    $evidenceFiles = @(Get-ChildItem -LiteralPath $dir -Recurse -File | Where-Object { $_.Name -notin @('result.json', 'EVIDENCE-SHA256SUMS.txt') } | Sort-Object FullName)
+    $result.evidence_counts = [ordered]@{
+        logs = @($evidenceFiles | Where-Object { $_.Extension -eq '.log' }).Count
+        screenshots = @($evidenceFiles | Where-Object { $_.Extension -eq '.ppm' }).Count
+    }
+    $sums = foreach ($f in $evidenceFiles) {
+        $rel = $f.FullName.Substring($dir.Length + 1).Replace('\', '/')
+        '{0}  {1}' -f (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $rel
+    }
+    $sums | Set-Content -LiteralPath (Join-Path $dir 'EVIDENCE-SHA256SUMS.txt') -Encoding utf8
+    $result.evidence_sums = 'EVIDENCE-SHA256SUMS.txt'
+    $result.finished = [DateTime]::UtcNow.ToString('o')
+    Save-GateResult
+    Write-Host "Qualification evidence: $dir"
+}
