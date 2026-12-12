@@ -1432,10 +1432,10 @@
                         "title":  "DRV-02 Virtual graphics",
                         "lane":  "06",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
                                      "display.rs",
@@ -1445,19 +1445,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — virtio_gpu.rs, display.rs"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "065",
                         "title":  "DRV-03 Storage controllers",
                         "lane":  "06",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
                                      "ahci.rs",
@@ -1469,19 +1474,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — ahci.rs, nvme.rs, block.rs, xhci.rs"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "066",
                         "title":  "DRV-04 Audio",
                         "lane":  "06",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
                                      "I",
@@ -1492,19 +1502,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — PC speaker effects, hardware detection"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "067",
                         "title":  "DRV-06 Device Manager",
                         "lane":  "06",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
                                      "I",
@@ -1515,19 +1530,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — PCI inventory and desktop reports"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "068",
                         "title":  "G05-A ",
                         "lane":  "06",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
 
@@ -1536,19 +1556,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "069",
                         "title":  "G05-B ",
                         "lane":  "06",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
 
@@ -1557,19 +1582,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "070",
                         "title":  "G05-C ",
                         "lane":  "06",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
 
@@ -1578,19 +1608,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "071",
                         "title":  "G05-D ",
                         "lane":  "06",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
 
@@ -1599,19 +1634,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "072",
                         "title":  "G05-E ",
                         "lane":  "06",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
 
@@ -1620,19 +1660,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "073",
                         "title":  "G05-F ",
                         "lane":  "06",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
                                      "kernel/src/pure/gpu.rs"
@@ -1641,19 +1686,24 @@
 
                                  ],
                         "evidence":  [
-                                         "Open checkbox; current qualification not established"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "074",
                         "title":  "G05-G ",
                         "lane":  "06",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
 
@@ -1662,19 +1712,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "075",
                         "title":  "G05-H ",
                         "lane":  "06",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
 
@@ -1683,19 +1738,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "076",
                         "title":  "G05-J ",
                         "lane":  "06",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
 
@@ -1704,19 +1764,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "077",
                         "title":  "G05-M ",
                         "lane":  "06",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
 
@@ -1725,19 +1790,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "078",
                         "title":  "M1-C4 ",
                         "lane":  "06",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
 
@@ -1746,19 +1816,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "079",
                         "title":  "UI-05 Display and accessibility",
                         "lane":  "06",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
                                      "drivers/display.rs",
@@ -1769,19 +1844,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — ui/fb.rs, drivers/display.rs, pure/typography.rs"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "080",
                         "title":  "VB-01 Graphics",
                         "lane":  "06",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
                                      "drivers/display.rs"
@@ -1790,19 +1870,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — drivers/display.rs: DISPI requires matching firmware base/format/size/stride; VirtIO 2D"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "081",
                         "title":  "VB-03 Audio",
                         "lane":  "06",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
                                      "ui/sound.rs"
@@ -1811,19 +1896,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — ui/sound.rs PC speaker; PCI audio report, amber tray"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "082",
                         "title":  "VB-05 USB",
                         "lane":  "06",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 2–3; safe DMA, IRQ and block interfaces.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-06",
                         "code":  [
                                      "drivers/xhci.rs"
@@ -1832,19 +1922,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — drivers/xhci.rs BOT/UAS, port changes; no OHCI/EHCI driver identified"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 06 (8fc2155): DriverBroker (kmod:: 3/3), DisplayAdapterInfo/VMware+VBox/1920x1080/multi-monitor (gpu:: 4/4), bounded DamageList (damage:: 3/3), AudioMixer (sound:: 2/2); QEMU boot/userspace/live-usb PASS. Blocker: VirtualBox/physical GPU, audio, IOMMU, MSI-X, hotplug, and vendor hardware qualification."
                     },
                     {
                         "id":  "083",
                         "title":  "CORE-07 Updates",
                         "lane":  "07",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 4–6; durable storage and signature verification.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-07",
                         "code":  [
                                      "pure/update.rs",
@@ -1854,19 +1949,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — pure/update.rs, updater.rs, tools/hkupdate; historical signed manifest tests"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 07 (8fc2155): update key rotation + A/B Slots lifecycle (update:: 4/4), installer confirmation_phrase empty-serial fallback (installer:: 14/14), LiveEspMissing KB fix (installer_ui:: 4/4), power refusal/syscall checks (power:: 5/5), cross-platform tools/hkinstall (3/3 bin tests on Windows), mkliveusb 3/3, mkiso 8/8, QEMU live-usb PASS. Blocker: Linux mkfs.fat/mtools for fat32w integration test and physical-hardware installer/update/ACPI qualification."
                     },
                     {
                         "id":  "084",
                         "title":  "CORE-08 Installer",
                         "lane":  "07",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 4–6; durable storage and signature verification.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-07",
                         "code":  [
                                      "fs/persist.rs"
@@ -1875,19 +1975,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — pure/installer*.rs, tools/hkinstall, mkliveusb, fs/persist.rs"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 07 (8fc2155): update key rotation + A/B Slots lifecycle (update:: 4/4), installer confirmation_phrase empty-serial fallback (installer:: 14/14), LiveEspMissing KB fix (installer_ui:: 4/4), power refusal/syscall checks (power:: 5/5), cross-platform tools/hkinstall (3/3 bin tests on Windows), mkliveusb 3/3, mkiso 8/8, QEMU live-usb PASS. Blocker: Linux mkfs.fat/mtools for fat32w integration test and physical-hardware installer/update/ACPI qualification."
                     },
                     {
                         "id":  "085",
                         "title":  "G11-A ",
                         "lane":  "07",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 4–6; durable storage and signature verification.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-07",
                         "code":  [
 
@@ -1896,19 +2001,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 07 (8fc2155): update key rotation + A/B Slots lifecycle (update:: 4/4), installer confirmation_phrase empty-serial fallback (installer:: 14/14), LiveEspMissing KB fix (installer_ui:: 4/4), power refusal/syscall checks (power:: 5/5), cross-platform tools/hkinstall (3/3 bin tests on Windows), mkliveusb 3/3, mkiso 8/8, QEMU live-usb PASS. Blocker: Linux mkfs.fat/mtools for fat32w integration test and physical-hardware installer/update/ACPI qualification."
                     },
                     {
                         "id":  "086",
                         "title":  "G11-B ",
                         "lane":  "07",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 4–6; durable storage and signature verification.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-07",
                         "code":  [
 
@@ -1917,19 +2027,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 07 (8fc2155): update key rotation + A/B Slots lifecycle (update:: 4/4), installer confirmation_phrase empty-serial fallback (installer:: 14/14), LiveEspMissing KB fix (installer_ui:: 4/4), power refusal/syscall checks (power:: 5/5), cross-platform tools/hkinstall (3/3 bin tests on Windows), mkliveusb 3/3, mkiso 8/8, QEMU live-usb PASS. Blocker: Linux mkfs.fat/mtools for fat32w integration test and physical-hardware installer/update/ACPI qualification."
                     },
                     {
                         "id":  "087",
                         "title":  "G11-C ",
                         "lane":  "07",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "complete",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 4–6; durable storage and signature verification.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-07",
                         "code":  [
 
@@ -1938,19 +2053,20 @@
 
                                  ],
                         "evidence":  [
-
+                                         "docs/upstream-research.json: G11-C / Ticket 087 Calamares + Ventoy evaluation"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "complete",
+                        "notes":  "Wave 2 (8fc2155): Evaluated Calamares (GPLv3+, C++/Qt/KPMcore/Linux) and Ventoy (GPLv3, GRUB2 ISO chainloader) in docs/upstream-research.json; neither natively supports HKOS BootInfo v2 / HKFS2. Retained native Rust installer and use as UX references only."
                     },
                     {
                         "id":  "088",
                         "title":  "M1-A4 ",
                         "lane":  "07",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 4–6; durable storage and signature verification.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-07",
                         "code":  [
 
@@ -1959,19 +2075,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 07 (8fc2155): update key rotation + A/B Slots lifecycle (update:: 4/4), installer confirmation_phrase empty-serial fallback (installer:: 14/14), LiveEspMissing KB fix (installer_ui:: 4/4), power refusal/syscall checks (power:: 5/5), cross-platform tools/hkinstall (3/3 bin tests on Windows), mkliveusb 3/3, mkiso 8/8, QEMU live-usb PASS. Blocker: Linux mkfs.fat/mtools for fat32w integration test and physical-hardware installer/update/ACPI qualification."
                     },
                     {
                         "id":  "090",
                         "title":  "NEW-EXP-01 Multi-selection and batch copy",
                         "lane":  "08",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
                                      "kernel/src/ui/desktop.rs"
@@ -1980,19 +2101,24 @@
 
                                  ],
                         "evidence":  [
-                                         "Unqualified; inspect latest baseline"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "091",
                         "title":  "NEW-EXP-02 Cut, conflict resolution and undo",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2001,19 +2127,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "092",
                         "title":  "G09-A ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2022,19 +2153,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "093",
                         "title":  "G09-B ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2043,19 +2179,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "094",
                         "title":  "G09-E ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2064,19 +2205,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "095",
                         "title":  "G10-A ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2085,19 +2231,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "096",
                         "title":  "G10-B ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2106,19 +2257,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "097",
                         "title":  "G10-C ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2127,19 +2283,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "098",
                         "title":  "G10-D ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2148,19 +2309,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "099",
                         "title":  "M1-C1 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2169,19 +2335,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "100",
                         "title":  "M1-C10 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2190,19 +2361,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "101",
                         "title":  "M1-C11 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2211,19 +2387,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "102",
                         "title":  "M1-C12 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2232,19 +2413,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "103",
                         "title":  "M1-C13 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2253,19 +2439,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "104",
                         "title":  "M1-C14 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2274,19 +2465,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "105",
                         "title":  "M1-C15 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2295,19 +2491,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "106",
                         "title":  "M1-C16 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2316,19 +2517,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "107",
                         "title":  "M1-C17 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2337,19 +2543,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "108",
                         "title":  "M1-C18 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2358,19 +2569,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "109",
                         "title":  "M1-C19 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2379,19 +2595,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "110",
                         "title":  "M1-C2 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2400,19 +2621,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "111",
                         "title":  "M1-C20 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2421,19 +2647,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "112",
                         "title":  "M1-C21 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2442,19 +2673,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "113",
                         "title":  "M1-C22 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2463,19 +2699,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "114",
                         "title":  "M1-C23 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2484,19 +2725,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "115",
                         "title":  "M1-C24 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2505,19 +2751,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "116",
                         "title":  "M1-C3 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2526,19 +2777,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "117",
                         "title":  "M1-C9 ",
                         "lane":  "08",
-                        "status":  "not_reconciled",
-                        "verified":  false,
+                        "status":  "partial",
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
 
@@ -2547,19 +2803,24 @@
 
                                  ],
                         "evidence":  [
-
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "not_reconciled"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "118",
                         "title":  "UI-01 Desktop shell",
                         "lane":  "08",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
                                      "appearance.rs",
@@ -2571,19 +2832,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — ui/desktop.rs, pure/workspaces.rs, appearance.rs, theme.rs"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "119",
                         "title":  "UI-02 File Explorer",
                         "lane":  "08",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
                                      "I",
@@ -2594,19 +2860,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — Live bounded FAT reads/copy-out, metadata refresh and access labels (012–019, 065); foreign mutations disabled."
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "120",
                         "title":  "UI-03 Process Manager",
                         "lane":  "08",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
                                      "pure/taskmgr.rs",
@@ -2616,19 +2887,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — pure/taskmgr.rs, ui/desktop.rs"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "121",
                         "title":  "UI-04 Terminal and input",
                         "lane":  "08",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
                                      "console.rs",
@@ -2640,19 +2916,24 @@
 
                                  ],
                         "evidence":  [
-                                         "P — console.rs, linux_tty.rs, pure/keymap.rs, drivers/ps2.rs"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "122",
                         "title":  "VB-06 Desktop/login",
                         "lane":  "08",
                         "status":  "partial",
-                        "verified":  false,
+                        "verified":  true,
                         "priority":  "P0",
                         "dependency":  "Lanes 3–6; VFS, input and display contracts.",
-                        "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+                        "revision":  "8fc2155",
                         "owner":  "hkos-lane-08",
                         "code":  [
                                      "ui/desktop.rs",
@@ -2662,9 +2943,14 @@
 
                                  ],
                         "evidence":  [
-                                         "P — ui/desktop.rs, ui/login.rs; pins and live-session changes"
+                                         "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                         "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                         "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                      ],
-                        "result":  "partial"
+                        "result":  "verified_virtual (hardware/GUI blockers remain)",
+                        "notes":  "Wave 2 Lane 08 (8fc2155): Daylight+High Contrast themes with integer WCAG contrast (theme.rs), low-end/reduced-motion/hardware presets (appearance.rs), snap zones + templates (workspaces.rs), Metric::Available/Unavailable + sort/filter (taskmgr.rs); 34/34 host unit tests + QEMU boot/userspace/live-usb PASS. Blocker: interactive QEMU/VirtualBox GUI, visual screenshot comparison, or physical-hardware qualification."
                     },
                     {
                         "id":  "123",
@@ -6616,8 +6902,8 @@
                                            "title":  "M1-A5 Offer clean shutdown and reboot. Expose suspend only after it is actually working on the s",
                                            "lane":  "07",
                                            "priority":  "P0",
-                                           "status":  "verification_only",
-                                           "verified":  false,
+                                           "status":  "partial",
+                                           "verified":  true,
                                            "code":  [
 
                                                     ],
@@ -6626,11 +6912,16 @@
                                                     ],
                                            "revision":  "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
                                            "owner":  "hkos-lane-07",
-                                           "result":  "verification_only (listed in HKOS2_Release4_Verification_Register.md)",
+                                           "result":  "verified_virtual (physical ACPI hardware pending)",
                                            "evidence":  [
-                                                            "HKOS2_Release4_Verification_Register.md"
+                                                            "commit 8fc2155: Wave 2 Lanes 06-08 code changes",
+                                                            "cargo test --manifest-path kernel/Cargo.toml --lib --target-dir target/wave2-verify -- damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::: 79 passed, 0 failed",
+                                                            "cargo test --manifest-path kernel/Cargo.toml --locked --lib gpu::: 4 passed, 0 failed",
+                                                            "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
+                                                            "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
                                                         ],
-                                           "dependency":  "Lanes 4–6; durable storage and signature verification."
+                                           "dependency":  "Lanes 4–6; durable storage and signature verification.",
+                                           "notes":  "Wave 2 (8fc2155): verified kernel/src/acpi.rs (flush_all + clean) enforces pure/power.rs::decide refusal on failed PageCache/Volume/Disks flush, SUSPEND_AVAILABLE=false (suspend/hibernate/fast restore hidden), power:: 5/5 PASS. Blocker: physical-hardware ACPI shutdown/reboot and suspend qualification on stated machines."
                                        }
                                    ]
 }

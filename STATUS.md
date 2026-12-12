@@ -1077,3 +1077,14 @@ Pure memory BAR extent preflight validates supplied lengths, alignment, overflow
   - Lane 12: `kernel --lib` (`fat32w foreignfs linuxfs ntfs_`) **46/46** passed (2 ignored), `experimental-ntfs-write` **33/33** passed (1 ignored), `ntfs-write-test` **34/34** passed (1 ignored), `python tools/ntfs-eval/test_interoperability.py` **4/4** OK; bare-metal `cargo check` exit 0.
 - **QEMU verification (`.\scripts\build.ps1 -Profile debug` + `-NoBuild`):** **6/6** passed (`test-boot.ps1`, `test-storage.ps1` 8/8, `test-nvme.ps1` 2/2, `test-usb.ps1`, `test-tcp.ps1`, `test-security.ps1` hw + ASLR + degraded — all `exit=0`).
 - **Wave 1 ticket counts (34 total):** **11 complete** (`044`–`049`, `052`, `054`, `056`, `057`, `062`), **20 partial** (`050`, `051`, `053`, `055`, `058`–`061`, `063`, `201`–`210`, `214`), **3 blocked** (`211`, `212`, `213` — HKCrypt block-layer encryption and M2-D parent gate).
+
+## Wave 2 integrated qualification (Lanes 06, 07, 08 — Tickets 064–122, incl. verification-only 089) (2026-12-12)
+
+- **Commit:** `8fc2155` (`kernel/src/lib.rs`, `kernel/src/pure/{appearance,damage,gpu,installer,installer_ui,kmod,power,sound,taskmgr,theme,update,workspaces}.rs`, `tools/hkinstall/{Cargo.lock,src/main.rs}`). Upstream evaluation `087` (`G11-C`, Calamares/Ventoy) recorded in `docs/upstream-research.json`.
+- **Host unit & bare-metal checks:**
+  - Combined Wave 2 `kernel --lib` (`damage:: typography:: sound:: keymap:: events:: kmod:: installer:: installer_ui:: update:: power:: appearance:: theme:: glass:: kinetic_fx:: launcher:: workspaces:: taskmgr:: desktop_entry:: qoi:: png::`): **79/79** passed (`0` failed).
+  - Newly exported `kernel --lib gpu::`: **4/4** passed (`0` failed).
+  - Host tools: `tools/hkinstall` bin unit tests **3/3** passed on Windows (cross-platform `file_read_exact_at`/`file_write_all_at` fix; `tests/fat32w.rs` requires Linux `mkfs.fat`/`mtools`/`fsck.fat`), `tools/mkliveusb` **3/3** passed, `tools/mkiso` **8/8** passed, `tools/hkupdate` and `tools/mkbios` compiled cleanly.
+  - Bare-metal `cargo check` in `kernel/` and `user/`: **PASS** (`exit=0`, `0` errors, `0` warnings).
+- **QEMU verification (`.\scripts\build.ps1 -Profile debug` + `-NoBuild`):** **3/3** passed (`test-boot.ps1` `1280x800` screenshot + `boot-512-4` + `boot-nohpet`, `test-userspace.ps1`, `test-live-usb.ps1` xHCI `usb-storage` + USB keyboard/mouse — all `exit=0`).
+- **Wave 2 ticket counts (59 total: 58 backlog + 1 verification-only `089`):** **1 complete** (`087`), **58 partial** (`064`–`086`, `088`, `089` [verification-only], `090`–`122` — software/host+QEMU verified; VirtualBox/physical hardware and interactive GUI/screenshot blockers remain).

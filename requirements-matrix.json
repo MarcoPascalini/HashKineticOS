@@ -652,5 +652,33 @@
                                                                                        35,
                                                                                        40
                                                                                    ]
-                                                 }
+                                                 },
+    "wave2_lanes06_08_tickets_064_122_qualification":  {
+                                                           "date":  "2026-12-12",
+                                                           "commit":  "8fc2155",
+                                                           "lanes":  [
+                                                                         "06 (064-082)",
+                                                                         "07 (083-089, incl. ver-only 089)",
+                                                                         "08 (090-122)"
+                                                                     ],
+                                                           "host_tests":  {
+                                                                              "kernel_lib_wave2_combined":  "79 passed, 0 failed (verifier-4)",
+                                                                              "kernel_lib_gpu":  "4 passed, 0 failed (exported in kernel/src/lib.rs)",
+                                                                              "tools_hkinstall_bin":  "3 passed, 0 failed (Windows cross-platform fix; fat32w integration requires Linux mkfs.fat/mtools/fsck.fat)",
+                                                                              "tools_mkliveusb":  "3 passed, 0 failed",
+                                                                              "tools_mkiso":  "8 passed, 0 failed",
+                                                                              "bare_metal_kernel_and_user_check":  "PASS (exit 0)"
+                                                                          },
+                                                           "qemu_verification":  {
+                                                                                     "build_debug":  "PASS (exit 0)",
+                                                                                     "test_boot":  "PASS (1280x800 screenshot, boot-512-4, boot-nohpet, exit 0)",
+                                                                                     "test_userspace":  "PASS (exit 0)",
+                                                                                     "test_live_usb":  "PASS (xHCI usb-storage boot + USB keyboard/mouse, exit 0)"
+                                                                                 },
+                                                           "ticket_counts":  {
+                                                                                 "total":  58,
+                                                                                 "complete":  1,
+                                                                                 "partial":  57
+                                                                             }
+                                                       }
 }

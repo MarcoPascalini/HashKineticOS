@@ -298,6 +298,13 @@
       "description": "Locked kernel crypto crates (sha2 0.10.9, chacha20 0.9.1 [chacha20_force_soft], aes 0.8.4 [aes_force_soft], hmac 0.12.1, argon2 0.5.3, ed25519-dalek 2.2.0) plus upstream TLS and signed-update recommendations",
       "license": "MIT OR Apache-2.0 (RustCrypto, tough/tuf); BSD-3-Clause (ed25519-dalek); MIT/Apache-2.0/ISC (rustls)",
       "review": "Evaluated for 062 (G07-C): locked kernel/Cargo.toml RustCrypto + dalek primitives are no_std+alloc and verified by crypto::self_test() KATs. Recommended upstream integrations: rustls 0.23 (no_std+alloc with custom CryptoProvider) for user-space TLS/HTTPS, and TUF (awslabs/tough or tuf) for signed package/OS updates with rollback and freeze protection."
+    },
+    {
+      "repo": "calamares/calamares + ventoy/Ventoy (G11-C / Ticket 087)",
+      "url": "https://github.com/calamares/calamares",
+      "description": "Calamares distribution-independent Linux installer (C++/Qt/KPMcore) and Ventoy multiboot USB creator (GRUB2 ISO chainloader)",
+      "license": "GPL-3.0-or-later (Calamares); GPL-3.0-only (Ventoy)",
+      "review": "Evaluated for 087 (G11-C): Calamares requires C++/Qt/KPMcore and Linux-specific partitioning/mount tooling under GPLv3+, making a direct port unsuitable for HKOS. Ventoy is a GPLv3 GRUB2-based ISO chainloader that does not natively support HKOS's custom BootInfo v2 / HKFS2 boot chain. Retained HKOS's native Rust installer (kernel/src/pure/installer*.rs, tools/hkinstall, tools/mkliveusb) and use Calamares/Ventoy as UX references only."
     }
   ]
 }
