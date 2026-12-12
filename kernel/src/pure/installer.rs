@@ -120,7 +120,7 @@ pub fn summary(d: &DiskIdentity, ex: &Existing, plan: &Plan) -> Vec<String> {
 
 /// Exact phrase the user must type. It binds the action to this device.
 /// Uses the hardware serial; a device that reports none ("(no serial reported)") is named by its model instead.
-pub fn confirmation_phrase(d: &DiskIdentity) -> String { if d.serial.starts_with('(') { format!("INSTALL ON {} {}", d.model, d.sectors) } else { format!("INSTALL ON {} {}", d.serial, d.sectors) } }
+pub fn confirmation_phrase(d: &DiskIdentity) -> String { if d.serial.trim().is_empty() || d.serial.starts_with('(') { format!("INSTALL ON {} {}", d.model, d.sectors) } else { format!("INSTALL ON {} {}", d.serial, d.sectors) } }
 pub fn confirm(d: &DiskIdentity, typed: &str) -> Result<(), PlanError> { if typed.trim() == confirmation_phrase(d) { Ok(()) } else { Err(PlanError::ConfirmationMismatch) } }
 
 fn guid(seed: u32, salt: u8) -> [u8; 16] { let mut g = [0u8; 16]; for i in 0..4 { let mut b = seed.to_le_bytes().to_vec(); b.push(salt); b.push(i as u8); g[i * 4..i * 4 + 4].copy_from_slice(&crc32(&b).to_le_bytes()); } g[7] = (g[7] & 0x0F) | 0x40; g[8] = (g[8] & 0x3F) | 0x80; g }
@@ -431,6 +431,8 @@ mod tests {
         let d = disk(4); assert!(confirm(&d, &confirmation_phrase(&d)).is_ok());
         assert_eq!(confirm(&d, "yes"), Err(PlanError::ConfirmationMismatch));
         assert_eq!(confirm(&DiskIdentity { serial: "OTHER".into(), ..d.clone() }, &confirmation_phrase(&d)), Err(PlanError::ConfirmationMismatch));
+        let no_ser = DiskIdentity { serial: "  ".into(), ..d.clone() };
+        assert_eq!(confirmation_phrase(&no_ser), format!("INSTALL ON {} {}", no_ser.model, no_ser.sectors));
     }
     #[test] fn interruption_at_every_sector_leaves_old_or_new_table() {
         let d = DiskIdentity { sectors: 1 << 21, ..disk(1) };

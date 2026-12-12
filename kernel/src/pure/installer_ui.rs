@@ -112,7 +112,7 @@ const KB: &[Entry] = &[
     Entry { keys: &["sharedesp", "dirty", "noslot", "nodirslot", "efi system", "dual"], cause: "HKOS shares the existing EFI System Partition by adding only \\EFI\\HKOS. It refuses if that partition is not clean FAT32 (e.g. Windows Fast Startup or a crash left it marked dirty), is full, or already has an \\EFI\\HKOS folder it did not create.", steps: "Nothing was written. In Windows turn off Fast Startup and shut down fully (or run chkdsk on the EFI partition); free space if it is full; then retry." },
     Entry { keys: &["bootcodeinuse", "grub", "boot code"], cause: "Another boot loader (often GRUB) already uses this disk's legacy BIOS boot code.", steps: "Nothing was written. HKOS installs UEFI-only here; choose the disk again (BIOS boot is skipped automatically) or use a separate disk for BIOS boot." },
     Entry { keys: &["biospayload"], cause: "The live USB has no legacy BIOS loader to copy.", steps: "Rebuild the live USB with the current mkliveusb, which includes HKBIOS.BIN." },
-    Entry { keys: &["livespmissing", "live usb esp"], cause: "HKOS copies its boot files from the live USB, but no HKOS live USB boot partition was found.", steps: "Start HKOS from the live USB made by mkliveusb, then run the installer; nothing was written." },
+    Entry { keys: &["liveespmissing", "live usb esp"], cause: "HKOS copies its boot files from the live USB, but no HKOS live USB boot partition was found.", steps: "Start HKOS from the live USB made by mkliveusb, then run the installer; nothing was written." },
     Entry { keys: &["devicechanged", "changed"], cause: "The disk no longer matches what you reviewed (it was changed, replaced or written since the scan).", steps: "Nothing was written. Go back, let HKOS rescan, and review the new layout." },
     Entry { keys: &["verify", "fsck", "readback"], cause: "The data read back from the disk did not match what was written.", steps: "Treat the disk as unreliable: check cable/port, then rerun the installer; if it fails again use another disk." },
     Entry { keys: &["live usb", "live medium"], cause: "You selected the USB stick HKOS is running from.", steps: "Choose the internal disk instead." },
@@ -163,6 +163,7 @@ mod tests {
     #[test] fn offline_help_matches_descriptions() {
         assert!(explain("it says write error on disk").contains("cable"));
         assert!(explain("PC won't start after install").contains("UEFI"));
+        assert!(explain("LiveEspMissing: start the installer from the HKOS live USB").contains("mkliveusb"));
         assert!(explain("zzz").contains("No known match"));
     }
 }

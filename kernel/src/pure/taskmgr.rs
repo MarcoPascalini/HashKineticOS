@@ -31,6 +31,46 @@ pub fn may_end(caller_uid: u32, target_uid: u32, pid: u64) -> bool { pid > 1 && 
 /// "12.5 %" style text from permille.
 pub fn pct_text(p: u32) -> String { alloc::format!("{}.{} %", p / 10, p % 10) }
 
+/// Distinguishes unavailable hardware/OS counters from an actual zero measurement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Metric { Available(u64), Unavailable }
+
+/// Format a metric with unit, rendering "N/A" when unavailable.
+pub fn format_metric(m: Metric, unit: &str) -> String {
+    match m {
+        Metric::Available(v) if unit.is_empty() => alloc::format!("{}", v),
+        Metric::Available(v) => alloc::format!("{} {}", v, unit),
+        Metric::Unavailable => String::from("N/A"),
+    }
+}
+
+/// Sortable columns in Process Manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortKey { Cpu, Memory, Pid, Name }
+
+/// Sort rows in place by the selected column, breaking ties by pid ascending.
+pub fn sort_rows(rows: &mut [Row], key: SortKey, desc: bool) {
+    rows.sort_by(|a, b| {
+        let ord = match key {
+            SortKey::Cpu => a.cpu_permille.cmp(&b.cpu_permille),
+            SortKey::Memory => a.mem_bytes.cmp(&b.mem_bytes),
+            SortKey::Pid => a.pid.cmp(&b.pid),
+            SortKey::Name => a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()),
+        };
+        let ord = if desc { ord.reverse() } else { ord };
+        ord.then(a.pid.cmp(&b.pid))
+    });
+}
+
+/// Case-insensitive filter by process name or PID substring.
+pub fn filter_rows(rows: &[Row], query: &str) -> Vec<Row> {
+    let q = query.trim().to_ascii_lowercase();
+    if q.is_empty() { return rows.to_vec(); }
+    rows.iter().filter(|r| {
+        r.name.to_ascii_lowercase().contains(&q) || alloc::format!("{}", r.pid).contains(&q)
+    }).cloned().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -44,4 +84,21 @@ mod tests {
     }
     #[test] fn reused_pid_counts_from_zero() { assert_eq!(rows(&[(7, 500)], &[p(7, 0, 30, 0)], 100, 1)[0].cpu_permille, 300); }
     #[test] fn end_task_rules() { assert!(may_end(1000, 1000, 5)); assert!(may_end(0, 1000, 5)); assert!(!may_end(1001, 1000, 5)); assert!(!may_end(0, 0, 1)); assert!(!may_end(0, 0, 0)); }
+    #[test] fn metrics_distinguish_unavailable_from_zero() {
+        assert_eq!(format_metric(Metric::Unavailable, "B/s"), "N/A");
+        assert_eq!(format_metric(Metric::Available(0), "B/s"), "0 B/s");
+        assert_eq!(format_metric(Metric::Available(42), ""), "42");
+    }
+    #[test] fn sort_and_filter_rows() {
+        let mut r = rows(&[], &[p(10, 1000, 10, 8), p(2, 1000, 50, 2), p(5, 1000, 20, 4)], 100, 1);
+        sort_rows(&mut r, SortKey::Memory, true);
+        assert_eq!(r.iter().map(|x| x.pid).collect::<Vec<_>>(), [10, 5, 2]);
+        sort_rows(&mut r, SortKey::Pid, false);
+        assert_eq!(r.iter().map(|x| x.pid).collect::<Vec<_>>(), [2, 5, 10]);
+        let f = filter_rows(&r, "P10");
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].pid, 10);
+        assert_eq!(filter_rows(&r, "5").len(), 1);
+        assert_eq!(filter_rows(&r, "").len(), 3);
+    }
 }

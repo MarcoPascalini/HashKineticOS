@@ -123,6 +123,194 @@ impl ModuleTable {
     pub fn list(&self) -> Vec<&ModuleRecord> {
         self.modules.values().collect()
     }
+
+    pub fn mark_failed(&mut self, name: &str) -> Result<(), KmodError> {
+        let m = self.modules.get_mut(name).ok_or(KmodError::NotFound)?;
+        m.state = ModuleState::Failed;
+        Ok(())
+    }
+}
+
+/// Driver execution family (G05-A / G05-E). Concurrent families may bind different devices,
+/// never the same PCI function simultaneously without an explicit filter/share model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DriverFamily {
+    Native,
+    LinuxCompat,
+    WindowsCompat,
+}
+
+/// Explicit IOMMU DMA isolation policy (G05-H). Never silently claim isolation when unavailable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IommuPolicy {
+    HardwareIsolated { domain_id: u32 },
+    RestrictedFallback,
+}
+
+/// PCI bus/device/function address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PciAddress {
+    pub bus: u8,
+    pub device: u8,
+    pub function: u8,
+}
+
+/// Reserved PCI BAR MMIO/PIO range (G05-G).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PciBarRange {
+    pub bar_index: u8,
+    pub base: u64,
+    pub size: u64,
+}
+
+impl PciBarRange {
+    pub fn is_valid(&self) -> bool {
+        self.size > 0 && self.base.checked_add(self.size).is_some()
+    }
+
+    pub fn overlaps(&self, other: &Self) -> bool {
+        if !self.is_valid() || !other.is_valid() {
+            return false;
+        }
+        let a_end = self.base + self.size;
+        let b_end = other.base + other.size;
+        self.base < b_end && other.base < a_end
+    }
+}
+
+/// Per-device matching rule for the driver broker (G05-A).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DriverMatchRule {
+    pub vendor_id: Option<u16>,
+    pub device_id: Option<u16>,
+    pub class: Option<u8>,
+    pub subclass: Option<u8>,
+}
+
+impl DriverMatchRule {
+    pub fn matches(&self, vendor_id: u16, device_id: u16, class: u8, subclass: u8) -> bool {
+        self.vendor_id.map_or(true, |v| v == vendor_id)
+            && self.device_id.map_or(true, |d| d == device_id)
+            && self.class.map_or(true, |c| c == class)
+            && self.subclass.map_or(true, |s| s == subclass)
+    }
+}
+
+/// Active device ownership record managed by `DriverBroker`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceBinding {
+    pub addr: PciAddress,
+    pub driver: String,
+    pub family: DriverFamily,
+    pub bars: Vec<PciBarRange>,
+    pub irq_vector: Option<u8>,
+    pub iommu: IommuPolicy,
+    pub enabled: bool,
+    pub previous_driver: Option<(String, DriverFamily)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrokerError {
+    AlreadyBound,
+    BarConflict,
+    InvalidBar,
+    NotBound,
+    NoRollbackTarget,
+}
+
+/// Arbitrates single device ownership, PCI BAR reservations, IRQ routing metadata,
+/// IOMMU policy, safe enable/disable, and driver update/rollback (DRV-06, G05-A/E/G/H).
+#[derive(Default)]
+pub struct DriverBroker {
+    bindings: BTreeMap<PciAddress, DeviceBinding>,
+}
+
+impl DriverBroker {
+    pub const fn new() -> Self {
+        Self { bindings: BTreeMap::new() }
+    }
+
+    pub fn bind_device(
+        &mut self,
+        addr: PciAddress,
+        driver: &str,
+        family: DriverFamily,
+        bars: &[PciBarRange],
+        irq_vector: Option<u8>,
+        iommu: IommuPolicy,
+    ) -> Result<(), BrokerError> {
+        if self.bindings.contains_key(&addr) {
+            return Err(BrokerError::AlreadyBound);
+        }
+        for (i, bar) in bars.iter().enumerate() {
+            if !bar.is_valid() {
+                return Err(BrokerError::InvalidBar);
+            }
+            for other in &bars[i + 1..] {
+                if bar.overlaps(other) {
+                    return Err(BrokerError::BarConflict);
+                }
+            }
+            for existing in self.bindings.values() {
+                if existing.bars.iter().any(|b| bar.overlaps(b)) {
+                    return Err(BrokerError::BarConflict);
+                }
+            }
+        }
+        self.bindings.insert(
+            addr,
+            DeviceBinding {
+                addr,
+                driver: String::from(driver),
+                family,
+                bars: bars.to_vec(),
+                irq_vector,
+                iommu,
+                enabled: true,
+                previous_driver: None,
+            },
+        );
+        Ok(())
+    }
+
+    pub fn unbind_device(&mut self, addr: PciAddress) -> Result<DeviceBinding, BrokerError> {
+        self.bindings.remove(&addr).ok_or(BrokerError::NotBound)
+    }
+
+    pub fn set_enabled(&mut self, addr: PciAddress, enabled: bool) -> Result<(), BrokerError> {
+        let b = self.bindings.get_mut(&addr).ok_or(BrokerError::NotBound)?;
+        b.enabled = enabled;
+        Ok(())
+    }
+
+    pub fn update_driver(
+        &mut self,
+        addr: PciAddress,
+        new_driver: &str,
+        new_family: DriverFamily,
+    ) -> Result<(), BrokerError> {
+        let b = self.bindings.get_mut(&addr).ok_or(BrokerError::NotBound)?;
+        b.previous_driver = Some((b.driver.clone(), b.family));
+        b.driver = String::from(new_driver);
+        b.family = new_family;
+        Ok(())
+    }
+
+    pub fn rollback_driver(&mut self, addr: PciAddress) -> Result<(), BrokerError> {
+        let b = self.bindings.get_mut(&addr).ok_or(BrokerError::NotBound)?;
+        let (prev_name, prev_family) = b.previous_driver.take().ok_or(BrokerError::NoRollbackTarget)?;
+        b.driver = prev_name;
+        b.family = prev_family;
+        Ok(())
+    }
+
+    pub fn get(&self, addr: PciAddress) -> Option<&DeviceBinding> {
+        self.bindings.get(&addr)
+    }
+
+    pub fn list(&self) -> Vec<&DeviceBinding> {
+        self.bindings.values().collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,5 +380,51 @@ mod tests {
         assert_eq!(validate_elf64_module(&elf), Ok(ModuleElfSummary { sections: 1, total_bytes: 128 }));
         elf[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC rejected
         assert_eq!(validate_elf64_module(&elf), Err(KmodError::NotRelocatable));
+    }
+
+    #[test]
+    fn broker_enforces_single_owner_bar_isolation_and_rollback() {
+        let mut broker = DriverBroker::new();
+        let gpu = PciAddress { bus: 0, device: 2, function: 0 };
+        let nic = PciAddress { bus: 0, device: 3, function: 0 };
+        let audio = PciAddress { bus: 0, device: 4, function: 0 };
+
+        let gpu_bar = [PciBarRange { bar_index: 0, base: 0xfe00_0000, size: 0x10_0000 }];
+        broker.bind_device(gpu, "virtio_gpu", DriverFamily::Native, &gpu_bar, Some(34), IommuPolicy::HardwareIsolated { domain_id: 1 }).unwrap();
+
+        // Competing driver on same function is rejected.
+        assert_eq!(
+            broker.bind_device(gpu, "linux_drm", DriverFamily::LinuxCompat, &gpu_bar, Some(34), IommuPolicy::RestrictedFallback),
+            Err(BrokerError::AlreadyBound)
+        );
+
+        // Overlapping BAR on a different device is rejected and leaves no partial binding.
+        let bad_bar = [PciBarRange { bar_index: 0, base: 0xfe08_0000, size: 0x1_0000 }];
+        assert_eq!(
+            broker.bind_device(nic, "e1000", DriverFamily::LinuxCompat, &bad_bar, Some(35), IommuPolicy::RestrictedFallback),
+            Err(BrokerError::BarConflict)
+        );
+        assert!(broker.get(nic).is_none());
+
+        // Concurrent driver families on distinct devices with non-overlapping BARs succeed.
+        let nic_bar = [PciBarRange { bar_index: 0, base: 0xfebc_0000, size: 0x2_0000 }];
+        let audio_bar = [PciBarRange { bar_index: 0, base: 0xfebe_0000, size: 0x4000 }];
+        broker.bind_device(nic, "linux_e1000", DriverFamily::LinuxCompat, &nic_bar, Some(35), IommuPolicy::RestrictedFallback).unwrap();
+        broker.bind_device(audio, "win_hda", DriverFamily::WindowsCompat, &audio_bar, Some(36), IommuPolicy::RestrictedFallback).unwrap();
+        assert_eq!(broker.get(nic).unwrap().iommu, IommuPolicy::RestrictedFallback);
+
+        // Safe enable/disable, update, and rollback.
+        broker.set_enabled(nic, false).unwrap();
+        assert!(!broker.get(nic).unwrap().enabled);
+        broker.update_driver(nic, "hk_e1000", DriverFamily::Native).unwrap();
+        assert_eq!(broker.get(nic).unwrap().driver, "hk_e1000");
+        broker.rollback_driver(nic).unwrap();
+        assert_eq!(broker.get(nic).unwrap().driver, "linux_e1000");
+        assert_eq!(broker.get(nic).unwrap().family, DriverFamily::LinuxCompat);
+
+        // Matching rule check.
+        let rule = DriverMatchRule { vendor_id: Some(0x1af4), device_id: None, class: Some(0x03), subclass: None };
+        assert!(rule.matches(0x1af4, 0x1050, 0x03, 0x00));
+        assert!(!rule.matches(0x8086, 0x1050, 0x03, 0x00));
     }
 }

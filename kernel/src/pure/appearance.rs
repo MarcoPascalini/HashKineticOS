@@ -36,6 +36,20 @@ impl Appearance {
         }
         a.clamp()
     }
+    /// Low-end / reduced-motion preset: disables blur, animations and focus dimming.
+    pub fn low_end() -> Self {
+        Appearance { opacity: 95, blur: 0, text_scale: 100, animations: false, dock: false, developer: false, widgets: false, focus: false, sounds: true }
+    }
+    /// Apply reduced-motion preference while preserving user layout choices.
+    pub fn reduced_motion(mut self) -> Self {
+        self.animations = false;
+        self.blur = 0;
+        self
+    }
+    /// Select default appearance for hardware profile (automatically reduces effects on low-end systems).
+    pub fn for_hardware(ram_mb: u64, cpus: usize) -> Self {
+        if ram_mb < 512 || cpus <= 1 { Self::low_end() } else { Self::default() }
+    }
     /// Glass tint alpha 0..=255 from the opacity percentage.
     pub fn alpha(&self) -> u32 { self.opacity as u32 * 255 / 100 }
     /// Next text scale step (wraps around).
@@ -52,5 +66,17 @@ impl Appearance {
         assert!(!b.dock && !b.developer && b.widgets && b.focus && b.sounds);
         assert_eq!(Appearance::default().alpha(), 191);
         assert_eq!(a.next_scale(true), 200); assert_eq!(Appearance::default().next_scale(false), 100);
+    }
+    #[test] fn low_end_and_reduced_motion_presets() {
+        let low = Appearance::for_hardware(256, 4);
+        assert_eq!(low, Appearance::low_end());
+        assert_eq!(low.blur, 0);
+        assert!(!low.animations && !low.focus);
+        assert_eq!(Appearance::for_hardware(2048, 1), Appearance::low_end());
+        assert_eq!(Appearance::for_hardware(2048, 4), Appearance::default());
+        let rm = Appearance::default().reduced_motion();
+        assert_eq!(rm.blur, 0);
+        assert!(!rm.animations);
+        assert_eq!(rm.widgets, Appearance::default().widgets);
     }
 }

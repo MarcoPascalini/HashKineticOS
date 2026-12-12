@@ -11,11 +11,43 @@ pub struct Colors {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Theme { pub name: String, pub version: u32, pub colors: Colors }
 
-/// Kinetic Glass — Midnight (approved palette).
+/// Kinetic Glass — Midnight (approved dark palette).
 pub const MIDNIGHT: Colors = Colors {
     background: 0x0B1220, surface: 0x142D48, accent: 0x06B6D4, accent2: 0x6354B8,
     text: 0xF1F5F9, text2: 0xB8CBDD, success: 0x10B981, warning: 0xF59E0B, error: 0xEF4444,
 };
+/// Kinetic Glass — Daylight (accessible light palette).
+pub const DAYLIGHT: Colors = Colors {
+    background: 0xF1F5F9, surface: 0xFFFFFF, accent: 0x0284C7, accent2: 0x4F46E5,
+    text: 0x0F172A, text2: 0x334155, success: 0x047857, warning: 0xB45309, error: 0xB91C1C,
+};
+/// Kinetic Glass — High Contrast (WCAG AAA-oriented dark palette).
+pub const HIGH_CONTRAST: Colors = Colors {
+    background: 0x000000, surface: 0x111827, accent: 0x38BDF8, accent2: 0xC084FC,
+    text: 0xFFFFFF, text2: 0xE2E8F0, success: 0x4ADE80, warning: 0xFACC15, error: 0xF87171,
+};
+
+/// Integer relative luminance approximation (0..=1000) for soft-float kernel use.
+pub fn luminance_permille(rgb: u32) -> u32 {
+    let r = (rgb >> 16) & 0xFF;
+    let g = (rgb >> 8) & 0xFF;
+    let b = rgb & 0xFF;
+    // Rec. 709 luma weights (2126, 7152, 722) scaled to 0..=1000.
+    (r * 2126 + g * 7152 + b * 722) / 2550
+}
+
+/// Integer contrast ratio * 10 (e.g. 45 == 4.5:1) between two 0xRRGGBB colors.
+pub fn contrast_ratio_x10(fg: u32, bg: u32) -> u32 {
+    let l1 = luminance_permille(fg);
+    let l2 = luminance_permille(bg);
+    let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+    ((hi + 50) * 10) / (lo + 50)
+}
+
+/// Returns true when `fg` on `bg` meets >= 4.5:1 accessible contrast.
+pub fn is_accessible_contrast(fg: u32, bg: u32) -> bool {
+    contrast_ratio_x10(fg, bg) >= 45
+}
 const KEYS: [&str; 9] = ["background", "surface", "accent", "accent2", "text", "text2", "success", "warning", "error"];
 impl Colors {
     fn get(&self, i: usize) -> u32 { [self.background, self.surface, self.accent, self.accent2, self.text, self.text2, self.success, self.warning, self.error][i] }
@@ -23,6 +55,19 @@ impl Colors {
 }
 impl Theme {
     pub fn midnight() -> Theme { Theme { name: "Kinetic Glass Midnight".into(), version: 1, colors: MIDNIGHT } }
+    pub fn daylight() -> Theme { Theme { name: "Kinetic Glass Daylight".into(), version: 1, colors: DAYLIGHT } }
+    pub fn high_contrast() -> Theme { Theme { name: "Kinetic Glass High Contrast".into(), version: 1, colors: HIGH_CONTRAST } }
+    pub fn by_name(name: &str) -> Theme {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "daylight" | "light" => Theme::daylight(),
+            "high_contrast" | "high-contrast" | "hc" => Theme::high_contrast(),
+            _ => Theme::midnight(),
+        }
+    }
+    pub fn with_accent(mut self, accent: u32) -> Self {
+        self.colors.accent = accent & 0x00FF_FFFF;
+        self
+    }
     /// JSON form used for theme files (`{"name":..,"version":..,"colors":{..}}`).
     pub fn to_json(&self) -> String {
         let mut s = format!("{{\n  \"name\": \"{}\",\n  \"version\": {},\n  \"colors\": {{\n", self.name, self.version);
@@ -58,5 +103,15 @@ impl Theme {
         assert_eq!(Theme::from_json(&t.to_json()), t);
         let b = Theme::from_json("{\"accent\": \"#XYZ\", \"error\": \"#00FF00\", \"bogus\": 1}");
         assert_eq!((b.colors.accent, b.colors.error), (0x06B6D4, 0x00FF00));
+    }
+    #[test] fn palettes_meet_accessible_contrast_and_select_by_name() {
+        for t in [Theme::midnight(), Theme::daylight(), Theme::high_contrast()] {
+            assert!(is_accessible_contrast(t.colors.text, t.colors.background), "bg contrast for {}", t.name);
+            assert!(is_accessible_contrast(t.colors.text, t.colors.surface), "surface contrast for {}", t.name);
+        }
+        assert_eq!(Theme::by_name("light"), Theme::daylight());
+        assert_eq!(Theme::by_name("high-contrast"), Theme::high_contrast());
+        assert_eq!(Theme::by_name("unknown"), Theme::midnight());
+        assert_eq!(Theme::midnight().with_accent(0xFF112233).colors.accent, 0x112233);
     }
 }

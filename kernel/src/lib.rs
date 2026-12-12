@@ -26,6 +26,7 @@ extern crate alloc;
 #[path = "pure/win32_gui.rs"] pub mod win32_gui;
 #[path = "pure/win_fmt.rs"] pub mod win_fmt;
 #[path = "pure/glass.rs"] pub mod glass;
+#[path = "pure/gpu.rs"] pub mod gpu;
 #[path = "pure/damage.rs"] pub mod damage;
 #[path = "pure/typography.rs"] pub mod typography;
 #[path = "pure/appearance.rs"] pub mod appearance;

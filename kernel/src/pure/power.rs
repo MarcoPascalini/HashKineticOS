@@ -29,6 +29,11 @@ pub fn refusal_text(s: Step) -> &'static str { match s {
         assert_eq!(decide(Op::Restart, true, false, true), Decision::Refuse(Step::Volume));
         assert_eq!(decide(Op::Shutdown, true, true, false), Decision::Refuse(Step::Disks));
     }
-    #[test] fn unknown_power_requests_are_rejected() { assert_eq!(op_from_syscall(2), None); assert_eq!(op_from_syscall(1), Some(Op::Restart)); }
+    #[test] fn unknown_power_requests_are_rejected() { assert_eq!(op_from_syscall(0), Some(Op::Shutdown)); assert_eq!(op_from_syscall(1), Some(Op::Restart)); assert_eq!(op_from_syscall(2), None); }
     #[test] fn suspend_is_not_offered_yet() { assert!(!SUSPEND_AVAILABLE); }
+    #[test] fn refusal_messages_confirm_nothing_turned_off() {
+        for s in [Step::PageCache, Step::Volume, Step::Disks] {
+            assert!(refusal_text(s).contains("Nothing was turned off"));
+        }
+    }
 }

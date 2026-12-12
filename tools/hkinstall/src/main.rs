@@ -7,7 +7,32 @@
 //! primary-last with a flush after each step. Rerun install to resume.
 #[allow(dead_code)] #[path = "../../mkliveusb/src/main.rs"] mod live;
 use hkos_kernel::{hkfs2, installer::{self as ins, DiskIdentity, Existing, Role}, storage};
-use std::{fs::{File, OpenOptions}, io::{Read, Seek, SeekFrom, Write}, os::unix::fs::FileExt};
+use std::{fs::{File, OpenOptions}, io::{Read, Seek, SeekFrom, Write}};
+#[cfg(unix)] use std::os::unix::fs::FileExt;
+#[cfg(windows)] use std::os::windows::fs::FileExt;
+
+fn file_read_exact_at(f: &File, mut buf: &mut [u8], mut offset: u64) -> std::io::Result<()> {
+    #[cfg(unix)] { return f.read_exact_at(buf, offset); }
+    #[cfg(windows)] {
+        while !buf.is_empty() {
+            let n = f.seek_read(buf, offset)?;
+            if n == 0 { return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "eof")); }
+            buf = &mut buf[n..]; offset += n as u64;
+        }
+        Ok(())
+    }
+}
+fn file_write_all_at(f: &File, mut buf: &[u8], mut offset: u64) -> std::io::Result<()> {
+    #[cfg(unix)] { return f.write_all_at(buf, offset); }
+    #[cfg(windows)] {
+        while !buf.is_empty() {
+            let n = f.seek_write(buf, offset)?;
+            if n == 0 { return Err(std::io::Error::new(std::io::ErrorKind::WriteZero, "write zero")); }
+            buf = &buf[n..]; offset += n as u64;
+        }
+        Ok(())
+    }
+}
 
 fn die(m: impl std::fmt::Display) -> ! { eprintln!("hkinstall: {m}"); std::process::exit(1) }
 fn opt(a: &[String], k: &str) -> Option<String> { a.iter().position(|x| x == k).and_then(|i| a.get(i + 1).cloned()) }
@@ -17,7 +42,7 @@ fn open(path: &str, write: bool) -> File {
     if !m.file_type().is_file() { die("only regular disposable image files are accepted (no block devices yet)"); }
     OpenOptions::new().read(true).write(write).open(path).unwrap_or_else(|e| die(e))
 }
-fn read_at(f: &File, lba: u64, n: usize) -> Option<Vec<u8>> { let mut v = vec![0u8; n]; f.read_exact_at(&mut v, lba * ins::SECTOR).ok().map(|_| v) }
+fn read_at(f: &File, lba: u64, n: usize) -> Option<Vec<u8>> { let mut v = vec![0u8; n]; file_read_exact_at(f, &mut v, lba * ins::SECTOR).ok().map(|_| v) }
 
 fn identity(f: &File, a: &[String]) -> DiskIdentity {
     let sectors = f.metadata().unwrap().len() / ins::SECTOR;
@@ -34,8 +59,8 @@ fn existing(f: &File, d: &DiskIdentity) -> Existing {
 struct Window<'a> { f: &'a File, first: u64, blocks: u64 }
 impl hkfs2::BlockDev for Window<'_> {
     fn blocks(&self) -> u64 { self.blocks }
-    fn read(&mut self, b: u64, buf: &mut hkfs2::Block) -> bool { b < self.blocks && self.f.read_exact_at(buf, self.first * ins::SECTOR + b * hkfs2::BS as u64).is_ok() }
-    fn write(&mut self, b: u64, buf: &hkfs2::Block) -> bool { b < self.blocks && self.f.write_all_at(buf, self.first * ins::SECTOR + b * hkfs2::BS as u64).is_ok() }
+    fn read(&mut self, b: u64, buf: &mut hkfs2::Block) -> bool { b < self.blocks && file_read_exact_at(self.f, buf, self.first * ins::SECTOR + b * hkfs2::BS as u64).is_ok() }
+    fn write(&mut self, b: u64, buf: &hkfs2::Block) -> bool { b < self.blocks && file_write_all_at(self.f, buf, self.first * ins::SECTOR + b * hkfs2::BS as u64).is_ok() }
     fn flush(&mut self) -> bool { self.f.sync_data().is_ok() }
 }
 
@@ -70,13 +95,13 @@ fn main() {
     let built = live::build(&rd(&a[3]), &rd(&a[4]), &rd(&a[5]), esp_mib).unwrap_or_else(|e| die(e));
     let esp = &built[(2048 * ins::SECTOR) as usize..((2048 + esp_sectors) * ins::SECTOR) as usize];
     let e = &plan.parts[esp_i]; assert_eq!(e.sectors(), esp_sectors);
-    f.write_all_at(esp, e.first * ins::SECTOR).unwrap_or_else(|e| die(e)); f.sync_data().unwrap();
+    file_write_all_at(&f, esp, e.first * ins::SECTOR).unwrap_or_else(|e| die(e)); f.sync_data().unwrap();
     println!("HKINSTALL_STEP esp-written");
     let r = &plan.parts[root_i];
     hkfs2::format(Window { f: &f, first: r.first, blocks: r.sectors() * ins::SECTOR / hkfs2::BS as u64 }).unwrap_or_else(|e| die(format!("format root: {e:?}")));
     println!("HKINSTALL_STEP root-formatted");
     for (i, (lba, b)) in ins::gpt_writes(&d, &plan, crc32fast::hash(esp)).iter().enumerate() {
-        f.write_all_at(b, lba * ins::SECTOR).unwrap_or_else(|e| die(e)); f.sync_data().unwrap_or_else(|e| die(e));
+        file_write_all_at(&f, b, lba * ins::SECTOR).unwrap_or_else(|e| die(e)); f.sync_data().unwrap_or_else(|e| die(e));
         println!("HKINSTALL_STEP gpt-{i}");
     }
     let _ = std::io::stdout().flush();

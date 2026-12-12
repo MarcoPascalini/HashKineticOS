@@ -85,4 +85,43 @@ pub fn check_image(m: &Manifest, channel: &str, installed: Version, highest_conf
         assert_eq!(check_image(&m, "stable", Version(0, 1, 0), Version(0, 1, 0), b"imagE"), Err(UpdateError::HashMismatch));
         assert_eq!(check_image(&m, "stable", Version(0, 1, 0), Version(0, 1, 0), b"image!"), Err(UpdateError::SizeMismatch));
     }
+    #[test] fn signed_key_rotation_and_empty_keyring_refusal() {
+        let old_k = SigningKey::from_bytes(&[9; 32]);
+        let new_k = SigningKey::from_bytes(&[7; 32]);
+        let old_pk = old_k.verifying_key().to_bytes();
+        let new_pk = new_k.verifying_key().to_bytes();
+        let img = b"rotated image";
+        let t = manifest("0.3.0", img);
+        let old_sig = old_k.sign(t.as_bytes()).to_bytes();
+        let new_sig = new_k.sign(t.as_bytes()).to_bytes();
+        // Empty trusted keyring refuses every update.
+        assert_eq!(verify_manifest(t.as_bytes(), &old_sig, &[]), Err(UpdateError::BadSignature));
+        // During rotation, both old and new trusted keys verify.
+        assert!(verify_manifest(t.as_bytes(), &old_sig, &[old_pk, new_pk]).is_ok());
+        assert!(verify_manifest(t.as_bytes(), &new_sig, &[old_pk, new_pk]).is_ok());
+        // After retiring old key, only new key verifies.
+        assert_eq!(verify_manifest(t.as_bytes(), &old_sig, &[new_pk]), Err(UpdateError::BadSignature));
+        assert!(verify_manifest(t.as_bytes(), &new_sig, &[new_pk]).is_ok());
+    }
+    #[test] fn slots_trial_rollback_and_confirm_lifecycle() {
+        let mut s = Slots::new(Version(0, 1, 0));
+        let slot = s.next_slot().unwrap();
+        s.stage(slot, Version(0, 2, 0));
+        assert_eq!(s.trial, Some((slot, Version(0, 2, 0), TRIAL_BOOTS)));
+        // Exhaust trial boots without confirming -> automatic rollback to active slot.
+        for _ in 0..TRIAL_BOOTS {
+            assert_eq!(s.boot(), slot);
+        }
+        assert_eq!(s.boot(), s.active);
+        assert_eq!(s.trial, None);
+        assert_eq!(s.last_rollback, Some(Version(0, 2, 0)));
+        // Stage a newer version and confirm it -> updates highest_confirmed.
+        let slot2 = s.next_slot().unwrap();
+        s.stage(slot2, Version(0, 3, 0));
+        assert_eq!(s.boot(), slot2);
+        assert!(s.confirm());
+        assert_eq!(s.active, slot2);
+        assert_eq!(s.active_version, Version(0, 3, 0));
+        assert_eq!(s.highest_confirmed, Version(0, 3, 0));
+    }
 }

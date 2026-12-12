@@ -111,6 +111,48 @@ pub fn tile(n: usize, w: i32, h: i32) -> Vec<(i32, i32, i32, i32)> {
     (0..n as i32).map(|i| ((i % cols) * cw, (i / cols) * rh, cw, rh)).collect()
 }
 
+/// Window snap zones for keyboard/drag snapping.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SnapZone { Left, Right, TopLeft, TopRight, BottomLeft, BottomRight, Maximize }
+
+/// Compute (x, y, w, h) for a snap zone inside a work area of `work_w` x `work_h`.
+pub fn snap_rect(zone: SnapZone, work_w: i32, work_h: i32) -> (i32, i32, i32, i32) {
+    let w = work_w.max(200);
+    let h = work_h.max(120);
+    let hw = w / 2;
+    let hh = h / 2;
+    match zone {
+        SnapZone::Left => (0, 0, hw, h),
+        SnapZone::Right => (hw, 0, w - hw, h),
+        SnapZone::TopLeft => (0, 0, hw, hh),
+        SnapZone::TopRight => (hw, 0, w - hw, hh),
+        SnapZone::BottomLeft => (0, hh, hw, h - hh),
+        SnapZone::BottomRight => (hw, hh, w - hw, h - hh),
+        SnapZone::Maximize => (0, 0, w, h),
+    }
+}
+
+/// Built-in workspace templates ("coding", "files", "system").
+pub fn template_layout(name: &str, work_w: i32, work_h: i32) -> Vec<Saved> {
+    let (lx, ly, lw, lh) = snap_rect(SnapZone::Left, work_w, work_h);
+    let (rx, ry, rw, rh) = snap_rect(SnapZone::Right, work_w, work_h);
+    match name {
+        "coding" => alloc::vec![
+            Saved { desk: 0, kind: "terminal".into(), arg: String::new(), x: lx, y: ly, w: lw, h: lh },
+            Saved { desk: 0, kind: "files".into(), arg: "/home".into(), x: rx, y: ry, w: rw, h: rh },
+        ],
+        "files" => alloc::vec![
+            Saved { desk: 0, kind: "files".into(), arg: "/home".into(), x: lx, y: ly, w: lw, h: lh },
+            Saved { desk: 0, kind: "files".into(), arg: "/".into(), x: rx, y: ry, w: rw, h: rh },
+        ],
+        "system" => alloc::vec![
+            Saved { desk: 0, kind: "sysinfo".into(), arg: String::new(), x: lx, y: ly, w: lw, h: lh },
+            Saved { desk: 0, kind: "settings".into(), arg: String::new(), x: rx, y: ry, w: rw, h: rh },
+        ],
+        _ => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,5 +203,17 @@ mod tests {
         let (d, _) = plan("debug the installer settings", &wins);
         assert_eq!(d, vec![0, 1, 0]);
         assert_eq!(tile(2, 1000, 600), vec![(0, 0, 500, 600), (500, 0, 500, 600)]);
+    }
+    #[test]
+    fn snap_zones_and_templates_fit_work_area() {
+        assert_eq!(snap_rect(SnapZone::Left, 1024, 720), (0, 0, 512, 720));
+        assert_eq!(snap_rect(SnapZone::Right, 1025, 720), (512, 0, 513, 720));
+        assert_eq!(snap_rect(SnapZone::BottomRight, 1000, 600), (500, 300, 500, 300));
+        assert_eq!(snap_rect(SnapZone::Maximize, 100, 50), (0, 0, 200, 120));
+        let coding = template_layout("coding", 1024, 720);
+        assert_eq!(coding.len(), 2);
+        assert_eq!(coding[0].kind, "terminal");
+        assert_eq!(coding[1].kind, "files");
+        assert!(template_layout("unknown", 1024, 720).is_empty());
     }
 }
