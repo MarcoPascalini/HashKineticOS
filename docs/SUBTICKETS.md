@@ -9,8 +9,8 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 | Subticket | Title | Dependencies | Scope & Done Criteria |
 | :--- | :--- | :--- | :--- |
 | `ST-FS-01` | HKFS2 crash-consistency & quota hardening | None | Expand `kernel/src/pure/hkfs2.rs` fault-injection tests; verify power-loss replay and owner-charged quota invariants across overwrite/truncate/writeback. |
-| `ST-FS-02` | HKFS2 multi-device pools (`NEW-POOL-01`) | `ST-FS-01` | Add stripe/mirror device-pool metadata, device-UUID member discovery, degraded-read handling, and scrub/resilver unit + QEMU tests. |
-| `ST-FS-03` | HKCrypt volume & file encryption (`NEW-CRYPT-01`, `G07-B`) | `ST-FS-01` | Layer authenticated XTS/AEAD block & file encryption over `kernel/src/pure/crypto.rs` with Argon2id key derivation and recovery-key escrow. |
+| `ST-FS-02` | HKFS2 multi-device pools (`NEW-POOL-01`) | `ST-FS-01` | **[Wave 5 baseline `ba16a86`]** `kernel/src/pure/hkfs2_pool.rs` (`Single`/`Mirror`/`Stripe`, degraded read fallback, scrub/resilver, 5/5 unit tests); QEMU disk-discovery integration remains. |
+| `ST-FS-03` | HKCrypt volume & file encryption (`NEW-CRYPT-01`, `G07-B`) | `ST-FS-01` | **[Wave 5 baseline `ba16a86`]** `kernel/src/pure/hkcrypt.rs` (HKDF-SHA256, Argon2id key wrap, 4 KiB sector AEAD, 5/5 unit tests); HKFS2 mount-path wiring & recovery escrow remain. |
 | `ST-FS-04` | Native ext4 JBD2 production R/W | `ST-FS-01` | Complete extent allocation, directory htree/linear mutations, and full JBD2 transaction commit/replay in `alloc`/`core` with Linux `e2fsck` interoperability tests. |
 | `ST-FS-05` | Native NTFS `$LogFile` & `$Secure` R/W | `ST-FS-01` | Implement native `$LogFile` redo/undo logging, `$Secure` ACL authorization, non-resident runlist allocation, and Windows `chkdsk` interoperability verification. |
 | `ST-FS-06` | Transactional snapshots & backup/restore | `ST-FS-02`, `ST-FS-03` | Implement copy-on-write snapshot/rollback primitives for atomic OS upgrades and offline image recovery. |
@@ -21,9 +21,9 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 
 | Subticket | Title | Dependencies | Scope & Done Criteria |
 | :--- | :--- | :--- | :--- |
-| `ST-WIN-01` | PE32/PE32+ loader & relocations | None | Full PE32 and PE32+ image mapping, import/delay-import resolution, TLS callbacks, base relocations, and WoW64 thunk boundary. |
+| `ST-WIN-01` | PE32/PE32+ loader & relocations | None | **[Wave 5 baseline `ba16a86`]** PE32+ TLS callbacks + static delay-import resolution in `kernel/src/windows.rs`; PE32/WoW64 thunk boundary remains. |
 | `ST-WIN-02` | TEB/PEB, SEH & NT syscall table | `ST-WIN-01` | Populate Windows TEB/PEB (`GS:`/`FS:` base), structured/vectored exception handling (SEH/VEH), and core `ntdll` object/handle/sync syscalls. |
-| `ST-WIN-03` | Registry hive & IPC/COM core (`WIN-06`) | `ST-WIN-02` | Implement persistent HKLM/HKCU registry hives, RPC/LPC local IPC, and in-proc/out-of-proc COM activation (`CoCreateInstance`, `IUnknown`, `IDispatch`). |
+| `ST-WIN-03` | Registry hive & IPC/COM core (`WIN-06`) | `ST-WIN-02` | **[Wave 5 baseline `ba16a86`]** VFS-backed HKLM/HKCU `HKRG` hive persistence + COM init/GUID/CoTaskMem/CoCreateInstance in `kernel/src/windows.rs` (622 exports); full RPC/LPC and out-of-proc COM remain. |
 | `ST-WIN-04` | Core Win32 `kernel32`/`advapi32` | `ST-WIN-02`, `ST-WIN-03` | Implement file/path translation (`X:` drive letters), process/thread/fiber APIs, heap/virtual memory, and console I/O. |
 | `ST-WIN-05` | Win32 GUI `user32`/`gdi32` bridge | `ST-WIN-04`, `ST-DESK-01` | Implement HWND message queues, window creation, GDI surface blitting, font rendering, and input dispatch to the HKOS compositor. |
 | `ST-WIN-06` | Isolated prefixes, MSI/EXE & app catalog (`G14-B`, `M1-D3`) | `ST-WIN-04`, `ST-WIN-05` | Implement per-app sandboxed prefixes, MSI database installer, compatibility manager (`M1-D4`), and 3+ version-pinned Windows acceptance apps. |
@@ -34,9 +34,9 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 
 | Subticket | Title | Dependencies | Scope & Done Criteria |
 | :--- | :--- | :--- | :--- |
-| `ST-LIN-01` | ELF64 dynamic linker & `musl`/`glibc` ABI (`G13-E`) | None | Complete `PT_INTERP`, `AT_*` auxiliary vectors, `vdso`, `futex`, `clone3`, `epoll`, `signalfd`, and `musl`/`glibc` dynamic binary execution. |
+| `ST-LIN-01` | ELF64 dynamic linker & `musl`/`glibc` ABI (`G13-E`) | None | **[Wave 5 baseline `ba16a86`]** `timerfd` (`283`/`286`/`287`) & `signalfd` (`282`/`289`) in `kernel/src/linux_tty.rs` + `kernel/src/linux.rs`; full `vdso`/`glibc` dynamic binary coverage remains. |
 | `ST-LIN-02` | ELF32 / i386 compat execution (`LIN-02`) | `ST-LIN-01` | Implement 32-bit compatibility segment/syscall entry, 32-bit `auxv`/stack layout, and `int 0x80`/`sysenter` dispatch. |
-| `ST-LIN-03` | Pseudo-filesystems & device nodes | `ST-LIN-01` | Provide `/proc`, `/sys`, `/dev` (`null`, `zero`, `urandom`, `tty`, `shm`, `drm`), and `ioctl` routing needed by standard Linux user-space. |
+| `ST-LIN-03` | Pseudo-filesystems & device nodes | `ST-LIN-01` | **[Wave 5 baseline `ba16a86`]** Read-only `/sys` virtual sysfs tree (`cpu/{online,possible,present}`, `kernel/osrelease`, `class/net/{lo,eth0}`) in `kernel/src/linux_proc.rs` + `kernel/src/linux.rs`; `/dev/shm` & `/dev/drm` remain. |
 | `ST-LIN-04` | Debian/Ubuntu `.deb` repo & isolated envs (`G13-B`) | `ST-LIN-01`, `ST-LIN-03` | Extend `kernel/src/pure/hkpkg.rs` for signed `Release`/`Packages` metadata, multi-arch dependency resolution, and sandboxed per-app rootfs/scripts. |
 | `ST-LIN-05` | Wayland & X11 GUI bridge (`LIN-03`) | `ST-LIN-01`, `ST-DESK-01` | Implement Wayland protocol server (`wl_compositor`, `xdg_shell`, `wl_shm`, `wl_seat`) and XWayland/rootless X11 bridge on the HKOS compositor. |
 

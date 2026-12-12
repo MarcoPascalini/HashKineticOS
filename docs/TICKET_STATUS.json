@@ -1,5 +1,5 @@
 {
-  "basis": "As of 2026-12-12 (Wave 4 reclassification on HEAD 6d9d106): all 299 obligations (291 active tickets + 8 verification-only register items) reconciled with 0 not_reconciled; all 119 previously blocked tickets individually reclassified so blocked is reserved strictly for genuine external hardware, proprietary component, vendor authorization, or user-intervention blockers.",
+  "basis": "As of 2026-12-12 (Wave 5 runtime commit ba16a86 on top of Wave 4 reclassification 6d9d106): all 299 obligations (291 active tickets + 8 verification-only register items) reconciled with 0 not_reconciled; Wave 5 added HKFS2 encryption/pool pure modules (hkcrypt 5/5, hkfs2_pool 5/5), PE32+ TLS/delay-load + registry/COM (622 exports), and Linux timerfd/signalfd + /sys sysfs (473/473 host kernel tests, 16/16 kernel-regressions, debug build + QEMU boot/userspace/storage PASS).",
   "tickets": [
     {
       "id": "001",
