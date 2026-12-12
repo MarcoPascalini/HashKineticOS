@@ -40,6 +40,7 @@ fn output(c: &mut Tcb, out: &mut Vec<(Addr, Vec<u8>)>) {
         if off >= c.unacked.len() { break; }
         if allow == 0 { if c.deadline == 0 { c.deadline = now() + c.rto; } break; } // zero window: persist timer
         let n = (c.unacked.len() - off).min(c.mss as usize).min(allow);
+        if n == 0 { break; }
         out.push(seg(c, c.snd_nxt, t::ACK | t::PSH, &c.unacked[off..off + n]));
         c.snd_nxt = c.snd_nxt.wrapping_add(n as u32);
         if c.deadline == 0 { c.deadline = now() + c.rto; }
@@ -182,13 +183,24 @@ pub fn connect(owner: u64, rip: Addr, rport: u16, timeout_ms: u64) -> Result<u64
         Addr::V6(d) => Addr::V6(crate::net::src6_for(&d).ok_or(-101i64)?),
     };
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let lport = 49152 + NEXT_PORT.fetch_add(1, Ordering::Relaxed) % 16000;
     let mut r = [0u8; 4]; crate::random::fill(&mut r).map_err(|_| -11i64)?; // unpredictable ISN (RFC 6528)
     let iss = u32::from_le_bytes(r);
-    let c = Tcb { id, owner, lport, rip, lip, rport, state: State::SynSent, snd_una: iss, snd_nxt: iss.wrapping_add(1), rcv_nxt: 0, unacked: Vec::new(),
-        peer_wnd: 0, mss: 536, rx: VecDeque::new(), reasm: Default::default(), peer_fin: false, fin_sent: false, fin_acked: false, rto: 500, deadline: now() + 500, retries: 0, from_listener: 0 };
-    let syn = seg(&c, iss, t::SYN, &[]);
-    TCBS.lock().push(c); flush(alloc::vec![syn]);
+    let start = NEXT_PORT.fetch_add(1, Ordering::Relaxed);
+    let syn = {
+        let mut tcbs = TCBS.lock();
+        let listeners = LISTENERS.lock();
+        let lport = t::pick_ephemeral_port(start, |p| {
+            listeners.iter().any(|l| l.port == p)
+                || tcbs.iter().any(|c| c.lport == p && c.rport == rport && c.rip == rip && c.lip == lip)
+        }).ok_or(EADDRINUSE)?;
+        drop(listeners);
+        let c = Tcb { id, owner, lport, rip, lip, rport, state: State::SynSent, snd_una: iss, snd_nxt: iss.wrapping_add(1), rcv_nxt: 0, unacked: Vec::new(),
+            peer_wnd: 0, mss: 536, rx: VecDeque::new(), reasm: Default::default(), peer_fin: false, fin_sent: false, fin_acked: false, rto: 500, deadline: now() + 500, retries: 0, from_listener: 0 };
+        let syn = seg(&c, iss, t::SYN, &[]);
+        tcbs.push(c);
+        syn
+    };
+    flush(alloc::vec![syn]);
     let r = crate::net::wait(timeout_ms, || match with(id, owner, |c| c.state).ok()? { State::SynSent => None, s => Some(s) });
     match r {
         Some(State::Established) => Ok(id),

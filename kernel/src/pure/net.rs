@@ -269,6 +269,17 @@ pub mod tcp {
     }
     /// Bytes the peer's advertised window still allows; zero window means send nothing (persist probes are separate).
     pub fn send_allowance(peer_wnd: u16, inflight: usize) -> usize { (peer_wnd as usize).saturating_sub(inflight) }
+    pub const EPHEMERAL_START: u16 = 49152;
+    pub const EPHEMERAL_COUNT: u16 = 16000;
+    /// Pick a collision-safe ephemeral port starting at `start` (wrapping over `EPHEMERAL_START..+EPHEMERAL_COUNT`).
+    pub fn pick_ephemeral_port(start: u16, is_used: impl Fn(u16) -> bool) -> Option<u16> {
+        let base = start % EPHEMERAL_COUNT;
+        for step in 0..EPHEMERAL_COUNT {
+            let port = EPHEMERAL_START + ((base as u32 + step as u32) % EPHEMERAL_COUNT as u32) as u16;
+            if !is_used(port) { return Some(port); }
+        }
+        None
+    }
     /// Out-of-order receive queue: holds segments ahead of rcv_nxt (trimmed to the
     /// receive window, at most REASM_SEGS of them) until the gap before them fills.
     pub const REASM_SEGS: usize = 32;
@@ -351,7 +362,21 @@ pub mod tcp {
             assert_eq!(classify_rst(false, false, 0, 499, 0, 500, 1000), RstAction::Drop);
             assert_eq!(classify_rst(false, false, 0, 3, 0, u32::MAX - 2, 100), RstAction::ChallengeAck);
         }
-        #[test] fn zero_window_sends_nothing() { assert_eq!(send_allowance(0, 0), 0); assert_eq!(send_allowance(100, 40), 60); assert_eq!(send_allowance(10, 40), 0); }
+        #[test] fn zero_window_sends_nothing() {
+            assert_eq!(send_allowance(0, 0), 0);
+            assert_eq!(send_allowance(100, 40), 60);
+            assert_eq!(send_allowance(10, 40), 0);
+            // Window reopening after zero-window persist restores send allowance.
+            assert_eq!(send_allowance(0, 1), 0);
+            assert_eq!(send_allowance(512, 1), 511);
+        }
         #[test] fn wrapping_sequence() { assert!(seq_lt(u32::MAX - 1, 2)); assert!(!seq_lt(2, u32::MAX - 1)); assert!(seq_lt(5, 6)); }
+        #[test] fn ephemeral_port_skips_collisions_and_exhausts_cleanly() {
+            assert_eq!(pick_ephemeral_port(0, |_| false), Some(EPHEMERAL_START));
+            assert_eq!(pick_ephemeral_port(0, |p| p == EPHEMERAL_START || p == EPHEMERAL_START + 1), Some(EPHEMERAL_START + 2));
+            // Wraps around the top of the ephemeral range.
+            assert_eq!(pick_ephemeral_port(EPHEMERAL_COUNT - 1, |p| p == EPHEMERAL_START + EPHEMERAL_COUNT - 1), Some(EPHEMERAL_START));
+            assert_eq!(pick_ephemeral_port(7, |_| true), None);
+        }
     }
 }

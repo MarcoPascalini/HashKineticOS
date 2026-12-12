@@ -759,3 +759,54 @@ fn reclamation_publication_preserves_fallback() {
     assert!(lookup_extent(&next,2,|p|d.read(p)).unwrap().is_some());
     assert!(lookup_extent(&next,3,|p|d.read(p)).unwrap().is_none());
 }
+
+#[cfg(test)]
+#[test]
+fn sparse_4_8_12_16_tb_high_offset_cow_corruption_and_reclaim() {
+    struct SparseDisk(alloc::collections::BTreeMap<u64, Block>);
+    impl CommitDevice for SparseDisk {
+        fn read(&mut self, p: u64) -> Result<Block, Error> { Ok(self.0.get(&p).copied().unwrap_or([0; BS])) }
+        fn write(&mut self, p: u64, b: &Block) -> Result<(), Error> { self.0.insert(p, *b); Ok(()) }
+        fn flush(&mut self) -> Result<(), Error> { Ok(()) }
+    }
+    // 4 KiB blocks: 1 TiB = 1 << 28 blocks; 128 GiB = 1 << 25 blocks.
+    const BLOCKS_PER_TIB: u64 = 1u64 << 28;
+    const OFFSET_128_GIB: u64 = 1u64 << 25;
+    for tib in [4u64, 8, 12, 16] {
+        let capacity = tib * BLOCKS_PER_TIB;
+        let high_base = capacity - (1u64 << 24); // well above 128 GiB and near end of multi-TB volume
+        assert!(high_base > OFFSET_128_GIB);
+        let pool = [tib as u8; 16];
+        let member = [(tib as u8) | 0x80; 16];
+        let root0 = high_base;
+        let h1 = Header { pool, member, blocks: capacity, generation: 1, root: root0, features: Features::default() };
+        assert_eq!(h1.bytes(), (tib as u128) * (1u128 << 40));
+        let mut disk = SparseDisk(alloc::collections::BTreeMap::new());
+        disk.write(0, &h1.encode().unwrap()).unwrap();
+        let initial_ext = Extent { member, first: high_base + 16, count: 1024 };
+        disk.write(root0, &ExtentPage { member, generation: 1, ranges: alloc::vec![initial_ext] }.encode(capacity).unwrap()).unwrap();
+
+        // COW publication at >128 GiB high offset into alternate header slot 1.
+        let h2 = publish_cow(&mut disk, &h1, 0, capacity, 16, &[high_base + 528]).unwrap();
+        assert_eq!(h2.generation, 2);
+        assert_eq!(h2.root, high_base + 528);
+        assert_eq!(recover_root(&mut disk, capacity, 16, pool, member).unwrap().header, h2);
+
+        // Simulate power-cut/corruption of newest header slot 1 -> recover_root falls back to slot 0 without writes.
+        let saved_slot1 = disk.read(1).unwrap();
+        let mut corrupt = saved_slot1;
+        corrupt[40] ^= 0xff;
+        disk.write(1, &corrupt).unwrap();
+        let rec = recover_root(&mut disk, capacity, 16, pool, member).unwrap();
+        assert!(rec.degraded);
+        assert_eq!(rec.slot, 0);
+        assert_eq!(rec.header, h1);
+
+        // Restore slot 1 and publish reclamation of retired root0 at multi-TB offset.
+        disk.write(1, &saved_slot1).unwrap();
+        let h3 = publish_reclaim(&mut disk, capacity, 16, pool, member, &[high_base + 529]).unwrap();
+        assert_eq!(h3.generation, 3);
+        assert!(lookup_extent(&h3, root0, |p| disk.read(p)).unwrap().is_some());
+        assert!(lookup_extent(&h3, h2.root, |p| disk.read(p)).unwrap().is_none());
+    }
+}

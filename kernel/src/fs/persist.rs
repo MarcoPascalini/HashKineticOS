@@ -443,6 +443,91 @@ pub fn snapshot_restore(id: u64, uid: u32) -> Result<u64, &'static str> {
     sync()?; crate::kprintln!("HKOS_SNAPSHOT_RESTORED id={}", id); Ok(id)
 }
 
+/// Stream a file directly into the mounted HKFS2 volume in bounded chunks,
+/// commit to disk, and verify the committed inode's SHA-256 against the
+/// streamed source before returning the committed inode number.
+/// On any error (cancellation, I/O, disk full, hash mismatch), the staged
+/// HKFS2 transaction is rolled back and existing on-disk state is preserved.
+pub fn stream_copy_to_disk(
+    dst: &str,
+    size: usize,
+    mode: u16,
+    uid: u32,
+    gid: u32,
+    mut read_chunk: impl FnMut(&mut [u8]) -> Result<(), crate::fs::FsError>,
+) -> Result<u32, crate::fs::FsError> {
+    if !disk_safety::persistent_path(dst) { return Err(crate::fs::FsError::Invalid); }
+    let mut synced = SYNCED.lock();
+    let mut g = FS.lock();
+    let fs = g.as_mut().ok_or(crate::fs::FsError::NotFound)?;
+    let mut src_digest = [0u8; 32];
+    let chain = |acc: &mut [u8; 32], chunk: &[u8]| {
+        let h = hkos_kernel::crypto::sha256(chunk);
+        let mut buf = [0u8; 64];
+        buf[..32].copy_from_slice(acc);
+        buf[32..].copy_from_slice(&h);
+        *acc = hkos_kernel::crypto::sha256(&buf);
+    };
+    let mut reader_err: Option<crate::fs::FsError> = None;
+    let edit_res = fs.edit(|fs| {
+        // Ensure parent directories exist on HKFS2 before writing the target file.
+        if let Some(slash) = dst.rfind('/') {
+            let mut cur = String::new();
+            for part in dst[..slash].split('/').filter(|p| !p.is_empty()) {
+                cur.push('/');
+                cur.push_str(part);
+                if fs.lookup(&cur).is_err() {
+                    fs.mkdir(&cur, now())?;
+                }
+            }
+        }
+        let ino = fs.write_file_stream(dst, size, now(), |out| {
+            if let Err(e) = read_chunk(out) {
+                reader_err = Some(e);
+                return Err(hkfs2::Error::Io);
+            }
+            chain(&mut src_digest, out);
+            Ok(())
+        })?;
+        fs.set_metadata(ino, mode & 0o777, uid, gid)?;
+        Ok(ino)
+    });
+    let ino = match edit_res {
+        Ok(ino) => ino,
+        Err(e) => {
+            if let Some(err) = reader_err { return Err(err); }
+            return Err(match e {
+                hkfs2::Error::NoSpace => crate::fs::FsError::Quota,
+                hkfs2::Error::Exists => crate::fs::FsError::Exists,
+                hkfs2::Error::NotDir => crate::fs::FsError::NotDir,
+                hkfs2::Error::IsDir => crate::fs::FsError::IsDir,
+                hkfs2::Error::NotFound => crate::fs::FsError::NotFound,
+                hkfs2::Error::Invalid | hkfs2::Error::TooLarge => crate::fs::FsError::Invalid,
+                hkfs2::Error::Io | hkfs2::Error::Corrupt => crate::fs::FsError::Io,
+            });
+        }
+    };
+    fs.commit().map_err(|e| match e {
+        hkfs2::Error::NoSpace => crate::fs::FsError::Quota,
+        _ => crate::fs::FsError::Io,
+    })?;
+    // Verify committed on-disk bytes page-by-page against the streamed SHA-256 chain.
+    let mut dst_digest = [0u8; 32];
+    let pages = size.div_ceil(BS);
+    let mut remaining = size;
+    for pg in 0..pages {
+        let page = fs.read_file_page(ino, pg as u64).map_err(|_| crate::fs::FsError::Io)?;
+        let take = remaining.min(page.len());
+        chain(&mut dst_digest, &page[..take]);
+        remaining -= take;
+    }
+    if remaining != 0 || dst_digest != src_digest {
+        return Err(crate::fs::FsError::Io);
+    }
+    synced.insert(String::from(dst), (false, 0, size));
+    Ok(ino)
+}
+
 pub fn read_backing(ino: u32) -> Option<Vec<u8>> {
     FS.lock().as_mut()?.read_file(ino).ok()
 }

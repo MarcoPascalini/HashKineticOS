@@ -413,3 +413,132 @@ mod linux_image_tests {
         check(xfs(&mut Disk(File::open(format!("{dir}/xfs.img")).unwrap())).unwrap(), "xfs");
     }
 }
+
+#[cfg(test)]
+mod usage_unit_tests {
+    use super::*;
+    struct Mem(Vec<u8>);
+    impl Source for Mem {
+        fn len(&self) -> u64 { self.0.len() as u64 }
+        fn read_at(&mut self, off: u64, out: &mut [u8]) -> bool {
+            let Some(end) = off.checked_add(out.len() as u64) else { return false; };
+            if end > self.0.len() as u64 { return false; }
+            out.copy_from_slice(&self.0[off as usize..end as usize]);
+            true
+        }
+    }
+    fn crc32c_raw(bytes: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &byte in bytes {
+            crc ^= byte as u32;
+            for _ in 0..8 { crc = (crc >> 1) ^ (0x82f63b78 & 0u32.wrapping_sub(crc & 1)); }
+        }
+        !crc
+    }
+    #[test]
+    fn ext4_usage_accepts_clean_and_rejects_dirty_or_bigalloc() {
+        let mut img = vec![0u8; 64 * 4096];
+        let sb = &mut img[1024..2048];
+        sb[56..58].copy_from_slice(&0xef53u16.to_le_bytes()); // magic
+        sb[58..60].copy_from_slice(&1u16.to_le_bytes());      // clean state
+        sb[24..28].copy_from_slice(&2u32.to_le_bytes());      // 4096-byte blocks
+        sb[4..8].copy_from_slice(&64u32.to_le_bytes());       // total blocks
+        sb[12..16].copy_from_slice(&24u32.to_le_bytes());     // free blocks
+        assert_eq!(ext4_usage(&mut Mem(img.clone())), Some((40 * 4096, 64 * 4096)));
+
+        // Dirty state refused
+        let mut dirty = img.clone();
+        dirty[1024 + 58..1024 + 60].copy_from_slice(&2u16.to_le_bytes());
+        assert_eq!(ext4_usage(&mut Mem(dirty)), None);
+
+        // INCOMPAT_RECOVER refused
+        let mut recover = img.clone();
+        recover[1024 + 96..1024 + 100].copy_from_slice(&4u32.to_le_bytes());
+        assert_eq!(ext4_usage(&mut Mem(recover)), None);
+
+        // RO_COMPAT_BIGALLOC refused
+        let mut bigalloc = img.clone();
+        bigalloc[1024 + 100..1024 + 104].copy_from_slice(&0x200u32.to_le_bytes());
+        assert_eq!(ext4_usage(&mut Mem(bigalloc)), None);
+
+        // free > total refused
+        let mut bad_free = img.clone();
+        bad_free[1024 + 12..1024 + 16].copy_from_slice(&65u32.to_le_bytes());
+        assert_eq!(ext4_usage(&mut Mem(bad_free)), None);
+    }
+
+    #[test]
+    fn btrfs_usage_validates_crc32c_single_device_and_log() {
+        let mut img = vec![0u8; 128 * 1024];
+        let sb = &mut img[65536..65536 + 4096];
+        sb[64..72].copy_from_slice(b"_BHRfS_M");
+        sb[48..56].copy_from_slice(&65536u64.to_le_bytes());      // bytenr
+        sb[136..144].copy_from_slice(&1u64.to_le_bytes());        // num_devices = 1
+        sb[96..104].copy_from_slice(&0u64.to_le_bytes());         // log_root = 0
+        sb[112..120].copy_from_slice(&(128 * 1024u64).to_le_bytes()); // total_bytes
+        sb[120..128].copy_from_slice(&(32 * 1024u64).to_le_bytes());  // bytes_used
+        sb[144..148].copy_from_slice(&4096u32.to_le_bytes());     // sectorsize
+        sb[196..198].copy_from_slice(&0u16.to_le_bytes());        // csum_type = CRC32C
+        let crc = crc32c_raw(&sb[32..]);
+        sb[0..4].copy_from_slice(&crc.to_le_bytes());
+        assert_eq!(btrfs_usage(&mut Mem(img.clone())), Some((32 * 1024, 128 * 1024)));
+
+        // Corrupted CRC refused
+        let mut bad_crc = img.clone();
+        bad_crc[65536 + 0] ^= 1;
+        assert_eq!(btrfs_usage(&mut Mem(bad_crc)), None);
+
+        // Pending tree log refused
+        let mut pending_log = img.clone();
+        pending_log[65536 + 96..65536 + 104].copy_from_slice(&4096u64.to_le_bytes());
+        let crc2 = crc32c_raw(&pending_log[65536 + 32..65536 + 4096]);
+        pending_log[65536..65536 + 4].copy_from_slice(&crc2.to_le_bytes());
+        assert_eq!(btrfs_usage(&mut Mem(pending_log)), None);
+
+        // Multi-device refused
+        let mut multi = img.clone();
+        multi[65536 + 136..65536 + 144].copy_from_slice(&2u64.to_le_bytes());
+        let crc3 = crc32c_raw(&multi[65536 + 32..65536 + 4096]);
+        multi[65536..65536 + 4].copy_from_slice(&crc3.to_le_bytes());
+        assert_eq!(btrfs_usage(&mut Mem(multi)), None);
+    }
+
+    #[test]
+    fn xfs_usage_validates_v4_and_v5_crc_and_geometry() {
+        let mut img = vec![0u8; 64 * 4096];
+        let sb = &mut img[0..512];
+        sb[0..4].copy_from_slice(b"XFSB");
+        sb[4..8].copy_from_slice(&4096u32.to_be_bytes());   // blocksize
+        sb[8..16].copy_from_slice(&64u64.to_be_bytes());    // dblocks
+        sb[16..24].copy_from_slice(&0u64.to_be_bytes());    // rblocks = 0
+        sb[48..56].copy_from_slice(&16u64.to_be_bytes());   // logblocks != 0
+        sb[84..88].copy_from_slice(&32u32.to_be_bytes());   // agblocks
+        sb[88..92].copy_from_slice(&2u32.to_be_bytes());    // agcount
+        sb[100..102].copy_from_slice(&4u16.to_be_bytes());  // version 4
+        sb[102..104].copy_from_slice(&512u16.to_be_bytes());// sectsize
+        sb[120] = 12; // blocklog
+        sb[121] = 9;  // sectlog
+        sb[144..152].copy_from_slice(&20u64.to_be_bytes()); // fdblocks
+        assert_eq!(xfs_usage(&mut Mem(img.clone())), Some((44 * 4096, 64 * 4096)));
+
+        // Version 5 with valid CRC32C
+        let mut v5 = img.clone();
+        v5[100..102].copy_from_slice(&5u16.to_be_bytes());
+        let mut crc = !0u32;
+        for (i, &byte) in v5[0..512].iter().enumerate() {
+            crc ^= if (224..228).contains(&i) { 0 } else { byte as u32 };
+            for _ in 0..8 { crc = (crc >> 1) ^ (0x82f63b78 & 0u32.wrapping_sub(crc & 1)); }
+        }
+        v5[224..228].copy_from_slice(&(!crc).to_le_bytes());
+        assert_eq!(xfs_usage(&mut Mem(v5.clone())), Some((44 * 4096, 64 * 4096)));
+
+        // Version 5 with bad CRC refused
+        v5[224] ^= 0xff;
+        assert_eq!(xfs_usage(&mut Mem(v5)), None);
+
+        // Mismatched agcount refused
+        let mut bad_ag = img.clone();
+        bad_ag[88..92].copy_from_slice(&3u32.to_be_bytes());
+        assert_eq!(xfs_usage(&mut Mem(bad_ag)), None);
+    }
+}

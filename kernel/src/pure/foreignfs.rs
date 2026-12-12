@@ -546,11 +546,155 @@ impl<'a, S: Source> Exfat<'a, S> {
     }
 }
 
+/// Bounded, read-only ISO9660 reader (Primary Volume Descriptor at sector 16).
+pub fn iso9660<S: Source>(s: &mut S) -> Option<Vec<Entry>> {
+    let pvd = get(s, 16 * 2048, 2048)?;
+    if pvd[0] != 1 || pvd.get(1..6)? != b"CD001" || pvd[6] != 1 { return None; }
+    let block_size = u16le(&pvd, 128)? as u64;
+    if block_size != 2048 { return None; }
+    let root = pvd.get(156..190)?;
+    if root[0] < 34 { return None; }
+    let root_lba = u32le(root, 2)? as u64;
+    let root_len = u32le(root, 10)? as usize;
+    let mut active = BTreeSet::new();
+    iso9660_dir(s, block_size, root_lba, root_len, 0, &mut active)
+}
+fn iso9660_dir<S: Source>(s: &mut S, bs: u64, lba: u64, len: usize, depth: usize, active: &mut BTreeSet<u64>) -> Option<Vec<Entry>> {
+    if depth > 32 || len == 0 || len > 4 * 1024 * 1024 || !active.insert(lba) { return None; }
+    let data = get(s, lba.checked_mul(bs)?, len)?;
+    let mut out = Vec::new();
+    let mut off = 0usize;
+    while off < data.len() {
+        let rlen = data[off] as usize;
+        if rlen == 0 {
+            let next = ((off / bs as usize) + 1) * bs as usize;
+            if next <= off || next >= data.len() { break; }
+            off = next;
+            continue;
+        }
+        if rlen < 34 || off + rlen > data.len() { return None; }
+        let rec = &data[off..off + rlen];
+        let ext_lba = u32le(rec, 2)? as u64;
+        let ext_len = u32le(rec, 10)? as usize;
+        let flags = rec[25];
+        let name_len = rec[32] as usize;
+        if 33 + name_len > rlen { return None; }
+        let raw_name = &rec[33..33 + name_len];
+        if !(name_len == 1 && (raw_name[0] == 0 || raw_name[0] == 1)) {
+            let mut name = core::str::from_utf8(raw_name).ok()?.trim_end_matches('\0');
+            if let Some(base) = name.strip_suffix(";1") { name = base; }
+            if let Some(base) = name.strip_suffix('.') { name = base; }
+            if !name.is_empty() && name != "." && name != ".." && !name.contains('/') {
+                let dir = flags & 2 != 0;
+                if dir {
+                    let children = iso9660_dir(s, bs, ext_lba, ext_len, depth + 1, active)?;
+                    out.push(Entry { name: String::from(name), dir: true, data: Vec::new(), children });
+                } else if ext_len <= 8 * 1024 * 1024 {
+                    let file_data = if ext_len == 0 { Vec::new() } else { get(s, ext_lba.checked_mul(bs)?, ext_len)? };
+                    out.push(Entry { name: String::from(name), dir: false, data: file_data, children: Vec::new() });
+                }
+                if out.len() > 65536 { return None; }
+            }
+        }
+        off += rlen;
+    }
+    active.remove(&lba);
+    Some(out)
+}
+
+/// Clean-room read-only HFS+ / HFSX volume header probe and allocation usage.
+pub fn hfsplus_usage<S: Source>(s: &mut S) -> Option<(u64, u64)> {
+    let vh = get(s, 1024, 512)?;
+    let sig = vh.get(0..2)?;
+    if sig != b"H+" && sig != b"HX" { return None; }
+    let version = u16::from_be_bytes([vh[2], vh[3]]);
+    if (sig == b"H+" && version != 4) || (sig == b"HX" && version != 5) { return None; }
+    let block_size = u32::from_be_bytes(vh[40..44].try_into().ok()?) as u64;
+    let total_blocks = u32::from_be_bytes(vh[44..48].try_into().ok()?) as u64;
+    let free_blocks = u32::from_be_bytes(vh[48..52].try_into().ok()?) as u64;
+    if !block_size.is_power_of_two() || !(512..=65536).contains(&block_size) || total_blocks == 0 || free_blocks > total_blocks { return None; }
+    let total = total_blocks.checked_mul(block_size)?;
+    if total > s.len() { return None; }
+    Some((total_blocks.checked_sub(free_blocks)?.checked_mul(block_size)?, total))
+}
+
+/// Clean-room read-only APFS container superblock probe (returns `(block_size, block_count)`).
+pub fn apfs_probe<S: Source>(s: &mut S) -> Option<(u32, u64)> {
+    let sb = get(s, 0, 4096)?;
+    if sb.get(32..36)? != b"NXSB" { return None; }
+    let block_size = u32le(&sb, 36)?;
+    let block_count = u64le(&sb, 40)?;
+    if !block_size.is_power_of_two() || !(4096..=65536).contains(&block_size) || block_count == 0 { return None; }
+    if block_count.checked_mul(block_size as u64)? > s.len() { return None; }
+    Some((block_size, block_count))
+}
+
 #[cfg(test)]
 mod filesystem_read_regressions {
     use super::*;
+    struct Mem(Vec<u8>);
+    impl Source for Mem {
+        fn len(&self) -> u64 { self.0.len() as u64 }
+        fn read_at(&mut self, off: u64, out: &mut [u8]) -> bool {
+            let Some(end) = off.checked_add(out.len() as u64) else { return false; };
+            if end > self.0.len() as u64 { return false; }
+            out.copy_from_slice(&self.0[off as usize..end as usize]);
+            true
+        }
+    }
     #[test]
     fn supplementary_unicode_names() {
         assert_eq!(utf16(&[0x3d, 0xd8, 0x00, 0xde, 0, 0]), "😀");
+    }
+    #[test]
+    fn iso9660_read_only_tree_and_rejection() {
+        let mut img = vec![0u8; 20 * 2048];
+        let pvd = &mut img[16 * 2048..17 * 2048];
+        pvd[0] = 1; pvd[1..6].copy_from_slice(b"CD001"); pvd[6] = 1;
+        pvd[128..130].copy_from_slice(&2048u16.to_le_bytes());
+        // Root directory record at PVD offset 156: LBA 17, length 2048
+        pvd[156] = 34;
+        pvd[156 + 2..156 + 6].copy_from_slice(&17u32.to_le_bytes());
+        pvd[156 + 10..156 + 14].copy_from_slice(&2048u32.to_le_bytes());
+        pvd[156 + 25] = 2; pvd[156 + 32] = 1;
+        // Root directory at LBA 17: "." entry + "HELLO.TXT;1" at LBA 18 (len 5)
+        let dir = &mut img[17 * 2048..18 * 2048];
+        dir[0] = 34; dir[2..6].copy_from_slice(&17u32.to_le_bytes()); dir[10..14].copy_from_slice(&2048u32.to_le_bytes()); dir[25] = 2; dir[32] = 1; dir[33] = 0;
+        let name = b"HELLO.TXT;1";
+        let rlen = (33 + name.len() + 1) & !1;
+        dir[34] = rlen as u8;
+        dir[34 + 2..34 + 6].copy_from_slice(&18u32.to_le_bytes());
+        dir[34 + 10..34 + 14].copy_from_slice(&5u32.to_le_bytes());
+        dir[34 + 32] = name.len() as u8;
+        dir[34 + 33..34 + 33 + name.len()].copy_from_slice(name);
+        img[18 * 2048..18 * 2048 + 5].copy_from_slice(b"iso96");
+        let tree = iso9660(&mut Mem(img.clone())).unwrap();
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].name, "HELLO.TXT");
+        assert_eq!(tree[0].data, b"iso96");
+        // Bad magic refused
+        img[16 * 2048 + 1] = b'X';
+        assert!(iso9660(&mut Mem(img)).is_none());
+    }
+    #[test]
+    fn hfsplus_and_apfs_clean_room_probes() {
+        let mut hfs = vec![0u8; 64 * 4096];
+        let vh = &mut hfs[1024..1536];
+        vh[0..2].copy_from_slice(b"H+");
+        vh[2..4].copy_from_slice(&4u16.to_be_bytes());
+        vh[40..44].copy_from_slice(&4096u32.to_be_bytes());
+        vh[44..48].copy_from_slice(&64u32.to_be_bytes());
+        vh[48..52].copy_from_slice(&14u32.to_be_bytes());
+        assert_eq!(hfsplus_usage(&mut Mem(hfs.clone())), Some((50 * 4096, 64 * 4096)));
+        hfs[1024 + 48..1024 + 52].copy_from_slice(&65u32.to_be_bytes());
+        assert_eq!(hfsplus_usage(&mut Mem(hfs)), None);
+
+        let mut apfs = vec![0u8; 32 * 4096];
+        apfs[32..36].copy_from_slice(b"NXSB");
+        apfs[36..40].copy_from_slice(&4096u32.to_le_bytes());
+        apfs[40..48].copy_from_slice(&32u64.to_le_bytes());
+        assert_eq!(apfs_probe(&mut Mem(apfs.clone())), Some((4096, 32)));
+        apfs[40..48].copy_from_slice(&33u64.to_le_bytes());
+        assert_eq!(apfs_probe(&mut Mem(apfs)), None);
     }
 }
