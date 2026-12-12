@@ -523,5 +523,16 @@
       "test-boot.ps1"
     ],
     "notes": "IRQ/MSI lifecycle, bridge routing, SCI, and ACPI thermal/battery decoding verified in host tests and QEMU (boot-512-4, boot-nohpet); physical machine tests remain pending."
+  },
+  "ticket002_xa_baseline": {
+    "ticket": "002",
+    "status": "verified",
+    "evidence": "docs/TICKET_STATUS.json",
+    "git_baseline": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
+    "tests": [
+      "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test-dashboard-selftest.ps1",
+      "schema check: 291 active + 8 verification-only IDs mapped"
+    ],
+    "notes": "Reconciled REQUIREMENTS.md, requirements-matrix.json, STATUS.md, and docs/TICKET_STATUS.json (code, test, revision, owner, result, evidence, dependency, status) and created owner-approved Git baseline commit."
   }
 }
