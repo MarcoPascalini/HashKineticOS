@@ -42,6 +42,7 @@ enum WaitObject { Thread { tid: u64, code: Option<u32> }, Event { manual: bool, 
 #[derive(Clone)]
 struct RegValue { ty: u32, data: Vec<u8> }
 struct RegKey { values: BTreeMap<String, RegValue> }
+struct Fiber { data: u64, _entry: u64 }
 
 pub struct State {
     libraries: Vec<Library>,
@@ -76,6 +77,12 @@ pub struct State {
     next_tls_index: u32,
     /// Per-thread COM initialization state: tid -> (refcount, coinit_flags).
     com_init: BTreeMap<u64, (u32, u32)>,
+    /// Per-process fiber objects and per-thread active fiber handle.
+    fibers: BTreeMap<u64, Fiber>,
+    thread_fiber: BTreeMap<u64, u64>,
+    next_fiber: u64,
+    /// Monotonic counter for GetTempFileName unique IDs.
+    temp_seq: u16,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -286,7 +293,8 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
         reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000,
         veh_handlers: Vec::new(), next_veh: 1, addr_waiters: BTreeMap::new(),
-        tls_callbacks, next_tls_index: 1, com_init: BTreeMap::new() }))
+        tls_callbacks, next_tls_index: 1, com_init: BTreeMap::new(),
+        fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1 }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -306,6 +314,7 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
         for values in s.tls.iter_mut().flatten() { values.remove(&tid); }
         for values in s.fls.iter_mut().flatten() { values.remove(&tid); }
         s.com_init.remove(&tid);
+        if let Some(fh) = s.thread_fiber.remove(&tid) { s.fibers.remove(&fh); }
     }
 }
 pub(crate) fn with<R>(p: &Process, f: impl FnOnce(&mut State) -> R) -> R { f(p.windows.lock().as_mut().expect("windows state")) }
@@ -1441,9 +1450,47 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             }
         }
         "GetLogicalDrives" => {
-            let mut mask = 0u64;
+            let mut mask = 1u64 << ('C' as u32 - 'A' as u32);
             for d in crate::fs::foreign::drives() { if let Some(c) = d.letter { if c.is_ascii_uppercase() { mask |= 1u64 << (c as u32 - 'A' as u32); } } }
             Ok(mask)
+        }
+        "GetLogicalDriveStringsA" | "GetLogicalDriveStringsW" => {
+            let mut letters: Vec<char> = vec!['C'];
+            for d in crate::fs::foreign::drives() {
+                if let Some(c) = d.letter {
+                    if c.is_ascii_uppercase() && !letters.contains(&c) { letters.push(c); }
+                }
+            }
+            letters.sort_unstable();
+            let need = (letters.len() * 4 + 1) as u64;
+            let cap = a[0] & 0xffff_ffff;
+            if cap < need || a[1] == 0 { return Ok(need); }
+            let mut bytes = Vec::with_capacity(if w { (need as usize) * 2 } else { need as usize });
+            for c in letters {
+                if w {
+                    for u in [c as u16, b':' as u16, b'\\' as u16, 0u16] { bytes.extend_from_slice(&u.to_le_bytes()); }
+                } else {
+                    bytes.extend_from_slice(&[c as u8, b':', b'\\', 0]);
+                }
+            }
+            if w { bytes.extend_from_slice(&[0, 0]); } else { bytes.push(0); }
+            if copy_out(p, a[1], &bytes).is_err() { return fail(p, 998, 0); }
+            ok_clear(p, need - 1)
+        }
+        "GetDriveTypeA" | "GetDriveTypeW" => {
+            // DRIVE_NO_ROOT_DIR = 1, DRIVE_FIXED = 3
+            if a[0] == 0 { return Ok(3); }
+            let Ok(raw) = cstr(p, a[0], w) else { return Ok(1); };
+            let b = raw.as_bytes();
+            if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+                let ch = (b[0] as char).to_ascii_uppercase();
+                if ch == 'C' || crate::fs::foreign::drives().iter().any(|d| d.letter == Some(ch)) {
+                    return Ok(3);
+                }
+                return Ok(1);
+            }
+            let path = win_path(p, &raw);
+            if crate::fs::lookup(&path).is_ok() { Ok(3) } else { Ok(1) }
         }
         "GetDiskFreeSpaceExA" | "GetDiskFreeSpaceExW" => {
             let path = if a[0] == 0 { with(p, |s| s.cwd.clone()) } else { let Ok(raw) = cstr(p,a[0],w) else { return fail(p,ERROR_INVALID_PARAMETER,0); }; if raw.is_empty() { return fail(p,ERROR_INVALID_PARAMETER,0); } win_path(p,&raw) };
@@ -1485,6 +1532,97 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "GetTempPathA" | "GetTempPathW" => {
             if crate::fs::lookup("/tmp").is_err() { let _ = crate::fs::mkdir_as("/tmp", p.uid, p.gid); }
             match put_str(p, a[1], a[0] & 0xffff_ffff, "C:\\tmp\\", w) { Ok(Ok(n)) => Ok(n), Ok(Err(need)) => Ok(need), Err(_) => fail(p, 998, 0) }
+        }
+        "GetTempFileNameA" | "GetTempFileNameW" => {
+            let Ok(path_raw) = cstr(p, a[0], w) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
+            let Ok(prefix_raw) = cstr(p, a[1], w) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
+            if path_raw.is_empty() || a[3] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let dir = win_path(p, &path_raw);
+            if !crate::fs::lookup(&dir).is_ok_and(|n| n.is_dir()) { return fail(p, ERROR_PATH_NOT_FOUND, 0); }
+            let mut prefix: String = prefix_raw.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(3).collect();
+            if prefix.is_empty() { prefix.push_str("tmp"); }
+            let u_unique = (a[2] & 0xffff) as u16;
+            let dir_trim = dir.trim_end_matches('/');
+            if u_unique != 0 {
+                let hkos_path = format!("{}/{}{:04X}.TMP", dir_trim, prefix, u_unique);
+                let full = to_win(&hkos_path);
+                return match put_str(p, a[3], 260, &full, w) {
+                    Ok(Ok(_)) => ok_clear(p, u_unique as u64),
+                    Ok(Err(_)) => fail(p, ERROR_INSUFFICIENT_BUFFER, 0),
+                    Err(_) => fail(p, 998, 0),
+                };
+            }
+            for _ in 0..256 {
+                let id = with(p, |s| {
+                    let cur = if s.temp_seq == 0 { 1 } else { s.temp_seq };
+                    s.temp_seq = cur.wrapping_add(1);
+                    if s.temp_seq == 0 { s.temp_seq = 1; }
+                    cur
+                });
+                let hkos_path = format!("{}/{}{:04X}.TMP", dir_trim, prefix, id);
+                if crate::fs::lookup(&hkos_path).is_err() {
+                    let fl = crate::fs::O_CREATE | crate::fs::O_WRITE;
+                    if crate::fs::open_as(&hkos_path, fl, p.uid, p.gid).is_ok() {
+                        let full = to_win(&hkos_path);
+                        return match put_str(p, a[3], 260, &full, w) {
+                            Ok(Ok(_)) => ok_clear(p, id as u64),
+                            Ok(Err(_)) => fail(p, ERROR_INSUFFICIENT_BUFFER, 0),
+                            Err(_) => fail(p, 998, 0),
+                        };
+                    }
+                }
+            }
+            fail(p, ERROR_FILE_EXISTS, 0)
+        }
+        "ConvertThreadToFiber" | "ConvertThreadToFiberEx" => {
+            let tid = sched::current_tid();
+            let handle = with(p, |s| {
+                if s.thread_fiber.contains_key(&tid) { return None; }
+                let h = 0x4649_0000u64.wrapping_add(s.next_fiber);
+                s.next_fiber = s.next_fiber.wrapping_add(1);
+                s.fibers.insert(h, Fiber { data: a[0], _entry: 0 });
+                s.thread_fiber.insert(tid, h);
+                Some(h)
+            });
+            match handle { Some(h) => ok_clear(p, h), None => fail(p, 1280, 0) }
+        }
+        "ConvertFiberToThread" => {
+            let tid = sched::current_tid();
+            let ok = with(p, |s| match s.thread_fiber.remove(&tid) {
+                Some(h) => { s.fibers.remove(&h); true }
+                None => false,
+            });
+            if ok { ok_clear(p, 1) } else { fail(p, 1281, 0) }
+        }
+        "IsThreadAFiber" => {
+            let tid = sched::current_tid();
+            Ok(if with(p, |s| s.thread_fiber.contains_key(&tid)) { 1 } else { 0 })
+        }
+        "GetCurrentFiber" => {
+            let tid = sched::current_tid();
+            Ok(with(p, |s| s.thread_fiber.get(&tid).copied().unwrap_or(0)))
+        }
+        "GetFiberData" => {
+            let tid = sched::current_tid();
+            Ok(with(p, |s| s.thread_fiber.get(&tid).and_then(|h| s.fibers.get(h)).map(|fb| fb.data).unwrap_or(0)))
+        }
+        "CreateFiber" | "CreateFiberEx" => {
+            let (entry, param) = if name == "CreateFiberEx" { (a[3], arg(p, f, 4)?) } else { (a[1], a[2]) };
+            if entry == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let h = with(p, |s| {
+                let h = 0x4649_0000u64.wrapping_add(s.next_fiber);
+                s.next_fiber = s.next_fiber.wrapping_add(1);
+                s.fibers.insert(h, Fiber { data: param, _entry: entry });
+                h
+            });
+            ok_clear(p, h)
+        }
+        "DeleteFiber" => {
+            with(p, |s| {
+                s.fibers.remove(&a[0]);
+                s.thread_fiber.retain(|_, &mut h| h != a[0]);
+            });
+            Ok(0)
         }
         "GetEnvironmentVariableA" | "GetEnvironmentVariableW" => {
             let Ok(k) = cstr(p, a[0], w) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };

@@ -74,6 +74,8 @@ extern crate alloc;
 #[path = "pure/msi.rs"] pub mod msi;
 #[path = "pure/power_thermal.rs"] pub mod power_thermal;
 #[path = "pure/kmod.rs"] pub mod kmod;
+#[path = "pure/drv_linux_kpi.rs"] pub mod drv_linux_kpi;
+#[path = "pure/drv_wdm.rs"] pub mod drv_wdm;
 #[path = "pure/events.rs"] pub mod events;
 #[path = "pure/aarch64.rs"] pub mod aarch64;
 pub mod graphics {

@@ -8,6 +8,8 @@ use alloc::{collections::{BTreeMap, BTreeSet}, string::String, sync::Arc, vec, v
 
 #[path = "hkfs2_extended.rs"]
 pub mod extended;
+#[path = "hkfs2_snap.rs"]
+pub mod snap;
 
 pub const BS: usize = 4096;
 pub type Block = [u8; BS];
@@ -1223,4 +1225,134 @@ fn sparse_large_volume_power_loss_at_commit_boundaries() {
         if result.is_ok() { assert_eq!(data, b"new"); completed = true; break; }
     }
     assert!(completed && observed_replay);
+}
+
+#[cfg(test)]
+#[test]
+fn power_loss_replay_across_overwrite_and_truncate_is_fsck_clean() {
+    #[derive(Clone)]
+    struct CutDisk {
+        b: Vec<Block>,
+        budget: Option<usize>,
+    }
+    impl BlockDev for CutDisk {
+        fn blocks(&self) -> u64 { self.b.len() as u64 }
+        fn read(&mut self, blk: u64, out: &mut Block) -> bool {
+            let Some(src) = self.b.get(blk as usize) else { return false; };
+            *out = *src;
+            true
+        }
+        fn write(&mut self, blk: u64, data: &Block) -> bool {
+            match &mut self.budget {
+                Some(0) => return false,
+                Some(n) => *n -= 1,
+                None => {}
+            }
+            let Some(dst) = self.b.get_mut(blk as usize) else { return false; };
+            *dst = *data;
+            true
+        }
+    }
+
+    let mut base = format(CutDisk { b: vec![[0u8; BS]; 512], budget: None }).unwrap();
+    let initial = vec![0xA5u8; BS * 3];
+    base.write_file("/doc", &initial, 1).unwrap();
+    base.commit().unwrap();
+    let snap = base.dev.clone();
+
+    let mut cut = 0usize;
+    loop {
+        let mut d = snap.clone();
+        d.budget = Some(cut);
+        let (mut fs, _) = mount(d).unwrap();
+        // Overwrite with a shorter payload (truncate semantics) and commit.
+        let r = fs.write_file("/doc", b"short", 2).and_then(|_| fs.commit());
+        let finished = fs.dev.budget != Some(0);
+        let mut after = fs.dev.clone();
+        after.budget = None;
+        let (mut rec, _) = mount(after).expect("volume must mount cleanly after power loss");
+        let report = rec.fsck();
+        assert!(report.ok(), "fsck errors at cut {}: {:?}", cut, report.errors);
+        let data = rec.read_path("/doc").unwrap();
+        assert!(data == initial || data == b"short", "inconsistent data at cut {}", cut);
+        if finished {
+            assert!(r.is_ok());
+            assert_eq!(data, b"short");
+            break;
+        }
+        cut += 1;
+        assert!(cut < 4096);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn owner_charged_quota_invariants_across_overwrite_and_truncate() {
+    #[derive(Clone)]
+    struct MemDev(Vec<Block>);
+    impl BlockDev for MemDev {
+        fn blocks(&self) -> u64 { self.0.len() as u64 }
+        fn read(&mut self, blk: u64, out: &mut Block) -> bool {
+            let Some(src) = self.0.get(blk as usize) else { return false; };
+            *out = *src;
+            true
+        }
+        fn write(&mut self, blk: u64, data: &Block) -> bool {
+            let Some(dst) = self.0.get_mut(blk as usize) else { return false; };
+            *dst = *data;
+            true
+        }
+    }
+
+    // Track per-owner byte usage; quota is always charged to inode.uid, never to a different writer.
+    let mut quota_bytes: BTreeMap<u32, u64> = BTreeMap::new();
+    let charge = |q: &mut BTreeMap<u32, u64>, owner: u32, old_size: u64, new_size: u64| {
+        let entry = q.entry(owner).or_insert(0);
+        if new_size >= old_size {
+            *entry = entry.checked_add(new_size - old_size).unwrap();
+        } else {
+            *entry = entry.checked_sub(old_size - new_size).unwrap();
+        }
+    };
+
+    let mut fs = format(MemDev(vec![[0u8; BS]; 512])).unwrap();
+    let owner_uid = 1001u32;
+    let other_writer_uid = 1002u32;
+
+    // 1. Create file owned by owner_uid
+    let ino = fs.write_file("/shared", &[0x11u8; 2048], 1).unwrap();
+    fs.set_metadata(ino, 0o664, owner_uid, owner_uid).unwrap();
+    fs.commit().unwrap();
+    let meta = fs.inode(ino).unwrap();
+    assert_eq!(meta.uid, owner_uid);
+    charge(&mut quota_bytes, meta.uid, 0, meta.size);
+    assert_eq!(quota_bytes.get(&owner_uid).copied(), Some(2048));
+    assert_eq!(quota_bytes.get(&other_writer_uid).copied(), None);
+
+    // 2. Overwrite (grow) by another writer: ownership stays owner_uid, delta charged to owner_uid
+    let prev_size = fs.inode(ino).unwrap().size;
+    let ino2 = fs.write_file("/shared", &[0x22u8; 6000], 2).unwrap();
+    assert_eq!(ino2, ino);
+    fs.commit().unwrap();
+    let meta2 = fs.inode(ino2).unwrap();
+    assert_eq!(meta2.uid, owner_uid);
+    charge(&mut quota_bytes, meta2.uid, prev_size, meta2.size);
+    assert_eq!(quota_bytes.get(&owner_uid).copied(), Some(6000));
+    assert_eq!(quota_bytes.get(&other_writer_uid).copied(), None);
+
+    // 3. Truncate (shrink) to 512 bytes: delta credited back to owner_uid
+    let prev_size = meta2.size;
+    fs.write_file("/shared", &[0x33u8; 512], 3).unwrap();
+    fs.commit().unwrap();
+    let meta3 = fs.inode(ino).unwrap();
+    assert_eq!(meta3.uid, owner_uid);
+    charge(&mut quota_bytes, meta3.uid, prev_size, meta3.size);
+    assert_eq!(quota_bytes.get(&owner_uid).copied(), Some(512));
+    assert_eq!(quota_bytes.get(&other_writer_uid).copied(), None);
+
+    // 4. Remount confirms persisted owner and final logical size
+    let (mut remounted, _) = mount(fs.dev).unwrap();
+    let persisted = remounted.inode(ino).unwrap();
+    assert_eq!(persisted.uid, owner_uid);
+    assert_eq!(persisted.size, 512);
 }

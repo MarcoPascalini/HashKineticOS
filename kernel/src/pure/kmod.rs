@@ -194,6 +194,90 @@ impl DriverMatchRule {
             && self.class.map_or(true, |c| c == class)
             && self.subclass.map_or(true, |s| s == subclass)
     }
+
+    pub const fn specificity(&self) -> u8 {
+        (self.vendor_id.is_some() as u8)
+            + (self.device_id.is_some() as u8)
+            + (self.class.is_some() as u8)
+            + (self.subclass.is_some() as u8)
+    }
+}
+
+/// Driver execution track for deterministic multi-track arbitration (ST-DRV-04).
+/// Priority order: `NativeRust` > `LinuxKpi` > `WdmKmdf`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DriverTrack {
+    NativeRust,
+    LinuxKpi,
+    WdmKmdf,
+}
+
+impl DriverTrack {
+    pub const fn priority(self) -> u8 {
+        match self {
+            Self::NativeRust => 3,
+            Self::LinuxKpi => 2,
+            Self::WdmKmdf => 1,
+        }
+    }
+
+    pub const fn to_family(self) -> DriverFamily {
+        match self {
+            Self::NativeRust => DriverFamily::Native,
+            Self::LinuxKpi => DriverFamily::LinuxCompat,
+            Self::WdmKmdf => DriverFamily::WindowsCompat,
+        }
+    }
+
+    pub const fn from_family(family: DriverFamily) -> Self {
+        match family {
+            DriverFamily::Native => Self::NativeRust,
+            DriverFamily::LinuxCompat => Self::LinuxKpi,
+            DriverFamily::WindowsCompat => Self::WdmKmdf,
+        }
+    }
+}
+
+/// Candidate driver entry for deterministic multi-track arbitration (ST-DRV-04).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DriverCandidate {
+    pub driver: String,
+    pub track: DriverTrack,
+    pub rule: DriverMatchRule,
+}
+
+/// Capability-scoped hardware resource grants for a bound driver (ST-DRV-01).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DriverCaps {
+    pub pci_config: bool,
+    pub mmio: bool,
+    pub dma: bool,
+    pub irq: bool,
+    pub max_dma_bytes: u64,
+}
+
+impl DriverCaps {
+    pub const fn none() -> Self {
+        Self { pci_config: false, mmio: false, dma: false, irq: false, max_dma_bytes: 0 }
+    }
+
+    pub const fn standard(max_dma_bytes: u64) -> Self {
+        Self { pci_config: true, mmio: true, dma: max_dma_bytes > 0, irq: true, max_dma_bytes }
+    }
+}
+
+/// Fault-containment and quarantine state for a bound device (ST-DRV-01).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FaultState {
+    Healthy,
+    Degraded { fault_count: u32 },
+    Quarantined { fault_count: u32, reason: String },
+}
+
+impl FaultState {
+    pub const fn is_quarantined(&self) -> bool {
+        matches!(self, Self::Quarantined { .. })
+    }
 }
 
 /// Active device ownership record managed by `DriverBroker`.
@@ -207,6 +291,9 @@ pub struct DeviceBinding {
     pub iommu: IommuPolicy,
     pub enabled: bool,
     pub previous_driver: Option<(String, DriverFamily)>,
+    pub caps: DriverCaps,
+    pub fault_state: FaultState,
+    pub fault_threshold: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,6 +303,12 @@ pub enum BrokerError {
     InvalidBar,
     NotBound,
     NoRollbackTarget,
+    CapabilityDenied,
+    DeviceDisabled,
+    Quarantined,
+    AddressOverflow,
+    OutOfBounds,
+    InvalidRequest,
 }
 
 /// Arbitrates single device ownership, PCI BAR reservations, IRQ routing metadata,
@@ -268,6 +361,9 @@ impl DriverBroker {
                 iommu,
                 enabled: true,
                 previous_driver: None,
+                caps: DriverCaps::none(),
+                fault_state: FaultState::Healthy,
+                fault_threshold: 3,
             },
         );
         Ok(())
@@ -279,8 +375,158 @@ impl DriverBroker {
 
     pub fn set_enabled(&mut self, addr: PciAddress, enabled: bool) -> Result<(), BrokerError> {
         let b = self.bindings.get_mut(&addr).ok_or(BrokerError::NotBound)?;
+        if enabled && b.fault_state.is_quarantined() {
+            return Err(BrokerError::Quarantined);
+        }
         b.enabled = enabled;
         Ok(())
+    }
+
+    pub fn grant_capabilities(&mut self, addr: PciAddress, caps: DriverCaps) -> Result<(), BrokerError> {
+        let b = self.bindings.get_mut(&addr).ok_or(BrokerError::NotBound)?;
+        if b.fault_state.is_quarantined() {
+            return Err(BrokerError::Quarantined);
+        }
+        b.caps = caps;
+        Ok(())
+    }
+
+    pub fn set_fault_threshold(&mut self, addr: PciAddress, threshold: u32) -> Result<(), BrokerError> {
+        if threshold == 0 {
+            return Err(BrokerError::InvalidRequest);
+        }
+        let b = self.bindings.get_mut(&addr).ok_or(BrokerError::NotBound)?;
+        b.fault_threshold = threshold;
+        Ok(())
+    }
+
+    fn require_active(&self, addr: PciAddress) -> Result<&DeviceBinding, BrokerError> {
+        let b = self.bindings.get(&addr).ok_or(BrokerError::NotBound)?;
+        if b.fault_state.is_quarantined() {
+            return Err(BrokerError::Quarantined);
+        }
+        if !b.enabled {
+            return Err(BrokerError::DeviceDisabled);
+        }
+        Ok(b)
+    }
+
+    pub fn check_pci_config_access(&self, addr: PciAddress) -> Result<(), BrokerError> {
+        let b = self.require_active(addr)?;
+        if !b.caps.pci_config {
+            return Err(BrokerError::CapabilityDenied);
+        }
+        Ok(())
+    }
+
+    pub fn check_mmio_access(&self, addr: PciAddress, base: u64, len: u64) -> Result<(), BrokerError> {
+        if len == 0 {
+            return Err(BrokerError::InvalidRequest);
+        }
+        let b = self.require_active(addr)?;
+        if !b.caps.mmio {
+            return Err(BrokerError::CapabilityDenied);
+        }
+        let end = base.checked_add(len).ok_or(BrokerError::AddressOverflow)?;
+        let in_bar = b.bars.iter().any(|bar| {
+            bar.base
+                .checked_add(bar.size)
+                .is_some_and(|bar_end| base >= bar.base && end <= bar_end)
+        });
+        if !in_bar {
+            return Err(BrokerError::OutOfBounds);
+        }
+        Ok(())
+    }
+
+    pub fn check_dma_grant(&self, addr: PciAddress, bytes: u64) -> Result<(), BrokerError> {
+        if bytes == 0 {
+            return Err(BrokerError::InvalidRequest);
+        }
+        let b = self.require_active(addr)?;
+        if !b.caps.dma || bytes > b.caps.max_dma_bytes {
+            return Err(BrokerError::CapabilityDenied);
+        }
+        Ok(())
+    }
+
+    pub fn check_irq_grant(&self, addr: PciAddress, vector: u8) -> Result<(), BrokerError> {
+        let b = self.require_active(addr)?;
+        if !b.caps.irq || b.irq_vector != Some(vector) {
+            return Err(BrokerError::CapabilityDenied);
+        }
+        Ok(())
+    }
+
+    pub fn record_fault(&mut self, addr: PciAddress, reason: &str) -> Result<FaultState, BrokerError> {
+        let b = self.bindings.get_mut(&addr).ok_or(BrokerError::NotBound)?;
+        let prev = match &b.fault_state {
+            FaultState::Healthy => 0,
+            FaultState::Degraded { fault_count } | FaultState::Quarantined { fault_count, .. } => *fault_count,
+        };
+        let next = prev.saturating_add(1);
+        if next >= b.fault_threshold {
+            b.enabled = false;
+            b.fault_state = FaultState::Quarantined {
+                fault_count: next,
+                reason: String::from(reason),
+            };
+        } else {
+            b.fault_state = FaultState::Degraded { fault_count: next };
+        }
+        Ok(b.fault_state.clone())
+    }
+
+    pub fn quarantine_device(&mut self, addr: PciAddress, reason: &str) -> Result<(), BrokerError> {
+        let b = self.bindings.get_mut(&addr).ok_or(BrokerError::NotBound)?;
+        let count = match &b.fault_state {
+            FaultState::Healthy => 1,
+            FaultState::Degraded { fault_count } | FaultState::Quarantined { fault_count, .. } => {
+                fault_count.saturating_add(1)
+            }
+        };
+        b.enabled = false;
+        b.fault_state = FaultState::Quarantined {
+            fault_count: count,
+            reason: String::from(reason),
+        };
+        Ok(())
+    }
+
+    pub fn clear_quarantine(&mut self, addr: PciAddress) -> Result<(), BrokerError> {
+        let b = self.bindings.get_mut(&addr).ok_or(BrokerError::NotBound)?;
+        b.fault_state = FaultState::Healthy;
+        Ok(())
+    }
+
+    /// Deterministically select the highest-priority matching driver candidate.
+    /// Order: `DriverTrack` priority (`NativeRust` > `LinuxKpi` > `WdmKmdf`),
+    /// then `DriverMatchRule::specificity`, then lexicographically smallest driver name.
+    pub fn arbitrate_candidates<'a>(
+        candidates: &'a [DriverCandidate],
+        vendor_id: u16,
+        device_id: u16,
+        class: u8,
+        subclass: u8,
+    ) -> Option<&'a DriverCandidate> {
+        let mut best: Option<&'a DriverCandidate> = None;
+        for cand in candidates {
+            if !cand.rule.matches(vendor_id, device_id, class, subclass) {
+                continue;
+            }
+            let replace = match best {
+                None => true,
+                Some(cur) => {
+                    let cand_key = (cand.track.priority(), cand.rule.specificity());
+                    let cur_key = (cur.track.priority(), cur.rule.specificity());
+                    cand_key > cur_key || (cand_key == cur_key && cand.driver < cur.driver)
+                }
+            };
+            if replace {
+                best = Some(cand);
+            }
+        }
+        best
     }
 
     pub fn update_driver(
@@ -426,5 +672,92 @@ mod tests {
         let rule = DriverMatchRule { vendor_id: Some(0x1af4), device_id: None, class: Some(0x03), subclass: None };
         assert!(rule.matches(0x1af4, 0x1050, 0x03, 0x00));
         assert!(!rule.matches(0x8086, 0x1050, 0x03, 0x00));
+    }
+
+    #[test]
+    fn broker_capability_grants_and_quarantine() {
+        let mut broker = DriverBroker::new();
+        let nic = PciAddress { bus: 0, device: 5, function: 0 };
+        let bars = [PciBarRange { bar_index: 0, base: 0xf000_0000, size: 0x4000 }];
+        broker
+            .bind_device(nic, "hk_nic", DriverFamily::Native, &bars, Some(40), IommuPolicy::HardwareIsolated { domain_id: 2 })
+            .unwrap();
+
+        // Default capabilities are none.
+        assert_eq!(broker.check_pci_config_access(nic), Err(BrokerError::CapabilityDenied));
+        assert_eq!(broker.check_mmio_access(nic, 0xf000_0000, 0x100), Err(BrokerError::CapabilityDenied));
+        assert_eq!(broker.check_dma_grant(nic, 4096), Err(BrokerError::CapabilityDenied));
+        assert_eq!(broker.check_irq_grant(nic, 40), Err(BrokerError::CapabilityDenied));
+
+        // Grant capabilities and verify scoped checks.
+        broker.grant_capabilities(nic, DriverCaps::standard(0x1_0000)).unwrap();
+        assert_eq!(broker.check_pci_config_access(nic), Ok(()));
+        assert_eq!(broker.check_mmio_access(nic, 0xf000_0100, 0x200), Ok(()));
+        assert_eq!(broker.check_mmio_access(nic, 0xf000_3f00, 0x200), Err(BrokerError::OutOfBounds));
+        assert_eq!(broker.check_mmio_access(nic, u64::MAX - 8, 16), Err(BrokerError::AddressOverflow));
+        assert_eq!(broker.check_dma_grant(nic, 0x1_0000), Ok(()));
+        assert_eq!(broker.check_dma_grant(nic, 0x1_0001), Err(BrokerError::CapabilityDenied));
+        assert_eq!(broker.check_irq_grant(nic, 40), Ok(()));
+        assert_eq!(broker.check_irq_grant(nic, 41), Err(BrokerError::CapabilityDenied));
+
+        // Fault containment and quarantine.
+        broker.set_fault_threshold(nic, 2).unwrap();
+        assert_eq!(broker.record_fault(nic, "dma timeout").unwrap(), FaultState::Degraded { fault_count: 1 });
+        assert_eq!(broker.check_mmio_access(nic, 0xf000_0000, 4), Ok(()));
+        assert!(broker.record_fault(nic, "mmio parity").unwrap().is_quarantined());
+        assert!(!broker.get(nic).unwrap().enabled);
+        assert_eq!(broker.check_mmio_access(nic, 0xf000_0000, 4), Err(BrokerError::Quarantined));
+        assert_eq!(broker.set_enabled(nic, true), Err(BrokerError::Quarantined));
+
+        // Explicit recovery clears quarantine, then allows re-enable.
+        broker.clear_quarantine(nic).unwrap();
+        broker.set_enabled(nic, true).unwrap();
+        assert_eq!(broker.check_mmio_access(nic, 0xf000_0000, 4), Ok(()));
+    }
+
+    #[test]
+    fn broker_arbitrates_tracks_deterministically() {
+        let generic_native = DriverCandidate {
+            driver: String::from("hk_net_generic"),
+            track: DriverTrack::NativeRust,
+            rule: DriverMatchRule { vendor_id: None, device_id: None, class: Some(0x02), subclass: Some(0x00) },
+        };
+        let exact_linux = DriverCandidate {
+            driver: String::from("linux_e1000e"),
+            track: DriverTrack::LinuxKpi,
+            rule: DriverMatchRule { vendor_id: Some(0x8086), device_id: Some(0x100e), class: Some(0x02), subclass: Some(0x00) },
+        };
+        let exact_wdm = DriverCandidate {
+            driver: String::from("wdm_e1000"),
+            track: DriverTrack::WdmKmdf,
+            rule: DriverMatchRule { vendor_id: Some(0x8086), device_id: Some(0x100e), class: Some(0x02), subclass: Some(0x00) },
+        };
+
+        // NativeRust beats LinuxKpi and WdmKmdf regardless of input order.
+        let cands = [exact_wdm.clone(), exact_linux.clone(), generic_native.clone()];
+        let winner = DriverBroker::arbitrate_candidates(&cands, 0x8086, 0x100e, 0x02, 0x00).unwrap();
+        assert_eq!(winner.driver, "hk_net_generic");
+        assert_eq!(winner.track, DriverTrack::NativeRust);
+
+        // LinuxKpi beats WdmKmdf when NativeRust is absent.
+        let cands2 = [exact_wdm.clone(), exact_linux.clone()];
+        let winner2 = DriverBroker::arbitrate_candidates(&cands2, 0x8086, 0x100e, 0x02, 0x00).unwrap();
+        assert_eq!(winner2.driver, "linux_e1000e");
+        assert_eq!(winner2.track, DriverTrack::LinuxKpi);
+
+        // Same track: higher specificity wins; equal specificity: lexicographical driver name wins.
+        let linux_b = DriverCandidate {
+            driver: String::from("linux_b"),
+            track: DriverTrack::LinuxKpi,
+            rule: DriverMatchRule { vendor_id: Some(0x8086), device_id: None, class: None, subclass: None },
+        };
+        let linux_a = DriverCandidate {
+            driver: String::from("linux_a"),
+            track: DriverTrack::LinuxKpi,
+            rule: DriverMatchRule { vendor_id: Some(0x8086), device_id: None, class: None, subclass: None },
+        };
+        let cands3 = [linux_b, linux_a];
+        let winner3 = DriverBroker::arbitrate_candidates(&cands3, 0x8086, 0x100e, 0x02, 0x00).unwrap();
+        assert_eq!(winner3.driver, "linux_a");
     }
 }
