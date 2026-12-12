@@ -532,4 +532,35 @@ mod tests {
             assert_eq!(u32::from_le_bytes(sx[132..136].try_into().unwrap()), (rdev & 0xff) as u32);
         }
     }
+    #[test] fn elf_and_stack_boundary_rejections() {
+        assert_eq!(parse(b"not-an-elf"), Err(ElfError::NotElf));
+        let mut hdr = vec![0u8; 64 + 56];
+        hdr[..4].copy_from_slice(b"\x7fELF");
+        hdr[4] = 1; hdr[5] = 1; hdr[6] = 1; // 32-bit ELF rejected
+        assert_eq!(parse(&hdr), Err(ElfError::BadHeader));
+        hdr[4] = 2;
+        hdr[16..18].copy_from_slice(&ET_EXEC.to_le_bytes());
+        hdr[18..20].copy_from_slice(&3u16.to_le_bytes()); // EM_386 -> NotX86_64
+        assert_eq!(parse(&hdr), Err(ElfError::NotX86_64));
+        hdr[18..20].copy_from_slice(&62u16.to_le_bytes());
+        hdr[32..40].copy_from_slice(&64u64.to_le_bytes());
+        hdr[54..56].copy_from_slice(&56u16.to_le_bytes());
+        hdr[56..58].copy_from_slice(&1u16.to_le_bytes());
+        // PT_LOAD with filesz > memsz
+        hdr[64..68].copy_from_slice(&PT_LOAD.to_le_bytes());
+        hdr[64 + 32..64 + 40].copy_from_slice(&16u64.to_le_bytes());
+        hdr[64 + 40..64 + 48].copy_from_slice(&8u64.to_le_bytes());
+        assert_eq!(parse(&hdr), Err(ElfError::BadSegment));
+        // PT_INTERP without leading '/'
+        hdr[64..68].copy_from_slice(&PT_INTERP.to_le_bytes());
+        hdr[64 + 8..64 + 16].copy_from_slice(&0u64.to_le_bytes());
+        hdr[64 + 32..64 + 40].copy_from_slice(&4u64.to_le_bytes());
+        assert_eq!(parse(&hdr), Err(ElfError::BadInterp));
+        // initial_stack rejects unaligned top
+        let rnd = [0xAA; 16];
+        assert!(initial_stack(0x7fff_0008, &["a"], &[], &[], &rnd, "/a").is_none());
+        let (bytes, rsp) = initial_stack(0x7fff_0000, &["prog", "arg1"], &["K=V"], &[(at::PAGESZ, 4096)], &rnd, "/bin/prog").unwrap();
+        assert_eq!(rsp % 16, 0);
+        assert!(!bytes.is_empty());
+    }
 }

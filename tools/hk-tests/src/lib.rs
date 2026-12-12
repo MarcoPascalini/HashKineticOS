@@ -475,3 +475,24 @@ Package: nohash\nVersion: 1\nArchitecture: amd64\nFilename: ../../etc/x.deb\nSiz
         assert!(is_linux(&img));
     }
 }
+
+#[cfg(test)] mod release_policy {
+    use super::hkpkg::*;
+    #[test] fn real_debian_and_ubuntu_release_metadata_checks() {
+        let deb = parse_release_meta(core::str::from_utf8(include_bytes!("fixtures/bookworm-Release")).unwrap()).unwrap();
+        assert_eq!(deb.codename.as_deref(), Some("bookworm"));
+        let d = deb.date.expect("bookworm Date");
+        assert_eq!(check_release_meta(&deb, d + 60, Some(d), Some("bookworm"), Some("amd64")), Ok(()));
+        assert_eq!(check_release_meta(&deb, d + 60, Some(d + 1), Some("bookworm"), Some("amd64")), Err(ReleasePolicyError::Rollback));
+        assert_eq!(check_release_meta(&deb, d + 60, Some(d), Some("noble"), Some("amd64")), Err(ReleasePolicyError::WrongSuite));
+        if let Some(vu) = deb.valid_until {
+            assert_eq!(check_release_meta(&deb, vu + 1, Some(d), Some("bookworm"), Some("amd64")), Err(ReleasePolicyError::Expired));
+        }
+
+        let ubu = parse_release_meta(core::str::from_utf8(include_bytes!("fixtures/ubuntu-noble-Release")).unwrap()).unwrap();
+        assert_eq!(ubu.codename.as_deref(), Some("noble"));
+        let ud = ubu.date.expect("noble Date");
+        assert_eq!(check_release_meta(&ubu, ud + 60, Some(ud), Some("noble"), Some("amd64")), Ok(()));
+        assert_eq!(check_release_meta(&ubu, ud + 60, Some(ud), Some("noble"), Some("mips64el")), Err(ReleasePolicyError::UnsupportedArch));
+    }
+}

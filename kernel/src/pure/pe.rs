@@ -334,6 +334,104 @@ pub fn export_target(mem: &[u8], dir: (u32,u32), symbol: &Symbol) -> Option<Expo
 pub fn export(mem: &[u8], dir: (u32,u32), symbol: &Symbol) -> Option<u32> {
     match export_target(mem,dir,symbol)? { ExportTarget::Direct(r)=>Some(r), _=>None }
 }
+
+pub const DIR_EXPORT: usize = 0;
+pub const DIR_IMPORT: usize = 1;
+pub const DIR_RESOURCE: usize = 2;
+pub const DIR_RELOC: usize = 5;
+pub const DIR_TLS: usize = 9;
+pub const DIR_CLR: usize = 14;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TlsDir {
+    pub raw_data_start: u64,
+    pub raw_data_end: u64,
+    pub address_of_index: u64,
+    pub address_of_callbacks: u64,
+    pub size_of_zero_fill: u32,
+    pub characteristics: u32,
+}
+
+/// Parse and bounds-check a PE32+ IMAGE_TLS_DIRECTORY64 (40 bytes) from a laid-out image.
+pub fn parse_tls(mem: &[u8], dir: (u32, u32)) -> Option<TlsDir> {
+    let (rva, size) = dir;
+    if rva == 0 || size < 40 { return None; }
+    let d = rva as usize;
+    let end = rva.checked_add(size)? as usize;
+    if end > mem.len() { return None; }
+    let raw_data_start = u64_at(mem, d)?;
+    let raw_data_end = u64_at(mem, d + 8)?;
+    if raw_data_end < raw_data_start { return None; }
+    Some(TlsDir {
+        raw_data_start,
+        raw_data_end,
+        address_of_index: u64_at(mem, d + 16)?,
+        address_of_callbacks: u64_at(mem, d + 24)?,
+        size_of_zero_fill: u32_at(mem, d + 32)?,
+        characteristics: u32_at(mem, d + 36)?,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClrHeader {
+    pub cb: u32,
+    pub major_runtime_version: u16,
+    pub minor_runtime_version: u16,
+    pub metadata_rva: u32,
+    pub metadata_size: u32,
+    pub flags: u32,
+    pub entry_point_token: u32,
+}
+
+/// Parse and bounds-check an IMAGE_COR20_HEADER (CLR directory, index 14) from a laid-out image.
+pub fn parse_clr(mem: &[u8], dir: (u32, u32)) -> Option<ClrHeader> {
+    let (rva, size) = dir;
+    if rva == 0 || size < 72 { return None; }
+    let d = rva as usize;
+    let end = rva.checked_add(size)? as usize;
+    if end > mem.len() { return None; }
+    let cb = u32_at(mem, d)?;
+    if cb < 72 || cb > size { return None; }
+    let metadata_rva = u32_at(mem, d + 8)?;
+    let metadata_size = u32_at(mem, d + 12)?;
+    if metadata_rva != 0 || metadata_size != 0 {
+        let mend = metadata_rva.checked_add(metadata_size)? as usize;
+        if metadata_rva == 0 || metadata_size == 0 || mend > mem.len() { return None; }
+    }
+    Some(ClrHeader {
+        cb,
+        major_runtime_version: u16_at(mem, d + 4)?,
+        minor_runtime_version: u16_at(mem, d + 6)?,
+        metadata_rva,
+        metadata_size,
+        flags: u32_at(mem, d + 16)?,
+        entry_point_token: u32_at(mem, d + 20)?,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResourceDir {
+    pub characteristics: u32,
+    pub named_entries: u16,
+    pub id_entries: u16,
+}
+
+/// Parse and bounds-check the root IMAGE_RESOURCE_DIRECTORY (16 bytes + 8-byte entries).
+pub fn parse_resource_root(mem: &[u8], dir: (u32, u32)) -> Option<ResourceDir> {
+    let (rva, size) = dir;
+    if rva == 0 || size < 16 { return None; }
+    let d = rva as usize;
+    let end = rva.checked_add(size)? as usize;
+    if end > mem.len() { return None; }
+    let characteristics = u32_at(mem, d)?;
+    let named_entries = u16_at(mem, d + 12)?;
+    let id_entries = u16_at(mem, d + 14)?;
+    let total = (named_entries as usize).checked_add(id_entries as usize)?;
+    let table_bytes = 16usize.checked_add(total.checked_mul(8)?)?;
+    if table_bytes > size as usize { return None; }
+    Some(ResourceDir { characteristics, named_entries, id_entries })
+}
+
 #[cfg(test)]
 mod forward_tests {
     use super::*;
@@ -344,6 +442,72 @@ mod forward_tests {
         assert_eq!(export_target(&b,(32,120),&Symbol::Ordinal(1)),Some(ExportTarget::Forward(String::from("KERNEL32"),Symbol::Name(String::from("Sleep")))));
         assert_eq!(export(&b,(32,120),&Symbol::Ordinal(1)),None);
         assert_eq!(export_target(&b,(32,101),&Symbol::Ordinal(1)),None);
+    }
+    #[test] fn forwarder_ordinal_and_malformed_cases() {
+        let mut b = [0u8; 256];
+        for (o, v) in [(48, 1u32), (52, 1), (60, 100), (100, 120)] { b[o..o + 4].copy_from_slice(&v.to_le_bytes()); }
+        b[120..133].copy_from_slice(b"NTDLL.#42\0\0\0\0");
+        assert_eq!(export_target(&b, (32, 120), &Symbol::Ordinal(1)), Some(ExportTarget::Forward(String::from("NTDLL"), Symbol::Ordinal(42))));
+        // Missing dot
+        b[120..133].copy_from_slice(b"NODOTSYMBOL\0\0");
+        assert_eq!(export_target(&b, (32, 120), &Symbol::Ordinal(1)), None);
+        // Invalid DLL character
+        b[120..133].copy_from_slice(b"BAD/DLL.Fn\0\0\0");
+        assert_eq!(export_target(&b, (32, 120), &Symbol::Ordinal(1)), None);
+        // Direct export outside directory range
+        b[100..104].copy_from_slice(&200u32.to_le_bytes());
+        assert_eq!(export_target(&b, (32, 120), &Symbol::Ordinal(1)), Some(ExportTarget::Direct(200)));
+        assert_eq!(export(&b, (32, 120), &Symbol::Ordinal(1)), Some(200));
+    }
+    #[test] fn tls_clr_and_resource_directory_parsing() {
+        let mut m = [0u8; 256];
+        // TLS at RVA 32, size 40
+        m[32..40].copy_from_slice(&0x1000u64.to_le_bytes());
+        m[40..48].copy_from_slice(&0x1020u64.to_le_bytes());
+        m[48..56].copy_from_slice(&0x2000u64.to_le_bytes());
+        m[56..64].copy_from_slice(&0x3000u64.to_le_bytes());
+        m[64..68].copy_from_slice(&16u32.to_le_bytes());
+        m[68..72].copy_from_slice(&0x0010_0000u32.to_le_bytes());
+        let tls = parse_tls(&m, (32, 40)).unwrap();
+        assert_eq!((tls.raw_data_start, tls.raw_data_end, tls.size_of_zero_fill), (0x1000, 0x1020, 16));
+        assert_eq!(parse_tls(&m, (32, 39)), None);
+        // Inverted start > end rejected
+        m[40..48].copy_from_slice(&0x0500u64.to_le_bytes());
+        assert_eq!(parse_tls(&m, (32, 40)), None);
+
+        // CLR at RVA 80, size 72, metadata at RVA 160, size 32
+        m[80..84].copy_from_slice(&72u32.to_le_bytes());
+        m[84..86].copy_from_slice(&2u16.to_le_bytes());
+        m[86..88].copy_from_slice(&5u16.to_le_bytes());
+        m[88..92].copy_from_slice(&160u32.to_le_bytes());
+        m[92..96].copy_from_slice(&32u32.to_le_bytes());
+        m[96..100].copy_from_slice(&1u32.to_le_bytes());
+        m[100..104].copy_from_slice(&0x0600_0001u32.to_le_bytes());
+        let clr = parse_clr(&m, (80, 72)).unwrap();
+        assert_eq!((clr.major_runtime_version, clr.minor_runtime_version, clr.metadata_rva, clr.entry_point_token), (2, 5, 160, 0x0600_0001));
+        assert_eq!(parse_clr(&m, (80, 71)), None);
+        m[92..96].copy_from_slice(&200u32.to_le_bytes()); // metadata exceeds mem.len()
+        assert_eq!(parse_clr(&m, (80, 72)), None);
+
+        // Resource root at RVA 192, size 32 (16 header + 2 entries * 8)
+        m[192 + 12..192 + 14].copy_from_slice(&1u16.to_le_bytes());
+        m[192 + 14..192 + 16].copy_from_slice(&1u16.to_le_bytes());
+        assert_eq!(parse_resource_root(&m, (192, 32)), Some(ResourceDir { characteristics: 0, named_entries: 1, id_entries: 1 }));
+        assert_eq!(parse_resource_root(&m, (192, 24)), None); // not enough space for 2 entries
+    }
+    #[test] fn directory_handles_pe32_and_bounds() {
+        let mut b = [0u8; 0x200];
+        b[..2].copy_from_slice(b"MZ");
+        b[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        b[0x40..0x44].copy_from_slice(b"PE\0\0");
+        b[0x54..0x56].copy_from_slice(&224u16.to_le_bytes()); // opt header size
+        let opt = 0x58;
+        b[opt..opt + 2].copy_from_slice(&0x10bu16.to_le_bytes()); // PE32
+        b[opt + 92..opt + 96].copy_from_slice(&16u32.to_le_bytes());
+        b[opt + 96 + DIR_CLR * 8..opt + 96 + DIR_CLR * 8 + 4].copy_from_slice(&0x2000u32.to_le_bytes());
+        b[opt + 96 + DIR_CLR * 8 + 4..opt + 96 + DIR_CLR * 8 + 8].copy_from_slice(&72u32.to_le_bytes());
+        assert_eq!(directory(&b, DIR_CLR), Some((0x2000, 72)));
+        assert_eq!(directory(&b, 16), None);
     }
 }
 

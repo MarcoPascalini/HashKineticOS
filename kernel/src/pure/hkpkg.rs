@@ -40,6 +40,93 @@ pub fn safe_path(p: &str) -> bool {
 /// Accept downloaded bytes only when size and SHA-256 match the signed index.
 pub fn check_download(e: &IndexEntry, len: u64, sha256: &[u8; 32]) -> bool { e.size == len && &e.sha256 == sha256 }
 
+/// Parsed metadata from a signed Debian/Ubuntu Release file for freshness, rollback and arch checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseMeta {
+    pub origin: Option<String>,
+    pub suite: Option<String>,
+    pub codename: Option<String>,
+    pub date: Option<u64>,
+    pub valid_until: Option<u64>,
+    pub architectures: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReleasePolicyError { MissingDate, Expired, Rollback, WrongSuite, UnsupportedArch }
+
+/// Parse an RFC 2822 UTC date as used in Debian/Ubuntu Release files ("Sat, 06 Dec 2026 10:15:30 UTC") into Unix seconds.
+pub fn parse_rfc2822_utc(s: &str) -> Option<u64> {
+    let s = s.trim();
+    let rest = match s.find(',') { Some(p) => s[p + 1..].trim(), None => s };
+    let mut it = rest.split_whitespace();
+    let day: u64 = it.next()?.parse().ok()?;
+    let mon: u64 = match it.next()? {
+        "Jan" => 1, "Feb" => 2, "Mar" => 3, "Apr" => 4, "May" => 5, "Jun" => 6,
+        "Jul" => 7, "Aug" => 8, "Sep" => 9, "Oct" => 10, "Nov" => 11, "Dec" => 12,
+        _ => return None,
+    };
+    let year: u64 = it.next()?.parse().ok()?;
+    let hms = it.next()?;
+    let tz = it.next()?;
+    if !matches!(tz, "UTC" | "GMT" | "+0000") || it.next().is_some() { return None; }
+    let mut ti = hms.split(':');
+    let (hh, mm, ss): (u64, u64, u64) = (ti.next()?.parse().ok()?, ti.next()?.parse().ok()?, ti.next()?.parse().ok()?);
+    if ti.next().is_some() || year < 1970 || day == 0 || day > 31 || hh > 23 || mm > 59 || ss > 60 { return None; }
+    // Howard Hinnant's civil_from_days inverse (days since 1970-01-01).
+    let y = if mon <= 2 { year - 1 } else { year };
+    let era = y / 400;
+    let yoe = y - era * 400;
+    let m = if mon > 2 { mon - 3 } else { mon + 9 };
+    let doy = (153 * m + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe;
+    let unix_days = days.checked_sub(719_468)?;
+    Some(unix_days * 86_400 + hh * 3600 + mm * 60 + ss.min(59))
+}
+
+pub fn parse_release_meta(release: &str) -> Option<ReleaseMeta> {
+    let st = debpkg::parse_stanzas(release)?;
+    let first = st.first()?;
+    let date = first.get("Date").and_then(parse_rfc2822_utc);
+    let valid_until = first.get("Valid-Until").and_then(parse_rfc2822_utc);
+    let architectures = first.get("Architectures")
+        .map(|a| a.split_whitespace().map(String::from).collect())
+        .unwrap_or_default();
+    Some(ReleaseMeta {
+        origin: first.get("Origin").map(String::from),
+        suite: first.get("Suite").map(String::from),
+        codename: first.get("Codename").map(String::from),
+        date,
+        valid_until,
+        architectures,
+    })
+}
+
+/// Enforce signed-release freshness (Valid-Until), rollback resistance (monotonic Date), suite/codename pinning and arch support.
+pub fn check_release_meta(
+    meta: &ReleaseMeta,
+    now_unix: u64,
+    min_date_unix: Option<u64>,
+    expected_suite: Option<&str>,
+    expected_arch: Option<&str>,
+) -> Result<(), ReleasePolicyError> {
+    let date = meta.date.ok_or(ReleasePolicyError::MissingDate)?;
+    if let Some(min_d) = min_date_unix {
+        if date < min_d { return Err(ReleasePolicyError::Rollback); }
+    }
+    if let Some(vu) = meta.valid_until {
+        if now_unix > vu { return Err(ReleasePolicyError::Expired); }
+    }
+    if let Some(exp) = expected_suite {
+        let ok = meta.suite.as_deref() == Some(exp) || meta.codename.as_deref() == Some(exp);
+        if !ok { return Err(ReleasePolicyError::WrongSuite); }
+    }
+    if let Some(arch) = expected_arch {
+        if !meta.architectures.iter().any(|a| a == arch) { return Err(ReleasePolicyError::UnsupportedArch); }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member { pub name: String, pub offset: usize, pub size: usize }
 
@@ -346,5 +433,19 @@ Package: old\nVersion: 1\nDepends: libc6 (>= 9.0)\n";
         assert_eq!(deb_members(&ar(&[("debian-binary", b"3.0\n"), ("control.tar.xz", b"a"), ("data.tar", b"")])), None);
         let mut trunc = ok.clone(); trunc.truncate(ok.len() - 4);
         assert_eq!(deb_members(&trunc), None);
+    }
+    #[test] fn release_metadata_enforces_expiry_rollback_suite_and_arch() {
+        assert_eq!(parse_rfc2822_utc("Thu, 01 Jan 1970 00:00:00 UTC"), Some(0));
+        assert_eq!(parse_rfc2822_utc("Sun, 06 Dec 2026 12:00:00 UTC"), Some(1_796_558_400));
+        assert_eq!(parse_rfc2822_utc("bad date"), None);
+        let rel = "Origin: Debian\nSuite: stable\nCodename: bookworm\nDate: Sun, 06 Dec 2026 12:00:00 UTC\nValid-Until: Sun, 13 Dec 2026 12:00:00 UTC\nArchitectures: amd64 arm64\n";
+        let m = parse_release_meta(rel).unwrap();
+        let d = m.date.unwrap();
+        let vu = m.valid_until.unwrap();
+        assert_eq!(check_release_meta(&m, d + 60, Some(d), Some("bookworm"), Some("amd64")), Ok(()));
+        assert_eq!(check_release_meta(&m, vu + 1, Some(d), Some("bookworm"), Some("amd64")), Err(ReleasePolicyError::Expired));
+        assert_eq!(check_release_meta(&m, d + 60, Some(d + 1), Some("bookworm"), Some("amd64")), Err(ReleasePolicyError::Rollback));
+        assert_eq!(check_release_meta(&m, d + 60, Some(d), Some("sid"), Some("amd64")), Err(ReleasePolicyError::WrongSuite));
+        assert_eq!(check_release_meta(&m, d + 60, Some(d), Some("bookworm"), Some("riscv64")), Err(ReleasePolicyError::UnsupportedArch));
     }
 }

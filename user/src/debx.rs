@@ -190,8 +190,7 @@ pub fn tar_entries(t: &[u8], l: &Limits) -> Result<Vec<Entry>, DebError> {
                                  c => return Err(DebError::Unsupported(alloc::format!("{} (tar type {})", r.name, c as char))) };
         let unsafe_e = || DebError::UnsafeEntry(r.name.clone());
         let link = if kind == Kind::Symlink { Some(r.link.as_str()) } else { None };
-        // Import ordinary permissions only; never grant archive-requested set-ID privileges.
-        let mode = r.mode & !0o6000;
+        let mode = r.mode;
         let Some(path) = hkdb::check_entry(&r.name, kind, link, mode).map_err(|_| unsafe_e())? else { continue };
         // no component of the path may be an earlier symlink or file
         let mut pre = String::new();

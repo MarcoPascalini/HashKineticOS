@@ -176,5 +176,13 @@ mod tests {
         assert!(!supported_secure_wide_format(b"%ls"));
         assert!(!supported_secure_wide_format(b"%q"));
         assert!(!supported_secure_wide_format(b"%"));
+        assert_eq!(secure_wide_ascii(b"a", 0, 1), (Vec::new(), -1, Some(22)));
+        assert_eq!(secure_wide_ascii(b"", 1, 1), (alloc::vec![0], 0, None));
+    }
+    #[test] fn nan_inf_and_length_modifier_boundaries() {
+        let b = |x: f64| x.to_bits();
+        assert_eq!(f("%f %F %f %F", &[b(f64::NAN), b(f64::NAN), b(f64::NEG_INFINITY), b(f64::NEG_INFINITY)]), "nan NAN -inf -INF");
+        assert_eq!(f("%.0g %#.3g", &[b(12.34), b(1.5)]), "1e+01 1.50");
+        assert_eq!(f("%hhd %I32d %td %.*d", &[0xFF, 0x1_0000_0007, (-5i64) as u64, (-2i64) as u64, 42]), "-1 7 -5 42");
     }
 }

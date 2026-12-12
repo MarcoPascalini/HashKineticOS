@@ -1,7 +1,7 @@
 // Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
 //! `hk` installed-package database and safe unpack rules (host-tested).
 //! Status is stored in dpkg's stanza format; every file belongs to exactly one package.
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 use super::debpkg;
@@ -10,11 +10,11 @@ use super::debpkg;
 pub struct Installed { pub name: String, pub version: String, pub files: Vec<String>, /// Depends line from the package control data (empty when none).
     pub depends: String }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Db { pub pkgs: BTreeMap<String, Installed> }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum DbError { Malformed, UnsafePath(String), FileOwned { path: String, owner: String }, NotInstalled }
+pub enum DbError { Malformed, UnsafePath(String), FileOwned { path: String, owner: String }, NotInstalled, HasDependents(Vec<String>) }
 
 /// Tar entry types hk unpacks; devices, FIFOs and hard links outside the package are refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,12 +85,49 @@ impl Db {
     }
     /// Record after a successful unpack; returns files the old version had that the new one dropped (to delete).
     pub fn commit_install(&mut self, name: &str, version: &str, files: Vec<String>) -> Result<Vec<String>, DbError> {
+        if name.is_empty() || debpkg::split(version).is_none() { return Err(DbError::Malformed); }
+        let mut seen = BTreeSet::new();
+        for f in &files {
+            if !super::hkpkg::safe_path(f) || f.starts_with("var/lib/hk") || f.starts_with("home/.hkos") {
+                return Err(DbError::UnsafePath(f.clone()));
+            }
+            if !seen.insert(f.as_str()) { return Err(DbError::Malformed); }
+        }
         self.plan_install(name, &files)?;
         let stale = self.pkgs.get(name).map(|o| o.files.iter().filter(|f| !files.contains(f)).cloned().collect()).unwrap_or_default();
         let depends = self.pkgs.get(name).map(|o| o.depends.clone()).unwrap_or_default();
         self.pkgs.insert(String::from(name), Installed { name: String::from(name), version: String::from(version), files, depends });
         Ok(stale)
     }
+    /// Verify database integrity: valid versions, safe paths, and unique file ownership across all packages.
+    pub fn verify(&self) -> Result<(), DbError> {
+        let mut owners: BTreeMap<&str, &str> = BTreeMap::new();
+        for (key, p) in &self.pkgs {
+            if key.is_empty() || key != &p.name || debpkg::split(&p.version).is_none() { return Err(DbError::Malformed); }
+            for f in &p.files {
+                if !super::hkpkg::safe_path(f) || f.starts_with("var/lib/hk") || f.starts_with("home/.hkos") {
+                    return Err(DbError::UnsafePath(f.clone()));
+                }
+                if let Some(prev) = owners.insert(f.as_str(), p.name.as_str()) {
+                    return Err(DbError::FileOwned { path: f.clone(), owner: String::from(prev) });
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Validate removing `names` as a batch: all must be installed and no remaining package may depend on them.
+    pub fn plan_remove(&self, names: &[&str]) -> Result<Vec<String>, DbError> {
+        for &n in names { if !self.pkgs.contains_key(n) { return Err(DbError::NotInstalled); } }
+        let deps = self.dependents(names);
+        if !deps.is_empty() { return Err(DbError::HasDependents(deps)); }
+        let mut files = Vec::new();
+        for &n in names {
+            if let Some(p) = self.pkgs.get(n) { files.extend(p.files.iter().cloned()); }
+        }
+        Ok(files)
+    }
+    /// Start an atomic multi-package transaction; original `Db` is untouched until `commit`.
+    pub fn begin(&self) -> Transaction { Transaction { staged: self.clone() } }
     pub fn remove(&mut self, name: &str) -> Result<Vec<String>, DbError> {
         self.pkgs.remove(name).map(|p| p.files).ok_or(DbError::NotInstalled)
     }
@@ -111,6 +148,24 @@ impl Db {
     pub fn versions(&self) -> BTreeMap<String, String> {
         self.pkgs.values().map(|p| (p.name.clone(), p.version.clone())).collect()
     }
+}
+
+/// Atomic multi-package database transaction with explicit commit or rollback.
+#[derive(Debug, Clone)]
+pub struct Transaction { staged: Db }
+impl Transaction {
+    pub fn stage_install(&mut self, name: &str, version: &str, files: Vec<String>, depends: &str) -> Result<Vec<String>, DbError> {
+        let stale = self.staged.commit_install(name, version, files)?;
+        self.staged.set_depends(name, depends);
+        Ok(stale)
+    }
+    pub fn stage_remove(&mut self, names: &[&str]) -> Result<Vec<String>, DbError> {
+        let files = self.staged.plan_remove(names)?;
+        for &n in names { let _ = self.staged.remove(n)?; }
+        Ok(files)
+    }
+    pub fn commit(self, db: &mut Db) { *db = self.staged; }
+    pub fn rollback(self) { drop(self); }
 }
 
 #[cfg(test)]
@@ -168,5 +223,37 @@ mod tests {
     #[test] fn malformed_status_is_refused() {
         assert_eq!(Db::parse("Package: a\n"), Err(DbError::Malformed));
         assert_eq!(Db::parse("Package: a\nVersion: bad\n"), Err(DbError::Malformed));
+    }
+    #[test] fn commit_install_rejects_bad_version_unsafe_path_and_duplicates() {
+        let mut db = Db::default();
+        assert_eq!(db.commit_install("a", "not-a-ver", s(&["usr/bin/a"])), Err(DbError::Malformed));
+        assert_eq!(db.commit_install("a", "1.0", s(&["../etc/passwd"])), Err(DbError::UnsafePath(String::from("../etc/passwd"))));
+        assert_eq!(db.commit_install("a", "1.0", s(&["var/lib/hk/status"])), Err(DbError::UnsafePath(String::from("var/lib/hk/status"))));
+        assert_eq!(db.commit_install("a", "1.0", s(&["usr/bin/a", "usr/bin/a"])), Err(DbError::Malformed));
+        assert!(db.pkgs.is_empty());
+    }
+    #[test] fn verify_detects_corrupted_db_state() {
+        let mut db = Db::default();
+        db.commit_install("a", "1.0", s(&["usr/bin/a"])).unwrap();
+        assert_eq!(db.verify(), Ok(()));
+        db.pkgs.insert(String::from("b"), Installed { name: String::from("b"), version: String::from("1.0"), files: s(&["usr/bin/a"]), depends: String::new() });
+        assert_eq!(db.verify(), Err(DbError::FileOwned { path: String::from("usr/bin/a"), owner: String::from("a") }));
+    }
+    #[test] fn transaction_commits_atomically_and_rolls_back_on_error() {
+        let mut db = Db::default();
+        db.commit_install("libz", "1.0", s(&["usr/lib/libz.so"])).unwrap();
+        let mut tx = db.begin();
+        tx.stage_install("app", "1.0", s(&["usr/bin/app"]), "libz (>= 1.0)").unwrap();
+        // Removing libz alone fails because app depends on it; rolling back leaves db untouched.
+        assert_eq!(tx.stage_remove(&["libz"]), Err(DbError::HasDependents(s(&["app"]))));
+        tx.rollback();
+        assert!(!db.pkgs.contains_key("app"));
+        assert!(db.pkgs.contains_key("libz"));
+        // Committing a valid multi-package transaction updates db atomically.
+        let mut tx2 = db.begin();
+        tx2.stage_install("app", "1.0", s(&["usr/bin/app"]), "libz (>= 1.0)").unwrap();
+        tx2.commit(&mut db);
+        assert_eq!(db.pkgs.len(), 2);
+        assert_eq!(db.verify(), Ok(()));
     }
 }

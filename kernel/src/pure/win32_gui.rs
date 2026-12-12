@@ -263,4 +263,18 @@ mod tests {
     }
     #[test] fn colors_and_keys() { assert_eq!(colorref(0x00332211), 0x112233); assert_eq!(vk_for_char(b'a'), 0x41); assert_eq!(vk_for_char(b'\n'), 0x0D); assert_eq!(make_lparam(-1, 2), 0x2FFFF); }
     #[test] fn queue_is_bounded() { let mut s = Session::new(); for _ in 0..MAX_QUEUE { assert!(s.post(Msg::default())); } assert!(!s.post(Msg::default())); }
+    #[test] fn msg_decode_and_window_bounds() {
+        assert_eq!(decode_msg(&[0u8; 47]), None);
+        let (mut s, h1) = sess();
+        assert!(s.destroy_order(0x99999).is_empty());
+        let h2 = s.create("hkwin", "Second", WS_VISIBLE, 0, 0, 0, 50, 50, 0, 0).unwrap();
+        s.post(Msg { hwnd: h1, message: WM_USER + 1, ..Msg::default() });
+        s.post(Msg { hwnd: h2, message: WM_USER + 2, ..Msg::default() });
+        // Filter for h2 skips h1's message
+        let m = s.next((h2, 0, 0), true, 10).unwrap();
+        assert_eq!((m.hwnd, m.message), (h2, WM_USER + 2));
+        // h1's message is still queued
+        let m1 = s.next((h1, WM_USER, WM_USER + 5), true, 10).unwrap();
+        assert_eq!((m1.hwnd, m1.message), (h1, WM_USER + 1));
+    }
 }
