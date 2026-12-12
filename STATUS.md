@@ -1088,3 +1088,18 @@ Pure memory BAR extent preflight validates supplied lengths, alignment, overflow
   - Bare-metal `cargo check` in `kernel/` and `user/`: **PASS** (`exit=0`, `0` errors, `0` warnings).
 - **QEMU verification (`.\scripts\build.ps1 -Profile debug` + `-NoBuild`):** **3/3** passed (`test-boot.ps1` `1280x800` screenshot + `boot-512-4` + `boot-nohpet`, `test-userspace.ps1`, `test-live-usb.ps1` xHCI `usb-storage` + USB keyboard/mouse — all `exit=0`).
 - **Wave 2 ticket counts (59 total: 58 backlog + 1 verification-only `089`):** **1 complete** (`087`), **58 partial** (`064`–`086`, `088`, `089` [verification-only], `090`–`122` — software/host+QEMU verified; VirtualBox/physical hardware and interactive GUI/screenshot blockers remain).
+
+## Wave 3 integrated qualification (Lanes 09, 10, 13 — Tickets 123–139, 140–170, 215–248) & Final Backlog Reconciliation (2026-12-12)
+
+- **Commit:** `a5754ff` (`kernel/src/lib.rs`, `user/src/debx.rs`, `kernel/src/pure/{hkdb,hkpkg,pe,linux_abi,win32_gui,win_fmt,dotnet_compat,dx_compat}.rs`, `tools/hk-tests/src/lib.rs`, `tools/compatibility/DOTNET_DIRECTX_EVAL.md`). Strictly independent HKOS compatibility personality (no Wine/Proton/Linux kernel substitution).
+- **Host unit & bare-metal checks:**
+  - Full `kernel --lib`: **463 passed, 0 failed, 2 ignored** (including Lane 09 `hkpkg` 9/9, `debpkg` 10/10, `hkdb` 10/10, `programs` 11/11; Lane 10 `pe` 13/13, `linux_abi` 16/16, `win32_gui` 11/11, `win_fmt` 6/6; newly wired Lane 13 `dotnet_compat` 4/4, `dx_compat` 3/3).
+  - `tools/hk-tests`: **91 passed, 0 failed, 1 ignored** (`user/src/debx.rs` setuid/setgid refusal regression fixed; real Debian Bookworm & Ubuntu Noble Release metadata expiry/rollback/suite/arch checks added).
+  - Bare-metal `cargo check` in `kernel/` and `user/`: **PASS** (`exit=0`, `0` warnings).
+- **QEMU verification (`.\scripts\build.ps1 -Profile debug` + `-NoBuild`):** **4/4** passed (`test-boot.ps1` `1280x800` screenshot + `boot-512-4` + `boot-nohpet`, `test-userspace.ps1`, `test-network.ps1`, `test-tcp.ps1` — all `exit=0`).
+- **Wave 3 & overall backlog accounting (291 active + 8 verification-only = 299 total):**
+  - Lane 09 (`123`–`139`): **17 partial** (host+QEMU verified; live internet repos, Wi-Fi/BT, VirtualBox, and physical NICs remain external blockers).
+  - Lane 10 (`140`–`170`): **16 partial**, **15 blocked** (PE/Linux/Win32/CRT unit+QEMU verified; third-party runtimes/browsers/MSI/public app catalog blocked externally).
+  - Lane 13 (`215`–`248`): **8 partial**, **26 blocked** (`.NET` CLR/PAL + no-Wine DirectX/Vulkan/shader/frame-pacing contracts & upstream eval verified; physical GPU/ARM64/NT+Linux driver ABI/game catalog blocked externally).
+  - Remaining Lanes 11 (`171`–`200`: 3 partial, 27 blocked), 14 (`249`–`285`: 3 partial, 34 blocked), and 15 (`286`–`299`: 14 blocked) reconciled with honest external/milestone blockers.
+  - Overall active (291): **21 complete**, **142 partial**, **119 blocked**, **9 not_reconciled** (Lane 03 historical entries); verification-only register: **8** (7 `verification_only`, 1 `partial`).
