@@ -7,7 +7,6 @@ try {
     if (!$NoBuild) { Build-Hkos $Profile }
     $esp = New-HkosEsp 'esp-iso' $Profile
     $iso = Join-Path $PSScriptRoot "build\HashKineticOS-$Version-live.iso"
-    & $script:Cargo run --release --manifest-path (Join-Path $PSScriptRoot 'tools\mkiso\Cargo.toml') -- --esp $esp --output $iso --label HASHKINETICOS --uefi --verify
-    if ($LASTEXITCODE -ne 0) { throw 'ISO generation failed' }
+    Invoke-Cargo (Join-Path $PSScriptRoot 'tools\mkiso') @('run', '--release', '--', '--esp', $esp, '--output', $iso, '--label', 'HASHKINETICOS', '--uefi', '--verify')
     Get-FileHash -LiteralPath $iso -Algorithm SHA256
 } finally { Pop-Location }

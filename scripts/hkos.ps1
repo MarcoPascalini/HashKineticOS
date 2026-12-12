@@ -54,7 +54,11 @@ function Build-Hkos([string]$Profile = 'debug', [string]$KernelFeatures = '', [s
     if ($KernelFeatures) { $k += @('--features', $KernelFeatures) }
     $receipt = Join-Path $script:Root "build\kernel-$Profile-identity.json"
     if (Test-Path -LiteralPath $receipt) { Remove-Item -LiteralPath $receipt }
-    $id = [guid]::NewGuid().ToString('N')
+    $idSha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $idBytes = [System.Text.Encoding]::UTF8.GetBytes("$sourceHash|$Profile|$KernelFeatures|$LoaderFeatures")
+        $id = [BitConverter]::ToString($idSha.ComputeHash($idBytes)).Replace('-', '').ToLowerInvariant().Substring(0, 32)
+    } finally { $idSha.Dispose() }
     $previousId = $env:HKOS_BUILD_ID
     $previousSource = $env:HKOS_SOURCE_SHA256
     try {

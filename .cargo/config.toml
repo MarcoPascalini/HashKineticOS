@@ -1,0 +1,3 @@
+# Deterministic PE/COFF output for reproducible UEFI loader builds (BUILD-01).
+[target.x86_64-unknown-uefi]
+rustflags = ["-C", "link-arg=/TIMESTAMP:0", "-C", "link-arg=/DEBUG:NONE"]
