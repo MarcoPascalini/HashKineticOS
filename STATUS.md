@@ -1118,3 +1118,11 @@ Pure memory BAR extent preflight validates supplied lengths, alignment, overflow
   - **Before:** `21 complete`, `142 partial`, `0 open`, `119 blocked`, `9 not_reconciled` (`291` active + `8` verification-only = `299`).
   - **After:** `27 complete`, `169 partial`, `72 open`, `23 blocked`, `0 not_reconciled` (`291` active + `8` verification-only = `299`).
 - **Subticket breakdown:** Created `docs/SUBTICKETS.md` decomposing the 7 major `partial`/`open` runtime tracks (1. Native R/W filesystems, 2. Windows PE/NT/Win32, 3. Linux ELF/syscalls/GUI, 4. CoreCLR/.NET, 5. DirectX 9–12/Vulkan/OpenGL, 6. Native Windows/Linux drivers, 7. Desktop integration) into 36 dependency-ordered subtickets.
+
+## Wave 4 Runtime Verification (`ee3fc04`, `779edaa`)
+Observed results on `master` after committing Wave 4 code (`ee3fc04`: Linux syscalls `clone3`/`openat2`/`copy_file_range`/`utimensat`/`fsync`/`fdatasync`/`fchmod`/`faccessat2`, clean-volume FAT32 VFS write/create/delete via `pure/fat32w.rs`, Windows PE32+ x64 unwind/registry/sync/CSPRNG runtime) and backlog reclassification docs (`779edaa`):
+- `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **PASS** (`16 passed; 0 failed`)
+- `.\scripts\build.ps1 -Profile debug`: **PASS** (`Built HKOS (debug)`)
+- `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
+- `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
+- `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)
