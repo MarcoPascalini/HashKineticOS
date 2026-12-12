@@ -58,6 +58,120 @@ impl Special for EventFd {
     fn as_any(&self) -> &dyn Any { self }
 }
 
+// ---- timerfd ------------------------------------------------------------------------------------
+fn timer_now_ns(clockid: i32) -> u64 {
+    match clockid {
+        0 => crate::drivers::rtc::unix_now().unwrap_or(0).saturating_mul(1_000_000_000)
+            .saturating_add((crate::time::uptime_ms() % 1000).saturating_mul(1_000_000)),
+        _ => crate::time::uptime_ns(),
+    }
+}
+struct TimerState { next_ns: u64, interval_ns: u64, ticks: u64 }
+pub struct TimerFd { clockid: i32, state: SpinLock<TimerState>, nb: AtomicBool }
+impl TimerFd {
+    pub fn new(clockid: i32, nb: bool) -> Arc<Self> {
+        Arc::new(Self { clockid, state: SpinLock::new(TimerState { next_ns: 0, interval_ns: 0, ticks: 0 }), nb: AtomicBool::new(nb) })
+    }
+    fn advance(st: &mut TimerState, now: u64) {
+        if st.next_ns == 0 || now < st.next_ns { return; }
+        if st.interval_ns == 0 {
+            st.ticks = st.ticks.saturating_add(1);
+            st.next_ns = 0;
+        } else {
+            let count = 1 + (now - st.next_ns) / st.interval_ns;
+            st.ticks = st.ticks.saturating_add(count);
+            st.next_ns = st.next_ns.saturating_add(count.saturating_mul(st.interval_ns));
+        }
+    }
+    pub fn settime(&self, abstime: bool, value_ns: u64, interval_ns: u64) -> (u64, u64) {
+        let now = timer_now_ns(self.clockid);
+        let mut st = self.state.lock();
+        let old = (if st.next_ns == 0 { 0 } else { st.next_ns.saturating_sub(now) }, st.interval_ns);
+        st.ticks = 0;
+        st.interval_ns = interval_ns;
+        st.next_ns = if value_ns == 0 { 0 } else if abstime { value_ns } else { now.saturating_add(value_ns) };
+        old
+    }
+    pub fn gettime(&self) -> (u64, u64) {
+        let now = timer_now_ns(self.clockid);
+        let mut st = self.state.lock();
+        Self::advance(&mut st, now);
+        (if st.next_ns == 0 { 0 } else { st.next_ns.saturating_sub(now) }, st.interval_ns)
+    }
+}
+impl Special for TimerFd {
+    fn read(&self, _p: &Process, max: usize) -> Result<Vec<u8>, i64> {
+        if max < 8 { return Err(EINVAL); }
+        let v = wait(self.nb.load(Ordering::Relaxed), || {
+            let mut st = self.state.lock();
+            Self::advance(&mut st, timer_now_ns(self.clockid));
+            if st.ticks == 0 { return None; }
+            let n = st.ticks; st.ticks = 0; Some(Ok(n))
+        })?;
+        Ok(v.to_le_bytes().to_vec())
+    }
+    fn write(&self, _p: &Process, _data: &[u8]) -> Result<u64, i64> { Err(EINVAL) }
+    fn ready(&self, _p: &Process) -> (bool, bool, bool) {
+        let mut st = self.state.lock();
+        Self::advance(&mut st, timer_now_ns(self.clockid));
+        (st.ticks > 0, false, false)
+    }
+    fn nonblock(&self) -> &AtomicBool { &self.nb }
+    fn stat(&self) -> (u32, u64, u64) { (0o600, 0, 22) }
+    fn name(&self) -> String { String::from("anon_inode:[timerfd]") }
+    fn as_any(&self) -> &dyn Any { self }
+}
+
+// ---- signalfd -----------------------------------------------------------------------------------
+pub const SIGNALFD_SIGINFO_SIZE: usize = 128;
+pub struct SignalFd { mask: SpinLock<u128>, nb: AtomicBool }
+impl SignalFd {
+    fn sanitize(native_mask: u128) -> u128 { native_mask & !(1u128 << 9) & !(1u128 << 19) & !1 }
+    pub fn new(native_mask: u128, nb: bool) -> Arc<Self> {
+        Arc::new(Self { mask: SpinLock::new(Self::sanitize(native_mask)), nb: AtomicBool::new(nb) })
+    }
+    pub fn set_mask(&self, native_mask: u128) { *self.mask.lock() = Self::sanitize(native_mask); }
+    fn encode_siginfo(sig: u32, code: i32, pid: u32, uid: u32, val: u64) -> [u8; SIGNALFD_SIGINFO_SIZE] {
+        let mut b = [0u8; SIGNALFD_SIGINFO_SIZE];
+        b[0..4].copy_from_slice(&sig.to_le_bytes());
+        b[8..12].copy_from_slice(&code.to_le_bytes());
+        b[12..16].copy_from_slice(&pid.to_le_bytes());
+        b[16..20].copy_from_slice(&uid.to_le_bytes());
+        b[44..48].copy_from_slice(&(val as i32).to_le_bytes());
+        b[48..56].copy_from_slice(&val.to_le_bytes());
+        b
+    }
+}
+impl Special for SignalFd {
+    fn read(&self, p: &Process, max: usize) -> Result<Vec<u8>, i64> {
+        if max < SIGNALFD_SIGINFO_SIZE { return Err(EINVAL); }
+        let cap = max / SIGNALFD_SIGINFO_SIZE;
+        let first = wait(self.nb.load(Ordering::Relaxed), || {
+            let m = *self.mask.lock();
+            sched::take_signal_in(m).map(Ok)
+        })?;
+        let mut out = Vec::with_capacity(SIGNALFD_SIGINFO_SIZE);
+        let (code, pid, uid, val) = linux::take_siginfo_fields(p, first);
+        out.extend_from_slice(&Self::encode_siginfo(first, code, pid, uid, val));
+        for _ in 1..cap {
+            let m = *self.mask.lock();
+            let Some(sig) = sched::take_signal_in(m) else { break; };
+            let (code, pid, uid, val) = linux::take_siginfo_fields(p, sig);
+            out.extend_from_slice(&Self::encode_siginfo(sig, code, pid, uid, val));
+        }
+        Ok(out)
+    }
+    fn write(&self, _p: &Process, _data: &[u8]) -> Result<u64, i64> { Err(EINVAL) }
+    fn ready(&self, _p: &Process) -> (bool, bool, bool) {
+        let m = *self.mask.lock();
+        (sched::pending_signals() & m != 0, false, false)
+    }
+    fn nonblock(&self) -> &AtomicBool { &self.nb }
+    fn stat(&self) -> (u32, u64, u64) { (0o600, 0, 23) }
+    fn name(&self) -> String { String::from("anon_inode:[signalfd]") }
+    fn as_any(&self) -> &dyn Any { self }
+}
+
 // ---- epoll --------------------------------------------------------------------------------------
 pub const EPOLLIN: u32 = 1; pub const EPOLLOUT: u32 = 4; pub const EPOLLERR: u32 = 8; pub const EPOLLHUP: u32 = 0x10;
 pub const EPOLLRDHUP: u32 = 0x2000; pub const EPOLLONESHOT: u32 = 1 << 30; pub const EPOLLET: u32 = 1 << 31;

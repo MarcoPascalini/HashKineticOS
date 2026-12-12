@@ -47,6 +47,8 @@ extern crate alloc;
 #[path = "pure/netcfg.rs"] pub mod netcfg;
 #[path = "pure/http.rs"] pub mod http;
 #[path = "pure/hkfs2.rs"] pub mod hkfs2;
+#[path = "pure/hkcrypt.rs"] pub mod hkcrypt;
+#[path = "pure/hkfs2_pool.rs"] pub mod hkfs2_pool;
 #[path = "pure/foreignfs.rs"] pub mod foreignfs;
 #[path = "pure/ntfs_write.rs"] pub mod ntfs_write;
 #[path = "pure/ntfs_validate.rs"] pub mod ntfs_validate;

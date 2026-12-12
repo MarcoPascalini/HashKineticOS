@@ -37,7 +37,7 @@ pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(
 pub(crate) struct Cont { pub ret_rsp: u64, pub steps: VecDeque<(u64, [u64; 4])>, pub finish: Finish, pub last: u64, pub stop_nonzero: bool }
 impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: Finish) -> Self { Cont { ret_rsp: f.rsp, steps, finish, last: 0, stop_nonzero: false } } }
 
-struct Library { entry: u64, base: u64, size: u64, path: String, exports: BTreeMap<String,u64>, ordinals: BTreeMap<u16,u64> }
+struct Library { entry: u64, base: u64, size: u64, path: String, exports: BTreeMap<String,u64>, ordinals: BTreeMap<u16,u64>, tls_callbacks: Vec<u64> }
 enum WaitObject { Thread { tid: u64, code: Option<u32> }, Event { manual: bool, signaled: bool }, Semaphore { count: u32, max: u32 }, Mutex { owner: Option<u64>, depth: u32, abandoned: bool } }
 #[derive(Clone)]
 struct RegValue { ty: u32, data: Vec<u8> }
@@ -70,6 +70,12 @@ pub struct State {
     next_veh: u64,
     /// WaitOnAddress waiters: (address, tid) -> woken.
     addr_waiters: BTreeMap<(u64, u64), bool>,
+    /// PE32+ TLS callbacks collected from the main executable: (module_base, callback_va).
+    tls_callbacks: Vec<(u64, u64)>,
+    /// Next PE32+ TLS directory index.
+    next_tls_index: u32,
+    /// Per-thread COM initialization state: tid -> (refcount, coinit_flags).
+    com_init: BTreeMap<u64, (u32, u32)>,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -79,11 +85,6 @@ pub fn is_pe(image: &[u8]) -> bool { image.len() > 0x40 && &image[..2] == b"MZ" 
 
 pub fn spawn(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Result<sched::Pid, i64> {
     if pe::directory(image,14).is_some_and(|(r,n)| r!=0 || n!=0) { crate::kprintln!("HKOS_WIN_CLR_REQUIRED path={}",path); return Err(ENOEXEC); }
-    // Do not silently execute images requiring loader features not yet implemented.
-    if [9, 13].iter().any(|&i| pe::directory(image, i).is_some_and(|(r,n)| r != 0 || n != 0)) {
-        crate::kprintln!("HKOS_WIN_TLS_OR_DELAY_IMPORT_REQUIRED path={}", path);
-        return Err(ENOEXEC);
-    }
     let img = match pe::parse(image) { Ok(i) => i, Err(e) => { crate::kprintln!("HKOS_WIN_EXEC_REFUSED path={} {:?}", path, e); return Err(ENOEXEC); } };
     let mut space = AddressSpace::new().ok_or(ENOMEM)?;
     match build(&mut space, path, image, &img, args) {
@@ -113,6 +114,99 @@ fn thunk(id: u32) -> [u8; 16] { let mut t = [0xCCu8; 16]; t[0] = 0xB8; t[1..5].c
 /// `mov rcx, rax; mov eax, id; mov r10, rcx; syscall` - hands the callee's rax to the kernel.
 fn result_stub(id: u32) -> [u8; 16] { let mut t = [0xCCu8; 16]; t[0..3].copy_from_slice(&[0x48, 0x89, 0xC1]); t[3] = 0xB8; t[4..8].copy_from_slice(&id.to_le_bytes()); t[8..11].copy_from_slice(&[0x49, 0x89, 0xCA]); t[11..13].copy_from_slice(&[0x0F, 0x05]); t }
 
+/// Parse IMAGE_TLS_DIRECTORY64 (directory index 9) in a relocated PE32+ image:
+/// initialize the TLS index slot and collect bounded non-null callback VAs.
+fn init_pe_tls(image: &[u8], mem: &mut [u8], base: u64, size: u64, tls_index: u32) -> Vec<u64> {
+    let Some((rva, dir_size)) = pe::directory(image, 9) else { return Vec::new(); };
+    if rva == 0 || dir_size < 32 { return Vec::new(); }
+    let off = rva as usize;
+    if off.checked_add(32).is_none_or(|e| e > mem.len()) { return Vec::new(); }
+    let addr_of_index = u64::from_le_bytes(mem[off + 16..off + 24].try_into().unwrap());
+    let addr_of_callbacks = u64::from_le_bytes(mem[off + 24..off + 32].try_into().unwrap());
+    if addr_of_index >= base && addr_of_index.saturating_add(4) <= base.saturating_add(size) {
+        let idx_off = (addr_of_index - base) as usize;
+        if idx_off + 4 <= mem.len() {
+            mem[idx_off..idx_off + 4].copy_from_slice(&tls_index.to_le_bytes());
+        }
+    }
+    let mut cbs = Vec::new();
+    if addr_of_callbacks >= base && addr_of_callbacks < base.saturating_add(size) {
+        let mut cur = (addr_of_callbacks - base) as usize;
+        for _ in 0..64 {
+            if cur + 8 > mem.len() { break; }
+            let cb = u64::from_le_bytes(mem[cur..cur + 8].try_into().unwrap());
+            if cb == 0 { break; }
+            if cb >= base && cb < base.saturating_add(size) { cbs.push(cb); }
+            cur += 8;
+        }
+    }
+    cbs
+}
+
+/// Resolve PE32+ delay-import directory (directory index 13) entries for built-in DLLs.
+/// Unimplemented or missing delay-import targets are left untouched so runtime fallbacks work.
+fn resolve_delay_imports_static(
+    image: &[u8],
+    mem: &mut [u8],
+    base: u64,
+    tbase: u64,
+    cap: usize,
+    imports: &mut Vec<(String, String)>,
+) {
+    let Some((dir_rva, dir_size)) = pe::directory(image, 13) else { return; };
+    if dir_rva == 0 || dir_size < 32 { return; }
+    let to_rva = |v: u32, is_rva: bool| -> Option<usize> {
+        if v == 0 { return None; }
+        let r = if is_rva { v as u64 } else { (v as u64).checked_sub(base)? };
+        usize::try_from(r).ok()
+    };
+    let mut off = dir_rva as usize;
+    for _ in 0..64 {
+        if off + 32 > mem.len() { break; }
+        let attrs = u32::from_le_bytes(mem[off..off + 4].try_into().unwrap());
+        let dll_rva = u32::from_le_bytes(mem[off + 4..off + 8].try_into().unwrap());
+        let iat_rva = u32::from_le_bytes(mem[off + 12..off + 16].try_into().unwrap());
+        let int_rva = u32::from_le_bytes(mem[off + 16..off + 20].try_into().unwrap());
+        off += 32;
+        if dll_rva == 0 { break; }
+        let is_rva = (attrs & 1) != 0;
+        let (Some(dn), Some(mut iat), Some(mut int)) = (to_rva(dll_rva, is_rva), to_rva(iat_rva, is_rva), to_rva(int_rva, is_rva)) else { continue; };
+        let Some(tail) = mem.get(dn..) else { continue; };
+        let Some(len) = tail.iter().take(256).position(|&b| b == 0) else { continue; };
+        let Ok(dll_str) = core::str::from_utf8(&tail[..len]) else { continue; };
+        let dll = String::from(dll_str);
+        let Some(g) = group(&dll) else { continue; };
+        for _ in 0..1024 {
+            if int + 8 > mem.len() || iat + 8 > mem.len() { break; }
+            let entry = u64::from_le_bytes(mem[int..int + 8].try_into().unwrap());
+            if entry == 0 { break; }
+            if entry & (1u64 << 63) == 0 {
+                let name_rva = if is_rva { entry } else { entry.saturating_sub(base) } as usize;
+                if let Some(nt) = mem.get(name_rva.saturating_add(2)..) {
+                    if let Some(nlen) = nt.iter().take(256).position(|&b| b == 0) {
+                        if let Ok(sym) = core::str::from_utf8(&nt[..nlen]) {
+                            if implemented(g, sym) {
+                                let slot = if let Some(idx) = imports.iter().position(|(d, n)| group(d) == Some(g) && n == sym) {
+                                    Some(idx)
+                                } else if imports.len() < cap {
+                                    imports.push((dll.clone(), String::from(sym)));
+                                    Some(imports.len() - 1)
+                                } else { None };
+                                if let Some(idx) = slot {
+                                    let thunk_addr = tbase + idx as u64 * 16;
+                                    mem[iat..iat + 8].copy_from_slice(&thunk_addr.to_le_bytes());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            int += 8;
+            iat += 8;
+        }
+    }
+}
+
 fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, args: &[u8]) -> Result<(TrapFrame, State), i64> {
     let size = hkos_kernel::linux_abi::align_up(img.size_of_image as u64);
     // Preferred base when it is a free user address, otherwise anywhere (needs relocations).
@@ -120,7 +214,10 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         else if !img.relocs.is_empty() { space.find_free(size).ok_or(ENOMEM)? } else { return Err(ENOEXEC) };
     let mut mem = pe::layout(image, img);
     pe::relocate(&mut mem, img, base);
-    // Thunk page(s): one 16-byte stub per import, spare stubs for GetProcAddress, then the exit and callback-return stubs.
+    // Initialize PE32+ TLS directory (if present) and collect TLS callbacks.
+    let raw_tls_cbs = init_pe_tls(image, &mut mem, base, size, 0);
+    let tls_callbacks: Vec<(u64, u64)> = raw_tls_cbs.into_iter().map(|cb| (base, cb)).collect();
+    // Thunk page(s): one 16-byte stub per import, spare stubs for GetProcAddress/delay-imports, then the exit and callback-return stubs.
     let n = img.imports.len(); let cap = n + DYN_SLOTS;
     if cap >= CALLBACK_SLOT as usize { return Err(ENOEXEC); }
     let tsize = hkos_kernel::linux_abi::align_up(((cap + 2) * 16) as u64);
@@ -132,6 +229,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         mem[im.iat_rva as usize..im.iat_rva as usize + 8].copy_from_slice(&(tbase + i as u64 * 16).to_le_bytes());
         imports.push((im.dll.clone(), sym_name(&im.symbol)));
     }
+    resolve_delay_imports_static(image, &mut mem, base, tbase, cap, &mut imports);
     thunks[cap * 16..cap * 16 + 16].copy_from_slice(&result_stub((THUNK_MAGIC | EXIT_SLOT) as u32));
     thunks[(cap + 1) * 16..(cap + 2) * 16].copy_from_slice(&result_stub((THUNK_MAGIC | CALLBACK_SLOT) as u32));
     // Headers read-only, each section with its own protection; writable+executable sections are refused (W^X).
@@ -180,12 +278,15 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
     let env = vec![("PATH".into(), "C:\\bin;C:\\usr\\bin".into()), ("USERPROFILE".into(), "C:\\home\\user".into()), ("HOMEDRIVE".into(), "C:".into()), ("HOMEPATH".into(), "\\home\\user".into()),
         ("TEMP".into(), "C:\\tmp".into()), ("TMP".into(), "C:\\tmp".into()), ("COMPUTERNAME".into(), "HKOS".into()), ("USERNAME".into(), "user".into()), ("OS".into(), "Windows_NT".into()),
         ("HKOS".into(), "1".into()), ("NUMBER_OF_PROCESSORS".into(), format!("{}", (crate::arch::percpu::ONLINE.load(core::sync::atomic::Ordering::Relaxed) as usize).max(1)))];
+    let mut reg_keys = default_registry();
+    reg_load_hives(&mut reg_keys);
     Ok((f, State { libraries: Vec::new(), loader_busy: false, critical_sections: BTreeMap::new(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, heap_next: 0, heap_end: 0,
         heap_live: BTreeMap::new(), heap_free: Vec::new(), virt: BTreeMap::new(), cwd, tbase, cap, conts: BTreeMap::new(), argv, env, module_path,
         tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
-        reg_keys: default_registry(), reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000,
-        veh_handlers: Vec::new(), next_veh: 1, addr_waiters: BTreeMap::new() }))
+        reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000,
+        veh_handlers: Vec::new(), next_veh: 1, addr_waiters: BTreeMap::new(),
+        tls_callbacks, next_tls_index: 1, com_init: BTreeMap::new() }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -204,6 +305,7 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
         }
         for values in s.tls.iter_mut().flatten() { values.remove(&tid); }
         for values in s.fls.iter_mut().flatten() { values.remove(&tid); }
+        s.com_init.remove(&tid);
     }
 }
 pub(crate) fn with<R>(p: &Process, f: impl FnOnce(&mut State) -> R) -> R { f(p.windows.lock().as_mut().expect("windows state")) }
@@ -441,8 +543,14 @@ fn load_library(p: &Arc<Process>, f: &mut TrapFrame, path: &str) -> Result<u64,i
             return Err(e);
         }
     };
-    let steps: VecDeque<_> = with(p, |s| s.libraries[before..].iter()
-        .filter(|l| l.entry != 0).map(|l| (l.entry, [l.base, 1, 0, 0])).collect());
+    let steps: VecDeque<_> = with(p, |s| {
+        let mut q = VecDeque::new();
+        for l in &s.libraries[before..] {
+            for &cb in &l.tls_callbacks { q.push_back((cb, [l.base, 1, 0, 0])); }
+            if l.entry != 0 { q.push_back((l.entry, [l.base, 1, 0, 0])); }
+        }
+        q
+    });
     if steps.is_empty() { return Ok(h); }
     let mut c = Cont::new(f, steps, Finish::Attach(h));
     c.last = 1;
@@ -480,7 +588,7 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
     if node.size()>16*1024*1024 { return Err(ENOMEM); }
     let bytes=crate::fs::read_all(&path).map_err(|_| -2i64)?;
     let img=pe::parse_library(&bytes).map_err(|_| ENOEXEC)?;
-    if img.size_of_image>16*1024*1024 || (!startup && img.entry_rva!=0) || [9,13,14].iter().any(|&i| pe::directory(&bytes,i).is_some_and(|(r,n)| r!=0 || n!=0)) { return Err(ENOEXEC); }
+    if img.size_of_image>16*1024*1024 || (!startup && img.entry_rva!=0) || pe::directory(&bytes,14).is_some_and(|(r,n)| r!=0 || n!=0) { return Err(ENOEXEC); }
     let mut mem=pe::layout(&bytes,&img);
     for im in &img.imports {
         let addr = if let Some(g) = group(&im.dll) {
@@ -541,6 +649,10 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
     let mut sp=p.space.lock();
     let base=if img.relocs.is_empty() { img.image_base } else { sp.find_free(size).ok_or(ENOMEM)? };
     pe::relocate(&mut mem,&img,base);
+    let tls_index = with(p, |s| { let i = s.next_tls_index; s.next_tls_index = s.next_tls_index.saturating_add(1); i });
+    let tls_callbacks = init_pe_tls(&bytes, &mut mem, base, size, tls_index);
+    let (tbase, cap) = with(p, |s| (s.tbase, s.cap));
+    with(p, |s| resolve_delay_imports_static(&bytes, &mut mem, base, tbase, cap, &mut s.imports));
     let mut mapped=Vec::new();
     let result=(|| -> Result<(),i64> {
         let hdr=hkos_kernel::linux_abi::align_up(img.size_of_headers as u64);
@@ -562,19 +674,31 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
     for value in exports.values_mut() { *value+=base; }
     for value in ordinals.values_mut() { *value+=base; }
     exports.extend(forwarded_names); ordinals.extend(forwarded_ordinals);
-    with(p,|s| s.libraries.push(Library{entry: if img.entry_rva == 0 { 0 } else { base + img.entry_rva as u64 },base,size,path,exports,ordinals})); Ok(base)
+    with(p,|s| s.libraries.push(Library{entry: if img.entry_rva == 0 { 0 } else { base + img.entry_rva as u64 },base,size,path,exports,ordinals,tls_callbacks})); Ok(base)
 }
 
 // The initial user stack already contains the executable's return address.
 // A private RX trampoline calls each dependency in mapping order, then tail
 // jumps to the original entry with the original stack. No foreign ring-0 code.
 fn prepare_startup_attach(p: &Process, f: &mut TrapFrame) -> Result<(), i64> {
-    let (base, entries) = with(p, |s| (s.image_base, s.libraries.iter()
-        .filter(|l| l.entry != 0).map(|l| (l.base, l.entry)).collect::<Vec<_>>()));
-    if entries.is_empty() { return Ok(()); }
+    let (base, tls_cbs, entries) = with(p, |s| {
+        let mut cbs: Vec<(u64, u64)> = Vec::new();
+        for l in &s.libraries { for &cb in &l.tls_callbacks { cbs.push((l.base, cb)); } }
+        cbs.extend_from_slice(&s.tls_callbacks);
+        let ents = s.libraries.iter().filter(|l| l.entry != 0).map(|l| (l.base, l.entry)).collect::<Vec<_>>();
+        (s.image_base, cbs, ents)
+    });
+    if tls_cbs.is_empty() && entries.is_empty() { return Ok(()); }
     let mut code = Vec::new();
     // Windows x64: entry RSP is 8 mod 16; reserve shadow space and align.
     code.extend_from_slice(&[0x48,0x83,0xec,0x28]);
+    // Invoke PE32+ TLS callbacks (void PIMAGE_TLS_CALLBACK(DllHandle, DLL_PROCESS_ATTACH, NULL)).
+    for (module, cb) in tls_cbs {
+        code.extend_from_slice(&[0x48,0xb9]); code.extend_from_slice(&module.to_le_bytes());
+        code.extend_from_slice(&[0xba,1,0,0,0,0x45,0x31,0xc0]); // rdx=1 (DLL_PROCESS_ATTACH), r8=0
+        code.extend_from_slice(&[0x48,0xb8]); code.extend_from_slice(&cb.to_le_bytes());
+        code.extend_from_slice(&[0xff,0xd0]); // call rax (void return)
+    }
     for (module, entry) in entries {
         code.extend_from_slice(&[0x48,0xb9]); code.extend_from_slice(&module.to_le_bytes());
         code.extend_from_slice(&[0xba,1,0,0,0,0x49,0xb8]); // attach, non-NULL for static load
@@ -772,6 +896,126 @@ fn reg_base_path(s: &State, hkey: u64) -> Option<String> {
 fn reg_join(base: &str, sub: &str) -> String {
     let sub_clean = sub.trim_matches(['\\', '/']).replace('/', "\\").to_ascii_lowercase();
     if sub_clean.is_empty() { base.into() } else { format!("{}\\{}", base, sub_clean) }
+}
+
+const REG_HIVE_MAGIC: &[u8; 8] = b"HKRG\x01\x00\x00\x00";
+
+fn reg_hive_prefix(full: &str) -> Option<&'static str> {
+    if full == "hkcu" || full.starts_with("hkcu\\") { Some("hkcu") }
+    else if full == "hklm" || full.starts_with("hklm\\") { Some("hklm") }
+    else { None }
+}
+
+fn reg_hive_path(prefix: &str) -> &'static str {
+    if prefix == "hklm" { "/home/user/.hkos_reg_hklm.hive" } else { "/home/user/.hkos_reg_hkcu.hive" }
+}
+
+fn reg_serialize_hive(keys: &BTreeMap<String, RegKey>, prefix: &str) -> Vec<u8> {
+    let mut out = Vec::from(&REG_HIVE_MAGIC[..]);
+    let sub_prefix = format!("{}\\", prefix);
+    let mut count = 0u32;
+    let count_pos = out.len();
+    out.extend_from_slice(&0u32.to_le_bytes());
+    for (kpath, key) in keys {
+        if kpath != prefix && !kpath.starts_with(&sub_prefix) { continue; }
+        if count >= 4096 { break; }
+        let kb = kpath.as_bytes();
+        out.extend_from_slice(&(kb.len() as u32).to_le_bytes());
+        out.extend_from_slice(kb);
+        out.extend_from_slice(&(key.values.len().min(1024) as u32).to_le_bytes());
+        for (vname, val) in key.values.iter().take(1024) {
+            let vb = vname.as_bytes();
+            out.extend_from_slice(&(vb.len() as u32).to_le_bytes());
+            out.extend_from_slice(vb);
+            out.extend_from_slice(&val.ty.to_le_bytes());
+            let dlen = val.data.len().min(65536);
+            out.extend_from_slice(&(dlen as u32).to_le_bytes());
+            out.extend_from_slice(&val.data[..dlen]);
+        }
+        count += 1;
+    }
+    out[count_pos..count_pos + 4].copy_from_slice(&count.to_le_bytes());
+    out
+}
+
+fn reg_deserialize_hive(bytes: &[u8], out: &mut BTreeMap<String, RegKey>) -> bool {
+    if bytes.len() < 12 || &bytes[..8] != REG_HIVE_MAGIC { return false; }
+    let mut pos = 8usize;
+    let rd32 = |p: &mut usize| -> Option<u32> {
+        let s = bytes.get(*p..p.checked_add(4)?)?;
+        *p += 4;
+        Some(u32::from_le_bytes(s.try_into().ok()?))
+    };
+    let Some(kcount) = rd32(&mut pos) else { return false; };
+    for _ in 0..kcount.min(4096) {
+        let Some(klen) = rd32(&mut pos) else { return false; };
+        let Some(kb) = bytes.get(pos..pos.checked_add(klen as usize).unwrap_or(usize::MAX)) else { return false; };
+        pos += klen as usize;
+        let Ok(kpath) = core::str::from_utf8(kb) else { return false; };
+        let Some(vcount) = rd32(&mut pos) else { return false; };
+        let mut cur = String::new();
+        for part in kpath.split('\\') {
+            if !cur.is_empty() { cur.push('\\'); }
+            cur.push_str(part);
+            out.entry(cur.clone()).or_insert_with(|| RegKey { values: BTreeMap::new() });
+        }
+        let Some(entry) = out.get_mut(kpath) else { return false; };
+        for _ in 0..vcount.min(1024) {
+            let Some(vlen) = rd32(&mut pos) else { return false; };
+            let Some(vb) = bytes.get(pos..pos.checked_add(vlen as usize).unwrap_or(usize::MAX)) else { return false; };
+            pos += vlen as usize;
+            let Ok(vname) = core::str::from_utf8(vb) else { return false; };
+            let Some(ty) = rd32(&mut pos) else { return false; };
+            let Some(dlen) = rd32(&mut pos) else { return false; };
+            if dlen > 65536 { return false; }
+            let Some(db) = bytes.get(pos..pos.checked_add(dlen as usize).unwrap_or(usize::MAX)) else { return false; };
+            pos += dlen as usize;
+            entry.values.insert(String::from(vname), RegValue { ty, data: db.to_vec() });
+        }
+    }
+    true
+}
+
+fn reg_load_hives(keys: &mut BTreeMap<String, RegKey>) {
+    for prefix in ["hklm", "hkcu"] {
+        if let Ok(bytes) = crate::fs::read_all(reg_hive_path(prefix)) {
+            let _ = reg_deserialize_hive(&bytes, keys);
+        }
+    }
+}
+
+fn reg_save_hive(p: &Process, prefix: &str) {
+    let data = with(p, |s| reg_serialize_hive(&s.reg_keys, prefix));
+    let fl = crate::fs::O_CREATE | crate::fs::O_TRUNC | crate::fs::O_WRITE;
+    if let Ok(f) = crate::fs::open_as(reg_hive_path(prefix), fl, p.uid, p.gid) {
+        let _ = f.write(&data);
+    }
+}
+
+fn parse_guid_str(s: &str) -> Option<[u8; 16]> {
+    let inner = s.strip_prefix('{').and_then(|t| t.strip_suffix('}')).unwrap_or(s);
+    let mut parts = inner.split('-');
+    let p1 = parts.next()?; let p2 = parts.next()?; let p3 = parts.next()?;
+    let p4 = parts.next()?; let p5 = parts.next()?;
+    if parts.next().is_some() || p1.len() != 8 || p2.len() != 4 || p3.len() != 4 || p4.len() != 4 || p5.len() != 12 { return None; }
+    let d1 = u32::from_str_radix(p1, 16).ok()?;
+    let d2 = u16::from_str_radix(p2, 16).ok()?;
+    let d3 = u16::from_str_radix(p3, 16).ok()?;
+    let mut out = [0u8; 16];
+    out[0..4].copy_from_slice(&d1.to_le_bytes());
+    out[4..6].copy_from_slice(&d2.to_le_bytes());
+    out[6..8].copy_from_slice(&d3.to_le_bytes());
+    let tail = format!("{}{}", p4, p5);
+    for i in 0..8 { out[8 + i] = u8::from_str_radix(&tail[i * 2..i * 2 + 2], 16).ok()?; }
+    Some(out)
+}
+
+fn format_guid_str(g: &[u8]) -> String {
+    let d1 = u32::from_le_bytes(g[0..4].try_into().unwrap());
+    let d2 = u16::from_le_bytes(g[4..6].try_into().unwrap());
+    let d3 = u16::from_le_bytes(g[6..8].try_into().unwrap());
+    format!("{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
+        d1, d2, d3, g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15])
 }
 
 fn rtl_pc_to_module(p: &Process, pc: u64) -> Option<(u64, u64)> {
@@ -2027,10 +2271,17 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                     }
                 }
                 let h = s.next_reg_handle; s.next_reg_handle += 4;
+                let hive = if !existed { reg_hive_prefix(&full) } else { None };
                 s.reg_handles.insert(h, full);
-                Some((h, if existed { 2u32 } else { 1u32 }))
+                Some((h, if existed { 2u32 } else { 1u32 }, hive))
             });
-            match res { Some((h, d)) => { put64(p, out, h)?; put32(p, disp, d)?; Ok(0) } None => Ok(ERROR_INVALID_HANDLE as u64) }
+            match res {
+                Some((h, d, hive)) => {
+                    if let Some(prefix) = hive { reg_save_hive(p, prefix); }
+                    put64(p, out, h)?; put32(p, disp, d)?; Ok(0)
+                }
+                None => Ok(ERROR_INVALID_HANDLE as u64),
+            }
         }
         "RegQueryValueExW" | "RegQueryValueExA" => {
             let vname = if a[1] != 0 { cstr(p, a[1], w)?.to_ascii_lowercase() } else { String::new() };
@@ -2091,29 +2342,49 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 let s = String::from_utf8_lossy(&raw);
                 reg_utf16_sz(s.trim_end_matches('\0'))
             } else { raw };
-            let ok = with(p, |s| {
+            let hive = with(p, |s| {
                 let kpath = reg_base_path(s, a[0])?;
+                let prefix = reg_hive_prefix(&kpath);
                 s.reg_keys.get_mut(&kpath)?.values.insert(vname, RegValue { ty, data });
-                Some(())
-            }).is_some();
-            Ok(if ok { 0 } else { ERROR_INVALID_HANDLE as u64 })
+                Some(prefix)
+            });
+            if let Some(prefix) = hive {
+                if let Some(pr) = prefix { reg_save_hive(p, pr); }
+                Ok(0)
+            } else { Ok(ERROR_INVALID_HANDLE as u64) }
         }
         "RegDeleteValueW" | "RegDeleteValueA" => {
             let vname = if a[1] != 0 { cstr(p, a[1], w)?.to_ascii_lowercase() } else { String::new() };
-            let ok = with(p, |s| {
+            let hive = with(p, |s| {
                 let kpath = reg_base_path(s, a[0])?;
-                s.reg_keys.get_mut(&kpath)?.values.remove(&vname)
-            }).is_some();
-            Ok(if ok { 0 } else { ERROR_FILE_NOT_FOUND as u64 })
+                let prefix = reg_hive_prefix(&kpath);
+                s.reg_keys.get_mut(&kpath)?.values.remove(&vname)?;
+                Some(prefix)
+            });
+            if let Some(prefix) = hive {
+                if let Some(pr) = prefix { reg_save_hive(p, pr); }
+                Ok(0)
+            } else { Ok(ERROR_FILE_NOT_FOUND as u64) }
         }
         "RegDeleteKeyW" | "RegDeleteKeyA" => {
             let sub = if a[1] != 0 { cstr(p, a[1], w)? } else { String::new() };
-            let ok = with(p, |s| {
+            let hive = with(p, |s| {
                 let base = reg_base_path(s, a[0])?;
                 let full = reg_join(&base, &sub);
-                s.reg_keys.remove(&full)
-            }).is_some();
-            Ok(if ok { 0 } else { ERROR_FILE_NOT_FOUND as u64 })
+                let prefix = reg_hive_prefix(&full);
+                s.reg_keys.remove(&full)?;
+                Some(prefix)
+            });
+            if let Some(prefix) = hive {
+                if let Some(pr) = prefix { reg_save_hive(p, pr); }
+                Ok(0)
+            } else { Ok(ERROR_FILE_NOT_FOUND as u64) }
+        }
+        "RegFlushKey" => {
+            let kpath = with(p, |s| reg_base_path(s, a[0]));
+            let Some(kpath) = kpath else { return Ok(ERROR_INVALID_HANDLE as u64); };
+            if let Some(prefix) = reg_hive_prefix(&kpath) { reg_save_hive(p, prefix); }
+            Ok(0)
         }
         "RegEnumKeyExW" => {
             let idx = a[1] as usize;
@@ -2224,6 +2495,63 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             g[8] = (g[8] & 0x3F) | 0x80; // RFC 4122 variant 1
             copy_out(p, a[0], &g)?;
             Ok(0) // S_OK
+        }
+        "CoInitialize" | "CoInitializeEx" => {
+            if a[0] != 0 { return Ok(0x8007_0057u32 as u64); } // E_INVALIDARG
+            let flags = if name == "CoInitialize" { 2u32 } else { a[1] as u32 }; // COINIT_APARTMENTTHREADED = 2
+            let tid = sched::current_tid();
+            let hr: u32 = with(p, |s| {
+                if let Some((cnt, existing)) = s.com_init.get_mut(&tid) {
+                    if (*existing & 0x2) != (flags & 0x2) { return 0x8001_0106; } // RPC_E_CHANGED_MODE
+                    *cnt = cnt.saturating_add(1);
+                    1 // S_FALSE
+                } else {
+                    s.com_init.insert(tid, (1, flags));
+                    0 // S_OK
+                }
+            });
+            Ok(hr as u64)
+        }
+        "CoUninitialize" => {
+            let tid = sched::current_tid();
+            with(p, |s| {
+                if let Some((cnt, _)) = s.com_init.get_mut(&tid) {
+                    if *cnt <= 1 { s.com_init.remove(&tid); } else { *cnt -= 1; }
+                }
+            });
+            Ok(0)
+        }
+        "CoTaskMemAlloc" => Ok(heap_alloc(p, a[0], false)?),
+        "CoTaskMemFree" => { if a[0] != 0 { heap_free(p, a[0]); } Ok(0) }
+        "CoTaskMemRealloc" => {
+            if a[0] == 0 { return Ok(heap_alloc(p, a[1], false)?); }
+            if a[1] == 0 { heap_free(p, a[0]); return Ok(0); }
+            Ok(heap_realloc(p, a[0], a[1], false)?)
+        }
+        "CLSIDFromString" | "IIDFromString" => {
+            if a[0] == 0 || a[1] == 0 { return Ok(0x8007_0057u32 as u64); } // E_INVALIDARG
+            let s = cstr(p, a[0], true)?;
+            let Some(guid) = parse_guid_str(&s) else { return Ok(0x8004_01F3u32 as u64); }; // CO_E_CLASSSTRING
+            copy_out(p, a[1], &guid)?;
+            Ok(0) // S_OK
+        }
+        "StringFromGUID2" => {
+            if a[0] == 0 || a[1] == 0 || (a[2] as i32) < 39 { return Ok(0); }
+            let g = copy_in(p, a[0], 16)?;
+            let formatted = format_guid_str(&g);
+            let mut out: Vec<u8> = formatted.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+            out.extend_from_slice(&[0, 0]);
+            copy_out(p, a[1], &out)?;
+            Ok(39)
+        }
+        "CoCreateInstance" => {
+            let ppv = arg(p, f, 4)?;
+            if ppv == 0 || a[0] == 0 || a[3] == 0 { return Ok(0x8007_0057u32 as u64); } // E_INVALIDARG
+            put64(p, ppv, 0)?;
+            let tid = sched::current_tid();
+            let inited = with(p, |s| s.com_init.contains_key(&tid));
+            if !inited { return Ok(0x8004_01F0u32 as u64); } // CO_E_NOTINITIALIZED
+            Ok(0x8004_0111u32 as u64) // CLASS_E_CLASSNOTAVAILABLE
         }
         "GetLongPathNameW" | "GetLongPathNameA" => {
             let src = cstr(p, a[0], w)?;

@@ -11,6 +11,7 @@ use core::fmt::Write;
 
 const ENOENT: i64 = -2;
 pub fn is_proc(path: &str) -> bool { path == "/proc" || path.starts_with("/proc/") }
+pub fn is_sys(path: &str) -> bool { path == "/sys" || path.starts_with("/sys/") }
 
 fn file(s: String) -> Arc<Node> { fs::memory_file(s.into_bytes(), 0o444) }
 fn bytes(b: Vec<u8>) -> Arc<Node> { fs::memory_file(b, 0o444) }
@@ -66,7 +67,7 @@ pub fn node(me: &Process, path: &str) -> Result<Arc<Node>, i64> {
         ["version"] => file(String::from("Linux version 6.1.0-hkos (HashKineticOS Linux personality) #1 SMP\n")),
         ["stat"] => file(stat()),
         ["mounts"] => file(mounts()),
-        ["filesystems"] => file(String::from("nodev\tproc\n\thkfs2\n")),
+        ["filesystems"] => file(String::from("nodev\tproc\nnodev\tsysfs\n\thkfs2\n")),
         ["cmdline"] => file(String::from("hkos\n")),
         ["sys"] => dir(alloc::vec![(String::from("kernel"), stub(true)), (String::from("vm"), stub(true))]),
         ["sys", "kernel"] => dir(["ostype", "osrelease", "hostname", "pid_max", "random", "ngroups_max"].iter().map(|n| (String::from(*n), stub(*n == "random"))).collect()),
@@ -150,7 +151,7 @@ fn maps(t: &Process) -> String {
     }
     o
 }
-fn mounts() -> String { String::from("hkfs2 / hkfs2 rw,relatime 0 0\nproc /proc proc rw,nosuid,nodev,noexec 0 0\n") }
+fn mounts() -> String { String::from("hkfs2 / hkfs2 rw,relatime 0 0\nproc /proc proc rw,nosuid,nodev,noexec 0 0\nsysfs /sys sysfs rw,nosuid,nodev,noexec 0 0\n") }
 fn ncpu() -> usize { (crate::arch::percpu::ONLINE.load(core::sync::atomic::Ordering::Relaxed) as usize).max(1) }
 fn cpuinfo() -> String {
     use crate::arch::cpu::cpuid;
@@ -193,3 +194,72 @@ fn hex_uuid(b: [u8; 16]) -> String { let h: Vec<String> = b.iter().map(|x| forma
 fn uuid() -> String { let mut b = [0u8; 16]; let _ = crate::random::fill(&mut b); b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80; hex_uuid(b) }
 static BOOT_ID: crate::sync::SpinLock<Option<String>> = crate::sync::SpinLock::new(None);
 fn boot_id() -> String { BOOT_ID.lock().get_or_insert_with(uuid).clone() }
+
+fn cpu_range() -> String {
+    let n = ncpu();
+    if n <= 1 { String::from("0\n") } else { format!("0-{}\n", n - 1) }
+}
+fn nic_info() -> Option<(bool, [u8; 6])> {
+    crate::drivers::nic::NIC.lock().as_ref().map(|n| (n.link_up(), n.mac()))
+}
+/// Read-only /sys virtual sysfs tree reporting live CPU and NIC state.
+pub fn sys_node(path: &str) -> Result<Arc<Node>, i64> {
+    let rest = path.strip_prefix("/sys").ok_or(ENOENT)?.trim_start_matches('/');
+    let parts: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+    Ok(match parts.as_slice() {
+        [] => dir(alloc::vec![(String::from("devices"), stub(true)), (String::from("kernel"), stub(true)), (String::from("class"), stub(true))]),
+        ["devices"] => dir(alloc::vec![(String::from("system"), stub(true))]),
+        ["devices", "system"] => dir(alloc::vec![(String::from("cpu"), stub(true))]),
+        ["devices", "system", "cpu"] => {
+            let mut v = alloc::vec![
+                (String::from("online"), stub(false)),
+                (String::from("possible"), stub(false)),
+                (String::from("present"), stub(false)),
+            ];
+            for i in 0..ncpu() { v.push((format!("cpu{}", i), stub(true))); }
+            dir(v)
+        }
+        ["devices", "system", "cpu", "online" | "possible" | "present"] => file(cpu_range()),
+        ["devices", "system", "cpu", name] => {
+            let idx: usize = name.strip_prefix("cpu").and_then(|s| s.parse().ok()).ok_or(ENOENT)?;
+            if idx >= ncpu() { return Err(ENOENT); }
+            dir(alloc::vec![(String::from("online"), stub(false))])
+        }
+        ["devices", "system", "cpu", name, "online"] => {
+            let idx: usize = name.strip_prefix("cpu").and_then(|s| s.parse().ok()).ok_or(ENOENT)?;
+            if idx >= ncpu() { return Err(ENOENT); }
+            file(String::from("1\n"))
+        }
+        ["kernel"] => dir(alloc::vec![(String::from("osrelease"), stub(false)), (String::from("ostype"), stub(false)), (String::from("hostname"), stub(false))]),
+        ["kernel", "osrelease"] => file(String::from("6.1.0-hkos\n")),
+        ["kernel", "ostype"] => file(String::from("Linux\n")),
+        ["kernel", "hostname"] => file(String::from("hkos\n")),
+        ["class"] => dir(alloc::vec![(String::from("net"), stub(true))]),
+        ["class", "net"] => {
+            let mut v = alloc::vec![(String::from("lo"), stub(true))];
+            if nic_info().is_some() { v.push((String::from("eth0"), stub(true))); }
+            dir(v)
+        }
+        ["class", "net", "lo"] => dir(["operstate", "address", "mtu", "carrier", "type", "ifindex"].iter().map(|n| (String::from(*n), stub(false))).collect()),
+        ["class", "net", "lo", "operstate"] => file(String::from("unknown\n")),
+        ["class", "net", "lo", "address"] => file(String::from("00:00:00:00:00:00\n")),
+        ["class", "net", "lo", "mtu"] => file(String::from("65536\n")),
+        ["class", "net", "lo", "carrier"] => file(String::from("1\n")),
+        ["class", "net", "lo", "type"] => file(String::from("772\n")),
+        ["class", "net", "lo", "ifindex"] => file(String::from("1\n")),
+        ["class", "net", "eth0"] if nic_info().is_some() => dir(["operstate", "address", "mtu", "carrier", "type", "ifindex"].iter().map(|n| (String::from(*n), stub(false))).collect()),
+        ["class", "net", "eth0", attr] => {
+            let (up, m) = nic_info().ok_or(ENOENT)?;
+            match *attr {
+                "operstate" => file(String::from(if up { "up\n" } else { "down\n" })),
+                "address" => file(format!("{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\n", m[0], m[1], m[2], m[3], m[4], m[5])),
+                "mtu" => file(String::from("1500\n")),
+                "carrier" => file(String::from(if up { "1\n" } else { "0\n" })),
+                "type" => file(String::from("1\n")),
+                "ifindex" => file(String::from("2\n")),
+                _ => return Err(ENOENT),
+            }
+        }
+        _ => return Err(ENOENT),
+    })
+}

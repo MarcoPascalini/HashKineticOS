@@ -1,0 +1,335 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! Heterogeneous multi-device logical storage pool for HKFS2 (ST-FS-02).
+//! Supports `Single` (concatenation), `Mirror` (N-way replication with degraded read fallback),
+//! and `Stripe` (fixed stripe-unit interleaving), plus scrub and resilver (`no_std` + `alloc`,
+//! checked 64-bit LBA arithmetic, zero `unsafe`).
+use alloc::vec::Vec;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PoolError {
+    InvalidConfig,
+    DuplicateMember,
+    MemberNotFound,
+    OutOfBounds,
+    DegradedUnreadable,
+    Overflow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RaidMode {
+    Single,
+    Mirror,
+    Stripe { stripe_blocks: u64 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemberState {
+    Online,
+    Degraded,
+    Offline,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoolMember {
+    pub id: u32,
+    pub total_blocks: u64,
+    pub state: MemberState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PoolConfig {
+    pub block_size: u32,
+    pub mode: RaidMode,
+    pub members: Vec<PoolMember>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PhysicalLoc {
+    pub member_id: u32,
+    pub lba: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScrubReport {
+    pub checked_blocks: u64,
+    pub mismatches: u64,
+    pub unreadable_blocks: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct StoragePool {
+    config: PoolConfig,
+    usable: u64,
+}
+
+impl StoragePool {
+    pub fn new(config: PoolConfig) -> Result<Self, PoolError> {
+        if config.members.is_empty() || config.block_size < 512 || !config.block_size.is_power_of_two() {
+            return Err(PoolError::InvalidConfig);
+        }
+        for (i, m) in config.members.iter().enumerate() {
+            if m.total_blocks == 0 { return Err(PoolError::InvalidConfig); }
+            if config.members[..i].iter().any(|o| o.id == m.id) { return Err(PoolError::DuplicateMember); }
+        }
+        let usable = match config.mode {
+            RaidMode::Single => {
+                let mut sum = 0u64;
+                for m in &config.members {
+                    sum = sum.checked_add(m.total_blocks).ok_or(PoolError::Overflow)?;
+                }
+                sum
+            }
+            RaidMode::Mirror => {
+                if config.members.len() < 2 { return Err(PoolError::InvalidConfig); }
+                config.members.iter().map(|m| m.total_blocks).min().unwrap_or(0)
+            }
+            RaidMode::Stripe { stripe_blocks } => {
+                if stripe_blocks == 0 { return Err(PoolError::InvalidConfig); }
+                let min_b = config.members.iter().map(|m| m.total_blocks).min().unwrap_or(0);
+                let stripes_per_member = min_b / stripe_blocks;
+                if stripes_per_member == 0 { return Err(PoolError::InvalidConfig); }
+                stripes_per_member
+                    .checked_mul(stripe_blocks).ok_or(PoolError::Overflow)?
+                    .checked_mul(config.members.len() as u64).ok_or(PoolError::Overflow)?
+            }
+        };
+        Ok(Self { config, usable })
+    }
+
+    pub fn config(&self) -> &PoolConfig { &self.config }
+    pub fn usable_blocks(&self) -> u64 { self.usable }
+
+    pub fn set_member_state(&mut self, member_id: u32, state: MemberState) -> Result<(), PoolError> {
+        let m = self.config.members.iter_mut().find(|m| m.id == member_id).ok_or(PoolError::MemberNotFound)?;
+        m.state = state;
+        Ok(())
+    }
+
+    fn member_state(&self, member_id: u32) -> Option<MemberState> {
+        self.config.members.iter().find(|m| m.id == member_id).map(|m| m.state)
+    }
+
+    /// Map a logical block address to one (Single/Stripe) or more (Mirror) physical locations.
+    pub fn map_block(&self, logical_lba: u64) -> Result<Vec<PhysicalLoc>, PoolError> {
+        if logical_lba >= self.usable { return Err(PoolError::OutOfBounds); }
+        match self.config.mode {
+            RaidMode::Single => {
+                let mut rem = logical_lba;
+                for m in &self.config.members {
+                    if rem < m.total_blocks {
+                        return Ok(alloc::vec![PhysicalLoc { member_id: m.id, lba: rem }]);
+                    }
+                    rem -= m.total_blocks;
+                }
+                Err(PoolError::OutOfBounds)
+            }
+            RaidMode::Mirror => {
+                Ok(self.config.members.iter().map(|m| PhysicalLoc { member_id: m.id, lba: logical_lba }).collect())
+            }
+            RaidMode::Stripe { stripe_blocks } => {
+                let n = self.config.members.len() as u64;
+                let stripe_idx = logical_lba / stripe_blocks;
+                let offset = logical_lba % stripe_blocks;
+                let member_idx = (stripe_idx % n) as usize;
+                let row = stripe_idx / n;
+                let phys_lba = row.checked_mul(stripe_blocks).ok_or(PoolError::Overflow)?
+                    .checked_add(offset).ok_or(PoolError::Overflow)?;
+                Ok(alloc::vec![PhysicalLoc { member_id: self.config.members[member_idx].id, lba: phys_lba }])
+            }
+        }
+    }
+
+    /// Map a contiguous logical extent `[start_lba, start_lba + blocks)` with checked arithmetic.
+    pub fn plan_extent(&self, start_lba: u64, blocks: u64) -> Result<Vec<Vec<PhysicalLoc>>, PoolError> {
+        let end = start_lba.checked_add(blocks).ok_or(PoolError::Overflow)?;
+        if end > self.usable { return Err(PoolError::OutOfBounds); }
+        let mut out = Vec::with_capacity(blocks as usize);
+        for lba in start_lba..end { out.push(self.map_block(lba)?); }
+        Ok(out)
+    }
+
+    /// Read a logical block, falling back across healthy `Online` replicas in `Mirror` mode.
+    pub fn read_block<F>(&self, logical_lba: u64, mut read_phys: F) -> Result<Vec<u8>, PoolError>
+    where
+        F: FnMut(u32, u64) -> Option<Vec<u8>>,
+    {
+        let locs = self.map_block(logical_lba)?;
+        for loc in locs {
+            if self.member_state(loc.member_id) != Some(MemberState::Online) { continue; }
+            if let Some(data) = read_phys(loc.member_id, loc.lba) {
+                return Ok(data);
+            }
+        }
+        Err(PoolError::DegradedUnreadable)
+    }
+
+    /// Scrub `[start_lba, start_lba + blocks)`: verify readability and (for Mirror) replica equality.
+    pub fn scrub_range<F>(&self, start_lba: u64, blocks: u64, mut read_phys: F) -> Result<ScrubReport, PoolError>
+    where
+        F: FnMut(u32, u64) -> Option<Vec<u8>>,
+    {
+        let end = start_lba.checked_add(blocks).ok_or(PoolError::Overflow)?;
+        if end > self.usable { return Err(PoolError::OutOfBounds); }
+        let mut rep = ScrubReport::default();
+        for lba in start_lba..end {
+            rep.checked_blocks += 1;
+            let locs = self.map_block(lba)?;
+            let mut first: Option<Vec<u8>> = None;
+            let mut mismatch = false;
+            for loc in locs {
+                if self.member_state(loc.member_id) != Some(MemberState::Online) { continue; }
+                if let Some(data) = read_phys(loc.member_id, loc.lba) {
+                    if let Some(ref ref_data) = first {
+                        if ref_data != &data { mismatch = true; }
+                    } else {
+                        first = Some(data);
+                    }
+                }
+            }
+            if first.is_none() { rep.unreadable_blocks += 1; }
+            if mismatch { rep.mismatches += 1; }
+        }
+        Ok(rep)
+    }
+
+    /// Resilver a `Degraded` or `Offline` mirror member from any healthy `Online` peer.
+    pub fn resilver_member<R, W>(
+        &mut self,
+        target_member: u32,
+        mut read_phys: R,
+        mut write_phys: W,
+    ) -> Result<u64, PoolError>
+    where
+        R: FnMut(u32, u64) -> Option<Vec<u8>>,
+        W: FnMut(u32, u64, &[u8]) -> bool,
+    {
+        if self.config.mode != RaidMode::Mirror { return Err(PoolError::InvalidConfig); }
+        if self.member_state(target_member).is_none() { return Err(PoolError::MemberNotFound); }
+        let source_id = self.config.members.iter()
+            .find(|m| m.id != target_member && m.state == MemberState::Online)
+            .map(|m| m.id)
+            .ok_or(PoolError::DegradedUnreadable)?;
+        let mut copied = 0u64;
+        for lba in 0..self.usable {
+            let data = read_phys(source_id, lba).ok_or(PoolError::DegradedUnreadable)?;
+            if !write_phys(target_member, lba, &data) { return Err(PoolError::DegradedUnreadable); }
+            copied += 1;
+        }
+        self.set_member_state(target_member, MemberState::Online)?;
+        Ok(copied)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::collections::BTreeMap;
+
+    #[test]
+    fn single_heterogeneous_mapping_and_bounds() {
+        let pool = StoragePool::new(PoolConfig {
+            block_size: 4096,
+            mode: RaidMode::Single,
+            members: alloc::vec![
+                PoolMember { id: 1, total_blocks: 10, state: MemberState::Online },
+                PoolMember { id: 2, total_blocks: 25, state: MemberState::Online },
+            ],
+        }).unwrap();
+        assert_eq!(pool.usable_blocks(), 35);
+        assert_eq!(pool.map_block(9).unwrap(), alloc::vec![PhysicalLoc { member_id: 1, lba: 9 }]);
+        assert_eq!(pool.map_block(10).unwrap(), alloc::vec![PhysicalLoc { member_id: 2, lba: 0 }]);
+        assert_eq!(pool.map_block(35), Err(PoolError::OutOfBounds));
+    }
+
+    #[test]
+    fn stripe_mapping_and_capacity() {
+        let pool = StoragePool::new(PoolConfig {
+            block_size: 4096,
+            mode: RaidMode::Stripe { stripe_blocks: 4 },
+            members: alloc::vec![
+                PoolMember { id: 10, total_blocks: 10, state: MemberState::Online },
+                PoolMember { id: 20, total_blocks: 20, state: MemberState::Online },
+            ],
+        }).unwrap();
+        // min_b = 10 -> 2 stripes of 4 per member -> 16 usable blocks
+        assert_eq!(pool.usable_blocks(), 16);
+        assert_eq!(pool.map_block(0).unwrap(), alloc::vec![PhysicalLoc { member_id: 10, lba: 0 }]);
+        assert_eq!(pool.map_block(4).unwrap(), alloc::vec![PhysicalLoc { member_id: 20, lba: 0 }]);
+        assert_eq!(pool.map_block(8).unwrap(), alloc::vec![PhysicalLoc { member_id: 10, lba: 4 }]);
+        assert_eq!(pool.map_block(15).unwrap(), alloc::vec![PhysicalLoc { member_id: 20, lba: 7 }]);
+    }
+
+    #[test]
+    fn mirror_degraded_read_fallback_and_unreadable() {
+        let mut pool = StoragePool::new(PoolConfig {
+            block_size: 4096,
+            mode: RaidMode::Mirror,
+            members: alloc::vec![
+                PoolMember { id: 1, total_blocks: 8, state: MemberState::Online },
+                PoolMember { id: 2, total_blocks: 16, state: MemberState::Online },
+            ],
+        }).unwrap();
+        assert_eq!(pool.usable_blocks(), 8);
+        pool.set_member_state(1, MemberState::Offline).unwrap();
+        let got = pool.read_block(3, |m, lba| {
+            if m == 2 && lba == 3 { Some(alloc::vec![0xDE, 0xAD]) } else { None }
+        }).unwrap();
+        assert_eq!(got, alloc::vec![0xDE, 0xAD]);
+
+        pool.set_member_state(2, MemberState::Offline).unwrap();
+        assert_eq!(pool.read_block(3, |_, _| Some(alloc::vec![1])), Err(PoolError::DegradedUnreadable));
+    }
+
+    #[test]
+    fn mirror_scrub_detects_mismatch_and_resilver_repairs() {
+        let mut pool = StoragePool::new(PoolConfig {
+            block_size: 4096,
+            mode: RaidMode::Mirror,
+            members: alloc::vec![
+                PoolMember { id: 1, total_blocks: 4, state: MemberState::Online },
+                PoolMember { id: 2, total_blocks: 4, state: MemberState::Online },
+            ],
+        }).unwrap();
+        let mut disks: BTreeMap<(u32, u64), Vec<u8>> = BTreeMap::new();
+        for lba in 0..4u64 {
+            disks.insert((1, lba), alloc::vec![lba as u8; 4]);
+            disks.insert((2, lba), alloc::vec![lba as u8; 4]);
+        }
+        // Corrupt member 2 block 2
+        disks.insert((2, 2), alloc::vec![0xFF; 4]);
+        let rep = pool.scrub_range(0, 4, |m, lba| disks.get(&(m, lba)).cloned()).unwrap();
+        assert_eq!(rep, ScrubReport { checked_blocks: 4, mismatches: 1, unreadable_blocks: 0 });
+
+        // Mark member 2 degraded and resilver from member 1
+        pool.set_member_state(2, MemberState::Degraded).unwrap();
+        let snap = disks.clone();
+        let copied = pool.resilver_member(
+            2,
+            |m, lba| snap.get(&(m, lba)).cloned(),
+            |m, lba, data| { disks.insert((m, lba), data.to_vec()); true },
+        ).unwrap();
+        assert_eq!(copied, 4);
+        let rep2 = pool.scrub_range(0, 4, |m, lba| disks.get(&(m, lba)).cloned()).unwrap();
+        assert_eq!(rep2, ScrubReport { checked_blocks: 4, mismatches: 0, unreadable_blocks: 0 });
+    }
+
+    #[test]
+    fn checked_arithmetic_rejects_overflow() {
+        let res = StoragePool::new(PoolConfig {
+            block_size: 4096,
+            mode: RaidMode::Single,
+            members: alloc::vec![
+                PoolMember { id: 1, total_blocks: u64::MAX, state: MemberState::Online },
+                PoolMember { id: 2, total_blocks: 1, state: MemberState::Online },
+            ],
+        });
+        assert_eq!(res.unwrap_err(), PoolError::Overflow);
+
+        let pool = StoragePool::new(PoolConfig {
+            block_size: 4096,
+            mode: RaidMode::Single,
+            members: alloc::vec![PoolMember { id: 1, total_blocks: 10, state: MemberState::Online }],
+        }).unwrap();
+        assert_eq!(pool.plan_extent(u64::MAX, 2), Err(PoolError::Overflow));
+    }
+}

@@ -308,6 +308,7 @@ fn lookup_node(p: &Process, path: &str) -> Result<Arc<fs::Node>, i64> {
         if crate::linux_proc::link(p, path).is_some() { return Ok(fs::memory_file(Vec::new(), fs::MODE_SYMLINK | 0o777)); }
         return crate::linux_proc::node(p, path);
     }
+    if crate::linux_proc::is_sys(path) { return crate::linux_proc::sys_node(path); }
     if let Some(n) = synthetic(path) { return Ok(n); }
     fs::stat_as(path, p.uid, p.gid).map_err(|e| e.errno())?;
     fs::lookup(path).map_err(|e| e.errno())
@@ -908,14 +909,14 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         88 | 266 => { // symlink(target, linkpath) / symlinkat(target, dirfd, linkpath)
             let target = user_cstr(&p, a0)?; if target.is_empty() { return Err(ENOENT); }
             let path = if n == 88 { path_at_nofollow(&p, AT_FDCWD as u64, a1)? } else { path_at_nofollow(&p, a1, a2)? };
-            if fs::lookup(&path).is_ok() || crate::linux_proc::is_proc(&path) { return Err(EEXIST); }
+            if fs::lookup(&path).is_ok() || crate::linux_proc::is_proc(&path) || crate::linux_proc::is_sys(&path) { return Err(EEXIST); }
             fs::symlink_as(&path, &target, p.uid, p.gid).map_err(|e| e.errno())?; Ok(0)
         }
         86 | 265 => { // link(old, new) / linkat(olddir, old, newdir, new, flags): AT_SYMLINK_FOLLOW 0x400
             if n == 265 && a4 & !0x400 != 0 { return Err(EINVAL); }
             let (old, new) = if n == 86 { (path_at_nofollow(&p, AT_FDCWD as u64, a0)?, path_at_nofollow(&p, AT_FDCWD as u64, a1)?) }
                 else if a4 & 0x400 != 0 { (path_at(&p, a0, a1)?, path_at_nofollow(&p, a2, a3)?) } else { (path_at_nofollow(&p, a0, a1)?, path_at_nofollow(&p, a2, a3)?) };
-            if crate::linux_proc::is_proc(&old) || crate::linux_proc::is_proc(&new) { return Err(-18); } // EXDEV
+            if crate::linux_proc::is_proc(&old) || crate::linux_proc::is_proc(&new) || crate::linux_proc::is_sys(&old) || crate::linux_proc::is_sys(&new) { return Err(-18); } // EXDEV
             if fs::lookup(&new).is_ok() { return Err(EEXIST); }
             fs::link_as(&old, &new, p.uid, p.gid).map_err(|e| e.errno())?; Ok(0)
         }
@@ -1197,6 +1198,46 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
                 sched::sleep_ms(5);
             }
         }
+        282 | 289 => { // signalfd(fd, mask*, sizemask) / signalfd4(fd, mask*, sizemask, flags): SFD_NONBLOCK 0x800, SFD_CLOEXEC 0x80000
+            if a2 != 8 { return Err(EINVAL); }
+            let fl = if n == 289 { a3 } else { 0 };
+            if fl & !(0x800 | 0x80000) != 0 { return Err(EINVAL); }
+            let mask = abi::mask_to_native(u64::from_le_bytes(copy_in(&p, a1, 8)?[..8].try_into().unwrap()));
+            if a0 as i32 == -1 {
+                let sfd = crate::linux_tty::SignalFd::new(mask, fl & 0x800 != 0);
+                let fd = p.handles.lock().insert(process::Handle { obj: Object::Special(sfd), rights: RIGHT_READ | process::RIGHT_DUP | process::RIGHT_TRANSFER })?;
+                with(&p, |s| s.cloexec(fd, fl & 0x80000 != 0));
+                Ok(fd)
+            } else {
+                let s = signalfd_of(&p, a0)?;
+                s.as_any().downcast_ref::<crate::linux_tty::SignalFd>().ok_or(EINVAL)?.set_mask(mask);
+                Ok(a0)
+            }
+        }
+        283 => { // timerfd_create(clockid, flags): TFD_NONBLOCK 0x800, TFD_CLOEXEC 0x80000
+            let clk = a0 as i32;
+            if !matches!(clk, 0 | 1 | 7) || a1 & !(0x800 | 0x80000) != 0 { return Err(EINVAL); }
+            let tfd = crate::linux_tty::TimerFd::new(clk, a1 & 0x800 != 0);
+            let fd = p.handles.lock().insert(process::Handle { obj: Object::Special(tfd), rights: RIGHT_READ | process::RIGHT_DUP | process::RIGHT_TRANSFER })?;
+            with(&p, |s| s.cloexec(fd, a1 & 0x80000 != 0));
+            Ok(fd)
+        }
+        286 => { // timerfd_settime(fd, flags, new_value*, old_value*)
+            if a1 & !(1 | 2) != 0 { return Err(EINVAL); }
+            let t = timerfd_of(&p, a0)?;
+            let b = copy_in(&p, a2, 32)?;
+            let int_ns = parse_timespec_ns(&b[0..16])?;
+            let val_ns = parse_timespec_ns(&b[16..32])?;
+            let (old_rem, old_int) = t.as_any().downcast_ref::<crate::linux_tty::TimerFd>().ok_or(EINVAL)?.settime(a1 & 1 != 0, val_ns, int_ns);
+            if a3 != 0 { copy_out(&p, a3, &encode_itimerspec(old_int, old_rem))?; }
+            Ok(0)
+        }
+        287 => { // timerfd_gettime(fd, curr_value*)
+            let t = timerfd_of(&p, a0)?;
+            let (rem, int) = t.as_any().downcast_ref::<crate::linux_tty::TimerFd>().ok_or(EINVAL)?.gettime();
+            copy_out(&p, a1, &encode_itimerspec(int, rem))?;
+            Ok(0)
+        }
         284 | 290 => { // eventfd(initval) / eventfd2(initval, flags): EFD_SEMAPHORE 1, EFD_NONBLOCK 0x800, EFD_CLOEXEC 0x80000
             let fl = if n == 290 { a1 } else { 0 }; if fl & !(1 | 0x800 | 0x80000) != 0 { return Err(EINVAL); }
             let e = crate::linux_tty::EventFd::new(a0 & 0xffff_ffff, fl & 1 != 0, fl & 0x800 != 0);
@@ -1247,6 +1288,26 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
 fn epoll_of(p: &Process, fd: u64) -> Result<Arc<dyn crate::linux_tty::Special>, i64> {
     match p.handles.lock().get(fd, 0).map_err(|_| EBADF)?.obj { Object::Special(s) if s.as_any().is::<crate::linux_tty::Epoll>() => Ok(s), _ => Err(EINVAL) }
 }
+fn timerfd_of(p: &Process, fd: u64) -> Result<Arc<dyn crate::linux_tty::Special>, i64> {
+    match p.handles.lock().get(fd, 0).map_err(|_| EBADF)?.obj { Object::Special(s) if s.as_any().is::<crate::linux_tty::TimerFd>() => Ok(s), _ => Err(EINVAL) }
+}
+fn signalfd_of(p: &Process, fd: u64) -> Result<Arc<dyn crate::linux_tty::Special>, i64> {
+    match p.handles.lock().get(fd, 0).map_err(|_| EBADF)?.obj { Object::Special(s) if s.as_any().is::<crate::linux_tty::SignalFd>() => Ok(s), _ => Err(EINVAL) }
+}
+fn parse_timespec_ns(b: &[u8]) -> Result<u64, i64> {
+    let sec = i64::from_le_bytes(b[0..8].try_into().unwrap());
+    let nsec = i64::from_le_bytes(b[8..16].try_into().unwrap());
+    if sec < 0 || !(0..1_000_000_000).contains(&nsec) { return Err(EINVAL); }
+    Ok((sec as u64).saturating_mul(1_000_000_000).saturating_add(nsec as u64))
+}
+fn encode_itimerspec(interval_ns: u64, value_ns: u64) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[0..8].copy_from_slice(&(interval_ns / 1_000_000_000).to_le_bytes());
+    b[8..16].copy_from_slice(&(interval_ns % 1_000_000_000).to_le_bytes());
+    b[16..24].copy_from_slice(&(value_ns / 1_000_000_000).to_le_bytes());
+    b[24..32].copy_from_slice(&(value_ns % 1_000_000_000).to_le_bytes());
+    b
+}
 /// /dev/ptmx, /dev/pts/N: (mode, rdev, inode).
 fn pty_path_stat(path: &str) -> Option<(u32, u64, u64)> {
     if path == "/dev/ptmx" || path == "/dev/pts/ptmx" { return Some((0o20666, (5 << 8) | 2, 30)); }
@@ -1287,7 +1348,7 @@ fn open(p: &Process, dirfd: u64, pathp: u64, flags: u64, mode: u64) -> Result<u6
     if path == "/dev/ptmx" || path == "/dev/pts/ptmx" { let m = crate::linux_tty::open_master(flags & 0x800 != 0)?; crate::kprintln!("HKOS_LINUX_PTY pid={} open pts={}", p.pid, m.pty.index); return insert(Object::Special(m), RIGHT_READ | RIGHT_WRITE); }
     if let Some(i) = crate::linux_tty::pty_index(&path) { let s = crate::linux_tty::open_slave(p, i, flags & 0x100 != 0, flags & 0x800 != 0)?; return insert(Object::Special(s), tty_rights); }
     let write = flags & (WRONLY | RDWR) != 0;
-    if crate::linux_proc::is_proc(&path) || synthetic(&path).is_some() {
+    if crate::linux_proc::is_proc(&path) || crate::linux_proc::is_sys(&path) || synthetic(&path).is_some() {
         if write || flags & CREAT != 0 { return Err(EACCES); }
         let node = lookup_node(p, &path)?;
         if node.is_symlink() { return Err(ELOOP); }
@@ -1331,7 +1392,7 @@ fn access(p: &Process, path: &str, mode: u64) -> Result<u64, i64> {
     let mode = mode as u32 as u64;
     if mode & !7 != 0 { return Err(EINVAL); }
     if dev_of(path).is_some() || path == "/dev/tty" || path == "/dev/console" || pty_path_stat(path).is_some() { return if mode & 1 != 0 { Err(EACCES) } else { Ok(0) }; }
-    if crate::linux_proc::is_proc(path) || synthetic(path).is_some() { lookup_node(p, path)?; return if mode & 2 != 0 { Err(EACCES) } else { Ok(0) }; }
+    if crate::linux_proc::is_proc(path) || crate::linux_proc::is_sys(path) || synthetic(path).is_some() { lookup_node(p, path)?; return if mode & 2 != 0 { Err(EACCES) } else { Ok(0) }; }
     if mode == 0 { fs::stat_as(path, p.uid, p.gid).map_err(|e| e.errno())?; return Ok(0); }
     fs::access(path, p.uid, p.gid, mode as u16).map_err(|e| if e.errno() == ENOENT { ENOENT } else { EACCES })?; Ok(0)
 }
@@ -1386,13 +1447,13 @@ fn getdents(p: &Process, fd: u64, buf: u64, cap: u64) -> Result<u64, i64> {
     let Object::File(file) = h.obj else { return Err(ENOTDIR) };
     if !file.node.is_dir() { return Err(ENOTDIR); }
     let mut names: Vec<(String, bool)> = vec![(String::from("."), true), (String::from(".."), true)];
-    if crate::linux_proc::is_proc(&file.path) { names.extend(file.node.children()); }
+    if crate::linux_proc::is_proc(&file.path) || crate::linux_proc::is_sys(&file.path) { names.extend(file.node.children()); }
     else { names.extend(fs::list_as(&file.path, p.uid, p.gid).map_err(|e| e.errno())?.into_iter().map(|(n, d, _)| (n, d))); }
     let mut pos = file.pos.lock(); let mut out = Vec::new(); let cap = cap.min(MAX_IO) as usize;
     let mut next = *pos;
     while next < names.len() {
         let (nm, d) = &names[next];
-        let (ino, kind) = if nm == "." { (node_ino(&file.node), 4) } else if crate::linux_proc::is_proc(&file.path) { (next as u64 + 1, if *d { 4 } else { 0 }) } else {
+        let (ino, kind) = if nm == "." { (node_ino(&file.node), 4) } else if crate::linux_proc::is_proc(&file.path) || crate::linux_proc::is_sys(&file.path) { (next as u64 + 1, if *d { 4 } else { 0 }) } else {
             let path = if nm == ".." { abi::join_path(&file.path, "..").unwrap_or_else(|| String::from("/")) } else { alloc::format!("{}/{}", file.path.trim_end_matches('/'), nm) };
             match fs::lookup(&path) {
                 Ok(node) => (node_ino(&node), if node.is_symlink() { 10 } else if node.is_dir() { 4 } else { 8 }),
@@ -1455,6 +1516,10 @@ fn recover_robust_list(p: &Process, tid: u64, head: u64) {
     if pending & !1 != head { recover(p, tid, pending, offset as i64, true); }
 }
 
+/// Pop the oldest queued siginfo fields `(si_code, sender pid, sender uid, si_value)` for `sig`.
+pub(crate) fn take_siginfo_fields(p: &Process, sig: u32) -> (i32, u32, u32, u64) {
+    with(p, |s| s.rtq.iter().position(|e| e.0 == sig).map(|i| { let (_, c, pid, uid, v) = s.rtq.remove(i); (c, pid, uid, v) })).unwrap_or((0, 0, 0, 0))
+}
 /// siginfo for the delivery of `sig`: the oldest queued record for it, else a plain SI_USER one.
 fn take_siginfo(p: &Process, sig: u32) -> [u8; abi::SIGINFO_SIZE] {
     let e = with(p, |s| s.rtq.iter().position(|e| e.0 == sig).map(|i| s.rtq.remove(i)));
