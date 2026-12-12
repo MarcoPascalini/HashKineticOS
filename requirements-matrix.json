@@ -708,5 +708,56 @@
       "test-tcp.ps1": "PASS"
     },
     "notes": "Independent HKOS compatibility personality (no Wine/Proton/Linux kernel substitution). Remaining Lanes 11, 14, 15 and hardware/ecosystem-dependent tickets recorded with explicit external blockers."
+  },
+  "wave4_backlog_reclassification": {
+    "date": "2026-12-12",
+    "baseline_commit": "6d9d106",
+    "files_updated": [
+      "docs/TICKET_STATUS.json",
+      "docs/SUBTICKETS.md",
+      "STATUS.md",
+      "requirements-matrix.json"
+    ],
+    "lane03_reconciled": {
+      "complete": [
+        "031",
+        "033",
+        "036",
+        "038",
+        "039",
+        "043"
+      ],
+      "partial_virtual_verified_physical_pending": [
+        "032",
+        "037",
+        "042"
+      ]
+    },
+    "blocked_reclassification": {
+      "before_blocked": 119,
+      "reclassified_to_partial": 24,
+      "reclassified_to_open": 72,
+      "kept_blocked_external": 23
+    },
+    "counts_before": {
+      "complete": 21,
+      "partial": 142,
+      "open": 0,
+      "blocked": 119,
+      "not_reconciled": 9,
+      "active_total": 291,
+      "verification_only": 8,
+      "grand_total": 299
+    },
+    "counts_after": {
+      "complete": 27,
+      "partial": 169,
+      "open": 72,
+      "blocked": 23,
+      "not_reconciled": 0,
+      "active_total": 291,
+      "verification_only": 8,
+      "grand_total": 299
+    }
   }
 }

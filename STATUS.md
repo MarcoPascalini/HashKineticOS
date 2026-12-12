@@ -1103,3 +1103,18 @@ Pure memory BAR extent preflight validates supplied lengths, alignment, overflow
   - Lane 13 (`215`–`248`): **8 partial**, **26 blocked** (`.NET` CLR/PAL + no-Wine DirectX/Vulkan/shader/frame-pacing contracts & upstream eval verified; physical GPU/ARM64/NT+Linux driver ABI/game catalog blocked externally).
   - Remaining Lanes 11 (`171`–`200`: 3 partial, 27 blocked), 14 (`249`–`285`: 3 partial, 34 blocked), and 15 (`286`–`299`: 14 blocked) reconciled with honest external/milestone blockers.
   - Overall active (291): **21 complete**, **142 partial**, **119 blocked**, **9 not_reconciled** (Lane 03 historical entries); verification-only register: **8** (7 `verification_only`, 1 `partial`).
+
+## Wave 4 backlog reclassification & subticket breakdown (2026-12-12)
+
+- **Baseline commit:** `6d9d106` (`docs/TICKET_STATUS.json`, `docs/SUBTICKETS.md`, `STATUS.md`, `requirements-matrix.json`).
+- **Lane 03 reconciliation (`not_reconciled`: 9 -> 0):** Reconciled the 9 historical `not_reconciled` Lane 03 tickets from commit `89465ab` / `lanes02_03_tickets_013_043_qualification`:
+  - **6 -> `complete`:** `031` (`G02-A`), `033` (`G02-C`), `036` (`G03-A`), `038` (`G03-C`), `039` (`G03-D`), `043` (`M1-B1`).
+  - **3 -> `partial` (`verified_virtual_physical_pending`):** `032` (`G02-B`), `037` (`G03-B`), `042` (`G03-G`).
+- **Individual reclassification of all 119 `blocked` tickets:** Engineering complexity, missing internal functionality, large workloads, open-source porting, evaluations, and software research are no longer marked `blocked`:
+  - **24 -> `partial`** (foundations already present in repo).
+  - **72 -> `open`** (unblocked engineering/evaluation/research scope not yet started).
+  - **23 kept `blocked`** (strictly genuine external blockers: unavailable physical GPU/Wi-Fi/BT/printer/camera/ARM64/Mac/Android/iOS/QPU hardware, proprietary NVIDIA CUDA/GSP/Apple Xcode components, vendor redistribution/provider authorization, or explicit user intervention for legal counsel `X-F` / human usability participants `M1-C7`; exact blocker recorded in each ticket's `notes`).
+- **Exact before/after counts (291 active + 8 verification-only = 299 total):**
+  - **Before:** `21 complete`, `142 partial`, `0 open`, `119 blocked`, `9 not_reconciled` (`291` active + `8` verification-only = `299`).
+  - **After:** `27 complete`, `169 partial`, `72 open`, `23 blocked`, `0 not_reconciled` (`291` active + `8` verification-only = `299`).
+- **Subticket breakdown:** Created `docs/SUBTICKETS.md` decomposing the 7 major `partial`/`open` runtime tracks (1. Native R/W filesystems, 2. Windows PE/NT/Win32, 3. Linux ELF/syscalls/GUI, 4. CoreCLR/.NET, 5. DirectX 9–12/Vulkan/OpenGL, 6. Native Windows/Linux drivers, 7. Desktop integration) into 36 dependency-ordered subtickets.

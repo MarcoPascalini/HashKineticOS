@@ -1,5 +1,5 @@
 {
-  "basis": "As of 2026-12-12 (Wave 3 integrated commit a5754ff): all 299 obligations (291 active tickets + 8 verification-only register items) reconciled across Lanes 01-15 with exact host, QEMU, and external/hardware blocker accounting.",
+  "basis": "As of 2026-12-12 (Wave 4 reclassification on HEAD 6d9d106): all 299 obligations (291 active tickets + 8 verification-only register items) reconciled with 0 not_reconciled; all 119 previously blocked tickets individually reclassified so blocked is reserved strictly for genuine external hardware, proprietary component, vendor authorization, or user-intervention blockers.",
   "tickets": [
     {
       "id": "001",
@@ -749,46 +749,55 @@
       "id": "031",
       "title": "G02-A ",
       "lane": "03",
-      "status": "not_reconciled",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
       "owner": "hkos-lane-03",
       "code": [],
       "test": [],
-      "evidence": [],
-      "result": "not_reconciled"
+      "evidence": [
+        "89465ab / lanes02_03_tickets_013_043_qualification: release gate 41/41 passed (build/qualification/6a6e4ec6390f4a55a4dd9f890ca2e911)"
+      ],
+      "result": "complete",
+      "notes": "Reconciled in Wave 4 from commit 89465ab and requirements-matrix.json lanes02_03_tickets_013_043_qualification."
     },
     {
       "id": "032",
       "title": "G02-B ",
       "lane": "03",
-      "status": "not_reconciled",
-      "verified": false,
+      "status": "partial",
+      "verified": true,
       "priority": "P0",
       "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
       "owner": "hkos-lane-03",
       "code": [],
       "test": [],
-      "evidence": [],
-      "result": "not_reconciled"
+      "evidence": [
+        "89465ab / lanes02_03_tickets_013_043_qualification: verified in host+QEMU release gate 41/41 passed; physical hardware verification pending"
+      ],
+      "result": "verified_virtual_physical_pending",
+      "notes": "Reconciled in Wave 4 from commit 89465ab and requirements-matrix.json lanes02_03_tickets_013_043_qualification (virtual verified, physical pending)."
     },
     {
       "id": "033",
       "title": "G02-C ",
       "lane": "03",
-      "status": "not_reconciled",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
       "owner": "hkos-lane-03",
       "code": [],
       "test": [],
-      "evidence": [],
-      "result": "not_reconciled"
+      "evidence": [
+        "89465ab / lanes02_03_tickets_013_043_qualification: release gate 41/41 passed (build/qualification/6a6e4ec6390f4a55a4dd9f890ca2e911)"
+      ],
+      "result": "complete",
+      "notes": "Reconciled in Wave 4 from commit 89465ab and requirements-matrix.json lanes02_03_tickets_013_043_qualification."
     },
     {
       "id": "034",
@@ -814,61 +823,73 @@
       "id": "036",
       "title": "G03-A ",
       "lane": "03",
-      "status": "not_reconciled",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
       "owner": "hkos-lane-03",
       "code": [],
       "test": [],
-      "evidence": [],
-      "result": "not_reconciled"
+      "evidence": [
+        "89465ab / lanes02_03_tickets_013_043_qualification: release gate 41/41 passed (build/qualification/6a6e4ec6390f4a55a4dd9f890ca2e911)"
+      ],
+      "result": "complete",
+      "notes": "Reconciled in Wave 4 from commit 89465ab and requirements-matrix.json lanes02_03_tickets_013_043_qualification."
     },
     {
       "id": "037",
       "title": "G03-B ",
       "lane": "03",
-      "status": "not_reconciled",
-      "verified": false,
+      "status": "partial",
+      "verified": true,
       "priority": "P0",
       "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
       "owner": "hkos-lane-03",
       "code": [],
       "test": [],
-      "evidence": [],
-      "result": "not_reconciled"
+      "evidence": [
+        "89465ab / lanes02_03_tickets_013_043_qualification: verified in host+QEMU release gate 41/41 passed; physical hardware verification pending"
+      ],
+      "result": "verified_virtual_physical_pending",
+      "notes": "Reconciled in Wave 4 from commit 89465ab and requirements-matrix.json lanes02_03_tickets_013_043_qualification (virtual verified, physical pending)."
     },
     {
       "id": "038",
       "title": "G03-C ",
       "lane": "03",
-      "status": "not_reconciled",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
       "owner": "hkos-lane-03",
       "code": [],
       "test": [],
-      "evidence": [],
-      "result": "not_reconciled"
+      "evidence": [
+        "89465ab / lanes02_03_tickets_013_043_qualification: release gate 41/41 passed (build/qualification/6a6e4ec6390f4a55a4dd9f890ca2e911)"
+      ],
+      "result": "complete",
+      "notes": "Reconciled in Wave 4 from commit 89465ab and requirements-matrix.json lanes02_03_tickets_013_043_qualification."
     },
     {
       "id": "039",
       "title": "G03-D ",
       "lane": "03",
-      "status": "not_reconciled",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
       "owner": "hkos-lane-03",
       "code": [],
       "test": [],
-      "evidence": [],
-      "result": "not_reconciled"
+      "evidence": [
+        "89465ab / lanes02_03_tickets_013_043_qualification: release gate 41/41 passed (build/qualification/6a6e4ec6390f4a55a4dd9f890ca2e911)"
+      ],
+      "result": "complete",
+      "notes": "Reconciled in Wave 4 from commit 89465ab and requirements-matrix.json lanes02_03_tickets_013_043_qualification."
     },
     {
       "id": "041",
@@ -893,31 +914,37 @@
       "id": "042",
       "title": "G03-G ",
       "lane": "03",
-      "status": "not_reconciled",
-      "verified": false,
+      "status": "partial",
+      "verified": true,
       "priority": "P0",
       "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
       "owner": "hkos-lane-03",
       "code": [],
       "test": [],
-      "evidence": [],
-      "result": "not_reconciled"
+      "evidence": [
+        "89465ab / lanes02_03_tickets_013_043_qualification: verified in host+QEMU release gate 41/41 passed; physical hardware verification pending"
+      ],
+      "result": "verified_virtual_physical_pending",
+      "notes": "Reconciled in Wave 4 from commit 89465ab and requirements-matrix.json lanes02_03_tickets_013_043_qualification (virtual verified, physical pending)."
     },
     {
       "id": "043",
       "title": "M1-B1 ",
       "lane": "03",
-      "status": "not_reconciled",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
       "owner": "hkos-lane-03",
       "code": [],
       "test": [],
-      "evidence": [],
-      "result": "not_reconciled"
+      "evidence": [
+        "89465ab / lanes02_03_tickets_013_043_qualification: release gate 41/41 passed (build/qualification/6a6e4ec6390f4a55a4dd9f890ca2e911)"
+      ],
+      "result": "complete",
+      "notes": "Reconciled in Wave 4 from commit 89465ab and requirements-matrix.json lanes02_03_tickets_013_043_qualification."
     },
     {
       "id": "047",
@@ -3140,7 +3167,7 @@
       "id": "142",
       "title": "G12-B ",
       "lane": "10",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3151,13 +3178,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "143",
       "title": "G12-C ",
       "lane": "10",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3168,7 +3196,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "144",
@@ -3200,7 +3229,7 @@
       "id": "145",
       "title": "G13-B ",
       "lane": "10",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3211,13 +3240,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): hk package resolver and .deb foundations exist in kernel/src/pure/hkpkg.rs; remaining Debian/Ubuntu repo & isolated-env work is engineering scope."
     },
     {
       "id": "146",
       "title": "G13-C ",
       "lane": "10",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3228,7 +3258,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "147",
@@ -3312,7 +3343,7 @@
       "id": "150",
       "title": "G14-B ",
       "lane": "10",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3323,13 +3354,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): PE/COFF loader and NT/Win32 syscall foundations exist; MSI/EXE prefix, .NET/VC++ deps, and sandbox are engineering scope (see docs/SUBTICKETS.md Track 2 & Track 4)."
     },
     {
       "id": "151",
       "title": "G14-C ",
       "lane": "10",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3340,7 +3372,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "152",
@@ -3398,7 +3431,7 @@
       "id": "154",
       "title": "G16-A ",
       "lane": "10",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3409,13 +3442,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): pure/sound.rs motif and async audio foundations exist; remaining sound identity work is engineering scope."
     },
     {
       "id": "155",
       "title": "G16-B ",
       "lane": "10",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3426,13 +3460,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "156",
       "title": "G16-C ",
       "lane": "10",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3443,7 +3478,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "157",
@@ -3475,7 +3511,7 @@
       "id": "158",
       "title": "M1-C5 ",
       "lane": "10",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3486,7 +3522,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): terminal, editor, calculator, settings, and audio foundations exist; full browser/PDF/media suite is engineering scope (see docs/SUBTICKETS.md Track 7)."
     },
     {
       "id": "159",
@@ -3544,7 +3581,7 @@
       "id": "161",
       "title": "M1-D3 ",
       "lane": "10",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3555,13 +3592,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "162",
       "title": "M1-D4 ",
       "lane": "10",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3572,13 +3610,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "163",
       "title": "M1-D5 ",
       "lane": "10",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3589,13 +3628,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "164",
       "title": "UI-06 Browser",
       "lane": "10",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3610,13 +3650,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): browser UI and network foundations exist (3 linked code files); full web engine integration is engineering scope (see docs/SUBTICKETS.md Track 7)."
     },
     {
       "id": "165",
       "title": "UI-07 Daily applications",
       "lane": "10",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
@@ -3631,7 +3672,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 10 (#72, #76); blocked on external ecosystem/runtime/catalog deliverables"
       ],
-      "result": "blocked_external (requires third-party runtimes/browsers/MSI/upstream evaluations/public app catalog outside pure-unit scope)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): daily application foundations exist (3 linked code files); remaining productivity apps are engineering scope (see docs/SUBTICKETS.md Track 7)."
     },
     {
       "id": "166",
@@ -3808,7 +3850,7 @@
       "id": "173",
       "title": "G17-A ",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -3819,13 +3861,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "174",
       "title": "G17-B ",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -3836,13 +3879,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "175",
       "title": "G17-C ",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -3853,13 +3897,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "176",
       "title": "G18-A ",
       "lane": "11",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -3870,13 +3915,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): pure/kinetic_fx.rs, pure/glass.rs, and REDUCED_MOTION exist; advanced compositor effects are engineering scope (see docs/SUBTICKETS.md Track 7)."
     },
     {
       "id": "177",
       "title": "G18-B ",
       "lane": "11",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -3887,13 +3933,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): NUMA buddy allocator, prio_floor, and VFS quotas exist; remaining fairness/autotuning work is engineering scope."
     },
     {
       "id": "178",
       "title": "G18-C ",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -3904,13 +3951,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "179",
       "title": "G26-A ",
       "lane": "11",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -3921,7 +3969,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): REDUCED_MOTION, keyboard/mouse input, and fontdue text exist; full accessibility and localization are engineering scope."
     },
     {
       "id": "180",
@@ -3938,13 +3987,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical target hardware matrix to run mandatory release-gate hardware qualification."
     },
     {
       "id": "181",
       "title": "G26-C ",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -3955,7 +4005,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "182",
@@ -3991,13 +4042,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical target hardware to capture reproducible device IDs and firmware hashes."
     },
     {
       "id": "184",
       "title": "M1-C25 ",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4008,13 +4060,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "185",
       "title": "M1-C6 ",
       "lane": "11",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4025,7 +4078,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): creator identity and About foundations exist; optional opt-in bookmark/donation links are engineering scope."
     },
     {
       "id": "186",
@@ -4042,13 +4096,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires explicit user intervention to recruit and run usability/accessibility sessions with nontechnical human participants."
     },
     {
       "id": "187",
       "title": "M1-C8 Creator identity",
       "lane": "11",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4059,13 +4114,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): HKOS logo and creator branding foundations exist in boot/login/installer; remaining surface consistency is engineering scope."
     },
     {
       "id": "188",
       "title": "PERF-01 Cold boot",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4076,13 +4132,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "189",
       "title": "PERF-02 Kernel init",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4093,13 +4150,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "190",
       "title": "PERF-03 Idle footprint",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4110,13 +4168,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "191",
       "title": "PERF-04 Desktop latency",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4127,13 +4186,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "192",
       "title": "PERF-05 Gaming",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4144,13 +4204,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "193",
       "title": "PERF-06 I/O and compute",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4161,13 +4222,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "194",
       "title": "REL-01 Reliability",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4178,13 +4240,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "195",
       "title": "REL-02 Compatibility",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4195,13 +4258,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "196",
       "title": "X-C ",
       "lane": "11",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4212,13 +4276,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): docs/upstream-research.json exists; completing remaining gate upstream comparisons is engineering/research scope."
     },
     {
       "id": "197",
       "title": "X-E ",
       "lane": "11",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4229,7 +4294,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "198",
@@ -4246,7 +4312,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires explicit user intervention and external legal counsel to select the core license."
     },
     {
       "id": "199",
@@ -4263,13 +4330,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical AMD/Intel x86-64, ARM64, and Intel/Apple-silicon Mac hardware for discovery and qualification."
     },
     {
       "id": "200",
       "title": "X-I ",
       "lane": "11",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
@@ -4280,7 +4348,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): docs/upstream-research.json exists; recording remaining upstream revisions and provenance is engineering/research scope."
     },
     {
       "id": "201",
@@ -4508,7 +4577,7 @@
       "id": "211",
       "title": "G07-B ",
       "lane": "12",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P1",
       "dependency": "Lane 4; qualify each format independently before enabling writes.",
@@ -4522,13 +4591,14 @@
         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
       ],
-      "result": "blocked (block-layer encryption/M2-D gate pending)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): Argon2id and RustCrypto AES/ChaCha20 KATs exist in kernel/src/pure/crypto.rs; disk encryption, TLS, and PQ primitives are engineering scope."
     },
     {
       "id": "212",
       "title": "M2-D ",
       "lane": "12",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P1",
       "dependency": "Lane 4; qualify each format independently before enabling writes.",
@@ -4542,13 +4612,14 @@
         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
       ],
-      "result": "blocked (block-layer encryption/M2-D gate pending)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): HKFS2 and experimental ext4/NTFS journaled write foundations exist; full native R/W FS, backup, and recovery are engineering scope (see docs/SUBTICKETS.md Track 1)."
     },
     {
       "id": "213",
       "title": "NEW-CRYPT-01 HKCrypt",
       "lane": "12",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P1",
       "dependency": "Lane 4; qualify each format independently before enabling writes.",
@@ -4562,7 +4633,8 @@
         "cargo test --locked --manifest-path kernel/Cargo.toml --lib --features ntfs-write-test -- ntfs_: 34 passed, 0 failed, 1 ignored",
         "python tools/ntfs-eval/test_interoperability.py: 4 tests OK"
       ],
-      "result": "blocked (block-layer encryption/M2-D gate pending)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): kernel/src/pure/crypto.rs software RustCrypto primitives exist; HKCrypt volume/file encryption is engineering scope."
     },
     {
       "id": "214",
@@ -4599,7 +4671,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical Intel/AMD/NVIDIA GPU hardware for driver bring-up and qualification."
     },
     {
       "id": "216",
@@ -4616,13 +4689,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical Wi-Fi and Bluetooth hardware adapters for driver bring-up and qualification."
     },
     {
       "id": "217",
       "title": "DRV-07 Linux drivers (P0)",
       "lane": "13",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -4633,13 +4707,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "218",
       "title": "DRV-08 Windows drivers (P0)",
       "lane": "13",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -4650,7 +4725,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "219",
@@ -4667,7 +4743,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical NVIDIA test GPU hardware."
     },
     {
       "id": "220",
@@ -4684,13 +4761,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical NVIDIA GPU hardware and matching proprietary GSP firmware."
     },
     {
       "id": "221",
       "title": "G05-L ",
       "lane": "13",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -4701,13 +4779,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "222",
       "title": "G05-N ",
       "lane": "13",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -4718,13 +4797,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "223",
       "title": "G09-C ",
       "lane": "13",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -4735,7 +4815,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): pure/kinetic_fx.rs and pure/glass.rs foundations exist; accelerated visual feedback is engineering scope (see docs/SUBTICKETS.md Track 5 & Track 7)."
     },
     {
       "id": "224",
@@ -4766,7 +4847,7 @@
       "id": "225",
       "title": "G13-E ",
       "lane": "13",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -4777,7 +4858,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): ELF64 loader and Linux syscall foundations exist; dynamic linker, libc, device nodes, and ioctls are engineering scope (see docs/SUBTICKETS.md Track 3)."
     },
     {
       "id": "226",
@@ -4844,7 +4926,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical NVIDIA GPU hardware, proprietary CUDA user-space runtime/toolkit, and NVIDIA vendor redistribution authorization."
     },
     {
       "id": "229",
@@ -4886,7 +4969,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical NVIDIA GPU hardware and proprietary NVIDIA user-space/GSP firmware components."
     },
     {
       "id": "231",
@@ -4903,13 +4987,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical NVIDIA GPU hardware and proprietary NVIDIA user-space/CUDA toolkit."
     },
     {
       "id": "232",
       "title": "G19-G ",
       "lane": "13",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -4920,7 +5005,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "233",
@@ -4951,7 +5037,7 @@
       "id": "234",
       "title": "GAME-02 Input/audio",
       "lane": "13",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -4966,13 +5052,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): input and audio foundations exist (3 linked code files); low-latency game input/audio pipeline is engineering scope."
     },
     {
       "id": "235",
       "title": "GAME-03 Game runtime",
       "lane": "13",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -4983,7 +5070,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "236",
@@ -5014,7 +5102,7 @@
       "id": "237",
       "title": "LIN-02 ELF32 (2.0 P0)",
       "lane": "13",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -5027,13 +5115,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): ELF loader foundation exists (1 linked code file); ELF32/i386 compat execution is engineering scope (see docs/SUBTICKETS.md Track 3)."
     },
     {
       "id": "238",
       "title": "LIN-03 GUI (2.0 P0)",
       "lane": "13",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -5046,13 +5135,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): compositor/GUI foundation exists (1 linked code file); X11/Wayland Linux GUI bridge is engineering scope (see docs/SUBTICKETS.md Track 3 & Track 7)."
     },
     {
       "id": "239",
       "title": "M2-A ",
       "lane": "13",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -5063,7 +5153,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): PE/ELF/hkpkg foundations exist; expanding Windows/Linux/.NET app coverage is engineering scope (see docs/SUBTICKETS.md Tracks 2-4)."
     },
     {
       "id": "240",
@@ -5080,7 +5171,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical Wi-Fi, Bluetooth, printer, and camera hardware for driver qualification."
     },
     {
       "id": "241",
@@ -5097,13 +5189,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical accelerated GPU hardware for hardware qualification."
     },
     {
       "id": "242",
       "title": "M2-E ",
       "lane": "13",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -5114,7 +5207,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "243",
@@ -5131,13 +5225,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical ARM64 PC/tablet and Intel/Apple-silicon Mac hardware for qualification."
     },
     {
       "id": "244",
       "title": "M3-B ",
       "lane": "13",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -5148,7 +5243,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "245",
@@ -5179,7 +5275,7 @@
       "id": "246",
       "title": "PKG-03 Universal installer",
       "lane": "13",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -5190,13 +5286,14 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): kernel/src/pure/installer.rs and hkpkg.rs foundations exist; universal installer orchestration is engineering scope."
     },
     {
       "id": "247",
       "title": "WIN-06 Registry/COM (2.0 P0)",
       "lane": "13",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P1",
       "dependency": "Initial release gates; individual hardware and application qualification.",
@@ -5207,7 +5304,8 @@
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks"
       ],
-      "result": "blocked_external (requires physical Intel/AMD/NVIDIA 3D GPU/Wi-Fi/BT/ARM64 hardware, NT/Linux driver ABI, or external app/game catalog)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "248",
@@ -5278,7 +5376,7 @@
       "id": "251",
       "title": "AI-01 HKIntelligence (P1)",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5289,7 +5387,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "252",
@@ -5316,7 +5415,7 @@
       "id": "253",
       "title": "FAB-01 Private Compute Fabric (P2)",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5327,7 +5426,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "254",
@@ -5344,13 +5444,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical Apple-silicon Mac hardware for boot and driver bring-up."
     },
     {
       "id": "255",
       "title": "G15-B ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5361,13 +5462,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "256",
       "title": "G15-C ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5378,13 +5480,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "257",
       "title": "G15-D ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5395,13 +5498,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "258",
       "title": "G20-A ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5412,13 +5516,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "259",
       "title": "G20-B ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5429,7 +5534,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "260",
@@ -5446,13 +5552,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical NVIDIA GPU hardware and proprietary CUDA runtime/toolkit."
     },
     {
       "id": "261",
       "title": "G21-A ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5463,13 +5570,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "262",
       "title": "G21-B ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5480,7 +5588,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "263",
@@ -5497,13 +5606,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical QPU hardware access and external quantum provider authorization/credentials."
     },
     {
       "id": "264",
       "title": "G22-B ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5514,13 +5624,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "265",
       "title": "G23-A ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5531,13 +5642,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "266",
       "title": "G23-B ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5548,7 +5660,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "267",
@@ -5565,7 +5678,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical Android device hardware for companion pairing, battery, and thermal qualification."
     },
     {
       "id": "268",
@@ -5582,13 +5696,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical iOS/macOS hardware and proprietary Apple Xcode code-signing credentials."
     },
     {
       "id": "269",
       "title": "G25-A ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5599,13 +5714,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "270",
       "title": "G25-B ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5616,13 +5732,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "271",
       "title": "M3-D ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5633,7 +5750,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "272",
@@ -5650,13 +5768,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical NVIDIA GPU hardware and proprietary CUDA user-space/toolkit."
     },
     {
       "id": "273",
       "title": "M4-B ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5667,13 +5786,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "274",
       "title": "M4-C ",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5684,13 +5804,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "275",
       "title": "MAC-01 Mach-O/Darwin (P0)",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5701,13 +5822,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "276",
       "title": "MAC-02 Frameworks (P1)",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5718,7 +5840,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "277",
@@ -5735,13 +5858,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical ARM64/Apple-silicon Mac hardware for architecture qualification."
     },
     {
       "id": "278",
       "title": "MATH-01 HKMath (P1)",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5752,13 +5876,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "279",
       "title": "NEW-POOL-01 HKFS2 multi-device pools",
       "lane": "14",
-      "status": "blocked",
+      "status": "partial",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5769,13 +5894,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "partial",
+      "notes": "Reclassified from blocked to partial (Wave 4): HKFS2 single-device persistence exists in kernel/src/pure/hkfs2.rs; multi-device pooling is engineering scope (see docs/SUBTICKETS.md Track 1)."
     },
     {
       "id": "280",
       "title": "Q-01 Virtual QPU (P1)",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5786,7 +5912,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "281",
@@ -5803,13 +5930,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "blocked_external",
+      "notes": "External blocker: requires unavailable physical QPU hardware and external vendor/provider authorization."
     },
     {
       "id": "282",
       "title": "Q-03 Hybrid compute (P1)",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5820,13 +5948,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "283",
       "title": "Q-04 Quantum SDK/UI (P1)",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5837,13 +5966,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "284",
       "title": "Q-05 Post-quantum security (P1)",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5854,13 +5984,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "285",
       "title": "UX-08 Cross-device (P2)",
       "lane": "14",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "P2",
       "dependency": "Qualified core; explicit resource and privacy boundaries.",
@@ -5871,13 +6002,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "286",
       "title": "R-01 Simulation research (R)",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -5888,13 +6020,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "287",
       "title": "R-02 Math discovery (R)",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -5905,13 +6038,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "288",
       "title": "R-03 Kernel research (R)",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -5922,13 +6056,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "289",
       "title": "R-04 Quantum advantage (R)",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -5939,13 +6074,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "290",
       "title": "R01-A ",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -5956,13 +6092,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "291",
       "title": "R02-A ",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -5973,13 +6110,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "292",
       "title": "R03-A ",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -5990,13 +6128,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "293",
       "title": "R04-A ",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -6007,13 +6146,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "294",
       "title": "R05-A ",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -6024,13 +6164,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "295",
       "title": "R06-A ",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -6041,13 +6182,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "296",
       "title": "R07-A ",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -6058,13 +6200,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "297",
       "title": "R08-A ",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -6075,13 +6218,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "298",
       "title": "R09-A ",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -6092,13 +6236,14 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
       "id": "299",
       "title": "R10-A ",
       "lane": "15",
-      "status": "blocked",
+      "status": "open",
       "verified": false,
       "priority": "R&D",
       "dependency": "Independent; never blocks first release.",
@@ -6109,7 +6254,8 @@
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker"
       ],
-      "result": "blocked_external (future milestone / external hardware, legal, release-signing, or ecosystem scope outside host+QEMU Wave 1-3 qualification)"
+      "result": "open",
+      "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     }
   ],
   "verification_only_register": [
