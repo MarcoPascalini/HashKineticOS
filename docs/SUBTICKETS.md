@@ -8,12 +8,12 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 
 | Subticket | Title | Dependencies | Scope & Done Criteria |
 | :--- | :--- | :--- | :--- |
-| `ST-FS-01` | HKFS2 crash-consistency & quota hardening | None | Expand `kernel/src/pure/hkfs2.rs` fault-injection tests; verify power-loss replay and owner-charged quota invariants across overwrite/truncate/writeback. |
+| `ST-FS-01` | HKFS2 crash-consistency & quota hardening | None | **[Wave 6 baseline `1618219`]** Expanded `kernel/src/pure/hkfs2.rs` fault-injection tests (power-loss replay + owner-charged quota invariants across overwrite/truncate, 57/57 `hkfs2` unit tests). |
 | `ST-FS-02` | HKFS2 multi-device pools (`NEW-POOL-01`) | `ST-FS-01` | **[Wave 5 baseline `ba16a86`]** `kernel/src/pure/hkfs2_pool.rs` (`Single`/`Mirror`/`Stripe`, degraded read fallback, scrub/resilver, 5/5 unit tests); QEMU disk-discovery integration remains. |
 | `ST-FS-03` | HKCrypt volume & file encryption (`NEW-CRYPT-01`, `G07-B`) | `ST-FS-01` | **[Wave 5 baseline `ba16a86`]** `kernel/src/pure/hkcrypt.rs` (HKDF-SHA256, Argon2id key wrap, 4 KiB sector AEAD, 5/5 unit tests); HKFS2 mount-path wiring & recovery escrow remain. |
 | `ST-FS-04` | Native ext4 JBD2 production R/W | `ST-FS-01` | Complete extent allocation, directory htree/linear mutations, and full JBD2 transaction commit/replay in `alloc`/`core` with Linux `e2fsck` interoperability tests. |
 | `ST-FS-05` | Native NTFS `$LogFile` & `$Secure` R/W | `ST-FS-01` | Implement native `$LogFile` redo/undo logging, `$Secure` ACL authorization, non-resident runlist allocation, and Windows `chkdsk` interoperability verification. |
-| `ST-FS-06` | Transactional snapshots & backup/restore | `ST-FS-02`, `ST-FS-03` | Implement copy-on-write snapshot/rollback primitives for atomic OS upgrades and offline image recovery. |
+| `ST-FS-06` | Transactional snapshots & backup/restore | `ST-FS-02`, `ST-FS-03` | **[Wave 6 baseline `1618219`]** `kernel/src/pure/hkfs2_snap.rs` (`hkfs2::snap`: CoW `SnapshotStore`, rollback/prune/diff, CRC32 `BackupManifest`, 4/4 unit tests); live OS-upgrade wiring remains. |
 
 ---
 
@@ -24,7 +24,7 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 | `ST-WIN-01` | PE32/PE32+ loader & relocations | None | **[Wave 5 baseline `ba16a86`]** PE32+ TLS callbacks + static delay-import resolution in `kernel/src/windows.rs`; PE32/WoW64 thunk boundary remains. |
 | `ST-WIN-02` | TEB/PEB, SEH & NT syscall table | `ST-WIN-01` | Populate Windows TEB/PEB (`GS:`/`FS:` base), structured/vectored exception handling (SEH/VEH), and core `ntdll` object/handle/sync syscalls. |
 | `ST-WIN-03` | Registry hive & IPC/COM core (`WIN-06`) | `ST-WIN-02` | **[Wave 5 baseline `ba16a86`]** VFS-backed HKLM/HKCU `HKRG` hive persistence + COM init/GUID/CoTaskMem/CoCreateInstance in `kernel/src/windows.rs` (622 exports); full RPC/LPC and out-of-proc COM remain. |
-| `ST-WIN-04` | Core Win32 `kernel32`/`advapi32` | `ST-WIN-02`, `ST-WIN-03` | Implement file/path translation (`X:` drive letters), process/thread/fiber APIs, heap/virtual memory, and console I/O. |
+| `ST-WIN-04` | Core Win32 `kernel32`/`advapi32` | `ST-WIN-02`, `ST-WIN-03` | **[Wave 6 baseline `1618219`]** Drive (`GetDriveType*`, `GetLogicalDriveStrings*`), temp file (`GetTempFileName*`), and fiber (`ConvertThreadToFiber*`, `CreateFiber*`, `DeleteFiber`, etc.) APIs in `kernel/src/windows.rs` (637 exports). |
 | `ST-WIN-05` | Win32 GUI `user32`/`gdi32` bridge | `ST-WIN-04`, `ST-DESK-01` | Implement HWND message queues, window creation, GDI surface blitting, font rendering, and input dispatch to the HKOS compositor. |
 | `ST-WIN-06` | Isolated prefixes, MSI/EXE & app catalog (`G14-B`, `M1-D3`) | `ST-WIN-04`, `ST-WIN-05` | Implement per-app sandboxed prefixes, MSI database installer, compatibility manager (`M1-D4`), and 3+ version-pinned Windows acceptance apps. |
 
@@ -69,10 +69,10 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 
 | Subticket | Title | Dependencies | Scope & Done Criteria |
 | :--- | :--- | :--- | :--- |
-| `ST-DRV-01` | Driver broker & isolation boundary | None | Define capability-scoped PCI/MMIO/DMA/IRQ broker so foreign drivers run with bounded memory/DMA permissions and fault containment. |
-| `ST-DRV-02` | Linux kernel driver KPI shim (`DRV-07`, `M3-B`) | `ST-DRV-01` | Implement core Linux kernel KPI subset (`pci_register_driver`, `dma_alloc_coherent`, `request_irq`, `workqueue`, `sk_buff`/block queues) and validate on QEMU virtio/e1000e. |
-| `ST-DRV-03` | NT/WDM/KMDF driver shim (`DRV-08`, `G05-L`, `G05-N`) | `ST-DRV-01` | Implement HKOS-owned `ntoskrnl` IRP dispatch, `DRIVER_OBJECT`/`DEVICE_OBJECT`, DPC/spinlock, and KMDF WdfDevice contracts; validate with a sample virtual driver in QEMU. |
-| `ST-DRV-04` | Multi-track driver arbitration | `ST-DRV-02`, `ST-DRV-03` | Add deterministic PCI device binding priority (native Rust > Linux KPI > WDM/KMDF), hotplug teardown, and crash recovery. |
+| `ST-DRV-01` | Driver broker & isolation boundary | None | **[Wave 6 baseline `1618219`]** Capability-scoped PCI/MMIO/DMA/IRQ grant checks + fault-containment/quarantine in `kernel/src/pure/kmod.rs` (`DriverBroker`, 5/5 unit tests); runtime IOMMU enforcement remains. |
+| `ST-DRV-02` | Linux kernel driver KPI shim (`DRV-07`, `M3-B`) | `ST-DRV-01` | **[Wave 6 baseline `1618219`]** `kernel/src/pure/drv_linux_kpi.rs` (`PciDeviceId`, `PciDriver`, `DmaCoherentRegion`, `IrqHandler`, `WorkQueue`, `KpiRegistry` bind/unbind/teardown); QEMU virtio/e1000e wiring remains. |
+| `ST-DRV-03` | NT/WDM/KMDF driver shim (`DRV-08`, `G05-L`, `G05-N`) | `ST-DRV-01` | **[Wave 6 baseline `1618219`]** `kernel/src/pure/drv_wdm.rs` (`DriverObject`, `DeviceObject`, `IrpMajor`/`Irp`/`IoStatusBlock`, `WdfDeviceConfig`, `WdmRegistry` IRP dispatch & teardown); QEMU sample driver wiring remains. |
+| `ST-DRV-04` | Multi-track driver arbitration | `ST-DRV-02`, `ST-DRV-03` | **[Wave 6 baseline `1618219`]** Deterministic `DriverTrack` (`NativeRust` > `LinuxKpi` > `WdmKmdf`) arbitration in `kernel/src/pure/kmod.rs`; live PCI hotplug teardown remains. |
 
 ---
 

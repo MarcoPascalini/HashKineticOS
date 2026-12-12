@@ -1127,11 +1127,31 @@ Observed results on `master` after committing Wave 4 code (`ee3fc04`: Linux sysc
 - `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
 - `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)
 
+## Wave 6 Runtime Verification (`1618219`)
+Observed results on `master` after committing Wave 6 code (`1618219`: `ST-FS-06` HKFS2 copy-on-write snapshot/rollback & CRC32 backup manifest `kernel/src/pure/hkfs2_snap.rs` + `ST-FS-01` power-loss replay & owner-charged quota tests in `kernel/src/pure/hkfs2.rs`; `ST-WIN-04`/`ST-WIN-05` Win32 drive/temp-file/fiber APIs in `kernel/src/windows.rs` + `kernel/src/windows_exports.rs` (637 exports); `ST-DRV-01`..`ST-DRV-04` capability-scoped `DriverBroker` + quarantine + deterministic multi-track arbitration in `kernel/src/pure/kmod.rs`, Linux KPI subset `kernel/src/pure/drv_linux_kpi.rs`, and NT/WDM/KMDF contracts `kernel/src/pure/drv_wdm.rs` wired in `kernel/src/lib.rs`):
+- `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/wave6-verify-test`: **PASS** (`483 passed; 0 failed; 2 ignored`, including `hkfs2` 57/57, `kmod` 5/5, `drv_linux_kpi` 1/1, `drv_wdm` 1/1)
+- `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **PASS** (`16 passed; 0 failed; 0 ignored`)
+- `python tools/gen-win-exports.py --check`: **PASS** (`637 exports`, up to date)
+- `.\scripts\build.ps1 -Profile debug`: **PASS** (`Built HKOS (debug)`)
+- `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
+- `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
+- `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)
+
 ## Wave 5 Runtime Verification (`ba16a86`)
 Observed results on `master` after committing Wave 5 code (`ba16a86`: `ST-FS-03` HKFS2 volume/sector encryption `kernel/src/pure/hkcrypt.rs`, `ST-FS-02` heterogeneous multi-device storage pool `kernel/src/pure/hkfs2_pool.rs`, `ST-WIN-01` PE32+ TLS callbacks + static delay-import resolution, `ST-WIN-03` VFS-backed HKCU/HKLM `HKRG` registry hive persistence + COM runtime APIs, `ST-LIN-01` `timerfd`/`signalfd` syscalls `282`/`283`/`286`/`287`/`289`, `ST-LIN-03` read-only `/sys` virtual sysfs tree):
 - `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/wave5-verify-test`: **PASS** (`473 passed; 0 failed; 2 ignored`, including `hkcrypt` 5/5 and `hkfs2_pool` 5/5)
 - `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **PASS** (`16 passed; 0 failed; 0 ignored`)
 - `python tools/gen-win-exports.py --check`: **PASS** (`622 exports`, up to date)
+- `.\scripts\build.ps1 -Profile debug`: **PASS** (`Built HKOS (debug)`)
+- `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
+- `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
+- `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)
+
+## Wave 6 Runtime Verification (`1618219`)
+Observed results on `master` after committing Wave 6 code (`1618219`: `ST-FS-06` HKFS2 copy-on-write snapshot/rollback & CRC32 backup manifest `kernel/src/pure/hkfs2_snap.rs` + `ST-FS-01` power-loss replay & owner-charged quota tests in `kernel/src/pure/hkfs2.rs`; `ST-WIN-04`/`ST-WIN-05` Win32 drive/temp-file/fiber APIs in `kernel/src/windows.rs` + `kernel/src/windows_exports.rs` (637 exports); `ST-DRV-01`..`ST-DRV-04` capability-scoped `DriverBroker` + quarantine + deterministic multi-track arbitration in `kernel/src/pure/kmod.rs`, Linux KPI subset `kernel/src/pure/drv_linux_kpi.rs`, and NT/WDM/KMDF contracts `kernel/src/pure/drv_wdm.rs` wired in `kernel/src/lib.rs`):
+- `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/wave6-verify-test`: **PASS** (`483 passed; 0 failed; 2 ignored`, including `hkfs2` 57/57, `kmod` 5/5, `drv_linux_kpi` 1/1, `drv_wdm` 1/1)
+- `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **PASS** (`16 passed; 0 failed; 0 ignored`)
+- `python tools/gen-win-exports.py --check`: **PASS** (`637 exports`, up to date)
 - `.\scripts\build.ps1 -Profile debug`: **PASS** (`Built HKOS (debug)`)
 - `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
 - `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)

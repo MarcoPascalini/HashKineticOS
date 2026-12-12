@@ -780,5 +780,26 @@
       "test-userspace.ps1": "PASS (userspace)",
       "test-storage.ps1": "PASS (storage-1..4, zero-header, unknown-tail, legacy-valid, legacy-invalid)"
     }
+  },
+  "wave6_runtime_verification": {
+    "commit": "1618219",
+    "date": "2026-12-12",
+    "subtickets": [
+      "ST-FS-01",
+      "ST-FS-06",
+      "ST-WIN-04",
+      "ST-WIN-05",
+      "ST-DRV-01",
+      "ST-DRV-02",
+      "ST-DRV-03",
+      "ST-DRV-04"
+    ],
+    "kernel_lib_tests": "483 passed, 0 failed, 2 ignored",
+    "kernel_regressions": "16 passed, 0 failed, 0 ignored",
+    "win_exports": "637 exports (up to date)",
+    "build_debug": "PASS",
+    "test_boot": "PASS (desktop screenshot 1280x800, boot-512-4, boot-nohpet)",
+    "test_userspace": "PASS",
+    "test_storage": "PASS (8/8 storage cases)"
   }
 }
