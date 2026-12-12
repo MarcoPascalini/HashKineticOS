@@ -150,3 +150,13 @@ and operation arguments; reviewed dependency plans plus installed state are SHA-
 rechecked by hk before mutation. Script-warning acknowledgement and administrator credentials
 remain mandatory. PackageKit was assessed (docs/hk-programs.md); its Linux service stack is not
 a native HKOS prerequisite. Package windows are transient; durable state belongs to hk.
+
+## Core x86-64 abstractions and managed GC (033 / G02-C, 039 / G03-D)
+Evaluated `rust-osdev/x86_64` (MIT/Apache-2.0, `no_std`) for 033 (G02-C): while mature, HKOS
+already maintains minimal, audited `kernel/src/arch/` and `kernel/src/mm/paging.rs` with zero
+extra crate coupling; retained custom x86-64 paging/IDT and Rust toolchain `core`/`alloc`/
+`compiler_builtins`. Evaluated `.NET runtime` CoreCLR GC (MIT, C++ PAL), `bdwgc` (conservative C),
+and `mmtk-core` (MIT/Apache-2.0, Rust) for 039 (G03-D): retained in-tree `gc/` (`hkos-gc`,
+`no_std` + `alloc`, generational nursery/old, cooperative safepoints, write barriers, remembered
+sets, bounded deferred finalization, pause/throughput metrics) so native kernel objects retain
+explicit ownership, with `mmtk-core` noted as a future candidate for full language VMs.

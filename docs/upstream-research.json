@@ -277,6 +277,20 @@
       "pinned_version": "0.0.3",
       "cargo_lock_checksum": "290e54b8df6a61a1c04153aee1c39c44c2ded223062369a51dc57fd658a08c11",
       "review": "Integrated behind kernel/src/aml.rs; upstream rust-osdev/aml 0.16 and acpi 7 require nightly Rust."
+    },
+    {
+      "repo": "rust-osdev/x86_64",
+      "url": "https://github.com/rust-osdev/x86_64",
+      "description": "Support for x86_64 specific instructions, registers, and structures",
+      "license": "MIT OR Apache-2.0",
+      "review": "Evaluated for 033 (G02-C); mature no_std x86-64 abstractions, but HKOS already has minimal audited arch/ + mm/paging.rs with zero extra crate surface. Retained custom HKOS paging/IDT and Rust toolchain core/alloc/compiler_builtins."
+    },
+    {
+      "repo": "dotnet/runtime",
+      "url": "https://github.com/dotnet/runtime",
+      "description": ".NET CoreCLR generational garbage collector",
+      "license": "MIT",
+      "review": "Evaluated for 039 (G03-D) alongside bdwgc (conservative C) and mmtk-core (MIT/Apache-2.0 Rust). CoreCLR GC requires a large C++ runtime/PAL and bdwgc uses conservative scanning; retained in-tree no_std+alloc hkos-gc (generational, safepoints, write barriers, remembered sets, bounded deferred finalizers) for M1, with mmtk-core noted as a future option for full language VMs."
     }
   ]
 }
