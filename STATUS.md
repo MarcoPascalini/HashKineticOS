@@ -14,6 +14,12 @@ Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commits `8741d5d`
 - **006–010 (M1-T1..M1-T5 Windows test dashboard):** `scripts/test-dashboard-selftest.ps1 -RemoveEvidence` passed (22/22 assertions, 0 orphan processes).
 - **011–012 (TEST-01 / X-B Regression gate & Windows rerun):** `scripts/release-gate.ps1` passed 41/41 steps (0 failed, 0 skipped; 95 logs, 15 screenshots, `steps.json`, `EVIDENCE-SHA256SUMS.txt` in `build/qualification/1cb54bdf004440a4835be593f5d52145`), and `scripts/verify-release.ps1` confirmed source and package match. Physical hardware remains unqualified (`HARDWARE-TEST.md`, `COMPATIBILITY.md`).
 
+## Lanes 02–05 — Boot/Platform, Memory/Isolation, Storage Safety, and Security/Networking (complete on `bca9341`)
+
+Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `bca9341`:
+- **Host unit & regression tests:** `kernel` lib **552 passed, 0 failed, 2 ignored**; `gc` **10 passed, 0 failed**; `tools/kernel-regressions` **18 passed, 0 failed**.
+- **Debug build & QEMU acceptance:** `scripts/build.ps1 -Profile debug`, `test-boot.ps1 -NoBuild` (1280x800 desktop screenshot, `boot-512-4`, `boot-nohpet`), `test-userspace.ps1 -NoBuild`, `test-storage.ps1 -NoBuild` (all 8 storage safety/persistence cases), `test-security.ps1 -NoBuild` (`security-hw`, ASLR layout variance, `security-degraded`), and `test-network.ps1 -NoBuild` all **PASS**.
+
 ## Experimental NTFS filesystem write API
 
 The alloc/core kernel-library API now exposes typed journal-protected operations only
