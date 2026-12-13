@@ -100,6 +100,48 @@ pub fn adaptive_glass_profile(
     glass_profile(select_glass_quality(cpu_load_pct, free_ram_mb, on_battery, reduced_motion))
 }
 
+/// Hardware-adaptive UI performance tier selected from machine capabilities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiPerformanceTier {
+    LegacyLowSpec,
+    Balanced,
+    ModernUltra,
+}
+
+impl UiPerformanceTier {
+    /// Whether backdrop blur is enabled for this hardware tier.
+    pub fn blur_enabled(self) -> bool {
+        !matches!(self, UiPerformanceTier::LegacyLowSpec)
+    }
+
+    /// Whether reduced motion is enabled by default for this hardware tier.
+    pub fn reduced_motion(self) -> bool {
+        matches!(self, UiPerformanceTier::LegacyLowSpec)
+    }
+
+    /// Default `GlassQuality` corresponding to this hardware tier.
+    pub fn glass_quality(self) -> GlassQuality {
+        match self {
+            UiPerformanceTier::LegacyLowSpec => GlassQuality::Low,
+            UiPerformanceTier::Balanced => GlassQuality::Balanced,
+            UiPerformanceTier::ModernUltra => GlassQuality::Ultra,
+        }
+    }
+}
+
+/// Detect the appropriate `UiPerformanceTier` from total RAM, CPU core count, and HW GPU presence.
+/// Auto-selects `LegacyLowSpec` (blur off & reduced motion) on old PCs with `ram_mb <= 2048` or
+/// `cpu_cores <= 2` and no HW GPU.
+pub fn detect_ui_tier(ram_mb: u64, cpu_cores: u8, has_hw_gpu: bool) -> UiPerformanceTier {
+    if !has_hw_gpu && (ram_mb <= 2048 || cpu_cores <= 2) {
+        UiPerformanceTier::LegacyLowSpec
+    } else if has_hw_gpu && ram_mb >= 8192 && cpu_cores >= 4 {
+        UiPerformanceTier::ModernUltra
+    } else {
+        UiPerformanceTier::Balanced
+    }
+}
+
 #[cfg(test)] mod tests {
     use super::*;
     #[test] fn blur_spreads_a_bright_pixel_and_keeps_flat_areas() {
@@ -129,5 +171,26 @@ pub fn adaptive_glass_profile(
         assert_eq!(low.blur_radius, 0);
         assert!(low.blur_radius < bal.blur_radius && bal.blur_radius < ult.blur_radius);
         assert!(low.translucency_alpha > bal.translucency_alpha && bal.translucency_alpha > ult.translucency_alpha);
+    }
+    #[test] fn detect_ui_tier_selects_legacy_balanced_and_ultra() {
+        let legacy_ram = detect_ui_tier(2048, 4, false);
+        assert_eq!(legacy_ram, UiPerformanceTier::LegacyLowSpec);
+        assert!(!legacy_ram.blur_enabled());
+        assert!(legacy_ram.reduced_motion());
+        assert_eq!(glass_profile(legacy_ram.glass_quality()).blur_radius, 0);
+
+        let legacy_cpu = detect_ui_tier(4096, 2, false);
+        assert_eq!(legacy_cpu, UiPerformanceTier::LegacyLowSpec);
+
+        let balanced = detect_ui_tier(4096, 4, false);
+        assert_eq!(balanced, UiPerformanceTier::Balanced);
+        assert!(balanced.blur_enabled());
+        assert!(!balanced.reduced_motion());
+
+        let ultra = detect_ui_tier(16384, 8, true);
+        assert_eq!(ultra, UiPerformanceTier::ModernUltra);
+        assert!(ultra.blur_enabled());
+        assert!(!ultra.reduced_motion());
+        assert_eq!(ultra.glass_quality(), GlassQuality::Ultra);
     }
 }

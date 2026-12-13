@@ -26,6 +26,63 @@ pub const HIGH_CONTRAST: Colors = Colors {
     background: 0x000000, surface: 0x111827, accent: 0x38BDF8, accent2: 0xC084FC,
     text: 0xFFFFFF, text2: 0xE2E8F0, success: 0x4ADE80, warning: 0xFACC15, error: 0xF87171,
 };
+/// Signature theme — Aurora (deep polar indigo with northern-lights teal & violet).
+pub const AURORA: Colors = Colors {
+    background: 0x07131E, surface: 0x102536, accent: 0x2DD4BF, accent2: 0x818CF8,
+    text: 0xF0FDFA, text2: 0xA7F3D0, success: 0x34D399, warning: 0xFBBF24, error: 0xFB7185,
+};
+/// Signature theme — Sunset Kinetic (deep dusk plum with warm amber & coral).
+pub const SUNSET_KINETIC: Colors = Colors {
+    background: 0x1A0F1F, surface: 0x2D1A33, accent: 0xFB923C, accent2: 0xF472B6,
+    text: 0xFFF7ED, text2: 0xFDBA74, success: 0x34D399, warning: 0xFACC15, error: 0xF87171,
+};
+/// Signature theme — Obsidian Gold (matte obsidian with brushed champagne gold).
+pub const OBSIDIAN_GOLD: Colors = Colors {
+    background: 0x0E0E11, surface: 0x1C1B22, accent: 0xEAB308, accent2: 0xD97706,
+    text: 0xFAFAF9, text2: 0xD6D3D1, success: 0x22C55E, warning: 0xF59E0B, error: 0xEF4444,
+};
+/// Signature theme — Cyber Glass (deep cyber navy with electric cyan & magenta).
+pub const CYBER_GLASS: Colors = Colors {
+    background: 0x090B1A, surface: 0x151A36, accent: 0x22D3EE, accent2: 0xE879F9,
+    text: 0xF8FAFC, text2: 0xC7D2FE, success: 0x4ADE80, warning: 0xFACC15, error: 0xFB7185,
+};
+
+/// Built-in procedural desktop wallpaper presets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WallpaperPreset {
+    KineticWave,
+    AuroraMesh,
+    SunsetHorizon,
+    ObsidianGrid,
+    CyberPrism,
+}
+
+/// Active desktop wallpaper source: either a built-in preset or a validated custom image path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WallpaperSource {
+    Preset(WallpaperPreset),
+    CustomImage(String),
+}
+
+/// Validate a custom wallpaper image path (`.png`/`.bmp`/`.jpg`/`.jpeg`, no `..` or NUL traversal).
+pub fn set_custom_wallpaper(path: &str) -> Result<WallpaperSource, &'static str> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed.len() > 256 {
+        return Err("invalid wallpaper path length");
+    }
+    if trimmed.bytes().any(|b| b == 0) || trimmed.contains("..") {
+        return Err("path traversal or NUL byte rejected");
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let valid_ext = [".png", ".bmp", ".jpg", ".jpeg"].iter().any(|ext| {
+        lower.ends_with(ext) && lower.len() > ext.len()
+            && !matches!(lower.as_bytes()[lower.len() - ext.len() - 1], b'/' | b'\\')
+    });
+    if !valid_ext {
+        return Err("unsupported wallpaper image extension");
+    }
+    Ok(WallpaperSource::CustomImage(String::from(trimmed)))
+}
 
 /// Accessibility focus-ring and keyboard-only navigation contrast tokens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,10 +168,18 @@ impl Theme {
     pub fn midnight() -> Theme { Theme { name: "Kinetic Glass Midnight".into(), version: 1, colors: MIDNIGHT } }
     pub fn daylight() -> Theme { Theme { name: "Kinetic Glass Daylight".into(), version: 1, colors: DAYLIGHT } }
     pub fn high_contrast() -> Theme { Theme { name: "Kinetic Glass High Contrast".into(), version: 1, colors: HIGH_CONTRAST } }
+    pub fn aurora() -> Theme { Theme { name: "Kinetic Glass Aurora".into(), version: 1, colors: AURORA } }
+    pub fn sunset_kinetic() -> Theme { Theme { name: "Kinetic Glass Sunset Kinetic".into(), version: 1, colors: SUNSET_KINETIC } }
+    pub fn obsidian_gold() -> Theme { Theme { name: "Kinetic Glass Obsidian Gold".into(), version: 1, colors: OBSIDIAN_GOLD } }
+    pub fn cyber_glass() -> Theme { Theme { name: "Kinetic Glass Cyber Glass".into(), version: 1, colors: CYBER_GLASS } }
     pub fn by_name(name: &str) -> Theme {
         match name.trim().to_ascii_lowercase().as_str() {
             "daylight" | "light" => Theme::daylight(),
             "high_contrast" | "high-contrast" | "hc" => Theme::high_contrast(),
+            "aurora" => Theme::aurora(),
+            "sunset_kinetic" | "sunset-kinetic" | "sunset" => Theme::sunset_kinetic(),
+            "obsidian_gold" | "obsidian-gold" | "obsidian" => Theme::obsidian_gold(),
+            "cyber_glass" | "cyber-glass" | "cyber" => Theme::cyber_glass(),
             _ => Theme::midnight(),
         }
     }
@@ -195,5 +260,38 @@ impl Theme {
         assert!(meets_wcag_aaa(hc.colors.text, hc.colors.surface));
         assert!(meets_wcag_aaa(hcf.kbd_focus_fg, hcf.kbd_focus_bg));
         assert!(meets_wcag_aaa(hcf.ring, hc.colors.background));
+    }
+    #[test] fn signature_themes_pass_wcag_aa_and_resolve_by_name() {
+        let cases = [
+            ("aurora", Theme::aurora()),
+            ("sunset_kinetic", Theme::sunset_kinetic()),
+            ("obsidian-gold", Theme::obsidian_gold()),
+            ("cyber_glass", Theme::cyber_glass()),
+        ];
+        for (key, t) in cases {
+            assert_eq!(Theme::by_name(key), t);
+            assert!(is_accessible_contrast(t.colors.text, t.colors.background), "AA text/bg for {}", t.name);
+            assert!(is_accessible_contrast(t.colors.text, t.colors.surface), "AA text/surface for {}", t.name);
+            assert!(is_accessible_contrast(t.colors.text2, t.colors.background), "AA text2/bg for {}", t.name);
+            let f = t.focus_tokens();
+            assert!(meets_wcag_aa_ui(f.ring, t.colors.background), "ring/bg for {}", t.name);
+            assert!(meets_wcag_aa_ui(f.ring, t.colors.surface), "ring/surface for {}", t.name);
+        }
+    }
+    #[test] fn custom_wallpaper_validates_extension_and_rejects_traversal() {
+        let _preset = WallpaperSource::Preset(WallpaperPreset::AuroraMesh);
+        assert_eq!(
+            set_custom_wallpaper("/home/wallpapers/hero.PNG"),
+            Ok(WallpaperSource::CustomImage("/home/wallpapers/hero.PNG".into()))
+        );
+        assert!(set_custom_wallpaper("/home/bg.bmp").is_ok());
+        assert!(set_custom_wallpaper("/home/bg.jpg").is_ok());
+        assert!(set_custom_wallpaper("/home/bg.jpeg").is_ok());
+        assert!(set_custom_wallpaper("../secret.png").is_err());
+        assert!(set_custom_wallpaper("/home/../etc/bg.jpg").is_err());
+        assert!(set_custom_wallpaper("/home/bg.png\0.txt").is_err());
+        assert!(set_custom_wallpaper("/home/bg.svg").is_err());
+        assert!(set_custom_wallpaper("/home/.png").is_err());
+        assert!(set_custom_wallpaper("").is_err());
     }
 }

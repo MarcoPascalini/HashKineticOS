@@ -16,6 +16,23 @@ pub enum ViewMode {
     Details,
 }
 
+/// Supported archive formats for Explorer compression/extraction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArchiveFormat {
+    Zip,
+    TarGz,
+}
+
+impl ArchiveFormat {
+    /// File extension including leading dot.
+    pub fn extension(self) -> &'static str {
+        match self {
+            ArchiveFormat::Zip => ".zip",
+            ArchiveFormat::TarGz => ".tar.gz",
+        }
+    }
+}
+
 /// Toolbar actions supported by the Explorer view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToolbarAction {
@@ -25,6 +42,23 @@ pub enum ToolbarAction {
     Paste,
     Rename(String),
     Delete,
+    Archive(ArchiveFormat),
+    ExtractHere,
+    Properties,
+}
+
+/// Right-click context menu actions for Explorer items.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContextMenuAction {
+    Open,
+    Copy,
+    Cut,
+    Paste,
+    Rename,
+    Delete,
+    Archive(ArchiveFormat),
+    ExtractHere,
+    SetAsWallpaper,
     Properties,
 }
 
@@ -68,14 +102,20 @@ pub struct FileEntry {
     pub size_bytes: u64,
 }
 
-/// Outcome of a toolbar action.
+/// Outcome of a toolbar or context-menu action.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ActionResult {
     Ok,
+    Opened(String),
+    RenamePrompt(usize),
+    Archived(String),
+    Extracted(String),
+    WallpaperSet(String),
     Properties(FileEntry),
     NotSelected,
     EmptyClipboard,
     InvalidName,
+    UnsupportedItem,
 }
 
 /// Default Windows-style quick-access sidebar locations.
@@ -97,6 +137,7 @@ pub struct ExplorerView {
     pub drives: Vec<DriveEntry>,
     pub entries: Vec<FileEntry>,
     pub selected: Option<usize>,
+    pub selected_indices: Vec<usize>,
     pub clipboard: Option<ClipboardState>,
     pub refresh_count: u64,
     history: Vec<String>,
@@ -114,6 +155,7 @@ impl ExplorerView {
             drives,
             entries: Vec::new(),
             selected: None,
+            selected_indices: Vec::new(),
             clipboard: None,
             refresh_count: 0,
             history: vec![start],
@@ -132,7 +174,7 @@ impl ExplorerView {
         self.history.push(next.clone());
         self.history_idx = self.history.len().saturating_sub(1);
         self.address_bar = next;
-        self.selected = None;
+        self.clear_selection();
     }
 
     /// Navigate backward in history.
@@ -142,7 +184,7 @@ impl ExplorerView {
         };
         self.history_idx = prev_idx;
         self.address_bar = self.history[self.history_idx].clone();
-        self.selected = None;
+        self.clear_selection();
         true
     }
 
@@ -156,7 +198,7 @@ impl ExplorerView {
         }
         self.history_idx = next_idx;
         self.address_bar = self.history[self.history_idx].clone();
-        self.selected = None;
+        self.clear_selection();
         true
     }
 
@@ -192,6 +234,74 @@ impl ExplorerView {
             .collect()
     }
 
+    /// Select a single entry by index, replacing any previous selection.
+    pub fn select_single(&mut self, idx: usize) -> bool {
+        if idx >= self.entries.len() {
+            return false;
+        }
+        self.selected = Some(idx);
+        self.selected_indices.clear();
+        self.selected_indices.push(idx);
+        true
+    }
+
+    /// Toggle an entry's membership in the multi-selection (Ctrl+Click).
+    pub fn toggle_select_ctrl(&mut self, idx: usize) -> bool {
+        if idx >= self.entries.len() {
+            return false;
+        }
+        if let Some(pos) = self.selected_indices.iter().position(|&i| i == idx) {
+            self.selected_indices.remove(pos);
+        } else {
+            self.selected_indices.push(idx);
+            self.selected_indices.sort_unstable();
+        }
+        self.selected = self.selected_indices.last().copied();
+        true
+    }
+
+    /// Select a contiguous inclusive range from the anchor to `target` (Shift+Click).
+    pub fn select_range_shift(&mut self, target: usize) -> bool {
+        if target >= self.entries.len() {
+            return false;
+        }
+        let anchor = self.selected.filter(|&i| i < self.entries.len()).unwrap_or(target);
+        let lo = anchor.min(target);
+        let hi = anchor.max(target);
+        self.selected_indices = (lo..=hi).collect();
+        self.selected = Some(target);
+        true
+    }
+
+    /// Select all entries in the current directory (Ctrl+A).
+    pub fn select_all(&mut self) {
+        self.selected_indices = (0..self.entries.len()).collect();
+        self.selected = self.selected_indices.last().copied();
+    }
+
+    /// Clear all selected entries.
+    pub fn clear_selection(&mut self) {
+        self.selected = None;
+        self.selected_indices.clear();
+    }
+
+    fn effective_selection(&self) -> Vec<usize> {
+        let mut idxs: Vec<usize> = self
+            .selected_indices
+            .iter()
+            .copied()
+            .filter(|&i| i < self.entries.len())
+            .collect();
+        if idxs.is_empty() {
+            if let Some(i) = self.selected.filter(|&i| i < self.entries.len()) {
+                idxs.push(i);
+            }
+        }
+        idxs.sort_unstable();
+        idxs.dedup();
+        idxs
+    }
+
     /// Execute a toolbar action against the current selection and clipboard.
     pub fn apply_action(&mut self, action: ToolbarAction) -> ActionResult {
         match action {
@@ -204,7 +314,7 @@ impl ExplorerView {
                 ActionResult::Ok
             }
             ToolbarAction::Copy | ToolbarAction::Cut => {
-                let Some(idx) = self.selected.filter(|&i| i < self.entries.len()) else {
+                let Some(idx) = self.effective_selection().first().copied() else {
                     return ActionResult::NotSelected;
                 };
                 let op = if matches!(action, ToolbarAction::Copy) { ClipboardOp::Copy } else { ClipboardOp::Cut };
@@ -230,28 +340,114 @@ impl ExplorerView {
                 if clean.is_empty() || clean.contains('/') || clean.contains('\\') {
                     return ActionResult::InvalidName;
                 }
-                let Some(idx) = self.selected.filter(|&i| i < self.entries.len()) else {
+                let Some(idx) = self.effective_selection().first().copied() else {
                     return ActionResult::NotSelected;
                 };
                 self.entries[idx].name = clean.to_string();
                 ActionResult::Ok
             }
             ToolbarAction::Delete => {
-                let Some(idx) = self.selected.filter(|&i| i < self.entries.len()) else {
+                let idxs = self.effective_selection();
+                if idxs.is_empty() {
                     return ActionResult::NotSelected;
-                };
-                self.entries.remove(idx);
-                self.selected = None;
+                }
+                for idx in idxs.into_iter().rev() {
+                    self.entries.remove(idx);
+                }
+                self.clear_selection();
                 ActionResult::Ok
             }
+            ToolbarAction::Archive(fmt) => {
+                let idxs = self.effective_selection();
+                if idxs.is_empty() {
+                    return ActionResult::NotSelected;
+                }
+                let mut total_size: u64 = 0;
+                for &i in &idxs {
+                    total_size = total_size.checked_add(self.entries[i].size_bytes).unwrap_or(u64::MAX);
+                }
+                let base = if idxs.len() == 1 {
+                    self.entries[idxs[0]].name.clone()
+                } else {
+                    "Archive".to_string()
+                };
+                let mut archive_name = base;
+                archive_name.push_str(fmt.extension());
+                self.entries.push(FileEntry { name: archive_name.clone(), is_dir: false, size_bytes: total_size });
+                ActionResult::Archived(archive_name)
+            }
+            ToolbarAction::ExtractHere => {
+                let Some(idx) = self.effective_selection().first().copied() else {
+                    return ActionResult::NotSelected;
+                };
+                let entry = &self.entries[idx];
+                if entry.is_dir {
+                    return ActionResult::UnsupportedItem;
+                }
+                let lower = entry.name.to_ascii_lowercase();
+                let stem = if lower.ends_with(".tar.gz") && entry.name.len() > 7 {
+                    &entry.name[..entry.name.len() - 7]
+                } else if lower.ends_with(".zip") && entry.name.len() > 4 {
+                    &entry.name[..entry.name.len() - 4]
+                } else {
+                    return ActionResult::UnsupportedItem;
+                };
+                let folder = stem.to_string();
+                self.entries.push(FileEntry { name: folder.clone(), is_dir: true, size_bytes: 0 });
+                ActionResult::Extracted(folder)
+            }
             ToolbarAction::Properties => {
-                let Some(idx) = self.selected.filter(|&i| i < self.entries.len()) else {
+                let Some(idx) = self.effective_selection().first().copied() else {
                     return ActionResult::NotSelected;
                 };
                 ActionResult::Properties(self.entries[idx].clone())
             }
         }
     }
+
+    /// Execute a right-click context menu action against the current selection.
+    pub fn apply_context_action(&mut self, action: ContextMenuAction) -> ActionResult {
+        match action {
+            ContextMenuAction::Open => {
+                let Some(idx) = self.effective_selection().first().copied() else {
+                    return ActionResult::NotSelected;
+                };
+                ActionResult::Opened(self.entries[idx].name.clone())
+            }
+            ContextMenuAction::Copy => self.apply_action(ToolbarAction::Copy),
+            ContextMenuAction::Cut => self.apply_action(ToolbarAction::Cut),
+            ContextMenuAction::Paste => self.apply_action(ToolbarAction::Paste),
+            ContextMenuAction::Rename => {
+                let Some(idx) = self.effective_selection().first().copied() else {
+                    return ActionResult::NotSelected;
+                };
+                ActionResult::RenamePrompt(idx)
+            }
+            ContextMenuAction::Delete => self.apply_action(ToolbarAction::Delete),
+            ContextMenuAction::Archive(fmt) => self.apply_action(ToolbarAction::Archive(fmt)),
+            ContextMenuAction::ExtractHere => self.apply_action(ToolbarAction::ExtractHere),
+            ContextMenuAction::SetAsWallpaper => {
+                let Some(idx) = self.effective_selection().first().copied() else {
+                    return ActionResult::NotSelected;
+                };
+                let entry = &self.entries[idx];
+                if entry.is_dir || !is_image_name(&entry.name) {
+                    return ActionResult::UnsupportedItem;
+                }
+                ActionResult::WallpaperSet(entry.name.clone())
+            }
+            ContextMenuAction::Properties => self.apply_action(ToolbarAction::Properties),
+        }
+    }
+}
+
+fn is_image_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".bmp")
+        || lower.ends_with(".webp")
 }
 
 fn normalize_address(raw: &str) -> String {
@@ -349,5 +545,83 @@ mod tests {
         assert!(matches!(view.apply_action(ToolbarAction::Properties), ActionResult::Properties(_)));
         assert_eq!(view.apply_action(ToolbarAction::Delete), ActionResult::Ok);
         assert_eq!(view.entries.len(), 1);
+    }
+
+    #[test]
+    fn multi_select_single_ctrl_shift_all_and_clear() {
+        let mut view = ExplorerView::new("/home", sample_drives());
+        view.entries = vec![
+            FileEntry { name: "a.txt".into(), is_dir: false, size_bytes: 10 },
+            FileEntry { name: "b.txt".into(), is_dir: false, size_bytes: 20 },
+            FileEntry { name: "c.txt".into(), is_dir: false, size_bytes: 30 },
+            FileEntry { name: "d.txt".into(), is_dir: false, size_bytes: 40 },
+        ];
+        assert!(view.select_single(1));
+        assert_eq!(view.selected_indices, vec![1]);
+        assert!(!view.select_single(99));
+
+        assert!(view.toggle_select_ctrl(3));
+        assert_eq!(view.selected_indices, vec![1, 3]);
+        assert!(view.toggle_select_ctrl(1));
+        assert_eq!(view.selected_indices, vec![3]);
+
+        assert!(view.select_range_shift(1));
+        assert_eq!(view.selected_indices, vec![1, 2, 3]);
+
+        view.select_all();
+        assert_eq!(view.selected_indices, vec![0, 1, 2, 3]);
+
+        view.clear_selection();
+        assert!(view.selected_indices.is_empty());
+        assert_eq!(view.selected, None);
+    }
+
+    #[test]
+    fn archive_extract_and_context_menu_wallpaper() {
+        let mut view = ExplorerView::new("/home", sample_drives());
+        view.entries = vec![
+            FileEntry { name: "doc.txt".into(), is_dir: false, size_bytes: 100 },
+            FileEntry { name: "wall.png".into(), is_dir: false, size_bytes: 2048 },
+        ];
+
+        view.select_all();
+        assert_eq!(
+            view.apply_action(ToolbarAction::Archive(ArchiveFormat::Zip)),
+            ActionResult::Archived("Archive.zip".into())
+        );
+        assert_eq!(view.entries.len(), 3);
+        assert_eq!(view.entries[2].size_bytes, 2148);
+
+        assert!(view.select_single(2));
+        assert_eq!(
+            view.apply_action(ToolbarAction::ExtractHere),
+            ActionResult::Extracted("Archive".into())
+        );
+        assert_eq!(view.entries[3].name, "Archive");
+        assert!(view.entries[3].is_dir);
+
+        assert!(view.select_single(0));
+        assert_eq!(
+            view.apply_context_action(ContextMenuAction::Archive(ArchiveFormat::TarGz)),
+            ActionResult::Archived("doc.txt.tar.gz".into())
+        );
+        assert_eq!(
+            view.apply_context_action(ContextMenuAction::SetAsWallpaper),
+            ActionResult::UnsupportedItem
+        );
+
+        assert!(view.select_single(1));
+        assert_eq!(
+            view.apply_context_action(ContextMenuAction::SetAsWallpaper),
+            ActionResult::WallpaperSet("wall.png".into())
+        );
+        assert_eq!(
+            view.apply_context_action(ContextMenuAction::Open),
+            ActionResult::Opened("wall.png".into())
+        );
+        assert_eq!(
+            view.apply_context_action(ContextMenuAction::Rename),
+            ActionResult::RenamePrompt(1)
+        );
     }
 }
