@@ -299,6 +299,7 @@ fn synthetic(path: &str) -> Option<Arc<fs::Node>> {
         "/etc/nsswitch.conf" => Some(fs::memory_file(b"passwd: files\ngroup: files\nhosts: files dns\n".to_vec(), 0o444)),
         "/etc/shells" => Some(fs::memory_file(b"/bin/sh\n".to_vec(), 0o444)),
         "/etc/hostname" => Some(fs::memory_file(b"hkos\n".to_vec(), 0o444)),
+        "/dev/dri" => Some(fs::memory_dir(vec![(String::from("card0"), fs::memory_file(Vec::new(), 0o666))])),
         _ => None,
     }
 }
@@ -586,7 +587,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
                 return statx_fd(&p, a0 as u32 as u64, a4);
             }
             let path = if a2 & AT_SYMLINK_NOFOLLOW != 0 { path_at_nofollow(&p, a0, a1)? } else { path_at(&p, a0, a1)? };
-            let b = if path == "/dev/tty" || path == "/dev/console" { abi::statx_bytes(1, abi::S_IFCHR | 0o620, 0, 5, 0, 136 << 8, 0) } else if let Some(d) = dev_of(&path) { abi::statx_bytes(10 + d as u64, abi::S_IFCHR | 0o666, 0, 0, 0, dev_rdev(d), 0) } else if let Some((m, r, i)) = pty_path_stat(&path) { abi::statx_bytes(i, m, p.uid, 5, 0, r, 0) } else { statx_node(&lookup_node(&p, &path)?) };
+            let b = if path == "/dev/tty" || path == "/dev/console" { abi::statx_bytes(1, abi::S_IFCHR | 0o620, 0, 5, 0, 136 << 8, 0) } else if let Some(d) = dev_of(&path) { abi::statx_bytes(10 + d as u64, abi::S_IFCHR | 0o666, 0, 0, 0, dev_rdev(d), 0) } else if path == "/dev/dri/card0" { abi::statx_bytes(226, abi::S_IFCHR | 0o666, 0, 0, 0, 226 << 8, 0) } else if let Some((m, r, i)) = pty_path_stat(&path) { abi::statx_bytes(i, m, p.uid, 5, 0, r, 0) } else { statx_node(&lookup_node(&p, &path)?) };
             copy_out(&p, a4, &b)?; Ok(0)
         }
         95 => Ok(with(&p, |s| { let old = s.umask; s.umask = (a0 as u16) & 0o777; old as u64 })),
@@ -1308,6 +1309,31 @@ fn encode_itimerspec(interval_ns: u64, value_ns: u64) -> [u8; 32] {
     b[24..32].copy_from_slice(&(value_ns % 1_000_000_000).to_le_bytes());
     b
 }
+/// Virtual `/dev/dri/card0` DRM character device (major 226, minor 0).
+struct DrmCard { nonblock: AtomicBool }
+const DRM_IOCTL_GET_CAP: u64 = 0xc010_640c;
+const DRM_CAP_DUMB_BUFFER: u64 = 1;
+impl crate::linux_tty::Special for DrmCard {
+    fn read(&self, _p: &Process, _max: usize) -> Result<Vec<u8>, i64> { Err(EINVAL) }
+    fn write(&self, _p: &Process, _data: &[u8]) -> Result<u64, i64> { Err(EINVAL) }
+    fn ready(&self, _p: &Process) -> (bool, bool, bool) { (false, false, false) }
+    fn nonblock(&self) -> &AtomicBool { &self.nonblock }
+    fn stat(&self) -> (u32, u64, u64) { (abi::S_IFCHR | 0o666, 226 << 8, 226) }
+    fn name(&self) -> String { String::from("/dev/dri/card0") }
+    fn ioctl(&self, p: &Process, req: u64, arg: u64) -> Result<u64, i64> {
+        if req == DRM_IOCTL_GET_CAP {
+            let mut buf = copy_in(p, arg, 16)?;
+            let cap = u64::from_le_bytes(buf[..8].try_into().unwrap());
+            let val: u64 = if cap == DRM_CAP_DUMB_BUFFER { 1 } else { 0 };
+            buf[8..16].copy_from_slice(&val.to_le_bytes());
+            copy_out(p, arg, &buf)?;
+            return Ok(0);
+        }
+        Err(ENOTTY)
+    }
+    fn as_any(&self) -> &dyn core::any::Any { self }
+}
+
 /// /dev/ptmx, /dev/pts/N: (mode, rdev, inode).
 fn pty_path_stat(path: &str) -> Option<(u32, u64, u64)> {
     if path == "/dev/ptmx" || path == "/dev/pts/ptmx" { return Some((0o20666, (5 << 8) | 2, 30)); }
@@ -1345,6 +1371,7 @@ fn open(p: &Process, dirfd: u64, pathp: u64, flags: u64, mode: u64) -> Result<u6
     }
     if path == "/dev/console" { return insert(Object::Console, tty_rights); }
     if let Some(d) = dev_of(&path) { return insert(Object::Dev(d), tty_rights); }
+    if path == "/dev/dri/card0" { return insert(Object::Special(Arc::new(DrmCard { nonblock: AtomicBool::new(flags & 0x800 != 0) })), tty_rights); }
     if path == "/dev/ptmx" || path == "/dev/pts/ptmx" { let m = crate::linux_tty::open_master(flags & 0x800 != 0)?; crate::kprintln!("HKOS_LINUX_PTY pid={} open pts={}", p.pid, m.pty.index); return insert(Object::Special(m), RIGHT_READ | RIGHT_WRITE); }
     if let Some(i) = crate::linux_tty::pty_index(&path) { let s = crate::linux_tty::open_slave(p, i, flags & 0x100 != 0, flags & 0x800 != 0)?; return insert(Object::Special(s), tty_rights); }
     let write = flags & (WRONLY | RDWR) != 0;
@@ -1375,6 +1402,7 @@ pub(crate) fn rename(p: &Process, src: &str, dst: &str, noreplace: bool) -> Resu
 fn stat_path(p: &Process, path: &str, out: u64) -> Result<u64, i64> {
     if path == "/dev/tty" || path == "/dev/console" { copy_out(p, out, &console_stat())?; return Ok(0); }
     if let Some(d) = dev_of(path) { copy_out(p, out, &dev_stat(d))?; return Ok(0); }
+    if path == "/dev/dri/card0" { copy_out(p, out, &abi::stat_bytes(226, abi::S_IFCHR | 0o666, 0, 0, 0, 226 << 8, 0))?; return Ok(0); }
     if let Some((m, r, i)) = pty_path_stat(path) { copy_out(p, out, &abi::stat_bytes(i, m, p.uid, 5, 0, r, 0))?; return Ok(0); }
     let n = lookup_node(p, path)?; copy_out(p, out, &file_stat(&n))?; Ok(0)
 }
@@ -1391,7 +1419,7 @@ fn statx_fd(p: &Process, fd: u64, out: u64) -> Result<u64, i64> {
 fn access(p: &Process, path: &str, mode: u64) -> Result<u64, i64> {
     let mode = mode as u32 as u64;
     if mode & !7 != 0 { return Err(EINVAL); }
-    if dev_of(path).is_some() || path == "/dev/tty" || path == "/dev/console" || pty_path_stat(path).is_some() { return if mode & 1 != 0 { Err(EACCES) } else { Ok(0) }; }
+    if dev_of(path).is_some() || path == "/dev/tty" || path == "/dev/console" || path == "/dev/dri/card0" || pty_path_stat(path).is_some() { return if mode & 1 != 0 { Err(EACCES) } else { Ok(0) }; }
     if crate::linux_proc::is_proc(path) || crate::linux_proc::is_sys(path) || synthetic(path).is_some() { lookup_node(p, path)?; return if mode & 2 != 0 { Err(EACCES) } else { Ok(0) }; }
     if mode == 0 { fs::stat_as(path, p.uid, p.gid).map_err(|e| e.errno())?; return Ok(0); }
     fs::access(path, p.uid, p.gid, mode as u16).map_err(|e| if e.errno() == ENOENT { ENOENT } else { EACCES })?; Ok(0)

@@ -27,6 +27,50 @@ pub const HIGH_CONTRAST: Colors = Colors {
     text: 0xFFFFFF, text2: 0xE2E8F0, success: 0x4ADE80, warning: 0xFACC15, error: 0xF87171,
 };
 
+/// Accessibility focus-ring and keyboard-only navigation contrast tokens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FocusTokens {
+    /// Primary focus ring color (high contrast against `surface` and `background`).
+    pub ring: u32,
+    /// Outer halo / offset ring for dual-tone visibility on arbitrary surfaces.
+    pub ring_outer: u32,
+    /// Keyboard-focused item highlight background.
+    pub kbd_focus_bg: u32,
+    /// Foreground text color inside a keyboard-focused item.
+    pub kbd_focus_fg: u32,
+    /// Focus ring stroke width in pixels for keyboard-only navigation.
+    pub ring_width_px: u8,
+}
+
+pub const MIDNIGHT_FOCUS: FocusTokens = FocusTokens {
+    ring: 0xBAE6FD,
+    ring_outer: 0x0B1220,
+    kbd_focus_bg: 0x06B6D4,
+    kbd_focus_fg: 0x0B1220,
+    ring_width_px: 2,
+};
+
+pub const DAYLIGHT_FOCUS: FocusTokens = FocusTokens {
+    ring: 0x082F49,
+    ring_outer: 0xFFFFFF,
+    kbd_focus_bg: 0x082F49,
+    kbd_focus_fg: 0xFFFFFF,
+    ring_width_px: 2,
+};
+
+pub const HIGH_CONTRAST_FOCUS: FocusTokens = FocusTokens {
+    ring: 0xFACC15,
+    ring_outer: 0x000000,
+    kbd_focus_bg: 0xFFFFFF,
+    kbd_focus_fg: 0x000000,
+    ring_width_px: 3,
+};
+
+/// WCAG 2.1 contrast thresholds scaled by 10.
+pub const WCAG_AA_UI_X10: u32 = 30;
+pub const WCAG_AA_NORMAL_X10: u32 = 45;
+pub const WCAG_AAA_NORMAL_X10: u32 = 70;
+
 /// Integer relative luminance approximation (0..=1000) for soft-float kernel use.
 pub fn luminance_permille(rgb: u32) -> u32 {
     let r = (rgb >> 16) & 0xFF;
@@ -44,9 +88,19 @@ pub fn contrast_ratio_x10(fg: u32, bg: u32) -> u32 {
     ((hi + 50) * 10) / (lo + 50)
 }
 
-/// Returns true when `fg` on `bg` meets >= 4.5:1 accessible contrast.
+/// Returns true when `fg` on `bg` meets >= 4.5:1 accessible contrast (WCAG AA normal text).
 pub fn is_accessible_contrast(fg: u32, bg: u32) -> bool {
-    contrast_ratio_x10(fg, bg) >= 45
+    contrast_ratio_x10(fg, bg) >= WCAG_AA_NORMAL_X10
+}
+
+/// Returns true when `fg` on `bg` meets >= 3.0:1 WCAG AA non-text UI / focus-indicator contrast.
+pub fn meets_wcag_aa_ui(fg: u32, bg: u32) -> bool {
+    contrast_ratio_x10(fg, bg) >= WCAG_AA_UI_X10
+}
+
+/// Returns true when `fg` on `bg` meets >= 7.0:1 WCAG AAA normal-text contrast.
+pub fn meets_wcag_aaa(fg: u32, bg: u32) -> bool {
+    contrast_ratio_x10(fg, bg) >= WCAG_AAA_NORMAL_X10
 }
 const KEYS: [&str; 9] = ["background", "surface", "accent", "accent2", "text", "text2", "success", "warning", "error"];
 impl Colors {
@@ -67,6 +121,16 @@ impl Theme {
     pub fn with_accent(mut self, accent: u32) -> Self {
         self.colors.accent = accent & 0x00FF_FFFF;
         self
+    }
+    /// Accessibility focus-ring and keyboard-only navigation tokens for this theme.
+    pub fn focus_tokens(&self) -> FocusTokens {
+        if self.colors == DAYLIGHT {
+            DAYLIGHT_FOCUS
+        } else if self.colors == HIGH_CONTRAST {
+            HIGH_CONTRAST_FOCUS
+        } else {
+            MIDNIGHT_FOCUS
+        }
     }
     /// JSON form used for theme files (`{"name":..,"version":..,"colors":{..}}`).
     pub fn to_json(&self) -> String {
@@ -113,5 +177,23 @@ impl Theme {
         assert_eq!(Theme::by_name("high-contrast"), Theme::high_contrast());
         assert_eq!(Theme::by_name("unknown"), Theme::midnight());
         assert_eq!(Theme::midnight().with_accent(0xFF112233).colors.accent, 0x112233);
+    }
+    #[test] fn wcag_aa_and_aaa_contrast_and_focus_tokens_hold() {
+        for t in [Theme::midnight(), Theme::daylight(), Theme::high_contrast()] {
+            let f = t.focus_tokens();
+            assert!(f.ring_width_px >= 2, "ring width for {}", t.name);
+            assert!(meets_wcag_aa_ui(f.ring, t.colors.background), "ring/bg for {}", t.name);
+            assert!(meets_wcag_aa_ui(f.ring, t.colors.surface), "ring/surface for {}", t.name);
+            assert!(is_accessible_contrast(f.kbd_focus_fg, f.kbd_focus_bg), "kbd focus text for {}", t.name);
+            assert!(is_accessible_contrast(t.colors.text, t.colors.background), "AA text/bg for {}", t.name);
+            assert!(is_accessible_contrast(t.colors.text, t.colors.surface), "AA text/surface for {}", t.name);
+        }
+        let hc = Theme::high_contrast();
+        let hcf = hc.focus_tokens();
+        assert!(hcf.ring_width_px >= 3);
+        assert!(meets_wcag_aaa(hc.colors.text, hc.colors.background));
+        assert!(meets_wcag_aaa(hc.colors.text, hc.colors.surface));
+        assert!(meets_wcag_aaa(hcf.kbd_focus_fg, hcf.kbd_focus_bg));
+        assert!(meets_wcag_aaa(hcf.ring, hc.colors.background));
     }
 }

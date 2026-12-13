@@ -67,7 +67,8 @@ pub fn node(me: &Process, path: &str) -> Result<Arc<Node>, i64> {
         ["version"] => file(String::from("Linux version 6.1.0-hkos (HashKineticOS Linux personality) #1 SMP\n")),
         ["stat"] => file(stat()),
         ["mounts"] => file(mounts()),
-        ["filesystems"] => file(String::from("nodev\tproc\nnodev\tsysfs\n\thkfs2\n")),
+        ["devices"] => file(devices()),
+        ["filesystems"] => file(String::from("nodev\tproc\nnodev\tsysfs\nnodev\ttmpfs\n\thkfs2\n")),
         ["cmdline"] => file(String::from("hkos\n")),
         ["sys"] => dir(alloc::vec![(String::from("kernel"), stub(true)), (String::from("vm"), stub(true))]),
         ["sys", "kernel"] => dir(["ostype", "osrelease", "hostname", "pid_max", "random", "ngroups_max"].iter().map(|n| (String::from(*n), stub(*n == "random"))).collect()),
@@ -86,7 +87,7 @@ pub fn node(me: &Process, path: &str) -> Result<Arc<Node>, i64> {
 }
 fn root_dir() -> Arc<Node> {
     let mut v: Vec<(String, Arc<Node>)> = process::list().into_iter().filter(|i| !i.exited).map(|i| (format!("{}", i.pid), stub(true))).collect();
-    for n in ["cpuinfo", "meminfo", "uptime", "loadavg", "version", "stat", "mounts", "filesystems", "cmdline"] { v.push((String::from(n), stub(false))); }
+    for n in ["cpuinfo", "meminfo", "uptime", "loadavg", "version", "stat", "mounts", "devices", "filesystems", "cmdline"] { v.push((String::from(n), stub(false))); }
     v.push((String::from("sys"), stub(true))); v.push((String::from("self"), link_stub())); v.push((String::from("thread-self"), link_stub()));
     dir(v)
 }
@@ -151,7 +152,8 @@ fn maps(t: &Process) -> String {
     }
     o
 }
-fn mounts() -> String { String::from("hkfs2 / hkfs2 rw,relatime 0 0\nproc /proc proc rw,nosuid,nodev,noexec 0 0\nsysfs /sys sysfs rw,nosuid,nodev,noexec 0 0\n") }
+fn mounts() -> String { String::from("hkfs2 / hkfs2 rw,relatime 0 0\nproc /proc proc rw,nosuid,nodev,noexec 0 0\nsysfs /sys sysfs rw,nosuid,nodev,noexec 0 0\ntmpfs /dev/shm tmpfs rw,nosuid,nodev 0 0\n") }
+fn devices() -> String { String::from("Character devices:\n  1 mem\n  5 /dev/tty\n136 pts\n226 drm\n\nBlock devices:\n") }
 fn ncpu() -> usize { (crate::arch::percpu::ONLINE.load(core::sync::atomic::Ordering::Relaxed) as usize).max(1) }
 fn cpuinfo() -> String {
     use crate::arch::cpu::cpuid;
@@ -234,7 +236,10 @@ pub fn sys_node(path: &str) -> Result<Arc<Node>, i64> {
         ["kernel", "osrelease"] => file(String::from("6.1.0-hkos\n")),
         ["kernel", "ostype"] => file(String::from("Linux\n")),
         ["kernel", "hostname"] => file(String::from("hkos\n")),
-        ["class"] => dir(alloc::vec![(String::from("net"), stub(true))]),
+        ["class"] => dir(alloc::vec![(String::from("net"), stub(true)), (String::from("drm"), stub(true))]),
+        ["class", "drm"] => dir(alloc::vec![(String::from("card0"), stub(true))]),
+        ["class", "drm", "card0"] => dir(alloc::vec![(String::from("dev"), stub(false))]),
+        ["class", "drm", "card0", "dev"] => file(String::from("226:0\n")),
         ["class", "net"] => {
             let mut v = alloc::vec![(String::from("lo"), stub(true))];
             if nic_info().is_some() { v.push((String::from("eth0"), stub(true))); }

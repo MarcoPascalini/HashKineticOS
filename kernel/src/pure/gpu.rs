@@ -1,5 +1,8 @@
 //! Identification and inventory of PCI display-class devices, preferred mode selection,
-//! and multi-monitor layout helpers. Vendor identification does not bind a driver or claim acceleration.
+//! multi-monitor layout helpers, and DRM/KMS GEM dumb buffer management (`ST-GFX-01`).
+//! Vendor identification does not bind a driver or claim acceleration.
+
+use alloc::collections::BTreeMap;
 
 /// Return a vendor name only for a PCI display-class function.
 pub fn display_vendor(class: u8, vendor: u16) -> Option<&'static str> {
@@ -138,6 +141,249 @@ pub fn clamp_window_to_monitors(
     (win_x.clamp(m.x, max_x), win_y.clamp(m.y, max_y))
 }
 
+// ---------------------------------------------------------------------------
+// ST-GFX-01: DRM/KMS GEM Dumb Buffer Management
+// ---------------------------------------------------------------------------
+
+/// Default per-client maximum number of simultaneously allocated dumb buffers.
+pub const DEFAULT_MAX_BUFFERS_PER_CLIENT: usize = 32;
+/// Default per-client maximum total dumb buffer memory (64 MiB).
+pub const DEFAULT_MAX_BYTES_PER_CLIENT: u64 = 64 * 1024 * 1024;
+
+const DUMB_STRIDE_ALIGN: u64 = 64;
+const DUMB_PAGE_SIZE: u64 = 4096;
+
+/// Opaque GEM buffer object handle scoped to a DRM device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GemHandle(pub u32);
+
+/// Errors returned by DRM/KMS dumb buffer operations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrmError {
+    InvalidDimensions,
+    UnsupportedBpp,
+    Overflow,
+    QuotaExceeded,
+    NotFound,
+    PermissionDenied,
+    Busy,
+    InvalidFramebuffer,
+}
+
+/// Metadata for a GEM dumb buffer allocated for scanout or software rendering.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DumbBuffer {
+    pub handle: GemHandle,
+    pub client_id: u32,
+    pub width: u32,
+    pub height: u32,
+    pub bpp: u32,
+    pub pitch: u32,
+    pub size: u64,
+    pub mmap_offset: u64,
+    pub mapped: bool,
+    pub fb_id: Option<u32>,
+}
+
+/// Pure DRM/KMS device state managing GEM dumb buffers, framebuffers, and CRTC page flips.
+#[derive(Clone, Debug)]
+pub struct DrmDevice {
+    max_buffers_per_client: usize,
+    max_bytes_per_client: u64,
+    next_handle: u32,
+    next_fb_id: u32,
+    next_mmap_offset: u64,
+    buffers: BTreeMap<GemHandle, DumbBuffer>,
+    fb_to_handle: BTreeMap<u32, GemHandle>,
+    crtc_active_fb: BTreeMap<u32, u32>,
+    crtc_flip_seq: BTreeMap<u32, u64>,
+    client_usage: BTreeMap<u32, (usize, u64)>,
+}
+
+impl Default for DrmDevice {
+    fn default() -> Self {
+        Self::new(DEFAULT_MAX_BUFFERS_PER_CLIENT, DEFAULT_MAX_BYTES_PER_CLIENT)
+    }
+}
+
+impl DrmDevice {
+    /// Create a new DRM device with explicit per-client buffer count and byte quotas.
+    pub fn new(max_buffers_per_client: usize, max_bytes_per_client: u64) -> Self {
+        Self {
+            max_buffers_per_client,
+            max_bytes_per_client,
+            next_handle: 1,
+            next_fb_id: 1,
+            next_mmap_offset: DUMB_PAGE_SIZE,
+            buffers: BTreeMap::new(),
+            fb_to_handle: BTreeMap::new(),
+            crtc_active_fb: BTreeMap::new(),
+            crtc_flip_seq: BTreeMap::new(),
+            client_usage: BTreeMap::new(),
+        }
+    }
+
+    /// Compute 64-byte aligned pitch and page-aligned total size with checked arithmetic.
+    pub fn compute_dumb_layout(width: u32, height: u32, bpp: u32) -> Result<(u32, u64), DrmError> {
+        if width == 0 || height == 0 {
+            return Err(DrmError::InvalidDimensions);
+        }
+        let bytes_per_pixel: u64 = match bpp {
+            16 => 2,
+            24 => 3,
+            32 => 4,
+            _ => return Err(DrmError::UnsupportedBpp),
+        };
+        let raw_stride = (width as u64)
+            .checked_mul(bytes_per_pixel)
+            .ok_or(DrmError::Overflow)?;
+        let aligned_stride = raw_stride
+            .checked_add(DUMB_STRIDE_ALIGN - 1)
+            .ok_or(DrmError::Overflow)?
+            & !(DUMB_STRIDE_ALIGN - 1);
+        let pitch = u32::try_from(aligned_stride).map_err(|_| DrmError::Overflow)?;
+        let raw_size = aligned_stride
+            .checked_mul(height as u64)
+            .ok_or(DrmError::Overflow)?;
+        let aligned_size = raw_size
+            .checked_add(DUMB_PAGE_SIZE - 1)
+            .ok_or(DrmError::Overflow)?
+            & !(DUMB_PAGE_SIZE - 1);
+        Ok((pitch, aligned_size))
+    }
+
+    /// Allocate a new GEM dumb buffer for `client_id`, enforcing checked layout and quotas.
+    pub fn create_dumb(
+        &mut self,
+        client_id: u32,
+        width: u32,
+        height: u32,
+        bpp: u32,
+    ) -> Result<DumbBuffer, DrmError> {
+        let (pitch, size) = Self::compute_dumb_layout(width, height, bpp)?;
+        let (cur_count, cur_bytes) = self.client_usage.get(&client_id).copied().unwrap_or((0, 0));
+        let new_count = cur_count.checked_add(1).ok_or(DrmError::Overflow)?;
+        let new_bytes = cur_bytes.checked_add(size).ok_or(DrmError::Overflow)?;
+        if new_count > self.max_buffers_per_client || new_bytes > self.max_bytes_per_client {
+            return Err(DrmError::QuotaExceeded);
+        }
+
+        let handle_id = self.next_handle;
+        self.next_handle = self.next_handle.checked_add(1).ok_or(DrmError::Overflow)?;
+        let mmap_offset = self.next_mmap_offset;
+        self.next_mmap_offset = self
+            .next_mmap_offset
+            .checked_add(size)
+            .ok_or(DrmError::Overflow)?;
+
+        let handle = GemHandle(handle_id);
+        let buf = DumbBuffer {
+            handle,
+            client_id,
+            width,
+            height,
+            bpp,
+            pitch,
+            size,
+            mmap_offset,
+            mapped: false,
+            fb_id: None,
+        };
+        self.buffers.insert(handle, buf);
+        self.client_usage.insert(client_id, (new_count, new_bytes));
+        Ok(buf)
+    }
+
+    /// Prepare a dumb buffer for userspace mmap and return its fake mmap offset.
+    pub fn map_dumb(&mut self, client_id: u32, handle: GemHandle) -> Result<u64, DrmError> {
+        let buf = self.buffers.get_mut(&handle).ok_or(DrmError::NotFound)?;
+        if buf.client_id != client_id {
+            return Err(DrmError::PermissionDenied);
+        }
+        buf.mapped = true;
+        Ok(buf.mmap_offset)
+    }
+
+    /// Register a KMS framebuffer object backed by `handle` and return its `fb_id`.
+    pub fn add_fb(&mut self, client_id: u32, handle: GemHandle) -> Result<u32, DrmError> {
+        let buf = self.buffers.get_mut(&handle).ok_or(DrmError::NotFound)?;
+        if buf.client_id != client_id {
+            return Err(DrmError::PermissionDenied);
+        }
+        if let Some(existing) = buf.fb_id {
+            return Ok(existing);
+        }
+        let fb_id = self.next_fb_id;
+        self.next_fb_id = self.next_fb_id.checked_add(1).ok_or(DrmError::Overflow)?;
+        buf.fb_id = Some(fb_id);
+        self.fb_to_handle.insert(fb_id, handle);
+        Ok(fb_id)
+    }
+
+    /// Flip `crtc_id` to scan out `fb_id`, returning the new monotonic flip sequence number.
+    pub fn page_flip(&mut self, client_id: u32, crtc_id: u32, fb_id: u32) -> Result<u64, DrmError> {
+        let handle = *self
+            .fb_to_handle
+            .get(&fb_id)
+            .ok_or(DrmError::InvalidFramebuffer)?;
+        let buf = self.buffers.get(&handle).ok_or(DrmError::NotFound)?;
+        if buf.client_id != client_id {
+            return Err(DrmError::PermissionDenied);
+        }
+        let next_seq = self
+            .crtc_flip_seq
+            .get(&crtc_id)
+            .copied()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or(DrmError::Overflow)?;
+        self.crtc_active_fb.insert(crtc_id, fb_id);
+        self.crtc_flip_seq.insert(crtc_id, next_seq);
+        Ok(next_seq)
+    }
+
+    /// Destroy a dumb buffer owned by `client_id` and release its quota.
+    /// Fails with `DrmError::Busy` if the buffer is currently being scanned out on any CRTC.
+    pub fn destroy_dumb(&mut self, client_id: u32, handle: GemHandle) -> Result<(), DrmError> {
+        let buf = self.buffers.get(&handle).ok_or(DrmError::NotFound)?;
+        if buf.client_id != client_id {
+            return Err(DrmError::PermissionDenied);
+        }
+        if let Some(fb_id) = buf.fb_id {
+            if self.crtc_active_fb.values().any(|&active| active == fb_id) {
+                return Err(DrmError::Busy);
+            }
+        }
+        let removed = self.buffers.remove(&handle).ok_or(DrmError::NotFound)?;
+        if let Some(fb_id) = removed.fb_id {
+            self.fb_to_handle.remove(&fb_id);
+        }
+        if let Some((count, bytes)) = self.client_usage.get_mut(&client_id) {
+            *count = count.saturating_sub(1);
+            *bytes = bytes.saturating_sub(removed.size);
+            if *count == 0 {
+                self.client_usage.remove(&client_id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Look up a dumb buffer by handle.
+    pub fn get_dumb(&self, handle: GemHandle) -> Option<&DumbBuffer> {
+        self.buffers.get(&handle)
+    }
+
+    /// Return the currently active `fb_id` on `crtc_id`, if any.
+    pub fn active_fb(&self, crtc_id: u32) -> Option<u32> {
+        self.crtc_active_fb.get(&crtc_id).copied()
+    }
+
+    /// Return `(buffer_count, total_bytes)` currently charged to `client_id`.
+    pub fn client_usage(&self, client_id: u32) -> (usize, u64) {
+        self.client_usage.get(&client_id).copied().unwrap_or((0, 0))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +438,72 @@ mod tests {
         assert_eq!(monitor_at_point(&monitors, 2000, 100).unwrap().id, 1);
         assert_eq!(monitor_at_point(&monitors, -50, -50).unwrap().id, 0);
         assert_eq!(clamp_window_to_monitors(&monitors, 3100, 700, 400, 200), (2800, 520));
+    }
+
+    #[test]
+    fn drm_dumb_buffer_lifecycle_and_page_flip() {
+        let mut dev = DrmDevice::default();
+        let b1 = dev.create_dumb(1, 640, 480, 32).unwrap();
+        assert_eq!(b1.pitch, 640 * 4);
+        assert_eq!(b1.size, 640 * 4 * 480);
+        assert!(!b1.mapped);
+
+        let off = dev.map_dumb(1, b1.handle).unwrap();
+        assert_eq!(off, b1.mmap_offset);
+        assert!(dev.get_dumb(b1.handle).unwrap().mapped);
+
+        let fb1 = dev.add_fb(1, b1.handle).unwrap();
+        assert_eq!(dev.add_fb(1, b1.handle).unwrap(), fb1);
+        assert_eq!(dev.page_flip(1, 0, fb1).unwrap(), 1);
+        assert_eq!(dev.active_fb(0), Some(fb1));
+
+        // Active scanout buffer cannot be destroyed while in use.
+        assert_eq!(dev.destroy_dumb(1, b1.handle), Err(DrmError::Busy));
+
+        // Flip to a second buffer, then destroy the first.
+        let b2 = dev.create_dumb(1, 640, 480, 32).unwrap();
+        let fb2 = dev.add_fb(1, b2.handle).unwrap();
+        assert_eq!(dev.page_flip(1, 0, fb2).unwrap(), 2);
+        assert_eq!(dev.active_fb(0), Some(fb2));
+        dev.destroy_dumb(1, b1.handle).unwrap();
+        assert!(dev.get_dumb(b1.handle).is_none());
+        assert_eq!(dev.client_usage(1), (1, b2.size));
+    }
+
+    #[test]
+    fn drm_dumb_layout_rejects_invalid_and_overflow() {
+        assert_eq!(DrmDevice::compute_dumb_layout(0, 480, 32), Err(DrmError::InvalidDimensions));
+        assert_eq!(DrmDevice::compute_dumb_layout(640, 0, 32), Err(DrmError::InvalidDimensions));
+        assert_eq!(DrmDevice::compute_dumb_layout(640, 480, 8), Err(DrmError::UnsupportedBpp));
+        // Width * 4 overflows u32 pitch.
+        assert_eq!(DrmDevice::compute_dumb_layout(u32::MAX, 1, 32), Err(DrmError::Overflow));
+        // Pitch fits in u32 but stride * height overflows u64 when aligned.
+        assert_eq!(DrmDevice::compute_dumb_layout(1 << 30, 1, 32), Err(DrmError::Overflow));
+    }
+
+    #[test]
+    fn drm_dumb_enforces_per_client_quota_and_isolation() {
+        let mut dev = DrmDevice::new(2, 4096 * 4);
+        let b1 = dev.create_dumb(10, 16, 16, 32).unwrap(); // 64 * 16 = 1024 -> 4096 aligned
+        let b2 = dev.create_dumb(10, 16, 16, 32).unwrap();
+        assert_eq!(dev.client_usage(10), (2, 8192));
+
+        // Third buffer exceeds count quota (2).
+        assert_eq!(dev.create_dumb(10, 16, 16, 32), Err(DrmError::QuotaExceeded));
+
+        // Different client has independent quota.
+        let other = dev.create_dumb(20, 16, 16, 32).unwrap();
+        assert_eq!(dev.map_dumb(10, other.handle), Err(DrmError::PermissionDenied));
+        assert_eq!(dev.add_fb(10, other.handle), Err(DrmError::PermissionDenied));
+        assert_eq!(dev.destroy_dumb(10, other.handle), Err(DrmError::PermissionDenied));
+
+        // Byte quota exceeded for client 20 (already at 4096, limit 16384; request > 12288).
+        assert_eq!(dev.create_dumb(20, 64, 64, 32), Err(DrmError::QuotaExceeded));
+
+        // Destroying frees quota for client 10.
+        dev.destroy_dumb(10, b1.handle).unwrap();
+        dev.destroy_dumb(10, b2.handle).unwrap();
+        assert_eq!(dev.client_usage(10), (0, 0));
+        assert!(dev.create_dumb(10, 16, 16, 32).is_ok());
     }
 }
