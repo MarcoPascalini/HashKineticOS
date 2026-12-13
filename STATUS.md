@@ -6,6 +6,14 @@ Updated 2026-12-13 (kernel 0.1.0, Wave 11 release-gate qualified at commit `cff8
 
 **Where evidence comes from.** Historical sections below marked "observed" were originally run in a Linux sandbox with QEMU 10.2 (TCG). On **2026-12-13** (Wave 11, commit `cff86bd` on `master`), the full Windows 10 host qualification (`scripts/release-gate.ps1` + `scripts/verify-release.ps1`, Rust 1.95.0, QEMU 11.1.0 TCG) passed **41/41 steps** (0 failed, 0 skipped) with **95 preserved logs**, **15 preserved screenshots**, and `EVIDENCE-SHA256SUMS.txt` in `build/qualification/80cc7fdb2101463a9cfd66fa89c58006` (package `dist/preview-0.1.0`, `manifest_sha256`: `1241238163D4E0BF2FF6D8D8C7704406368D0AA6D018C227A5598B5D0026B912`; `verify-release.ps1` exit 0). Physical hardware remains **unqualified** (explicit backup and approval required).
 
+## Lanes 11 & 15 + Non-Blocking Hardware Fallback Finalization (commit `ac2591b`)
+
+Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `ac2591b`:
+- **New pure kernel modules wired in `kernel/src/lib.rs`:** `release_qual` (Lane 11 Integrated Release Qualification), `research_exp` (Lane 15 isolated default-off research prototypes), and `hw_fallback` (non-blocking graceful hardware fallback registry covering all 14 optional hardware feature classes so the OS boots and runs smoothly without physical hardware).
+- **Host unit & regression tests:** `kernel` lib **618 passed, 0 failed, 2 ignored** (`cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/final-verify-test`); `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored** (`--test-threads=1`).
+- **Debug build & QEMU acceptance:** `.\scripts\build.ps1 -Profile debug` (`Built HKOS (debug).`), `.\test-boot.ps1 -NoBuild` (`PASS: desktop screenshot 1280x800`, `PASS: boot-512-4`, `PASS: boot-nohpet`), and `.\test-userspace.ps1 -NoBuild` (`PASS: userspace`).
+- **Overall ticket status (`docs/TICKET_STATUS.json`):** **268/268** software-eligible tickets `complete` (0 `open`, 0 `partial`); **23** physical-hardware/vendor tickets remain `blocked` with non-blocking `hw_fallback` implemented and verified.
+
 ## Lane 01 — Build, packaging, dashboard, and regression gate (Tickets 001–012: 12/12 complete)
 
 Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commits `8741d5d` and `d3c1e96`:

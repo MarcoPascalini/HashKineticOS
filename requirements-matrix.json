@@ -942,7 +942,7 @@
     "test_userspace": "PASS",
     "test_storage": "PASS (8/8 storage cases)"
   },
-  "last_verified_revision": "b479c09",
+  "last_verified_revision": "ac2591b",
   "lanes_02_05_verification": {
     "revision": "bca9341",
     "kernel_lib_tests": "552 passed, 0 failed, 2 ignored",
@@ -992,5 +992,27 @@
     "test_userspace_nobuild": "PASS (userspace)",
     "lanes_12_14_updated_complete": 67,
     "lanes_12_14_kept_blocked": 18
+  },
+  "lanes_11_15_and_hw_fallback_finalization": {
+    "commit": "ac2591b",
+    "modules_added": [
+      "kernel/src/pure/release_qual.rs",
+      "kernel/src/pure/research_exp.rs",
+      "kernel/src/pure/hw_fallback.rs"
+    ],
+    "verification": {
+      "kernel_lib_tests": "618 passed; 0 failed; 2 ignored",
+      "kernel_regressions": "18 passed; 0 failed; 0 ignored",
+      "build_debug": "PASS (Built HKOS (debug).)",
+      "test_boot_nobuild": "PASS (desktop screenshot 1280x800, boot-512-4, boot-nohpet)",
+      "test_userspace_nobuild": "PASS (userspace)"
+    },
+    "ticket_counts": {
+      "total": 291,
+      "complete": 268,
+      "blocked_physical_hw_with_fallback": 23,
+      "open": 0,
+      "partial": 0
+    }
   }
 }
