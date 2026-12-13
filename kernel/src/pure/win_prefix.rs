@@ -183,6 +183,50 @@ impl WinPrefix {
     pub fn release_bytes(&mut self, bytes: u64) {
         self.used_bytes = self.used_bytes.saturating_sub(bytes);
     }
+
+    /// Translates a Windows drive-letter path (e.g. `C:\Program Files\App\app.exe`)
+    /// into a contained VFS path under `<self.root>/drive_<letter>/...`.
+    /// Rejects missing/invalid drive letters, NUL bytes, and `..` traversal.
+    pub fn dos_to_vfs_path(&self, dos_path: &str) -> Result<String, PrefixError> {
+        let bytes = dos_path.as_bytes();
+        if bytes.len() < 2 || bytes[1] != b':' || !bytes[0].is_ascii_alphabetic() {
+            return Err(PrefixError::PathEscape);
+        }
+        if bytes.iter().any(|&b| b == 0) {
+            return Err(PrefixError::PathEscape);
+        }
+        let drive = (bytes[0] as char).to_ascii_lowercase();
+        let rest = &dos_path[2..];
+        let trimmed = rest.trim_start_matches(|c| c == '\\' || c == '/');
+        if trimmed.is_empty() {
+            self.resolve_path(&format!("drive_{}", drive))
+        } else {
+            self.resolve_path(&format!("drive_{}/{}", drive, trimmed))
+        }
+    }
+
+    /// Translates a VFS path inside `<self.root>/drive_<letter>/...` back into a
+    /// Windows drive-letter path (e.g. `C:\Program Files\App\app.exe`).
+    /// Rejects traversal and paths outside a `drive_<letter>` subtree.
+    pub fn vfs_to_dos_path(&self, vfs_path: &str) -> Result<String, PrefixError> {
+        let resolved = self.resolve_path(vfs_path)?;
+        let prefix_slash = format!("{}/", self.root);
+        let rel = resolved.strip_prefix(&prefix_slash).ok_or(PrefixError::PathEscape)?;
+        let (first, rest) = match rel.split_once('/') {
+            Some((f, r)) => (f, r),
+            None => (rel, ""),
+        };
+        let letter = first
+            .strip_prefix("drive_")
+            .filter(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_alphabetic())
+            .ok_or(PrefixError::PathEscape)?;
+        let upper = (letter.as_bytes()[0] as char).to_ascii_uppercase();
+        if rest.is_empty() {
+            Ok(format!("{}:\\", upper))
+        } else {
+            Ok(format!("{}:\\{}", upper, rest.replace('/', "\\")))
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -507,5 +551,30 @@ mod tests {
         let mut bad = entry.clone();
         bad.default_profile.abi = NtAbiVersion::Win7;
         assert_eq!(bad.validate(), Err(PrefixError::InvalidCatalog));
+    }
+
+    #[test]
+    fn dos_vfs_drive_letter_translation_and_traversal_rejection() {
+        let p = WinPrefix::new("alice", "game", CompatProfile::new(NtAbiVersion::Win10), 4096)
+            .unwrap();
+        let vfs = p.dos_to_vfs_path("C:\\Program Files\\App\\app.exe").unwrap();
+        assert_eq!(vfs, "/home/alice/.hkos/prefixes/game/drive_c/Program Files/App/app.exe");
+        assert_eq!(p.vfs_to_dos_path(&vfs).unwrap(), "C:\\Program Files\\App\\app.exe");
+
+        assert_eq!(p.dos_to_vfs_path("d:").unwrap(), "/home/alice/.hkos/prefixes/game/drive_d");
+        assert_eq!(
+            p.vfs_to_dos_path("/home/alice/.hkos/prefixes/game/drive_d").unwrap(),
+            "D:\\"
+        );
+
+        assert_eq!(p.dos_to_vfs_path("C:\\..\\..\\etc\\passwd"), Err(PrefixError::PathEscape));
+        assert_eq!(p.dos_to_vfs_path("1:\\bad"), Err(PrefixError::PathEscape));
+        assert_eq!(p.dos_to_vfs_path("no_drive\\file"), Err(PrefixError::PathEscape));
+        assert_eq!(p.dos_to_vfs_path("C:\\a\0b"), Err(PrefixError::PathEscape));
+        assert_eq!(p.vfs_to_dos_path("/etc/passwd"), Err(PrefixError::PathEscape));
+        assert_eq!(
+            p.vfs_to_dos_path("/home/alice/.hkos/prefixes/game/other/file"),
+            Err(PrefixError::PathEscape)
+        );
     }
 }

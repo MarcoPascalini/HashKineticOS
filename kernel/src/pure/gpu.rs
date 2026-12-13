@@ -81,6 +81,96 @@ pub struct DisplayMode {
     pub scale_pct: u16,
 }
 
+/// Display mode with integer refresh rate in Hz for safe mode switching.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimedDisplayMode {
+    pub mode: DisplayMode,
+    pub refresh_hz: u16,
+}
+
+impl TimedDisplayMode {
+    pub fn is_valid(&self) -> bool {
+        self.mode.width > 0
+            && self.mode.height > 0
+            && self.mode.scale_pct > 0
+            && self.refresh_hz > 0
+    }
+}
+
+/// Safe resolution/refresh-rate switch guard with confirmation timeout.
+/// Reverts to the prior confirmed mode if the switch is not confirmed before `deadline_ms`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModeRollbackGuard {
+    active: TimedDisplayMode,
+    pending_prior: Option<TimedDisplayMode>,
+    deadline_ms: u64,
+}
+
+impl ModeRollbackGuard {
+    pub fn new(initial: TimedDisplayMode) -> Self {
+        Self {
+            active: initial,
+            pending_prior: None,
+            deadline_ms: 0,
+        }
+    }
+
+    pub fn active_mode(&self) -> TimedDisplayMode {
+        self.active
+    }
+
+    pub fn is_pending(&self) -> bool {
+        self.pending_prior.is_some()
+    }
+
+    /// Switch to `next` with a confirmation timeout of `timeout_ms` starting at `now_ms`.
+    /// Chained unconfirmed switches preserve the last confirmed safe mode as the rollback target.
+    pub fn begin_switch(
+        &mut self,
+        next: TimedDisplayMode,
+        now_ms: u64,
+        timeout_ms: u64,
+    ) -> Result<TimedDisplayMode, DrmError> {
+        if !next.is_valid() || timeout_ms == 0 {
+            return Err(DrmError::InvalidDimensions);
+        }
+        let deadline = now_ms.checked_add(timeout_ms).ok_or(DrmError::Overflow)?;
+        if self.pending_prior.is_none() {
+            self.pending_prior = Some(self.active);
+        }
+        self.active = next;
+        self.deadline_ms = deadline;
+        Ok(self.active)
+    }
+
+    /// Confirm the pending mode switch, making it the new safe baseline.
+    pub fn confirm(&mut self) -> bool {
+        if self.pending_prior.take().is_some() {
+            self.deadline_ms = 0;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Explicitly revert an unconfirmed mode switch back to the prior safe mode.
+    pub fn revert(&mut self) -> Option<TimedDisplayMode> {
+        let prior = self.pending_prior.take()?;
+        self.active = prior;
+        self.deadline_ms = 0;
+        Some(prior)
+    }
+
+    /// Check whether the confirmation timeout has elapsed at `now_ms`; if so, revert.
+    pub fn poll_timeout(&mut self, now_ms: u64) -> Option<TimedDisplayMode> {
+        if self.pending_prior.is_some() && now_ms >= self.deadline_ms {
+            self.revert()
+        } else {
+            None
+        }
+    }
+}
+
 /// Preferred live default is 1920x1080 when supported, otherwise a safe auto-detected fallback
 /// (largest valid mode >= 640x480, or the first non-zero mode).
 pub fn select_preferred_mode(supported: &[DisplayMode]) -> Option<DisplayMode> {
@@ -505,5 +595,50 @@ mod tests {
         dev.destroy_dumb(10, b2.handle).unwrap();
         assert_eq!(dev.client_usage(10), (0, 0));
         assert!(dev.create_dumb(10, 16, 16, 32).is_ok());
+    }
+
+    #[test]
+    fn mode_rollback_guard_reverts_on_timeout_and_preserves_confirmed_baseline() {
+        let safe = TimedDisplayMode {
+            mode: DisplayMode { width: 1920, height: 1080, scale_pct: 100 },
+            refresh_hz: 60,
+        };
+        let high = TimedDisplayMode {
+            mode: DisplayMode { width: 2560, height: 1440, scale_pct: 125 },
+            refresh_hz: 120,
+        };
+        let ultra = TimedDisplayMode {
+            mode: DisplayMode { width: 3840, height: 2160, scale_pct: 150 },
+            refresh_hz: 60,
+        };
+        let mut guard = ModeRollbackGuard::new(safe);
+        assert!(!guard.is_pending());
+
+        // Reject invalid mode or zero timeout or timestamp overflow.
+        let bad = TimedDisplayMode { mode: DisplayMode { width: 0, height: 1080, scale_pct: 100 }, refresh_hz: 60 };
+        assert_eq!(guard.begin_switch(bad, 100, 15_000), Err(DrmError::InvalidDimensions));
+        assert_eq!(guard.begin_switch(high, 100, 0), Err(DrmError::InvalidDimensions));
+        assert_eq!(guard.begin_switch(high, u64::MAX, 1), Err(DrmError::Overflow));
+
+        // Unconfirmed switch reverts at deadline.
+        assert_eq!(guard.begin_switch(high, 1_000, 15_000), Ok(high));
+        assert!(guard.is_pending());
+        assert_eq!(guard.poll_timeout(15_999), None);
+        assert_eq!(guard.poll_timeout(16_000), Some(safe));
+        assert_eq!(guard.active_mode(), safe);
+        assert!(!guard.is_pending());
+
+        // Chained unconfirmed switches still revert to the last confirmed safe mode.
+        assert_eq!(guard.begin_switch(high, 20_000, 10_000), Ok(high));
+        assert_eq!(guard.begin_switch(ultra, 25_000, 10_000), Ok(ultra));
+        assert_eq!(guard.revert(), Some(safe));
+        assert_eq!(guard.active_mode(), safe);
+
+        // Confirmed switch becomes the new baseline.
+        assert_eq!(guard.begin_switch(high, 40_000, 10_000), Ok(high));
+        assert!(guard.confirm());
+        assert!(!guard.is_pending());
+        assert_eq!(guard.poll_timeout(99_999), None);
+        assert_eq!(guard.active_mode(), high);
     }
 }

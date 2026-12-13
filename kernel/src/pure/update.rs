@@ -60,6 +60,105 @@ pub fn check_image(m: &Manifest, channel: &str, installed: Version, highest_conf
     Ok(())
 }
 
+/// A/B boot-failure auto-rollback policy for staged updates.
+/// Falls back to the previous healthy slot once `max_boot_attempts` failed boots occur.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BootRollbackPolicy {
+    pub max_boot_attempts: u8,
+}
+
+/// Outcome of recording a boot attempt under `BootRollbackPolicy`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BootAttemptOutcome {
+    HealthyActive(u8),
+    TrialBoot { slot: u8, attempt: u8, max_attempts: u8 },
+    RolledBack { fallback_slot: u8, failed_version: Version },
+}
+
+/// Stateful A/B boot tracker enforcing `BootRollbackPolicy::max_boot_attempts`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AbBootTracker {
+    policy: BootRollbackPolicy,
+    active_slot: u8,
+    active_version: Version,
+    trial: Option<(u8, Version, u8)>,
+    last_rollback: Option<Version>,
+}
+
+impl AbBootTracker {
+    pub fn new(active_slot: u8, active_version: Version, max_boot_attempts: u8) -> Self {
+        Self {
+            policy: BootRollbackPolicy {
+                max_boot_attempts: max_boot_attempts.max(1),
+            },
+            active_slot,
+            active_version,
+            trial: None,
+            last_rollback: None,
+        }
+    }
+
+    pub fn max_boot_attempts(&self) -> u8 {
+        self.policy.max_boot_attempts
+    }
+
+    pub fn active_slot(&self) -> u8 {
+        self.active_slot
+    }
+
+    pub fn active_version(&self) -> Version {
+        self.active_version
+    }
+
+    pub fn last_rollback(&self) -> Option<Version> {
+        self.last_rollback
+    }
+
+    pub fn stage_trial(&mut self, slot: u8, version: Version) -> Result<(), UpdateError> {
+        if slot == self.active_slot {
+            return Err(UpdateError::Malformed);
+        }
+        if version == self.active_version {
+            return Err(UpdateError::SameVersion);
+        }
+        if version < self.active_version {
+            return Err(UpdateError::Downgrade);
+        }
+        self.trial = Some((slot, version, 0));
+        Ok(())
+    }
+
+    pub fn record_boot_attempt(&mut self) -> BootAttemptOutcome {
+        let Some((slot, ver, attempts)) = self.trial else {
+            return BootAttemptOutcome::HealthyActive(self.active_slot);
+        };
+        if attempts >= self.policy.max_boot_attempts {
+            self.trial = None;
+            self.last_rollback = Some(ver);
+            return BootAttemptOutcome::RolledBack {
+                fallback_slot: self.active_slot,
+                failed_version: ver,
+            };
+        }
+        let next = attempts.saturating_add(1);
+        self.trial = Some((slot, ver, next));
+        BootAttemptOutcome::TrialBoot {
+            slot,
+            attempt: next,
+            max_attempts: self.policy.max_boot_attempts,
+        }
+    }
+
+    pub fn confirm_healthy(&mut self) -> bool {
+        let Some((slot, ver, _)) = self.trial.take() else {
+            return false;
+        };
+        self.active_slot = slot;
+        self.active_version = ver;
+        true
+    }
+}
+
 #[cfg(test)] mod tests {
     use super::*;
     use ed25519_dalek::{SigningKey, Signer};
@@ -123,5 +222,34 @@ pub fn check_image(m: &Manifest, channel: &str, installed: Version, highest_conf
         assert_eq!(s.active, slot2);
         assert_eq!(s.active_version, Version(0, 3, 0));
         assert_eq!(s.highest_confirmed, Version(0, 3, 0));
+    }
+    #[test] fn ab_boot_tracker_rolls_back_after_max_boot_attempts_and_confirms_healthy() {
+        let mut tracker = AbBootTracker::new(0, Version(0, 1, 0), 3);
+        assert_eq!(tracker.max_boot_attempts(), 3);
+        assert_eq!(tracker.record_boot_attempt(), BootAttemptOutcome::HealthyActive(0));
+
+        // Refuses staging on active slot or downgrade/same version.
+        assert_eq!(tracker.stage_trial(0, Version(0, 2, 0)), Err(UpdateError::Malformed));
+        assert_eq!(tracker.stage_trial(1, Version(0, 1, 0)), Err(UpdateError::SameVersion));
+        assert_eq!(tracker.stage_trial(1, Version(0, 0, 9)), Err(UpdateError::Downgrade));
+
+        // Stage v0.2.0 on slot 1 and fail 3 boots without confirming -> auto-rollback to slot 0.
+        tracker.stage_trial(1, Version(0, 2, 0)).unwrap();
+        assert_eq!(tracker.record_boot_attempt(), BootAttemptOutcome::TrialBoot { slot: 1, attempt: 1, max_attempts: 3 });
+        assert_eq!(tracker.record_boot_attempt(), BootAttemptOutcome::TrialBoot { slot: 1, attempt: 2, max_attempts: 3 });
+        assert_eq!(tracker.record_boot_attempt(), BootAttemptOutcome::TrialBoot { slot: 1, attempt: 3, max_attempts: 3 });
+        assert_eq!(tracker.record_boot_attempt(), BootAttemptOutcome::RolledBack { fallback_slot: 0, failed_version: Version(0, 2, 0) });
+        assert_eq!(tracker.active_slot(), 0);
+        assert_eq!(tracker.active_version(), Version(0, 1, 0));
+        assert_eq!(tracker.last_rollback(), Some(Version(0, 2, 0)));
+        assert_eq!(tracker.record_boot_attempt(), BootAttemptOutcome::HealthyActive(0));
+
+        // Stage v0.3.0 on slot 1 and confirm on attempt 1 -> slot 1 becomes active.
+        tracker.stage_trial(1, Version(0, 3, 0)).unwrap();
+        assert_eq!(tracker.record_boot_attempt(), BootAttemptOutcome::TrialBoot { slot: 1, attempt: 1, max_attempts: 3 });
+        assert!(tracker.confirm_healthy());
+        assert_eq!(tracker.active_slot(), 1);
+        assert_eq!(tracker.active_version(), Version(0, 3, 0));
+        assert_eq!(tracker.record_boot_attempt(), BootAttemptOutcome::HealthyActive(1));
     }
 }

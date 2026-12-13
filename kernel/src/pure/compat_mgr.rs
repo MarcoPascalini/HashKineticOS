@@ -4,6 +4,7 @@
 #[cfg(test)]
 extern crate alloc;
 
+use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -333,6 +334,114 @@ impl CompatManager {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompatAbi {
+    NativeHkos,
+    Win32,
+    Win64,
+    LinuxElf32,
+    LinuxElf64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionState {
+    Running,
+    Exited(i32),
+    Faulted { fault_code: u32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionError {
+    DuplicatePid,
+    NotFound,
+    CapacityExceeded,
+    NotRunning,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompatSession {
+    pub pid: u32,
+    pub abi: CompatAbi,
+    pub state: SessionState,
+    pub fault_count: u32,
+}
+
+/// Tracks simultaneous Native HKOS, Win32/64, and Linux ELF32/64 processes with
+/// strict per-process crash containment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompatSessionTable {
+    sessions: BTreeMap<u32, CompatSession>,
+    max_sessions: usize,
+}
+
+impl CompatSessionTable {
+    pub fn new(max_sessions: usize) -> Self {
+        Self {
+            sessions: BTreeMap::new(),
+            max_sessions: max_sessions.max(1),
+        }
+    }
+
+    pub fn spawn(&mut self, pid: u32, abi: CompatAbi) -> Result<&CompatSession, SessionError> {
+        if self.sessions.contains_key(&pid) {
+            return Err(SessionError::DuplicatePid);
+        }
+        if self.sessions.len() >= self.max_sessions {
+            return Err(SessionError::CapacityExceeded);
+        }
+        self.sessions.insert(
+            pid,
+            CompatSession {
+                pid,
+                abi,
+                state: SessionState::Running,
+                fault_count: 0,
+            },
+        );
+        Ok(self.sessions.get(&pid).expect("inserted"))
+    }
+
+    pub fn get(&self, pid: u32) -> Option<&CompatSession> {
+        self.sessions.get(&pid)
+    }
+
+    pub fn mark_exited(&mut self, pid: u32, code: i32) -> Result<(), SessionError> {
+        let s = self.sessions.get_mut(&pid).ok_or(SessionError::NotFound)?;
+        if s.state != SessionState::Running {
+            return Err(SessionError::NotRunning);
+        }
+        s.state = SessionState::Exited(code);
+        Ok(())
+    }
+
+    /// Marks only `pid` as faulted, leaving all sibling sessions untouched.
+    pub fn contain_fault(&mut self, pid: u32, fault_code: u32) -> Result<(), SessionError> {
+        let s = self.sessions.get_mut(&pid).ok_or(SessionError::NotFound)?;
+        s.state = SessionState::Faulted { fault_code };
+        s.fault_count = s.fault_count.saturating_add(1);
+        Ok(())
+    }
+
+    pub fn remove(&mut self, pid: u32) -> Option<CompatSession> {
+        self.sessions.remove(&pid)
+    }
+
+    pub fn running_count(&self) -> usize {
+        self.sessions.values().filter(|s| s.state == SessionState::Running).count()
+    }
+
+    pub fn faulted_count(&self) -> usize {
+        self.sessions
+            .values()
+            .filter(|s| matches!(s.state, SessionState::Faulted { .. }))
+            .count()
+    }
+
+    pub fn count_by_abi(&self, abi: CompatAbi) -> usize {
+        self.sessions.values().filter(|s| s.abi == abi).count()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -420,5 +529,38 @@ mod tests {
 
         let (dx_state, _) = CompatManager::check_requirement(RuntimeRequirement::DirectX);
         assert_eq!(dx_state, Readiness::Unsupported);
+    }
+
+    #[test]
+    fn compat_session_table_tracks_mixed_abis_and_contains_faults() {
+        let mut tbl = CompatSessionTable::new(8);
+        tbl.spawn(1, CompatAbi::NativeHkos).unwrap();
+        tbl.spawn(2, CompatAbi::Win32).unwrap();
+        tbl.spawn(3, CompatAbi::Win64).unwrap();
+        tbl.spawn(4, CompatAbi::LinuxElf32).unwrap();
+        tbl.spawn(5, CompatAbi::LinuxElf64).unwrap();
+        assert_eq!(tbl.spawn(3, CompatAbi::Win64), Err(SessionError::DuplicatePid));
+        assert_eq!(tbl.running_count(), 5);
+        assert_eq!(tbl.count_by_abi(CompatAbi::Win64), 1);
+
+        // Faulting Win32 app (pid 2) must not affect any sibling process.
+        tbl.contain_fault(2, 0xC000_0005).unwrap();
+        assert_eq!(
+            tbl.get(2).unwrap().state,
+            SessionState::Faulted { fault_code: 0xC000_0005 }
+        );
+        assert_eq!(tbl.get(2).unwrap().fault_count, 1);
+        assert_eq!(tbl.faulted_count(), 1);
+        assert_eq!(tbl.running_count(), 4);
+        assert_eq!(tbl.get(1).unwrap().state, SessionState::Running);
+        assert_eq!(tbl.get(3).unwrap().state, SessionState::Running);
+        assert_eq!(tbl.get(4).unwrap().state, SessionState::Running);
+        assert_eq!(tbl.get(5).unwrap().state, SessionState::Running);
+
+        // Clean exit on LinuxElf64 sibling succeeds independently.
+        tbl.mark_exited(5, 0).unwrap();
+        assert_eq!(tbl.get(5).unwrap().state, SessionState::Exited(0));
+        assert_eq!(tbl.mark_exited(2, 1), Err(SessionError::NotRunning));
+        assert_eq!(tbl.running_count(), 3);
     }
 }

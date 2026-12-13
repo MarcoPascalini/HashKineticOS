@@ -1,6 +1,7 @@
 // Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
 //! Virtual desktops: the active desktop's windows live in the caller's list, the others in `stash`.
 //! Switching swaps lists, so every window rule (focus, hit-testing, drawing) applies unchanged to the active desktop.
+use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use alloc::format;
@@ -33,6 +34,87 @@ impl<T> Desks<T> {
     pub fn count(&self, active: &[T], i: usize) -> usize { if i == self.cur { active.len() } else { self.stash.get(i).map_or(0, |v| v.len()) } }
     /// Desktop holding the first item matching `f` among inactive desktops.
     pub fn find(&self, f: impl Fn(&T) -> bool) -> Option<usize> { (0..COUNT).find(|&i| i != self.cur && self.stash[i].iter().any(&f)) }
+    /// Move the first window matching `pred` from desktop `from` to desktop `to` (works across active/inactive desktops).
+    pub fn move_by<F: Fn(&T) -> bool>(&mut self, active: &mut Vec<T>, from: usize, to: usize, pred: F) -> bool {
+        if from >= COUNT || to >= COUNT || from == to { return false; }
+        let idx = {
+            let src = if from == self.cur { &*active } else { &self.stash[from] };
+            src.iter().position(pred)
+        };
+        match idx {
+            Some(i) => self.move_between(active, from, i, to),
+            None => false,
+        }
+    }
+}
+
+/// Strongly typed display output identifier for multi-monitor workspace binding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MonitorId(pub u16);
+
+/// Maps each physical/virtual monitor to an assigned workspace index (`0..COUNT`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MonitorBindings {
+    map: BTreeMap<MonitorId, usize>,
+}
+
+impl MonitorBindings {
+    pub fn new() -> Self { Self { map: BTreeMap::new() } }
+    pub fn bind(&mut self, monitor: MonitorId, desk: usize) -> bool {
+        if desk >= COUNT { return false; }
+        self.map.insert(monitor, desk);
+        true
+    }
+    pub fn unbind(&mut self, monitor: MonitorId) -> bool { self.map.remove(&monitor).is_some() }
+    pub fn workspace_for(&self, monitor: MonitorId) -> Option<usize> { self.map.get(&monitor).copied() }
+    pub fn monitors_on(&self, desk: usize) -> Vec<MonitorId> {
+        self.map.iter().filter(|&(_, &d)| d == desk).map(|(&m, _)| m).collect()
+    }
+}
+
+/// Live preview metadata for a single window inside a workspace thumbnail.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowPreview {
+    pub id: u64,
+    pub title: String,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub focused: bool,
+}
+
+/// Live preview metadata for a workspace (for overview / pager rendering).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspacePreview {
+    pub desk: usize,
+    pub name: String,
+    pub active: bool,
+    pub monitors: Vec<MonitorId>,
+    pub window_count: usize,
+    pub windows: Vec<WindowPreview>,
+}
+
+/// Build live preview metadata for all `COUNT` workspaces.
+pub fn build_previews<T>(
+    desks: &Desks<T>,
+    active: &[T],
+    names: &[String; COUNT],
+    bindings: &MonitorBindings,
+    map_win: impl Fn(&T) -> WindowPreview,
+) -> Vec<WorkspacePreview> {
+    (0..COUNT).map(|d| {
+        let slice = if d == desks.cur { active } else { &desks.stash[d] };
+        let windows: Vec<WindowPreview> = slice.iter().map(&map_win).collect();
+        WorkspacePreview {
+            desk: d,
+            name: clean_name(&names[d], d),
+            active: d == desks.cur,
+            monitors: bindings.monitors_on(d),
+            window_count: windows.len(),
+            windows,
+        }
+    }).collect()
 }
 
 /// One restorable window: which desktop, what it shows (`kind` + `arg`, e.g. "files" + a path) and where.
@@ -215,5 +297,37 @@ mod tests {
         assert_eq!(coding[0].kind, "terminal");
         assert_eq!(coding[1].kind, "files");
         assert!(template_layout("unknown", 1024, 720).is_empty());
+    }
+    #[test]
+    fn monitor_bindings_move_by_and_live_previews() {
+        let mut bindings = MonitorBindings::new();
+        assert!(bindings.bind(MonitorId(0), 0));
+        assert!(bindings.bind(MonitorId(1), 2));
+        assert!(bindings.bind(MonitorId(2), 0));
+        assert!(!bindings.bind(MonitorId(3), COUNT));
+        assert_eq!(bindings.workspace_for(MonitorId(1)), Some(2));
+        assert_eq!(bindings.monitors_on(0), vec![MonitorId(0), MonitorId(2)]);
+        assert!(bindings.unbind(MonitorId(2)));
+        assert_eq!(bindings.monitors_on(0), vec![MonitorId(0)]);
+
+        let mut d = Desks::new();
+        let mut active = vec![(10u64, "Term"), (20u64, "Files")];
+        assert!(d.move_by(&mut active, 0, 2, |w| w.0 == 20));
+        assert_eq!(active, vec![(10, "Term")]);
+        assert!(!d.move_by(&mut active, 0, 2, |w| w.0 == 99));
+        assert!(d.move_by(&mut active, 2, 1, |w| w.0 == 20));
+
+        let names = default_names();
+        let previews = build_previews(&d, &active, &names, &bindings, |&(id, title)| WindowPreview {
+            id, title: title.into(), x: 0, y: 0, w: 400, h: 300, focused: id == 10,
+        });
+        assert_eq!(previews.len(), COUNT);
+        assert!(previews[0].active);
+        assert_eq!(previews[0].monitors, vec![MonitorId(0)]);
+        assert_eq!(previews[0].window_count, 1);
+        assert_eq!(previews[0].windows[0].id, 10);
+        assert_eq!(previews[1].window_count, 1);
+        assert_eq!(previews[1].windows[0].id, 20);
+        assert_eq!(previews[2].monitors, vec![MonitorId(1)]);
     }
 }

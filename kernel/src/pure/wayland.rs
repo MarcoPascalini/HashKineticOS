@@ -19,6 +19,7 @@ pub enum WlInterface {
     Surface,
     Buffer,
     XdgToplevel,
+    DataDevice,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -422,6 +423,115 @@ impl X11WindowMap {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WlDataOffer {
+    pub id: WlObjectId,
+    pub mime_types: Vec<String>,
+    pub payload: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DndSession {
+    pub source_surface: WlObjectId,
+    pub target_surface: Option<WlObjectId>,
+    pub offer: WlDataOffer,
+    pub serial: u32,
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WlDataDevice {
+    pub id: WlObjectId,
+    pub selection: Option<WlDataOffer>,
+    pub dnd: Option<DndSession>,
+    max_payload_bytes: usize,
+}
+
+impl WlDataDevice {
+    pub fn new(id: WlObjectId, max_payload_bytes: usize) -> Self {
+        Self {
+            id,
+            selection: None,
+            dnd: None,
+            max_payload_bytes,
+        }
+    }
+
+    pub fn set_selection(
+        &mut self,
+        offer_id: WlObjectId,
+        mime_types: Vec<String>,
+        payload: Vec<u8>,
+    ) -> Result<(), WlError> {
+        if mime_types.is_empty() || payload.len() > self.max_payload_bytes {
+            return Err(WlError::InvalidBounds);
+        }
+        self.selection = Some(WlDataOffer { id: offer_id, mime_types, payload });
+        Ok(())
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selection = None;
+    }
+
+    pub fn read_selection(&self, mime_type: &str) -> Option<&[u8]> {
+        let offer = self.selection.as_ref()?;
+        if offer.mime_types.iter().any(|m| m == mime_type) {
+            Some(&offer.payload)
+        } else {
+            None
+        }
+    }
+
+    pub fn start_drag(
+        &mut self,
+        source_surface: WlObjectId,
+        offer_id: WlObjectId,
+        mime_types: Vec<String>,
+        payload: Vec<u8>,
+        serial: u32,
+    ) -> Result<(), WlError> {
+        if mime_types.is_empty() || payload.len() > self.max_payload_bytes {
+            return Err(WlError::InvalidBounds);
+        }
+        self.dnd = Some(DndSession {
+            source_surface,
+            target_surface: None,
+            offer: WlDataOffer { id: offer_id, mime_types, payload },
+            serial,
+            x: 0,
+            y: 0,
+        });
+        Ok(())
+    }
+
+    pub fn update_drag_target(
+        &mut self,
+        target_surface: Option<WlObjectId>,
+        x: i32,
+        y: i32,
+    ) -> Result<(), WlError> {
+        let session = self.dnd.as_mut().ok_or(WlError::NotFound)?;
+        session.target_surface = target_surface;
+        session.x = x;
+        session.y = y;
+        Ok(())
+    }
+
+    pub fn drop_drag(&mut self) -> Result<(WlObjectId, WlDataOffer), WlError> {
+        let session = self.dnd.take().ok_or(WlError::NotFound)?;
+        match session.target_surface {
+            Some(target) => Ok((target, session.offer)),
+            None => Err(WlError::NotFound),
+        }
+    }
+
+    pub fn cancel_drag(&mut self) {
+        self.dnd = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -507,5 +617,44 @@ mod tests {
         assert_eq!((toplevel.width, toplevel.height), (1024, 768));
         assert!(map.unmap_window(0x1001).is_ok());
         assert_eq!(map.surface_for_xid(0x1001), None);
+    }
+
+    #[test]
+    fn data_device_clipboard_and_dnd_tracking() {
+        let mut dev = WlDataDevice::new(WlObjectId(50), 64);
+        assert_eq!(
+            dev.set_selection(WlObjectId(51), Vec::new(), b"hi".to_vec()),
+            Err(WlError::InvalidBounds)
+        );
+        assert_eq!(
+            dev.set_selection(WlObjectId(51), alloc::vec!["text/plain".to_string()], alloc::vec![0u8; 65]),
+            Err(WlError::InvalidBounds)
+        );
+        dev.set_selection(
+            WlObjectId(52),
+            alloc::vec!["text/plain".to_string(), "text/utf8".to_string()],
+            b"hello".to_vec(),
+        )
+        .unwrap();
+        assert_eq!(dev.read_selection("text/plain"), Some(b"hello".as_slice()));
+        assert_eq!(dev.read_selection("image/png"), None);
+        dev.clear_selection();
+        assert_eq!(dev.read_selection("text/plain"), None);
+
+        assert_eq!(dev.update_drag_target(Some(WlObjectId(11)), 5, 5), Err(WlError::NotFound));
+        dev.start_drag(
+            WlObjectId(10),
+            WlObjectId(53),
+            alloc::vec!["text/uri-list".to_string()],
+            b"file:///tmp/a".to_vec(),
+            7,
+        )
+        .unwrap();
+        dev.update_drag_target(Some(WlObjectId(12)), 40, 80).unwrap();
+        assert_eq!(dev.dnd.as_ref().unwrap().target_surface, Some(WlObjectId(12)));
+        let (target, offer) = dev.drop_drag().unwrap();
+        assert_eq!(target, WlObjectId(12));
+        assert_eq!(offer.payload, b"file:///tmp/a");
+        assert!(dev.dnd.is_none());
     }
 }

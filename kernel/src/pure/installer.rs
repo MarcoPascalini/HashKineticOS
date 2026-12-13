@@ -17,6 +17,96 @@ pub const FIRST_USABLE: u64 = 34;
 pub const ESP_TYPE_GUID: [u8; 16] = [0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11, 0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B];
 /// GPT "BIOS boot partition" (21686148-6449-6E6F-744E-656564454649), as used by GRUB; holds HKOS stage 2 + kernel for legacy BIOS.
 pub const BIOS_TYPE_GUID: [u8; 16] = [0x48, 0x61, 0x68, 0x21, 0x49, 0x64, 0x6F, 0x6E, 0x74, 0x4E, 0x65, 0x65, 0x64, 0x45, 0x46, 0x49];
+/// Microsoft Basic Data partition GUID (EBD0A0A2-B9E5-4433-87C0-68B6B72699C7).
+pub const WINDOWS_BASIC_DATA_GUID: [u8; 16] = [0xA2, 0xA0, 0xD0, 0xEB, 0xE5, 0xB9, 0x33, 0x44, 0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99, 0xC7];
+/// Microsoft Reserved partition GUID (E3C9E316-0B5C-4DB8-817D-F92DF00215AE).
+pub const WINDOWS_MSR_GUID: [u8; 16] = [0x16, 0xE3, 0xC9, 0xE3, 0x5C, 0x0B, 0xB8, 0x4D, 0x81, 0x7D, 0xF9, 0x2D, 0xF0, 0x02, 0x15, 0xAE];
+/// Windows Recovery Environment partition GUID (DE94BBA4-06D1-4D40-A16A-BFD50179D6AC).
+pub const WINDOWS_RECOVERY_GUID: [u8; 16] = [0xA4, 0xBB, 0x94, 0xDE, 0xD1, 0x06, 0x40, 0x4D, 0xA1, 0x6A, 0xBF, 0xD5, 0x01, 0x79, 0xD6, 0xAC];
+/// Linux Filesystem Data partition GUID (0FC63DAF-8483-4772-8E79-3D69D8477DE4).
+pub const LINUX_FS_GUID: [u8; 16] = [0xAF, 0x3D, 0xC6, 0x0F, 0x83, 0x84, 0x72, 0x47, 0x8E, 0x79, 0x3D, 0x69, 0xD8, 0x47, 0x7D, 0xE4];
+/// Linux Root (x86-64) partition GUID (4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709).
+pub const LINUX_ROOT_X86_64_GUID: [u8; 16] = [0xE3, 0xBC, 0x68, 0x4F, 0xCD, 0xE8, 0xB1, 0x4D, 0x96, 0xE7, 0xFB, 0xCA, 0xF9, 0x84, 0xB7, 0x09];
+
+/// Detected operating system family on an existing GPT partition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExistingOsKind {
+    Windows,
+    Linux,
+    Hkos,
+}
+
+/// Summary of an existing OS partition detected on a target disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DetectedOsPartition {
+    pub kind: ExistingOsKind,
+    pub first: u64,
+    pub last: u64,
+    pub name: String,
+}
+
+/// Classify a GPT partition into an existing OS family by its type GUID.
+pub fn classify_os_partition(p: &Partition) -> Option<ExistingOsKind> {
+    if p.type_guid == HKOS_TYPE_GUID {
+        Some(ExistingOsKind::Hkos)
+    } else if p.type_guid == WINDOWS_BASIC_DATA_GUID
+        || p.type_guid == WINDOWS_MSR_GUID
+        || p.type_guid == WINDOWS_RECOVERY_GUID
+    {
+        Some(ExistingOsKind::Windows)
+    } else if p.type_guid == LINUX_FS_GUID || p.type_guid == LINUX_ROOT_X86_64_GUID {
+        Some(ExistingOsKind::Linux)
+    } else {
+        None
+    }
+}
+
+/// Return all detected OS partitions on `ex`.
+pub fn detect_existing_os_partitions(ex: &Existing) -> Vec<DetectedOsPartition> {
+    match ex {
+        Existing::Gpt(ps) => ps
+            .iter()
+            .filter_map(|p| {
+                Some(DetectedOsPartition {
+                    kind: classify_os_partition(p)?,
+                    first: p.first,
+                    last: p.last,
+                    name: p.name.clone(),
+                })
+            })
+            .collect(),
+        Existing::Blank | Existing::Unrecognised => Vec::new(),
+    }
+}
+
+/// Dual-boot OS preservation guard: refuses any plan that would destructively
+/// overwrite a detected Windows, Linux, or HKOS partition unless
+/// `allow_destructive_os_overwrite` is explicitly confirmed by the caller.
+pub fn guard_dual_boot_preservation(
+    ex: &Existing,
+    plan: &Plan,
+    allow_destructive_os_overwrite: bool,
+) -> Result<Vec<DetectedOsPartition>, PlanError> {
+    let detected = detect_existing_os_partitions(ex);
+    if detected.is_empty() || allow_destructive_os_overwrite {
+        return Ok(detected);
+    }
+    if plan.erase_whole_disk {
+        return Err(PlanError::ConfirmationMismatch);
+    }
+    for os in &detected {
+        let preserved = plan.parts.iter().any(|p| {
+            p.role == Role::Keep && !p.format && p.first == os.first && p.last == os.last
+        });
+        let overlapped = plan.parts.iter().any(|p| {
+            (p.role != Role::Keep || p.format) && p.first <= os.last && os.first <= p.last
+        });
+        if !preserved || overlapped {
+            return Err(PlanError::ConfirmationMismatch);
+        }
+    }
+    Ok(detected)
+}
 pub const BIOS_BOOT_SECTORS: u64 = 32 * 1024 * 1024 / SECTOR;
 pub const MIN_ESP: u64 = 100 * 1024 * 1024 / SECTOR;
 pub const DEFAULT_ESP: u64 = 512 * 1024 * 1024 / SECTOR;
@@ -545,5 +635,32 @@ mod tests {
             m.budget = None;
             execute(&mut m, &d, &Existing::Blank, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}).unwrap_or_else(|e| panic!("resume after cut {cut}: {e:?}"));
         }
+    }
+    #[test] fn dual_boot_guard_detects_os_partitions_and_refuses_unconfirmed_overwrite() {
+        let d = DiskIdentity { model: "T".into(), serial: "S".into(), sectors: 2048 * 2048 };
+        let ex = Existing::Gpt(vec![
+            Partition { type_guid: ESP_TYPE_GUID, first: 2048, last: 2048 + MIN_ESP - 1, name: "ESP".into(), unique: [0; 16] },
+            Partition { type_guid: WINDOWS_BASIC_DATA_GUID, first: 300_000, last: 500_000, name: "Windows".into(), unique: [0; 16] },
+            Partition { type_guid: LINUX_FS_GUID, first: 502_000, last: 700_000, name: "Linux".into(), unique: [0; 16] },
+            Partition { type_guid: HKOS_TYPE_GUID, first: 702_000, last: 900_000, name: "HKOS".into(), unique: [0; 16] },
+        ]);
+        let detected = detect_existing_os_partitions(&ex);
+        assert_eq!(
+            detected.iter().map(|p| p.kind).collect::<Vec<_>>(),
+            vec![ExistingOsKind::Windows, ExistingOsKind::Linux, ExistingOsKind::Hkos]
+        );
+        // Safe side-by-side plan preserves all detected OS partitions.
+        let safe_plan = suggest_with(&d, &ex, MIN_ESP).unwrap();
+        assert_eq!(guard_dual_boot_preservation(&ex, &safe_plan, false).unwrap().len(), 3);
+        // Destructive whole-disk erase is refused without explicit confirmation.
+        let mut wipe_plan = safe_plan.clone();
+        wipe_plan.erase_whole_disk = true;
+        assert_eq!(guard_dual_boot_preservation(&ex, &wipe_plan, false), Err(PlanError::ConfirmationMismatch));
+        assert!(guard_dual_boot_preservation(&ex, &wipe_plan, true).is_ok());
+        // Formatting a kept OS partition is also refused without explicit confirmation.
+        let mut fmt_plan = safe_plan;
+        fmt_plan.parts.iter_mut().find(|p| p.first == 300_000).unwrap().format = true;
+        assert_eq!(guard_dual_boot_preservation(&ex, &fmt_plan, false), Err(PlanError::ConfirmationMismatch));
+        assert!(guard_dual_boot_preservation(&ex, &fmt_plan, true).is_ok());
     }
 }

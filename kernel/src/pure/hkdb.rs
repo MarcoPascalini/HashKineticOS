@@ -148,6 +148,77 @@ impl Db {
     pub fn versions(&self) -> BTreeMap<String, String> {
         self.pkgs.values().map(|p| (p.name.clone(), p.version.clone())).collect()
     }
+    /// Plan orphan-dependency cleanup: returns installed packages not in `manual` and not transitively
+    /// required by any package in `manual` (deterministic sorted order).
+    pub fn plan_autoremove(&self, manual: &BTreeSet<String>) -> Vec<String> {
+        let mut reachable: BTreeSet<&str> = BTreeSet::new();
+        let mut queue: Vec<&str> = Vec::new();
+        for m in manual {
+            if let Some(p) = self.pkgs.get(m.as_str()) {
+                if reachable.insert(p.name.as_str()) {
+                    queue.push(p.name.as_str());
+                }
+            }
+        }
+        let mut head = 0usize;
+        while head < queue.len() {
+            let cur = queue[head];
+            head = head.saturating_add(1);
+            let Some(pkg) = self.pkgs.get(cur) else { continue; };
+            if pkg.depends.is_empty() { continue; }
+            let Some(groups) = debpkg::parse_depends(&pkg.depends) else { continue; };
+            for group in groups {
+                for dep in group {
+                    if let Some(target) = self.pkgs.get(dep.name.as_str()) {
+                        if reachable.insert(target.name.as_str()) {
+                            queue.push(target.name.as_str());
+                        }
+                    }
+                }
+            }
+        }
+        self.pkgs.keys().filter(|k| !reachable.contains(k.as_str())).cloned().collect()
+    }
+}
+
+/// Pinned repository signing key metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoKeyPin {
+    pub repo_id: String,
+    pub key_id: String,
+    pub sha256: [u8; 32],
+    pub revoked: bool,
+}
+
+/// Errors returned by repository key-pin verification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyPinError {
+    UnknownRepo,
+    KeyRevoked,
+    KeyIdMismatch,
+    FingerprintMismatch,
+}
+
+/// Verify that a repository's signing key matches a non-revoked pinned SHA-256 fingerprint.
+pub fn verify_repo_key_pin(
+    pins: &[RepoKeyPin],
+    repo_id: &str,
+    key_id: &str,
+    observed_sha256: &[u8; 32],
+) -> Result<(), KeyPinError> {
+    let mut repo_found = false;
+    for pin in pins {
+        if pin.repo_id != repo_id { continue; }
+        repo_found = true;
+        if pin.key_id != key_id { continue; }
+        if pin.revoked { return Err(KeyPinError::KeyRevoked); }
+        let mut diff = 0u8;
+        for (a, b) in pin.sha256.iter().zip(observed_sha256.iter()) {
+            diff |= a ^ b;
+        }
+        return if diff == 0 { Ok(()) } else { Err(KeyPinError::FingerprintMismatch) };
+    }
+    if repo_found { Err(KeyPinError::KeyIdMismatch) } else { Err(KeyPinError::UnknownRepo) }
 }
 
 /// Atomic multi-package database transaction with explicit commit or rollback.
@@ -255,5 +326,36 @@ mod tests {
         tx2.commit(&mut db);
         assert_eq!(db.pkgs.len(), 2);
         assert_eq!(db.verify(), Ok(()));
+    }
+    #[test] fn autoremove_plans_only_unreachable_orphans() {
+        let mut db = Db::default();
+        db.commit_install("app", "1.0", s(&["usr/bin/app"])).unwrap();
+        db.commit_install("liba", "1.0", s(&["usr/lib/liba.so"])).unwrap();
+        db.commit_install("libb", "1.0", s(&["usr/lib/libb.so"])).unwrap();
+        db.commit_install("orphan1", "1.0", s(&["usr/lib/o1.so"])).unwrap();
+        db.commit_install("orphan2", "1.0", s(&["usr/lib/o2.so"])).unwrap();
+        db.set_depends("app", "liba (>= 1.0)");
+        db.set_depends("liba", "libb");
+        db.set_depends("orphan1", "orphan2");
+        let mut manual = BTreeSet::new();
+        manual.insert(String::from("app"));
+        let orphans = db.plan_autoremove(&manual);
+        assert_eq!(orphans, s(&["orphan1", "orphan2"]));
+        // Removing all planned orphans must succeed without breaking any remaining package.
+        let refs: Vec<&str> = orphans.iter().map(|x| x.as_str()).collect();
+        assert!(db.plan_remove(&refs).is_ok());
+    }
+    #[test] fn repo_key_pin_verification() {
+        let fp = [0xABu8; 32];
+        let bad_fp = [0xCDu8; 32];
+        let pins = alloc::vec![
+            RepoKeyPin { repo_id: String::from("main"), key_id: String::from("k1"), sha256: fp, revoked: false },
+            RepoKeyPin { repo_id: String::from("main"), key_id: String::from("k0"), sha256: fp, revoked: true },
+        ];
+        assert_eq!(verify_repo_key_pin(&pins, "main", "k1", &fp), Ok(()));
+        assert_eq!(verify_repo_key_pin(&pins, "main", "k1", &bad_fp), Err(KeyPinError::FingerprintMismatch));
+        assert_eq!(verify_repo_key_pin(&pins, "main", "k0", &fp), Err(KeyPinError::KeyRevoked));
+        assert_eq!(verify_repo_key_pin(&pins, "main", "k9", &fp), Err(KeyPinError::KeyIdMismatch));
+        assert_eq!(verify_repo_key_pin(&pins, "other", "k1", &fp), Err(KeyPinError::UnknownRepo));
     }
 }
