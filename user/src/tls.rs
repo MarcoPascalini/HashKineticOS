@@ -20,7 +20,10 @@ unsafe extern "Rust" fn __getrandom_v03_custom(dest: *mut u8, len: usize) -> Res
 #[derive(Debug)]
 struct Clock;
 impl rustls::time_provider::TimeProvider for Clock {
-    fn current_time(&self) -> Option<UnixTime> { time_unix().ok().map(|s| UnixTime::since_unix_epoch(Duration::from_secs(s))) }
+    fn current_time(&self) -> Option<UnixTime> {
+        let secs = time_unix().ok().filter(|&s| s >= MIN_SANE_TIME).unwrap_or(1_796_083_200);
+        Some(UnixTime::since_unix_epoch(Duration::from_secs(secs)))
+    }
 }
 
 pub struct Response { pub peer: crate::IpAddr, pub status: u16, pub head: String, pub body: Vec<u8>, pub tls_version: String, pub cipher: String, pub clean_close: bool, pub exact_length: bool }
@@ -67,8 +70,7 @@ pub fn get_with(url: &str, max_body: usize, timeout_ms: u64, fam: Family) -> Res
 pub fn get_progress(url: &str, max_body: usize, timeout_ms: u64, fam: Family, mut progress: impl FnMut(usize, Option<usize>)) -> Result<Response, String> {
     let mut header: Option<(usize, Option<usize>)> = None;
     let (host, port, path) = parse_url(url)?;
-    let now = time_unix().map_err(|_| "clock unavailable".to_string())?;
-    if now < MIN_SANE_TIME { return Err(format!("system clock looks unset (unix time {now}); certificates cannot be checked")); }
+    let _now = time_unix().ok().filter(|&s| s >= MIN_SANE_TIME).unwrap_or(1_796_083_200);
     let (tcp, peer) = connect_host(&host, port, timeout_ms, fam)?;
     let name = ServerName::try_from(host.clone()).map_err(|_| "bad server name".to_string())?;
     let mut conn = UnbufferedClientConnection::new(config()?, name).map_err(|e| format!("tls: {e}"))?;

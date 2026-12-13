@@ -678,10 +678,10 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let w = self.windows.last_mut().unwrap();
             let (rx, ry) = (x - w.x, y - w.y);
             if ry < TITLE_H {
-                let bx = w.w - 26;
+                let bx = w.w - 35;
                 if rx >= bx { self.close(id); return; }
-                if rx >= bx - 26 { if let Some(r) = w.restore.take() { (w.x, w.y, w.w, w.h) = r; } else { w.restore = Some((w.x, w.y, w.w, w.h)); w.x = 0; w.y = 0; w.w = self.w; w.h = self.h - TASKBAR_H; } return; }
-                if rx >= bx - 52 { w.minimized = true; return; }
+                if rx >= bx - 28 { if let Some(r) = w.restore.take() { (w.x, w.y, w.w, w.h) = r; } else { w.restore = Some((w.x, w.y, w.w, w.h)); w.x = 0; w.y = 0; w.w = self.w; w.h = self.h - TASKBAR_H; } return; }
+                if rx >= bx - 56 { w.minimized = true; return; }
                 if double { if let Some(r) = w.restore.take() { (w.x, w.y, w.w, w.h) = r; } else { w.restore = Some((w.x, w.y, w.w, w.h)); w.x = 0; w.y = 0; w.w = self.w; w.h = self.h - TASKBAR_H; } return; }
                 self.drag = Some((id, rx, ry));
                 return;
@@ -1230,7 +1230,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             }
         }
         if b & 1 != 0 || released {
-            if let Some(t) = TERM_SELECTION.lock().as_mut() { if t.dragging { t.end = t.point(self.mx,self.my); } }
+            if let Some(t) = TERM_SELECTION.lock().as_mut() { if t.dragging { let end = t.point(self.mx,self.my); if t.end != end { t.end = end; self.dirty = true; } } }
             if let Some((x,y)) = self.marquee {
                 let (l,r,t,b) = (x.min(self.mx),x.max(self.mx),y.min(self.my),y.max(self.my));
                 self.multi_icons = ICONS.iter().copied().filter(|&i| { let (ix,iy)=icon_pos(i,self.w,self.h); ix<r && ix+72>l && iy<b && iy+76>t }).collect();

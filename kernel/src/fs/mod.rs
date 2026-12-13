@@ -817,7 +817,7 @@ pub fn init(initramfs: &[u8]) -> usize {
     // Namespace nodes are replaced here; stale pointer-keyed link counts must not follow them.
     LINKS.lock().clear();
     *ROOT.lock() = Some(new_dir(false));
-    for d in ["/home", "/home/user", "/home/user/Documents", "/tmp", "/trash", "/etc"] { mkdir_p_system(d, false); }
+    for d in ["/home", "/home/user", "/home/user/Documents", "/tmp", "/trash", "/etc", "/usr", "/usr/share", "/usr/lib", "/usr/bin", "/var", "/opt"] { mkdir_p_system(d, false); }
     let mut n = 0;
     for e in tar::entries(initramfs) {
         let path = alloc::format!("/{}", e.name.trim_start_matches("./"));
