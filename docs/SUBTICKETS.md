@@ -48,8 +48,8 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 | :--- | :--- | :--- | :--- |
 | `ST-NET-01` | CoreCLR PAL on HKOS | `ST-LIN-01` | **[Wave 8 baseline `e66e13f`]** Pure `PalVmManager` (reserve/commit/decommit/release, strict `W^X` JIT transitions) and sandboxed `PInvokeResolver` in `kernel/src/pure/dotnet_compat.rs` (8/8 unit tests); live CoreCLR PAL binary wiring remains. |
 | `ST-NET-02` | RyuJIT, GC & CoreCLR host | `ST-NET-01` | **[Wave 8 baseline `e66e13f`]** Pure `GcSafepointCoordinator` (cooperative/preemptive transitions, STW safepoint suspend/resume, timeout abort) in `kernel/src/pure/dotnet_compat.rs` (8/8 unit tests); `corerun`/RyuJIT runtime bring-up remains. |
-| `ST-NET-03` | .NET BCL & CLI smoke suite | `ST-NET-02` | Qualify `System.Private.CoreLib`, file/network/crypto BCL, and `dotnet build`/`dotnet test` in QEMU. |
-| `ST-NET-04` | .NET desktop/Windows compat | `ST-NET-03`, `ST-WIN-05` | Enable .NET Framework / WinForms / WPF apps over the Win32 `user32`/`gdi32` and DirectX translation layers. |
+| `ST-NET-03` | .NET BCL & CLI smoke suite | `ST-NET-02` | **[Wave 10 baseline `1911266`]** Pure `TargetFrameworkKind` (`Net8`/`Net9`/`Net48`), `BclCapabilityProbe`, and `DotnetCliPlan` (`Build`/`Test`/`Run`/`Publish` validation & `to_argv`) in `kernel/src/pure/dotnet_compat.rs` (12/12 unit tests); live QEMU `dotnet` CLI qualification remains. |
+| `ST-NET-04` | .NET desktop/Windows compat | `ST-NET-03`, `ST-WIN-05` | **[Wave 10 baseline `1911266`]** Pure `DesktopUiFramework` (`WinForms`/`Wpf`), `select_runtime_for_tfm` routing, and `ManagedWindowMap` (HWND binding, integer DPI scaling, message dispatch, deterministic close cleanup) in `kernel/src/pure/dotnet_compat.rs` (12/12 unit tests); live WinForms/WPF runtime wiring remains. |
 
 ---
 
@@ -81,7 +81,7 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 | Subticket | Title | Dependencies | Scope & Done Criteria |
 | :--- | :--- | :--- | :--- |
 | `ST-DESK-01` | Kinetic Glass compositor & surface protocol | None | **[Wave 7 baseline `a8dd869`]** `REDUCED_MOTION` deterministic zero-duration & instant-snap helpers in `kernel/src/pure/kinetic_fx.rs` (4/4 unit tests); shared-memory client surfaces remain. |
-| `ST-DESK-02` | Daily productivity suite (`UI-07`, `M1-C5`) | `ST-DESK-01` | Deliver integrated text editor, file manager, PDF/image viewer, archive tool, calculator, and media player using `ui/text.rs` and `pure/theme.rs`. |
-| `ST-DESK-03` | Web browser integration (`UI-06`, `G16-C`) | `ST-DESK-01`, `ST-LIN-05` | Package and sandbox an open-source browser engine (e.g., Firefox/Gecko or Servo/Ladybird) with TLS, audio, and clipboard integration. |
+| `ST-DESK-02` | Daily productivity suite (`UI-07`, `M1-C5`) | `ST-DESK-01` | **[Wave 10 baseline `1911266`]** Pure UTF-8 `TextDocument` (bounded undo/redo, search/replace), fixed-point 10^6 `CalcEngine`, and bounds-checked PNG/BMP/WAV/PDF `MediaProbe` in `kernel/src/pure/daily_apps.rs` (3/3 unit tests); desktop UI integration remains. |
+| `ST-DESK-03` | Web browser integration (`UI-06`, `G16-C`) | `ST-DESK-01`, `ST-LIN-05` | **[Wave 10 baseline `1911266`]** Pure `Origin`/`TabSandboxCaps`/`TabProcess` site-isolation & HTTPS/mixed-content enforcement and `BrowserBroker` origin-scoped permissions & download filename sanitization in `kernel/src/pure/browser_sandbox.rs` (4/4 unit tests); browser engine packaging remains. |
 | `ST-DESK-04` | Accessibility, localization & sound identity (`G26-A`, `G16-A`) | `ST-DESK-01` | **[Wave 7 baseline `a8dd869`]** Complete `pure/sound.rs` event catalog (`Event::WindowSnap` + alias resolver, 3/3 tests) and `pure/theme.rs` WCAG AA/AAA contrast helpers & `FocusTokens` (4/4 tests); screen-reader & IME remain. |
 | `ST-DESK-05` | Universal installer & Add/Remove Programs (`PKG-03`, `G16-B`) | `ST-LIN-04`, `ST-WIN-06`, `ST-DESK-01` | **[Wave 8 baseline `e66e13f`]** Universal `PackageFormat::{Hk, Deb, Msi, Exe}`, hash-bound `InstallReview`, and atomic `RollbackRecord` in `kernel/src/pure/hkpkg.rs` (12/12 unit tests); desktop UI integration remains. |

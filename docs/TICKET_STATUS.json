@@ -1,5 +1,5 @@
 {
-  "basis": "As of 2026-12-13 (Wave 9 runtime commit 6d5706e on top of Waves 4-8): all 299 obligations (291 active tickets + 8 verification-only register items) reconciled with 0 not_reconciled; Wave 9 added pure Wayland/X11 bridge (wayland.rs 5/5), WinPrefix/MSI/catalog (win_prefix.rs 4/4), and JBD2/NTFS journal & $Secure ACL (foreign_journal.rs 4/4) (524/524 host kernel tests, 16/16 kernel-regressions, debug build + QEMU boot/userspace/storage PASS).",
+  "basis": "As of 2026-12-13 (Wave 10 runtime commit 1911266 on top of Waves 4-9): all 299 obligations (291 active tickets + 8 verification-only register items) reconciled with 0 not_reconciled; Wave 10 added pure daily productivity core (daily_apps.rs 3/3), browser sandbox & broker (browser_sandbox.rs 4/4), and .NET BCL/CLI/WinForms/WPF compat (dotnet_compat.rs 12/12) (535/535 host kernel tests, 16/16 kernel-regressions, debug build + QEMU boot/userspace/storage PASS).",
   "tickets": [
     {
       "id": "001",

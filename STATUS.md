@@ -1185,3 +1185,12 @@ Observed results on `master` after committing Wave 9 code (`6d5706e`: `ST-FS-04`
 - `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
 - `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
 - `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)
+
+## Wave 10 Runtime Verification (`1911266`)
+Observed results on `master` after committing Wave 10 code (`1911266`: `ST-DESK-02` UTF-8 `TextDocument` with bounded undo/redo & search/replace, fixed-point 10^6 `CalcEngine`, and bounds-checked PNG/BMP/WAV/PDF `MediaProbe` in `kernel/src/pure/daily_apps.rs`; `ST-DESK-03` strict `Origin`/`TabSandboxCaps`/`TabProcess` site-isolation & HTTPS/mixed-content enforcement and `BrowserBroker` origin-scoped permission & download filename sanitization in `kernel/src/pure/browser_sandbox.rs`; `ST-NET-03`/`ST-NET-04` `TargetFrameworkKind`, `BclCapabilityProbe`, `DotnetCliPlan`, `DesktopUiFramework`, `select_runtime_for_tfm`, and `ManagedWindowMap` in `kernel/src/pure/dotnet_compat.rs`, wired in `kernel/src/lib.rs`):
+- `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/wave10-verify-test`: **PASS** (`535 passed; 0 failed; 2 ignored`, including `daily_apps` 3/3, `browser_sandbox` 4/4, `dotnet_compat` 12/12)
+- `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **PASS** (`16 passed; 0 failed; 0 ignored`)
+- `.\scripts\build.ps1 -Profile debug`: **PASS** (`Built HKOS (debug).`)
+- `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
+- `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
+- `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)
