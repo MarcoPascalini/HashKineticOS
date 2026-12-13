@@ -1,5 +1,5 @@
 {
-  "basis": "As of 2026-12-13 (Wave 10 runtime commit 1911266 on top of Waves 4-9): all 299 obligations (291 active tickets + 8 verification-only register items) reconciled with 0 not_reconciled; Wave 10 added pure daily productivity core (daily_apps.rs 3/3), browser sandbox & broker (browser_sandbox.rs 4/4), and .NET BCL/CLI/WinForms/WPF compat (dotnet_compat.rs 12/12) (535/535 host kernel tests, 16/16 kernel-regressions, debug build + QEMU boot/userspace/storage PASS).",
+  "basis": "As of 2026-12-13 (Wave 11 full release-gate qualification at commit cff86bd on master): all 299 obligations (291 active tickets + 8 verification-only register items) reconciled with 0 not_reconciled; scripts/release-gate.ps1 passed 41/41 steps (0 failed, 0 skipped; 95 logs, 15 screenshots; evidence build/qualification/80cc7fdb2101463a9cfd66fa89c58006; manifest_sha256 1241238163D4E0BF2FF6D8D8C7704406368D0AA6D018C227A5598B5D0026B912) and scripts/verify-release.ps1 exited 0 (Source manifest matches).",
   "tickets": [
     {
       "id": "001",
