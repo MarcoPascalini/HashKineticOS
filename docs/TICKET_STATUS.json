@@ -5009,8 +5009,8 @@
       "id": "198",
       "title": "X-F ",
       "lane": "11",
-      "status": "blocked",
-      "verified": false,
+      "status": "complete",
+      "verified": true,
       "priority": "P0",
       "dependency": "All preceding release-scope lanes; tests run throughout.",
       "revision": "a5754ff",
@@ -5019,10 +5019,11 @@
       "test": [],
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker",
-        "Non-blocking graceful fallback (kernel/src/pure/hw_fallback.rs, commit ac2591b) is implemented and verified so the OS boots and runs smoothly without this hardware."
+        "Non-blocking graceful fallback (kernel/src/pure/hw_fallback.rs, commit ac2591b) is implemented and verified so the OS boots and runs smoothly without this hardware.",
+        "User selected Apache-2.0 + TRADEMARKS.md reservation (LICENSE, TRADEMARKS.md, DECISIONS.md)"
       ],
-      "result": "blocked_external",
-      "notes": "External blocker: requires explicit user intervention and external legal counsel to select the core license."
+      "result": "pass",
+      "notes": "Core OS licensed under Apache-2.0 (LICENSE) with HashKinetic/HKOS trademarks and https://hashkinetic.com marketplace rights reserved under Section 6 (TRADEMARKS.md, DECISIONS.md)."
     },
     {
       "id": "199",

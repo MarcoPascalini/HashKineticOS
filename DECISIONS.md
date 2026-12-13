@@ -160,3 +160,10 @@ and `mmtk-core` (MIT/Apache-2.0, Rust) for 039 (G03-D): retained in-tree `gc/` (
 `no_std` + `alloc`, generational nursery/old, cooperative safepoints, write barriers, remembered
 sets, bounded deferred finalization, pause/throughput metrics) so native kernel objects retain
 explicit ownership, with `mmtk-core` noted as a future candidate for full language VMs.
+
+## Core OS license and trademark reservation (198 / X-F)
+Selected **Apache License, Version 2.0** (`LICENSE`, Copyright 2026 Marco PASCALINI) as the
+core OS source license to maximize ecosystem adoption and commercial app/driver compatibility
+while keeping all **HashKinetic / HashKineticOS / HKOS** trademarks, logos, branding, and
+`https://hashkinetic.com` marketplace/developer-licensing services reserved under Apache-2.0
+Section 6 (`TRADEMARKS.md`).

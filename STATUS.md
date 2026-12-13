@@ -12,7 +12,7 @@ Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `ac2591b`:
 - **New pure kernel modules wired in `kernel/src/lib.rs`:** `release_qual` (Lane 11 Integrated Release Qualification), `research_exp` (Lane 15 isolated default-off research prototypes), and `hw_fallback` (non-blocking graceful hardware fallback registry covering all 14 optional hardware feature classes so the OS boots and runs smoothly without physical hardware).
 - **Host unit & regression tests:** `kernel` lib **618 passed, 0 failed, 2 ignored** (`cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/final-verify-test`); `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored** (`--test-threads=1`).
 - **Debug build & QEMU acceptance:** `.\scripts\build.ps1 -Profile debug` (`Built HKOS (debug).`), `.\test-boot.ps1 -NoBuild` (`PASS: desktop screenshot 1280x800`, `PASS: boot-512-4`, `PASS: boot-nohpet`), and `.\test-userspace.ps1 -NoBuild` (`PASS: userspace`).
-- **Overall ticket status (`docs/TICKET_STATUS.json`):** **268/268** software-eligible tickets `complete` (0 `open`, 0 `partial`); **23** physical-hardware/vendor tickets remain `blocked` with non-blocking `hw_fallback` implemented and verified.
+- **Overall ticket status (`docs/TICKET_STATUS.json`):** **269/269** software/policy-eligible tickets `complete` (0 `open`, 0 `partial`, including `198`/`X-F` Apache-2.0 `LICENSE` + `TRADEMARKS.md`); **22** physical-hardware/vendor/usability tickets remain `blocked` with non-blocking `hw_fallback` implemented and verified.
 
 ## Lane 01 — Build, packaging, dashboard, and regression gate (Tickets 001–012: 12/12 complete)
 
