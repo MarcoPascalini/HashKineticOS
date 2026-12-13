@@ -10,13 +10,24 @@ use alloc::{collections::BTreeMap, string::String, vec::Vec};
 /// Maximum length of a sanitized download filename in bytes.
 pub const MAX_DOWNLOAD_FILENAME_LEN: usize = 128;
 
-/// Official HashKineticOS website URL (default browser homepage).
+/// Official HashKineticOS website URL.
 pub const OFFICIAL_OS_WEBSITE: &str = "https://hashkinetic.com";
+
+/// Prebaked default web browser homepage URL.
+pub const DEFAULT_BROWSER_HOMEPAGE: &str = "https://www.youtube.com/@quantum-alchemy";
 
 /// Returns the validated HTTPS security `Origin` for [`OFFICIAL_OS_WEBSITE`].
 pub fn default_homepage_origin() -> Origin {
     let origin = Origin::parse(OFFICIAL_OS_WEBSITE)
         .expect("OFFICIAL_OS_WEBSITE must be a valid HTTPS origin");
+    debug_assert!(origin.is_secure());
+    origin
+}
+
+/// Returns the validated HTTPS security `Origin` for [`DEFAULT_BROWSER_HOMEPAGE`].
+pub fn default_browser_homepage_origin() -> Origin {
+    let origin = Origin::parse(DEFAULT_BROWSER_HOMEPAGE)
+        .expect("DEFAULT_BROWSER_HOMEPAGE must be a valid HTTPS origin");
     debug_assert!(origin.is_secure());
     origin
 }
@@ -494,6 +505,18 @@ mod tests {
         assert_eq!(home.port, 443);
         assert!(home.is_secure());
         let tab = TabProcess::spawn(99, home.clone(), TabSandboxCaps::isolated(4096, true)).unwrap();
+        assert_eq!(tab.check_navigation(&home), Ok(()));
+    }
+
+    #[test]
+    fn prebaked_browser_homepage_origin_is_validated_https() {
+        assert_eq!(DEFAULT_BROWSER_HOMEPAGE, "https://www.youtube.com/@quantum-alchemy");
+        let home = default_browser_homepage_origin();
+        assert_eq!(home.scheme, Scheme::Https);
+        assert_eq!(home.host, "www.youtube.com");
+        assert_eq!(home.port, 443);
+        assert!(home.is_secure());
+        let tab = TabProcess::spawn(100, home.clone(), TabSandboxCaps::isolated(4096, true)).unwrap();
         assert_eq!(tab.check_navigation(&home), Ok(()));
     }
 }
