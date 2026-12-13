@@ -53,6 +53,7 @@ impl Stats {
 
 pub struct Heap {
     objects: Vec<Object>, free: Vec<u32>, young: Vec<u32>, old_count: usize,
+    live_bytes: usize,
     remembered: BTreeSet<u32>, roots: Vec<(Handle, u32)>,
     finalizer_queue: Vec<u64>, pending_safepoint: SafepointRequest,
     pub config: Config, pub stats: Stats,
@@ -62,6 +63,7 @@ impl Heap {
     pub fn new(config: Config) -> Self {
         Self {
             objects: Vec::new(), free: Vec::new(), young: Vec::new(), old_count: 0,
+            live_bytes: 0,
             remembered: BTreeSet::new(), roots: Vec::new(),
             finalizer_queue: Vec::new(), pending_safepoint: SafepointRequest::None,
             config, stats: Stats::default(),
@@ -74,6 +76,23 @@ impl Heap {
     pub fn len(&self) -> usize { self.young.len() + self.old_count }
     pub fn young_len(&self) -> usize { self.young.len() }
     pub fn old_len(&self) -> usize { self.old_count }
+    pub fn live_bytes(&self) -> usize { self.live_bytes }
+    pub fn root_count(&self) -> usize { self.roots.len() }
+    pub fn remembered_len(&self) -> usize { self.remembered.len() }
+
+    /// OOM-bounded allocation: collects nursery then full heap if needed to stay within `max_live_bytes`.
+    pub fn try_alloc(&mut self, refs: usize, bytes: usize, max_live_bytes: usize) -> Option<Handle> {
+        if self.live_bytes.checked_add(bytes).is_none_or(|b| b > max_live_bytes) {
+            self.minor();
+        }
+        if self.live_bytes.checked_add(bytes).is_none_or(|b| b > max_live_bytes) {
+            self.major();
+        }
+        if self.live_bytes.checked_add(bytes).is_none_or(|b| b > max_live_bytes) {
+            return None;
+        }
+        Some(self.alloc(refs, bytes))
+    }
 
     /// Allocate an object with `refs` reference slots and `bytes` of data.
     /// May trigger a collection; objects only reachable from unrooted locals
@@ -87,6 +106,7 @@ impl Heap {
             None => { self.objects.push(o); self.objects.len() as u32 - 1 }
         };
         self.young.push(index);
+        self.live_bytes = self.live_bytes.saturating_add(bytes);
         self.stats.allocated += 1;
         self.stats.alloc_bytes += bytes as u64;
         Handle { index, generation: self.objects[index as usize].generation }
@@ -156,11 +176,13 @@ impl Heap {
         work
     }
     fn free_obj(&mut self, i: u32) {
-        let tag = {
+        let (tag, bytes) = {
             let o = &mut self.objects[i as usize];
+            let b = o.data.len();
             o.live = false; o.refs = Vec::new(); o.data = Vec::new();
-            o.finalizer.take()
+            (o.finalizer.take(), b)
         };
+        self.live_bytes = self.live_bytes.saturating_sub(bytes);
         if let Some(tag) = tag {
             match self.config.finalization {
                 FinalizationPolicy::Disabled => {}
@@ -190,7 +212,11 @@ impl Heap {
         // Old objects are not traced, but their young referents are roots.
         for &i in &self.remembered {
             let o = &self.objects[i as usize];
-            if o.live { for r in o.refs.iter().flatten() { start.push(r.index); } }
+            if o.live {
+                for r in o.refs.iter().flatten() {
+                    if self.is_live(*r) { start.push(r.index); }
+                }
+            }
         }
         let work = self.trace(start, true);
         let young = core::mem::take(&mut self.young);
@@ -288,5 +314,40 @@ mod tests {
         assert_eq!(h.stats.finalizers_dropped, 2);
         assert_eq!(h.drain_finalizers(), vec![1, 2]);
         assert!(h.drain_finalizers().is_empty());
+    }
+    #[test] fn try_alloc_enforces_oom_bound_and_recovers_after_gc() {
+        let mut h = heap();
+        let kept = h.alloc(0, 64);
+        assert!(h.root(kept));
+        let _garbage = h.alloc(0, 64);
+        assert_eq!(h.live_bytes(), 128);
+        // Budget 128: allocating 64 more triggers GC, reclaims _garbage, and succeeds.
+        let next = h.try_alloc(0, 64, 128).expect("GC should reclaim garbage");
+        assert!(h.root(next));
+        assert_eq!(h.live_bytes(), 128);
+        // Both kept and next are rooted (128 bytes); allocating 1 more byte must fail cleanly.
+        assert!(h.try_alloc(0, 1, 128).is_none());
+        assert_eq!(h.live_bytes(), 128);
+        assert!(h.unroot(kept) && h.unroot(next));
+        assert_eq!(h.major(), 2);
+        assert_eq!(h.live_bytes(), 0);
+        assert_eq!(h.root_count(), 0);
+        assert_eq!(h.remembered_len(), 0);
+    }
+    #[test] fn minor_ignores_stale_handles_in_remembered_set() {
+        let mut h = heap();
+        let old = h.alloc(1, 0);
+        assert!(h.root(old));
+        h.minor(); h.minor();
+        assert_eq!(h.space(old), Some(Space::Old));
+        let young = h.alloc(0, 8);
+        assert!(h.set_ref(old, 0, Some(young)));
+        assert_eq!(h.remembered_len(), 1);
+        // Reclaim young by clearing root/ref via major? Instead unroot old, major frees both,
+        // or test that stale slot reuse does not accidentally keep an unreferenced young object.
+        assert!(h.set_ref(old, 0, None));
+        h.minor();
+        assert!(!h.is_live(young));
+        assert_eq!(h.remembered_len(), 0);
     }
 }

@@ -9,6 +9,29 @@ pub fn system_snapshot(uid: u32) -> bool { uid == 0 }
 /// Shutting down or restarting affects every user, so only root may do it from a program.
 pub fn system_power(uid: u32) -> bool { uid == 0 }
 pub fn process_control(uid: u32, target_uid: u32) -> bool { uid == 0 || uid == target_uid }
+/// Enforce `/home/.hkos` root-only protection, reject `..` traversal, and isolate cross-user home paths (CORE-05).
+pub fn home_path_access(caller_uid: u32, path: &str, owner_uid: Option<u32>) -> bool {
+    if path.split('/').any(|seg| seg == "..") { return false; }
+    let trimmed = path.trim_end_matches('/');
+    if trimmed == "/home/.hkos" || trimmed.starts_with("/home/.hkos/") {
+        return caller_uid == 0;
+    }
+    if caller_uid == 0 { return true; }
+    match owner_uid {
+        Some(owner) => caller_uid == owner,
+        None => true,
+    }
+}
+/// Cross-user IPC endpoint access control (CORE-04 / CORE-05).
+pub fn ipc_endpoint_access(caller_uid: u32, endpoint_owner_uid: u32, world_accessible: bool) -> bool {
+    caller_uid == 0 || caller_uid == endpoint_owner_uid || world_accessible
+}
+/// Audit log inspection and management are restricted to root (CORE-04).
+pub fn audit_log_access(caller_uid: u32) -> bool { caller_uid == 0 }
+/// Priority floor is raise-only for non-root processes; root may set any priority.
+pub fn can_set_priority(caller_uid: u32, prio_floor: u8, target_prio: u8) -> bool {
+    caller_uid == 0 || target_prio >= prio_floor
+}
 
 #[cfg(test)] mod tests {
     use super::*;
@@ -27,5 +50,25 @@ pub fn process_control(uid: u32, target_uid: u32) -> bool { uid == 0 || uid == t
         assert!(!process_control(1000, 0));
         assert!(process_control(1000, 1000));
         assert!(process_control(0, 1001));
+    }
+    #[test] fn home_hkos_is_root_only_and_cross_user_home_is_isolated() {
+        assert!(!home_path_access(1000, "/home/.hkos", Some(1000)));
+        assert!(!home_path_access(1000, "/home/.hkos/login", Some(1000)));
+        assert!(home_path_access(0, "/home/.hkos/login", Some(0)));
+        assert!(!home_path_access(1000, "/home/alice/../.hkos/login", Some(1000)));
+        assert!(!home_path_access(1000, "/home/bob/notes.txt", Some(1001)));
+        assert!(home_path_access(1000, "/home/alice/notes.txt", Some(1000)));
+        assert!(home_path_access(0, "/home/bob/notes.txt", Some(1001)));
+    }
+    #[test] fn ipc_audit_and_priority_floor_enforced() {
+        assert!(!ipc_endpoint_access(1000, 1001, false));
+        assert!(ipc_endpoint_access(1000, 1001, true));
+        assert!(ipc_endpoint_access(1000, 1000, false));
+        assert!(ipc_endpoint_access(0, 1001, false));
+        assert!(!audit_log_access(1000));
+        assert!(audit_log_access(0));
+        assert!(!can_set_priority(1000, 1, 0));
+        assert!(can_set_priority(1000, 1, 1));
+        assert!(can_set_priority(0, 1, 0));
     }
 }

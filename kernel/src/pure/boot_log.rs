@@ -3,7 +3,7 @@
 //! The summary is rule-based and offline; optional AI help waits for HTTPS + a user-chosen provider.
 use alloc::{format, string::String, vec::Vec};
 
-const SECRET_WORDS: [&str; 6] = ["password", "passwd", "secret", "token", "private key", "key="];
+const SECRET_WORDS: [&str; 8] = ["password", "passwd", "secret", "token", "private key", "key=", "bearer ", "authorization:"];
 /// Replace everything after a secret-looking word with "[redacted]".
 pub fn redact(line: &str) -> String {
     match redact_cut(line) { Some(i) => format!("{}[redacted]", &line[..i]), None => String::from(line) }
@@ -22,8 +22,10 @@ pub fn is_duplicate_marker(line: &str) -> bool { line.starts_with("HKOS_BOOT_DET
 
 pub struct Finding { pub line: String, pub cause: &'static str, pub steps: &'static str }
 struct Rule { needle: &'static str, cause: &'static str, steps: &'static str }
-const RULES: [Rule; 9] = [
+const RULES: [Rule; 11] = [
     Rule { needle: "panic", cause: "The kernel stopped because of an internal error.", steps: "Save this log, note what you were doing, restart. If it repeats, boot the previous version or report the log." },
+    Rule { needle: "bar conflict", cause: "Two PCI devices or firmware memory regions claimed overlapping addresses.", steps: "Conflicting MMIO was refused for safety. Check BIOS/UEFI Above-4G Decoding or PCI resource settings and save this log." },
+    Rule { needle: "acpi fallback", cause: "Firmware ACPI tables were missing or malformed, so HKOS used safe fallback defaults.", steps: "Boot continues in safe mode. Update motherboard firmware if devices or power controls are missing." },
     Rule { needle: "random: degraded", cause: "No hardware random source (RDRAND/RDSEED) was found; only timing jitter is used.", steps: "Usually harmless in virtual machines. On a real PC enable the CPU random source in firmware; programs needing strong randomness are refused until then." },
     Rule { needle: "hkfs2 not mounted", cause: "No HKOS data disk was found, so files are kept only in memory this session.", steps: "Install HKOS or add a blank disk; save important files elsewhere before shutting down." },
     Rule { needle: "persist_none", cause: "No HKOS data disk was found, so files are kept only in memory this session.", steps: "Install HKOS or add a blank disk; save important files elsewhere before shutting down." },
@@ -63,7 +65,15 @@ pub fn export(stages: &[(&str, &str, String, String)], lines: &[String], dropped
     #[test] fn secrets_are_redacted() {
         assert_eq!(redact("login password=hunter2"), "login password[redacted]");
         assert_eq!(redact("wifi KEY=abc"), "wifi KEY=[redacted]");
+        assert_eq!(redact("http Authorization: Bearer xyz"), "http Authorization:[redacted]");
         assert_eq!(redact("Storage ready"), "Storage ready");
+    }
+    #[test] fn platform_recovery_rules_match() {
+        let log = ["pci: BAR conflict on 00:02.0", "acpi: ACPI fallback to legacy PIC"];
+        let f = summarize(log.iter().copied());
+        assert_eq!(f.len(), 2);
+        assert!(f[0].cause.contains("PCI"));
+        assert!(f[1].cause.contains("ACPI"));
     }
     #[test] fn readable_stage_markers_are_not_duplicated() { assert!(is_duplicate_marker("HKOS_BOOT_STAGE step=Shell")); assert!(!is_duplicate_marker("HKOS_NIC none")); }
     #[test] fn summary_explains_known_problems_once() {

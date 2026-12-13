@@ -150,21 +150,33 @@ impl BridgeWindows {
         let io = if (io_base_lo & 0xF) <= 1 && (io_limit_lo & 0xF) <= 1 {
             let base = u64::from(io_base_lo & 0xF0) << 8;
             let limit = (u64::from(io_limit_lo & 0xF0) << 8) | 0xFFF;
-            (base <= limit && (base != 0 || limit != 0xFFF)).then_some((base, limit + 1))
+            if base <= limit && (base != 0 || limit != 0xFFF) {
+                limit.checked_add(1).map(|end| (base, end))
+            } else {
+                None
+            }
         } else {
             None
         };
 
         let mem_base = u64::from((reg20 & 0xFFF0) as u32) << 16;
         let mem_limit = (u64::from(((reg20 >> 16) & 0xFFF0) as u32) << 16) | 0xF_FFFF;
-        let mem = (mem_base <= mem_limit).then_some((mem_base, mem_limit + 1));
+        let mem = if mem_base <= mem_limit {
+            mem_limit.checked_add(1).map(|end| (mem_base, end))
+        } else {
+            None
+        };
 
         let p_base_lo = (reg24 & 0xFFF0) as u64;
         let p_limit_lo = ((reg24 >> 16) & 0xFFF0) as u64;
         let is_64 = (reg24 & 0xF) == 1 && ((reg24 >> 16) & 0xF) == 1;
         let p_base = (if is_64 { u64::from(reg28) << 32 } else { 0 }) | (p_base_lo << 16);
         let p_limit = (if is_64 { u64::from(reg2c) << 32 } else { 0 }) | (p_limit_lo << 16) | 0xF_FFFF;
-        let pref = (p_base <= p_limit).then_some((p_base, p_limit + 1));
+        let pref = if p_base <= p_limit {
+            p_limit.checked_add(1).map(|end| (p_base, end))
+        } else {
+            None
+        };
 
         Self { io, mem, pref }
     }
@@ -263,9 +275,20 @@ impl ResourceRegistry {
         let mut rec = FunctionRecord::empty(owner);
         rec.trusted = true;
 
-        // Validate intra-function consistency and RAM bounds.
+        // Validate intra-function consistency, 64-bit BAR slot reservation, and RAM bounds.
+        let mut occupied_slots = [false; 6];
         for ext in extents {
-            if ext.bar_index >= 6 || rec.extents[ext.bar_index as usize].is_some() {
+            let idx = ext.bar_index as usize;
+            let is_mem64 = matches!(ext.kind, BarKind::Mem64);
+            if ext.bar_index >= 6
+                || (is_mem64 && ext.bar_index >= 5)
+                || occupied_slots[idx]
+                || (is_mem64 && occupied_slots[idx + 1])
+                || ext.base == 0
+                || ext.size == 0
+                || !ext.size.is_power_of_two()
+                || (ext.base & (ext.size - 1)) != 0
+            {
                 rec.conflict = true;
                 self.record_conflict(owner, ext.bar_index, ConflictKind::IntraFunctionOverlap);
                 continue;
@@ -287,7 +310,11 @@ impl ResourceRegistry {
                     self.record_conflict(owner, ext.bar_index, ConflictKind::IntraFunctionOverlap);
                 }
             }
-            rec.extents[ext.bar_index as usize] = Some(*ext);
+            occupied_slots[idx] = true;
+            if is_mem64 {
+                occupied_slots[idx + 1] = true;
+            }
+            rec.extents[idx] = Some(*ext);
         }
 
         // Cross-device overlap check against all previously registered functions.
@@ -327,6 +354,22 @@ impl ResourceRegistry {
             }
         }
         self.record_conflict(owner, bar_index, ConflictKind::BridgeWindowViolation);
+    }
+
+    /// Validate all registered extents of `owner` against upstream bridge forwarding windows.
+    /// Marks any out-of-window BAR as a `BridgeWindowViolation` and returns `false` on violation.
+    pub fn validate_bridge_windows(&mut self, owner: MsiOwner, windows: &BridgeWindows) -> bool {
+        let Some(exts) = self.extents_of(owner) else {
+            return false;
+        };
+        let mut ok = true;
+        for ext in exts.iter().flatten() {
+            if !windows.contains(ext) {
+                self.mark_bridge_violation(owner, ext.bar_index);
+                ok = false;
+            }
+        }
+        ok
     }
 
     /// Exclusively claim a PCI function for a driver. Fails if already claimed by another driver.
@@ -531,5 +574,39 @@ mod tests {
         assert_eq!(reg.authorize_msix_mmio(dev, "intruder", &cap), None);
         assert!(reg.release_owner(dev, "virtio"));
         assert_eq!(reg.authorize_msix_mmio(dev, "virtio", &cap), None);
+    }
+
+    #[test]
+    fn mem64_slot_collision_and_malformed_extent_rejected() {
+        let mut reg = ResourceRegistry::new();
+        let dev = MsiOwner::new(0, 0, 4, 0).unwrap();
+        let mem64 = ResourceExtent { bar_index: 0, kind: BarKind::Mem64, base: 0x1_0000_0000, size: 0x1_0000, prefetchable: true };
+        let colliding_slot = ResourceExtent { bar_index: 1, kind: BarKind::Mem32, base: 0xFE10_0000, size: 0x1000, prefetchable: false };
+        assert!(!reg.register_extents(dev, &[mem64, colliding_slot], &[]));
+        assert!(reg.has_conflict(dev));
+
+        let dev2 = MsiOwner::new(0, 0, 5, 0).unwrap();
+        let unaligned = ResourceExtent { bar_index: 0, kind: BarKind::Mem32, base: 0xFE00_1000, size: 0x4000, prefetchable: false };
+        assert!(!reg.register_extents(dev2, &[unaligned], &[]));
+        assert!(reg.has_conflict(dev2));
+    }
+
+    #[test]
+    fn bridge_window_overflow_and_containment_enforcement() {
+        // Max 64-bit prefetchable limit (u64::MAX) must not panic on +1.
+        let bw_max = BridgeWindows::decode(0, 0x0000_FFF0, 0xFFF1_0001, 0, u32::MAX);
+        assert_eq!(bw_max.pref, None);
+
+        let bw = BridgeWindows::decode(0xE0D0, 0xFEB0_FE00, 0xF011_F001, 0x1, 0x1);
+        let mut reg = ResourceRegistry::new();
+        let dev = MsiOwner::new(0, 2, 0, 0).unwrap();
+        let out_of_window = ResourceExtent { bar_index: 0, kind: BarKind::Mem32, base: 0xFD00_0000, size: 0x4000, prefetchable: false };
+        assert!(reg.register_extents(dev, &[out_of_window], &[]));
+        assert!(reg.claim_owner(dev, "xhci"));
+        assert!(!reg.validate_bridge_windows(dev, &bw));
+        assert!(reg.has_conflict(dev));
+        assert_eq!(reg.authorize_mmio(dev, "xhci", 0), None);
+        let cap = MsixCap { offset: 0x50, table_size: 4, table_bar: 0, table_offset: 0x1000, pba_bar: 0, pba_offset: 0x2000 };
+        assert_eq!(reg.authorize_msix_mmio(dev, "xhci", &cap), None);
     }
 }

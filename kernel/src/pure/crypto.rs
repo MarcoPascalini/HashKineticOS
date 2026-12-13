@@ -9,6 +9,15 @@ use sha2::Digest;
 
 pub const PROVIDER_VERSION: u32 = 1;
 
+/// Securely clear sensitive key or secret bytes in place using volatile writes + compiler fence.
+pub fn zeroize_bytes(buf: &mut [u8]) {
+    for b in buf.iter_mut() {
+        // SAFETY: `b` is a valid, aligned, uniquely borrowed byte in `buf`.
+        unsafe { core::ptr::write_volatile(b, 0); }
+    }
+    core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
+}
+
 pub fn sha256(d: &[u8]) -> [u8; 32] { sha2::Sha256::digest(d).into() }
 pub fn hmac_sha256(key: &[u8], d: &[u8]) -> [u8; 32] {
     let mut m = <hmac::Hmac<sha2::Sha256> as Mac>::new_from_slice(key).expect("any key length"); m.update(d); m.finalize().into_bytes().into()
@@ -21,11 +30,25 @@ pub fn ed25519_verify(public: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
 }
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool { a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0 }
 
-/// ChaCha20 DRBG: every output request rekeys from the keystream.
+/// ChaCha20 DRBG: every output request rekeys from the keystream and zeroizes key material on drop.
 pub struct Drbg { key: [u8; 32], counter: u64 }
+impl Drop for Drbg {
+    fn drop(&mut self) {
+        zeroize_bytes(&mut self.key);
+        self.counter = 0;
+    }
+}
 impl Drbg {
     pub fn new(seed: &[u8]) -> Drbg { Drbg { key: sha256(seed), counter: 0 } }
-    pub fn reseed(&mut self, entropy: &[u8]) { let mut b = [0u8; 64]; b[..32].copy_from_slice(&self.key); let h = sha256(entropy); b[32..].copy_from_slice(&h); self.key = sha256(&b); }
+    pub fn reseed(&mut self, entropy: &[u8]) {
+        let mut b = [0u8; 64];
+        b[..32].copy_from_slice(&self.key);
+        let mut h = sha256(entropy);
+        b[32..].copy_from_slice(&h);
+        self.key = sha256(&b);
+        zeroize_bytes(&mut b);
+        zeroize_bytes(&mut h);
+    }
     pub fn fill(&mut self, out: &mut [u8]) {
         self.counter += 1;
         let mut nonce = [0u8; 12]; nonce[..8].copy_from_slice(&self.counter.to_le_bytes());
@@ -33,6 +56,70 @@ impl Drbg {
         let mut nk = [0u8; 32]; c.apply_keystream(&mut nk);
         out.fill(0); c.apply_keystream(out);
         self.key = nk;
+        zeroize_bytes(&mut nk);
+    }
+}
+
+/// Fail-closed entropy quality classification (G07-D).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntropyQuality { Uninitialized, DegradedTimingOnly, SeededHardware }
+
+/// Minimum hardware entropy sample length (256 bits) required to seed or reseed.
+pub const MIN_HW_ENTROPY_BYTES: usize = 32;
+
+/// Reject obviously stuck or insufficient hardware entropy samples.
+pub fn entropy_sample_healthy(sample: &[u8]) -> bool {
+    if sample.len() < MIN_HW_ENTROPY_BYTES { return false; }
+    let first = sample[0];
+    sample.iter().any(|&b| b != first)
+}
+
+/// Fail-closed DRBG wrapper that refuses to emit cryptographic secrets when
+/// uninitialized, in timing-only degraded mode, or past its reseed threshold.
+pub struct FailClosedDrbg {
+    drbg: Option<Drbg>,
+    quality: EntropyQuality,
+    bytes_since_reseed: usize,
+    reseed_limit: usize,
+}
+impl FailClosedDrbg {
+    pub fn new(reseed_limit: usize) -> Self {
+        Self { drbg: None, quality: EntropyQuality::Uninitialized, bytes_since_reseed: 0, reseed_limit: reseed_limit.max(32) }
+    }
+    pub fn quality(&self) -> EntropyQuality { self.quality }
+    pub fn seed_degraded(&mut self, timing: &[u8]) {
+        if self.quality == EntropyQuality::SeededHardware { return; }
+        self.drbg = Some(Drbg::new(timing));
+        self.quality = EntropyQuality::DegradedTimingOnly;
+    }
+    pub fn seed_hardware(&mut self, hw_entropy: &[u8]) -> Result<(), &'static str> {
+        if !entropy_sample_healthy(hw_entropy) { return Err("hardware entropy failed health check"); }
+        match &mut self.drbg {
+            Some(d) => d.reseed(hw_entropy),
+            None => self.drbg = Some(Drbg::new(hw_entropy)),
+        }
+        self.quality = EntropyQuality::SeededHardware;
+        self.bytes_since_reseed = 0;
+        Ok(())
+    }
+    pub fn reseed_hardware(&mut self, hw_entropy: &[u8]) -> Result<(), &'static str> {
+        self.seed_hardware(hw_entropy)
+    }
+    pub fn fill_secret(&mut self, out: &mut [u8]) -> Result<(), &'static str> {
+        zeroize_bytes(out);
+        if self.quality != EntropyQuality::SeededHardware {
+            return Err(match self.quality {
+                EntropyQuality::Uninitialized => "entropy uninitialized",
+                EntropyQuality::DegradedTimingOnly => "entropy degraded",
+                EntropyQuality::SeededHardware => unreachable!(),
+            });
+        }
+        let next = self.bytes_since_reseed.checked_add(out.len()).ok_or("reseed required")?;
+        if next > self.reseed_limit { return Err("reseed required"); }
+        let d = self.drbg.as_mut().ok_or("entropy uninitialized")?;
+        d.fill(out);
+        self.bytes_since_reseed = next;
+        Ok(())
     }
 }
 
@@ -111,6 +198,56 @@ mod tests {
         xts(&k, 5, &mut a, false); assert_eq!(a, [7u8; 512]);
     }
     #[test] fn ct_eq_works() { assert!(ct_eq(b"abc", b"abc")); assert!(!ct_eq(b"abc", b"abd")); assert!(!ct_eq(b"ab", b"abc")); }
+    #[test] fn zeroize_bytes_clears_secret_material() {
+        let mut secret = [0xA5u8; 32];
+        zeroize_bytes(&mut secret);
+        assert_eq!(secret, [0u8; 32]);
+    }
+    #[test] fn fail_closed_drbg_enforces_hardware_seed_and_reseed_limits() {
+        let mut rng = FailClosedDrbg::new(64);
+        let mut out = [0xFFu8; 32];
+        // Uninitialized must fail closed and clear output buffer.
+        assert_eq!(rng.fill_secret(&mut out), Err("entropy uninitialized"));
+        assert_eq!(out, [0u8; 32]);
+        // Degraded timing-only mode must still fail closed for secrets.
+        rng.seed_degraded(b"tsc-jitter-only");
+        assert_eq!(rng.quality(), EntropyQuality::DegradedTimingOnly);
+        out.fill(0xCC);
+        assert_eq!(rng.fill_secret(&mut out), Err("entropy degraded"));
+        assert_eq!(out, [0u8; 32]);
+        // Stuck or short hardware entropy samples are rejected.
+        assert!(rng.seed_hardware(&[0u8; 32]).is_err());
+        assert!(rng.seed_hardware(&[0xFFu8; 32]).is_err());
+        assert!(rng.seed_hardware(b"too-short").is_err());
+        assert_eq!(rng.quality(), EntropyQuality::DegradedTimingOnly);
+        // Healthy hardware entropy enables secret generation up to reseed_limit.
+        let mut hw = [0u8; 32];
+        for (i, b) in hw.iter_mut().enumerate() { *b = i as u8; }
+        assert_eq!(rng.seed_hardware(&hw), Ok(()));
+        assert_eq!(rng.quality(), EntropyQuality::SeededHardware);
+        let mut a = [0u8; 32]; let mut b = [0u8; 32];
+        assert_eq!(rng.fill_secret(&mut a), Ok(()));
+        assert_eq!(rng.fill_secret(&mut b), Ok(()));
+        assert_ne!(a, b);
+        // Exceeding reseed_limit fails closed until a healthy reseed succeeds.
+        let mut c = [0xAAu8; 32];
+        assert_eq!(rng.fill_secret(&mut c), Err("reseed required"));
+        assert_eq!(c, [0u8; 32]);
+        assert!(rng.reseed_hardware(&[0u8; 32]).is_err());
+        assert_eq!(rng.fill_secret(&mut c), Err("reseed required"));
+        hw[0] ^= 0x55;
+        assert_eq!(rng.reseed_hardware(&hw), Ok(()));
+        assert_eq!(rng.fill_secret(&mut c), Ok(()));
+    }
+    #[test] fn ed25519_rejects_bad_key_and_tampered_message() {
+        let pk = hex32("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+        let mut sig = [0u8; 64];
+        sig[..32].copy_from_slice(&hex32("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"));
+        sig[32..].copy_from_slice(&hex32("5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"));
+        assert!(!ed25519_verify(&pk, b"tampered", &sig));
+        let mut bad_pk = pk; bad_pk[0] ^= 1;
+        assert!(!ed25519_verify(&bad_pk, b"", &sig));
+    }
 }
 
 fn hex32(s: &str) -> [u8; 32] { let mut o = [0u8; 32]; for i in 0..32 { o[i] = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).unwrap_or(0); } o }

@@ -43,6 +43,241 @@ pub fn persistent_path(path: &str) -> bool {
         && path.split('/').skip(1).all(|p| !p.is_empty() && p != "." && p != "..")
 }
 
+// --- FS-10 (050): Disk management & partition table health ---
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartitionExtent {
+    pub id: u32,
+    pub first_lba: u64,
+    pub last_lba: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartitionHealth {
+    Healthy,
+    InvalidRange(u32),
+    OutOfBounds(u32),
+    Overlapping(u32, u32),
+    Misaligned(u32),
+}
+
+/// Validate a partition table for bounds, range validity, pairwise non-overlap,
+/// and optional 4 KiB (8-sector) alignment.
+pub fn validate_partition_table(
+    extents: &[PartitionExtent],
+    disk_sectors: u64,
+    require_4k_align: bool,
+) -> PartitionHealth {
+    for p in extents {
+        if p.first_lba > p.last_lba {
+            return PartitionHealth::InvalidRange(p.id);
+        }
+        if partition_sectors(p.first_lba, p.last_lba, disk_sectors).is_none() {
+            return PartitionHealth::OutOfBounds(p.id);
+        }
+        if require_4k_align && p.first_lba % 8 != 0 {
+            return PartitionHealth::Misaligned(p.id);
+        }
+    }
+    for i in 0..extents.len() {
+        for j in (i + 1)..extents.len() {
+            let a = extents[i];
+            let b = extents[j];
+            if a.first_lba <= b.last_lba && b.first_lba <= a.last_lba {
+                return PartitionHealth::Overlapping(a.id, b.id);
+            }
+        }
+    }
+    PartitionHealth::Healthy
+}
+
+// --- FS-11 (051): Persistence selection & flush durability ---
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PersistCandidate {
+    pub disk_id: u32,
+    pub is_usb: bool,
+    pub is_live_media: bool,
+    pub has_hkfs2: bool,
+    pub is_blank: bool,
+    pub capacity_bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PersistVerdict {
+    Selected(u32),
+    NoneEligible,
+}
+
+/// Select the safest persistence target: never live media, never USB unless
+/// explicitly allowed, and always prefer an existing HKFS2 volume over a blank
+/// disk to prevent accidental reformat.
+pub fn select_persistence_disk(
+    candidates: &[PersistCandidate],
+    allow_usb: bool,
+) -> PersistVerdict {
+    let mut best_existing: Option<u32> = None;
+    let mut best_blank: Option<u32> = None;
+    for c in candidates {
+        if c.is_live_media || c.capacity_bytes == 0 || (c.is_usb && !allow_usb) {
+            continue;
+        }
+        if c.has_hkfs2 {
+            best_existing = Some(best_existing.map_or(c.disk_id, |b| b.min(c.disk_id)));
+        } else if c.is_blank {
+            best_blank = Some(best_blank.map_or(c.disk_id, |b| b.min(c.disk_id)));
+        }
+    }
+    match best_existing.or(best_blank) {
+        Some(id) => PersistVerdict::Selected(id),
+        None => PersistVerdict::NoneEligible,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlushStage {
+    Data,
+    Journal,
+    Metadata,
+    DeviceFlush,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommitOutcome {
+    Committed,
+    Poisoned(FlushStage),
+}
+
+/// Enforce strict ordered commit durability: any failure poisons the session at
+/// the first failing stage so sync records are never published on partial writes.
+pub fn verify_durable_commit(
+    data_ok: bool,
+    journal_ok: bool,
+    metadata_ok: bool,
+    flush_ok: bool,
+) -> CommitOutcome {
+    if !data_ok {
+        return CommitOutcome::Poisoned(FlushStage::Data);
+    }
+    if !journal_ok {
+        return CommitOutcome::Poisoned(FlushStage::Journal);
+    }
+    if !metadata_ok {
+        return CommitOutcome::Poisoned(FlushStage::Metadata);
+    }
+    if !flush_ok {
+        return CommitOutcome::Poisoned(FlushStage::DeviceFlush);
+    }
+    CommitOutcome::Committed
+}
+
+// --- G04-C (053): Device removal safety & foreign-filesystem fallback ---
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceState {
+    Online,
+    Quiescing,
+    Removed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemovalAction {
+    AllowIo,
+    RefuseIoDrain,
+    FenceAndAbort,
+}
+
+/// Fail-closed guard for hot-unplug / surprise device removal (USB MSC, VirtIO).
+pub fn device_removal_guard(
+    state: DeviceState,
+    inflight_writes: u32,
+    dirty_pages: u32,
+) -> RemovalAction {
+    match state {
+        DeviceState::Online => RemovalAction::AllowIo,
+        DeviceState::Quiescing => RemovalAction::RefuseIoDrain,
+        DeviceState::Removed => {
+            if inflight_writes > 0 || dirty_pages > 0 {
+                RemovalAction::FenceAndAbort
+            } else {
+                RemovalAction::RefuseIoDrain
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FsProbeKind {
+    Hkfs2,
+    Fat32,
+    Ext4,
+    Ntfs,
+    Btrfs,
+    Xfs,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForeignFallback {
+    NativeReadWrite,
+    ReadOnlyFallback,
+    RefuseUnsupported,
+}
+
+/// Foreign filesystem mount policy: HKFS2 is native R/W; FAT32/ext4/NTFS fall
+/// back to read-only by default; Btrfs/XFS remain refused until qualified.
+pub fn foreign_fs_policy(kind: FsProbeKind) -> ForeignFallback {
+    match kind {
+        FsProbeKind::Hkfs2 => ForeignFallback::NativeReadWrite,
+        FsProbeKind::Fat32 | FsProbeKind::Ext4 | FsProbeKind::Ntfs => {
+            ForeignFallback::ReadOnlyFallback
+        }
+        FsProbeKind::Btrfs | FsProbeKind::Xfs | FsProbeKind::Unknown => {
+            ForeignFallback::RefuseUnsupported
+        }
+    }
+}
+
+// --- VB-04 (055): VirtualBox & controller disk safety checks ---
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControllerKind {
+    AhciIch9,
+    IdePiix4,
+    VirtioBlk,
+    Nvme,
+    UsbMsc,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControllerSafety {
+    Supported,
+    UnsupportedController,
+    UnsupportedBlockSize(u32),
+    FlushRequired,
+}
+
+/// Validate VirtualBox (ICH9 AHCI / PIIX4 IDE) and standard storage controllers
+/// against the 512-byte sector and cache-flush durability contract.
+pub fn validate_controller_disk(
+    kind: ControllerKind,
+    logical_block_bytes: u32,
+    supports_flush: bool,
+    sectors: u64,
+) -> ControllerSafety {
+    if matches!(kind, ControllerKind::Unknown) || sectors == 0 {
+        return ControllerSafety::UnsupportedController;
+    }
+    if logical_block_bytes != 512 {
+        return ControllerSafety::UnsupportedBlockSize(logical_block_bytes);
+    }
+    if !supports_flush {
+        return ControllerSafety::FlushRequired;
+    }
+    ControllerSafety::Supported
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,5 +322,70 @@ mod tests {
         for path in ["/bin/init", "/home/../bin/init", "/home//file", "/home/user\0/file", "/home/user\\..\\bin", "/homeevil/a"] {
             assert!(!persistent_path(path), "{path:?}");
         }
+    }
+
+    #[test] fn fs10_partition_table_health_detects_overlap_bounds_and_alignment() {
+        let healthy = [
+            PartitionExtent { id: 1, first_lba: 2048, last_lba: 4095 },
+            PartitionExtent { id: 2, first_lba: 4096, last_lba: 8191 },
+        ];
+        assert_eq!(validate_partition_table(&healthy, 8192, true), PartitionHealth::Healthy);
+
+        let overlap = [
+            PartitionExtent { id: 1, first_lba: 2048, last_lba: 4096 },
+            PartitionExtent { id: 2, first_lba: 4096, last_lba: 8191 },
+        ];
+        assert_eq!(validate_partition_table(&overlap, 8192, true), PartitionHealth::Overlapping(1, 2));
+
+        let oob = [PartitionExtent { id: 3, first_lba: 2048, last_lba: 8192 }];
+        assert_eq!(validate_partition_table(&oob, 8192, true), PartitionHealth::OutOfBounds(3));
+
+        let misaligned = [PartitionExtent { id: 4, first_lba: 2049, last_lba: 4095 }];
+        assert_eq!(validate_partition_table(&misaligned, 8192, true), PartitionHealth::Misaligned(4));
+        assert_eq!(validate_partition_table(&misaligned, 8192, false), PartitionHealth::Healthy);
+    }
+
+    #[test] fn fs11_persistence_selection_and_flush_durability() {
+        let cands = [
+            PersistCandidate { disk_id: 0, is_usb: false, is_live_media: true, has_hkfs2: true, is_blank: false, capacity_bytes: 1 << 30 },
+            PersistCandidate { disk_id: 1, is_usb: true, is_live_media: false, has_hkfs2: true, is_blank: false, capacity_bytes: 1 << 30 },
+            PersistCandidate { disk_id: 2, is_usb: false, is_live_media: false, has_hkfs2: false, is_blank: true, capacity_bytes: 1 << 30 },
+            PersistCandidate { disk_id: 3, is_usb: false, is_live_media: false, has_hkfs2: true, is_blank: false, capacity_bytes: 1 << 30 },
+        ];
+        // Live media ignored, USB ignored when allow_usb=false, existing HKFS2 (3) preferred over blank (2).
+        assert_eq!(select_persistence_disk(&cands, false), PersistVerdict::Selected(3));
+        // When USB is allowed, lowest existing HKFS2 (1) is selected.
+        assert_eq!(select_persistence_disk(&cands, true), PersistVerdict::Selected(1));
+
+        assert_eq!(verify_durable_commit(true, true, true, true), CommitOutcome::Committed);
+        assert_eq!(verify_durable_commit(false, true, true, true), CommitOutcome::Poisoned(FlushStage::Data));
+        assert_eq!(verify_durable_commit(true, false, true, true), CommitOutcome::Poisoned(FlushStage::Journal));
+        assert_eq!(verify_durable_commit(true, true, false, true), CommitOutcome::Poisoned(FlushStage::Metadata));
+        assert_eq!(verify_durable_commit(true, true, true, false), CommitOutcome::Poisoned(FlushStage::DeviceFlush));
+    }
+
+    #[test] fn g04c_device_removal_and_foreign_fs_fallback() {
+        assert_eq!(device_removal_guard(DeviceState::Online, 2, 4), RemovalAction::AllowIo);
+        assert_eq!(device_removal_guard(DeviceState::Quiescing, 0, 0), RemovalAction::RefuseIoDrain);
+        assert_eq!(device_removal_guard(DeviceState::Removed, 0, 0), RemovalAction::RefuseIoDrain);
+        assert_eq!(device_removal_guard(DeviceState::Removed, 1, 0), RemovalAction::FenceAndAbort);
+        assert_eq!(device_removal_guard(DeviceState::Removed, 0, 3), RemovalAction::FenceAndAbort);
+
+        assert_eq!(foreign_fs_policy(FsProbeKind::Hkfs2), ForeignFallback::NativeReadWrite);
+        assert_eq!(foreign_fs_policy(FsProbeKind::Fat32), ForeignFallback::ReadOnlyFallback);
+        assert_eq!(foreign_fs_policy(FsProbeKind::Ext4), ForeignFallback::ReadOnlyFallback);
+        assert_eq!(foreign_fs_policy(FsProbeKind::Ntfs), ForeignFallback::ReadOnlyFallback);
+        assert_eq!(foreign_fs_policy(FsProbeKind::Btrfs), ForeignFallback::RefuseUnsupported);
+        assert_eq!(foreign_fs_policy(FsProbeKind::Xfs), ForeignFallback::RefuseUnsupported);
+    }
+
+    #[test] fn vb04_virtualbox_and_controller_disk_safety() {
+        assert_eq!(validate_controller_disk(ControllerKind::AhciIch9, 512, true, 65536), ControllerSafety::Supported);
+        assert_eq!(validate_controller_disk(ControllerKind::IdePiix4, 512, true, 65536), ControllerSafety::Supported);
+        assert_eq!(validate_controller_disk(ControllerKind::VirtioBlk, 512, true, 65536), ControllerSafety::Supported);
+        assert_eq!(validate_controller_disk(ControllerKind::AhciIch9, 4096, true, 65536), ControllerSafety::UnsupportedBlockSize(4096));
+        assert_eq!(validate_controller_disk(ControllerKind::IdePiix4, 512, false, 65536), ControllerSafety::FlushRequired);
+        assert_eq!(validate_controller_disk(ControllerKind::Unknown, 512, true, 65536), ControllerSafety::UnsupportedController);
+        assert_eq!(validate_controller_disk(ControllerKind::Nvme, 512, true, 0), ControllerSafety::UnsupportedController);
     }
 }

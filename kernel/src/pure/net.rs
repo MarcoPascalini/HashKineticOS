@@ -380,3 +380,126 @@ pub mod tcp {
         }
     }
 }
+
+/// Bounded default-deny inbound packet filter and malformed-packet rejector (CORE-04 / G07-A).
+pub mod firewall {
+    use super::{parse_udp, tcp, Ip, Ipv4};
+    use alloc::vec::Vec;
+
+    pub const MAX_RULES: usize = 64;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Action { Allow, Drop }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Proto { Any, Icmp, Tcp, Udp }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Rule {
+        pub proto: Proto,
+        pub src_prefix: Ip,
+        pub src_prefix_len: u8,
+        pub dst_port: Option<u16>,
+        pub action: Action,
+    }
+
+    pub struct Firewall {
+        rules: Vec<Rule>,
+        default_inbound: Action,
+    }
+
+    fn prefix_match(ip: Ip, prefix: Ip, prefix_len: u8) -> bool {
+        if prefix_len == 0 { return true; }
+        let mask = u32::MAX << (32 - prefix_len.min(32) as u32);
+        (u32::from_be_bytes(ip) & mask) == (u32::from_be_bytes(prefix) & mask)
+    }
+
+    fn is_bogon_source(ip: Ip) -> bool {
+        ip[0] == 0 || ip[0] >= 224 || ip == [255, 255, 255, 255]
+    }
+
+    fn tcp_flags_malformed(flags: u8) -> bool {
+        let low = flags & 0x3f;
+        if low == 0 { return true; } // Null scan
+        if (flags & (tcp::SYN | tcp::FIN)) == (tcp::SYN | tcp::FIN) { return true; }
+        if (flags & (tcp::SYN | tcp::RST)) == (tcp::SYN | tcp::RST) { return true; }
+        false
+    }
+
+    impl Firewall {
+        pub fn default_deny() -> Self { Self { rules: Vec::new(), default_inbound: Action::Drop } }
+        pub fn len(&self) -> usize { self.rules.len() }
+        pub fn is_empty(&self) -> bool { self.rules.is_empty() }
+        pub fn add_rule(&mut self, rule: Rule) -> bool {
+            if rule.src_prefix_len > 32 || self.rules.len() >= MAX_RULES { return false; }
+            self.rules.push(rule);
+            true
+        }
+        pub fn evaluate_ipv4(&self, pkt: &Ipv4<'_>) -> Action {
+            if is_bogon_source(pkt.src) { return Action::Drop; }
+            let (proto, dst_port) = match pkt.proto {
+                1 => {
+                    if pkt.payload.len() < 8 { return Action::Drop; }
+                    (Proto::Icmp, None)
+                }
+                6 => {
+                    if pkt.payload.len() < 20 { return Action::Drop; }
+                    let hl = (pkt.payload[12] >> 4) as usize * 4;
+                    if hl < 20 || hl > pkt.payload.len() || tcp_flags_malformed(pkt.payload[13]) { return Action::Drop; }
+                    (Proto::Tcp, Some(u16::from_be_bytes([pkt.payload[2], pkt.payload[3]])))
+                }
+                17 => {
+                    let Some((_, dport, _)) = parse_udp(pkt.payload) else { return Action::Drop; };
+                    (Proto::Udp, Some(dport))
+                }
+                _ => return Action::Drop,
+            };
+            for r in &self.rules {
+                let proto_ok = r.proto == Proto::Any || r.proto == proto;
+                let src_ok = prefix_match(pkt.src, r.src_prefix, r.src_prefix_len);
+                let port_ok = r.dst_port.map_or(true, |p| dst_port == Some(p));
+                if proto_ok && src_ok && port_ok { return r.action; }
+            }
+            self.default_inbound
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use super::super::{icmp_echo, ipv4, parse_ipv4, udp};
+
+        #[test] fn default_deny_and_rule_matching() {
+            let mut fw = Firewall::default_deny();
+            let raw = ipv4([10, 0, 2, 2], [10, 0, 2, 15], 17, 1, &udp(53, 53000, b"hi"));
+            let pkt = parse_ipv4(&raw).unwrap();
+            assert_eq!(fw.evaluate_ipv4(&pkt), Action::Drop);
+            assert!(fw.add_rule(Rule { proto: Proto::Udp, src_prefix: [10, 0, 2, 0], src_prefix_len: 24, dst_port: Some(53000), action: Action::Allow }));
+            assert_eq!(fw.evaluate_ipv4(&pkt), Action::Allow);
+        }
+        #[test] fn rejects_bogon_sources_and_malformed_tcp_flags() {
+            let mut fw = Firewall::default_deny();
+            assert!(fw.add_rule(Rule { proto: Proto::Any, src_prefix: [0, 0, 0, 0], src_prefix_len: 0, dst_port: None, action: Action::Allow }));
+            // Multicast source is dropped even with an allow-all rule.
+            let bogon = ipv4([224, 0, 0, 1], [10, 0, 2, 15], 1, 1, &icmp_echo(8, 1, 1, b"x"));
+            assert_eq!(fw.evaluate_ipv4(&parse_ipv4(&bogon).unwrap()), Action::Drop);
+            // SYN+FIN malformed TCP flags are dropped.
+            let syn_fin = tcp::build([10, 0, 2, 2], [10, 0, 2, 15], &tcp::Seg { sport: 1234, dport: 443, seq: 1, ack: 0, flags: tcp::SYN | tcp::FIN, window: 1024, data: &[], mss: None });
+            let raw = ipv4([10, 0, 2, 2], [10, 0, 2, 15], 6, 2, &syn_fin);
+            assert_eq!(fw.evaluate_ipv4(&parse_ipv4(&raw).unwrap()), Action::Drop);
+            // Valid SYN is allowed by the rule.
+            let syn = tcp::build([10, 0, 2, 2], [10, 0, 2, 15], &tcp::Seg { sport: 1234, dport: 443, seq: 1, ack: 0, flags: tcp::SYN, window: 1024, data: &[], mss: None });
+            let raw_ok = ipv4([10, 0, 2, 2], [10, 0, 2, 15], 6, 3, &syn);
+            assert_eq!(fw.evaluate_ipv4(&parse_ipv4(&raw_ok).unwrap()), Action::Allow);
+        }
+        #[test] fn enforces_rule_bounds_and_prefix_validation() {
+            let mut fw = Firewall::default_deny();
+            assert!(!fw.add_rule(Rule { proto: Proto::Any, src_prefix: [10, 0, 0, 0], src_prefix_len: 33, dst_port: None, action: Action::Allow }));
+            for _ in 0..MAX_RULES {
+                assert!(fw.add_rule(Rule { proto: Proto::Tcp, src_prefix: [10, 0, 0, 0], src_prefix_len: 8, dst_port: Some(443), action: Action::Allow }));
+            }
+            assert!(!fw.add_rule(Rule { proto: Proto::Tcp, src_prefix: [10, 0, 0, 0], src_prefix_len: 8, dst_port: Some(80), action: Action::Allow }));
+            assert_eq!(fw.len(), MAX_RULES);
+        }
+    }
+}

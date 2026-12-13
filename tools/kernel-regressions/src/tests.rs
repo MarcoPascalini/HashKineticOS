@@ -267,3 +267,31 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
     assert!(fs::open_as("/home/user/secret",0,1002,1002).is_ok());
     assert!(fs::open_as("/home/user/secret",0,0,0).is_ok());
 }
+#[test] fn oom_during_address_space_fork_leaks_no_frames(){
+    let _s=SERIAL.lock().unwrap();reset();
+    use mm::vmm::{AddressSpace,PROT_R,PROT_W};
+    let mut a=AddressSpace::new().unwrap();let at=mm::USER_BASE+0x20_0000;
+    a.add_vma(at,8192,PROT_R|PROT_W).unwrap();
+    a.map_with_data(at,4096,b"alpha",PROT_R|PROT_W).unwrap();
+    a.map_with_data(at+4096,4096,b"beta!",PROT_R|PROT_W).unwrap();
+    let pages_before=mm::frame::PAGES.lock().len();
+    mm::frame::FAIL.store(true,Ordering::Relaxed);
+    assert!(a.fork().is_none());
+    mm::frame::FAIL.store(false,Ordering::Relaxed);
+    assert_eq!(mm::frame::PAGES.lock().len(),pages_before);
+    let mut buf=[0u8;5];
+    assert!(a.copy_in(at,&mut buf));assert_eq!(&buf,b"alpha");
+    a.destroy();
+}
+#[test] fn readonly_and_unmapped_faults_preserve_isolation(){
+    let _s=SERIAL.lock().unwrap();reset();
+    use mm::vmm::{AddressSpace,Fault,PROT_R};
+    let mut a=AddressSpace::new().unwrap();let at=mm::USER_BASE+0x30_0000;
+    a.add_vma(at,4096,PROT_R).unwrap();
+    a.map_with_data(at,4096,b"const",PROT_R).unwrap();
+    assert_eq!(a.handle_fault(at,true,false),Err(Fault::Protection));
+    assert_eq!(a.handle_fault(at+0x10_0000,false,false),Err(Fault::NoVma));
+    let mut buf=[0u8;5];
+    assert!(a.copy_in(at,&mut buf));assert_eq!(&buf,b"const");
+    a.destroy();
+}
