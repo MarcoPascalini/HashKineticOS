@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HashKineticOS — Fast, Safe Rust Operating System | hashkinetic.com</title>
+  <meta name="description" content="HashKineticOS (HKOS) is a memory-safe Rust operating system with Kinetic Glass UI, HKFS2 journaled storage, native UEFI & BIOS boot, and zero telemetry." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark">HK</span>
+        <span>HashKineticOS</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#downloads">Downloads</a>
+        <a href="#pricing">Pricing &amp; Business</a>
+        <a href="sdk.html">Developer SDK</a>
+        <a href="#support">Support Us</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero + 3 Clear Download Buttons -->
+    <section class="hero" id="downloads">
+      <div class="container">
+        <div class="pill">Rust Kernel &bull; Kinetic Glass Desktop &bull; Zero Telemetry</div>
+        <h1>An Operating System Built for Speed, Safety, and Control.</h1>
+        <p class="hero-sub">
+          HashKineticOS (HKOS) is a from-scratch Rust OS with a fluid Kinetic Glass desktop,
+          power-safe HKFS2 journaling, safe dual-boot installation, and first-class developer tooling.
+        </p>
+
+        <div class="download-grid">
+          <article class="glass download-card">
+            <div>
+              <h3>Try in a Window</h3>
+              <p>Zero risk. Unzip on Windows and boot HKOS in a portable desktop window in seconds.</p>
+            </div>
+            <a class="btn btn-primary" href="https://hashkinetic.com/downloads/HashKineticOS-Windows-Portable.zip">
+              Try in a Window (Windows .zip)
+            </a>
+          </article>
+
+          <article class="glass download-card">
+            <div>
+              <h3>Bootable Live USB / ISO</h3>
+              <p>Flash to any USB drive or boot in a VM. Supports both modern UEFI and Legacy BIOS PCs.</p>
+            </div>
+            <a class="btn btn-secondary" href="https://hashkinetic.com/downloads/HashKineticOS-Live-x86_64.iso">
+              Bootable Live USB / ISO
+            </a>
+          </article>
+
+          <article class="glass download-card">
+            <div>
+              <h3>Safe Dual-Boot Installer</h3>
+              <p>Guided GPT/ESP installer with full blank-region verification. Never touches existing OS data.</p>
+            </div>
+            <a class="btn btn-outline" href="https://hashkinetic.com/downloads/HashKineticOS-DualBoot-Installer.iso">
+              Safe Dual-Boot Installer
+            </a>
+          </article>
+        </div>
+
+        <div class="hero-meta">
+          <span>x86_64 UEFI &amp; Legacy BIOS</span>
+          <span>&bull;</span>
+          <span>SHA-256 Verified Releases</span>
+          <span>&bull;</span>
+          <span>Built in Rust</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Highlights -->
+    <section>
+      <div class="container">
+        <div class="section-head">
+          <h2>Engineered Without Legacy Baggage</h2>
+          <p>Every layer — from the bootloader and buddy allocator to the Kinetic Glass compositor — is designed for predictability and data safety.</p>
+        </div>
+        <div class="grid-3">
+          <div class="glass feature-card">
+            <h3>Memory-Safe Rust Core</h3>
+            <p>Preemptive SMP kernel, NUMA-aware frame allocation, Argon2id login security, and strict process/user isolation.</p>
+          </div>
+          <div class="glass feature-card">
+            <h3>Data-Safe Storage (HKFS2)</h3>
+            <p>Journaled persistence with atomic commits, full-region zero scans before any format, and clean ACPI flush-before-poweroff.</p>
+          </div>
+          <div class="glass feature-card">
+            <h3>Kinetic Glass Desktop</h3>
+            <p>Crisp fontdue typography, integer glass blur, reduced-motion support, and an integrated Software Home package manager.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pricing & Business -->
+    <section id="pricing">
+      <div class="container">
+        <div class="section-head">
+          <h2>Pricing &amp; Business</h2>
+          <p>Free forever for everyone. Transparent one-time upgrades and predictable fleet licensing for power users and organizations.</p>
+        </div>
+
+        <div class="pricing-grid">
+          <article class="glass price-card">
+            <div>
+              <span class="badge">Open &amp; Free</span>
+              <h3>HKOS Core</h3>
+              <div class="price-tag">$0 <span>Free Forever</span></div>
+              <ul class="price-list">
+                <li>Full Rust OS &amp; Kinetic Glass UI</li>
+                <li>Live USB, Windowed &amp; Dual-Boot</li>
+                <li>Software Home &amp; <code>hk</code> package manager</li>
+                <li>Zero ads, zero tracking</li>
+              </ul>
+            </div>
+            <a class="btn btn-outline" href="#downloads">Download Core</a>
+          </article>
+
+          <article class="glass price-card featured">
+            <div>
+              <span class="badge">Most Popular</span>
+              <h3>HKOS Pro</h3>
+              <div class="price-tag">$29 <span>one-time</span></div>
+              <ul class="price-list">
+                <li>Everything in HKOS Core</li>
+                <li>Pro workstation tools &amp; snapshot manager</li>
+                <li>Priority release channel &amp; themes</li>
+                <li>Lifetime personal license — no subscription</li>
+              </ul>
+            </div>
+            <a class="btn btn-primary" href="https://hashkinetic.com/buy/pro">Get HKOS Pro</a>
+          </article>
+
+          <article class="glass price-card">
+            <div>
+              <span class="badge">Optional Add-On</span>
+              <h3>HKOS AI Pass</h3>
+              <div class="price-tag">$7 <span>/ mo</span></div>
+              <ul class="price-list">
+                <li>Built-in OS copilot &amp; command helper</li>
+                <li>Private, user-controlled AI routing</li>
+                <li>Offline-first fallback always included</li>
+                <li>Cancel anytime</li>
+              </ul>
+            </div>
+            <a class="btn btn-secondary" href="https://hashkinetic.com/buy/ai-pass">Add AI Pass</a>
+          </article>
+
+          <article class="glass price-card">
+            <div>
+              <span class="badge badge-amber">Teams &amp; IT</span>
+              <h3>HKOS Business &amp; Fleet</h3>
+              <div class="price-tag">$8 <span>/ PC / mo</span></div>
+              <ul class="price-list">
+                <li>Centralized fleet updates &amp; policy locks</li>
+                <li>Signed internal <code>.hk</code> repo hosting</li>
+                <li>Audit logs &amp; priority engineering support</li>
+                <li>Volume deployment images</li>
+              </ul>
+            </div>
+            <a class="btn btn-outline" href="https://linkedin.com/in/pascalini" target="_blank" rel="noopener noreferrer">Contact Sales</a>
+          </article>
+        </div>
+
+        <div class="glass custom-banner">
+          <div>
+            <h3>Custom Kiosk / Embedded OS Builds</h3>
+            <p>
+              Need a hardened, single-purpose Rust OS for industrial kiosks, medical/lab terminals,
+              digital signage, or custom x86_64 appliances? Commission a tailored HKOS image directly with the creator.
+            </p>
+          </div>
+          <a class="btn btn-primary" href="https://linkedin.com/in/pascalini" target="_blank" rel="noopener noreferrer">
+            Inquire on LinkedIn &rarr;
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Support Us -->
+    <section id="support">
+      <div class="container">
+        <div class="glass support-box">
+          <div>
+            <span class="badge badge-amber">Independent Solo Project</span>
+            <h2>Support HashKineticOS</h2>
+            <p>
+              HashKineticOS is built independently by solo developer <strong>Marco PASCALINI</strong> —
+              engineered line by line while undergoing <strong>daily dialysis</strong>.
+            </p>
+            <p>
+              There is no venture capital and no corporate telemetry behind HKOS. Every donation directly
+              funds hardware testing, hosting, and development time to keep HKOS Core free forever.
+            </p>
+            <a class="btn btn-secondary" href="https://www.youtube.com/@quantum-alchemy" target="_blank" rel="noopener noreferrer">
+              Watch Devlogs on YouTube (@quantum-alchemy)
+            </a>
+          </div>
+
+          <div class="donate-cards">
+            <div class="donate-item">
+              <div class="donate-label">PayPal</div>
+              <div class="donate-value">marco@pascalini.com</div>
+            </div>
+            <div class="donate-item">
+              <div class="donate-label">Bitcoin (BTC)</div>
+              <div class="donate-value">bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5</div>
+            </div>
+            <div class="donate-item">
+              <div class="donate-label">YouTube Channel</div>
+              <div class="donate-value">
+                <a href="https://www.youtube.com/@quantum-alchemy" target="_blank" rel="noopener noreferrer">
+                  https://www.youtube.com/@quantum-alchemy
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>&copy; 2026 HashKineticOS &bull; Created by Marco PASCALINI</div>
+      <div class="nav-links">
+        <a href="https://hashkinetic.com">hashkinetic.com</a>
+        <a href="sdk.html">Developer SDK</a>
+        <a href="https://linkedin.com/in/pascalini" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+        <a href="https://www.youtube.com/@quantum-alchemy" target="_blank" rel="noopener noreferrer">YouTube</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

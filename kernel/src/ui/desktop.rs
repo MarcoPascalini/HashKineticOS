@@ -78,7 +78,7 @@ fn wait_input(ms: u64) {
 }
 
 #[derive(Clone, PartialEq)]
-enum Kind { Terminal, SysInfo, Installer, Settings { row: usize }, Files { path: String, entries: Vec<(String, bool, usize)>, selected: usize }, ThisPc { selected: usize }, Text { body: String }, Updates { status: String, result: String }, Network { form: hkos_kernel::netcfg::Form }, Win32 { pid: u64, hwnd: u64 }, TaskMgr { selected: u64, jobs: bool, job: Option<crate::process::DesktopJobToken>, confirm: Option<crate::process::DesktopJobToken> }, Programs }
+enum Kind { Terminal, SysInfo, Installer, Settings { row: usize }, Files { path: String, entries: Vec<(String, bool, usize)>, selected: usize }, ThisPc { selected: usize }, Text { body: String }, Updates { status: String, result: String }, Network { form: hkos_kernel::netcfg::Form }, Win32 { pid: u64, hwnd: u64 }, TaskMgr { selected: u64, jobs: bool, job: Option<crate::process::DesktopJobToken>, confirm: Option<crate::process::DesktopJobToken> }, Programs, SupportUs, SoftwareHome, MediaPlayer }
 struct Window { id: u32, title: String, kind: Kind, x: i32, y: i32, w: i32, h: i32, minimized: bool, restore: Option<(i32, i32, i32, i32)>, born: u64 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -216,11 +216,15 @@ struct Desktop {
     installer: Option<hkos_kernel::installer_ui::Wizard>,
     /// Kinetic Glass: sign-in screen (None once signed in), pre-blurred wallpaper, animation clocks.
     login: Option<super::login::Login>, backdrop: Vec<u32>, start_at: u64, hover_icon: Option<Icon>, can_lock: bool,
+    smart_hub_open: bool, smart_hub: hkos_kernel::smart_hub::SmartHub, smart_hub_query: String,
+    notif_open: bool, notif_center: hkos_kernel::notifications::NotificationCenter,
+    software_store: hkos_kernel::software_home::SoftwareHomeStore,
+    media_player: hkos_kernel::media_player::YouTubePlayer,
 }
 
 /// What a Start menu hit target does.
 #[derive(Clone, PartialEq)]
-enum StartAct { App(App), Linux(usize), Recent(String), Cat(usize), Settings, Lock, Restart, Shutdown }
+enum StartAct { App(App), Linux(usize), Recent(String), Cat(usize), Settings, Lock, Restart, Shutdown, SoftwareHome, MediaPlayer, SupportUs }
 /// Taskbar / dock hit targets.
 #[derive(Clone, Copy, PartialEq)]
 enum Tb { Start, Search, Desk(usize), Overview, Pin(App), Win(u32), Net, Sound, Clock, Bell }
@@ -256,10 +260,19 @@ impl Desktop {
         apply_appearance(saved, false);
         let login = super::login::Login::new();
         let can_lock = matches!(login.mode, super::login::Mode::Unlock(..) | super::login::Mode::Create { .. });
+        let mut notif_center = hkos_kernel::notifications::NotificationCenter::default();
+        notif_center.push("hkos", "Welcome to HashKineticOS", "Press Super+Space for Smart Hub or click Start.", hkos_kernel::notifications::NotifPriority::Info, 0);
+        let mut software_store = hkos_kernel::software_home::SoftwareHomeStore::new();
+        software_store.add_listing(hkos_kernel::software_home::StoreListing { id: "firefox-esr".into(), name: "Firefox ESR".into(), version: "128.0".into(), source: hkos_kernel::software_home::StoreSource::LinuxRepo, price: hkos_kernel::software_home::PriceModel::Free, size_kb: 98_400, category: "Browser".into() });
+        software_store.add_listing(hkos_kernel::software_home::StoreListing { id: "vlc-android".into(), name: "VLC Media".into(), version: "3.5.4".into(), source: hkos_kernel::software_home::StoreSource::AndroidStore, price: hkos_kernel::software_home::PriceModel::Free, size_kb: 42_100, category: "Media".into() });
+        software_store.add_listing(hkos_kernel::software_home::StoreListing { id: "hk-studio".into(), name: "HK Studio".into(), version: "1.0.0".into(), source: hkos_kernel::software_home::StoreSource::HashKineticStore, price: hkos_kernel::software_home::PriceModel::Free, size_kb: 18_500, category: "Creative".into() });
         let mut d = Desktop { display: None, w: w as i32, h: h as i32, wallpaper: wp.buf, canvas: Canvas::new(w, h), windows: Vec::new(), next_id: 1, desks: hkos_kernel::workspaces::Desks::new(), desk_at: 0, super_alone: false, mouse_mods: 0, desk_names: ws::default_names(), overview: None, restoring: false,
             mx: w as i32 / 2, my: h as i32 / 2, buttons: 0, context: None, file_clipboard: None, desktop_folder: String::new(), desktop_entries: Vec::new(), desktop_selected: None, file_drag: None, start_open: false, start_hover: None, start_query: String::new(), start_sel: 0, start_recent: Vec::new(), start_cat: 0, logo_brand: super::brand::logo(48), logo_orb: super::brand::logo(34), press: (0, 0, 0), drag: None,
             last_click: (0, -100, -100), selected_icon: None, multi_icons: Vec::new(), marquee: None, dirty: true, cursor_at: (0, 0), cursor_under: [0; CUR_W * CUR_H], full_due: 0, console_gen: 0, win32_gen: 0, clock: String::new(), installer: None,
-            login: Some(login), backdrop: bk.buf, start_at: 0, hover_icon: None, can_lock };
+            login: Some(login), backdrop: bk.buf, start_at: 0, hover_icon: None, can_lock,
+            smart_hub_open: false, smart_hub: hkos_kernel::smart_hub::SmartHub::new(), smart_hub_query: String::new(),
+            notif_open: false, notif_center, software_store,
+            media_player: hkos_kernel::media_player::YouTubePlayer::with_default_playlist() };
         // The terminal opens at sign-in only in developer mode (Settings); otherwise from Start or the dock.
         if saved.developer { d.open(Kind::Terminal); }
         d
@@ -279,6 +292,9 @@ impl Desktop {
             Kind::Win32 { .. } => ("Windows program".to_string(), 644, 420 + TITLE_H + 8),
             Kind::TaskMgr { .. } => ("Task Manager".to_string(), 640, 480),
             Kind::Programs => ("Add/Remove Programs".to_string(), 780, 640),
+            Kind::SupportUs => ("Support Us".to_string(), 620, 440),
+            Kind::SoftwareHome => ("Software Home".to_string(), 760, 520),
+            Kind::MediaPlayer => ("YouTube Music".to_string(), 640, 420),
         };
         let same = |w: &Window| w.kind == kind || (matches!(kind, Kind::Terminal) && matches!(w.kind, Kind::Terminal)) || (matches!(kind, Kind::Settings { .. }) && matches!(w.kind, Kind::Settings { .. })) || (matches!(kind, Kind::Network { .. }) && matches!(w.kind, Kind::Network { .. })) || (matches!(kind, Kind::TaskMgr { .. }) && matches!(w.kind, Kind::TaskMgr { .. }));
         if !self.windows.iter().any(same) { if let Some(d) = self.desks.find(same) { self.switch_desk(d); } }
@@ -367,7 +383,13 @@ impl Desktop {
         if self.start_cat == 0 && self.start_query.is_empty() {
             let cw = rw / 3;
             for (i, a) in launcher::PINNED.iter().enumerate() { let cy = y + 176 + (i as i32 / 3) * 76; if cy + 72 <= bottom { v.push(((rx + (i as i32 % 3) * cw, cy, cw, 72), StartAct::App(*a))); } }
-            let ry = y + 176 + 2 * 76 + 34;
+            let extra_y = y + 176 + 2 * 76;
+            if extra_y + 72 <= bottom {
+                for (i, a) in [StartAct::SoftwareHome, StartAct::MediaPlayer, StartAct::SupportUs].into_iter().enumerate() {
+                    v.push(((rx + i as i32 * cw, extra_y, cw, 72), a));
+                }
+            }
+            let ry = y + 176 + 3 * 76 + 24;
             for (i, p) in self.start_recent.iter().enumerate() { let yy = ry + i as i32 * 32; if yy + 30 <= bottom { v.push(((rx, yy, rw, 30), StartAct::Recent(p.clone()))); } }
         } else {
             let mut i = 0i32;
@@ -387,6 +409,9 @@ impl Desktop {
             StartAct::Recent(p) => self.view_file(&p),
             StartAct::Lock => self.lock(),
             StartAct::Settings => self.launch(App::Settings),
+            StartAct::SoftwareHome => self.open(Kind::SoftwareHome),
+            StartAct::MediaPlayer => { self.media_player.restore_window(); self.open(Kind::MediaPlayer); }
+            StartAct::SupportUs => self.open(Kind::SupportUs),
             StartAct::Cat(i) => { self.start_open = true; self.start_cat = i; self.start_query.clear(); self.start_sel = 0; }
             StartAct::Restart | StartAct::Shutdown => {
                 let op = if a == StartAct::Restart { hkos_kernel::power::Op::Restart } else { hkos_kernel::power::Op::Shutdown };
@@ -442,7 +467,7 @@ Chromium rendering is not available yet.".into()); },
         if appearance().dock {
             items.insert(0, (30, Tb::Overview)); for i in (0..hkos_kernel::workspaces::COUNT).rev() { items.insert(0, (30, Tb::Desk(i))); }
             items.insert(0, (44, Tb::Search)); items.insert(0, (44, Tb::Start));
-            items.push((44, Tb::Net)); items.push((104, Tb::Clock));
+            items.push((44, Tb::Net)); items.push((36, Tb::Bell)); items.push((104, Tb::Clock));
             let max = w - 40; while items.iter().map(|i| i.0 + 6).sum::<i32>() > max && items.len() > 6 { items.remove(items.len() - 3); }
             let total: i32 = items.iter().map(|i| i.0 + 6).sum::<i32>() + 14;
             let mut x = (w - total) / 2 + 10;
@@ -474,15 +499,72 @@ Chromium rendering is not available yet.".into()); },
         let top = self.focused().map(|w| w.id) == Some(id);
         if top { if let Some(w) = self.windows.iter_mut().find(|w| w.id == id) { w.minimized = true; } } else { self.focus(id); }
     }
+    fn smart_hub_rect(&self) -> R {
+        let (w, h) = (560.min(self.w - 40), 250.min(self.h - TASKBAR_H - 40));
+        ((self.w - w) / 2, ((self.h - TASKBAR_H - h) / 2).max(24), w, h)
+    }
+    fn notif_drawer_rect(&self) -> R {
+        let (w, h) = (340.min(self.w - 24), 400.min(self.h - TASKBAR_H - 24));
+        (self.w - w - 16, self.h - TASKBAR_H - h - 12, w, h)
+    }
+    fn toggle_smart_hub(&mut self) {
+        self.smart_hub_open = !self.smart_hub_open;
+        self.smart_hub.open = self.smart_hub_open;
+        if self.smart_hub_open {
+            self.start_open = false;
+            self.notif_open = false;
+            self.smart_hub_query.clear();
+        }
+        self.dirty = true;
+    }
+    fn launch_hub_target(&mut self, target: &str) {
+        self.smart_hub_open = false;
+        self.smart_hub.open = false;
+        match target {
+            "app://software-home" => self.open(Kind::SoftwareHome),
+            "app://youtube-player" => { self.media_player.restore_window(); self.open(Kind::MediaPlayer); }
+            "app://support-us" => self.open(Kind::SupportUs),
+            "app://explorer" => self.open_files("/home/user"),
+            "app://browser" => self.open_network(),
+            "app://ai-assistant" => self.open_text("AI Assistant", "Type ? <prompt> in Smart Hub (Super+Space).".into()),
+            _ => self.open_text("Smart Hub", format!("Target: {}", target)),
+        }
+    }
+    fn launch_hub_intent(&mut self, intent: hkos_kernel::smart_hub::HubIntent) {
+        use hkos_kernel::smart_hub::HubIntent;
+        self.smart_hub_open = false;
+        self.smart_hub.open = false;
+        match intent {
+            HubIntent::LaunchApp(name) => {
+                let low = name.to_ascii_lowercase();
+                if low.contains("software") { self.open(Kind::SoftwareHome); }
+                else if low.contains("youtube") || low.contains("media") { self.media_player.restore_window(); self.open(Kind::MediaPlayer); }
+                else if low.contains("support") { self.open(Kind::SupportUs); }
+                else if low.contains("explorer") || low.contains("files") { self.open_files("/home/user"); }
+                else if low.contains("browser") { self.open_network(); }
+                else if low.contains("terminal") { self.open(Kind::Terminal); }
+                else if low.contains("settings") { self.launch(App::Settings); }
+                else { self.open_text("Smart Hub", format!("Launching {}", name)); }
+            }
+            HubIntent::FindFile(path) => self.open_files(&path),
+            HubIntent::OpenUrl(url) => self.open_text("Smart Hub - URL", url),
+            HubIntent::WebSearch(q) => self.open_text("Smart Hub - Web Search", format!("Search query: {}", q)),
+            HubIntent::AskAi(p) => self.open_text("AI Assistant", format!("Prompt: {}", p)),
+            HubIntent::MessageContact { contact, text } => self.open_text("Smart Hub - Message", format!("To @{}: {}", contact, text)),
+            HubIntent::QuickCalc(expr) => self.open_text("Quick Calc", format!("= {}", expr)),
+        }
+    }
     fn taskbar_act(&mut self, t: Tb) {
         match t {
-            Tb::Start | Tb::Search => { if self.start_open { self.start_open = false; } else { self.open_start(); } }
+            Tb::Start => { self.smart_hub_open = false; self.notif_open = false; if self.start_open { self.start_open = false; } else { self.open_start(); } }
+            Tb::Search => self.toggle_smart_hub(),
             Tb::Desk(i) => self.switch_desk(i),
             Tb::Overview => self.toggle_overview(),
             Tb::Pin(app) => match self.app_window(app) { Some(id) => self.toggle_window(id), None => self.launch(app) },
             Tb::Win(id) => self.toggle_window(id),
             Tb::Net => self.launch(App::Network),
-            Tb::Clock | Tb::Bell => { let mut a = appearance(); a.widgets = !a.widgets; apply_appearance(a, true); }
+            Tb::Clock => { let mut a = appearance(); a.widgets = !a.widgets; apply_appearance(a, true); }
+            Tb::Bell => { self.notif_open = !self.notif_open; self.start_open = false; self.smart_hub_open = false; self.dirty = true; }
             Tb::Sound => { self.open_text("Audio devices", super::sound::device_report()); super::sound::play(Sound::Notification); }
         }
     }
@@ -665,6 +747,46 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         let double = now - self.last_click.0 < 500 && (x - self.last_click.1).abs() < 6 && (y - self.last_click.2).abs() < 6;
         self.last_click = (if double { 0 } else { now }, x, y);
         self.press = (now, x, y);
+        // Smart Hub overlay: click pinned action or close on outside click.
+        if self.smart_hub_open {
+            let (hx, hy, hw, _hh) = self.smart_hub_rect();
+            if inside(self.smart_hub_rect(), x, y) {
+                let actions = self.smart_hub.pinned_actions();
+                let cols = 3i32;
+                let cw = (hw - 36) / cols;
+                let mut picked = None;
+                for (i, act) in actions.iter().enumerate() {
+                    let ax = hx + 18 + (i as i32 % cols) * cw;
+                    let ay = hy + 138 + (i as i32 / cols) * 44;
+                    if inside((ax, ay, cw - 8, 36), x, y) { picked = Some(act.target); break; }
+                }
+                if let Some(target) = picked { self.launch_hub_target(target); }
+                self.dirty = true;
+                return;
+            }
+            self.smart_hub_open = false;
+            self.smart_hub.open = false;
+            if self.taskbar_layout().iter().any(|(r, t)| matches!(t, Tb::Search) && inside(*r, x, y)) { return; }
+        }
+        // Notifications drawer: DND toggle, Clear All, mark read, or close on outside click.
+        if self.notif_open {
+            let (nx, ny, nw, _nh) = self.notif_drawer_rect();
+            if inside(self.notif_drawer_rect(), x, y) {
+                if inside((nx + nw - 178, ny + 14, 82, 28), x, y) { self.notif_center.toggle_dnd(); }
+                else if inside((nx + nw - 90, ny + 14, 76, 28), x, y) { self.notif_center.clear_all(); }
+                else {
+                    let ids: Vec<u64> = self.notif_center.items().iter().rev().map(|n| n.id).collect();
+                    for (i, nid) in ids.into_iter().enumerate() {
+                        let iy = ny + 58 + i as i32 * 64;
+                        if inside((nx + 12, iy, nw - 24, 56), x, y) { self.notif_center.mark_read(nid); break; }
+                    }
+                }
+                self.dirty = true;
+                return;
+            }
+            self.notif_open = false;
+            if self.taskbar_layout().iter().any(|(r, t)| matches!(t, Tb::Bell) && inside(*r, x, y)) { return; }
+        }
         // Start menu: item, or close on any outside click.
         if self.start_open {
             if inside(self.start_menu_rect(), x, y) { if let Some((_, a)) = self.start_layout().into_iter().find(|(r, _)| inside(*r, x, y)) { self.start_act(a); } return; }
@@ -709,6 +831,16 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 return;
             }
             if matches!(w.kind, Kind::Programs) { super::programs::click(rx - 2, ry - TITLE_H, w.w - 4, w.h - TITLE_H - 2); return; }
+            if matches!(w.kind, Kind::MediaPlayer) {
+                let by = TITLE_H + 176;
+                if ry >= by && ry < by + 34 {
+                    if rx >= 20 && rx < 116 { self.media_player.play(); }
+                    else if rx >= 126 && rx < 222 { self.media_player.pause(); }
+                    else if rx >= 232 && rx < 396 { self.media_player.minimize_to_tray(); w.minimized = true; }
+                    self.dirty = true;
+                }
+                return;
+            }
             if let Kind::TaskMgr { selected, jobs, job, confirm } = &mut w.kind {
                 if confirm.is_some() {
                     let y = ry - (w.h - TM_FOOT);
@@ -931,6 +1063,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if ev.pressed && ev.super_key && ev.key == Key::F(1) { self.super_alone=false; self.launch(App::SystemInfo); self.dirty=true; return; }
         if ev.pressed && ev.super_key && matches!(ev.key,Key::Char(b'i'|b'I')) { self.super_alone=false; self.launch(App::Settings); self.dirty=true; return; }
         if ev.pressed && ev.key != Key::Super { self.super_alone = false; }
+        if ev.pressed && ev.super_key && ev.key == Key::Char(b' ') { self.super_alone = false; self.toggle_smart_hub(); return; }
         if ev.pressed && ev.super_key && ev.key == Key::Tab { self.toggle_overview(); return; }
         if self.overview.is_some() && ev.key != Key::Super { if ev.pressed { self.overview_key(ev); } return; }
         if ev.pressed && ev.super_key && ev.key == Key::Char(b'l') { if self.can_lock { self.lock(); } return; }
@@ -969,6 +1102,23 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             }
             Key::Down if ev.super_key => { if let Some(w) = self.windows.iter_mut().rev().find(|w| !w.minimized) { if let Some(r) = w.restore.take() { (w.x, w.y, w.w, w.h) = r; } else { w.minimized = true; } } return; }
             _ => {}
+        }
+        if self.smart_hub_open {
+            match ev.key {
+                Key::Escape => { self.smart_hub_open = false; self.smart_hub.open = false; }
+                Key::Backspace => { self.smart_hub_query.pop(); }
+                Key::Enter => {
+                    let q = self.smart_hub_query.clone();
+                    if let Some(intent) = self.smart_hub.submit(&q) {
+                        self.smart_hub_query.clear();
+                        self.launch_hub_intent(intent);
+                    }
+                }
+                Key::Char(c) if (0x20..0x7f).contains(&c) && self.smart_hub_query.len() < 120 => { self.smart_hub_query.push(c as char); }
+                _ => {}
+            }
+            self.dirty = true;
+            return;
         }
         if self.start_open {
             let n = self.start_layout().iter().filter(|(r, a)| r.3 == 34 && matches!(a, StartAct::App(_) | StartAct::Linux(_))).count();
@@ -1307,7 +1457,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let e = if reduced { 256 } else { hkos_kernel::glass::ease_out(now.saturating_sub(win.born), 260) as i32 };
             let moved; let win = if e < 256 { let m = Window { id: win.id, title: win.title.clone(), kind: win.kind.clone(), x: win.x, y: win.y + (256 - e) * 18 / 256, w: win.w, h: win.h, minimized: false, restore: None, born: win.born }; moved = m; &moved } else { win };
             if matches!(win.kind, Kind::Installer) { if let Some(wz) = self.installer.as_ref() { draw_installer(c, win, focused, wz); continue; } }
-            draw_window(c, win, focused, None);
+            draw_window(c, win, focused, None, &self.software_store, &self.media_player);
         }
         if let Some((src,x,y)) = &self.file_drag {
             if (self.mx-*x).abs().max((self.my-*y).abs()) >= 6 {
@@ -1369,7 +1519,15 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                     }
                 }
                 Tb::Sound => { let col = if ap.sounds { KG_TEXT } else { KG_MUTED }; c.fill(cx - 8, cy - 3, 4, 7, col); c.aa_line(cx - 4, cy - 3, cx + 1, cy - 8, col, 2); c.aa_line(cx - 4, cy + 4, cx + 1, cy + 9, col, 2); c.fill(cx + 1, cy - 8, 2, 17, col); if ap.sounds { c.aa_line(cx + 6, cy - 4, cx + 8, cy, col, 1); c.aa_line(cx + 8, cy, cx + 6, cy + 4, col, 1); c.aa_disc(cx + 10, cy - 9, 3, kit::AMBER); } else { c.aa_line(cx + 5, cy - 4, cx + 11, cy + 4, col, 1); } }
-                Tb::Bell => { c.fill_rounded(cx - 7, cy - 7, 14, 13, [7, 7, 1, 1], KG_TEXT, 255); c.fill_rounded(cx - 6, cy - 6, 12, 11, [6, 6, 1, 1], 0x10203A, 255); c.fill(cx - 9, cy + 5, 18, 2, KG_TEXT); c.aa_disc(cx, cy + 9, 2, KG_TEXT); }
+                Tb::Bell => {
+                    c.fill_rounded(cx - 7, cy - 7, 14, 13, [7, 7, 1, 1], KG_TEXT, 255); c.fill_rounded(cx - 6, cy - 6, 12, 11, [6, 6, 1, 1], 0x10203A, 255); c.fill(cx - 9, cy + 5, 18, 2, KG_TEXT); c.aa_disc(cx, cy + 9, 2, KG_TEXT);
+                    let unread = self.notif_center.unread_count();
+                    if unread > 0 {
+                        c.aa_disc(cx + 8, cy - 8, 7, 0xE5536B);
+                        let badge = if unread > 9 { "9+".into() } else { format!("{}", unread) };
+                        tx::draw_center(c, cx + 8, cy - 14, 14, &badge, Face::Semibold, 10, 0xFFFFFF);
+                    }
+                }
                 Tb::Net => { let state = crate::net::connection_state(); let up = state == "Connected"; net_glyph(c, cx, cy + 5, if up { KG_TEXT } else { KG_MUTED }); if state == "Configuring" { c.aa_disc(cx + 9, cy - 8, 3, kit::AMBER); } else if !up { c.aa_line(cx - 8, cy - 8, cx + 8, cy + 8, kit::AMBER, 2); } }
                 Tb::Clock => {
                     tx::draw_center(c, cx, cy - tx::line_h(Face::Semibold, 15) + 2, bw - 6, &self.clock, Face::Semibold, 15, KG_TEXT);
@@ -1380,8 +1538,70 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             }
         }
         if self.overview.is_some() { self.draw_overview(); }
+        let hub_r = self.smart_hub_rect();
+        let notif_r = self.notif_drawer_rect();
         let c = &mut self.canvas;
         if self.start_open { let e = if reduced { 256 } else { hkos_kernel::glass::ease_out(now.saturating_sub(self.start_at), 220) as i32 }; let dy = (256 - e) * 30 / 256; menu.1 += dy; c.set_clip(0, 0, w, h - TASKBAR_H); START_CAT.store(self.start_cat, Ordering::Relaxed); draw_start(c, menu, dy, &start_items, self.start_hover, &self.start_query, self.start_sel); c.reset_clip(); }
+        if self.smart_hub_open {
+            let (hx, hy, hw, hh) = hub_r;
+            kit::card(c, hx, hy, hw, hh, 20, ap.alpha().max(185), (ap.blur as usize).max(6), true);
+            tx::draw(c, hx + 20, hy + 14, "Smart Hub  (Super+Space)", Face::Semibold, 15, KG_CYAN);
+            let (sx, sy, sw, sh) = (hx + 18, hy + 42, hw - 36, 40);
+            c.fill_rounded(sx, sy, sw, sh, [14; 4], 0xFFFFFF, 20);
+            c.stroke_rounded(sx, sy, sw, sh, 14, 1, KG_CYAN, 230);
+            let ty = sy + (sh - tx::line_h(Face::Regular, 14)) / 2;
+            if self.smart_hub_query.is_empty() {
+                tx::draw_fit(c, sx + 14, ty, "Search apps, files, https://, ?ai, @contact, =calc\u{2026}", Face::Regular, 14, KG_MUTED, sw - 28);
+            } else {
+                let end_x = tx::draw_fit(c, sx + 14, ty, &self.smart_hub_query, Face::Regular, 14, KG_TEXT, sw - 28);
+                if (now / 500) % 2 == 0 { c.fill(end_x + 2, ty + 2, 2, tx::line_h(Face::Regular, 14) - 4, KG_CYAN); }
+            }
+            let intent_label = match self.smart_hub.classify_query(&self.smart_hub_query) {
+                Some(hkos_kernel::smart_hub::HubIntent::LaunchApp(a)) => format!("Intent: Launch App \u{203a} {}", a),
+                Some(hkos_kernel::smart_hub::HubIntent::FindFile(f)) => format!("Intent: Find File \u{203a} {}", f),
+                Some(hkos_kernel::smart_hub::HubIntent::OpenUrl(u)) => format!("Intent: Open URL \u{203a} {}", u),
+                Some(hkos_kernel::smart_hub::HubIntent::WebSearch(q)) => format!("Intent: Web Search \u{203a} {}", q),
+                Some(hkos_kernel::smart_hub::HubIntent::AskAi(p)) => format!("Intent: Ask AI \u{203a} {}", p),
+                Some(hkos_kernel::smart_hub::HubIntent::MessageContact { contact, .. }) => format!("Intent: Message @{}", contact),
+                Some(hkos_kernel::smart_hub::HubIntent::QuickCalc(e)) => format!("Intent: Quick Calc \u{203a} {}", e),
+                None => "Pinned Quick Actions (Enter to run, Esc to close)".into(),
+            };
+            tx::draw_fit(c, hx + 20, hy + 94, &intent_label, Face::Regular, 13, 0xCFEFFF, hw - 40);
+            tx::draw(c, hx + 20, hy + 116, "Pinned", Face::Semibold, 13, KG_MUTED);
+            let cols = 3i32;
+            let cw = (hw - 36) / cols;
+            for (i, act) in self.smart_hub.pinned_actions().iter().enumerate() {
+                let ax = hx + 18 + (i as i32 % cols) * cw;
+                let ay = hy + 138 + (i as i32 / cols) * 44;
+                let hv = inside((ax, ay, cw - 8, 36), mx, my);
+                c.fill_rounded(ax, ay, cw - 8, 36, [10; 4], if hv { KG_CYAN } else { 0xFFFFFF }, if hv { 55 } else { 18 });
+                c.stroke_rounded(ax, ay, cw - 8, 36, 10, 1, if hv { KG_CYAN } else { 0x2A3A5C }, 220);
+                tx::draw_fit(c, ax + 10, ay + 9, act.label, Face::Regular, 13, KG_TEXT, cw - 28);
+            }
+        }
+        if self.notif_open {
+            let (nx, ny, nw, nh) = notif_r;
+            kit::card(c, nx, ny, nw, nh, 18, ap.alpha().max(185), (ap.blur as usize).max(6), true);
+            tx::draw(c, nx + 16, ny + 16, "Notifications", Face::Semibold, 16, KG_TEXT);
+            let dnd = self.notif_center.is_dnd();
+            c.fill_rounded(nx + nw - 178, ny + 14, 82, 28, [8; 4], if dnd { KG_VIOLET } else { 0x1E3A5F }, 230);
+            tx::draw_center(c, nx + nw - 137, ny + 20, 78, if dnd { "DND: ON" } else { "DND: OFF" }, Face::Semibold, 12, 0xFFFFFF);
+            c.fill_rounded(nx + nw - 90, ny + 14, 76, 28, [8; 4], 0x2A3A5C, 230);
+            tx::draw_center(c, nx + nw - 52, ny + 20, 72, "Clear All", Face::Regular, 12, KG_TEXT);
+            c.fill(nx + 12, ny + 48, nw - 24, 1, 0x22304E);
+            if self.notif_center.items().is_empty() {
+                tx::draw_center(c, nx + nw / 2, ny + 96, nw - 24, "No notifications", Face::Regular, 14, KG_MUTED);
+            } else {
+                for (i, n) in self.notif_center.items().iter().rev().enumerate() {
+                    let iy = ny + 58 + i as i32 * 64;
+                    if iy + 56 > ny + nh - 10 { break; }
+                    c.fill_rounded(nx + 12, iy, nw - 24, 56, [10; 4], 0xFFFFFF, if n.read { 10 } else { 22 });
+                    if !n.read { c.aa_disc(nx + 24, iy + 18, 4, KG_CYAN); }
+                    tx::draw_fit(c, nx + 34, iy + 9, &n.title, Face::Semibold, 13, KG_TEXT, nw - 54);
+                    tx::draw_fit(c, nx + 34, iy + 29, &n.body, Face::Regular, 12, KG_MUTED, nw - 54);
+                }
+            }
+        }
         let since = now.saturating_sub(self.desk_at);
         if self.desk_at != 0 && since < 1000 {
             let a = if reduced || since < 700 { 255 } else { (255 - (since - 700) * 255 / 300) as u32 };
@@ -1601,7 +1821,7 @@ fn draw_icon(c: &mut Canvas, i: Icon, x: i32, y: i32, selected: bool, hover: boo
     }
 }
 
-fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option<String>) {
+fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option<String>, store: &hkos_kernel::software_home::SoftwareHomeStore, player: &hkos_kernel::media_player::YouTubePlayer) {
     c.reset_clip();
     let ap = *APPEARANCE.lock();
     // Kinetic Glass window: soft layered shadow, real background blur, configurable opacity, lit edge.
@@ -1697,6 +1917,51 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
             } else { text_block(c, ix + 14, iy + 12, iw - 28, body, KG_TEXT); }
         }
         Kind::Programs => super::programs::draw(c, ix, iy, iw, ih),
+        Kind::SupportUs => {
+            let page = hkos_kernel::notifications::support_us_page();
+            tx::draw_fit(c, ix + 18, iy + 14, page.title, Face::Semibold, 20, KG_CYAN, iw - 36);
+            text_block(c, ix + 18, iy + 48, iw - 36, page.story, KG_TEXT);
+            for (i, m) in page.methods.iter().enumerate() {
+                let my = iy + 170 + i as i32 * 76;
+                c.fill_rounded(ix + 18, my, iw - 36, 64, [12; 4], 0xFFFFFF, 16);
+                c.stroke_rounded(ix + 18, my, iw - 36, 64, 12, 1, KG_CYAN_DIM, 220);
+                tx::draw_fit(c, ix + 30, my + 10, m.label, Face::Semibold, 14, KG_CYAN, iw - 60);
+                tx::draw_fit(c, ix + 30, my + 34, m.address, Face::Mono, 13, KG_TEXT, iw - 60);
+            }
+        }
+        Kind::SoftwareHome => {
+            tx::draw_fit(c, ix + 18, iy + 12, "Software Home  \u{2022}  Linux Repo, Android Store & HashKinetic Store", Face::Semibold, 15, KG_CYAN, iw - 36);
+            let items = store.browse(None, false, "");
+            for (i, item) in items.iter().enumerate() {
+                let ry = iy + 46 + i as i32 * 72;
+                if ry + 64 > iy + ih - 8 { break; }
+                c.fill_rounded(ix + 14, ry, iw - 28, 62, [10; 4], 0xFFFFFF, 16);
+                c.stroke_rounded(ix + 14, ry, iw - 28, 62, 10, 1, 0x2A3A5C, 220);
+                let src = match item.source {
+                    hkos_kernel::software_home::StoreSource::LinuxRepo => "Linux Repo",
+                    hkos_kernel::software_home::StoreSource::AndroidStore => "Android Store",
+                    hkos_kernel::software_home::StoreSource::HashKineticStore => "HashKinetic Store",
+                };
+                tx::draw_fit(c, ix + 26, ry + 10, &format!("{}  v{}", item.name, item.version), Face::Semibold, 14, KG_TEXT, iw - 56);
+                tx::draw_fit(c, ix + 26, ry + 34, &format!("{}  \u{2022}  {}  \u{2022}  {} KB  \u{2022}  {}", src, item.category, item.size_kb, if item.price.is_free() { "Free" } else { "Paid" }), Face::Regular, 12, KG_MUTED, iw - 56);
+            }
+        }
+        Kind::MediaPlayer => {
+            use hkos_kernel::media_player::{PlayState, WindowMode};
+            tx::draw_fit(c, ix + 18, iy + 14, "YouTube Music Player", Face::Semibold, 18, KG_CYAN, iw - 36);
+            let st = match player.state() { PlayState::Stopped => "Stopped", PlayState::Playing => "Playing", PlayState::Paused => "Paused" };
+            let wm = match player.window_mode() { WindowMode::Visible => "Visible", WindowMode::MinimizedToTray => "Minimized to Tray" };
+            tx::draw_fit(c, ix + 18, iy + 48, &format!("State: {}  \u{2022}  Window: {}  \u{2022}  Audio: {}  \u{2022}  Video: {}", st, wm, if player.is_audio_playing() { "ON" } else { "OFF" }, if player.is_video_playing() { "ON" } else { "OFF" }), Face::Regular, 13, KG_TEXT, iw - 36);
+            tx::draw_fit(c, ix + 18, iy + 76, "Playlist URL:", Face::Semibold, 13, KG_MUTED, iw - 36);
+            tx::draw_fit(c, ix + 18, iy + 98, player.playlist_url(), Face::Mono, 12, 0xCFEFFF, iw - 36);
+            let by = iy + 176;
+            c.fill_rounded(ix + 18, by, 96, 34, [8; 4], 0x16A34A, 235);
+            tx::draw_center(c, ix + 66, by + 9, 90, "Play", Face::Semibold, 13, 0xFFFFFF);
+            c.fill_rounded(ix + 124, by, 96, 34, [8; 4], 0xD97706, 235);
+            tx::draw_center(c, ix + 172, by + 9, 90, "Pause", Face::Semibold, 13, 0xFFFFFF);
+            c.fill_rounded(ix + 230, by, 164, 34, [8; 4], KG_VIOLET, 235);
+            tx::draw_center(c, ix + 312, by + 9, 156, "Minimize to Tray", Face::Semibold, 13, 0xFFFFFF);
+        }
         Kind::TaskMgr { selected, jobs, job, confirm } => { if *jobs { draw_jobs(c, ix, iy, iw, ih, job.as_ref()); } else { draw_taskmgr(c, ix, iy, iw, ih, *selected); } if let Some(token) = confirm { draw_tm_confirm(c,ix,iy,iw,ih,token.group()); } },
         Kind::ThisPc { selected } => {
             tx::draw(c, ix + 16, iy + 10, "Devices and drives", Face::Semibold, 15, KG_TEXT);
@@ -1864,6 +2129,20 @@ fn draw_start(c: &mut Canvas, (x, y, w, h): R, dy: i32, items: &[(R, StartAct)],
                 cat_glyph(c, *i, rx + 22, ry + rh / 2);
                 tx::draw_fit(c, rx + 44, ry + (rh - tx::line_h(Face::Regular, 15)) / 2, launcher::CATEGORIES[*i], Face::Regular, 15, if on { 0xFFFFFF } else { KG_TEXT }, rw - 52);
             }
+            StartAct::SoftwareHome | StartAct::MediaPlayer | StartAct::SupportUs => {
+                any_app = true;
+                let (tcx, tile) = (rx + rw / 2, 42);
+                let (col, tag, label) = match a {
+                    StartAct::SoftwareHome => (0x0EA5E9, "SH", "Software Home"),
+                    StartAct::MediaPlayer => (0xE11D48, "YT", "YouTube Music"),
+                    _ => (0x10B981, "\u{2665}", "Support Us"),
+                };
+                c.fill_rounded(tcx - tile / 2, ry, tile, tile, [12; 4], col, 255);
+                c.fill_rounded(tcx - tile / 2 + 1, ry + 1, tile - 2, 16, [11, 11, 0, 0], 0xFFFFFF, 30);
+                if hv { c.stroke_rounded(tcx - tile / 2 - 2, ry - 2, tile + 4, tile + 4, 14, 2, KG_CYAN, 255); }
+                tx::draw_center(c, tcx, ry + (tile - tx::line_h(Face::Semibold, 15)) / 2, tile, tag, Face::Semibold, 15, 0xFFFFFF);
+                tx::draw_center(c, tcx, ry + tile + 6, rw - 4, label, Face::Regular, 13, KG_TEXT);
+            }
             StartAct::App(app) if rh == 72 => {
                 any_app = true;
                 let (tcx, tile) = (rx + rw / 2, 42);
@@ -1960,7 +2239,7 @@ fn app_glyph(c: &mut Canvas, a: App, cx: i32, cy: i32, _s: i32) {
     }
 }
 fn window_glyph(c: &mut Canvas, k: &Kind, cx: i32, cy: i32) {
-    let a = match k { Kind::Terminal => App::Terminal, Kind::Settings { .. } => App::Settings, Kind::Files { .. } | Kind::ThisPc { .. } => App::Files, Kind::SysInfo => App::SystemInfo, Kind::Installer => App::Install, Kind::Text { .. } => App::About, Kind::Updates { .. } => App::Updates, Kind::Network { .. } => App::Network, Kind::Win32 { .. } => App::Files, Kind::TaskMgr { .. } => App::TaskManager, Kind::Programs => App::Programs };
+    let a = match k { Kind::Terminal => App::Terminal, Kind::Settings { .. } => App::Settings, Kind::Files { .. } | Kind::ThisPc { .. } => App::Files, Kind::SysInfo => App::SystemInfo, Kind::Installer => App::Install, Kind::Text { .. } => App::About, Kind::Updates { .. } => App::Updates, Kind::Network { .. } => App::Network, Kind::Win32 { .. } => App::Files, Kind::TaskMgr { .. } => App::TaskManager, Kind::Programs | Kind::SoftwareHome => App::Programs, Kind::SupportUs | Kind::MediaPlayer => App::About };
     app_glyph(c, a, cx, cy, 20);
 }
 /// Signal arcs (wired link status).
@@ -2335,7 +2614,7 @@ impl Desktop {
         if goal.is_empty() { if let Some(o) = self.overview.as_mut() { o.note = "Type what you want to work on first, e.g. \"write my report\".".into(); } return; }
         let mut all: Vec<Window> = Vec::new();
         for d in 0..WS { if d == self.desks.cur { all.append(&mut self.windows); } else { all.append(&mut self.desks.stash[d]); } }
-        let tags: Vec<(ws::Group, &str)> = all.iter().map(|w| (match w.kind { Kind::Terminal => ws::Group::Dev, Kind::Files { .. } | Kind::ThisPc { .. } | Kind::Text { .. } => ws::Group::Files, Kind::SysInfo | Kind::Settings { .. } | Kind::Installer | Kind::Updates { .. } | Kind::Network { .. } | Kind::TaskMgr { .. } | Kind::Programs => ws::Group::System, Kind::Win32 { .. } => ws::Group::Files }, w.title.as_str())).collect();
+        let tags: Vec<(ws::Group, &str)> = all.iter().map(|w| (match w.kind { Kind::Terminal => ws::Group::Dev, Kind::Files { .. } | Kind::ThisPc { .. } | Kind::Text { .. } => ws::Group::Files, Kind::SysInfo | Kind::Settings { .. } | Kind::Installer | Kind::Updates { .. } | Kind::Network { .. } | Kind::TaskMgr { .. } | Kind::Programs | Kind::SupportUs | Kind::SoftwareHome | Kind::MediaPlayer => ws::Group::System, Kind::Win32 { .. } => ws::Group::Files }, w.title.as_str())).collect();
         let (dest, names) = ws::plan(&goal, &tags);
         let mut sets: [Vec<Window>; WS] = Default::default();
         for (w, d) in all.into_iter().zip(dest) { sets[d].push(w); }

@@ -580,6 +580,41 @@ pub struct LinuxDriverEntry {
     pub rule: DriverMatchRule,
 }
 
+/// Built-in open-source Linux KPI driver catalog for common laptop, desktop, and VM PCI hardware.
+pub fn default_laptop_linux_driver_catalog() -> Vec<LinuxDriverEntry> {
+    let entry = |driver: &str, package: &str, vendor_id: u16, device_id: Option<u16>, class: u8, subclass: u8| {
+        LinuxDriverEntry {
+            driver: String::from(driver),
+            package: String::from(package),
+            open_source: true,
+            rule: DriverMatchRule {
+                vendor_id: Some(vendor_id),
+                device_id,
+                class: Some(class),
+                subclass: Some(subclass),
+            },
+        }
+    };
+    alloc::vec![
+        // Captured laptop hardware (exact PCI IDs)
+        entry("nouveau", "linux-drv-nouveau", 0x10DE, Some(0x1619), 0x03, 0x00), // NVIDIA GTX 965M
+        entry("iwlwifi", "linux-drv-iwlwifi", 0x8086, Some(0x095A), 0x02, 0x80), // Intel Wireless AC 7265
+        entry("r8169", "linux-drv-r8169", 0x10EC, Some(0x8168), 0x02, 0x00),     // Realtek RTL8111/8168 GBE
+        // Common Intel / AMD / NVIDIA / Realtek / VM open-source drivers
+        entry("nouveau", "linux-drv-nouveau", 0x10DE, None, 0x03, 0x00),
+        entry("i915", "linux-drv-i915", 0x8086, None, 0x03, 0x00),
+        entry("amdgpu", "linux-drv-amdgpu", 0x1002, None, 0x03, 0x00),
+        entry("iwlwifi", "linux-drv-iwlwifi", 0x8086, Some(0x2723), 0x02, 0x80), // Intel Wi-Fi 6 AX200
+        entry("iwlwifi", "linux-drv-iwlwifi", 0x8086, None, 0x02, 0x80),
+        entry("e1000e", "linux-drv-e1000e", 0x8086, Some(0x100E), 0x02, 0x00),
+        entry("r8169", "linux-drv-r8169", 0x10EC, Some(0x8125), 0x02, 0x00),     // Realtek 2.5GbE
+        entry("rtw88", "linux-drv-rtw88", 0x10EC, Some(0xC821), 0x02, 0x80),     // Realtek 8821CE Wi-Fi
+        entry("virtio_gpu", "linux-drv-virtio-gpu", 0x1AF4, Some(0x1050), 0x03, 0x00),
+        entry("virtio_net", "linux-drv-virtio-net", 0x1AF4, Some(0x1000), 0x02, 0x00),
+        entry("vmwgfx", "linux-drv-vmwgfx", 0x15AD, Some(0x0405), 0x03, 0x00),
+    ]
+}
+
 /// Boot-time automatic driver resolution decision for a detected device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AutoDriverAction {
@@ -1033,5 +1068,71 @@ mod tests {
         assert_eq!(AutoDriverResolver::compatible_fallback(0x03, 0x00, 0x00), Some(("drm_gop_generic", "DRM-GOP")));
         assert_eq!(AutoDriverResolver::compatible_fallback(0x02, 0x00, 0x00), Some(("nic_generic", "generic-NIC")));
         assert_eq!(AutoDriverResolver::compatible_fallback(0xfe, 0x00, 0x00), None);
+    }
+
+    #[test]
+    fn default_laptop_catalog_resolves_nouveau_iwlwifi_and_r8169() {
+        let catalog = default_laptop_linux_driver_catalog();
+        let installed = DriverBroker::new();
+        let gpu_addr = PciAddress { bus: 1, device: 0, function: 0 };
+        let wifi_addr = PciAddress { bus: 2, device: 0, function: 0 };
+        let eth_addr = PciAddress { bus: 3, device: 0, function: 0 };
+        let detected = [
+            DetectedDevice {
+                addr: gpu_addr,
+                vendor_id: 0x10DE,
+                device_id: 0x1619,
+                class: 0x03,
+                subclass: 0x00,
+                prog_if: 0x00,
+                is_new_hardware: true,
+            },
+            DetectedDevice {
+                addr: wifi_addr,
+                vendor_id: 0x8086,
+                device_id: 0x095A,
+                class: 0x02,
+                subclass: 0x80,
+                prog_if: 0x00,
+                is_new_hardware: true,
+            },
+            DetectedDevice {
+                addr: eth_addr,
+                vendor_id: 0x10EC,
+                device_id: 0x8168,
+                class: 0x02,
+                subclass: 0x00,
+                prog_if: 0x00,
+                is_new_hardware: true,
+            },
+        ];
+
+        let plan = AutoDriverResolver::resolve_on_boot(&detected, &installed, &catalog);
+        assert_eq!(
+            plan,
+            alloc::vec![
+                (
+                    gpu_addr,
+                    AutoDriverAction::InstallLinuxOpenSource {
+                        driver: String::from("nouveau"),
+                        package: String::from("linux-drv-nouveau"),
+                    }
+                ),
+                (
+                    wifi_addr,
+                    AutoDriverAction::InstallLinuxOpenSource {
+                        driver: String::from("iwlwifi"),
+                        package: String::from("linux-drv-iwlwifi"),
+                    }
+                ),
+                (
+                    eth_addr,
+                    AutoDriverAction::InstallLinuxOpenSource {
+                        driver: String::from("r8169"),
+                        package: String::from("linux-drv-r8169"),
+                    }
+                ),
+            ]
+        );
     }
 }

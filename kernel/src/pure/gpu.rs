@@ -3,6 +3,7 @@
 //! Vendor identification does not bind a driver or claim acceleration.
 
 use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 /// Return a vendor name only for a PCI display-class function.
 pub fn display_vendor(class: u8, vendor: u16) -> Option<&'static str> {
@@ -533,6 +534,175 @@ impl DrmDevice {
     }
 }
 
+// ---------------------------------------------------------------------------
+// VirtIO-GPU / VMSVGA 2D Blit Batching
+// ---------------------------------------------------------------------------
+
+/// Default maximum number of coalesced dirty rectangles retained per frame.
+pub const DEFAULT_MAX_DIRTY_RECTS: usize = 16;
+
+/// 2D framebuffer dirty rectangle in pixel coordinates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blit2dRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Blit2dRect {
+    pub const fn is_empty(&self) -> bool {
+        self.width == 0 || self.height == 0
+    }
+
+    /// Clip this rectangle to `(0..max_w, 0..max_h)`, returning `None` if empty.
+    pub fn clip(&self, max_w: u32, max_h: u32) -> Option<Self> {
+        if self.is_empty() || self.x >= max_w || self.y >= max_h {
+            return None;
+        }
+        let x1 = u64::from(self.x).checked_add(u64::from(self.width))?.min(u64::from(max_w));
+        let y1 = u64::from(self.y).checked_add(u64::from(self.height))?.min(u64::from(max_h));
+        let w = u32::try_from(x1.checked_sub(u64::from(self.x))?).ok()?;
+        let h = u32::try_from(y1.checked_sub(u64::from(self.y))?).ok()?;
+        if w == 0 || h == 0 { None } else { Some(Self { x: self.x, y: self.y, width: w, height: h }) }
+    }
+
+    /// True if `self` and `other` overlap or share an edge (suitable for 2D blit coalescing).
+    pub fn intersects_or_adjacent(&self, other: &Self) -> bool {
+        let (Some(ax1), Some(ay1), Some(bx1), Some(by1)) = (
+            u64::from(self.x).checked_add(u64::from(self.width)),
+            u64::from(self.y).checked_add(u64::from(self.height)),
+            u64::from(other.x).checked_add(u64::from(other.width)),
+            u64::from(other.y).checked_add(u64::from(other.height)),
+        ) else {
+            return false;
+        };
+        u64::from(self.x) <= bx1
+            && u64::from(other.x) <= ax1
+            && u64::from(self.y) <= by1
+            && u64::from(other.y) <= ay1
+    }
+
+    /// Return the tight bounding box covering both `self` and `other`.
+    pub fn union(&self, other: &Self) -> Option<Self> {
+        let x0 = self.x.min(other.x);
+        let y0 = self.y.min(other.y);
+        let ax1 = u64::from(self.x).checked_add(u64::from(self.width))?;
+        let ay1 = u64::from(self.y).checked_add(u64::from(self.height))?;
+        let bx1 = u64::from(other.x).checked_add(u64::from(other.width))?;
+        let by1 = u64::from(other.y).checked_add(u64::from(other.height))?;
+        let w = u32::try_from(ax1.max(bx1).checked_sub(u64::from(x0))?).ok()?;
+        let h = u32::try_from(ay1.max(by1).checked_sub(u64::from(y0))?).ok()?;
+        Some(Self { x: x0, y: y0, width: w, height: h })
+    }
+}
+
+/// 2D display command emitted for VirtIO-GPU / VMSVGA host scanout updates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VirtGpu2dCommand {
+    TransferToHost2d { resource_id: u32, rect: Blit2dRect, offset: u64 },
+    ResourceFlush { resource_id: u32, rect: Blit2dRect },
+}
+
+/// Bounded dirty-rect coalescer and 2D transfer/flush command queue for VirtIO-GPU / VMSVGA.
+#[derive(Clone, Debug)]
+pub struct VirtGpu2dQueue {
+    fb_width: u32,
+    fb_height: u32,
+    stride_bytes: u32,
+    bpp_bytes: u32,
+    max_rects: usize,
+    dirty: Vec<Blit2dRect>,
+    frame_seq: u64,
+}
+
+impl VirtGpu2dQueue {
+    pub fn new(fb_width: u32, fb_height: u32, bpp: u32, max_rects: usize) -> Result<Self, DrmError> {
+        if fb_width == 0 || fb_height == 0 || max_rects == 0 {
+            return Err(DrmError::InvalidDimensions);
+        }
+        let bpp_bytes: u32 = match bpp {
+            16 => 2,
+            24 => 3,
+            32 => 4,
+            _ => return Err(DrmError::UnsupportedBpp),
+        };
+        let stride_bytes = fb_width.checked_mul(bpp_bytes).ok_or(DrmError::Overflow)?;
+        Ok(Self {
+            fb_width,
+            fb_height,
+            stride_bytes,
+            bpp_bytes,
+            max_rects,
+            dirty: Vec::new(),
+            frame_seq: 0,
+        })
+    }
+
+    /// Record a dirty rectangle, clipping to framebuffer bounds and coalescing overlapping/adjacent regions.
+    pub fn mark_dirty(&mut self, rect: Blit2dRect) -> bool {
+        let Some(mut cur) = rect.clip(self.fb_width, self.fb_height) else {
+            return false;
+        };
+        let mut merged = true;
+        while merged {
+            merged = false;
+            let mut i = 0;
+            while i < self.dirty.len() {
+                if cur.intersects_or_adjacent(&self.dirty[i]) {
+                    if let Some(u) = cur.union(&self.dirty[i]) {
+                        cur = u;
+                        self.dirty.swap_remove(i);
+                        merged = true;
+                        continue;
+                    }
+                }
+                i += 1;
+            }
+        }
+        if self.dirty.len() >= self.max_rects {
+            for r in self.dirty.drain(..) {
+                if let Some(u) = cur.union(&r) {
+                    cur = u;
+                }
+            }
+        }
+        self.dirty.push(cur);
+        true
+    }
+
+    pub fn pending_rects(&self) -> &[Blit2dRect] {
+        &self.dirty
+    }
+
+    pub fn frame_seq(&self) -> u64 {
+        self.frame_seq
+    }
+
+    /// Drain all queued dirty rectangles into paired `TransferToHost2d` + `ResourceFlush` commands.
+    pub fn drain_commands(&mut self, resource_id: u32) -> Result<Vec<VirtGpu2dCommand>, DrmError> {
+        if self.dirty.is_empty() {
+            return Ok(Vec::new());
+        }
+        let next_seq = self.frame_seq.checked_add(1).ok_or(DrmError::Overflow)?;
+        let mut cmds = Vec::with_capacity(self.dirty.len().saturating_mul(2));
+        for &rect in &self.dirty {
+            let row_off = u64::from(rect.y)
+                .checked_mul(u64::from(self.stride_bytes))
+                .ok_or(DrmError::Overflow)?;
+            let col_off = u64::from(rect.x)
+                .checked_mul(u64::from(self.bpp_bytes))
+                .ok_or(DrmError::Overflow)?;
+            let offset = row_off.checked_add(col_off).ok_or(DrmError::Overflow)?;
+            cmds.push(VirtGpu2dCommand::TransferToHost2d { resource_id, rect, offset });
+            cmds.push(VirtGpu2dCommand::ResourceFlush { resource_id, rect });
+        }
+        self.dirty.clear();
+        self.frame_seq = next_seq;
+        Ok(cmds)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -739,5 +909,41 @@ mod tests {
             refresh_hz: 60,
         };
         assert_eq!(select_optimum_resolution(&[invalid], None), FALLBACK_MODE_1280X800);
+    }
+
+    #[test]
+    fn virtgpu_2d_queue_coalesces_bounds_and_emits_flush_commands() {
+        let mut q = VirtGpu2dQueue::new(1920, 1080, 32, 2).unwrap();
+        // Empty or out-of-bounds rects are ignored.
+        assert!(!q.mark_dirty(Blit2dRect { x: 0, y: 0, width: 0, height: 10 }));
+        assert!(!q.mark_dirty(Blit2dRect { x: 1920, y: 0, width: 10, height: 10 }));
+
+        // Overlapping/adjacent rects coalesce into one union rect.
+        assert!(q.mark_dirty(Blit2dRect { x: 10, y: 20, width: 30, height: 40 }));
+        assert!(q.mark_dirty(Blit2dRect { x: 40, y: 20, width: 20, height: 40 }));
+        assert_eq!(q.pending_rects(), &[Blit2dRect { x: 10, y: 20, width: 50, height: 40 }]);
+
+        // Disjoint rect stays separate while within max_rects (2), then 3rd collapses to bounding box.
+        assert!(q.mark_dirty(Blit2dRect { x: 200, y: 100, width: 50, height: 50 }));
+        assert_eq!(q.pending_rects().len(), 2);
+        assert!(q.mark_dirty(Blit2dRect { x: 1900, y: 1060, width: 100, height: 100 }));
+        assert_eq!(
+            q.pending_rects(),
+            &[Blit2dRect { x: 10, y: 20, width: 1910, height: 1060 }]
+        );
+
+        // Drain emits TransferToHost2d (checked byte offset) + ResourceFlush and advances frame_seq.
+        let cmds = q.drain_commands(7).unwrap();
+        let expected_rect = Blit2dRect { x: 10, y: 20, width: 1910, height: 1060 };
+        let expected_offset = (20u64 * 1920 + 10) * 4;
+        assert_eq!(
+            cmds,
+            alloc::vec![
+                VirtGpu2dCommand::TransferToHost2d { resource_id: 7, rect: expected_rect, offset: expected_offset },
+                VirtGpu2dCommand::ResourceFlush { resource_id: 7, rect: expected_rect },
+            ]
+        );
+        assert!(q.pending_rects().is_empty());
+        assert_eq!(q.frame_seq(), 1);
     }
 }
