@@ -48,6 +48,13 @@ Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `b479c09`:
 - **Host unit & regression tests:** `kernel` lib **599 passed, 0 failed, 2 ignored**; `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored**.
 - **Debug build & QEMU acceptance:** `scripts/build.ps1 -Profile debug`, `test-boot.ps1 -NoBuild` (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`), and `test-userspace.ps1 -NoBuild` (`userspace`) all **PASS**.
 
+## Hardware Auto-Driver, Official hashkinetic.com Auto-Update & Initial FOSS Bundle Wave (commit `98f7f5e`)
+
+Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `98f7f5e`:
+- **Implemented:** `kernel/src/pure/kmod.rs` (`DetectedDevice`, `LinuxDriverEntry`, `AutoDriverAction`, `AutoDriverResolver::{resolve_on_boot, compatible_fallback}` for boot-time hardware detection, open-source Linux KPI driver auto-install, and safe class-compatible fallback), `kernel/src/pure/browser_sandbox.rs` (`OFFICIAL_OS_WEBSITE = "https://hashkinetic.com"`, `default_homepage_origin`), `kernel/src/pure/update.rs` (`OFFICIAL_WEBSITE`, `DEFAULT_UPDATE_BASE_URL = "https://hashkinetic.com/updates/"`, `RemoteUpdateManifest`, `AutoUpdateChecker` enforcing HTTPS-only official URL, Ed25519 signature, anti-downgrade, and A/B inactive-slot staging), `kernel/src/pure/compat_mgr.rs` (`FossBundleEntry`, `default_initial_foss_bundle` with 8 license-audited FOSS apps), and `kernel/src/pure/hkpkg.rs` (`plan_initial_bundle_install` with duplicate-ID and SHA-256 preflight validation).
+- **Host unit & regression tests:** `kernel` lib **604 passed, 0 failed, 2 ignored**; `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored**.
+- **Debug build & QEMU acceptance:** `scripts/build.ps1 -Profile debug`, `test-boot.ps1 -NoBuild` (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`), and `test-userspace.ps1 -NoBuild` (`userspace`) all **PASS**.
+
 ## Experimental NTFS filesystem write API
 
 The alloc/core kernel-library API now exposes typed journal-protected operations only
