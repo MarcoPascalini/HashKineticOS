@@ -364,6 +364,344 @@ pub fn plan(idx: &Index, wanted: &[&str], inst: &Installed) -> Result<Vec<PlanIt
     Ok(out)
 }
 
+/// Supported package target architectures for Wave 8 multi-arch resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Arch {
+    Amd64,
+    I386,
+    All,
+}
+
+impl Arch {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim() {
+            "amd64" => Some(Self::Amd64),
+            "i386" => Some(Self::I386),
+            "all" => Some(Self::All),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Amd64 => "amd64",
+            Self::I386 => "i386",
+            Self::All => "all",
+        }
+    }
+
+    /// True if a package of architecture `self` can be installed on `host`.
+    /// `Arch::All` is always compatible; `I386` on `Amd64` requires `allow_foreign_i386`.
+    pub fn is_compatible(self, host: Arch, allow_foreign_i386: bool) -> bool {
+        match (self, host) {
+            (Self::All, _) => true,
+            (a, b) if a == b => true,
+            (Self::I386, Self::Amd64) => allow_foreign_i386,
+            _ => false,
+        }
+    }
+}
+
+/// Debian/Ubuntu `Multi-Arch` control field semantics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MultiArch {
+    No,
+    Same,
+    Foreign,
+    Allowed,
+}
+
+impl MultiArch {
+    pub fn parse(field: Option<&str>) -> Option<Self> {
+        match field.map(str::trim) {
+            None | Some("no") => Some(Self::No),
+            Some("same") => Some(Self::Same),
+            Some("foreign") => Some(Self::Foreign),
+            Some("allowed") => Some(Self::Allowed),
+            _ => None,
+        }
+    }
+
+    /// Whether a package with `(self, pkg_arch)` satisfies a dependency from `dep_arch`.
+    /// `any_qualifier` is true when the dependency uses the `:any` arch qualifier.
+    pub fn satisfies_dep(self, pkg_arch: Arch, dep_arch: Arch, any_qualifier: bool) -> bool {
+        match self {
+            Self::Foreign => true,
+            Self::Allowed => {
+                any_qualifier || pkg_arch == dep_arch || pkg_arch == Arch::All || dep_arch == Arch::All
+            }
+            Self::No | Self::Same => {
+                !any_qualifier && (pkg_arch == dep_arch || pkg_arch == Arch::All || dep_arch == Arch::All)
+            }
+        }
+    }
+
+    /// Whether two concrete architectures of the same package may be co-installed.
+    pub fn coinstallable(self, a: Arch, b: Arch) -> bool {
+        matches!(self, Self::Same) && a != b && a != Arch::All && b != Arch::All
+    }
+}
+
+fn is_clean_abs_path(p: &str) -> bool {
+    if !p.starts_with('/') || p.contains('\\') || p.contains('\0') {
+        return false;
+    }
+    if p == "/" {
+        return true;
+    }
+    let rest = &p[1..];
+    !rest.ends_with('/') && rest.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
+}
+
+fn path_within(path: &str, root: &str) -> bool {
+    if path == root {
+        return true;
+    }
+    if root == "/" {
+        return path.starts_with('/');
+    }
+    path.strip_prefix(root).is_some_and(|rest| rest.starts_with('/'))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxError {
+    InvalidAppId,
+    PathOutsideSandbox,
+    ReadOnlySystemPath,
+    ScriptsDisabled,
+    ScriptWarningUnacknowledged,
+}
+
+/// Per-app sandboxed rootfs and maintainer-script policy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SandboxPolicy {
+    pub app_id: String,
+    pub prefix_root: String,
+    pub read_only_system_dirs: Vec<String>,
+    pub require_script_warning_ack: bool,
+    pub allow_maintainer_scripts: bool,
+}
+
+impl SandboxPolicy {
+    pub fn default_for_app(app_id: &str) -> Result<Self, SandboxError> {
+        if !safe_path(app_id) || app_id.contains('/') {
+            return Err(SandboxError::InvalidAppId);
+        }
+        Ok(Self {
+            app_id: String::from(app_id),
+            prefix_root: alloc::format!("/var/lib/hk/sandboxes/{}", app_id),
+            read_only_system_dirs: alloc::vec![
+                String::from("/bin"),
+                String::from("/etc"),
+                String::from("/lib"),
+                String::from("/lib64"),
+                String::from("/sbin"),
+                String::from("/usr"),
+            ],
+            require_script_warning_ack: true,
+            allow_maintainer_scripts: false,
+        })
+    }
+
+    /// True if `path` is a clean absolute path inside `prefix_root` and outside all read-only system dirs.
+    pub fn can_write(&self, path: &str) -> bool {
+        if !is_clean_abs_path(path) || !is_clean_abs_path(&self.prefix_root) {
+            return false;
+        }
+        if self.read_only_system_dirs.iter().any(|d| path_within(path, d)) {
+            return false;
+        }
+        path_within(path, &self.prefix_root)
+    }
+
+    /// True if `path` is readable: inside `prefix_root` or one of `read_only_system_dirs`.
+    pub fn can_read(&self, path: &str) -> bool {
+        if !is_clean_abs_path(path) {
+            return false;
+        }
+        path_within(path, &self.prefix_root)
+            || self.read_only_system_dirs.iter().any(|d| path_within(path, d))
+    }
+
+    /// Validate whether a write to `path` is permitted, returning a specific sandbox error.
+    pub fn check_write(&self, path: &str) -> Result<(), SandboxError> {
+        if !is_clean_abs_path(path) {
+            return Err(SandboxError::PathOutsideSandbox);
+        }
+        if self.read_only_system_dirs.iter().any(|d| path_within(path, d)) {
+            return Err(SandboxError::ReadOnlySystemPath);
+        }
+        if !path_within(path, &self.prefix_root) {
+            return Err(SandboxError::PathOutsideSandbox);
+        }
+        Ok(())
+    }
+
+    /// Enforce maintainer-script policy and script-warning acknowledgement.
+    pub fn check_script_execution(
+        &self,
+        has_scripts: bool,
+        user_acknowledged_warning: bool,
+    ) -> Result<(), SandboxError> {
+        if !has_scripts {
+            return Ok(());
+        }
+        if !self.allow_maintainer_scripts {
+            return Err(SandboxError::ScriptsDisabled);
+        }
+        if self.require_script_warning_ack && !user_acknowledged_warning {
+            return Err(SandboxError::ScriptWarningUnacknowledged);
+        }
+        Ok(())
+    }
+}
+
+/// Universal package formats supported by the Add/Remove Programs review flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackageFormat {
+    Hk,
+    Deb,
+    Msi,
+    Exe,
+}
+
+impl PackageFormat {
+    pub fn from_filename(name: &str) -> Option<Self> {
+        if !safe_path(name) {
+            return None;
+        }
+        let dot = name.rfind('.')?;
+        let ext = &name[dot + 1..];
+        if ext.eq_ignore_ascii_case("hk") {
+            Some(Self::Hk)
+        } else if ext.eq_ignore_ascii_case("deb") {
+            Some(Self::Deb)
+        } else if ext.eq_ignore_ascii_case("msi") {
+            Some(Self::Msi)
+        } else if ext.eq_ignore_ascii_case("exe") {
+            Some(Self::Exe)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewError {
+    HashMismatch,
+    PayloadHashMismatch,
+    UnsupportedArch,
+    ScriptWarningRequired,
+}
+
+/// Hash-bound universal install review passed from the desktop UI to `hk`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallReview {
+    pub package: String,
+    pub version: String,
+    pub format: PackageFormat,
+    pub arch: Arch,
+    pub payload_sha256: [u8; 32],
+    pub review_hash: [u8; 32],
+    pub has_scripts: bool,
+    pub script_warning_acked: bool,
+    pub sandbox: SandboxPolicy,
+}
+
+impl InstallReview {
+    pub fn verify_approval(
+        &self,
+        expected_review_hash: &[u8; 32],
+        actual_payload_sha256: &[u8; 32],
+        host_arch: Arch,
+        allow_foreign_i386: bool,
+    ) -> Result<(), ReviewError> {
+        if &self.review_hash != expected_review_hash {
+            return Err(ReviewError::HashMismatch);
+        }
+        if &self.payload_sha256 != actual_payload_sha256 {
+            return Err(ReviewError::PayloadHashMismatch);
+        }
+        if !self.arch.is_compatible(host_arch, allow_foreign_i386) {
+            return Err(ReviewError::UnsupportedArch);
+        }
+        if self.has_scripts && self.sandbox.require_script_warning_ack && !self.script_warning_acked {
+            return Err(ReviewError::ScriptWarningRequired);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RollbackState {
+    Staged,
+    Committed,
+    RolledBack,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RollbackError {
+    InvalidStateTransition,
+}
+
+/// Atomic rollback record tracking staged files and prior package identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RollbackRecord {
+    pub tx_id: u64,
+    pub package: String,
+    pub format: PackageFormat,
+    pub previous_version: Option<String>,
+    pub previous_sha256: Option<[u8; 32]>,
+    pub staged_paths: Vec<String>,
+    pub state: RollbackState,
+}
+
+impl RollbackRecord {
+    pub fn begin(
+        tx_id: u64,
+        package: String,
+        format: PackageFormat,
+        previous_version: Option<String>,
+        previous_sha256: Option<[u8; 32]>,
+    ) -> Self {
+        Self {
+            tx_id,
+            package,
+            format,
+            previous_version,
+            previous_sha256,
+            staged_paths: Vec::new(),
+            state: RollbackState::Staged,
+        }
+    }
+
+    /// Record a staged path after verifying it stays within `sandbox`.
+    pub fn stage_path(&mut self, path: &str, sandbox: &SandboxPolicy) -> Result<(), SandboxError> {
+        sandbox.check_write(path)?;
+        self.staged_paths.push(String::from(path));
+        Ok(())
+    }
+
+    pub fn commit(&mut self) -> Result<(), RollbackError> {
+        if self.state != RollbackState::Staged {
+            return Err(RollbackError::InvalidStateTransition);
+        }
+        self.state = RollbackState::Committed;
+        Ok(())
+    }
+
+    /// Roll back staged or committed changes, returning paths to remove in reverse order.
+    pub fn rollback(&mut self) -> Result<Vec<String>, RollbackError> {
+        if self.state == RollbackState::RolledBack {
+            return Err(RollbackError::InvalidStateTransition);
+        }
+        self.state = RollbackState::RolledBack;
+        let mut rev = self.staged_paths.clone();
+        rev.reverse();
+        Ok(rev)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,5 +785,124 @@ Package: old\nVersion: 1\nDepends: libc6 (>= 9.0)\n";
         assert_eq!(check_release_meta(&m, d + 60, Some(d + 1), Some("bookworm"), Some("amd64")), Err(ReleasePolicyError::Rollback));
         assert_eq!(check_release_meta(&m, d + 60, Some(d), Some("sid"), Some("amd64")), Err(ReleasePolicyError::WrongSuite));
         assert_eq!(check_release_meta(&m, d + 60, Some(d), Some("bookworm"), Some("riscv64")), Err(ReleasePolicyError::UnsupportedArch));
+    }
+
+    #[test]
+    fn multi_arch_matching_and_resolution_helpers() {
+        assert_eq!(Arch::parse("amd64"), Some(Arch::Amd64));
+        assert_eq!(Arch::parse("i386"), Some(Arch::I386));
+        assert_eq!(Arch::parse("all"), Some(Arch::All));
+        assert_eq!(Arch::parse("arm64"), None);
+
+        assert!(Arch::All.is_compatible(Arch::Amd64, false));
+        assert!(Arch::Amd64.is_compatible(Arch::Amd64, false));
+        assert!(!Arch::I386.is_compatible(Arch::Amd64, false));
+        assert!(Arch::I386.is_compatible(Arch::Amd64, true));
+        assert!(!Arch::Amd64.is_compatible(Arch::I386, true));
+
+        assert_eq!(MultiArch::parse(None), Some(MultiArch::No));
+        assert_eq!(MultiArch::parse(Some("same")), Some(MultiArch::Same));
+        assert_eq!(MultiArch::parse(Some("foreign")), Some(MultiArch::Foreign));
+        assert_eq!(MultiArch::parse(Some("allowed")), Some(MultiArch::Allowed));
+        assert_eq!(MultiArch::parse(Some("bogus")), None);
+
+        assert!(MultiArch::Foreign.satisfies_dep(Arch::Amd64, Arch::I386, false));
+        assert!(!MultiArch::Same.satisfies_dep(Arch::Amd64, Arch::I386, false));
+        assert!(MultiArch::Same.satisfies_dep(Arch::I386, Arch::I386, false));
+        assert!(!MultiArch::No.satisfies_dep(Arch::Amd64, Arch::I386, true));
+        assert!(MultiArch::Allowed.satisfies_dep(Arch::Amd64, Arch::I386, true));
+        assert!(!MultiArch::Allowed.satisfies_dep(Arch::Amd64, Arch::I386, false));
+
+        assert!(MultiArch::Same.coinstallable(Arch::Amd64, Arch::I386));
+        assert!(!MultiArch::Same.coinstallable(Arch::Amd64, Arch::Amd64));
+        assert!(!MultiArch::Same.coinstallable(Arch::Amd64, Arch::All));
+        assert!(!MultiArch::Foreign.coinstallable(Arch::Amd64, Arch::I386));
+    }
+
+    #[test]
+    fn sandbox_path_containment_and_script_policy() {
+        assert_eq!(SandboxPolicy::default_for_app("../escape"), Err(SandboxError::InvalidAppId));
+        assert_eq!(SandboxPolicy::default_for_app("a/b"), Err(SandboxError::InvalidAppId));
+
+        let mut sb = SandboxPolicy::default_for_app("firefox").unwrap();
+        assert!(sb.can_write("/var/lib/hk/sandboxes/firefox/bin/ff"));
+        assert!(!sb.can_write("/var/lib/hk/sandboxes/firefox/../other/x"));
+        assert!(!sb.can_write("/var/lib/hk/sandboxes/firefox2/bin/ff"));
+        assert!(!sb.can_write("/usr/bin/ff"));
+        assert_eq!(sb.check_write("/usr/bin/ff"), Err(SandboxError::ReadOnlySystemPath));
+        assert_eq!(sb.check_write("/tmp/ff"), Err(SandboxError::PathOutsideSandbox));
+        assert!(sb.can_read("/usr/lib/libc.so.6"));
+        assert!(sb.can_read("/var/lib/hk/sandboxes/firefox/config"));
+        assert!(!sb.can_read("/home/user/.ssh/id_rsa"));
+
+        assert_eq!(sb.check_script_execution(false, false), Ok(()));
+        assert_eq!(sb.check_script_execution(true, true), Err(SandboxError::ScriptsDisabled));
+        sb.allow_maintainer_scripts = true;
+        assert_eq!(sb.check_script_execution(true, false), Err(SandboxError::ScriptWarningUnacknowledged));
+        assert_eq!(sb.check_script_execution(true, true), Ok(()));
+    }
+
+    #[test]
+    fn universal_review_and_atomic_rollback_verification() {
+        assert_eq!(PackageFormat::from_filename("app.hk"), Some(PackageFormat::Hk));
+        assert_eq!(PackageFormat::from_filename("pkg.deb"), Some(PackageFormat::Deb));
+        assert_eq!(PackageFormat::from_filename("setup.MSI"), Some(PackageFormat::Msi));
+        assert_eq!(PackageFormat::from_filename("installer.exe"), Some(PackageFormat::Exe));
+        assert_eq!(PackageFormat::from_filename("../bad.deb"), None);
+        assert_eq!(PackageFormat::from_filename("archive.tar.gz"), None);
+
+        let sb = SandboxPolicy::default_for_app("demo").unwrap();
+        let review_hash = [0x11; 32];
+        let payload_hash = [0x22; 32];
+        let mut rev = InstallReview {
+            package: String::from("demo"),
+            version: String::from("1.2.0"),
+            format: PackageFormat::Deb,
+            arch: Arch::I386,
+            payload_sha256: payload_hash,
+            review_hash,
+            has_scripts: true,
+            script_warning_acked: false,
+            sandbox: sb.clone(),
+        };
+
+        assert_eq!(
+            rev.verify_approval(&[0x99; 32], &payload_hash, Arch::Amd64, true),
+            Err(ReviewError::HashMismatch)
+        );
+        assert_eq!(
+            rev.verify_approval(&review_hash, &[0x99; 32], Arch::Amd64, true),
+            Err(ReviewError::PayloadHashMismatch)
+        );
+        assert_eq!(
+            rev.verify_approval(&review_hash, &payload_hash, Arch::Amd64, false),
+            Err(ReviewError::UnsupportedArch)
+        );
+        assert_eq!(
+            rev.verify_approval(&review_hash, &payload_hash, Arch::Amd64, true),
+            Err(ReviewError::ScriptWarningRequired)
+        );
+        rev.script_warning_acked = true;
+        assert_eq!(rev.verify_approval(&review_hash, &payload_hash, Arch::Amd64, true), Ok(()));
+
+        let mut rb = RollbackRecord::begin(
+            42,
+            String::from("demo"),
+            PackageFormat::Msi,
+            Some(String::from("1.1.0")),
+            Some([0x33; 32]),
+        );
+        assert_eq!(rb.stage_path("/usr/bin/demo", &sb), Err(SandboxError::ReadOnlySystemPath));
+        assert_eq!(rb.stage_path("/var/lib/hk/sandboxes/demo/a", &sb), Ok(()));
+        assert_eq!(rb.stage_path("/var/lib/hk/sandboxes/demo/b", &sb), Ok(()));
+        let cleaned = rb.rollback().unwrap();
+        assert_eq!(cleaned, vec!["/var/lib/hk/sandboxes/demo/b", "/var/lib/hk/sandboxes/demo/a"]);
+        assert_eq!(rb.state, RollbackState::RolledBack);
+        assert_eq!(rb.commit(), Err(RollbackError::InvalidStateTransition));
+        assert_eq!(rb.rollback(), Err(RollbackError::InvalidStateTransition));
+
+        let mut rb2 = RollbackRecord::begin(43, String::from("demo"), PackageFormat::Hk, None, None);
+        assert_eq!(rb2.commit(), Ok(()));
+        assert_eq!(rb2.state, RollbackState::Committed);
     }
 }

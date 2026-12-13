@@ -257,6 +257,777 @@ pub fn compute_frame_pacing_stats(frame_times_us: &[u32]) -> Option<FramePacingS
     })
 }
 
+// ---------------------------------------------------------------------------
+// ST-GFX-03 / ST-GFX-04: D3D11/12 Command-List, Descriptor Heap, Root Signature
+// and Shader LRU Cache translation state (no_std + alloc, zero unsafe, integer).
+// ---------------------------------------------------------------------------
+
+/// Maximum descriptor slots allowed in a single descriptor heap.
+pub const MAX_DESCRIPTOR_HEAP_CAPACITY: u32 = 65_536;
+
+/// Errors returned by D3D11/12 translation state and ST-GFX-05 runtime helpers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DxError {
+    CommandListNotOpen,
+    CommandListAlreadyOpen,
+    CommandListClosed,
+    CommandListFull,
+    DescriptorOutOfBounds { index: u32, capacity: u32 },
+    DescriptorRangeOutOfBounds { start: u32, count: u32, capacity: u32 },
+    DescriptorHeapTypeMismatch,
+    RootParameterOutOfBounds { index: u32, count: u32 },
+    RootSignatureNotBound,
+    PipelineNotBound,
+    InvalidCapacity,
+    Overflow,
+}
+
+/// Direct3D 12 descriptor heap category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DescriptorHeapType {
+    CbvSrvUav,
+    Sampler,
+    Rtv,
+    Dsv,
+}
+
+/// Bound resource descriptor stored in a `DescriptorHeap`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DescriptorEntry {
+    pub resource_id: u64,
+    pub offset_bytes: u64,
+    pub size_bytes: u64,
+}
+
+/// Bounded D3D12-style descriptor heap with checked slot and range validation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DescriptorHeap {
+    heap_type: DescriptorHeapType,
+    capacity: u32,
+    shader_visible: bool,
+    slots: Vec<Option<DescriptorEntry>>,
+    allocated: u32,
+}
+
+impl DescriptorHeap {
+    pub fn new(
+        heap_type: DescriptorHeapType,
+        capacity: u32,
+        shader_visible: bool,
+    ) -> Result<Self, DxError> {
+        if capacity == 0 || capacity > MAX_DESCRIPTOR_HEAP_CAPACITY {
+            return Err(DxError::InvalidCapacity);
+        }
+        let mut slots = Vec::new();
+        slots.resize(capacity as usize, None);
+        Ok(Self {
+            heap_type,
+            capacity,
+            shader_visible,
+            slots,
+            allocated: 0,
+        })
+    }
+
+    pub fn heap_type(&self) -> DescriptorHeapType {
+        self.heap_type
+    }
+
+    pub fn capacity(&self) -> u32 {
+        self.capacity
+    }
+
+    pub fn allocated(&self) -> u32 {
+        self.allocated
+    }
+
+    pub fn is_shader_visible(&self) -> bool {
+        self.shader_visible
+    }
+
+    pub fn write(&mut self, index: u32, entry: DescriptorEntry) -> Result<(), DxError> {
+        if index >= self.capacity {
+            return Err(DxError::DescriptorOutOfBounds {
+                index,
+                capacity: self.capacity,
+            });
+        }
+        let slot = &mut self.slots[index as usize];
+        if slot.is_none() {
+            self.allocated = self.allocated.checked_add(1).ok_or(DxError::Overflow)?;
+        }
+        *slot = Some(entry);
+        Ok(())
+    }
+
+    pub fn free(&mut self, index: u32) -> Result<(), DxError> {
+        if index >= self.capacity {
+            return Err(DxError::DescriptorOutOfBounds {
+                index,
+                capacity: self.capacity,
+            });
+        }
+        let slot = &mut self.slots[index as usize];
+        if slot.take().is_some() {
+            self.allocated = self.allocated.saturating_sub(1);
+        }
+        Ok(())
+    }
+
+    pub fn get(&self, index: u32) -> Result<Option<&DescriptorEntry>, DxError> {
+        if index >= self.capacity {
+            return Err(DxError::DescriptorOutOfBounds {
+                index,
+                capacity: self.capacity,
+            });
+        }
+        Ok(self.slots[index as usize].as_ref())
+    }
+
+    /// Validate that `[start, start + count)` lies within `[0, capacity)`.
+    pub fn validate_range(&self, start: u32, count: u32) -> Result<(), DxError> {
+        let end = start.checked_add(count).ok_or(DxError::Overflow)?;
+        if end > self.capacity {
+            return Err(DxError::DescriptorRangeOutOfBounds {
+                start,
+                count,
+                capacity: self.capacity,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Parameter entry inside a D3D12 `RootSignature`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RootParameter {
+    DescriptorTable {
+        heap_type: DescriptorHeapType,
+        descriptor_count: u32,
+    },
+    Constants32Bit {
+        num_32bit_values: u32,
+    },
+    InlineCbv,
+}
+
+/// D3D12 root signature describing shader-visible parameter bindings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootSignature {
+    id: u64,
+    params: Vec<RootParameter>,
+}
+
+impl RootSignature {
+    pub fn new(id: u64, params: Vec<RootParameter>) -> Self {
+        Self { id, params }
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn param_count(&self) -> u32 {
+        self.params.len().min(u32::MAX as usize) as u32
+    }
+
+    pub fn param(&self, index: u32) -> Result<&RootParameter, DxError> {
+        self.params
+            .get(index as usize)
+            .ok_or(DxError::RootParameterOutOfBounds {
+                index,
+                count: self.param_count(),
+            })
+    }
+}
+
+/// Lifecycle state of a D3D11/12 command list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandListState {
+    Open,
+    Closed,
+}
+
+/// Recorded translation command inside a `DxCommandList`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DxCommand {
+    SetRootSignature(u64),
+    SetPipelineState(ShaderCacheKey),
+    BindDescriptorTable {
+        root_param: u32,
+        heap_type: DescriptorHeapType,
+        start: u32,
+        count: u32,
+    },
+    DrawInstanced {
+        vertex_count: u32,
+        instance_count: u32,
+        start_vertex: u32,
+        start_instance: u32,
+    },
+    Dispatch {
+        x: u32,
+        y: u32,
+        z: u32,
+    },
+}
+
+/// D3D11/12 command-list recorder enforcing open/close/reset lifecycle and binding validation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DxCommandList {
+    api: GraphicsApi,
+    state: CommandListState,
+    max_commands: usize,
+    commands: Vec<DxCommand>,
+    bound_root_sig: Option<u64>,
+    bound_pipeline: Option<ShaderCacheKey>,
+    submit_count: u64,
+}
+
+impl DxCommandList {
+    pub fn new(api: GraphicsApi, max_commands: usize) -> Result<Self, DxError> {
+        if max_commands == 0 {
+            return Err(DxError::InvalidCapacity);
+        }
+        Ok(Self {
+            api,
+            state: CommandListState::Open,
+            max_commands,
+            commands: Vec::new(),
+            bound_root_sig: None,
+            bound_pipeline: None,
+            submit_count: 0,
+        })
+    }
+
+    pub fn api(&self) -> GraphicsApi {
+        self.api
+    }
+
+    pub fn state(&self) -> CommandListState {
+        self.state
+    }
+
+    pub fn commands(&self) -> &[DxCommand] {
+        &self.commands
+    }
+
+    pub fn submit_count(&self) -> u64 {
+        self.submit_count
+    }
+
+    fn push_cmd(&mut self, cmd: DxCommand) -> Result<(), DxError> {
+        if self.state != CommandListState::Open {
+            return Err(DxError::CommandListNotOpen);
+        }
+        if self.commands.len() >= self.max_commands {
+            return Err(DxError::CommandListFull);
+        }
+        self.commands.push(cmd);
+        Ok(())
+    }
+
+    pub fn set_root_signature(&mut self, sig: &RootSignature) -> Result<(), DxError> {
+        self.push_cmd(DxCommand::SetRootSignature(sig.id()))?;
+        self.bound_root_sig = Some(sig.id());
+        Ok(())
+    }
+
+    pub fn set_pipeline_state(&mut self, key: ShaderCacheKey) -> Result<(), DxError> {
+        self.push_cmd(DxCommand::SetPipelineState(key))?;
+        self.bound_pipeline = Some(key);
+        Ok(())
+    }
+
+    pub fn bind_descriptor_table(
+        &mut self,
+        sig: &RootSignature,
+        heap: &DescriptorHeap,
+        root_param: u32,
+        start: u32,
+    ) -> Result<(), DxError> {
+        if self.state != CommandListState::Open {
+            return Err(DxError::CommandListNotOpen);
+        }
+        if self.bound_root_sig != Some(sig.id()) {
+            return Err(DxError::RootSignatureNotBound);
+        }
+        let param = *sig.param(root_param)?;
+        match param {
+            RootParameter::DescriptorTable {
+                heap_type,
+                descriptor_count,
+            } => {
+                if heap.heap_type() != heap_type {
+                    return Err(DxError::DescriptorHeapTypeMismatch);
+                }
+                heap.validate_range(start, descriptor_count)?;
+                self.push_cmd(DxCommand::BindDescriptorTable {
+                    root_param,
+                    heap_type,
+                    start,
+                    count: descriptor_count,
+                })
+            }
+            RootParameter::Constants32Bit { .. } | RootParameter::InlineCbv => {
+                Err(DxError::DescriptorHeapTypeMismatch)
+            }
+        }
+    }
+
+    pub fn draw_instanced(
+        &mut self,
+        vertex_count: u32,
+        instance_count: u32,
+        start_vertex: u32,
+        start_instance: u32,
+    ) -> Result<(), DxError> {
+        if self.state != CommandListState::Open {
+            return Err(DxError::CommandListNotOpen);
+        }
+        if self.bound_root_sig.is_none() {
+            return Err(DxError::RootSignatureNotBound);
+        }
+        if self.bound_pipeline.is_none() {
+            return Err(DxError::PipelineNotBound);
+        }
+        self.push_cmd(DxCommand::DrawInstanced {
+            vertex_count,
+            instance_count,
+            start_vertex,
+            start_instance,
+        })
+    }
+
+    pub fn dispatch(&mut self, x: u32, y: u32, z: u32) -> Result<(), DxError> {
+        if self.state != CommandListState::Open {
+            return Err(DxError::CommandListNotOpen);
+        }
+        if self.bound_root_sig.is_none() {
+            return Err(DxError::RootSignatureNotBound);
+        }
+        if self.bound_pipeline.is_none() {
+            return Err(DxError::PipelineNotBound);
+        }
+        self.push_cmd(DxCommand::Dispatch { x, y, z })
+    }
+
+    /// Close an open command list so it is ready for submission.
+    pub fn close(&mut self) -> Result<(), DxError> {
+        if self.state != CommandListState::Open {
+            return Err(DxError::CommandListClosed);
+        }
+        self.state = CommandListState::Closed;
+        Ok(())
+    }
+
+    /// Record a submission of a closed command list.
+    pub fn mark_submitted(&mut self) -> Result<u64, DxError> {
+        if self.state != CommandListState::Closed {
+            return Err(DxError::CommandListAlreadyOpen);
+        }
+        self.submit_count = self.submit_count.checked_add(1).ok_or(DxError::Overflow)?;
+        Ok(self.submit_count)
+    }
+
+    /// Reset a closed command list back to `Open`, clearing recorded commands and bindings.
+    pub fn reset(&mut self) -> Result<(), DxError> {
+        if self.state != CommandListState::Closed {
+            return Err(DxError::CommandListAlreadyOpen);
+        }
+        self.commands.clear();
+        self.bound_root_sig = None;
+        self.bound_pipeline = None;
+        self.state = CommandListState::Open;
+        Ok(())
+    }
+}
+
+/// Entry stored inside `ShaderLruCache`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShaderCacheEntry {
+    pub key: ShaderCacheKey,
+    pub pipeline_handle: u64,
+    pub bytecode_len: u32,
+}
+
+/// Bounded LRU cache mapping `ShaderCacheKey` to translated Vulkan pipeline handles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShaderLruCache {
+    capacity: usize,
+    entries: Vec<ShaderCacheEntry>,
+    hits: u64,
+    misses: u64,
+    evictions: u64,
+}
+
+impl ShaderLruCache {
+    pub fn new(capacity: usize) -> Result<Self, DxError> {
+        if capacity == 0 {
+            return Err(DxError::InvalidCapacity);
+        }
+        Ok(Self {
+            capacity,
+            entries: Vec::new(),
+            hits: 0,
+            misses: 0,
+            evictions: 0,
+        })
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn hits(&self) -> u64 {
+        self.hits
+    }
+
+    pub fn misses(&self) -> u64 {
+        self.misses
+    }
+
+    pub fn evictions(&self) -> u64 {
+        self.evictions
+    }
+
+    /// Look up a cached pipeline handle and promote it to most-recently-used.
+    pub fn get(&mut self, key: ShaderCacheKey) -> Option<u64> {
+        if let Some(pos) = self.entries.iter().position(|e| e.key == key) {
+            let entry = self.entries.remove(pos);
+            let handle = entry.pipeline_handle;
+            self.entries.push(entry);
+            self.hits = self.hits.saturating_add(1);
+            Some(handle)
+        } else {
+            self.misses = self.misses.saturating_add(1);
+            None
+        }
+    }
+
+    /// Insert or update a pipeline handle. Returns the evicted `ShaderCacheKey` if at capacity.
+    pub fn insert(
+        &mut self,
+        key: ShaderCacheKey,
+        pipeline_handle: u64,
+        bytecode_len: u32,
+    ) -> Option<ShaderCacheKey> {
+        if let Some(pos) = self.entries.iter().position(|e| e.key == key) {
+            self.entries.remove(pos);
+            self.entries.push(ShaderCacheEntry {
+                key,
+                pipeline_handle,
+                bytecode_len,
+            });
+            return None;
+        }
+        let mut evicted = None;
+        if self.entries.len() >= self.capacity {
+            let old = self.entries.remove(0);
+            evicted = Some(old.key);
+            self.evictions = self.evictions.saturating_add(1);
+        }
+        self.entries.push(ShaderCacheEntry {
+            key,
+            pipeline_handle,
+            bytecode_len,
+        });
+        evicted
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ST-GFX-05: Game Runtime (Gamepad normalization, AudioRingBuffer, FramePacingTelemetry)
+// ---------------------------------------------------------------------------
+
+/// Canonical XInput-compatible gamepad button bitmasks.
+pub mod gamepad_button {
+    pub const DPAD_UP: u16 = 0x0001;
+    pub const DPAD_DOWN: u16 = 0x0002;
+    pub const DPAD_LEFT: u16 = 0x0004;
+    pub const DPAD_RIGHT: u16 = 0x0008;
+    pub const START: u16 = 0x0010;
+    pub const BACK: u16 = 0x0020;
+    pub const LEFT_THUMB: u16 = 0x0040;
+    pub const RIGHT_THUMB: u16 = 0x0080;
+    pub const LEFT_SHOULDER: u16 = 0x0100;
+    pub const RIGHT_SHOULDER: u16 = 0x0200;
+    pub const A: u16 = 0x1000;
+    pub const B: u16 = 0x2000;
+    pub const X: u16 = 0x4000;
+    pub const Y: u16 = 0x8000;
+}
+
+/// Normalized integer-only gamepad state (`XInput` and `evdev` inputs).
+/// Sticks are normalized to `-1000..=1000`; triggers are normalized to `0..=1000`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GamepadState {
+    pub buttons: u16,
+    pub left_trigger: u16,
+    pub right_trigger: u16,
+    pub left_stick_x: i16,
+    pub left_stick_y: i16,
+    pub right_stick_x: i16,
+    pub right_stick_y: i16,
+}
+
+fn normalize_signed_axis(raw: i64, min: i64, max: i64, deadzone: i64) -> i16 {
+    if max <= min {
+        return 0;
+    }
+    let clamped = raw.clamp(min, max);
+    let center = min + (max - min) / 2;
+    let delta = clamped - center;
+    let dz = deadzone.max(0);
+    if delta.abs() <= dz {
+        return 0;
+    }
+    let half_span = ((max - min) / 2).max(1);
+    let effective_span = (half_span - dz).max(1);
+    let adjusted = if delta > 0 { delta - dz } else { delta + dz };
+    let scaled = adjusted.saturating_mul(1000) / effective_span;
+    scaled.clamp(-1000, 1000) as i16
+}
+
+fn normalize_trigger(raw: i64, max: i64) -> u16 {
+    if max <= 0 || raw <= 0 {
+        return 0;
+    }
+    let clamped = raw.min(max);
+    let scaled = clamped.saturating_mul(1000) / max;
+    scaled.clamp(0, 1000) as u16
+}
+
+impl GamepadState {
+    /// Normalize raw XInput report (`0..=255` triggers, `i16::MIN..=i16::MAX` sticks).
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_xinput(
+        buttons: u16,
+        lt: u8,
+        rt: u8,
+        lx: i16,
+        ly: i16,
+        rx: i16,
+        ry: i16,
+        deadzone: i16,
+    ) -> Self {
+        let dz = (deadzone as i64).abs();
+        Self {
+            buttons,
+            left_trigger: normalize_trigger(lt as i64, 255),
+            right_trigger: normalize_trigger(rt as i64, 255),
+            left_stick_x: normalize_signed_axis(lx as i64, i16::MIN as i64, i16::MAX as i64, dz),
+            left_stick_y: normalize_signed_axis(ly as i64, i16::MIN as i64, i16::MAX as i64, dz),
+            right_stick_x: normalize_signed_axis(rx as i64, i16::MIN as i64, i16::MAX as i64, dz),
+            right_stick_y: normalize_signed_axis(ry as i64, i16::MIN as i64, i16::MAX as i64, dz),
+        }
+    }
+
+    /// Normalize raw Linux `evdev` report with caller-supplied axis ranges and deadzone.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_evdev(
+        buttons: u16,
+        lt: i32,
+        rt: i32,
+        trigger_max: i32,
+        lx: i32,
+        ly: i32,
+        rx: i32,
+        ry: i32,
+        axis_min: i32,
+        axis_max: i32,
+        deadzone: i32,
+    ) -> Self {
+        let min = axis_min as i64;
+        let max = axis_max as i64;
+        let dz = (deadzone as i64).abs();
+        Self {
+            buttons,
+            left_trigger: normalize_trigger(lt as i64, trigger_max as i64),
+            right_trigger: normalize_trigger(rt as i64, trigger_max as i64),
+            left_stick_x: normalize_signed_axis(lx as i64, min, max, dz),
+            left_stick_y: normalize_signed_axis(ly as i64, min, max, dz),
+            right_stick_x: normalize_signed_axis(rx as i64, min, max, dz),
+            right_stick_y: normalize_signed_axis(ry as i64, min, max, dz),
+        }
+    }
+
+    pub fn is_pressed(&self, button_mask: u16) -> bool {
+        (self.buttons & button_mask) == button_mask
+    }
+}
+
+/// Bounded low-latency PCM `i16` ring buffer with underrun/overrun counters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioRingBuffer {
+    buf: Vec<i16>,
+    capacity: usize,
+    read_pos: usize,
+    write_pos: usize,
+    len: usize,
+    underruns: u64,
+    overruns: u64,
+}
+
+impl AudioRingBuffer {
+    pub fn new(capacity: usize) -> Result<Self, DxError> {
+        if capacity == 0 {
+            return Err(DxError::InvalidCapacity);
+        }
+        let mut buf = Vec::new();
+        buf.resize(capacity, 0);
+        Ok(Self {
+            buf,
+            capacity,
+            read_pos: 0,
+            write_pos: 0,
+            len: 0,
+            underruns: 0,
+            overruns: 0,
+        })
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn available_write(&self) -> usize {
+        self.capacity.saturating_sub(self.len)
+    }
+
+    pub fn underruns(&self) -> u64 {
+        self.underruns
+    }
+
+    pub fn overruns(&self) -> u64 {
+        self.overruns
+    }
+
+    /// Push as many samples as fit; increments `overruns` if any samples were dropped.
+    pub fn push(&mut self, samples: &[i16]) -> usize {
+        let to_write = samples.len().min(self.available_write());
+        for &sample in &samples[..to_write] {
+            self.buf[self.write_pos] = sample;
+            self.write_pos = (self.write_pos + 1) % self.capacity;
+        }
+        self.len = self.len.saturating_add(to_write);
+        if to_write < samples.len() {
+            self.overruns = self.overruns.saturating_add(1);
+        }
+        to_write
+    }
+
+    /// Pop samples into `out`. Any unfilled tail is zero-filled (silence) and increments `underruns`.
+    pub fn pop(&mut self, out: &mut [i16]) -> usize {
+        let to_read = out.len().min(self.len);
+        for slot in &mut out[..to_read] {
+            *slot = self.buf[self.read_pos];
+            self.read_pos = (self.read_pos + 1) % self.capacity;
+        }
+        self.len = self.len.saturating_sub(to_read);
+        if to_read < out.len() {
+            for slot in &mut out[to_read..] {
+                *slot = 0;
+            }
+            self.underruns = self.underruns.saturating_add(1);
+        }
+        to_read
+    }
+
+    pub fn clear(&mut self) {
+        self.read_pos = 0;
+        self.write_pos = 0;
+        self.len = 0;
+    }
+}
+
+/// Rolling integer-only frame-pacing telemetry (FPS, avg frame time us, 1% low frame time us).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FramePacingTelemetry {
+    window: Vec<u32>,
+    capacity: usize,
+    write_idx: usize,
+    total_frames: u64,
+}
+
+impl FramePacingTelemetry {
+    pub fn new(window_capacity: usize) -> Result<Self, DxError> {
+        if window_capacity == 0 {
+            return Err(DxError::InvalidCapacity);
+        }
+        Ok(Self {
+            window: Vec::new(),
+            capacity: window_capacity,
+            write_idx: 0,
+            total_frames: 0,
+        })
+    }
+
+    pub fn record_frame_us(&mut self, frame_time_us: u32) {
+        if self.window.len() < self.capacity {
+            self.window.push(frame_time_us);
+        } else {
+            self.window[self.write_idx] = frame_time_us;
+            self.write_idx = (self.write_idx + 1) % self.capacity;
+        }
+        self.total_frames = self.total_frames.saturating_add(1);
+    }
+
+    pub fn total_frames(&self) -> u64 {
+        self.total_frames
+    }
+
+    pub fn sample_count(&self) -> usize {
+        self.window.len()
+    }
+
+    pub fn snapshot(&self) -> Option<FramePacingStats> {
+        compute_frame_pacing_stats(&self.window)
+    }
+
+    /// Average frame time in microseconds across the active rolling window.
+    pub fn avg_frame_time_us(&self) -> u32 {
+        self.snapshot().map_or(0, |s| s.avg_us)
+    }
+
+    /// 1%-low frame time (p99 duration) in microseconds across the active rolling window.
+    pub fn one_percent_low_frame_time_us(&self) -> u32 {
+        self.snapshot().map_or(0, |s| s.p99_us)
+    }
+
+    /// Integer FPS derived from the rolling average frame time.
+    pub fn fps(&self) -> u32 {
+        let avg = self.avg_frame_time_us();
+        if avg == 0 {
+            0
+        } else {
+            (1_000_000u64 / (avg as u64)).min(u32::MAX as u64) as u32
+        }
+    }
+
+    /// Average FPS scaled by 100.
+    pub fn fps_x100(&self) -> u32 {
+        self.snapshot().map_or(0, |s| s.avg_fps_x100)
+    }
+
+    /// 1%-low FPS scaled by 100.
+    pub fn one_percent_low_fps_x100(&self) -> u32 {
+        self.snapshot().map_or(0, |s| s.one_percent_low_fps_x100)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,5 +1074,216 @@ mod tests {
         assert_eq!(stats.stutter_frames, 1);
         assert!(stats.avg_fps_x100 >= 5800 && stats.avg_fps_x100 <= 6000);
         assert!(stats.one_percent_low_fps_x100 <= stats.avg_fps_x100);
+    }
+
+    #[test]
+    fn command_list_open_close_reset_lifecycle() {
+        let sig = RootSignature::new(
+            7,
+            vec![RootParameter::DescriptorTable {
+                heap_type: DescriptorHeapType::CbvSrvUav,
+                descriptor_count: 2,
+            }],
+        );
+        let heap = DescriptorHeap::new(DescriptorHeapType::CbvSrvUav, 4, true).unwrap();
+        let pso = compute_shader_cache_key(ShaderFormat::Dxil, GraphicsApi::Direct3D12, 1, b"DXBC");
+
+        let mut cl = DxCommandList::new(GraphicsApi::Direct3D12, 8).unwrap();
+        assert_eq!(cl.state(), CommandListState::Open);
+        assert_eq!(cl.reset(), Err(DxError::CommandListAlreadyOpen));
+        assert_eq!(cl.mark_submitted(), Err(DxError::CommandListAlreadyOpen));
+        assert_eq!(cl.draw_instanced(3, 1, 0, 0), Err(DxError::RootSignatureNotBound));
+
+        cl.set_root_signature(&sig).unwrap();
+        assert_eq!(cl.draw_instanced(3, 1, 0, 0), Err(DxError::PipelineNotBound));
+
+        cl.set_pipeline_state(pso).unwrap();
+        cl.bind_descriptor_table(&sig, &heap, 0, 1).unwrap();
+        cl.draw_instanced(3, 1, 0, 0).unwrap();
+        cl.dispatch(1, 1, 1).unwrap();
+        assert_eq!(cl.commands().len(), 5);
+
+        cl.close().unwrap();
+        assert_eq!(cl.state(), CommandListState::Closed);
+        assert_eq!(cl.close(), Err(DxError::CommandListClosed));
+        assert_eq!(cl.draw_instanced(3, 1, 0, 0), Err(DxError::CommandListNotOpen));
+        assert_eq!(cl.mark_submitted().unwrap(), 1);
+
+        cl.reset().unwrap();
+        assert_eq!(cl.state(), CommandListState::Open);
+        assert!(cl.commands().is_empty());
+        assert_eq!(cl.draw_instanced(3, 1, 0, 0), Err(DxError::RootSignatureNotBound));
+    }
+
+    #[test]
+    fn descriptor_heap_enforces_bounds_and_types() {
+        assert_eq!(
+            DescriptorHeap::new(DescriptorHeapType::CbvSrvUav, 0, true),
+            Err(DxError::InvalidCapacity)
+        );
+        let mut heap = DescriptorHeap::new(DescriptorHeapType::CbvSrvUav, 4, true).unwrap();
+        let entry = DescriptorEntry {
+            resource_id: 42,
+            offset_bytes: 0,
+            size_bytes: 256,
+        };
+        heap.write(0, entry).unwrap();
+        heap.write(3, entry).unwrap();
+        assert_eq!(heap.allocated(), 2);
+        assert_eq!(heap.get(3).unwrap(), Some(&entry));
+        assert_eq!(
+            heap.write(4, entry),
+            Err(DxError::DescriptorOutOfBounds {
+                index: 4,
+                capacity: 4
+            })
+        );
+        assert_eq!(
+            heap.validate_range(3, 2),
+            Err(DxError::DescriptorRangeOutOfBounds {
+                start: 3,
+                count: 2,
+                capacity: 4
+            })
+        );
+        assert_eq!(heap.validate_range(u32::MAX, 1), Err(DxError::Overflow));
+        heap.free(0).unwrap();
+        assert_eq!(heap.allocated(), 1);
+
+        let sampler_heap = DescriptorHeap::new(DescriptorHeapType::Sampler, 4, true).unwrap();
+        let sig = RootSignature::new(
+            1,
+            vec![RootParameter::DescriptorTable {
+                heap_type: DescriptorHeapType::CbvSrvUav,
+                descriptor_count: 2,
+            }],
+        );
+        let mut cl = DxCommandList::new(GraphicsApi::Direct3D12, 4).unwrap();
+        cl.set_root_signature(&sig).unwrap();
+        assert_eq!(
+            cl.bind_descriptor_table(&sig, &sampler_heap, 0, 0),
+            Err(DxError::DescriptorHeapTypeMismatch)
+        );
+        assert_eq!(
+            cl.bind_descriptor_table(&sig, &heap, 0, 3),
+            Err(DxError::DescriptorRangeOutOfBounds {
+                start: 3,
+                count: 2,
+                capacity: 4
+            })
+        );
+    }
+
+    #[test]
+    fn shader_lru_cache_evicts_least_recently_used() {
+        let mut cache = ShaderLruCache::new(2).unwrap();
+        let k1 = compute_shader_cache_key(ShaderFormat::Dxbc, GraphicsApi::Direct3D11, 1, b"A");
+        let k2 = compute_shader_cache_key(ShaderFormat::Dxbc, GraphicsApi::Direct3D11, 1, b"B");
+        let k3 = compute_shader_cache_key(ShaderFormat::Dxbc, GraphicsApi::Direct3D11, 1, b"C");
+
+        assert_eq!(cache.insert(k1, 101, 64), None);
+        assert_eq!(cache.insert(k2, 202, 64), None);
+        // Touch k1 so k2 becomes LRU.
+        assert_eq!(cache.get(k1), Some(101));
+        assert_eq!(cache.insert(k3, 303, 64), Some(k2));
+        assert_eq!(cache.evictions(), 1);
+        assert_eq!(cache.get(k2), None);
+        assert_eq!(cache.get(k3), Some(303));
+        assert_eq!(cache.hits(), 2);
+        assert_eq!(cache.misses(), 1);
+    }
+
+    #[test]
+    fn gamepad_normalizes_xinput_and_evdev() {
+        let gp = GamepadState::from_xinput(
+            gamepad_button::A | gamepad_button::START,
+            255,
+            0,
+            i16::MAX,
+            1000,
+            i16::MIN,
+            0,
+            4000,
+        );
+        assert!(gp.is_pressed(gamepad_button::A));
+        assert!(!gp.is_pressed(gamepad_button::B));
+        assert_eq!(gp.left_trigger, 1000);
+        assert_eq!(gp.right_trigger, 0);
+        assert_eq!(gp.left_stick_x, 1000);
+        assert_eq!(gp.left_stick_y, 0); // inside deadzone
+        assert_eq!(gp.right_stick_x, -1000);
+
+        let ev = GamepadState::from_evdev(
+            gamepad_button::X,
+            512,
+            1023,
+            1023,
+            0,
+            255,
+            128,
+            127,
+            0,
+            255,
+            10,
+        );
+        assert!(ev.is_pressed(gamepad_button::X));
+        assert!(ev.left_trigger >= 499 && ev.left_trigger <= 501);
+        assert_eq!(ev.right_trigger, 1000);
+        assert_eq!(ev.left_stick_x, -1000);
+        assert_eq!(ev.left_stick_y, 1000);
+        assert_eq!(ev.right_stick_x, 0);
+    }
+
+    #[test]
+    fn audio_ring_buffer_wraps_and_tracks_underrun_overrun() {
+        let mut rb = AudioRingBuffer::new(4).unwrap();
+        assert_eq!(rb.push(&[10, 20, 30]), 3);
+        assert_eq!(rb.len(), 3);
+        assert_eq!(rb.overruns(), 0);
+
+        let mut out = [0i16; 2];
+        assert_eq!(rb.pop(&mut out), 2);
+        assert_eq!(out, [10, 20]);
+        assert_eq!(rb.underruns(), 0);
+
+        // Push 4 samples when only 3 slots remain -> wraps and records overrun.
+        assert_eq!(rb.push(&[40, 50, 60, 70]), 3);
+        assert_eq!(rb.overruns(), 1);
+        assert_eq!(rb.len(), 4);
+
+        // Pop 5 samples when only 4 are queued -> zero-fills tail and records underrun.
+        let mut out5 = [99i16; 5];
+        assert_eq!(rb.pop(&mut out5), 4);
+        assert_eq!(out5, [30, 40, 50, 60, 0]);
+        assert_eq!(rb.underruns(), 1);
+        assert!(rb.is_empty());
+    }
+
+    #[test]
+    fn frame_pacing_telemetry_computes_one_percent_low_and_wraps() {
+        let mut tel = FramePacingTelemetry::new(100).unwrap();
+        assert_eq!(tel.fps(), 0);
+        assert_eq!(tel.one_percent_low_frame_time_us(), 0);
+
+        for _ in 0..99 {
+            tel.record_frame_us(16_667);
+        }
+        tel.record_frame_us(40_000);
+        assert_eq!(tel.sample_count(), 100);
+        assert_eq!(tel.total_frames(), 100);
+        assert_eq!(tel.one_percent_low_frame_time_us(), 40_000);
+        assert!(tel.avg_frame_time_us() >= 16_800 && tel.avg_frame_time_us() <= 17_000);
+        assert!(tel.fps() >= 58 && tel.fps() <= 60);
+        assert_eq!(tel.one_percent_low_fps_x100(), 2500);
+
+        // Overwrite the oldest 100 frames with smooth 8_333 us (~120 FPS) frames.
+        for _ in 0..100 {
+            tel.record_frame_us(8_333);
+        }
+        assert_eq!(tel.sample_count(), 100);
+        assert_eq!(tel.total_frames(), 200);
+        assert_eq!(tel.avg_frame_time_us(), 8_333);
+        assert_eq!(tel.one_percent_low_frame_time_us(), 8_333);
+        assert_eq!(tel.fps(), 120);
     }
 }

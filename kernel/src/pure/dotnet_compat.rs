@@ -388,6 +388,727 @@ pub fn pal_contract(area: &str) -> Option<&'static PalContractEntry> {
     PAL_CONTRACTS.iter().find(|e| e.area == area)
 }
 
+// ---------------------------------------------------------------------------
+// ST-NET-01: CoreCLR PAL Virtual Memory & Strict W^X JIT Page Transitions
+// ---------------------------------------------------------------------------
+
+/// Standard 4 KiB page size used by the CoreCLR PAL virtual memory manager.
+pub const PAL_PAGE_SIZE: u64 = 4096;
+
+/// Raw protection bitflags for `PalPageProt::from_bits` / `PalVmManager::protect_bits`.
+pub const PAL_PROT_READ: u32 = 0x1;
+pub const PAL_PROT_WRITE: u32 = 0x2;
+pub const PAL_PROT_EXEC: u32 = 0x4;
+
+/// Strict W^X page protection modes (simultaneous Write + Execute is unrepresentable).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PalPageProt {
+    NoAccess,
+    ReadOnly,
+    Rw,
+    Rx,
+}
+
+impl PalPageProt {
+    /// Convert raw protection bitflags into a strict W^X `PalPageProt`.
+    /// Rejects simultaneous `PAL_PROT_WRITE | PAL_PROT_EXEC` with `PalVmError::WxViolation`.
+    pub fn from_bits(bits: u32) -> Result<Self, PalVmError> {
+        let allowed = PAL_PROT_READ | PAL_PROT_WRITE | PAL_PROT_EXEC;
+        if (bits & !allowed) != 0 {
+            return Err(PalVmError::WxViolation);
+        }
+        let has_w = (bits & PAL_PROT_WRITE) != 0;
+        let has_x = (bits & PAL_PROT_EXEC) != 0;
+        if has_w && has_x {
+            return Err(PalVmError::WxViolation);
+        }
+        let has_r = (bits & PAL_PROT_READ) != 0;
+        match (has_r, has_w, has_x) {
+            (false, false, false) => Ok(Self::NoAccess),
+            (true, false, false) => Ok(Self::ReadOnly),
+            (_, true, false) => Ok(Self::Rw),
+            (_, false, true) => Ok(Self::Rx),
+            (_, true, true) => Err(PalVmError::WxViolation),
+        }
+    }
+
+    pub fn to_bits(self) -> u32 {
+        match self {
+            Self::NoAccess => 0,
+            Self::ReadOnly => PAL_PROT_READ,
+            Self::Rw => PAL_PROT_READ | PAL_PROT_WRITE,
+            Self::Rx => PAL_PROT_READ | PAL_PROT_EXEC,
+        }
+    }
+}
+
+/// Lifecycle state of a PAL virtual memory region.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PalVmState {
+    Reserved,
+    Committed,
+}
+
+/// Errors returned by `PalVmManager`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PalVmError {
+    Unaligned,
+    ZeroLength,
+    Overflow,
+    OutOfBounds,
+    Overlap,
+    NotFound,
+    NotCommitted,
+    WxViolation,
+    CapacityExceeded,
+}
+
+/// Tracked virtual memory reservation/commitment for CoreCLR PAL & RyuJIT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PalVmRegion {
+    pub base: u64,
+    pub len: u64,
+    pub committed_len: u64,
+    pub state: PalVmState,
+    pub prot: PalPageProt,
+    pub wx_transitions: u64,
+}
+
+impl PalVmRegion {
+    pub fn end(&self) -> Option<u64> {
+        self.base.checked_add(self.len)
+    }
+}
+
+/// Clean-room CoreCLR PAL virtual memory manager enforcing page alignment,
+/// non-overlapping reservations, commit/decommit bounds, and strict W^X transitions.
+#[derive(Debug, Clone)]
+pub struct PalVmManager {
+    min_addr: u64,
+    max_addr: u64,
+    max_regions: usize,
+    regions: Vec<PalVmRegion>,
+}
+
+impl PalVmManager {
+    pub fn new(min_addr: u64, max_addr: u64, max_regions: usize) -> Self {
+        Self {
+            min_addr,
+            max_addr,
+            max_regions,
+            regions: Vec::new(),
+        }
+    }
+
+    fn validate_range(&self, base: u64, len: u64) -> Result<u64, PalVmError> {
+        if len == 0 {
+            return Err(PalVmError::ZeroLength);
+        }
+        if (base % PAL_PAGE_SIZE) != 0 || (len % PAL_PAGE_SIZE) != 0 {
+            return Err(PalVmError::Unaligned);
+        }
+        let end = base.checked_add(len).ok_or(PalVmError::Overflow)?;
+        if base < self.min_addr || end > self.max_addr {
+            return Err(PalVmError::OutOfBounds);
+        }
+        Ok(end)
+    }
+
+    /// Reserve a page-aligned virtual address range without committing backing pages.
+    pub fn reserve(&mut self, base: u64, len: u64) -> Result<&PalVmRegion, PalVmError> {
+        let end = self.validate_range(base, len)?;
+        if self.regions.len() >= self.max_regions {
+            return Err(PalVmError::CapacityExceeded);
+        }
+        for r in &self.regions {
+            let r_end = r.end().ok_or(PalVmError::Overflow)?;
+            if base < r_end && end > r.base {
+                return Err(PalVmError::Overlap);
+            }
+        }
+        self.regions.push(PalVmRegion {
+            base,
+            len,
+            committed_len: 0,
+            state: PalVmState::Reserved,
+            prot: PalPageProt::NoAccess,
+            wx_transitions: 0,
+        });
+        Ok(self.regions.last().expect("just pushed"))
+    }
+
+    /// Commit `[base, base + len)` within an existing reservation with strict W^X protection.
+    pub fn commit(
+        &mut self,
+        base: u64,
+        len: u64,
+        prot: PalPageProt,
+    ) -> Result<&PalVmRegion, PalVmError> {
+        let end = self.validate_range(base, len)?;
+        let idx = self
+            .regions
+            .iter()
+            .position(|r| r.base == base)
+            .ok_or(PalVmError::NotFound)?;
+        let r_end = self.regions[idx].end().ok_or(PalVmError::Overflow)?;
+        if end > r_end {
+            return Err(PalVmError::OutOfBounds);
+        }
+        let reg = &mut self.regions[idx];
+        reg.committed_len = len;
+        reg.state = PalVmState::Committed;
+        reg.prot = prot;
+        Ok(&self.regions[idx])
+    }
+
+    /// Commit using raw protection bitflags, rejecting simultaneous `W+X`.
+    pub fn commit_bits(
+        &mut self,
+        base: u64,
+        len: u64,
+        prot_bits: u32,
+    ) -> Result<&PalVmRegion, PalVmError> {
+        let prot = PalPageProt::from_bits(prot_bits)?;
+        self.commit(base, len, prot)
+    }
+
+    /// Transition page protection on a committed region (e.g. RyuJIT `Rw` <-> `Rx` flip).
+    pub fn protect(
+        &mut self,
+        base: u64,
+        len: u64,
+        new_prot: PalPageProt,
+    ) -> Result<&PalVmRegion, PalVmError> {
+        let end = self.validate_range(base, len)?;
+        let idx = self
+            .regions
+            .iter()
+            .position(|r| r.base == base)
+            .ok_or(PalVmError::NotFound)?;
+        let reg = &mut self.regions[idx];
+        if reg.state != PalVmState::Committed || reg.committed_len == 0 {
+            return Err(PalVmError::NotCommitted);
+        }
+        let committed_end = reg
+            .base
+            .checked_add(reg.committed_len)
+            .ok_or(PalVmError::Overflow)?;
+        if end > committed_end {
+            return Err(PalVmError::OutOfBounds);
+        }
+        if (reg.prot == PalPageProt::Rw && new_prot == PalPageProt::Rx)
+            || (reg.prot == PalPageProt::Rx && new_prot == PalPageProt::Rw)
+        {
+            reg.wx_transitions = reg.wx_transitions.saturating_add(1);
+        }
+        reg.prot = new_prot;
+        Ok(&self.regions[idx])
+    }
+
+    /// Transition page protection using raw bitflags, rejecting simultaneous `W+X`.
+    pub fn protect_bits(
+        &mut self,
+        base: u64,
+        len: u64,
+        prot_bits: u32,
+    ) -> Result<&PalVmRegion, PalVmError> {
+        let prot = PalPageProt::from_bits(prot_bits)?;
+        self.protect(base, len, prot)
+    }
+
+    /// Decommit backing pages while retaining the virtual address reservation.
+    pub fn decommit(&mut self, base: u64, len: u64) -> Result<&PalVmRegion, PalVmError> {
+        let end = self.validate_range(base, len)?;
+        let idx = self
+            .regions
+            .iter()
+            .position(|r| r.base == base)
+            .ok_or(PalVmError::NotFound)?;
+        let reg = &mut self.regions[idx];
+        if reg.state != PalVmState::Committed {
+            return Err(PalVmError::NotCommitted);
+        }
+        let committed_end = reg
+            .base
+            .checked_add(reg.committed_len)
+            .ok_or(PalVmError::Overflow)?;
+        if end > committed_end {
+            return Err(PalVmError::OutOfBounds);
+        }
+        reg.committed_len = reg.committed_len.saturating_sub(len);
+        if reg.committed_len == 0 {
+            reg.state = PalVmState::Reserved;
+            reg.prot = PalPageProt::NoAccess;
+        }
+        Ok(&self.regions[idx])
+    }
+
+    /// Release an entire virtual memory reservation by its base address.
+    pub fn release(&mut self, base: u64) -> Result<PalVmRegion, PalVmError> {
+        let idx = self
+            .regions
+            .iter()
+            .position(|r| r.base == base)
+            .ok_or(PalVmError::NotFound)?;
+        Ok(self.regions.remove(idx))
+    }
+
+    pub fn region(&self, base: u64) -> Option<&PalVmRegion> {
+        self.regions.iter().find(|r| r.base == base)
+    }
+
+    pub fn total_reserved(&self) -> u64 {
+        self.regions
+            .iter()
+            .fold(0u64, |acc, r| acc.saturating_add(r.len))
+    }
+
+    pub fn total_committed(&self) -> u64 {
+        self.regions
+            .iter()
+            .fold(0u64, |acc, r| acc.saturating_add(r.committed_len))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ST-NET-02: RyuJIT / GC Cooperative Safepoint Bridge
+// ---------------------------------------------------------------------------
+
+/// Execution mode of a managed thread with respect to GC safepoints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GcThreadState {
+    /// Executing managed IL/JIT code; must poll safepoints cooperatively.
+    CooperativeRunning,
+    /// Executing native P/Invoke or runtime code; safe for GC without parking.
+    PreemptiveNative,
+    /// Parked at a cooperative GC safepoint awaiting `resume_all`.
+    SuspendedAtSafepoint,
+}
+
+/// Coordinator phase for stop-the-world (STW) GC suspension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GcPhase {
+    Idle,
+    Suspending,
+    Suspended,
+}
+
+/// Errors returned by `GcSafepointCoordinator`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GcError {
+    DuplicateThread,
+    UnknownThread,
+    GcAlreadyActive,
+    NoActiveGc,
+    NotAllSuspended,
+    CapacityExceeded,
+    SafepointTimeout,
+}
+
+/// Per-thread state tracked by `GcSafepointCoordinator`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ManagedThread {
+    pub tid: u64,
+    pub state: GcThreadState,
+    pub safepoint_polls: u64,
+}
+
+/// Accounting counters for completed, aborted, and timed-out GC safepoint cycles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GcSafepointStats {
+    pub completed_gcs: u64,
+    pub aborted_gcs: u64,
+    pub timeout_events: u64,
+}
+
+/// Cooperative GC safepoint coordinator with deadlock-safe timeout/abort accounting.
+#[derive(Debug, Clone)]
+pub struct GcSafepointCoordinator {
+    max_threads: usize,
+    timeout_ticks: u64,
+    phase: GcPhase,
+    gc_start_tick: u64,
+    threads: Vec<ManagedThread>,
+    stats: GcSafepointStats,
+}
+
+impl GcSafepointCoordinator {
+    pub fn new(max_threads: usize, timeout_ticks: u64) -> Self {
+        Self {
+            max_threads,
+            timeout_ticks,
+            phase: GcPhase::Idle,
+            gc_start_tick: 0,
+            threads: Vec::new(),
+            stats: GcSafepointStats::default(),
+        }
+    }
+
+    pub fn phase(&self) -> GcPhase {
+        self.phase
+    }
+
+    pub fn stats(&self) -> GcSafepointStats {
+        self.stats
+    }
+
+    pub fn thread(&self, tid: u64) -> Option<&ManagedThread> {
+        self.threads.iter().find(|t| t.tid == tid)
+    }
+
+    pub fn register_thread(&mut self, tid: u64) -> Result<(), GcError> {
+        if self.threads.iter().any(|t| t.tid == tid) {
+            return Err(GcError::DuplicateThread);
+        }
+        if self.threads.len() >= self.max_threads {
+            return Err(GcError::CapacityExceeded);
+        }
+        let initial_state = if self.phase == GcPhase::Idle {
+            GcThreadState::CooperativeRunning
+        } else {
+            GcThreadState::SuspendedAtSafepoint
+        };
+        self.threads.push(ManagedThread {
+            tid,
+            state: initial_state,
+            safepoint_polls: 0,
+        });
+        Ok(())
+    }
+
+    pub fn unregister_thread(&mut self, tid: u64) -> Result<(), GcError> {
+        let idx = self
+            .threads
+            .iter()
+            .position(|t| t.tid == tid)
+            .ok_or(GcError::UnknownThread)?;
+        self.threads.remove(idx);
+        self.refresh_suspended_phase();
+        Ok(())
+    }
+
+    /// Transition a managed thread into preemptive (native/P/Invoke) mode.
+    pub fn enter_preemptive(&mut self, tid: u64) -> Result<(), GcError> {
+        let t = self
+            .threads
+            .iter_mut()
+            .find(|t| t.tid == tid)
+            .ok_or(GcError::UnknownThread)?;
+        t.state = GcThreadState::PreemptiveNative;
+        self.refresh_suspended_phase();
+        Ok(())
+    }
+
+    /// Return a thread from preemptive native mode to managed execution.
+    /// If a GC is currently active, the thread parks immediately at a safepoint.
+    pub fn leave_preemptive(&mut self, tid: u64) -> Result<(), GcError> {
+        let active = self.phase != GcPhase::Idle;
+        let t = self
+            .threads
+            .iter_mut()
+            .find(|t| t.tid == tid)
+            .ok_or(GcError::UnknownThread)?;
+        t.state = if active {
+            GcThreadState::SuspendedAtSafepoint
+        } else {
+            GcThreadState::CooperativeRunning
+        };
+        Ok(())
+    }
+
+    /// Initiate a cooperative stop-the-world GC safepoint request at `now_tick`.
+    pub fn request_gc(&mut self, now_tick: u64) -> Result<GcPhase, GcError> {
+        if self.phase != GcPhase::Idle {
+            return Err(GcError::GcAlreadyActive);
+        }
+        self.gc_start_tick = now_tick;
+        self.phase = GcPhase::Suspending;
+        self.refresh_suspended_phase();
+        Ok(self.phase)
+    }
+
+    /// Cooperative safepoint poll called from RyuJIT-emitted managed code.
+    /// Returns `Ok(true)` if the thread parked at a safepoint, `Ok(false)` if no GC is active.
+    pub fn poll_safepoint(&mut self, tid: u64) -> Result<bool, GcError> {
+        let active = self.phase != GcPhase::Idle;
+        let t = self
+            .threads
+            .iter_mut()
+            .find(|t| t.tid == tid)
+            .ok_or(GcError::UnknownThread)?;
+        t.safepoint_polls = t.safepoint_polls.saturating_add(1);
+        if active && t.state == GcThreadState::CooperativeRunning {
+            t.state = GcThreadState::SuspendedAtSafepoint;
+            self.refresh_suspended_phase();
+            return Ok(true);
+        }
+        Ok(t.state == GcThreadState::SuspendedAtSafepoint)
+    }
+
+    /// Check whether an in-progress GC suspension has exceeded `timeout_ticks`.
+    /// On timeout, safely aborts the GC and resumes parked threads to prevent deadlock.
+    pub fn check_timeout(&mut self, now_tick: u64) -> Result<GcPhase, GcError> {
+        if self.phase != GcPhase::Suspending {
+            return Ok(self.phase);
+        }
+        let elapsed = now_tick.saturating_sub(self.gc_start_tick);
+        if elapsed >= self.timeout_ticks {
+            self.release_parked_threads();
+            self.phase = GcPhase::Idle;
+            self.stats.timeout_events = self.stats.timeout_events.saturating_add(1);
+            self.stats.aborted_gcs = self.stats.aborted_gcs.saturating_add(1);
+            return Err(GcError::SafepointTimeout);
+        }
+        Ok(self.phase)
+    }
+
+    /// Explicitly abort an active GC request and resume any parked threads.
+    pub fn abort_gc(&mut self) -> Result<(), GcError> {
+        if self.phase == GcPhase::Idle {
+            return Err(GcError::NoActiveGc);
+        }
+        self.release_parked_threads();
+        self.phase = GcPhase::Idle;
+        self.stats.aborted_gcs = self.stats.aborted_gcs.saturating_add(1);
+        Ok(())
+    }
+
+    /// Resume all parked managed threads after a completed stop-the-world GC cycle.
+    pub fn resume_all(&mut self) -> Result<(), GcError> {
+        match self.phase {
+            GcPhase::Idle => return Err(GcError::NoActiveGc),
+            GcPhase::Suspending => return Err(GcError::NotAllSuspended),
+            GcPhase::Suspended => {}
+        }
+        self.release_parked_threads();
+        self.phase = GcPhase::Idle;
+        self.stats.completed_gcs = self.stats.completed_gcs.saturating_add(1);
+        Ok(())
+    }
+
+    fn all_threads_safe(&self) -> bool {
+        self.threads
+            .iter()
+            .all(|t| t.state != GcThreadState::CooperativeRunning)
+    }
+
+    fn refresh_suspended_phase(&mut self) {
+        if self.phase == GcPhase::Suspending && self.all_threads_safe() {
+            self.phase = GcPhase::Suspended;
+        }
+    }
+
+    fn release_parked_threads(&mut self) {
+        for t in &mut self.threads {
+            if t.state == GcThreadState::SuspendedAtSafepoint {
+                t.state = GcThreadState::CooperativeRunning;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ST-NET-01 / ST-NET-02: Sandboxed AssemblyLoadContext P/Invoke Resolver
+// ---------------------------------------------------------------------------
+
+/// Errors returned by `PInvokeResolver`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PInvokeError {
+    InvalidName,
+    PathTraversal,
+    OutsideSandbox,
+    LibraryNotFound,
+    SymbolNotFound,
+    ContextNotFound,
+    DuplicateContext,
+}
+
+/// Exported native symbol entry inside a registered shared library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeSymbol {
+    pub name: String,
+    pub addr: u64,
+}
+
+/// Registered native library visible to `PInvokeResolver`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeLibraryEntry {
+    pub path: String,
+    pub symbols: Vec<NativeSymbol>,
+}
+
+/// Sandboxed `AssemblyLoadContext` with ordered native library search paths.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssemblyLoadContext {
+    pub name: String,
+    pub search_paths: Vec<String>,
+}
+
+/// Sandboxed native library & symbol resolver for CoreCLR P/Invoke (`DllImport`).
+#[derive(Debug, Clone)]
+pub struct PInvokeResolver {
+    sandbox_roots: Vec<String>,
+    contexts: Vec<AssemblyLoadContext>,
+    libraries: Vec<NativeLibraryEntry>,
+}
+
+fn trim_trailing_slashes(path: &str) -> &str {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() && path.starts_with('/') {
+        "/"
+    } else {
+        trimmed
+    }
+}
+
+fn validate_sandbox_path(path: &str, roots: &[String]) -> Result<String, PInvokeError> {
+    if path.is_empty() || path.contains('\0') || path.contains('\\') || !path.starts_with('/') {
+        return Err(PInvokeError::InvalidName);
+    }
+    for seg in path.split('/') {
+        if seg == ".." || seg == "." {
+            return Err(PInvokeError::PathTraversal);
+        }
+    }
+    let norm = trim_trailing_slashes(path);
+    let inside = roots.iter().any(|root| {
+        let r = trim_trailing_slashes(root);
+        norm == r || (norm.starts_with(r) && norm.as_bytes().get(r.len()) == Some(&b'/'))
+    });
+    if !inside {
+        return Err(PInvokeError::OutsideSandbox);
+    }
+    Ok(String::from(norm))
+}
+
+fn validate_simple_name(name: &str) -> Result<(), PInvokeError> {
+    if name.is_empty() || name.contains('\0') || name.contains('\\') {
+        return Err(PInvokeError::InvalidName);
+    }
+    if name.contains("..") || name.contains('/') {
+        return Err(PInvokeError::PathTraversal);
+    }
+    Ok(())
+}
+
+impl PInvokeResolver {
+    pub fn new(sandbox_roots: Vec<String>) -> Self {
+        let cleaned = sandbox_roots
+            .into_iter()
+            .filter(|r| !r.is_empty() && r.starts_with('/') && !r.contains("..") && !r.contains('\0'))
+            .map(|r| String::from(trim_trailing_slashes(&r)))
+            .collect();
+        Self {
+            sandbox_roots: cleaned,
+            contexts: Vec::new(),
+            libraries: Vec::new(),
+        }
+    }
+
+    /// Create a named `AssemblyLoadContext` with sandboxed search directories.
+    pub fn create_context(
+        &mut self,
+        name: &str,
+        search_paths: &[&str],
+    ) -> Result<(), PInvokeError> {
+        validate_simple_name(name)?;
+        if self.contexts.iter().any(|c| c.name == name) {
+            return Err(PInvokeError::DuplicateContext);
+        }
+        let mut validated = Vec::with_capacity(search_paths.len());
+        for &p in search_paths {
+            validated.push(validate_sandbox_path(p, &self.sandbox_roots)?);
+        }
+        self.contexts.push(AssemblyLoadContext {
+            name: String::from(name),
+            search_paths: validated,
+        });
+        Ok(())
+    }
+
+    /// Register a native library and its exported symbols inside the sandbox.
+    pub fn register_library(
+        &mut self,
+        full_path: &str,
+        symbols: &[(&str, u64)],
+    ) -> Result<(), PInvokeError> {
+        let norm = validate_sandbox_path(full_path, &self.sandbox_roots)?;
+        let mut syms = Vec::with_capacity(symbols.len());
+        for &(sym_name, addr) in symbols {
+            validate_simple_name(sym_name)?;
+            syms.push(NativeSymbol {
+                name: String::from(sym_name),
+                addr,
+            });
+        }
+        if let Some(existing) = self.libraries.iter_mut().find(|l| l.path == norm) {
+            existing.symbols = syms;
+        } else {
+            self.libraries.push(NativeLibraryEntry {
+                path: norm,
+                symbols: syms,
+            });
+        }
+        Ok(())
+    }
+
+    /// Resolve a native library name within an `AssemblyLoadContext`'s sandboxed search paths.
+    pub fn resolve_library(
+        &self,
+        context_name: &str,
+        lib_name: &str,
+    ) -> Result<&NativeLibraryEntry, PInvokeError> {
+        validate_simple_name(lib_name)?;
+        let ctx = self
+            .contexts
+            .iter()
+            .find(|c| c.name == context_name)
+            .ok_or(PInvokeError::ContextNotFound)?;
+
+        let mut candidates = Vec::with_capacity(3);
+        candidates.push(String::from(lib_name));
+        if !lib_name.ends_with(".so") && !lib_name.ends_with(".dll") {
+            let mut so = String::from("lib");
+            so.push_str(lib_name);
+            so.push_str(".so");
+            candidates.push(so);
+
+            let mut dll = String::from(lib_name);
+            dll.push_str(".dll");
+            candidates.push(dll);
+        }
+
+        for dir in &ctx.search_paths {
+            for cand in &candidates {
+                let mut full = String::with_capacity(dir.len() + 1 + cand.len());
+                full.push_str(dir);
+                full.push('/');
+                full.push_str(cand);
+                if let Some(lib) = self.libraries.iter().find(|l| l.path == full) {
+                    return Ok(lib);
+                }
+            }
+        }
+        Err(PInvokeError::LibraryNotFound)
+    }
+
+    /// Resolve a P/Invoke native symbol address within the given `AssemblyLoadContext`.
+    pub fn resolve_symbol(
+        &self,
+        context_name: &str,
+        lib_name: &str,
+        symbol: &str,
+    ) -> Result<u64, PInvokeError> {
+        validate_simple_name(symbol)?;
+        let lib = self.resolve_library(context_name, lib_name)?;
+        lib.symbols
+            .iter()
+            .find(|s| s.name == symbol)
+            .map(|s| s.addr)
+            .ok_or(PInvokeError::SymbolNotFound)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -506,5 +1227,193 @@ mod tests {
         assert_eq!(jit.state, PalSupportState::Partial);
         let com = pal_contract("legacy_com_registry").unwrap();
         assert_eq!(com.state, PalSupportState::Blocked);
+    }
+
+    #[test]
+    fn pal_vm_reserve_commit_decommit_release_and_bounds() {
+        let mut vm = PalVmManager::new(0x0010_0000, 0x0100_0000, 4);
+
+        // Reject unaligned, zero-length, out-of-bounds, and overflow ranges.
+        assert_eq!(vm.reserve(0x0010_0001, PAL_PAGE_SIZE), Err(PalVmError::Unaligned));
+        assert_eq!(vm.reserve(0x0010_0000, 0), Err(PalVmError::ZeroLength));
+        assert_eq!(vm.reserve(0x0001_0000, PAL_PAGE_SIZE), Err(PalVmError::OutOfBounds));
+        assert_eq!(vm.reserve(u64::MAX - 4095, 8192), Err(PalVmError::Overflow));
+
+        // Reserve 64 KiB, reject overlap.
+        let r = vm.reserve(0x0020_0000, 16 * PAL_PAGE_SIZE).unwrap();
+        assert_eq!(r.state, PalVmState::Reserved);
+        assert_eq!(r.prot, PalPageProt::NoAccess);
+        assert_eq!(vm.reserve(0x0020_4000, PAL_PAGE_SIZE), Err(PalVmError::Overlap));
+        assert_eq!(vm.total_reserved(), 16 * PAL_PAGE_SIZE);
+        assert_eq!(vm.total_committed(), 0);
+
+        // Commit 16 KiB, reject commit exceeding reservation.
+        assert_eq!(
+            vm.commit(0x0020_0000, 32 * PAL_PAGE_SIZE, PalPageProt::Rw),
+            Err(PalVmError::OutOfBounds)
+        );
+        let c = vm.commit(0x0020_0000, 4 * PAL_PAGE_SIZE, PalPageProt::Rw).unwrap();
+        assert_eq!(c.state, PalVmState::Committed);
+        assert_eq!(c.committed_len, 4 * PAL_PAGE_SIZE);
+        assert_eq!(vm.total_committed(), 4 * PAL_PAGE_SIZE);
+
+        // Decommit returns region to Reserved/NoAccess.
+        let d = vm.decommit(0x0020_0000, 4 * PAL_PAGE_SIZE).unwrap();
+        assert_eq!(d.state, PalVmState::Reserved);
+        assert_eq!(d.prot, PalPageProt::NoAccess);
+        assert_eq!(vm.total_committed(), 0);
+
+        // Release removes reservation.
+        let released = vm.release(0x0020_0000).unwrap();
+        assert_eq!(released.base, 0x0020_0000);
+        assert_eq!(vm.total_reserved(), 0);
+        assert_eq!(vm.release(0x0020_0000), Err(PalVmError::NotFound));
+    }
+
+    #[test]
+    fn pal_vm_enforces_strict_wx_jit_transitions() {
+        let mut vm = PalVmManager::new(0x0010_0000, 0x0100_0000, 4);
+        vm.reserve(0x0040_0000, 2 * PAL_PAGE_SIZE).unwrap();
+
+        // Cannot protect before commit.
+        assert_eq!(
+            vm.protect(0x0040_0000, PAL_PAGE_SIZE, PalPageProt::Rx),
+            Err(PalVmError::NotCommitted)
+        );
+
+        // Reject simultaneous W+X on commit_bits.
+        assert_eq!(
+            vm.commit_bits(
+                0x0040_0000,
+                2 * PAL_PAGE_SIZE,
+                PAL_PROT_READ | PAL_PROT_WRITE | PAL_PROT_EXEC
+            ),
+            Err(PalVmError::WxViolation)
+        );
+
+        // Commit RW, flip RW -> RX -> RW, reject W+X on protect_bits.
+        vm.commit_bits(0x0040_0000, 2 * PAL_PAGE_SIZE, PAL_PROT_READ | PAL_PROT_WRITE)
+            .unwrap();
+        assert_eq!(
+            vm.protect_bits(
+                0x0040_0000,
+                2 * PAL_PAGE_SIZE,
+                PAL_PROT_WRITE | PAL_PROT_EXEC
+            ),
+            Err(PalVmError::WxViolation)
+        );
+
+        let rx = vm
+            .protect_bits(0x0040_0000, 2 * PAL_PAGE_SIZE, PAL_PROT_READ | PAL_PROT_EXEC)
+            .unwrap();
+        assert_eq!(rx.prot, PalPageProt::Rx);
+        assert_eq!(rx.wx_transitions, 1);
+
+        let rw = vm
+            .protect(0x0040_0000, 2 * PAL_PAGE_SIZE, PalPageProt::Rw)
+            .unwrap();
+        assert_eq!(rw.prot, PalPageProt::Rw);
+        assert_eq!(rw.wx_transitions, 2);
+    }
+
+    #[test]
+    fn gc_safepoint_suspend_resume_and_timeout_abort() {
+        let mut gc = GcSafepointCoordinator::new(8, 50);
+        gc.register_thread(1).unwrap();
+        gc.register_thread(2).unwrap();
+        gc.register_thread(3).unwrap();
+
+        // Thread 3 is in native P/Invoke (preemptive), so it does not block STW.
+        gc.enter_preemptive(3).unwrap();
+
+        // Poll while idle does not suspend.
+        assert_eq!(gc.poll_safepoint(1), Ok(false));
+
+        // Request GC at tick 100.
+        assert_eq!(gc.request_gc(100), Ok(GcPhase::Suspending));
+        assert_eq!(gc.resume_all(), Err(GcError::NotAllSuspended));
+
+        // Thread 1 and 2 hit safepoints -> coordinator transitions to Suspended.
+        assert_eq!(gc.poll_safepoint(1), Ok(true));
+        assert_eq!(gc.phase(), GcPhase::Suspending);
+        assert_eq!(gc.poll_safepoint(2), Ok(true));
+        assert_eq!(gc.phase(), GcPhase::Suspended);
+
+        // Thread 3 returning from P/Invoke during active GC parks immediately.
+        gc.leave_preemptive(3).unwrap();
+        assert_eq!(
+            gc.thread(3).unwrap().state,
+            GcThreadState::SuspendedAtSafepoint
+        );
+
+        // Resume all completes the GC cycle.
+        gc.resume_all().unwrap();
+        assert_eq!(gc.phase(), GcPhase::Idle);
+        assert_eq!(gc.stats().completed_gcs, 1);
+        assert_eq!(gc.thread(1).unwrap().state, GcThreadState::CooperativeRunning);
+        assert_eq!(gc.thread(3).unwrap().state, GcThreadState::CooperativeRunning);
+
+        // Deadlock-safe timeout: Thread 1 parks, Thread 2 never polls.
+        assert_eq!(gc.request_gc(200), Ok(GcPhase::Suspending));
+        assert_eq!(gc.poll_safepoint(1), Ok(true));
+        assert_eq!(gc.check_timeout(249), Ok(GcPhase::Suspending));
+        assert_eq!(gc.check_timeout(250), Err(GcError::SafepointTimeout));
+        assert_eq!(gc.phase(), GcPhase::Idle);
+        assert_eq!(gc.stats().timeout_events, 1);
+        assert_eq!(gc.stats().aborted_gcs, 1);
+        assert_eq!(gc.thread(1).unwrap().state, GcThreadState::CooperativeRunning);
+    }
+
+    #[test]
+    fn pinvoke_resolver_sandboxes_paths_and_resolves_symbols() {
+        let mut resolver = PInvokeResolver::new(vec![
+            String::from("/usr/lib/dotnet"),
+            String::from("/app/native"),
+        ]);
+
+        // Reject outside-sandbox and path-traversal search paths.
+        assert_eq!(
+            resolver.create_context("bad_escape", &["/etc"]),
+            Err(PInvokeError::OutsideSandbox)
+        );
+        assert_eq!(
+            resolver.create_context("bad_trav", &["/usr/lib/dotnet/../etc"]),
+            Err(PInvokeError::PathTraversal)
+        );
+
+        resolver
+            .create_context("default", &["/app/native", "/usr/lib/dotnet"])
+            .unwrap();
+
+        resolver
+            .register_library(
+                "/usr/lib/dotnet/libSystem.Native.so",
+                &[("SystemNative_GetUnixRelease", 0x7000_1000)],
+            )
+            .unwrap();
+        resolver
+            .register_library(
+                "/app/native/custom.dll",
+                &[("ComputeHash", 0x7000_2000)],
+            )
+            .unwrap();
+
+        // Resolve via short name (lib<name>.so and <name>.dll) and exact name.
+        assert_eq!(
+            resolver.resolve_symbol("default", "System.Native", "SystemNative_GetUnixRelease"),
+            Ok(0x7000_1000)
+        );
+        assert_eq!(
+            resolver.resolve_symbol("default", "custom", "ComputeHash"),
+            Ok(0x7000_2000)
+        );
+        assert_eq!(
+            resolver.resolve_symbol("default", "custom.dll", "MissingSym"),
+            Err(PInvokeError::SymbolNotFound)
+        );
+        assert_eq!(
+            resolver.resolve_symbol("default", "../etc/passwd", "ComputeHash"),
+            Err(PInvokeError::PathTraversal)
+        );
     }
 }
