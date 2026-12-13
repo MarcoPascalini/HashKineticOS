@@ -1166,3 +1166,13 @@ Observed results on `master` after committing Wave 7 code (`a8dd869`: `ST-GFX-01
 - `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
 - `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
 - `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)
+
+
+## Wave 8 Runtime Verification (`e66e13f`)
+Observed results on `master` after committing Wave 8 code (`e66e13f`: `ST-LIN-04` multi-arch `Arch`/`MultiArch` resolution & `SandboxPolicy` rootfs/script containment in `kernel/src/pure/hkpkg.rs`, `ST-DESK-05` universal `PackageFormat::{Hk, Deb, Msi, Exe}` `InstallReview` & atomic `RollbackRecord` in `kernel/src/pure/hkpkg.rs`, `ST-NET-01` CoreCLR PAL `PalVmManager` with strict `W^X` transitions & `PInvokeResolver` in `kernel/src/pure/dotnet_compat.rs`, `ST-NET-02` `GcSafepointCoordinator` STW safepoint/timeout-abort bridge in `kernel/src/pure/dotnet_compat.rs`, `ST-GFX-03`/`ST-GFX-04` `DescriptorHeap`, `RootSignature`, `DxCommandList`, and `ShaderLruCache` in `kernel/src/pure/dx_compat.rs`, `ST-GFX-05` `GamepadState` XInput/evdev normalization, `AudioRingBuffer`, and `FramePacingTelemetry` in `kernel/src/pure/dx_compat.rs`):
+- `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/wave8-verify-test`: **PASS** (`511 passed; 0 failed; 2 ignored`, including `hkpkg` 12/12, `dotnet_compat` 8/8, `dx_compat` 9/9)
+- `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **PASS** (`16 passed; 0 failed; 0 ignored`)
+- `.\scripts\build.ps1 -Profile debug`: **PASS** (`Built HKOS (debug).`)
+- `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
+- `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
+- `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)
