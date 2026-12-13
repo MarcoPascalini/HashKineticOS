@@ -1,0 +1,99 @@
+{
+  "schema_version": "1.0",
+  "os": "HashKineticOS",
+  "wave": "Compatibility Wave 1",
+  "status_legend": {
+    "supported": "Implemented and verified in CI/QEMU",
+    "partial": "Foundational parser/loader or subset exists; full ABI incomplete",
+    "unsupported": "Not implemented; honest diagnostic returned"
+  },
+  "windows": {
+    "architectures": {
+      "x86_64_pe32plus": {
+        "status": "partial",
+        "notes": "PE32+ format detection and early ABI scaffolding; full Win32 runtime not yet shipped."
+      },
+      "x86_32_pe32_wow64": {
+        "status": "unsupported",
+        "notes": "No WoW64 32-bit thunking or PE32 user loader."
+      }
+    },
+    "abi_and_exports": {
+      "ntdll_kernel32": "unsupported",
+      "user32_gdi32_gui": "unsupported",
+      "winsock_ws2_32": "unsupported",
+      "msvcrt_ucrt": "unsupported"
+    }
+  },
+  "linux": {
+    "architectures": {
+      "x86_64_elf64": {
+        "status": "partial",
+        "notes": "Native HKOS ELF64 binaries run; Linux glibc dynamic loader, epoll, and full futex ABI are not yet complete."
+      },
+      "x86_32_elf32": {
+        "status": "unsupported",
+        "notes": "No IA-32 compatibility syscall table or ELF32 loader."
+      }
+    },
+    "syscalls": {
+      "basic_posix_io": "partial",
+      "dynamic_linking_ldso": "unsupported",
+      "epoll_inotify_io_uring": "unsupported",
+      "namespaces_cgroups": "unsupported"
+    }
+  },
+  "dotnet": {
+    "dotnet_core_modern": {
+      "status": "unsupported",
+      "notes": "CLR managed header detection implemented; CoreCLR/hostfxr/JIT not ported."
+    },
+    "dotnet_framework_legacy": {
+      "status": "unsupported",
+      "notes": "Requires Win32 + legacy CLR runtime."
+    }
+  },
+  "graphics": {
+    "directx_8": "unsupported",
+    "directx_9": "unsupported",
+    "directx_10": "unsupported",
+    "directx_11": "unsupported",
+    "directx_12": "unsupported",
+    "vulkan": {
+      "status": "unsupported",
+      "notes": "No hardware GPU driver or Vulkan ICD."
+    },
+    "opengl": {
+      "status": "unsupported",
+      "notes": "No OpenGL/Mesa runtime; software framebuffer only."
+    }
+  },
+  "drivers": {
+    "windows_wdm_wdf": {
+      "status": "unsupported",
+      "notes": "Kernel-mode Windows drivers are not loadable."
+    },
+    "linux_lkm_abi": {
+      "status": "unsupported",
+      "notes": "Linux kernel modules are not loadable."
+    }
+  },
+  "legacy_dos": {
+    "mz_header_validation": {
+      "status": "supported",
+      "notes": "Isolated checked-arithmetic MZ/COM detection and header validation in pure/compat_mgr.rs."
+    },
+    "real_mode_execution": {
+      "status": "unsupported",
+      "notes": "No 16-bit real-mode VM or INT 21h DOS emulator."
+    }
+  },
+  "gaming": {
+    "status": "unsupported",
+    "blockers": [
+      "No hardware 3D GPU driver (Vulkan/OpenGL/DirectX)",
+      "No Win32/WoW64 or Linux glibc full runtime",
+      "No anti-cheat or XInput/DirectInput stack"
+    ]
+  }
+}

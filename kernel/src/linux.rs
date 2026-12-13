@@ -897,6 +897,16 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         231 => crate::syscall::kill_siblings_and_exit(p, (a0 & 0xff) as i64),
         63 => { copy_out(&p, a0, &abi::utsname("hkos", "6.1.0-hkos", "#1 HKOS Linux personality"))?; Ok(0) }
         72 => fcntl(&p, a0 as u32 as u64, a1 as u32 as u64, a2),
+        73 => { // flock(fd, operation): validate fd and operation; advisory locks are not enforced yet.
+            let _h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
+            let op = a1 as u32;
+            if op & !0xf != 0 { return Err(EINVAL); }
+            match op & !4 {
+                8 => Ok(0),        // LOCK_UN
+                1 | 2 => Err(ENOSYS), // LOCK_SH / LOCK_EX
+                _ => Err(EINVAL),
+            }
+        }
         79 => { let c = with(&p, |s| s.cwd.clone()); if (c.len() + 1) as u64 > a1 { return Err(ERANGE); } let mut b = c.into_bytes(); b.push(0); copy_out(&p, a0, &b)?; Ok(b.len() as u64) }
         80 => { let path = path_at(&p, AT_FDCWD as u64, a0)?; let n = lookup_node(&p, &path)?; if !n.is_dir() { return Err(ENOTDIR); } fs::access(&path, p.uid, p.gid, 1).map_err(|e| e.errno())?; with(&p, |s| s.cwd = path); Ok(0) }
         89 | 267 => { // readlink(at)

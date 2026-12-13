@@ -373,6 +373,41 @@ pub fn statx_bytes(ino: u64, mode: u32, uid: u32, gid: u32, size: u64, rdev: u64
     b
 }
 
+/// Translate a Linux i386 (`int 0x80`) syscall number to its x86-64 equivalent.
+/// Callers must still convert 32-bit register/struct layouts before invoking x86-64 handlers.
+pub fn i386_to_x64_syscall(nr: u32) -> Option<u64> {
+    Some(match nr {
+        1 => 60,    // exit
+        3 => 0,     // read
+        4 => 1,     // write
+        5 => 2,     // open
+        6 => 3,     // close
+        20 => 39,   // getpid
+        24 => 102,  // getuid
+        45 => 12,   // brk
+        47 => 104,  // getgid
+        49 => 107,  // geteuid
+        50 => 108,  // getegid
+        54 => 16,   // ioctl
+        64 => 110,  // getppid
+        91 => 11,   // munmap
+        125 => 10,  // mprotect
+        158 => 24,  // sched_yield
+        192 => 9,   // mmap2 -> mmap
+        199 => 102, // getuid32
+        200 => 104, // getgid32
+        201 => 107, // geteuid32
+        202 => 108, // getegid32
+        224 => 186, // gettid
+        240 => 202, // futex
+        252 => 231, // exit_group
+        265 => 228, // clock_gettime
+        295 => 257, // openat
+        383 => 332, // statx
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -562,5 +597,17 @@ mod tests {
         let (bytes, rsp) = initial_stack(0x7fff_0000, &["prog", "arg1"], &["K=V"], &[(at::PAGESZ, 4096)], &rnd, "/bin/prog").unwrap();
         assert_eq!(rsp % 16, 0);
         assert!(!bytes.is_empty());
+    }
+    #[test] fn i386_syscall_translation_covers_core_table() {
+        let cases = [
+            (1, 60), (3, 0), (4, 1), (5, 2), (6, 3), (20, 39), (45, 12),
+            (54, 16), (91, 11), (125, 10), (192, 9), (240, 202), (252, 231),
+            (265, 228), (295, 257), (383, 332),
+        ];
+        for (i386, x64) in cases {
+            assert_eq!(i386_to_x64_syscall(i386), Some(x64));
+        }
+        assert_eq!(i386_to_x64_syscall(0), None);
+        assert_eq!(i386_to_x64_syscall(999), None);
     }
 }

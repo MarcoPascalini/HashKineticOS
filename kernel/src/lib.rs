@@ -28,6 +28,7 @@ extern crate alloc;
 #[path = "pure/win_fmt.rs"] pub mod win_fmt;
 #[path = "pure/dotnet_compat.rs"] pub mod dotnet_compat;
 #[path = "pure/dx_compat.rs"] pub mod dx_compat;
+#[path = "pure/compat_mgr.rs"] pub mod compat_mgr;
 #[path = "pure/glass.rs"] pub mod glass;
 #[path = "pure/gpu.rs"] pub mod gpu;
 #[path = "pure/wsi.rs"] pub mod wsi;

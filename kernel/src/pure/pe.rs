@@ -7,6 +7,9 @@ use alloc::{string::String, vec::Vec};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeError { NotPe, NotX64, NotPe32Plus, BadHeader, BadSection, BadImport, BadReloc, Dll }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeBitness { Pe32, Pe32Plus }
+
 pub const SCN_EXEC: u32 = 0x2000_0000; pub const SCN_READ: u32 = 0x4000_0000; pub const SCN_WRITE: u32 = 0x8000_0000;
 pub const SUBSYSTEM_GUI: u16 = 2; pub const SUBSYSTEM_CONSOLE: u16 = 3;
 
@@ -59,27 +62,57 @@ fn raw_cstr(b: &[u8], img: &Image, rva: u32, max: usize) -> Option<String> {
     cstr(b.get(off..off.checked_add(len)?)?, 0, len)
 }
 
-pub fn parse(b: &[u8]) -> Result<Image, PeError> { parse_kind(b, false) }
-pub fn parse_library(b: &[u8]) -> Result<Image, PeError> { parse_kind(b, true) }
-fn parse_kind(b: &[u8], library: bool) -> Result<Image, PeError> {
+/// Detect whether a PE image is 32-bit PE32 (i386, magic 0x010b) or 64-bit PE32+ (x86-64, magic 0x020b).
+pub fn detect_bitness(b: &[u8]) -> Result<PeBitness, PeError> {
     if b.len() < 0x40 || &b[..2] != b"MZ" { return Err(PeError::NotPe); }
     let pe = u32_at(b, 0x3c).ok_or(PeError::NotPe)? as usize;
     if pe > b.len().saturating_sub(24) || b.get(pe..pe + 4) != Some(b"PE\0\0") { return Err(PeError::NotPe); }
     let coff = pe + 4;
-    if u16_at(b, coff) != Some(0x8664) { return Err(PeError::NotX64); }
+    let machine = u16_at(b, coff).ok_or(PeError::BadHeader)?;
+    let opt = coff + 20;
+    let magic = u16_at(b, opt).ok_or(PeError::BadHeader)?;
+    match (machine, magic) {
+        (0x014c, 0x010b) => Ok(PeBitness::Pe32),
+        (0x8664, 0x020b) => Ok(PeBitness::Pe32Plus),
+        _ => Err(PeError::BadHeader),
+    }
+}
+
+pub fn parse(b: &[u8]) -> Result<Image, PeError> { parse_kind(b, false, PeBitness::Pe32Plus) }
+pub fn parse_library(b: &[u8]) -> Result<Image, PeError> { parse_kind(b, true, PeBitness::Pe32Plus) }
+pub fn parse_pe32(b: &[u8]) -> Result<Image, PeError> { parse_kind(b, false, PeBitness::Pe32) }
+pub fn parse_pe32_library(b: &[u8]) -> Result<Image, PeError> { parse_kind(b, true, PeBitness::Pe32) }
+
+fn parse_kind(b: &[u8], library: bool, bitness: PeBitness) -> Result<Image, PeError> {
+    if b.len() < 0x40 || &b[..2] != b"MZ" { return Err(PeError::NotPe); }
+    let pe = u32_at(b, 0x3c).ok_or(PeError::NotPe)? as usize;
+    if pe > b.len().saturating_sub(24) || b.get(pe..pe + 4) != Some(b"PE\0\0") { return Err(PeError::NotPe); }
+    let coff = pe + 4;
+    let machine = u16_at(b, coff).ok_or(PeError::BadHeader)?;
+    match bitness {
+        PeBitness::Pe32Plus => if machine != 0x8664 { return Err(PeError::NotX64); },
+        PeBitness::Pe32 => if machine != 0x014c { return Err(PeError::BadHeader); },
+    }
     let nsec = u16_at(b, coff + 2).ok_or(PeError::BadHeader)? as usize; let opt_size = u16_at(b, coff + 16).ok_or(PeError::BadHeader)? as usize;
     let chars = u16_at(b, coff + 18).ok_or(PeError::BadHeader)?;
     if (chars & 0x2000 != 0) != library { return Err(PeError::Dll); }
     let opt = coff + 20;
-    if u16_at(b, opt) != Some(0x20b) { return Err(PeError::NotPe32Plus); }
-    if opt.checked_add(opt_size).is_none_or(|end| end > b.len()) || opt_size < 112 || nsec == 0 || nsec > 96 { return Err(PeError::BadHeader); }
+    let magic = u16_at(b, opt).ok_or(PeError::BadHeader)?;
+    let min_opt = match bitness {
+        PeBitness::Pe32Plus => { if magic != 0x20b { return Err(PeError::NotPe32Plus); } 112usize }
+        PeBitness::Pe32 => { if magic != 0x10b { return Err(PeError::BadHeader); } 96usize }
+    };
+    if opt.checked_add(opt_size).is_none_or(|end| end > b.len()) || opt_size < min_opt || nsec == 0 || nsec > 96 { return Err(PeError::BadHeader); }
     let g32 = |o: usize| u32_at(b, opt + o).ok_or(PeError::BadHeader); let g64 = |o: usize| u64_at(b, opt + o).ok_or(PeError::BadHeader);
-    let entry_rva = g32(16)?; let image_base = g64(24)?; let sect_align = g32(32)?; let size_of_image = g32(56)?; let size_of_headers = g32(60)?;
+    let entry_rva = g32(16)?;
+    let image_base = match bitness { PeBitness::Pe32Plus => g64(24)?, PeBitness::Pe32 => g32(28)? as u64 };
+    let sect_align = g32(32)?; let size_of_image = g32(56)?; let size_of_headers = g32(60)?;
     let subsystem = u16_at(b, opt + 68).ok_or(PeError::BadHeader)?; let dllchars = u16_at(b, opt + 70).ok_or(PeError::BadHeader)?;
-    let stack_reserve = g64(72)?; let ndirs = g32(108)? as usize;
+    let stack_reserve = match bitness { PeBitness::Pe32Plus => g64(72)?, PeBitness::Pe32 => g32(72)? as u64 };
+    let ndirs = g32(min_opt - 4)? as usize;
     if size_of_image % 4096 != 0 || image_base % 0x10000 != 0 || sect_align < 0x1000 || sect_align % 0x1000 != 0 || size_of_image == 0 || size_of_image > 1 << 30 || size_of_headers as usize > b.len() || size_of_headers >= size_of_image { return Err(PeError::BadHeader); }
-    let dir = |i: usize| -> Result<(u32, u32), PeError> { if i >= ndirs || 112 + i * 8 + 8 > opt_size { return Ok((0, 0)); } Ok((g32(112 + i * 8)?, g32(116 + i * 8)?)) };
-    if ndirs > (opt_size - 112) / 8 { return Err(PeError::BadHeader); }
+    let dir = |i: usize| -> Result<(u32, u32), PeError> { if i >= ndirs || min_opt + i * 8 + 8 > opt_size { return Ok((0, 0)); } Ok((g32(min_opt + i * 8)?, g32(min_opt + 4 + i * 8)?)) };
+    if ndirs > (opt_size - min_opt) / 8 { return Err(PeError::BadHeader); }
     let st = opt + opt_size;
     if st.checked_add(nsec * 40).is_none_or(|end| end > size_of_headers as usize) { return Err(PeError::BadHeader); }
     let mut sections = Vec::new();
@@ -96,6 +129,7 @@ fn parse_kind(b: &[u8], library: bool) -> Result<Image, PeError> {
     let mut img = Image { image_base, entry_rva, size_of_image, size_of_headers, subsystem, stack_reserve, sections, imports: Vec::new(), relocs: Vec::new(), dynamic_base: dllchars & 0x40 != 0 };
     if !(library && entry_rva == 0) && (entry_rva == 0 || !img.sections.iter().any(|s| s.flags & SCN_EXEC != 0 && entry_rva >= s.rva && entry_rva < s.rva + s.vsize.max(s.raw_size))) { return Err(PeError::BadHeader); }
     // Imports: IMAGE_IMPORT_DESCRIPTOR[20 bytes] until all-zero.
+    let thunk_bytes: u32 = match bitness { PeBitness::Pe32Plus => 8, PeBitness::Pe32 => 4 };
     let (irva, isize) = dir(1)?;
     if irva != 0 && isize != 0 {
         let mut terminated = false;
@@ -110,17 +144,35 @@ fn parse_kind(b: &[u8], library: bool) -> Result<Image, PeError> {
             let lookup = if ilt != 0 { ilt } else { iat };
             let mut thunk_terminated = false;
             for j in 0..65536u32 {
-                let rva = lookup.checked_add(j * 8).ok_or(PeError::BadImport)?;
-                let eo = raw_range(&img, rva, 8).ok_or(PeError::BadImport)?;
-                let e = u64_at(b, eo).ok_or(PeError::BadImport)?;
-                if e == 0 { thunk_terminated = true; break; }
-                let symbol = if e & (1 << 63) != 0 { { if e & 0x7fff_ffff_ffff_0000 != 0 { return Err(PeError::BadImport); } Symbol::Ordinal(e as u16) } } else {
-                    let name_rva = u32::try_from(e).map_err(|_| PeError::BadImport)?;
-                    raw_range(&img, name_rva, 2).ok_or(PeError::BadImport)?;
-                    Symbol::Name(raw_cstr(b, &img, name_rva.checked_add(2).ok_or(PeError::BadImport)?, 512).ok_or(PeError::BadImport)?)
+                let rva = lookup.checked_add(j.checked_mul(thunk_bytes).ok_or(PeError::BadImport)?).ok_or(PeError::BadImport)?;
+                let eo = raw_range(&img, rva, thunk_bytes).ok_or(PeError::BadImport)?;
+                let symbol = match bitness {
+                    PeBitness::Pe32Plus => {
+                        let e = u64_at(b, eo).ok_or(PeError::BadImport)?;
+                        if e == 0 { thunk_terminated = true; break; }
+                        if e & (1 << 63) != 0 {
+                            if e & 0x7fff_ffff_ffff_0000 != 0 { return Err(PeError::BadImport); }
+                            Symbol::Ordinal(e as u16)
+                        } else {
+                            let name_rva = u32::try_from(e).map_err(|_| PeError::BadImport)?;
+                            raw_range(&img, name_rva, 2).ok_or(PeError::BadImport)?;
+                            Symbol::Name(raw_cstr(b, &img, name_rva.checked_add(2).ok_or(PeError::BadImport)?, 512).ok_or(PeError::BadImport)?)
+                        }
+                    }
+                    PeBitness::Pe32 => {
+                        let e = u32_at(b, eo).ok_or(PeError::BadImport)?;
+                        if e == 0 { thunk_terminated = true; break; }
+                        if e & (1 << 31) != 0 {
+                            if e & 0x7fff_0000 != 0 { return Err(PeError::BadImport); }
+                            Symbol::Ordinal(e as u16)
+                        } else {
+                            raw_range(&img, e, 2).ok_or(PeError::BadImport)?;
+                            Symbol::Name(raw_cstr(b, &img, e.checked_add(2).ok_or(PeError::BadImport)?, 512).ok_or(PeError::BadImport)?)
+                        }
+                    }
                 };
-                let iat_rva = iat.checked_add(j * 8).ok_or(PeError::BadImport)?;
-                if iat_rva as u64 + 8 > size_of_image as u64 { return Err(PeError::BadImport); }
+                let iat_rva = iat.checked_add(j.checked_mul(thunk_bytes).ok_or(PeError::BadImport)?).ok_or(PeError::BadImport)?;
+                if iat_rva as u64 + thunk_bytes as u64 > size_of_image as u64 { return Err(PeError::BadImport); }
                 img.imports.push(Import { dll: dll.clone(), symbol, iat_rva });
             }
             if !thunk_terminated { return Err(PeError::BadImport); }
@@ -129,7 +181,8 @@ fn parse_kind(b: &[u8], library: bool) -> Result<Image, PeError> {
     } else if irva != 0 || isize != 0 {
         return Err(PeError::BadImport);
     }
-    // Base relocations: blocks of (page rva, size, u16 entries); only DIR64 (10) and ABSOLUTE (0) exist on x64.
+    // Base relocations: blocks of (page rva, size, u16 entries); DIR64 (10) on PE32+, HIGHLOW (3) on PE32, plus ABSOLUTE (0).
+    let (reloc_kind, reloc_width): (u16, u64) = match bitness { PeBitness::Pe32Plus => (10, 8), PeBitness::Pe32 => (3, 4) };
     let (rrva, rsize) = dir(5)?;
     if rrva != 0 && rsize != 0 {
         let mut off = 0u32;
@@ -141,7 +194,15 @@ fn parse_kind(b: &[u8], library: bool) -> Result<Image, PeError> {
             raw_range(&img, rva, bsz).ok_or(PeError::BadReloc)?;
             for k in 0..((bsz - 8) / 2) as usize {
                 let e = u16_at(b, o + 8 + k * 2).ok_or(PeError::BadReloc)?;
-                match e >> 12 { 0 => {}, 10 => { let r = page.checked_add((e & 0xfff) as u32).ok_or(PeError::BadReloc)?; if r as u64 + 8 > size_of_image as u64 { return Err(PeError::BadReloc); } img.relocs.push(r); } _ => return Err(PeError::BadReloc) }
+                match e >> 12 {
+                    0 => {}
+                    t if t == reloc_kind => {
+                        let r = page.checked_add((e & 0xfff) as u32).ok_or(PeError::BadReloc)?;
+                        if r as u64 + reloc_width > size_of_image as u64 { return Err(PeError::BadReloc); }
+                        img.relocs.push(r);
+                    }
+                    _ => return Err(PeError::BadReloc),
+                }
             }
             off += bsz;
         }
@@ -166,6 +227,17 @@ pub fn layout(b: &[u8], img: &Image) -> Vec<u8> {
 pub fn relocate(mem: &mut [u8], img: &Image, base: u64) {
     let delta = base.wrapping_sub(img.image_base); if delta == 0 { return; }
     for &r in &img.relocs { let o = r as usize; let v = u64::from_le_bytes(mem[o..o + 8].try_into().unwrap()); mem[o..o + 8].copy_from_slice(&v.wrapping_add(delta).to_le_bytes()); }
+}
+/// Apply HIGHLOW (32-bit) relocations for a PE32 load at `base`.
+pub fn relocate_pe32(mem: &mut [u8], img: &Image, base: u32) {
+    let delta = base.wrapping_sub(img.image_base as u32); if delta == 0 { return; }
+    for &r in &img.relocs {
+        let o = r as usize;
+        if let Some(slot) = mem.get_mut(o..o + 4) {
+            let v = u32::from_le_bytes(slot.try_into().unwrap());
+            slot.copy_from_slice(&v.wrapping_add(delta).to_le_bytes());
+        }
+    }
 }
 /// Windows command line quoting (CommandLineToArgvW rules) for the argv HKOS passes.
 pub fn command_line(args: &[&str]) -> String {
@@ -282,6 +354,75 @@ mod tests {
     #[test] fn command_line_quotes_like_windows() {
         assert_eq!(command_line(&["C:\\a b\\x.exe", "plain", "say \"hi\"", "end\\"]), "\"C:\\a b\\x.exe\" plain \"say \\\"hi\\\"\" end\\");
         assert_eq!(command_line(&["", "tail\\ x"]), "\"\" \"tail\\ x\"");
+    }
+    /// Minimal PE32 (i386, magic 0x010b): .text at 0x1000, .data at 0x2000 with named + ordinal imports and one HIGHLOW reloc.
+    fn sample_pe32() -> Vec<u8> {
+        let mut b = alloc::vec![0u8; 0x600];
+        let p32 = |b: &mut Vec<u8>, at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        b[..2].copy_from_slice(b"MZ"); p32(&mut b, 0x3c, 0x80);
+        b[0x80..0x84].copy_from_slice(b"PE\0\0");
+        let c = 0x84;
+        b[c..c + 2].copy_from_slice(&0x014cu16.to_le_bytes()); // IMAGE_FILE_MACHINE_I386
+        b[c + 2..c + 4].copy_from_slice(&2u16.to_le_bytes());
+        b[c + 16..c + 18].copy_from_slice(&224u16.to_le_bytes()); // IMAGE_OPTIONAL_HEADER32 size
+        b[c + 18..c + 20].copy_from_slice(&0x0102u16.to_le_bytes()); // EXECUTABLE | 32BIT_MACHINE
+        let o = c + 20;
+        b[o..o + 2].copy_from_slice(&0x010bu16.to_le_bytes()); // PE32 magic
+        p32(&mut b, o + 16, 0x1000); // entry_rva
+        p32(&mut b, o + 28, 0x0040_0000); // image_base (offset 28 in PE32)
+        p32(&mut b, o + 32, 0x1000); p32(&mut b, o + 36, 0x200);
+        p32(&mut b, o + 56, 0x3000); p32(&mut b, o + 60, 0x200);
+        b[o + 68..o + 70].copy_from_slice(&3u16.to_le_bytes()); // CONSOLE
+        b[o + 70..o + 72].copy_from_slice(&0x0040u16.to_le_bytes()); // DYNAMIC_BASE
+        p32(&mut b, o + 72, 0x100000); // stack_reserve
+        p32(&mut b, o + 92, 16); // NumberOfRvaAndSizes (offset 92 in PE32)
+        p32(&mut b, o + 96 + 8, 0x2000); p32(&mut b, o + 100 + 8, 40); // import dir
+        p32(&mut b, o + 96 + 40, 0x2100); p32(&mut b, o + 100 + 40, 12); // reloc dir
+        let s = o + 224;
+        b[s..s + 5].copy_from_slice(b".text"); p32(&mut b, s + 8, 0x10); p32(&mut b, s + 12, 0x1000); p32(&mut b, s + 16, 0x200); p32(&mut b, s + 20, 0x200); p32(&mut b, s + 36, SCN_EXEC | SCN_READ);
+        let s = s + 40;
+        b[s..s + 5].copy_from_slice(b".data"); p32(&mut b, s + 8, 0x200); p32(&mut b, s + 12, 0x2000); p32(&mut b, s + 16, 0x200); p32(&mut b, s + 20, 0x400); p32(&mut b, s + 36, SCN_READ | SCN_WRITE);
+        b[0x200] = 0xc3;
+        let d = 0x400; // .data at file 0x400 = rva 0x2000
+        p32(&mut b, d, 0x2040); p32(&mut b, d + 12, 0x2060); p32(&mut b, d + 16, 0x2050);
+        p32(&mut b, d + 0x40, 0x2070); p32(&mut b, d + 0x44, 0x8000_0007); // named + ordinal #7
+        p32(&mut b, d + 0x50, 0x2070); p32(&mut b, d + 0x54, 0x8000_0007);
+        b[d + 0x60..d + 0x6c].copy_from_slice(b"KERNEL32.dll");
+        b[d + 0x72..d + 0x7d].copy_from_slice(b"ExitProcess");
+        p32(&mut b, d + 0x100, 0x2000); p32(&mut b, d + 0x104, 12);
+        b[d + 0x108..d + 0x10a].copy_from_slice(&0x3080u16.to_le_bytes()); // HIGHLOW (3) at +0x80
+        p32(&mut b, d + 0x80, 0x0040_1000);
+        b
+    }
+    #[test] fn detects_bitness_and_parses_pe32_imports_and_relocs() {
+        let b64 = sample();
+        assert_eq!(detect_bitness(&b64), Ok(PeBitness::Pe32Plus));
+        let b32 = sample_pe32();
+        assert_eq!(detect_bitness(&b32), Ok(PeBitness::Pe32));
+        assert_eq!(parse(&b32), Err(PeError::NotX64));
+        let i = parse_pe32(&b32).unwrap();
+        assert_eq!((i.image_base, i.entry_rva, i.subsystem, i.dynamic_base), (0x0040_0000, 0x1000, SUBSYSTEM_CONSOLE, true));
+        assert_eq!(i.imports, alloc::vec![
+            Import { dll: "kernel32.dll".into(), symbol: Symbol::Name("ExitProcess".into()), iat_rva: 0x2050 },
+            Import { dll: "kernel32.dll".into(), symbol: Symbol::Ordinal(7), iat_rva: 0x2054 },
+        ]);
+        assert_eq!(i.relocs, alloc::vec![0x2080]);
+        let mut m = layout(&b32, &i);
+        relocate_pe32(&mut m, &i, 0x1000_0000);
+        assert_eq!(u32::from_le_bytes(m[0x2080..0x2084].try_into().unwrap()), 0x1000_1000);
+    }
+    #[test] fn pe32_rejects_dir64_reloc_and_bad_ordinal_and_supports_dll() {
+        let b32 = sample_pe32();
+        let mut x = b32.clone();
+        x[0x508..0x50a].copy_from_slice(&0xa080u16.to_le_bytes()); // DIR64 invalid in PE32
+        assert_eq!(parse_pe32(&x), Err(PeError::BadReloc));
+        let mut x = b32.clone();
+        x[0x444..0x448].copy_from_slice(&0x8001_0007u32.to_le_bytes()); // nonzero high ordinal bits
+        assert_eq!(parse_pe32(&x), Err(PeError::BadImport));
+        let mut dll = b32.clone();
+        dll[0x97] |= 0x20; dll[0xa8..0xac].fill(0);
+        assert!(parse_pe32_library(&dll).is_ok());
+        assert_eq!(parse_pe32(&dll), Err(PeError::Dll));
     }
 }
 

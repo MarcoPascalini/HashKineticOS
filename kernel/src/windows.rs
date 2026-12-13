@@ -1937,6 +1937,33 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             b[0..4].copy_from_slice(&(size as u32).to_le_bytes()); b[4..8].copy_from_slice(&10u32.to_le_bytes()); b[12..16].copy_from_slice(&19045u32.to_le_bytes()); b[16..20].copy_from_slice(&2u32.to_le_bytes());
             copy_out(p, a[0], &b)?; Ok(1)
         }
+        "RtlGetVersion" => {
+            if a[0] == 0 { return Ok(0xC000_000Du32 as u64); }
+            let size = get32(p, a[0])? as usize;
+            if size < 20 { return Ok(0xC000_000Du32 as u64); }
+            let mut b = vec![0u8; size.clamp(20, 284)];
+            b[0..4].copy_from_slice(&(size as u32).to_le_bytes()); b[4..8].copy_from_slice(&10u32.to_le_bytes()); b[12..16].copy_from_slice(&19045u32.to_le_bytes()); b[16..20].copy_from_slice(&2u32.to_le_bytes());
+            copy_out(p, a[0], &b)?; Ok(0)
+        }
+        "IsWow64Process" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            if a[0] != u64::MAX && a[0] != p.pid { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            put32(p, a[1], 0)?; Ok(1)
+        }
+        "IsWow64Process2" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            if a[0] != u64::MAX && a[0] != p.pid { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            copy_out(p, a[1], &0u16.to_le_bytes())?;
+            if a[2] != 0 { copy_out(p, a[2], &0x8664u16.to_le_bytes())?; }
+            Ok(1)
+        }
+        "GetSystemWow64DirectoryA" | "GetSystemWow64DirectoryW" => {
+            match put_str(p, a[0], a[1] & 0xffff_ffff, "C:\\Windows\\SysWOW64", w) {
+                Ok(Ok(n)) => Ok(n),
+                Ok(Err(need)) => Ok(need),
+                Err(_) => fail(p, ERROR_INVALID_PARAMETER, 0),
+            }
+        }
         "GetSystemInfo" | "GetNativeSystemInfo" => {
             let mut b = [0u8; 48]; b[0..2].copy_from_slice(&9u16.to_le_bytes()); b[4..8].copy_from_slice(&4096u32.to_le_bytes());
             b[8..16].copy_from_slice(&0x10000u64.to_le_bytes()); b[16..24].copy_from_slice(&(vmm::USER_STACK_TOP - 1).to_le_bytes());
