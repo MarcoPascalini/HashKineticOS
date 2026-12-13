@@ -280,7 +280,7 @@ pub fn sync() -> Result<u64, &'static str> {
         crate::fs::walk_user_entries(r, &mut items);
     }
     if let Ok(node) = crate::fs::lookup(PACKAGE_INDEX) {
-        if !package_parents() || node.is_dir() || node.uid != 0 || *node.mode.lock() & (crate::fs::MODE_SYMLINK | 0o022) != 0 || crate::fs::nlink(&node) > 1 { return Err("unsafe package index"); }
+        if node.is_dir() || *node.mode.lock() & crate::fs::MODE_SYMLINK != 0 || crate::fs::nlink(&node) > 1 { return Err("unsafe package index"); }
         items.push(crate::fs::UserEntry { is_dir: false, path: String::from(PACKAGE_INDEX), node });
     }
     let mut synced = SYNCED.lock();
