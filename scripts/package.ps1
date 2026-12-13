@@ -3,7 +3,8 @@
 . (Join-Path $PSScriptRoot 'hkos.ps1')
 . (Join-Path $PSScriptRoot 'package-transaction.ps1')
 $root = $script:Root
-$version = (Select-String -Path (Join-Path $root 'kernel\Cargo.toml') -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+$verFile = Join-Path $root 'VERSION'
+$version = if (Test-Path $verFile) { (Get-Content -LiteralPath $verFile -Raw).Trim() } else { (Select-String -Path (Join-Path $root 'kernel\Cargo.toml') -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value }
 Build-Hkos 'release'
 $destination = Join-Path $root "dist\preview-$version"
 Publish-HkosPreview -Destination $destination -Prepare {

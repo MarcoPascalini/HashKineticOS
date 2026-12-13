@@ -1,5 +1,9 @@
-param([ValidateSet('debug','release')][string]$Profile='release',[switch]$NoBuild,[string]$Version='0.1.0')
+param([ValidateSet('debug','release')][string]$Profile='release',[switch]$NoBuild,[string]$Version='')
 $ErrorActionPreference='Stop'
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $vf = Join-Path $PSScriptRoot 'VERSION'
+    $Version = if (Test-Path $vf) { (Get-Content -LiteralPath $vf -Raw).Trim() } else { '0.1.0' }
+}
 if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$') { throw 'Invalid version' }
 . (Join-Path $PSScriptRoot 'scripts\hkos.ps1')
 Push-Location $PSScriptRoot
