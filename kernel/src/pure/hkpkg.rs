@@ -904,6 +904,134 @@ pub fn plan_initial_bundle_install(
     Ok(records)
 }
 
+/// Maintainer script lifecycle hook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptHook {
+    PreInst,
+    PostInst,
+    PreRm,
+    PostRm,
+}
+
+/// Bounded declarative operation allowed inside a sandboxed package script.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptOp {
+    CreateDir(String),
+    WriteConfig { path: String, content: String },
+    RegisterService { name: String, exec_path: String },
+    CreateShortcut { name: String, target: String },
+    RemovePath(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptRunError {
+    Sandbox(SandboxError),
+    StepLimitExceeded,
+    InvalidIdentifier,
+}
+
+/// Outcome of a sandboxed package script execution (or its rollback).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptRunReport {
+    pub hook: ScriptHook,
+    pub applied: Vec<ScriptOp>,
+    pub rolled_back: Vec<ScriptOp>,
+}
+
+/// Sandboxed, bounded-step package script runner with reverse-order rollback on failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PackageScriptRunner {
+    pub max_steps: usize,
+}
+
+impl Default for PackageScriptRunner {
+    fn default() -> Self {
+        Self { max_steps: Self::DEFAULT_MAX_STEPS }
+    }
+}
+
+impl PackageScriptRunner {
+    pub const DEFAULT_MAX_STEPS: usize = 64;
+
+    pub const fn new(max_steps: usize) -> Self {
+        Self { max_steps }
+    }
+
+    fn validate_op(op: &ScriptOp, sandbox: &SandboxPolicy) -> Result<(), ScriptRunError> {
+        match op {
+            ScriptOp::CreateDir(p) | ScriptOp::RemovePath(p) => {
+                sandbox.check_write(p).map_err(ScriptRunError::Sandbox)
+            }
+            ScriptOp::WriteConfig { path, .. } => {
+                sandbox.check_write(path).map_err(ScriptRunError::Sandbox)
+            }
+            ScriptOp::RegisterService { name, exec_path } => {
+                if !safe_path(name) || name.contains('/') {
+                    return Err(ScriptRunError::InvalidIdentifier);
+                }
+                sandbox.check_write(exec_path).map_err(ScriptRunError::Sandbox)
+            }
+            ScriptOp::CreateShortcut { name, target } => {
+                if !safe_path(name) || name.contains('/') {
+                    return Err(ScriptRunError::InvalidIdentifier);
+                }
+                sandbox.check_write(target).map_err(ScriptRunError::Sandbox)
+            }
+        }
+    }
+
+    /// Execute `ops` for `hook` under `sandbox`. Enforces script policy, warning ack,
+    /// step bound, sandbox containment, and reverse-order rollback if any step fails.
+    pub fn execute(
+        &self,
+        hook: ScriptHook,
+        ops: &[ScriptOp],
+        sandbox: &SandboxPolicy,
+        user_acknowledged: bool,
+    ) -> Result<ScriptRunReport, (ScriptRunError, ScriptRunReport)> {
+        if let Err(e) = sandbox.check_script_execution(!ops.is_empty(), user_acknowledged) {
+            return Err((
+                ScriptRunError::Sandbox(e),
+                ScriptRunReport { hook, applied: Vec::new(), rolled_back: Vec::new() },
+            ));
+        }
+        if ops.len() > self.max_steps {
+            return Err((
+                ScriptRunError::StepLimitExceeded,
+                ScriptRunReport { hook, applied: Vec::new(), rolled_back: Vec::new() },
+            ));
+        }
+
+        let mut applied = Vec::new();
+        let mut steps: usize = 0;
+        for op in ops {
+            let next = match steps.checked_add(1) {
+                Some(n) if n <= self.max_steps => n,
+                _ => {
+                    let mut rolled_back = applied;
+                    rolled_back.reverse();
+                    return Err((
+                        ScriptRunError::StepLimitExceeded,
+                        ScriptRunReport { hook, applied: Vec::new(), rolled_back },
+                    ));
+                }
+            };
+            if let Err(e) = Self::validate_op(op, sandbox) {
+                let mut rolled_back = applied;
+                rolled_back.reverse();
+                return Err((
+                    e,
+                    ScriptRunReport { hook, applied: Vec::new(), rolled_back },
+                ));
+            }
+            steps = next;
+            applied.push(op.clone());
+        }
+
+        Ok(ScriptRunReport { hook, applied, rolled_back: Vec::new() })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1214,5 +1342,64 @@ Package: old\nVersion: 1\nDepends: libc6 (>= 9.0)\n";
             ),
             Err(LifecycleError::AlreadyInstalled)
         );
+    }
+
+    #[test]
+    fn package_script_runner_enforces_sandbox_bounds_and_rollback() {
+        let mut sb = SandboxPolicy::default_for_app("demo").unwrap();
+        let runner = PackageScriptRunner::new(4);
+        let ops = vec![
+            ScriptOp::CreateDir(String::from("/var/lib/hk/sandboxes/demo/etc")),
+            ScriptOp::WriteConfig {
+                path: String::from("/var/lib/hk/sandboxes/demo/etc/app.conf"),
+                content: String::from("mode=safe\n"),
+            },
+            ScriptOp::RegisterService {
+                name: String::from("demo-svc"),
+                exec_path: String::from("/var/lib/hk/sandboxes/demo/bin/demo"),
+            },
+            ScriptOp::CreateShortcut {
+                name: String::from("Demo"),
+                target: String::from("/var/lib/hk/sandboxes/demo/bin/demo"),
+            },
+        ];
+
+        // Blocked when maintainer scripts disabled or warning unacknowledged
+        assert_eq!(
+            runner.execute(ScriptHook::PostInst, &ops, &sb, true).unwrap_err().0,
+            ScriptRunError::Sandbox(SandboxError::ScriptsDisabled)
+        );
+        sb.allow_maintainer_scripts = true;
+        assert_eq!(
+            runner.execute(ScriptHook::PostInst, &ops, &sb, false).unwrap_err().0,
+            ScriptRunError::Sandbox(SandboxError::ScriptWarningUnacknowledged)
+        );
+
+        // Succeeds when enabled and acknowledged
+        let ok = runner.execute(ScriptHook::PostInst, &ops, &sb, true).unwrap();
+        assert_eq!(ok.hook, ScriptHook::PostInst);
+        assert_eq!(ok.applied.len(), 4);
+        assert!(ok.rolled_back.is_empty());
+
+        // Bounded step count enforced
+        let small = PackageScriptRunner::new(2);
+        assert_eq!(
+            small.execute(ScriptHook::PreInst, &ops, &sb, true).unwrap_err().0,
+            ScriptRunError::StepLimitExceeded
+        );
+
+        // Escape attempt on step 3 rolls back steps 1 and 2 in reverse order
+        let bad_ops = vec![
+            ScriptOp::CreateDir(String::from("/var/lib/hk/sandboxes/demo/tmp")),
+            ScriptOp::RemovePath(String::from("/var/lib/hk/sandboxes/demo/old")),
+            ScriptOp::WriteConfig {
+                path: String::from("/etc/passwd"),
+                content: String::from("bad"),
+            },
+        ];
+        let (err, report) = runner.execute(ScriptHook::PreRm, &bad_ops, &sb, true).unwrap_err();
+        assert_eq!(err, ScriptRunError::Sandbox(SandboxError::ReadOnlySystemPath));
+        assert!(report.applied.is_empty());
+        assert_eq!(report.rolled_back, vec![bad_ops[1].clone(), bad_ops[0].clone()]);
     }
 }

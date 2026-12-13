@@ -663,4 +663,277 @@ mod tests {
         assert_eq!(guard_dual_boot_preservation(&ex, &fmt_plan, false), Err(PlanError::ConfirmationMismatch));
         assert!(guard_dual_boot_preservation(&ex, &fmt_plan, true).is_ok());
     }
+
+    #[test] fn first_boot_pipeline_completes_all_stages_online() {
+        let mut pipe = FirstBootPipeline::new(true);
+        assert_eq!(pipe.progress_percent(), 0);
+        assert_eq!(pipe.current_stage(), Some(FirstBootStage::PartitionAndFormat));
+        let mut ran = Vec::new();
+        assert!(pipe.run_all(|s| { ran.push(s); Ok(()) }));
+        assert_eq!(ran, FirstBootStage::ALL);
+        assert!(pipe.is_finished());
+        assert!(!pipe.is_aborted());
+        assert!(pipe.desktop_ready());
+        assert_eq!(pipe.progress_percent(), 100);
+        assert!(pipe.errors().is_empty());
+        assert!(pipe.run_next(|_| Ok(())).is_none());
+    }
+
+    #[test] fn first_boot_pipeline_continues_non_blocking_when_offline() {
+        let mut pipe = FirstBootPipeline::new(false);
+        let mut ran = Vec::new();
+        assert!(pipe.run_all(|s| { ran.push(s); Ok(()) }));
+        assert_eq!(
+            ran,
+            vec![
+                FirstBootStage::PartitionAndFormat,
+                FirstBootStage::InstallBaseOs,
+                FirstBootStage::AutoInstallDrivers,
+                FirstBootStage::LaunchFullDesktop,
+            ]
+        );
+        assert_eq!(pipe.status(FirstBootStage::CheckHashKineticUpdates), &FirstBootStageStatus::SkippedOffline);
+        assert_eq!(pipe.status(FirstBootStage::InstallInitialFossBundle), &FirstBootStageStatus::SkippedOffline);
+        assert!(pipe.desktop_ready());
+        assert!(pipe.is_finished());
+        assert_eq!(pipe.progress_percent(), 100);
+    }
+
+    #[test] fn first_boot_pipeline_records_non_critical_error_and_still_launches_desktop() {
+        let mut pipe = FirstBootPipeline::new(true);
+        assert!(pipe.run_all(|s| match s {
+            FirstBootStage::AutoInstallDrivers => Err(String::from("no optional gpu blob")),
+            _ => Ok(()),
+        }));
+        assert!(pipe.desktop_ready());
+        assert!(!pipe.is_aborted());
+        assert_eq!(
+            pipe.errors(),
+            vec![(FirstBootStage::AutoInstallDrivers, String::from("no optional gpu blob"))]
+        );
+    }
+
+    #[test] fn first_boot_pipeline_aborts_on_critical_stage_error() {
+        let mut pipe = FirstBootPipeline::new(true);
+        assert!(!pipe.run_all(|s| match s {
+            FirstBootStage::InstallBaseOs => Err(String::from("write failure")),
+            _ => Ok(()),
+        }));
+        assert!(pipe.is_aborted());
+        assert!(!pipe.desktop_ready());
+        assert!(!pipe.is_finished());
+        assert_eq!(pipe.current_stage(), None);
+        assert_eq!(pipe.status(FirstBootStage::LaunchFullDesktop), &FirstBootStageStatus::Pending);
+        assert_eq!(
+            pipe.errors(),
+            vec![(FirstBootStage::InstallBaseOs, String::from("write failure"))]
+        );
+    }
+}
+
+/// Ordered post-install first-boot setup stages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstBootStage {
+    PartitionAndFormat,
+    InstallBaseOs,
+    AutoInstallDrivers,
+    CheckHashKineticUpdates,
+    InstallInitialFossBundle,
+    LaunchFullDesktop,
+}
+
+impl FirstBootStage {
+    pub const ALL: [FirstBootStage; 6] = [
+        FirstBootStage::PartitionAndFormat,
+        FirstBootStage::InstallBaseOs,
+        FirstBootStage::AutoInstallDrivers,
+        FirstBootStage::CheckHashKineticUpdates,
+        FirstBootStage::InstallInitialFossBundle,
+        FirstBootStage::LaunchFullDesktop,
+    ];
+
+    pub fn index(self) -> usize {
+        match self {
+            FirstBootStage::PartitionAndFormat => 0,
+            FirstBootStage::InstallBaseOs => 1,
+            FirstBootStage::AutoInstallDrivers => 2,
+            FirstBootStage::CheckHashKineticUpdates => 3,
+            FirstBootStage::InstallInitialFossBundle => 4,
+            FirstBootStage::LaunchFullDesktop => 5,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            FirstBootStage::PartitionAndFormat => "Partition and format target disk",
+            FirstBootStage::InstallBaseOs => "Install base HashKineticOS",
+            FirstBootStage::AutoInstallDrivers => "Auto-install hardware drivers",
+            FirstBootStage::CheckHashKineticUpdates => "Check HashKineticOS updates",
+            FirstBootStage::InstallInitialFossBundle => "Install initial FOSS bundle",
+            FirstBootStage::LaunchFullDesktop => "Launch full desktop",
+        }
+    }
+
+    pub fn requires_network(self) -> bool {
+        matches!(
+            self,
+            FirstBootStage::CheckHashKineticUpdates | FirstBootStage::InstallInitialFossBundle
+        )
+    }
+
+    pub fn is_critical(self) -> bool {
+        matches!(
+            self,
+            FirstBootStage::PartitionAndFormat
+                | FirstBootStage::InstallBaseOs
+                | FirstBootStage::LaunchFullDesktop
+        )
+    }
+}
+
+/// Execution status of a single first-boot setup stage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FirstBootStageStatus {
+    Pending,
+    Running,
+    Completed,
+    SkippedOffline,
+    Failed(String),
+}
+
+/// Recorded state for one stage in [`FirstBootPipeline`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FirstBootStepRecord {
+    pub stage: FirstBootStage,
+    pub status: FirstBootStageStatus,
+}
+
+/// Post-install first-boot setup pipeline tracking real stage completion,
+/// errors, and non-blocking continuation when offline.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FirstBootPipeline {
+    online: bool,
+    steps: Vec<FirstBootStepRecord>,
+    cursor: usize,
+    aborted: bool,
+}
+
+impl FirstBootPipeline {
+    pub fn new(online: bool) -> Self {
+        let steps = FirstBootStage::ALL
+            .iter()
+            .copied()
+            .map(|stage| FirstBootStepRecord {
+                stage,
+                status: FirstBootStageStatus::Pending,
+            })
+            .collect();
+        Self {
+            online,
+            steps,
+            cursor: 0,
+            aborted: false,
+        }
+    }
+
+    pub fn set_online(&mut self, online: bool) {
+        self.online = online;
+    }
+
+    pub fn is_online(&self) -> bool {
+        self.online
+    }
+
+    pub fn current_stage(&self) -> Option<FirstBootStage> {
+        if self.aborted {
+            return None;
+        }
+        self.steps.get(self.cursor).map(|r| r.stage)
+    }
+
+    pub fn steps(&self) -> &[FirstBootStepRecord] {
+        &self.steps
+    }
+
+    pub fn status(&self, stage: FirstBootStage) -> &FirstBootStageStatus {
+        &self.steps[stage.index()].status
+    }
+
+    pub fn is_finished(&self) -> bool {
+        !self.aborted && self.cursor >= self.steps.len()
+    }
+
+    pub fn is_aborted(&self) -> bool {
+        self.aborted
+    }
+
+    pub fn desktop_ready(&self) -> bool {
+        self.status(FirstBootStage::LaunchFullDesktop) == &FirstBootStageStatus::Completed
+    }
+
+    pub fn progress_percent(&self) -> u8 {
+        if self.steps.is_empty() {
+            return 100;
+        }
+        let done = self.cursor.min(self.steps.len());
+        ((done * 100) / self.steps.len()) as u8
+    }
+
+    pub fn errors(&self) -> Vec<(FirstBootStage, String)> {
+        self.steps
+            .iter()
+            .filter_map(|r| match &r.status {
+                FirstBootStageStatus::Failed(msg) => Some((r.stage, msg.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Execute the next pending stage. Network-only stages are skipped
+    /// non-blockingly when offline; non-critical errors are recorded without
+    /// blocking later stages.
+    pub fn run_next<F>(&mut self, mut exec: F) -> Option<FirstBootStepRecord>
+    where
+        F: FnMut(FirstBootStage) -> Result<(), String>,
+    {
+        if self.aborted || self.cursor >= self.steps.len() {
+            return None;
+        }
+        let stage = self.steps[self.cursor].stage;
+        if !self.online && stage.requires_network() {
+            self.steps[self.cursor].status = FirstBootStageStatus::SkippedOffline;
+            let rec = self.steps[self.cursor].clone();
+            self.cursor += 1;
+            return Some(rec);
+        }
+        self.steps[self.cursor].status = FirstBootStageStatus::Running;
+        match exec(stage) {
+            Ok(()) => {
+                self.steps[self.cursor].status = FirstBootStageStatus::Completed;
+                let rec = self.steps[self.cursor].clone();
+                self.cursor += 1;
+                Some(rec)
+            }
+            Err(msg) => {
+                self.steps[self.cursor].status = FirstBootStageStatus::Failed(msg);
+                let rec = self.steps[self.cursor].clone();
+                if stage.is_critical() {
+                    self.aborted = true;
+                } else {
+                    self.cursor += 1;
+                }
+                Some(rec)
+            }
+        }
+    }
+
+    /// Run all remaining stages until completion or a critical stage failure.
+    /// Returns `true` if `LaunchFullDesktop` completed.
+    pub fn run_all<F>(&mut self, mut exec: F) -> bool
+    where
+        F: FnMut(FirstBootStage) -> Result<(), String>,
+    {
+        while self.run_next(&mut exec).is_some() {}
+        self.desktop_ready()
+    }
 }

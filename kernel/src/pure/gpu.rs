@@ -185,6 +185,65 @@ pub fn select_preferred_mode(supported: &[DisplayMode]) -> Option<DisplayMode> {
         .or_else(|| supported.iter().copied().find(|m| m.width > 0 && m.height > 0))
 }
 
+/// Default 1920x1080@60Hz fallback mode when no display modes are reported.
+pub const FALLBACK_MODE_1080P: TimedDisplayMode = TimedDisplayMode {
+    mode: DisplayMode { width: 1920, height: 1080, scale_pct: 100 },
+    refresh_hz: 60,
+};
+
+/// Safe 1280x800@60Hz fallback mode when reported modes are invalid or below 640x480.
+pub const FALLBACK_MODE_1280X800: TimedDisplayMode = TimedDisplayMode {
+    mode: DisplayMode { width: 1280, height: 800, scale_pct: 100 },
+    refresh_hz: 60,
+};
+
+/// Select the optimum screen resolution:
+/// 1. Prefer the valid EDID-preferred native mode (matched against `available_modes` when non-empty,
+///    choosing the highest refresh rate for that native resolution).
+/// 2. Otherwise pick the highest valid resolution (>= 640x480) and refresh rate from `available_modes`.
+/// 3. Fall back to 1920x1080@60Hz when no modes are available, or 1280x800@60Hz when all reported
+///    modes are invalid/too small.
+pub fn select_optimum_resolution(
+    available_modes: &[TimedDisplayMode],
+    edid_preferred: Option<TimedDisplayMode>,
+) -> TimedDisplayMode {
+    let pixel_key = |m: &TimedDisplayMode| -> (u64, u16) {
+        let pixels = u64::from(m.mode.width)
+            .checked_mul(u64::from(m.mode.height))
+            .unwrap_or(u64::MAX);
+        (pixels, m.refresh_hz)
+    };
+
+    if let Some(pref) = edid_preferred.filter(|m| m.is_valid() && m.mode.width >= 640 && m.mode.height >= 480) {
+        if available_modes.is_empty() {
+            return pref;
+        }
+        if let Some(matched) = available_modes
+            .iter()
+            .copied()
+            .filter(|m| m.is_valid() && m.mode.width == pref.mode.width && m.mode.height == pref.mode.height)
+            .max_by_key(|m| m.refresh_hz)
+        {
+            return matched;
+        }
+    }
+
+    if let Some(best) = available_modes
+        .iter()
+        .copied()
+        .filter(|m| m.is_valid() && m.mode.width >= 640 && m.mode.height >= 480)
+        .max_by_key(pixel_key)
+    {
+        return best;
+    }
+
+    if available_modes.is_empty() {
+        FALLBACK_MODE_1080P
+    } else {
+        FALLBACK_MODE_1280X800
+    }
+}
+
 /// Multi-monitor virtual desktop rectangle (M1-C4 / UI-05).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MonitorRect {
@@ -640,5 +699,45 @@ mod tests {
         assert!(!guard.is_pending());
         assert_eq!(guard.poll_timeout(99_999), None);
         assert_eq!(guard.active_mode(), high);
+    }
+
+    #[test]
+    fn select_optimum_resolution_prefers_edid_then_highest_then_fallbacks() {
+        let fhd60 = TimedDisplayMode {
+            mode: DisplayMode { width: 1920, height: 1080, scale_pct: 100 },
+            refresh_hz: 60,
+        };
+        let fhd144 = TimedDisplayMode {
+            mode: DisplayMode { width: 1920, height: 1080, scale_pct: 100 },
+            refresh_hz: 144,
+        };
+        let qhd60 = TimedDisplayMode {
+            mode: DisplayMode { width: 2560, height: 1440, scale_pct: 125 },
+            refresh_hz: 60,
+        };
+        let qhd120 = TimedDisplayMode {
+            mode: DisplayMode { width: 2560, height: 1440, scale_pct: 125 },
+            refresh_hz: 120,
+        };
+
+        // 1. EDID preferred native mode matched in available_modes picks highest refresh for that resolution.
+        assert_eq!(
+            select_optimum_resolution(&[fhd60, fhd144, qhd120], Some(fhd60)),
+            fhd144
+        );
+
+        // 2. Without EDID (or unsupported EDID), picks highest valid resolution and refresh rate.
+        assert_eq!(select_optimum_resolution(&[fhd144, qhd60, qhd120], None), qhd120);
+
+        // 3. Empty available_modes with valid EDID returns EDID; without EDID falls back to 1920x1080.
+        assert_eq!(select_optimum_resolution(&[], Some(qhd60)), qhd60);
+        assert_eq!(select_optimum_resolution(&[], None), FALLBACK_MODE_1080P);
+
+        // 4. All-invalid or sub-VGA available_modes falls back to 1280x800.
+        let invalid = TimedDisplayMode {
+            mode: DisplayMode { width: 320, height: 200, scale_pct: 100 },
+            refresh_hz: 60,
+        };
+        assert_eq!(select_optimum_resolution(&[invalid], None), FALLBACK_MODE_1280X800);
     }
 }

@@ -11,7 +11,11 @@ use hkos_kernel::disk_safety::{self, Scan};
 use hkos_kernel::hkfs2::{self, BlockDev, Block, Fs, BS};
 use alloc::collections::BTreeMap;
 
-struct Volume { disk: usize, first: u64, half: u64, active: Option<usize>, generation: u64 }
+struct Volume { disk: usize, first: u64, half: u64, active: Option<usize>, generation: u64, just_formatted_blank: bool }
+/// Cap automatic boot-time blank-disk formatting to 256 MiB (524,288 sectors)
+/// so large blank VirtualBox/bare-metal disks skip the slow boot-time zero-scan
+/// and boot straight to the desktop/installer while preserving small-disk tests.
+const BOOT_AUTOFORMAT_MAX_SECTORS: u64 = 524_288;
 static SAVED: AtomicU64 = AtomicU64::new(0);
 pub static STATUS: SpinLock<String> = SpinLock::new(String::new());
 const ROOTS: [&str; 2] = ["/home", "/trash"];
@@ -59,6 +63,7 @@ fn find_volume() -> Option<Volume> {
         if sectors < 34 { continue; }
         let Some(head) = read(disk, 0, 2) else { crate::kprintln!("HKOS_STORAGE_PROBE_READ_FAILED disk={}",disk); continue; };
         let parts = st::parse_gpt_bounded(&head[512..1024], 1, sectors, &mut |lba, bytes| read(disk, lba, bytes.div_ceil(512)).map(|mut v| { v.truncate(bytes); v }));
+        let mut just_formatted_blank = false;
         let part = match parts {
             Some(ps) => {
                 crate::kprintln!("HKOS_GPT_OK disk={} partitions={}", disk, ps.len());
@@ -72,10 +77,11 @@ fn find_volume() -> Option<Volume> {
                 // Publish backup first, then primary entries, MBR and primary header last.
                 for i in [3usize, 4, 2, 0, 1] { let (lba, data) = &writes[i]; if !write(disk, *lba, data) { crate::kprintln!("HKOS_STORAGE_GPT_WRITE_FAILED disk={} lba={}", disk, lba); return None; } }
                 crate::kprintln!("HKOS_STORAGE_FORMATTED disk={} (blank disk initialised with GPT + HKOSDATA)", disk);
+                just_formatted_blank = true;
                 Some(st::Partition { type_guid: st::HKOS_TYPE_GUID, first: 2048, last: sectors - 34, name: "HKOSDATA".into(), unique: [0; 16] })
             }
             None => {
-                if head.iter().all(|&b| b == 0) && sectors > disk_safety::MAX_AUTOFORMAT_BYTES / 512 {
+                if head.iter().all(|&b| b == 0) && (sectors > BOOT_AUTOFORMAT_MAX_SECTORS || sectors > disk_safety::MAX_AUTOFORMAT_BYTES / 512) {
                     crate::kprintln!("HKOS_STORAGE_EXPLICIT_FORMAT_REQUIRED disk={} sectors={} (automatic initialization limit exceeded; disk untouched)", disk, sectors);
                 }
                 if let Some(m) = st::parse_mbr(&head[..512]) { crate::kprintln!("HKOS_STORAGE_FOREIGN_DISK disk={} mbr_partitions={} (left untouched)", disk, m.len()); }
@@ -88,7 +94,7 @@ fn find_volume() -> Option<Volume> {
                 crate::audit::log("storage: out-of-bounds HKOS partition refused"); continue;
             };
             if len < 64 { continue; }
-            return Some(Volume { disk, first: p.first, half: (len - 16) / 2, active: None, generation: 0 });
+            return Some(Volume { disk, first: p.first, half: (len - 16) / 2, active: None, generation: 0, just_formatted_blank });
         }
     }
     }
@@ -97,7 +103,7 @@ fn find_volume() -> Option<Volume> {
 
 // Keep the full-device scan fail-closed, and expose its exact outcome in serial logs.
 fn autoformat_blank(disk: usize, sectors: u64) -> bool {
-    if sectors > disk_safety::MAX_AUTOFORMAT_BYTES / 512 { return false; }
+    if sectors > BOOT_AUTOFORMAT_MAX_SECTORS || sectors > disk_safety::MAX_AUTOFORMAT_BYTES / 512 { return false; }
     let result = region_blank(disk, 0, sectors);
     crate::kprintln!("HKOS_STORAGE_BLANK_SCAN disk={} sectors={} result={:?}", disk, sectors, result);
     result == Scan::Blank
@@ -177,7 +183,11 @@ pub fn init() {
         *STATUS.lock() = "Extended or retired experimental HKFS2 volume detected; preserved without mounting. Extended format is not yet enabled.".into();
         crate::kprintln!("HKOS_FS_HKFS2_EXTENDED_PRESERVED"); return;
     }
-    let blank = b0.iter().all(|&b| b == 0) && region_blank(v.disk, v.first, blocks * 8) == Scan::Blank;
+    let blank = if v.just_formatted_blank {
+        b0.iter().all(|&b| b == 0)
+    } else {
+        b0.iter().all(|&b| b == 0) && region_blank(v.disk, v.first, blocks * 8) == Scan::Blank
+    };
     let legacy = st::decode_header(&b0[..512]).is_some() || st::decode_header(&b0[512..1024]).is_some();
     if legacy {
         let Some(recs) = legacy_snapshot(&v) else {

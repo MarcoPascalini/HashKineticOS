@@ -94,6 +94,8 @@ extern crate alloc;
 #[path = "pure/release_qual.rs"] pub mod release_qual;
 #[path = "pure/research_exp.rs"] pub mod research_exp;
 #[path = "pure/hw_fallback.rs"] pub mod hw_fallback;
+#[path = "pure/explorer.rs"] pub mod explorer;
+#[path = "pure/shell.rs"] pub mod shell;
 pub mod graphics {
     #[derive(Clone, Copy)] pub enum Format { Rgb, Bgr }
     pub struct Surface<'a> { pixels: &'a mut [u32], width: usize, height: usize, stride: usize, format: Format }
