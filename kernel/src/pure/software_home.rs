@@ -131,6 +131,10 @@ impl SoftwareManagerView {
     pub fn total_installed_kb(&self) -> Option<u64> {
         self.apps.iter().try_fold(0u64, |acc, a| acc.checked_add(a.size_kb))
     }
+
+    pub fn launch_installed(&self, id: &str) -> Result<&InstalledApp, &'static str> {
+        self.apps.iter().find(|a| a.id == id).ok_or("not installed")
+    }
 }
 
 /// A browsable application listing in Software Home.
@@ -154,6 +158,40 @@ pub struct SoftwareHomeStore {
 impl SoftwareHomeStore {
     pub fn new() -> Self {
         Self { catalog: Vec::new() }
+    }
+
+    /// Pre-seeded catalog with offline-ready regular-user apps and developer tools.
+    pub fn with_default_catalog() -> Self {
+        let mut store = Self::new();
+        let defaults: &[(&str, &str, &str, StoreSource, u64, &str)] = &[
+            ("vlc", "VLC Media Player", "3.0.21", StoreSource::LinuxRepo, 45_000, "Media"),
+            ("firefox", "Mozilla Firefox", "128.0", StoreSource::LinuxRepo, 95_000, "Internet"),
+            ("thunderbird", "Mozilla Thunderbird", "128.0", StoreSource::LinuxRepo, 88_000, "Internet"),
+            ("openoffice", "Apache OpenOffice", "4.1.15", StoreSource::LinuxRepo, 165_000, "Office"),
+            ("mc", "Midnight Commander", "4.8.31", StoreSource::LinuxRepo, 4_200, "Utilities"),
+            ("gimp", "GIMP", "2.10.38", StoreSource::LinuxRepo, 120_000, "Graphics"),
+            ("p7zip", "7-Zip", "24.08", StoreSource::LinuxRepo, 3_800, "Utilities"),
+            ("htop", "htop", "3.3.0", StoreSource::LinuxRepo, 1_200, "System"),
+            ("vscode", "Visual Studio Code", "1.95.0", StoreSource::LinuxRepo, 140_000, "Developer"),
+            ("android-studio", "Android Studio", "2024.2.1", StoreSource::HashKineticStore, 1_150_000, "Developer"),
+            ("git", "Git", "2.47.0", StoreSource::LinuxRepo, 18_000, "Developer"),
+            ("rust", "Rust/Cargo", "1.82.0", StoreSource::HashKineticStore, 320_000, "Developer"),
+            ("python3", "Python 3", "3.12.7", StoreSource::LinuxRepo, 42_000, "Developer"),
+            ("nodejs", "Node.js", "22.11.0", StoreSource::LinuxRepo, 68_000, "Developer"),
+            ("dotnet-sdk", ".NET SDK", "8.0.403", StoreSource::LinuxRepo, 210_000, "Developer"),
+        ];
+        for &(id, name, version, source, size_kb, category) in defaults {
+            store.add_listing(StoreListing {
+                id: id.into(),
+                name: name.into(),
+                version: version.into(),
+                source,
+                price: PriceModel::Free,
+                size_kb,
+                category: category.into(),
+            });
+        }
+        store
     }
 
     pub fn add_listing(&mut self, listing: StoreListing) {
@@ -410,5 +448,22 @@ mod tests {
         assert_eq!(sched.dispatched_count, 2);
         assert_eq!(mgr.list_apps()[0].version, "129.0");
         assert_eq!(mgr.list_apps()[1].version, "1.1");
+    }
+
+    #[test]
+    fn test_default_catalog_browse_install_and_launch() {
+        let store = SoftwareHomeStore::with_default_catalog();
+        assert_eq!(store.browse(None, true, "").len(), 15);
+        assert_eq!(store.browse(None, true, "developer").len(), 7);
+
+        let mut mgr = SoftwareManagerView::new();
+        for id in ["vscode", "android-studio", "vlc", "openoffice"] {
+            assert!(store.install(id, &mut mgr, false).is_ok(), "install failed for {}", id);
+            let launched = mgr.launch_installed(id).expect("launch failed after install");
+            assert_eq!(launched.id, id);
+        }
+        assert_eq!(mgr.list_apps().len(), 4);
+        assert!(mgr.total_installed_kb().is_some());
+        assert_eq!(mgr.launch_installed("nonexistent"), Err("not installed"));
     }
 }

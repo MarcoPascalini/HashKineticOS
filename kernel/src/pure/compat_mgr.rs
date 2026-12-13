@@ -684,6 +684,170 @@ pub fn default_initial_foss_bundle() -> Vec<FossBundleEntry> {
     ]
 }
 
+/// Curated offline-ready developer toolchain profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DevToolProfile {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub license: &'static str,
+    pub package_source: PackageSource,
+    pub abi: CompatAbi,
+    pub install_cmd: &'static str,
+    pub launch_cmd: &'static str,
+    pub offline_ready: bool,
+}
+
+/// Default developer toolchain catalog covering IDEs, VCS, compilers, and runtimes.
+pub fn default_developer_toolchain_catalog() -> Vec<DevToolProfile> {
+    vec![
+        DevToolProfile {
+            id: "vscode",
+            name: "Visual Studio Code",
+            license: "MIT",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            install_cmd: "hk install code",
+            launch_cmd: "/usr/bin/code",
+            offline_ready: true,
+        },
+        DevToolProfile {
+            id: "android-studio",
+            name: "Android Studio",
+            license: "Apache-2.0",
+            package_source: PackageSource::PortableArchive,
+            abi: CompatAbi::LinuxElf64,
+            install_cmd: "hk install android-studio",
+            launch_cmd: "/opt/android-studio/bin/studio.sh",
+            offline_ready: true,
+        },
+        DevToolProfile {
+            id: "git",
+            name: "Git",
+            license: "GPL-2.0-only",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            install_cmd: "hk install git",
+            launch_cmd: "/usr/bin/git",
+            offline_ready: true,
+        },
+        DevToolProfile {
+            id: "rust",
+            name: "Rust/Cargo",
+            license: "MIT OR Apache-2.0",
+            package_source: PackageSource::HkRepo,
+            abi: CompatAbi::LinuxElf64,
+            install_cmd: "hk install rustc cargo",
+            launch_cmd: "/usr/bin/cargo",
+            offline_ready: true,
+        },
+        DevToolProfile {
+            id: "python3",
+            name: "Python 3",
+            license: "PSF-2.0",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            install_cmd: "hk install python3",
+            launch_cmd: "/usr/bin/python3",
+            offline_ready: true,
+        },
+        DevToolProfile {
+            id: "nodejs",
+            name: "Node.js",
+            license: "MIT",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            install_cmd: "hk install nodejs",
+            launch_cmd: "/usr/bin/node",
+            offline_ready: true,
+        },
+        DevToolProfile {
+            id: "go",
+            name: "Go",
+            license: "BSD-3-Clause",
+            package_source: PackageSource::PortableArchive,
+            abi: CompatAbi::LinuxElf64,
+            install_cmd: "hk install golang",
+            launch_cmd: "/usr/local/go/bin/go",
+            offline_ready: true,
+        },
+        DevToolProfile {
+            id: "dotnet-sdk",
+            name: ".NET SDK",
+            license: "MIT",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            install_cmd: "hk install dotnet-sdk-8.0",
+            launch_cmd: "/usr/bin/dotnet",
+            offline_ready: true,
+        },
+        DevToolProfile {
+            id: "openjdk",
+            name: "OpenJDK",
+            license: "GPL-2.0-with-classpath-exception",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            install_cmd: "hk install openjdk-21-jdk",
+            launch_cmd: "/usr/bin/java",
+            offline_ready: true,
+        },
+        DevToolProfile {
+            id: "clang-gcc",
+            name: "Clang/GCC",
+            license: "Apache-2.0 WITH LLVM-exception",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            install_cmd: "hk install clang gcc",
+            launch_cmd: "/usr/bin/clang",
+            offline_ready: true,
+        },
+    ]
+}
+
+/// Verifies every entry in `default_initial_foss_bundle()` has a valid OSI license,
+/// supported package source, and installable offline metadata.
+pub fn verify_offline_bundle_ready() -> Result<usize, &'static str> {
+    const VALID_LICENSES: &[&str] = &[
+        "GPL-2.0-or-later",
+        "GPL-3.0-or-later",
+        "MPL-2.0",
+        "Apache-2.0",
+        "LGPL-2.1",
+        "MIT",
+        "BSD-3-Clause",
+    ];
+    let bundle = default_initial_foss_bundle();
+    if bundle.is_empty() {
+        return Err("empty offline bundle");
+    }
+    let mut seen = alloc::collections::BTreeSet::new();
+    let mut count: usize = 0;
+    for entry in &bundle {
+        if entry.id.is_empty() || entry.name.is_empty() {
+            return Err("missing bundle identity");
+        }
+        if !seen.insert(entry.id) {
+            return Err("duplicate bundle id");
+        }
+        if !VALID_LICENSES.contains(&entry.license) {
+            return Err("invalid or unaudited license");
+        }
+        if !entry.upstream_url.starts_with("https://") {
+            return Err("invalid upstream url");
+        }
+        if !matches!(
+            entry.package_source,
+            PackageSource::HkRepo | PackageSource::DebianApt | PackageSource::PortableArchive
+        ) {
+            return Err("unsupported offline package source");
+        }
+        if !entry.install_on_first_boot {
+            return Err("entry not marked installable offline");
+        }
+        count = count.checked_add(1).ok_or("bundle count overflow")?;
+    }
+    Ok(count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -892,5 +1056,48 @@ mod tests {
             let e = bundle.iter().find(|e| e.id == id).expect("missing bundle entry");
             assert_eq!(e.license, lic);
         }
+    }
+
+    #[test]
+    fn default_developer_toolchain_catalog_covers_all_required_tools() {
+        let tools = default_developer_toolchain_catalog();
+        assert_eq!(tools.len(), 10);
+
+        let expected = [
+            "vscode",
+            "android-studio",
+            "git",
+            "rust",
+            "python3",
+            "nodejs",
+            "go",
+            "dotnet-sdk",
+            "openjdk",
+            "clang-gcc",
+        ];
+        let mut seen = alloc::collections::BTreeSet::new();
+        for t in &tools {
+            assert!(!t.id.is_empty());
+            assert!(seen.insert(t.id), "duplicate devtool id: {}", t.id);
+            assert!(!t.name.is_empty());
+            assert!(!t.license.is_empty());
+            assert!(!t.install_cmd.is_empty());
+            assert!(!t.launch_cmd.is_empty());
+            assert!(t.offline_ready);
+        }
+        for id in expected {
+            assert!(
+                tools.iter().any(|t| t.id == id),
+                "missing developer tool: {}",
+                id
+            );
+        }
+    }
+
+    #[test]
+    fn verify_offline_bundle_ready_passes_for_default_bundle() {
+        let count = verify_offline_bundle_ready().expect("default FOSS bundle must be offline-ready");
+        assert_eq!(count, default_initial_foss_bundle().len());
+        assert_eq!(count, 8);
     }
 }
