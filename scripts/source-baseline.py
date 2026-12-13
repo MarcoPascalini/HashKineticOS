@@ -15,7 +15,7 @@ def inventory():
         rel = path.relative_to(ROOT)
         if any(part in EXCLUDED for part in rel.parts) or path.is_symlink():
             continue
-        if not path.is_file() or path.suffix.lower() in {'.log', '.pyc', '.img', '.iso', '.vhd', '.vhdx', '.qcow2'}:
+        if not path.is_file() or path.name.startswith('~$') or path.suffix.lower() in {'.log', '.pyc', '.img', '.iso', '.vhd', '.vhdx', '.qcow2'}:
             continue
         digest = hashlib.sha256()
         with path.open('rb') as stream:
