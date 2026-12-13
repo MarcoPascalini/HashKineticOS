@@ -91,6 +91,9 @@ extern crate alloc;
 #[path = "pure/apple_optical.rs"] pub mod apple_optical;
 #[path = "pure/gpu_compute.rs"] pub mod gpu_compute;
 #[path = "pure/ecosystem.rs"] pub mod ecosystem;
+#[path = "pure/release_qual.rs"] pub mod release_qual;
+#[path = "pure/research_exp.rs"] pub mod research_exp;
+#[path = "pure/hw_fallback.rs"] pub mod hw_fallback;
 pub mod graphics {
     #[derive(Clone, Copy)] pub enum Format { Rgb, Bgr }
     pub struct Surface<'a> { pixels: &'a mut [u32], width: usize, height: usize, stride: usize, format: Format }
