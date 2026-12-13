@@ -6400,5 +6400,23 @@
       "dependency": "Lanes 4\u20136; durable storage and signature verification.",
       "notes": "Wave 2 (8fc2155): verified kernel/src/acpi.rs (flush_all + clean) enforces pure/power.rs::decide refusal on failed PageCache/Volume/Disks flush, SUSPEND_AVAILABLE=false (suspend/hibernate/fast restore hidden), power:: 5/5 PASS. Blocker: physical-hardware ACPI shutdown/reboot and suspend qualification on stated machines."
     }
-  ]
+  ],
+  "wave7_runtime_verification": {
+    "commit": "a8dd869",
+    "date": "2026-12-13",
+    "subtickets": [
+      "ST-GFX-01",
+      "ST-GFX-02",
+      "ST-LIN-02",
+      "ST-LIN-03",
+      "ST-DESK-01",
+      "ST-DESK-04"
+    ],
+    "kernel_lib_tests": "498 passed, 0 failed, 2 ignored",
+    "kernel_regressions": "16 passed, 0 failed, 0 ignored",
+    "build_debug": "PASS",
+    "test_boot": "PASS (desktop screenshot 1280x800, boot-512-4, boot-nohpet)",
+    "test_userspace": "PASS",
+    "test_storage": "PASS (8/8 storage cases)"
+  }
 }

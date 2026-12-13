@@ -1156,3 +1156,13 @@ Observed results on `master` after committing Wave 6 code (`1618219`: `ST-FS-06`
 - `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
 - `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
 - `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)
+
+
+## Wave 7 Runtime Verification (`a8dd869`)
+Observed results on `master` after committing Wave 7 code (`a8dd869`: `ST-GFX-01` DRM/KMS GEM dumb buffer management in `kernel/src/pure/gpu.rs`, `ST-GFX-02` Vulkan WSI swapchain state machine in `kernel/src/pure/wsi.rs`, `ST-LIN-02` ELF32/i386 parser & 32-bit auxv/stack builder in `kernel/src/pure/elf32.rs`, `ST-LIN-03` `/dev/dri/card0` + `DRM_IOCTL_GET_CAP` + `/proc/devices` + `/dev/shm` tmpfs + `/sys/class/drm/card0/dev` in `kernel/src/linux.rs` & `kernel/src/linux_proc.rs`, `ST-DESK-01` `REDUCED_MOTION` deterministic zero-duration/instant-snap helpers in `kernel/src/pure/kinetic_fx.rs`, `ST-DESK-04` `Event::WindowSnap` + alias resolver + WCAG AA/AAA contrast & `FocusTokens` in `kernel/src/pure/sound.rs` & `kernel/src/pure/theme.rs`, wired in `kernel/src/lib.rs`):
+- `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/wave7-verify-test`: **PASS** (`498 passed; 0 failed; 2 ignored`, including `gpu` 7/7, `wsi` 4/4, `elf32` 4/4, `sound` 3/3, `kinetic_fx` 4/4, `theme` 4/4)
+- `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **PASS** (`16 passed; 0 failed; 0 ignored`)
+- `.\scripts\build.ps1 -Profile debug`: **PASS** (`Built HKOS (debug)`)
+- `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
+- `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
+- `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)

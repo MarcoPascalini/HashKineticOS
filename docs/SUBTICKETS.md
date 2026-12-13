@@ -35,8 +35,8 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 | Subticket | Title | Dependencies | Scope & Done Criteria |
 | :--- | :--- | :--- | :--- |
 | `ST-LIN-01` | ELF64 dynamic linker & `musl`/`glibc` ABI (`G13-E`) | None | **[Wave 5 baseline `ba16a86`]** `timerfd` (`283`/`286`/`287`) & `signalfd` (`282`/`289`) in `kernel/src/linux_tty.rs` + `kernel/src/linux.rs`; full `vdso`/`glibc` dynamic binary coverage remains. |
-| `ST-LIN-02` | ELF32 / i386 compat execution (`LIN-02`) | `ST-LIN-01` | Implement 32-bit compatibility segment/syscall entry, 32-bit `auxv`/stack layout, and `int 0x80`/`sysenter` dispatch. |
-| `ST-LIN-03` | Pseudo-filesystems & device nodes | `ST-LIN-01` | **[Wave 5 baseline `ba16a86`]** Read-only `/sys` virtual sysfs tree (`cpu/{online,possible,present}`, `kernel/osrelease`, `class/net/{lo,eth0}`) in `kernel/src/linux_proc.rs` + `kernel/src/linux.rs`; `/dev/shm` & `/dev/drm` remain. |
+| `ST-LIN-02` | ELF32 / i386 compat execution (`LIN-02`) | `ST-LIN-01` | **[Wave 7 baseline `a8dd869`]** Pure ELF32 (`EM_386`) parser + 32-bit `auxv`/16-byte-aligned stack builder in `kernel/src/pure/elf32.rs` (4/4 unit tests); `int 0x80`/compat-mode runtime dispatch remains. |
+| `ST-LIN-03` | Pseudo-filesystems & device nodes | `ST-LIN-01` | **[Wave 7 `a8dd869`]** Read-only `/sys` + `/sys/class/drm/card0/dev`, `/proc/devices` (`226 drm`), `/proc/mounts` (`tmpfs /dev/shm`), and `/dev/dri/card0` (`DRM_IOCTL_GET_CAP`) in `kernel/src/linux_proc.rs` + `kernel/src/linux.rs`. |
 | `ST-LIN-04` | Debian/Ubuntu `.deb` repo & isolated envs (`G13-B`) | `ST-LIN-01`, `ST-LIN-03` | Extend `kernel/src/pure/hkpkg.rs` for signed `Release`/`Packages` metadata, multi-arch dependency resolution, and sandboxed per-app rootfs/scripts. |
 | `ST-LIN-05` | Wayland & X11 GUI bridge (`LIN-03`) | `ST-LIN-01`, `ST-DESK-01` | Implement Wayland protocol server (`wl_compositor`, `xdg_shell`, `wl_shm`, `wl_seat`) and XWayland/rootless X11 bridge on the HKOS compositor. |
 
@@ -57,8 +57,8 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 
 | Subticket | Title | Dependencies | Scope & Done Criteria |
 | :--- | :--- | :--- | :--- |
-| `ST-GFX-01` | DRM/KMS & software rasterizer baseline | `ST-LIN-03` | Expose GEM/DRM dumb buffers and bring up Mesa `llvmpipe`/`lavapipe` software OpenGL & Vulkan ICDs for deterministic QEMU qualification. |
-| `ST-GFX-02` | Vulkan WSI & compositor swapchain | `ST-GFX-01`, `ST-DESK-01` | Implement `VK_KHR_surface`/`VK_KHR_swapchain` backed by HKOS compositor surfaces with vsync and damage tracking. |
+| `ST-GFX-01` | DRM/KMS & software rasterizer baseline | `ST-LIN-03` | **[Wave 7 baseline `a8dd869`]** Pure GEM/DRM dumb buffer manager (`GemHandle`, `DumbBuffer`, `DrmDevice` with `create_dumb`/`map_dumb`/`add_fb`/`page_flip`/`destroy_dumb`, checked overflow & per-client quotas) in `kernel/src/pure/gpu.rs` (7/7 unit tests); Mesa `llvmpipe`/`lavapipe` ICD bring-up remains. |
+| `ST-GFX-02` | Vulkan WSI & compositor swapchain | `ST-GFX-01`, `ST-DESK-01` | **[Wave 7 baseline `a8dd869`]** Pure Vulkan WSI swapchain state machine (`SurfaceId`, `PresentMode::{Fifo,Mailbox,Immediate}`, `DamageRect`, `WsiSwapchain` acquire/present/vsync/out-of-date/recreate) in `kernel/src/pure/wsi.rs` (4/4 unit tests); compositor shared-memory backing remains. |
 | `ST-GFX-03` | DXVK (Direct3D 9/10/11 -> Vulkan) | `ST-GFX-02`, `ST-WIN-05` | Integrate DXVK DLLs into Windows prefixes; pass D3D9/10/11 triangle, shader, and render-target conformance tests on `lavapipe`. |
 | `ST-GFX-04` | vkd3d-proton (Direct3D 12 -> Vulkan) | `ST-GFX-02`, `ST-WIN-05` | Integrate vkd3d-proton for D3D12 command lists, root signatures, and descriptor heaps; verify on `lavapipe`. |
 | `ST-GFX-05` | Low-latency game input/audio & runtime (`GAME-02`, `GAME-03`) | `ST-GFX-03`, `ST-DESK-01` | Wire XInput/DirectInput/evdev controller mapping, low-latency audio ring buffers, and frame-pacing telemetry. |
@@ -80,8 +80,8 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 
 | Subticket | Title | Dependencies | Scope & Done Criteria |
 | :--- | :--- | :--- | :--- |
-| `ST-DESK-01` | Kinetic Glass compositor & surface protocol | None | Finalize multi-window damage-tracked compositor, `pure/glass.rs` blur, `pure/kinetic_fx.rs` motion with `REDUCED_MOTION`, and shared-memory client surfaces. |
+| `ST-DESK-01` | Kinetic Glass compositor & surface protocol | None | **[Wave 7 baseline `a8dd869`]** `REDUCED_MOTION` deterministic zero-duration & instant-snap helpers in `kernel/src/pure/kinetic_fx.rs` (4/4 unit tests); shared-memory client surfaces remain. |
 | `ST-DESK-02` | Daily productivity suite (`UI-07`, `M1-C5`) | `ST-DESK-01` | Deliver integrated text editor, file manager, PDF/image viewer, archive tool, calculator, and media player using `ui/text.rs` and `pure/theme.rs`. |
 | `ST-DESK-03` | Web browser integration (`UI-06`, `G16-C`) | `ST-DESK-01`, `ST-LIN-05` | Package and sandbox an open-source browser engine (e.g., Firefox/Gecko or Servo/Ladybird) with TLS, audio, and clipboard integration. |
-| `ST-DESK-04` | Accessibility, localization & sound identity (`G26-A`, `G16-A`) | `ST-DESK-01` | Add screen-reader/high-contrast/keyboard-only navigation, UTF-8/IME localization, and complete `pure/sound.rs` event motifs. |
+| `ST-DESK-04` | Accessibility, localization & sound identity (`G26-A`, `G16-A`) | `ST-DESK-01` | **[Wave 7 baseline `a8dd869`]** Complete `pure/sound.rs` event catalog (`Event::WindowSnap` + alias resolver, 3/3 tests) and `pure/theme.rs` WCAG AA/AAA contrast helpers & `FocusTokens` (4/4 tests); screen-reader & IME remain. |
 | `ST-DESK-05` | Universal installer & Add/Remove Programs (`PKG-03`, `G16-B`) | `ST-LIN-04`, `ST-WIN-06`, `ST-DESK-01` | Unify `.hk`, `.deb`, and Windows `.msi`/`.exe` installation in the read-only-reviewed Add/Remove Programs UI with signed updates and rollback. |
