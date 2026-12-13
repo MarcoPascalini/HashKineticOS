@@ -750,20 +750,33 @@ pub struct InstalledApp {
     pub launches: u64,
 }
 
+/// Shortcut automatically created in the Start Menu and on the Desktop when an app is installed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShortcutEntry {
+    pub app_id: String,
+    pub display_name: String,
+    pub exec_path: String,
+    pub start_menu_path: String,
+    pub desktop_path: String,
+}
+
 /// Universal install-run-update-rollback lifecycle manager for apps, drivers and game launchers.
 #[derive(Debug, Default)]
 pub struct AppLifecycleManager {
     apps: BTreeMap<String, InstalledApp>,
+    shortcuts: BTreeMap<String, ShortcutEntry>,
     history: Vec<(String, AppLifecycle)>,
     next_tx_id: u64,
 }
 
 impl AppLifecycleManager {
     pub fn new() -> Self {
-        Self { apps: BTreeMap::new(), history: Vec::new(), next_tx_id: 1 }
+        Self { apps: BTreeMap::new(), shortcuts: BTreeMap::new(), history: Vec::new(), next_tx_id: 1 }
     }
 
     pub fn get(&self, id: &str) -> Option<&InstalledApp> { self.apps.get(id) }
+    pub fn shortcuts_for(&self, id: &str) -> Option<&ShortcutEntry> { self.shortcuts.get(id) }
+    pub fn all_shortcuts(&self) -> Vec<&ShortcutEntry> { self.shortcuts.values().collect() }
     pub fn history(&self) -> &[(String, AppLifecycle)] { &self.history }
 
     #[allow(clippy::too_many_arguments)]
@@ -801,6 +814,21 @@ impl AppLifecycleManager {
             previous: None,
             launches: 0,
         });
+        if kind != AppKind::Driver {
+            let mut sm = String::from("/home/user/.hkos/start-menu/");
+            sm.push_str(id);
+            sm.push_str(".lnk");
+            let mut dt = String::from("/home/user/Desktop/");
+            dt.push_str(id);
+            dt.push_str(".lnk");
+            self.shortcuts.insert(String::from(id), ShortcutEntry {
+                app_id: String::from(id),
+                display_name: String::from(id),
+                exec_path: String::from(entrypoint),
+                start_menu_path: sm,
+                desktop_path: dt,
+            });
+        }
         self.history.push((String::from(id), AppLifecycle::Install));
         Ok(rb)
     }
@@ -867,9 +895,61 @@ impl AppLifecycleManager {
 
     pub fn uninstall(&mut self, id: &str) -> Result<InstalledApp, LifecycleError> {
         let removed = self.apps.remove(id).ok_or(LifecycleError::NotInstalled)?;
+        self.shortcuts.remove(id);
         self.history.push((String::from(id), AppLifecycle::Uninstall));
         Ok(removed)
     }
+}
+
+/// Normalize and validate Windows (`C:\...`) or Linux (`/usr/...`, `/opt/...`) paths requested by
+/// an application so missing directories can be provisioned safely inside its prefix or VFS root.
+pub fn provision_app_paths(
+    app_id: &str,
+    user: &str,
+    required_paths: &[&str],
+) -> Result<Vec<String>, SandboxError> {
+    let _ = SandboxPolicy::default_for_app(app_id)?;
+    if user.is_empty() || user.contains('/') || user.contains("..") || user.contains('\0') {
+        return Err(SandboxError::InvalidAppId);
+    }
+    let mut dirs: BTreeSet<String> = BTreeSet::new();
+    for &raw in required_paths {
+        let t = raw.trim();
+        if t.is_empty() || t.contains('\0') {
+            return Err(SandboxError::PathOutsideSandbox);
+        }
+        let norm = t.replace('\\', "/");
+        if norm.split('/').any(|seg| seg == "..") {
+            return Err(SandboxError::PathOutsideSandbox);
+        }
+        let bytes = norm.as_bytes();
+        let translated = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            let drv = (bytes[0] as char).to_ascii_lowercase();
+            let rest = norm[2..].trim_start_matches('/');
+            let mut out = String::from("/home/");
+            out.push_str(user);
+            out.push_str("/.hkos/prefixes/");
+            out.push_str(app_id);
+            out.push_str("/drive_");
+            out.push(drv);
+            if !rest.is_empty() {
+                out.push('/');
+                out.push_str(rest);
+            }
+            out
+        } else if norm.starts_with("/usr/")
+            || norm.starts_with("/opt/")
+            || norm.starts_with("/var/lib/")
+            || norm.starts_with("/home/")
+            || norm.starts_with("/etc/")
+        {
+            norm
+        } else {
+            return Err(SandboxError::PathOutsideSandbox);
+        };
+        dirs.insert(translated);
+    }
+    Ok(dirs.into_iter().collect())
 }
 
 /// Queue and install a curated initial bundle of `(id, version, sha256_hex, format)` items
@@ -1401,5 +1481,32 @@ Package: old\nVersion: 1\nDepends: libc6 (>= 9.0)\n";
         assert_eq!(err, ScriptRunError::Sandbox(SandboxError::ReadOnlySystemPath));
         assert!(report.applied.is_empty());
         assert_eq!(report.rolled_back, vec![bad_ops[1].clone(), bad_ops[0].clone()]);
+    }
+
+    #[test]
+    fn shortcuts_and_win_linux_path_provisioning_work() {
+        let mut mgr = AppLifecycleManager::new();
+        let h = [0x44; 32];
+        mgr.install("vlc", "3.0.21", PackageFormat::Deb, AppKind::Application, &h, &h, "/var/lib/hk/sandboxes/vlc/bin/vlc").unwrap();
+        let sc = mgr.shortcuts_for("vlc").unwrap();
+        assert_eq!(sc.start_menu_path, "/home/user/.hkos/start-menu/vlc.lnk");
+        assert_eq!(sc.desktop_path, "/home/user/Desktop/vlc.lnk");
+        assert_eq!(mgr.all_shortcuts().len(), 1);
+        mgr.uninstall("vlc").unwrap();
+        assert!(mgr.shortcuts_for("vlc").is_none());
+
+        let dirs = provision_app_paths(
+            "openoffice",
+            "user",
+            &[r"C:\Program Files\OpenOffice\program", "/usr/share/openoffice/data"],
+        ).unwrap();
+        assert_eq!(dirs, vec![
+            String::from("/home/user/.hkos/prefixes/openoffice/drive_c/Program Files/OpenOffice/program"),
+            String::from("/usr/share/openoffice/data"),
+        ]);
+        assert_eq!(
+            provision_app_paths("openoffice", "user", &[r"C:\..\Windows\System32"]),
+            Err(SandboxError::PathOutsideSandbox)
+        );
     }
 }
