@@ -838,5 +838,21 @@
     "test_boot": "PASS (desktop screenshot 1280x800, boot-512-4, boot-nohpet)",
     "test_userspace": "PASS",
     "test_storage": "PASS (8/8 storage cases)"
+  },
+  "wave9_runtime_verification": {
+    "commit": "6d5706e",
+    "date": "2026-12-13",
+    "subtickets": [
+      "ST-FS-04",
+      "ST-FS-05",
+      "ST-WIN-06",
+      "ST-LIN-05"
+    ],
+    "kernel_lib_tests": "524 passed, 0 failed, 2 ignored",
+    "kernel_regressions": "16 passed, 0 failed, 0 ignored",
+    "build_debug": "PASS",
+    "test_boot": "PASS (desktop screenshot 1280x800, boot-512-4, boot-nohpet)",
+    "test_userspace": "PASS",
+    "test_storage": "PASS (8/8 storage cases)"
   }
 }

@@ -1176,3 +1176,12 @@ Observed results on `master` after committing Wave 8 code (`e66e13f`: `ST-LIN-04
 - `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
 - `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
 - `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)
+
+## Wave 9 Runtime Verification (`6d5706e`)
+Observed results on `master` after committing Wave 9 code (`6d5706e`: `ST-FS-04` JBD2 transaction journal with software CRC32C & idempotent replay and `ST-FS-05` NTFS `$LogFile` redo/undo recovery & `$Secure` deny-before-allow ACL authorization in `kernel/src/pure/foreign_journal.rs`; `ST-WIN-06` sandboxed `WinPrefix`/`PrefixManager`, `CompatProfile` DLL overrides, atomic `MsiPlan` commit/rollback, and `AppCatalogEntry` in `kernel/src/pure/win_prefix.rs`; `ST-LIN-05` Wayland server core `WlShmPool`/`WlBuffer`/`WlSurface`/`XdgToplevel`/`WlSeat` and rootless `X11WindowMap` bridge in `kernel/src/pure/wayland.rs`, wired in `kernel/src/lib.rs`):
+- `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/wave9-verify-test`: **PASS** (`524 passed; 0 failed; 2 ignored`, including `wayland` 5/5, `win_prefix` 4/4, `foreign_journal` 4/4)
+- `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **PASS** (`16 passed; 0 failed; 0 ignored`)
+- `.\scripts\build.ps1 -Profile debug`: **PASS** (`Built HKOS (debug).`)
+- `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
+- `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
+- `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)

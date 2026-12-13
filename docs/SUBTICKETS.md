@@ -11,8 +11,8 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 | `ST-FS-01` | HKFS2 crash-consistency & quota hardening | None | **[Wave 6 baseline `1618219`]** Expanded `kernel/src/pure/hkfs2.rs` fault-injection tests (power-loss replay + owner-charged quota invariants across overwrite/truncate, 57/57 `hkfs2` unit tests). |
 | `ST-FS-02` | HKFS2 multi-device pools (`NEW-POOL-01`) | `ST-FS-01` | **[Wave 5 baseline `ba16a86`]** `kernel/src/pure/hkfs2_pool.rs` (`Single`/`Mirror`/`Stripe`, degraded read fallback, scrub/resilver, 5/5 unit tests); QEMU disk-discovery integration remains. |
 | `ST-FS-03` | HKCrypt volume & file encryption (`NEW-CRYPT-01`, `G07-B`) | `ST-FS-01` | **[Wave 5 baseline `ba16a86`]** `kernel/src/pure/hkcrypt.rs` (HKDF-SHA256, Argon2id key wrap, 4 KiB sector AEAD, 5/5 unit tests); HKFS2 mount-path wiring & recovery escrow remain. |
-| `ST-FS-04` | Native ext4 JBD2 production R/W | `ST-FS-01` | Complete extent allocation, directory htree/linear mutations, and full JBD2 transaction commit/replay in `alloc`/`core` with Linux `e2fsck` interoperability tests. |
-| `ST-FS-05` | Native NTFS `$LogFile` & `$Secure` R/W | `ST-FS-01` | Implement native `$LogFile` redo/undo logging, `$Secure` ACL authorization, non-resident runlist allocation, and Windows `chkdsk` interoperability verification. |
+| `ST-FS-04` | Native ext4 JBD2 production R/W | `ST-FS-01` | **[Wave 9 baseline `6d5706e`]** Pure `Jbd2Journal` (`begin`/`add_block`/`revoke_block`/`commit` with software CRC32C, idempotent `replay`) in `kernel/src/pure/foreign_journal.rs` (4/4 unit tests); extent/htree mutations & `e2fsck` interop remain. |
+| `ST-FS-05` | Native NTFS `$LogFile` & `$Secure` R/W | `ST-FS-01` | **[Wave 9 baseline `6d5706e`]** Pure `NtfsLogFile` (dirty/hibernated refusal, LSN forward redo + reverse undo) and `NtfsSecureAcl` (explicit deny-before-allow, no MFT inference) in `kernel/src/pure/foreign_journal.rs` (4/4 unit tests); non-resident runlist & `chkdsk` interop remain. |
 | `ST-FS-06` | Transactional snapshots & backup/restore | `ST-FS-02`, `ST-FS-03` | **[Wave 6 baseline `1618219`]** `kernel/src/pure/hkfs2_snap.rs` (`hkfs2::snap`: CoW `SnapshotStore`, rollback/prune/diff, CRC32 `BackupManifest`, 4/4 unit tests); live OS-upgrade wiring remains. |
 
 ---
@@ -26,7 +26,7 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 | `ST-WIN-03` | Registry hive & IPC/COM core (`WIN-06`) | `ST-WIN-02` | **[Wave 5 baseline `ba16a86`]** VFS-backed HKLM/HKCU `HKRG` hive persistence + COM init/GUID/CoTaskMem/CoCreateInstance in `kernel/src/windows.rs` (622 exports); full RPC/LPC and out-of-proc COM remain. |
 | `ST-WIN-04` | Core Win32 `kernel32`/`advapi32` | `ST-WIN-02`, `ST-WIN-03` | **[Wave 6 baseline `1618219`]** Drive (`GetDriveType*`, `GetLogicalDriveStrings*`), temp file (`GetTempFileName*`), and fiber (`ConvertThreadToFiber*`, `CreateFiber*`, `DeleteFiber`, etc.) APIs in `kernel/src/windows.rs` (637 exports). |
 | `ST-WIN-05` | Win32 GUI `user32`/`gdi32` bridge | `ST-WIN-04`, `ST-DESK-01` | Implement HWND message queues, window creation, GDI surface blitting, font rendering, and input dispatch to the HKOS compositor. |
-| `ST-WIN-06` | Isolated prefixes, MSI/EXE & app catalog (`G14-B`, `M1-D3`) | `ST-WIN-04`, `ST-WIN-05` | Implement per-app sandboxed prefixes, MSI database installer, compatibility manager (`M1-D4`), and 3+ version-pinned Windows acceptance apps. |
+| `ST-WIN-06` | Isolated prefixes, MSI/EXE & app catalog (`G14-B`, `M1-D3`) | `ST-WIN-04`, `ST-WIN-05` | **[Wave 9 baseline `6d5706e`]** Pure `WinPrefix`/`PrefixManager` path containment, `CompatProfile` DLL overrides, atomic `MsiPlan` commit/rollback, and `AppCatalogEntry` in `kernel/src/pure/win_prefix.rs` (4/4 unit tests); live MSI DB & 3+ Windows acceptance apps remain. |
 
 ---
 
@@ -38,7 +38,7 @@ This document decomposes the seven major `partial` and `open` runtime engineerin
 | `ST-LIN-02` | ELF32 / i386 compat execution (`LIN-02`) | `ST-LIN-01` | **[Wave 7 baseline `a8dd869`]** Pure ELF32 (`EM_386`) parser + 32-bit `auxv`/16-byte-aligned stack builder in `kernel/src/pure/elf32.rs` (4/4 unit tests); `int 0x80`/compat-mode runtime dispatch remains. |
 | `ST-LIN-03` | Pseudo-filesystems & device nodes | `ST-LIN-01` | **[Wave 7 `a8dd869`]** Read-only `/sys` + `/sys/class/drm/card0/dev`, `/proc/devices` (`226 drm`), `/proc/mounts` (`tmpfs /dev/shm`), and `/dev/dri/card0` (`DRM_IOCTL_GET_CAP`) in `kernel/src/linux_proc.rs` + `kernel/src/linux.rs`. |
 | `ST-LIN-04` | Debian/Ubuntu `.deb` repo & isolated envs (`G13-B`) | `ST-LIN-01`, `ST-LIN-03` | **[Wave 8 baseline `e66e13f`]** Multi-arch (`Arch`, `MultiArch`) resolution helpers and per-app `SandboxPolicy` rootfs/script containment in `kernel/src/pure/hkpkg.rs` (12/12 unit tests); live Debian repo fetch/unpack remains. |
-| `ST-LIN-05` | Wayland & X11 GUI bridge (`LIN-03`) | `ST-LIN-01`, `ST-DESK-01` | Implement Wayland protocol server (`wl_compositor`, `xdg_shell`, `wl_shm`, `wl_seat`) and XWayland/rootless X11 bridge on the HKOS compositor. |
+| `ST-LIN-05` | Wayland & X11 GUI bridge (`LIN-03`) | `ST-LIN-01`, `ST-DESK-01` | **[Wave 9 baseline `6d5706e`]** Pure Wayland server core (`WlShmPool`/`WlBuffer`/`WlSurface`/`XdgToplevel`/`WlSeat`) and rootless `X11WindowMap` bridge in `kernel/src/pure/wayland.rs` (5/5 unit tests); Unix-socket wire protocol & compositor surface backing remain. |
 
 ---
 

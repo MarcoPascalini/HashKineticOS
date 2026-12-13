@@ -1,5 +1,5 @@
 {
-  "basis": "As of 2026-12-12 (Wave 5 runtime commit ba16a86 on top of Wave 4 reclassification 6d9d106): all 299 obligations (291 active tickets + 8 verification-only register items) reconciled with 0 not_reconciled; Wave 5 added HKFS2 encryption/pool pure modules (hkcrypt 5/5, hkfs2_pool 5/5), PE32+ TLS/delay-load + registry/COM (622 exports), and Linux timerfd/signalfd + /sys sysfs (473/473 host kernel tests, 16/16 kernel-regressions, debug build + QEMU boot/userspace/storage PASS).",
+  "basis": "As of 2026-12-13 (Wave 9 runtime commit 6d5706e on top of Waves 4-8): all 299 obligations (291 active tickets + 8 verification-only register items) reconciled with 0 not_reconciled; Wave 9 added pure Wayland/X11 bridge (wayland.rs 5/5), WinPrefix/MSI/catalog (win_prefix.rs 4/4), and JBD2/NTFS journal & $Secure ACL (foreign_journal.rs 4/4) (524/524 host kernel tests, 16/16 kernel-regressions, debug build + QEMU boot/userspace/storage PASS).",
   "tickets": [
     {
       "id": "001",
