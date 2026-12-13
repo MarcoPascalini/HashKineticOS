@@ -27,6 +27,13 @@ Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `41f7ebd`:
 - **Host unit & regression tests:** `kernel` lib **562 passed, 0 failed, 2 ignored** (including 4 `compat_mgr::tests::*`, 15 `pe::*`, 17 `linux_abi::*`); `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored**.
 - **Debug build & QEMU acceptance:** `scripts/build.ps1 -Profile debug`, `test-boot.ps1 -NoBuild` (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`), and `test-userspace.ps1 -NoBuild` (`userspace`) all **PASS**.
 
+## Universal Storage, GPU Compute/CUDA Gating & App Lifecycle Wave (commit `6af1f2d`)
+
+Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `6af1f2d`:
+- **Implemented:** `kernel/src/pure/fat32w.rs` (FAT12/16 table helpers, VFAT LFN checksum/UCS-2, 4 GiB-1 guard, `fsck_fat`), `kernel/src/pure/exfat.rs` (boot checksum, dirty-volume write refusal, allocation bitmap, UTF-16LE entry sets, `format_exfat`, R/W), `kernel/src/pure/ext4w.rs` (superblock/incompat refusal, bitmap/extent/linear-dir R/W, `format_ext4`, software CRC32C), `kernel/src/pure/apple_optical.rs` (HFS+/Catalog B-tree, APFS R/O & encrypted write refusal, ISO9660/Joliet/Rock Ridge, UDF), `kernel/src/pure/gpu_compute.rs` (compute backends & honest CUDA capability gating), `kernel/src/pure/hkpkg.rs` (universal app/driver/game install-run-update-rollback lifecycle), and `docs/FILESYSTEM_MATRIX.json` (15 filesystem families); all 4 new pure modules wired in `kernel/src/lib.rs`.
+- **Host unit & regression tests:** `kernel` lib **572 passed, 0 failed, 2 ignored**; `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored**.
+- **Debug build & QEMU acceptance:** `scripts/build.ps1 -Profile debug`, `test-boot.ps1 -NoBuild` (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`), `test-userspace.ps1 -NoBuild` (`userspace`), and `test-storage.ps1 -NoBuild` (all 8 storage safety/persistence cases) all **PASS**.
+
 ## Experimental NTFS filesystem write API
 
 The alloc/core kernel-library API now exposes typed journal-protected operations only

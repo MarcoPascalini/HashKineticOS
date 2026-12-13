@@ -34,6 +34,26 @@
     "qemu_boot_tests": "passed (desktop screenshot 1280x800, boot-512-4, boot-nohpet)",
     "qemu_userspace_tests": "passed (userspace)"
   },
+  "universal_storage_gpu_apps_wave": {
+    "date": "2026-12-13",
+    "commit": "6af1f2d",
+    "status": "passed",
+    "matrix_file": "docs/FILESYSTEM_MATRIX.json",
+    "kernel_lib_tests": {
+      "passed": 572,
+      "failed": 0,
+      "ignored": 2
+    },
+    "kernel_regressions_tests": {
+      "passed": 18,
+      "failed": 0,
+      "ignored": 0
+    },
+    "debug_build": "passed",
+    "qemu_boot_tests": "passed (desktop screenshot 1280x800, boot-512-4, boot-nohpet)",
+    "qemu_userspace_tests": "passed (userspace)",
+    "qemu_storage_tests": "passed (8/8: storage-1..4, storage-zero-header, storage-unknown-tail, storage-legacy-valid, storage-legacy-invalid)"
+  },
   "requirements": [
     {
       "id": "M1-01-BOOT",
