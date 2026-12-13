@@ -15,6 +15,25 @@
     "manifest_sha256": "1241238163D4E0BF2FF6D8D8C7704406368D0AA6D018C227A5598B5D0026B912",
     "verify_release_exit_code": 0
   },
+  "compatibility_wave1": {
+    "date": "2026-12-13",
+    "commit": "41f7ebd",
+    "status": "passed",
+    "matrix_file": "docs/COMPATIBILITY_MATRIX.json",
+    "kernel_lib_tests": {
+      "passed": 562,
+      "failed": 0,
+      "ignored": 2
+    },
+    "kernel_regressions_tests": {
+      "passed": 18,
+      "failed": 0,
+      "ignored": 0
+    },
+    "debug_build": "passed",
+    "qemu_boot_tests": "passed (desktop screenshot 1280x800, boot-512-4, boot-nohpet)",
+    "qemu_userspace_tests": "passed (userspace)"
+  },
   "requirements": [
     {
       "id": "M1-01-BOOT",

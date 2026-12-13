@@ -20,6 +20,13 @@ Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `bca9341`:
 - **Host unit & regression tests:** `kernel` lib **552 passed, 0 failed, 2 ignored**; `gc` **10 passed, 0 failed**; `tools/kernel-regressions` **18 passed, 0 failed**.
 - **Debug build & QEMU acceptance:** `scripts/build.ps1 -Profile debug`, `test-boot.ps1 -NoBuild` (1280x800 desktop screenshot, `boot-512-4`, `boot-nohpet`), `test-userspace.ps1 -NoBuild`, `test-storage.ps1 -NoBuild` (all 8 storage safety/persistence cases), `test-security.ps1 -NoBuild` (`security-hw`, ASLR layout variance, `security-degraded`), and `test-network.ps1 -NoBuild` all **PASS**.
 
+## Compatibility Wave 1 — PE32/WoW64, Linux i386/flock, Unified Compat Manager, DOS MZ & Matrix (commit `41f7ebd`)
+
+Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `41f7ebd`:
+- **Implemented:** `kernel/src/pure/compat_mgr.rs` (wired in `kernel/src/lib.rs`, `ExecFormat`/`detect_executable`, `parse_mz_header`, `CompatManager::analyze`), `docs/COMPATIBILITY_MATRIX.json`, PE32/WoW64 parsing & exports (`kernel/src/pure/pe.rs`, `kernel/src/windows.rs`, `kernel/src/windows_exports.rs` — 642 exports), and Linux i386 `int 0x80` translation + `flock` (`kernel/src/pure/linux_abi.rs`, `kernel/src/linux.rs`).
+- **Host unit & regression tests:** `kernel` lib **562 passed, 0 failed, 2 ignored** (including 4 `compat_mgr::tests::*`, 15 `pe::*`, 17 `linux_abi::*`); `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored**.
+- **Debug build & QEMU acceptance:** `scripts/build.ps1 -Profile debug`, `test-boot.ps1 -NoBuild` (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`), and `test-userspace.ps1 -NoBuild` (`userspace`) all **PASS**.
+
 ## Experimental NTFS filesystem write API
 
 The alloc/core kernel-library API now exposes typed journal-protected operations only
