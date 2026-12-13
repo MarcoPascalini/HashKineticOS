@@ -88,7 +88,8 @@ impl Db {
         if name.is_empty() || debpkg::split(version).is_none() { return Err(DbError::Malformed); }
         let mut seen = BTreeSet::new();
         for f in &files {
-            if !super::hkpkg::safe_path(f) || f.starts_with("var/lib/hk") || f.starts_with("home/.hkos") {
+            let check = f.strip_suffix('/').unwrap_or(f.as_str());
+            if !super::hkpkg::safe_path(check) || check.starts_with("var/lib/hk") || check.starts_with("home/.hkos") {
                 return Err(DbError::UnsafePath(f.clone()));
             }
             if !seen.insert(f.as_str()) { return Err(DbError::Malformed); }
@@ -105,7 +106,8 @@ impl Db {
         for (key, p) in &self.pkgs {
             if key.is_empty() || key != &p.name || debpkg::split(&p.version).is_none() { return Err(DbError::Malformed); }
             for f in &p.files {
-                if !super::hkpkg::safe_path(f) || f.starts_with("var/lib/hk") || f.starts_with("home/.hkos") {
+                let check = f.strip_suffix('/').unwrap_or(f.as_str());
+                if !super::hkpkg::safe_path(check) || check.starts_with("var/lib/hk") || check.starts_with("home/.hkos") {
                     return Err(DbError::UnsafePath(f.clone()));
                 }
                 if let Some(prev) = owners.insert(f.as_str(), p.name.as_str()) {

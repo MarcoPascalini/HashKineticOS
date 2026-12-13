@@ -246,3 +246,4 @@ mod tests {
 }
 
 #[path = "pure/irq_registry.rs"] pub mod irq_registry;
+#[path = "pure/pagefile.rs"] pub mod pagefile;

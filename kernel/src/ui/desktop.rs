@@ -232,7 +232,7 @@ const DOCK_PINS: [App; 5] = [App::Files, App::Documents, App::Terminal, App::Sys
 type R = (i32, i32, i32, i32);
 fn inside((x, y, w, h): R, px: i32, py: i32) -> bool { px >= x && px < x + w && py >= y && py < y + h }
 /// Appearance chosen in Settings (opacity, blur, text size, animations); saved in APPEARANCE_FILE.
-static APPEARANCE: SpinLock<hkos_kernel::appearance::Appearance> = SpinLock::new(hkos_kernel::appearance::Appearance { opacity: 75, blur: 8, text_scale: 100, animations: true, dock: true, developer: false, widgets: true, focus: true, sounds: true });
+static APPEARANCE: SpinLock<hkos_kernel::appearance::Appearance> = SpinLock::new(hkos_kernel::appearance::Appearance { opacity: 75, blur: 0, text_scale: 100, animations: true, dock: true, developer: false, widgets: true, focus: true, sounds: true });
 const APPEARANCE_FILE: &str = "/home/.hkos/appearance.conf";
 
 fn icon_pos(i: Icon, w: i32, h: i32) -> (i32, i32) {
@@ -2413,7 +2413,7 @@ extern "C" fn desktop_thread(_: u64) {
         let pg = super::programs::GENERATION.load(Ordering::Relaxed); if pg != packages_gen { packages_gen = pg; d.dirty = true; }
         let wg = crate::win_user::GENERATION.load(Ordering::Relaxed); if wg != d.win32_gen { d.win32_gen = wg; d.dirty = true; }
         let gen = crate::console::GENERATION.load(Ordering::Relaxed);
-        if gen != d.console_gen { d.console_gen = gen; *TERM_SELECTION.lock() = None; d.dirty = true; }
+        if gen != d.console_gen { d.console_gen = gen; *TERM_SELECTION.lock() = None; if d.full_due == 0 { d.full_due = crate::time::uptime_ms() + 33; } }
         let t = crate::drivers::rtc::local_now();
         let clock = format!("{:02}:{:02}", t.hour, t.minute);
         if clock != d.clock { d.clock = clock; d.dirty = true; }
