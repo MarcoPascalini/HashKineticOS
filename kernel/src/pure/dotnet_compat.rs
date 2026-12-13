@@ -1649,6 +1649,129 @@ impl ManagedWindowMap {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Lane 13: Managed Runtime Dependency Planner (.NET Core / .NET Framework / VC++)
+// ---------------------------------------------------------------------------
+
+/// Category of runtime dependency required to launch a managed application.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManagedDepKind {
+    DotNetCoreRuntime,
+    DotNetFrameworkRuntime,
+    VcRedistRuntime,
+    NativePalShim,
+}
+
+/// Single runtime dependency entry produced by `resolve_managed_deps`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ManagedDep {
+    pub kind: ManagedDepKind,
+    pub package_id: &'static str,
+    pub min_version: &'static str,
+    pub required: bool,
+}
+
+/// Input descriptor for managed runtime dependency planning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ManagedDepRequest {
+    pub tfm: TargetFramework,
+    pub uses_native_cpp_interop: bool,
+    pub uses_desktop_ui: bool,
+    pub self_contained: bool,
+}
+
+/// Resolved managed dependency plan for .NET Core, .NET Framework, or NativeAOT apps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManagedDepPlan {
+    pub family: DotNetRuntimeFamily,
+    pub deps: Vec<ManagedDep>,
+    pub requires_win32_compat: bool,
+}
+
+fn push_unique_dep(deps: &mut Vec<ManagedDep>, dep: ManagedDep) {
+    if !deps.iter().any(|d| d.package_id == dep.package_id) {
+        deps.push(dep);
+    }
+}
+
+/// Resolve required .NET Core, .NET Framework, PAL, and VC++ runtime dependencies.
+pub fn resolve_managed_deps(req: &ManagedDepRequest) -> ManagedDepPlan {
+    let mut deps = Vec::new();
+    let mut requires_win32_compat = false;
+
+    match req.tfm.family {
+        DotNetRuntimeFamily::CoreClr => {
+            if !req.self_contained {
+                let (pkg, ver) = match req.tfm.major {
+                    9 => ("dotnet-runtime-9.0", "9.0.0"),
+                    8 => ("dotnet-runtime-8.0", "8.0.0"),
+                    _ => ("dotnet-runtime-coreclr", "6.0.0"),
+                };
+                push_unique_dep(
+                    &mut deps,
+                    ManagedDep {
+                        kind: ManagedDepKind::DotNetCoreRuntime,
+                        package_id: pkg,
+                        min_version: ver,
+                        required: true,
+                    },
+                );
+            }
+            push_unique_dep(
+                &mut deps,
+                ManagedDep {
+                    kind: ManagedDepKind::NativePalShim,
+                    package_id: "hkos-coreclr-pal",
+                    min_version: "1.0.0",
+                    required: true,
+                },
+            );
+            if req.uses_desktop_ui {
+                push_unique_dep(
+                    &mut deps,
+                    ManagedDep {
+                        kind: ManagedDepKind::DotNetCoreRuntime,
+                        package_id: "dotnet-desktop-runtime",
+                        min_version: "8.0.0",
+                        required: true,
+                    },
+                );
+            }
+        }
+        DotNetRuntimeFamily::FrameworkLegacy => {
+            requires_win32_compat = true;
+            push_unique_dep(
+                &mut deps,
+                ManagedDep {
+                    kind: ManagedDepKind::DotNetFrameworkRuntime,
+                    package_id: "netfx-4.8-compat",
+                    min_version: "4.8.0",
+                    required: true,
+                },
+            );
+        }
+        DotNetRuntimeFamily::NativeAot | DotNetRuntimeFamily::Unknown => {}
+    }
+
+    if req.uses_native_cpp_interop {
+        push_unique_dep(
+            &mut deps,
+            ManagedDep {
+                kind: ManagedDepKind::VcRedistRuntime,
+                package_id: "vcredist-x64",
+                min_version: "14.40",
+                required: true,
+            },
+        );
+    }
+
+    ManagedDepPlan {
+        family: req.tfm.family,
+        deps,
+        requires_win32_compat,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2193,5 +2316,60 @@ mod tests {
         assert_eq!(map.close_all(), 1);
         assert_eq!(map.active_count(), 0);
         assert_eq!(map.total_closed(), 2);
+    }
+
+    #[test]
+    fn resolve_managed_deps_plans_coreclr_framework_and_vcredist() {
+        // .NET 8 framework-dependent desktop app with native C++ interop.
+        let net8 = resolve_managed_deps(&ManagedDepRequest {
+            tfm: TargetFramework::NET8,
+            uses_native_cpp_interop: true,
+            uses_desktop_ui: true,
+            self_contained: false,
+        });
+        assert_eq!(net8.family, DotNetRuntimeFamily::CoreClr);
+        assert!(!net8.requires_win32_compat);
+        assert!(net8.deps.iter().any(|d| d.package_id == "dotnet-runtime-8.0"));
+        assert!(net8.deps.iter().any(|d| d.package_id == "hkos-coreclr-pal"));
+        assert!(net8.deps.iter().any(|d| d.package_id == "dotnet-desktop-runtime"));
+        assert!(net8.deps.iter().any(|d| d.package_id == "vcredist-x64"));
+
+        // .NET 9 self-contained console app omits dotnet-runtime-9.0 but keeps PAL shim.
+        let net9_sc = resolve_managed_deps(&ManagedDepRequest {
+            tfm: TargetFramework::NET9,
+            uses_native_cpp_interop: false,
+            uses_desktop_ui: false,
+            self_contained: true,
+        });
+        assert!(!net9_sc.deps.iter().any(|d| d.package_id == "dotnet-runtime-9.0"));
+        assert!(net9_sc.deps.iter().any(|d| d.package_id == "hkos-coreclr-pal"));
+        assert!(!net9_sc.deps.iter().any(|d| d.kind == ManagedDepKind::VcRedistRuntime));
+
+        // Legacy .NET Framework 4.8 requires Win32 compat + netfx-4.8-compat.
+        let net48 = resolve_managed_deps(&ManagedDepRequest {
+            tfm: TargetFramework::NET48,
+            uses_native_cpp_interop: true,
+            uses_desktop_ui: true,
+            self_contained: false,
+        });
+        assert_eq!(net48.family, DotNetRuntimeFamily::FrameworkLegacy);
+        assert!(net48.requires_win32_compat);
+        assert!(net48.deps.iter().any(|d| d.package_id == "netfx-4.8-compat"));
+        assert!(net48.deps.iter().any(|d| d.package_id == "vcredist-x64"));
+
+        // NativeAOT needs no CLR runtime, only VC++ redist if C++ interop is enabled.
+        let aot = resolve_managed_deps(&ManagedDepRequest {
+            tfm: TargetFramework {
+                family: DotNetRuntimeFamily::NativeAot,
+                major: 8,
+                minor: 0,
+                patch: 0,
+            },
+            uses_native_cpp_interop: true,
+            uses_desktop_ui: false,
+            self_contained: true,
+        });
+        assert_eq!(aot.deps.len(), 1);
+        assert_eq!(aot.deps[0].kind, ManagedDepKind::VcRedistRuntime);
     }
 }

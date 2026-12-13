@@ -1028,6 +1028,128 @@ impl FramePacingTelemetry {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Lane 13: GameModeProfile & DirectX 9/11/12 Game-Launch Readiness Check
+// ---------------------------------------------------------------------------
+
+/// Maximum priority level accepted by `GameModeProfile`.
+pub const MAX_GAME_MODE_PRIORITY: u8 = 15;
+
+/// Scheduling, frame-pacing, shader-prewarm, and input-latency profile for games.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameModeProfile {
+    pub cpu_priority: u8,
+    pub gpu_priority: u8,
+    pub target_frame_time_us: u32,
+    pub shader_prewarm: bool,
+    pub low_latency_input: bool,
+}
+
+impl GameModeProfile {
+    /// Balanced 60 FPS game mode profile (16,667 us frame target).
+    pub const fn balanced_60fps() -> Self {
+        Self {
+            cpu_priority: 10,
+            gpu_priority: 10,
+            target_frame_time_us: 16_667,
+            shader_prewarm: true,
+            low_latency_input: true,
+        }
+    }
+
+    /// Competitive 120 FPS low-latency profile (8,333 us frame target).
+    pub const fn competitive_120fps() -> Self {
+        Self {
+            cpu_priority: 14,
+            gpu_priority: 14,
+            target_frame_time_us: 8_333,
+            shader_prewarm: true,
+            low_latency_input: true,
+        }
+    }
+
+    /// Validate priority bounds and non-zero frame-time target.
+    pub fn validate(&self) -> Result<(), DxError> {
+        if self.target_frame_time_us == 0
+            || self.cpu_priority > MAX_GAME_MODE_PRIORITY
+            || self.gpu_priority > MAX_GAME_MODE_PRIORITY
+        {
+            return Err(DxError::InvalidCapacity);
+        }
+        Ok(())
+    }
+
+    /// Integer target FPS derived from `target_frame_time_us`.
+    pub fn target_fps(&self) -> u32 {
+        if self.target_frame_time_us == 0 {
+            0
+        } else {
+            (1_000_000u64 / (self.target_frame_time_us as u64)).min(u32::MAX as u64) as u32
+        }
+    }
+}
+
+/// Host/runtime environment probe used to evaluate DirectX game-launch readiness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameLaunchEnv {
+    pub has_native_vulkan: bool,
+    pub has_win32_surface: bool,
+    pub has_audio_device: bool,
+    pub vram_mb: u32,
+    pub shader_cache_ready: bool,
+}
+
+/// Result of evaluating DirectX 9/11/12 game-launch readiness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameLaunchReadiness {
+    pub api: GraphicsApi,
+    pub ready: bool,
+    pub profile: GameModeProfile,
+    pub min_vram_mb: u32,
+    pub blockers: Vec<&'static str>,
+}
+
+/// Check whether a DirectX 9, 11, or 12 game can launch under the given environment and profile.
+pub fn check_dx_game_launch_readiness(
+    api: GraphicsApi,
+    env: &GameLaunchEnv,
+    profile: GameModeProfile,
+) -> Result<GameLaunchReadiness, DxError> {
+    profile.validate()?;
+    let mut blockers = Vec::new();
+    let min_vram_mb = match api {
+        GraphicsApi::Direct3D9 => 256,
+        GraphicsApi::Direct3D11 => 1024,
+        GraphicsApi::Direct3D12 => 2048,
+        _ => {
+            blockers.push("Unsupported DirectX game API (expected Direct3D9, Direct3D11, or Direct3D12)");
+            0
+        }
+    };
+    if !env.has_native_vulkan {
+        blockers.push("Native HKOS Vulkan ICD required for D3D->Vulkan translation");
+    }
+    if !env.has_win32_surface {
+        blockers.push("Win32/DXGI swapchain surface not available");
+    }
+    if !env.has_audio_device {
+        blockers.push("Audio output ring device not available");
+    }
+    if min_vram_mb > 0 && env.vram_mb < min_vram_mb {
+        blockers.push("Insufficient GPU VRAM for target DirectX version");
+    }
+    if profile.shader_prewarm && !env.shader_cache_ready {
+        blockers.push("Shader cache not ready for prewarm");
+    }
+    Ok(GameLaunchReadiness {
+        api,
+        ready: blockers.is_empty(),
+        profile,
+        min_vram_mb,
+        blockers,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1285,5 +1407,75 @@ mod tests {
         assert_eq!(tel.avg_frame_time_us(), 8_333);
         assert_eq!(tel.one_percent_low_frame_time_us(), 8_333);
         assert_eq!(tel.fps(), 120);
+    }
+
+    #[test]
+    fn game_mode_profile_validates_and_computes_target_fps() {
+        let balanced = GameModeProfile::balanced_60fps();
+        assert_eq!(balanced.validate(), Ok(()));
+        assert_eq!(balanced.target_fps(), 59);
+        assert!(balanced.shader_prewarm);
+        assert!(balanced.low_latency_input);
+
+        let comp = GameModeProfile::competitive_120fps();
+        assert_eq!(comp.validate(), Ok(()));
+        assert_eq!(comp.target_fps(), 120);
+
+        let bad_zero = GameModeProfile {
+            target_frame_time_us: 0,
+            ..balanced
+        };
+        assert_eq!(bad_zero.validate(), Err(DxError::InvalidCapacity));
+
+        let bad_prio = GameModeProfile {
+            cpu_priority: MAX_GAME_MODE_PRIORITY + 1,
+            ..balanced
+        };
+        assert_eq!(bad_prio.validate(), Err(DxError::InvalidCapacity));
+    }
+
+    #[test]
+    fn dx_game_launch_readiness_checks_d3d9_11_12_and_blockers() {
+        let ready_env = GameLaunchEnv {
+            has_native_vulkan: true,
+            has_win32_surface: true,
+            has_audio_device: true,
+            vram_mb: 4096,
+            shader_cache_ready: true,
+        };
+        let profile = GameModeProfile::balanced_60fps();
+
+        for api in [
+            GraphicsApi::Direct3D9,
+            GraphicsApi::Direct3D11,
+            GraphicsApi::Direct3D12,
+        ] {
+            let res = check_dx_game_launch_readiness(api, &ready_env, profile).unwrap();
+            assert!(res.ready);
+            assert!(res.blockers.is_empty());
+        }
+
+        // Low VRAM (512 MB) passes D3D9 (256 MB) but blocks D3D11 (1024 MB) and D3D12 (2048 MB).
+        let low_vram = GameLaunchEnv {
+            vram_mb: 512,
+            ..ready_env
+        };
+        assert!(check_dx_game_launch_readiness(GraphicsApi::Direct3D9, &low_vram, profile).unwrap().ready);
+        assert!(!check_dx_game_launch_readiness(GraphicsApi::Direct3D11, &low_vram, profile).unwrap().ready);
+        assert!(!check_dx_game_launch_readiness(GraphicsApi::Direct3D12, &low_vram, profile).unwrap().ready);
+
+        // Missing Vulkan and unready shader cache block launch.
+        let blocked_env = GameLaunchEnv {
+            has_native_vulkan: false,
+            shader_cache_ready: false,
+            ..ready_env
+        };
+        let res = check_dx_game_launch_readiness(GraphicsApi::Direct3D12, &blocked_env, profile).unwrap();
+        assert!(!res.ready);
+        assert_eq!(res.blockers.len(), 2);
+
+        // Non-D3D9/11/12 API is rejected as not ready.
+        let non_dx = check_dx_game_launch_readiness(GraphicsApi::OpenGl46, &ready_env, profile).unwrap();
+        assert!(!non_dx.ready);
     }
 }

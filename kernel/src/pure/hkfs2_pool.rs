@@ -56,6 +56,13 @@ pub struct ScrubReport {
     pub unreadable_blocks: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RebalanceMove {
+    pub logical_lba: u64,
+    pub from: PhysicalLoc,
+    pub to: PhysicalLoc,
+}
+
 #[derive(Clone, Debug)]
 pub struct StoragePool {
     config: PoolConfig,
@@ -218,6 +225,105 @@ impl StoragePool {
         self.set_member_state(target_member, MemberState::Online)?;
         Ok(copied)
     }
+
+    /// Online replacement of `old_member_id` with `new_member` (must be at least as large).
+    /// Copies all physical blocks belonging to `old_member_id` (or from an online mirror peer)
+    /// before swapping the member into the pool and marking it `Online`.
+    pub fn replace_member<R, W>(
+        &mut self,
+        old_member_id: u32,
+        new_member: PoolMember,
+        mut read_phys: R,
+        mut write_phys: W,
+    ) -> Result<u64, PoolError>
+    where
+        R: FnMut(u32, u64) -> Option<Vec<u8>>,
+        W: FnMut(u32, u64, &[u8]) -> bool,
+    {
+        if new_member.total_blocks == 0 {
+            return Err(PoolError::InvalidConfig);
+        }
+        let idx = self.config.members.iter().position(|m| m.id == old_member_id)
+            .ok_or(PoolError::MemberNotFound)?;
+        if self.config.members.iter().enumerate().any(|(i, m)| i != idx && m.id == new_member.id) {
+            return Err(PoolError::DuplicateMember);
+        }
+        let old = self.config.members[idx];
+        if new_member.total_blocks < old.total_blocks {
+            return Err(PoolError::InvalidConfig);
+        }
+
+        let (source_id, blocks_to_copy) = match self.config.mode {
+            RaidMode::Mirror => {
+                let src = if old.state == MemberState::Online {
+                    old.id
+                } else {
+                    self.config.members.iter()
+                        .find(|m| m.id != old.id && m.state == MemberState::Online)
+                        .map(|m| m.id)
+                        .ok_or(PoolError::DegradedUnreadable)?
+                };
+                (src, self.usable)
+            }
+            RaidMode::Single => {
+                if old.state != MemberState::Online {
+                    return Err(PoolError::DegradedUnreadable);
+                }
+                (old.id, old.total_blocks)
+            }
+            RaidMode::Stripe { .. } => {
+                if old.state != MemberState::Online {
+                    return Err(PoolError::DegradedUnreadable);
+                }
+                let per_member = self.usable / (self.config.members.len() as u64);
+                (old.id, per_member)
+            }
+        };
+
+        let mut copied = 0u64;
+        for lba in 0..blocks_to_copy {
+            let data = read_phys(source_id, lba).ok_or(PoolError::DegradedUnreadable)?;
+            if !write_phys(new_member.id, lba, &data) {
+                return Err(PoolError::DegradedUnreadable);
+            }
+            copied = copied.checked_add(1).ok_or(PoolError::Overflow)?;
+        }
+
+        let mut next_cfg = self.config.clone();
+        next_cfg.members[idx] = PoolMember {
+            id: new_member.id,
+            total_blocks: new_member.total_blocks,
+            state: MemberState::Online,
+        };
+        let rebuilt = StoragePool::new(next_cfg)?;
+        self.config = rebuilt.config;
+        self.usable = rebuilt.usable;
+        Ok(copied)
+    }
+
+    /// Plan physical block moves required to rebalance from the current pool layout
+    /// into `target_config` without losing any existing logical blocks.
+    pub fn plan_rebalance(&self, target_config: &PoolConfig) -> Result<Vec<RebalanceMove>, PoolError> {
+        let target = StoragePool::new(target_config.clone())?;
+        if target.config.block_size != self.config.block_size || target.usable < self.usable {
+            return Err(PoolError::InvalidConfig);
+        }
+        let mut moves = Vec::new();
+        for lba in 0..self.usable {
+            let src_locs = self.map_block(lba)?;
+            let src = src_locs.iter()
+                .copied()
+                .find(|loc| self.member_state(loc.member_id) == Some(MemberState::Online))
+                .ok_or(PoolError::DegradedUnreadable)?;
+            let dst_locs = target.map_block(lba)?;
+            for dst in dst_locs {
+                if !src_locs.contains(&dst) {
+                    moves.push(RebalanceMove { logical_lba: lba, from: src, to: dst });
+                }
+            }
+        }
+        Ok(moves)
+    }
 }
 
 #[cfg(test)]
@@ -331,5 +437,83 @@ mod tests {
             members: alloc::vec![PoolMember { id: 1, total_blocks: 10, state: MemberState::Online }],
         }).unwrap();
         assert_eq!(pool.plan_extent(u64::MAX, 2), Err(PoolError::Overflow));
+    }
+
+    #[test]
+    fn online_replace_member_mirror_and_validation() {
+        let mut pool = StoragePool::new(PoolConfig {
+            block_size: 4096,
+            mode: RaidMode::Mirror,
+            members: alloc::vec![
+                PoolMember { id: 1, total_blocks: 4, state: MemberState::Online },
+                PoolMember { id: 2, total_blocks: 4, state: MemberState::Offline },
+            ],
+        }).unwrap();
+        let mut disks: BTreeMap<(u32, u64), Vec<u8>> = BTreeMap::new();
+        for lba in 0..4u64 {
+            disks.insert((1, lba), alloc::vec![lba as u8 + 10; 4]);
+        }
+
+        // Reject smaller replacement or duplicate id.
+        assert_eq!(
+            pool.replace_member(2, PoolMember { id: 3, total_blocks: 2, state: MemberState::Online }, |_, _| None, |_, _, _| true),
+            Err(PoolError::InvalidConfig)
+        );
+        assert_eq!(
+            pool.replace_member(2, PoolMember { id: 1, total_blocks: 4, state: MemberState::Online }, |_, _| None, |_, _, _| true),
+            Err(PoolError::DuplicateMember)
+        );
+
+        let snap = disks.clone();
+        let copied = pool.replace_member(
+            2,
+            PoolMember { id: 3, total_blocks: 8, state: MemberState::Degraded },
+            |m, lba| snap.get(&(m, lba)).cloned(),
+            |m, lba, data| { disks.insert((m, lba), data.to_vec()); true },
+        ).unwrap();
+        assert_eq!(copied, 4);
+        assert_eq!(pool.config().members[1], PoolMember { id: 3, total_blocks: 8, state: MemberState::Online });
+        let rep = pool.scrub_range(0, 4, |m, lba| disks.get(&(m, lba)).cloned()).unwrap();
+        assert_eq!(rep, ScrubReport { checked_blocks: 4, mismatches: 0, unreadable_blocks: 0 });
+    }
+
+    #[test]
+    fn plan_rebalance_emits_only_changed_placements() {
+        let pool = StoragePool::new(PoolConfig {
+            block_size: 4096,
+            mode: RaidMode::Mirror,
+            members: alloc::vec![
+                PoolMember { id: 1, total_blocks: 4, state: MemberState::Online },
+                PoolMember { id: 2, total_blocks: 4, state: MemberState::Online },
+            ],
+        }).unwrap();
+
+        let target = PoolConfig {
+            block_size: 4096,
+            mode: RaidMode::Mirror,
+            members: alloc::vec![
+                PoolMember { id: 1, total_blocks: 4, state: MemberState::Online },
+                PoolMember { id: 2, total_blocks: 4, state: MemberState::Online },
+                PoolMember { id: 3, total_blocks: 4, state: MemberState::Online },
+            ],
+        };
+        let moves = pool.plan_rebalance(&target).unwrap();
+        assert_eq!(moves.len(), 4);
+        for (i, mv) in moves.iter().enumerate() {
+            assert_eq!(mv.logical_lba, i as u64);
+            assert_eq!(mv.from, PhysicalLoc { member_id: 1, lba: i as u64 });
+            assert_eq!(mv.to, PhysicalLoc { member_id: 3, lba: i as u64 });
+        }
+
+        // Undersized target is rejected.
+        let small = PoolConfig {
+            block_size: 4096,
+            mode: RaidMode::Mirror,
+            members: alloc::vec![
+                PoolMember { id: 1, total_blocks: 2, state: MemberState::Online },
+                PoolMember { id: 2, total_blocks: 2, state: MemberState::Online },
+            ],
+        };
+        assert_eq!(pool.plan_rebalance(&small), Err(PoolError::InvalidConfig));
     }
 }

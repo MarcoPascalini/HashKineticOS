@@ -145,6 +145,135 @@ pub fn unwrap_master_key(passphrase: &[u8], slot: &KeySlot) -> Result<[u8; KEY_S
     Ok(master)
 }
 
+/// Rotate a `KeySlot` by verifying `old_passphrase` and re-wrapping either
+/// `new_master_key` (if provided) or the existing master key under `new_passphrase`.
+pub fn rotate_master_key(
+    old_passphrase: &[u8],
+    current_slot: &KeySlot,
+    new_passphrase: &[u8],
+    new_salt: [u8; SALT_SIZE],
+    new_master_key: Option<&[u8; KEY_SIZE]>,
+    m_kib: u32,
+    t_cost: u32,
+    p_cost: u32,
+) -> Result<KeySlot, CryptError> {
+    let old_master = unwrap_master_key(old_passphrase, current_slot)?;
+    let target = new_master_key.unwrap_or(&old_master);
+    wrap_master_key(new_passphrase, new_salt, target, m_kib, t_cost, p_cost)
+}
+
+/// Recovery escrow record wrapping a volume master key under a 32-byte recovery key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryEscrow {
+    pub salt: [u8; SALT_SIZE],
+    pub wrapped_key: [u8; KEY_SIZE],
+    pub tag: [u8; TAG_SIZE],
+    pub key_fingerprint: [u8; 32],
+}
+
+fn escrow_subkeys(recovery_key: &[u8; KEY_SIZE], salt: &[u8; SALT_SIZE]) -> Result<([u8; 32], [u8; 32], [u8; 12]), CryptError> {
+    let prk = hkdf_extract(salt, recovery_key);
+    let mut okm = [0u8; 76];
+    hkdf_expand(&prk, b"hkcrypt-escrow-v1", &mut okm)?;
+    let mut enc = [0u8; 32];
+    let mut mac = [0u8; 32];
+    let mut nonce = [0u8; 12];
+    enc.copy_from_slice(&okm[0..32]);
+    mac.copy_from_slice(&okm[32..64]);
+    nonce.copy_from_slice(&okm[64..76]);
+    Ok((enc, mac, nonce))
+}
+
+fn escrow_tag(mac_key: &[u8; 32], salt: &[u8; SALT_SIZE], ct: &[u8; KEY_SIZE], fp: &[u8; 32]) -> [u8; TAG_SIZE] {
+    let mut msg = Vec::with_capacity(16 + SALT_SIZE + KEY_SIZE + 32);
+    msg.extend_from_slice(b"hkcrypt-escr-v1!");
+    msg.extend_from_slice(salt);
+    msg.extend_from_slice(ct);
+    msg.extend_from_slice(fp);
+    crate::crypto::hmac_sha256(mac_key, &msg)
+}
+
+/// Create an authenticated recovery escrow record for `master_key`.
+pub fn create_recovery_escrow(
+    recovery_key: &[u8; KEY_SIZE],
+    salt: [u8; SALT_SIZE],
+    master_key: &[u8; KEY_SIZE],
+) -> Result<RecoveryEscrow, CryptError> {
+    let (enc, mac, nonce) = escrow_subkeys(recovery_key, &salt)?;
+    let mut wrapped_key = *master_key;
+    xor_stream(CipherMode::ChaCha20Hmac, &enc, &nonce, &mut wrapped_key);
+    let key_fingerprint = crate::crypto::sha256(master_key);
+    let tag = escrow_tag(&mac, &salt, &wrapped_key, &key_fingerprint);
+    Ok(RecoveryEscrow { salt, wrapped_key, tag, key_fingerprint })
+}
+
+/// Verify a recovery escrow record and unwrap the volume master key.
+pub fn verify_recovery_escrow(
+    recovery_key: &[u8; KEY_SIZE],
+    escrow: &RecoveryEscrow,
+) -> Result<[u8; KEY_SIZE], CryptError> {
+    let (enc, mac, nonce) = escrow_subkeys(recovery_key, &escrow.salt)?;
+    let expected = escrow_tag(&mac, &escrow.salt, &escrow.wrapped_key, &escrow.key_fingerprint);
+    if !crate::crypto::ct_eq(&expected, &escrow.tag) {
+        return Err(CryptError::AuthFailed);
+    }
+    let mut master = escrow.wrapped_key;
+    xor_stream(CipherMode::ChaCha20Hmac, &enc, &nonce, &mut master);
+    let fp = crate::crypto::sha256(&master);
+    if !crate::crypto::ct_eq(&fp, &escrow.key_fingerprint) {
+        return Err(CryptError::AuthFailed);
+    }
+    Ok(master)
+}
+
+/// Recognized foreign disk/file encryption header formats.
+/// Detection only identifies the format; unlocking always requires legitimate credentials.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForeignCryptKind {
+    BitLocker,
+    Luks1,
+    Luks2,
+    FileVault,
+    NtfsEfs,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForeignCryptHeader {
+    pub kind: ForeignCryptKind,
+    pub requires_credentials: bool,
+}
+
+/// Detect a foreign encryption header from leading volume/stream bytes.
+/// Always marks `requires_credentials: true` and never bypasses authentication.
+pub fn detect_foreign_crypt_header(header: &[u8]) -> Option<ForeignCryptHeader> {
+    let kind = if header.len() >= 11 && &header[3..11] == b"-FVE-FS-" {
+        ForeignCryptKind::BitLocker
+    } else if header.len() >= 8 && &header[0..6] == b"LUKS\xba\xbe" {
+        match u16::from_be_bytes([header[6], header[7]]) {
+            1 => ForeignCryptKind::Luks1,
+            2 => ForeignCryptKind::Luks2,
+            _ => return None,
+        }
+    } else if (header.len() >= 8 && &header[0..8] == b"encrcdsa")
+        || (header.len() >= 90 && &header[88..90] == b"CS")
+    {
+        ForeignCryptKind::FileVault
+    } else if header.len() >= 4 && &header[0..4] == b"$EFS" {
+        ForeignCryptKind::NtfsEfs
+    } else {
+        return None;
+    };
+    Some(ForeignCryptHeader { kind, requires_credentials: true })
+}
+
+/// Gate foreign volume access on non-empty legitimate credentials.
+pub fn require_foreign_credentials(header: &ForeignCryptHeader, credentials: &[u8]) -> Result<(), CryptError> {
+    if !header.requires_credentials || credentials.is_empty() {
+        return Err(CryptError::AuthFailed);
+    }
+    Ok(())
+}
+
 /// Per-volume authenticated sector/extent cipher.
 #[derive(Clone, Debug)]
 pub struct VolumeCipher {
@@ -291,5 +420,64 @@ mod tests {
         let v2 = VolumeCipher::new(&master, [2u8; SALT_SIZE], CipherMode::ChaCha20Hmac).unwrap();
         assert_ne!(v1.derive_sector_nonce(0), v1.derive_sector_nonce(1));
         assert_ne!(v1.derive_sector_nonce(0), v2.derive_sector_nonce(0));
+    }
+
+    #[test]
+    fn rotate_master_key_rewraps_and_rejects_wrong_old_passphrase() {
+        let master = [0x6Cu8; KEY_SIZE];
+        let new_master = [0x93u8; KEY_SIZE];
+        let slot = wrap_master_key(b"old-pass", [0x11u8; SALT_SIZE], &master, 256, 1, 1).unwrap();
+
+        assert_eq!(
+            rotate_master_key(b"bad-pass", &slot, b"new-pass", [0x22u8; SALT_SIZE], None, 256, 1, 1),
+            Err(CryptError::AuthFailed)
+        );
+
+        let rewrapped = rotate_master_key(b"old-pass", &slot, b"new-pass", [0x22u8; SALT_SIZE], None, 256, 1, 1).unwrap();
+        assert_eq!(unwrap_master_key(b"new-pass", &rewrapped).unwrap(), master);
+        assert_eq!(unwrap_master_key(b"old-pass", &rewrapped), Err(CryptError::AuthFailed));
+
+        let rotated = rotate_master_key(b"new-pass", &rewrapped, b"third-pass", [0x33u8; SALT_SIZE], Some(&new_master), 256, 1, 1).unwrap();
+        assert_eq!(unwrap_master_key(b"third-pass", &rotated).unwrap(), new_master);
+    }
+
+    #[test]
+    fn recovery_escrow_verify_and_tamper_rejection() {
+        let master = [0x42u8; KEY_SIZE];
+        let rec_key = [0xE1u8; KEY_SIZE];
+        let wrong_key = [0xE2u8; KEY_SIZE];
+        let escrow = create_recovery_escrow(&rec_key, [0x55u8; SALT_SIZE], &master).unwrap();
+
+        assert_eq!(verify_recovery_escrow(&rec_key, &escrow).unwrap(), master);
+        assert_eq!(verify_recovery_escrow(&wrong_key, &escrow), Err(CryptError::AuthFailed));
+
+        let mut bad_fp = escrow.clone();
+        bad_fp.key_fingerprint[0] ^= 0xFF;
+        assert_eq!(verify_recovery_escrow(&rec_key, &bad_fp), Err(CryptError::AuthFailed));
+    }
+
+    #[test]
+    fn foreign_crypt_header_detection_and_credential_gate() {
+        let mut bl = [0u8; 16];
+        bl[3..11].copy_from_slice(b"-FVE-FS-");
+        let h_bl = detect_foreign_crypt_header(&bl).unwrap();
+        assert_eq!(h_bl.kind, ForeignCryptKind::BitLocker);
+        assert!(h_bl.requires_credentials);
+        assert_eq!(require_foreign_credentials(&h_bl, b""), Err(CryptError::AuthFailed));
+        assert_eq!(require_foreign_credentials(&h_bl, b"recovery-pw"), Ok(()));
+
+        let luks1 = b"LUKS\xba\xbe\x00\x01rest";
+        assert_eq!(detect_foreign_crypt_header(luks1).unwrap().kind, ForeignCryptKind::Luks1);
+
+        let luks2 = b"LUKS\xba\xbe\x00\x02rest";
+        assert_eq!(detect_foreign_crypt_header(luks2).unwrap().kind, ForeignCryptKind::Luks2);
+
+        let fv = b"encrcdsa\x00\x00";
+        assert_eq!(detect_foreign_crypt_header(fv).unwrap().kind, ForeignCryptKind::FileVault);
+
+        let efs = b"$EFS\x01\x00\x00\x00";
+        assert_eq!(detect_foreign_crypt_header(efs).unwrap().kind, ForeignCryptKind::NtfsEfs);
+
+        assert_eq!(detect_foreign_crypt_header(b"plain-volume-data"), None);
     }
 }

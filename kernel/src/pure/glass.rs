@@ -33,6 +33,73 @@ pub fn ease_out(elapsed: u64, dur: u64) -> u32 {
     let t = 256 - (elapsed * 256 / dur) as u32; 256 - t * t / 256 * t / 256
 }
 
+/// Adaptive Kinetic Glass quality tier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlassQuality {
+    Low,
+    Balanced,
+    Ultra,
+}
+
+/// Blur radius, pass count, and translucency alpha (`0..=255`, higher = more opaque) for a quality tier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GlassProfile {
+    pub quality: GlassQuality,
+    pub blur_radius: usize,
+    pub blur_passes: u8,
+    pub translucency_alpha: u8,
+}
+
+/// Select a `GlassQuality` tier from runtime load, free RAM, battery, and `REDUCED_MOTION`.
+pub fn select_glass_quality(
+    cpu_load_pct: u8,
+    free_ram_mb: u32,
+    on_battery: bool,
+    reduced_motion: bool,
+) -> GlassQuality {
+    if reduced_motion || cpu_load_pct >= 80 || free_ram_mb < 256 {
+        GlassQuality::Low
+    } else if on_battery || cpu_load_pct >= 50 || free_ram_mb < 1024 {
+        GlassQuality::Balanced
+    } else {
+        GlassQuality::Ultra
+    }
+}
+
+/// Return the deterministic blur-radius and translucency profile for a `GlassQuality` tier.
+pub fn glass_profile(quality: GlassQuality) -> GlassProfile {
+    match quality {
+        GlassQuality::Low => GlassProfile {
+            quality,
+            blur_radius: 0,
+            blur_passes: 0,
+            translucency_alpha: 242,
+        },
+        GlassQuality::Balanced => GlassProfile {
+            quality,
+            blur_radius: 4,
+            blur_passes: 2,
+            translucency_alpha: 212,
+        },
+        GlassQuality::Ultra => GlassProfile {
+            quality,
+            blur_radius: 8,
+            blur_passes: 3,
+            translucency_alpha: 184,
+        },
+    }
+}
+
+/// Convenience helper combining `select_glass_quality` and `glass_profile`.
+pub fn adaptive_glass_profile(
+    cpu_load_pct: u8,
+    free_ram_mb: u32,
+    on_battery: bool,
+    reduced_motion: bool,
+) -> GlassProfile {
+    glass_profile(select_glass_quality(cpu_load_pct, free_ram_mb, on_battery, reduced_motion))
+}
+
 #[cfg(test)] mod tests {
     use super::*;
     #[test] fn blur_spreads_a_bright_pixel_and_keeps_flat_areas() {
@@ -48,5 +115,19 @@ pub fn ease_out(elapsed: u64, dur: u64) -> u32 {
     #[test] fn easing_is_monotonic_and_bounded() {
         assert_eq!(ease_out(0, 200), 0); assert_eq!(ease_out(200, 200), 256); assert_eq!(ease_out(5, 0), 256);
         let mut last = 0; for t in 0..=200 { let e = ease_out(t, 200); assert!(e >= last && e <= 256); last = e; }
+    }
+    #[test] fn adaptive_glass_quality_scales_blur_and_translucency() {
+        assert_eq!(select_glass_quality(15, 4096, false, false), GlassQuality::Ultra);
+        assert_eq!(select_glass_quality(15, 4096, true, false), GlassQuality::Balanced);
+        assert_eq!(select_glass_quality(60, 4096, false, false), GlassQuality::Balanced);
+        assert_eq!(select_glass_quality(85, 4096, false, false), GlassQuality::Low);
+        assert_eq!(select_glass_quality(10, 4096, false, true), GlassQuality::Low);
+
+        let low = adaptive_glass_profile(90, 128, true, false);
+        let bal = adaptive_glass_profile(55, 2048, false, false);
+        let ult = adaptive_glass_profile(10, 4096, false, false);
+        assert_eq!(low.blur_radius, 0);
+        assert!(low.blur_radius < bal.blur_radius && bal.blur_radius < ult.blur_radius);
+        assert!(low.translucency_alpha > bal.translucency_alpha && bal.translucency_alpha > ult.translucency_alpha);
     }
 }

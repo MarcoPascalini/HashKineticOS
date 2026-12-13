@@ -442,6 +442,167 @@ impl CompatSessionTable {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Lane 13: Curated Application & Package Compatibility Catalog
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackageSource {
+    HkRepo,
+    DebianApt,
+    WindowsInstaller,
+    PortableArchive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxCap {
+    Network,
+    FilesystemHome,
+    Gpu3D,
+    Audio,
+    Clipboard,
+    TerminalTty,
+    PackageAdmin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppProfile {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub package_source: PackageSource,
+    pub abi: CompatAbi,
+    pub readiness: Readiness,
+    pub required_runtimes: Vec<RuntimeRequirement>,
+    pub sandbox_caps: Vec<SandboxCap>,
+    pub install_cmd: &'static str,
+    pub launch_cmd: &'static str,
+    pub update_cmd: &'static str,
+}
+
+/// Built-in curated catalog covering Linux productivity/browser apps, DirectX games,
+/// and `.deb`/`.hk` package management profiles.
+pub fn builtin_app_catalog() -> Vec<AppProfile> {
+    vec![
+        AppProfile {
+            id: "mc",
+            name: "Midnight Commander",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            readiness: Readiness::Partial,
+            required_runtimes: vec![RuntimeRequirement::LinuxElf64],
+            sandbox_caps: vec![SandboxCap::FilesystemHome, SandboxCap::TerminalTty],
+            install_cmd: "hk install mc",
+            launch_cmd: "/usr/bin/mc",
+            update_cmd: "hk upgrade mc",
+        },
+        AppProfile {
+            id: "openoffice",
+            name: "Apache OpenOffice",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            readiness: Readiness::Partial,
+            required_runtimes: vec![RuntimeRequirement::LinuxElf64],
+            sandbox_caps: vec![SandboxCap::FilesystemHome, SandboxCap::Clipboard],
+            install_cmd: "hk install openoffice",
+            launch_cmd: "/opt/openoffice4/program/soffice",
+            update_cmd: "hk upgrade openoffice",
+        },
+        AppProfile {
+            id: "firefox",
+            name: "Mozilla Firefox",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            readiness: Readiness::Partial,
+            required_runtimes: vec![RuntimeRequirement::LinuxElf64, RuntimeRequirement::OpenGl],
+            sandbox_caps: vec![
+                SandboxCap::Network,
+                SandboxCap::FilesystemHome,
+                SandboxCap::Gpu3D,
+                SandboxCap::Audio,
+                SandboxCap::Clipboard,
+            ],
+            install_cmd: "hk install firefox",
+            launch_cmd: "/usr/bin/firefox",
+            update_cmd: "hk upgrade firefox",
+        },
+        AppProfile {
+            id: "thunderbird",
+            name: "Mozilla Thunderbird",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            readiness: Readiness::Partial,
+            required_runtimes: vec![RuntimeRequirement::LinuxElf64],
+            sandbox_caps: vec![
+                SandboxCap::Network,
+                SandboxCap::FilesystemHome,
+                SandboxCap::Clipboard,
+            ],
+            install_cmd: "hk install thunderbird",
+            launch_cmd: "/usr/bin/thunderbird",
+            update_cmd: "hk upgrade thunderbird",
+        },
+        AppProfile {
+            id: "chrome",
+            name: "Google Chrome",
+            package_source: PackageSource::DebianApt,
+            abi: CompatAbi::LinuxElf64,
+            readiness: Readiness::Partial,
+            required_runtimes: vec![RuntimeRequirement::LinuxElf64, RuntimeRequirement::Vulkan],
+            sandbox_caps: vec![
+                SandboxCap::Network,
+                SandboxCap::FilesystemHome,
+                SandboxCap::Gpu3D,
+                SandboxCap::Audio,
+                SandboxCap::Clipboard,
+            ],
+            install_cmd: "hk install google-chrome-stable",
+            launch_cmd: "/usr/bin/google-chrome",
+            update_cmd: "hk upgrade google-chrome-stable",
+        },
+        AppProfile {
+            id: "dx-games",
+            name: "DirectX 9-12 Games",
+            package_source: PackageSource::WindowsInstaller,
+            abi: CompatAbi::Win64,
+            readiness: Readiness::Unsupported,
+            required_runtimes: vec![
+                RuntimeRequirement::Win32,
+                RuntimeRequirement::DirectX,
+                RuntimeRequirement::Vulkan,
+            ],
+            sandbox_caps: vec![
+                SandboxCap::FilesystemHome,
+                SandboxCap::Gpu3D,
+                SandboxCap::Audio,
+            ],
+            install_cmd: "hk compat-install --abi win64",
+            launch_cmd: "hk launch --game-mode",
+            update_cmd: "hk compat-update --abi win64",
+        },
+        AppProfile {
+            id: "linux-packages",
+            name: "Linux .deb/.hk Packages",
+            package_source: PackageSource::HkRepo,
+            abi: CompatAbi::NativeHkos,
+            readiness: Readiness::Supported,
+            required_runtimes: vec![RuntimeRequirement::LinuxElf64],
+            sandbox_caps: vec![
+                SandboxCap::Network,
+                SandboxCap::FilesystemHome,
+                SandboxCap::PackageAdmin,
+            ],
+            install_cmd: "hk install <package.deb|package.hk>",
+            launch_cmd: "hk run <package>",
+            update_cmd: "hk update && hk upgrade",
+        },
+    ]
+}
+
+/// Look up a built-in application profile by its stable identifier.
+pub fn lookup_app_profile(id: &str) -> Option<AppProfile> {
+    builtin_app_catalog().into_iter().find(|p| p.id == id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -562,5 +723,43 @@ mod tests {
         assert_eq!(tbl.get(5).unwrap().state, SessionState::Exited(0));
         assert_eq!(tbl.mark_exited(2, 1), Err(SessionError::NotRunning));
         assert_eq!(tbl.running_count(), 3);
+    }
+
+    #[test]
+    fn builtin_app_catalog_covers_curated_apps_and_packages() {
+        let catalog = builtin_app_catalog();
+        assert_eq!(catalog.len(), 7);
+
+        for id in [
+            "mc",
+            "openoffice",
+            "firefox",
+            "thunderbird",
+            "chrome",
+            "dx-games",
+            "linux-packages",
+        ] {
+            let p = lookup_app_profile(id).expect("expected curated profile");
+            assert!(!p.name.is_empty());
+            assert!(!p.install_cmd.is_empty());
+            assert!(!p.launch_cmd.is_empty());
+            assert!(!p.update_cmd.is_empty());
+            assert!(!p.required_runtimes.is_empty());
+            assert!(!p.sandbox_caps.is_empty());
+        }
+
+        let mc = lookup_app_profile("mc").unwrap();
+        assert_eq!(mc.abi, CompatAbi::LinuxElf64);
+        assert!(mc.sandbox_caps.contains(&SandboxCap::TerminalTty));
+
+        let dx = lookup_app_profile("dx-games").unwrap();
+        assert_eq!(dx.abi, CompatAbi::Win64);
+        assert!(dx.required_runtimes.contains(&RuntimeRequirement::DirectX));
+        assert!(dx.required_runtimes.contains(&RuntimeRequirement::Vulkan));
+
+        let pkgs = lookup_app_profile("linux-packages").unwrap();
+        assert_eq!(pkgs.package_source, PackageSource::HkRepo);
+        assert_eq!(pkgs.readiness, Readiness::Supported);
+        assert!(lookup_app_profile("nonexistent-app").is_none());
     }
 }

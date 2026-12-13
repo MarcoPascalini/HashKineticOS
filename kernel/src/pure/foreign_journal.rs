@@ -320,6 +320,128 @@ impl NtfsSecureAcl {
     }
 }
 
+// ============================================================================
+// Cross-FS Bounded Streaming Transfer Plan (SHA-256 Readback + Source Safety)
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferMode {
+    Copy,
+    Move,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferError {
+    InvalidChunkSize,
+    SizeExceeded,
+    Overflow,
+    ReadFailed,
+    WriteFailed,
+    ReadbackMismatch,
+    SourceDeleteFailed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransferReport {
+    pub bytes_transferred: u64,
+    pub chunks: u64,
+    pub sha256: [u8; 32],
+    pub source_deleted: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CrossFsTransferPlan {
+    pub mode: TransferMode,
+    pub total_bytes: u64,
+    pub chunk_size: usize,
+    pub max_bytes: u64,
+}
+
+impl CrossFsTransferPlan {
+    pub fn new(
+        mode: TransferMode,
+        total_bytes: u64,
+        chunk_size: usize,
+        max_bytes: u64,
+    ) -> Result<Self, TransferError> {
+        if chunk_size == 0 {
+            return Err(TransferError::InvalidChunkSize);
+        }
+        if total_bytes > max_bytes {
+            return Err(TransferError::SizeExceeded);
+        }
+        Ok(Self { mode, total_bytes, chunk_size, max_bytes })
+    }
+
+    /// Execute a bounded streaming transfer with per-chunk SHA-256 readback verification.
+    /// Source is strictly preserved on any read, write, or readback verification failure.
+    pub fn execute<RS, WD, RD, DS>(
+        &self,
+        mut read_src: RS,
+        mut write_dst: WD,
+        mut read_dst: RD,
+        mut delete_src: DS,
+    ) -> Result<TransferReport, TransferError>
+    where
+        RS: FnMut(u64, usize) -> Option<Vec<u8>>,
+        WD: FnMut(u64, &[u8]) -> bool,
+        RD: FnMut(u64, usize) -> Option<Vec<u8>>,
+        DS: FnMut() -> bool,
+    {
+        let mut offset: u64 = 0;
+        let mut chunks: u64 = 0;
+        let mut running = crate::crypto::sha256(b"hkos-xfs-transfer-v1");
+
+        while offset < self.total_bytes {
+            let rem = self.total_bytes - offset;
+            let len = (rem.min(self.chunk_size as u64)) as usize;
+            let src_buf = read_src(offset, len).ok_or(TransferError::ReadFailed)?;
+            if src_buf.len() != len {
+                return Err(TransferError::ReadFailed);
+            }
+            let src_hash = crate::crypto::sha256(&src_buf);
+
+            if !write_dst(offset, &src_buf) {
+                return Err(TransferError::WriteFailed);
+            }
+
+            let dst_buf = read_dst(offset, len).ok_or(TransferError::ReadbackMismatch)?;
+            if dst_buf.len() != len {
+                return Err(TransferError::ReadbackMismatch);
+            }
+            let dst_hash = crate::crypto::sha256(&dst_buf);
+            if !crate::crypto::ct_eq(&src_hash, &dst_hash) {
+                return Err(TransferError::ReadbackMismatch);
+            }
+
+            let mut chain = [0u8; 64];
+            chain[..32].copy_from_slice(&running);
+            chain[32..].copy_from_slice(&src_hash);
+            running = crate::crypto::sha256(&chain);
+
+            offset = offset.checked_add(len as u64).ok_or(TransferError::Overflow)?;
+            chunks = chunks.checked_add(1).ok_or(TransferError::Overflow)?;
+        }
+
+        let source_deleted = match self.mode {
+            TransferMode::Copy => false,
+            TransferMode::Move => {
+                if !delete_src() {
+                    return Err(TransferError::SourceDeleteFailed);
+                }
+                true
+            }
+        };
+
+        Ok(TransferReport {
+            bytes_transferred: offset,
+            chunks,
+            sha256: running,
+            source_deleted,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,5 +540,73 @@ mod tests {
         assert_eq!(acl.check_access(42, NTFS_ACCESS_WRITE), Err(NtfsError::AccessDenied));
         assert_eq!(acl.check_access(99, NTFS_ACCESS_READ | NTFS_ACCESS_WRITE), Ok(()));
         assert_eq!(acl.check_access(99, NTFS_ACCESS_DELETE), Err(NtfsError::AccessDenied));
+    }
+
+    #[test]
+    fn cross_fs_transfer_copy_and_move_with_sha256_readback() {
+        use core::cell::RefCell;
+        let src: Vec<u8> = (0..100u8).map(|i| i.wrapping_mul(7)).collect();
+        let dst = RefCell::new(vec![0u8; src.len()]);
+        let mut deleted = false;
+
+        let copy_plan = CrossFsTransferPlan::new(TransferMode::Copy, src.len() as u64, 32, 1024).unwrap();
+        let rep = copy_plan.execute(
+            |off, len| Some(src[off as usize..off as usize + len].to_vec()),
+            |off, data| { dst.borrow_mut()[off as usize..off as usize + data.len()].copy_from_slice(data); true },
+            |off, len| Some(dst.borrow()[off as usize..off as usize + len].to_vec()),
+            || { deleted = true; true },
+        ).unwrap();
+        assert_eq!(rep.bytes_transferred, 100);
+        assert_eq!(rep.chunks, 4);
+        assert!(!rep.source_deleted);
+        assert!(!deleted);
+        assert_eq!(*dst.borrow(), src);
+
+        let dst2 = RefCell::new(vec![0u8; src.len()]);
+        let move_plan = CrossFsTransferPlan::new(TransferMode::Move, src.len() as u64, 32, 1024).unwrap();
+        let rep2 = move_plan.execute(
+            |off, len| Some(src[off as usize..off as usize + len].to_vec()),
+            |off, data| { dst2.borrow_mut()[off as usize..off as usize + data.len()].copy_from_slice(data); true },
+            |off, len| Some(dst2.borrow()[off as usize..off as usize + len].to_vec()),
+            || { deleted = true; true },
+        ).unwrap();
+        assert_eq!(rep2.sha256, rep.sha256);
+        assert!(rep2.source_deleted);
+        assert!(deleted);
+        assert_eq!(*dst2.borrow(), src);
+    }
+
+    #[test]
+    fn cross_fs_transfer_preserves_source_on_readback_or_write_failure() {
+        use core::cell::RefCell;
+        let src = vec![0x5Au8; 64];
+        let dst = RefCell::new(vec![0u8; 64]);
+        let mut deleted = false;
+
+        let plan = CrossFsTransferPlan::new(TransferMode::Move, 64, 32, 128).unwrap();
+        let err = plan.execute(
+            |off, len| Some(src[off as usize..off as usize + len].to_vec()),
+            |off, data| { dst.borrow_mut()[off as usize..off as usize + data.len()].copy_from_slice(data); true },
+            |off, len| {
+                let mut b = dst.borrow()[off as usize..off as usize + len].to_vec();
+                if off == 32 { b[0] ^= 0xFF; }
+                Some(b)
+            },
+            || { deleted = true; true },
+        ).unwrap_err();
+        assert_eq!(err, TransferError::ReadbackMismatch);
+        assert!(!deleted);
+
+        let err_w = plan.execute(
+            |off, len| Some(src[off as usize..off as usize + len].to_vec()),
+            |off, _| off == 0,
+            |off, len| Some(src[off as usize..off as usize + len].to_vec()),
+            || { deleted = true; true },
+        ).unwrap_err();
+        assert_eq!(err_w, TransferError::WriteFailed);
+        assert!(!deleted);
+
+        assert_eq!(CrossFsTransferPlan::new(TransferMode::Copy, 10, 0, 100), Err(TransferError::InvalidChunkSize));
+        assert_eq!(CrossFsTransferPlan::new(TransferMode::Copy, 200, 32, 100), Err(TransferError::SizeExceeded));
     }
 }
