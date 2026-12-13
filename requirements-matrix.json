@@ -924,7 +924,7 @@
     "test_userspace": "PASS",
     "test_storage": "PASS (8/8 storage cases)"
   },
-  "last_verified_revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
+  "last_verified_revision": "b479c09",
   "lanes_02_05_verification": {
     "revision": "bca9341",
     "kernel_lib_tests": "552 passed, 0 failed, 2 ignored",
@@ -963,5 +963,16 @@
     "debug_build": "passed",
     "qemu_boot_tests": "passed (desktop screenshot 1280x800, boot-512-4, boot-nohpet)",
     "qemu_userspace_tests": "passed (userspace)"
+  },
+  "lanes_12_14_finalization": {
+    "commit": "b479c09",
+    "date": "2026-12-13",
+    "kernel_lib_tests": "599 passed, 0 failed, 2 ignored",
+    "kernel_regressions_tests": "18 passed, 0 failed, 0 ignored",
+    "build_debug": "PASS",
+    "test_boot_nobuild": "PASS (desktop screenshot 1280x800, boot-512-4, boot-nohpet)",
+    "test_userspace_nobuild": "PASS (userspace)",
+    "lanes_12_14_updated_complete": 67,
+    "lanes_12_14_kept_blocked": 18
   }
 }

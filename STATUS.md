@@ -41,6 +41,13 @@ Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `2d806d9`:
 - **Host unit & regression tests:** `kernel` lib **583 passed, 0 failed, 2 ignored**; `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored**.
 - **Debug build & QEMU acceptance:** `scripts/build.ps1 -Profile debug`, `test-boot.ps1 -NoBuild` (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`), and `test-userspace.ps1 -NoBuild` (`userspace`) all **PASS**.
 
+## Lanes 12–14 — Storage/Encryption, Windows/DX/App Compat, and Kinetic Glass UI/Audio/Ecosystem Finalization (commit `b479c09`)
+
+Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `b479c09`:
+- **Implemented:** `kernel/src/pure/hkcrypt.rs` (`rotate_master_key`, `RecoveryEscrow`, `ForeignCryptKind` header detector), `kernel/src/pure/hkfs2_pool.rs` (`replace_member`, `plan_rebalance`), `kernel/src/pure/foreign_journal.rs` (`CrossFsTransferPlan` with SHA-256 readback verification & source preservation), `kernel/src/pure/dx_compat.rs` (`GameModeProfile`, `check_dx_game_launch_readiness`), `kernel/src/pure/dotnet_compat.rs` (`resolve_managed_deps`), `kernel/src/pure/compat_mgr.rs` (`builtin_app_catalog`, `lookup_app_profile`), `kernel/src/pure/sound.rs` (6 HKOS signature harmonic/arpeggio motifs + integer attack/release envelope), `kernel/src/pure/kinetic_fx.rs` (`spring_step_permille`, `elevation_px`, window open/close scale transitions obeying `REDUCED_MOTION`), `kernel/src/pure/glass.rs` (`GlassQuality::{Low, Balanced, Ultra}` adaptive blur/translucency), and new `kernel/src/pure/ecosystem.rs` (`AdaptivePerfGovernor`, `LocalAiAssistantPolicy`, wired in `kernel/src/lib.rs`).
+- **Host unit & regression tests:** `kernel` lib **599 passed, 0 failed, 2 ignored**; `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored**.
+- **Debug build & QEMU acceptance:** `scripts/build.ps1 -Profile debug`, `test-boot.ps1 -NoBuild` (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`), and `test-userspace.ps1 -NoBuild` (`userspace`) all **PASS**.
+
 ## Experimental NTFS filesystem write API
 
 The alloc/core kernel-library API now exposes typed journal-protected operations only
