@@ -702,6 +702,176 @@ impl RollbackRecord {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppKind {
+    Application,
+    Driver,
+    GameLauncher,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppLifecycle {
+    Install,
+    Launch,
+    CheckUpdate,
+    ApplyUpdate,
+    Rollback,
+    Uninstall,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LifecycleError {
+    InvalidPackageId,
+    AlreadyInstalled,
+    NotInstalled,
+    HashMismatch,
+    UpdateNotNewer,
+    NoRollbackAvailable,
+    Rollback(RollbackError),
+    Sandbox(SandboxError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateCandidate {
+    pub version: String,
+    pub expected_sha256: [u8; 32],
+    pub entrypoint: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledApp {
+    pub id: String,
+    pub version: String,
+    pub format: PackageFormat,
+    pub kind: AppKind,
+    pub sha256: [u8; 32],
+    pub entrypoint: String,
+    pub previous: Option<(String, [u8; 32], String)>,
+    pub launches: u64,
+}
+
+/// Universal install-run-update-rollback lifecycle manager for apps, drivers and game launchers.
+#[derive(Debug, Default)]
+pub struct AppLifecycleManager {
+    apps: BTreeMap<String, InstalledApp>,
+    history: Vec<(String, AppLifecycle)>,
+    next_tx_id: u64,
+}
+
+impl AppLifecycleManager {
+    pub fn new() -> Self {
+        Self { apps: BTreeMap::new(), history: Vec::new(), next_tx_id: 1 }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&InstalledApp> { self.apps.get(id) }
+    pub fn history(&self) -> &[(String, AppLifecycle)] { &self.history }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn install(
+        &mut self,
+        id: &str,
+        version: &str,
+        format: PackageFormat,
+        kind: AppKind,
+        expected_sha256: &[u8; 32],
+        actual_sha256: &[u8; 32],
+        entrypoint: &str,
+    ) -> Result<RollbackRecord, LifecycleError> {
+        let sb = SandboxPolicy::default_for_app(id).map_err(|_| LifecycleError::InvalidPackageId)?;
+        if self.apps.contains_key(id) {
+            return Err(LifecycleError::AlreadyInstalled);
+        }
+        if expected_sha256 != actual_sha256 {
+            return Err(LifecycleError::HashMismatch);
+        }
+        let tx = self.next_tx_id;
+        self.next_tx_id = tx.saturating_add(1);
+        let mut rb = RollbackRecord::begin(tx, String::from(id), format, None, None);
+        if kind != AppKind::Driver {
+            rb.stage_path(entrypoint, &sb).map_err(LifecycleError::Sandbox)?;
+        }
+        rb.commit().map_err(LifecycleError::Rollback)?;
+        self.apps.insert(String::from(id), InstalledApp {
+            id: String::from(id),
+            version: String::from(version),
+            format,
+            kind,
+            sha256: *actual_sha256,
+            entrypoint: String::from(entrypoint),
+            previous: None,
+            launches: 0,
+        });
+        self.history.push((String::from(id), AppLifecycle::Install));
+        Ok(rb)
+    }
+
+    pub fn launch(&mut self, id: &str) -> Result<String, LifecycleError> {
+        let app = self.apps.get_mut(id).ok_or(LifecycleError::NotInstalled)?;
+        app.launches = app.launches.saturating_add(1);
+        let ep = app.entrypoint.clone();
+        self.history.push((String::from(id), AppLifecycle::Launch));
+        Ok(ep)
+    }
+
+    pub fn check_update(&mut self, id: &str, cand: &UpdateCandidate) -> Result<bool, LifecycleError> {
+        let app = self.apps.get(id).ok_or(LifecycleError::NotInstalled)?;
+        let newer = debpkg::compare(&cand.version, &app.version) == Some(core::cmp::Ordering::Greater);
+        self.history.push((String::from(id), AppLifecycle::CheckUpdate));
+        Ok(newer)
+    }
+
+    pub fn apply_update(
+        &mut self,
+        id: &str,
+        cand: &UpdateCandidate,
+        actual_sha256: &[u8; 32],
+    ) -> Result<RollbackRecord, LifecycleError> {
+        let app = self.apps.get_mut(id).ok_or(LifecycleError::NotInstalled)?;
+        if actual_sha256 != &cand.expected_sha256 {
+            return Err(LifecycleError::HashMismatch);
+        }
+        if debpkg::compare(&cand.version, &app.version) != Some(core::cmp::Ordering::Greater) {
+            return Err(LifecycleError::UpdateNotNewer);
+        }
+        let tx = self.next_tx_id;
+        self.next_tx_id = tx.saturating_add(1);
+        let mut rb = RollbackRecord::begin(
+            tx,
+            app.id.clone(),
+            app.format,
+            Some(app.version.clone()),
+            Some(app.sha256),
+        );
+        if app.kind != AppKind::Driver {
+            let sb = SandboxPolicy::default_for_app(id).map_err(|_| LifecycleError::InvalidPackageId)?;
+            rb.stage_path(&cand.entrypoint, &sb).map_err(LifecycleError::Sandbox)?;
+        }
+        rb.commit().map_err(LifecycleError::Rollback)?;
+        app.previous = Some((app.version.clone(), app.sha256, app.entrypoint.clone()));
+        app.version = cand.version.clone();
+        app.sha256 = *actual_sha256;
+        app.entrypoint = cand.entrypoint.clone();
+        self.history.push((String::from(id), AppLifecycle::ApplyUpdate));
+        Ok(rb)
+    }
+
+    pub fn rollback(&mut self, id: &str) -> Result<String, LifecycleError> {
+        let app = self.apps.get_mut(id).ok_or(LifecycleError::NotInstalled)?;
+        let (prev_ver, prev_hash, prev_ep) = app.previous.take().ok_or(LifecycleError::NoRollbackAvailable)?;
+        app.version = prev_ver.clone();
+        app.sha256 = prev_hash;
+        app.entrypoint = prev_ep;
+        self.history.push((String::from(id), AppLifecycle::Rollback));
+        Ok(prev_ver)
+    }
+
+    pub fn uninstall(&mut self, id: &str) -> Result<InstalledApp, LifecycleError> {
+        let removed = self.apps.remove(id).ok_or(LifecycleError::NotInstalled)?;
+        self.history.push((String::from(id), AppLifecycle::Uninstall));
+        Ok(removed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -904,5 +1074,47 @@ Package: old\nVersion: 1\nDepends: libc6 (>= 9.0)\n";
         let mut rb2 = RollbackRecord::begin(43, String::from("demo"), PackageFormat::Hk, None, None);
         assert_eq!(rb2.commit(), Ok(()));
         assert_eq!(rb2.state, RollbackState::Committed);
+    }
+
+    #[test]
+    fn universal_app_driver_game_lifecycle_update_and_rollback() {
+        let mut mgr = AppLifecycleManager::new();
+        let h1 = [0x11; 32];
+        let h2 = [0x22; 32];
+
+        // Hash mismatch refused on install
+        assert_eq!(
+            mgr.install("steam", "1.0", PackageFormat::Deb, AppKind::GameLauncher, &h1, &h2, "/var/lib/hk/sandboxes/steam/bin/steam"),
+            Err(LifecycleError::HashMismatch)
+        );
+        // Install game launcher (.deb), driver (.hk), and Windows app (.msi / .exe)
+        mgr.install("steam", "1.0", PackageFormat::Deb, AppKind::GameLauncher, &h1, &h1, "/var/lib/hk/sandboxes/steam/bin/steam").unwrap();
+        mgr.install("nvdrv", "550.1", PackageFormat::Hk, AppKind::Driver, &h1, &h1, "/lib/drivers/nvdrv.sys").unwrap();
+        mgr.install("office", "2.0", PackageFormat::Msi, AppKind::Application, &h1, &h1, "/var/lib/hk/sandboxes/office/app.exe").unwrap();
+        mgr.install("tool", "1.0", PackageFormat::Exe, AppKind::Application, &h1, &h1, "/var/lib/hk/sandboxes/tool/tool.exe").unwrap();
+
+        assert_eq!(mgr.launch("steam").unwrap(), "/var/lib/hk/sandboxes/steam/bin/steam");
+        assert_eq!(mgr.get("steam").unwrap().launches, 1);
+
+        let upd = UpdateCandidate {
+            version: String::from("1.1"),
+            expected_sha256: h2,
+            entrypoint: String::from("/var/lib/hk/sandboxes/steam/bin/steam-1.1"),
+        };
+        assert_eq!(mgr.check_update("steam", &upd), Ok(true));
+        assert_eq!(mgr.apply_update("steam", &upd, &h1), Err(LifecycleError::HashMismatch));
+        let rb = mgr.apply_update("steam", &upd, &h2).unwrap();
+        assert_eq!(rb.state, RollbackState::Committed);
+        assert_eq!(mgr.get("steam").unwrap().version, "1.1");
+
+        // Atomic rollback restores prior version and hash
+        assert_eq!(mgr.rollback("steam"), Ok(String::from("1.0")));
+        assert_eq!(mgr.get("steam").unwrap().sha256, h1);
+        assert_eq!(mgr.rollback("steam"), Err(LifecycleError::NoRollbackAvailable));
+
+        // Uninstall removes app
+        let removed = mgr.uninstall("office").unwrap();
+        assert_eq!(removed.format, PackageFormat::Msi);
+        assert_eq!(mgr.launch("office"), Err(LifecycleError::NotInstalled));
     }
 }

@@ -86,6 +86,10 @@ extern crate alloc;
 #[path = "pure/foreign_journal.rs"] pub mod foreign_journal;
 #[path = "pure/daily_apps.rs"] pub mod daily_apps;
 #[path = "pure/browser_sandbox.rs"] pub mod browser_sandbox;
+#[path = "pure/exfat.rs"] pub mod exfat;
+#[path = "pure/ext4w.rs"] pub mod ext4w;
+#[path = "pure/apple_optical.rs"] pub mod apple_optical;
+#[path = "pure/gpu_compute.rs"] pub mod gpu_compute;
 pub mod graphics {
     #[derive(Clone, Copy)] pub enum Format { Rgb, Bgr }
     pub struct Surface<'a> { pixels: &'a mut [u32], width: usize, height: usize, stride: usize, format: Format }

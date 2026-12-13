@@ -694,6 +694,248 @@ pub fn add_dir(p: &mut dyn Part, v: &Vol, parent: &str, name: &str, files: &[(&s
     Ok(())
 }
 
+/// FAT32/FAT16/FAT12 maximum file size guard (`u32::MAX` bytes; never silently truncate).
+pub fn check_fat_file_size(size: u64) -> Result<u32, FatError> {
+    u32::try_from(size).map_err(|_| FatError::TooLarge)
+}
+
+/// Read a packed 12-bit FAT12 entry from an in-memory FAT buffer.
+pub fn fat12_get(fat: &[u8], cluster: u32) -> Result<u16, FatError> {
+    let off = (cluster as u64).checked_mul(3).ok_or(FatError::Corrupt)? / 2;
+    let off = usize::try_from(off).map_err(|_| FatError::Corrupt)?;
+    if off.checked_add(2).map_or(true, |end| end > fat.len()) { return Err(FatError::Corrupt); }
+    let raw = u16::from_le_bytes([fat[off], fat[off + 1]]);
+    Ok(if cluster & 1 == 0 { raw & 0x0FFF } else { raw >> 4 })
+}
+
+/// Write a packed 12-bit FAT12 entry into an in-memory FAT buffer.
+pub fn fat12_set(fat: &mut [u8], cluster: u32, value: u16) -> Result<(), FatError> {
+    if value > 0x0FFF { return Err(FatError::Corrupt); }
+    let off = (cluster as u64).checked_mul(3).ok_or(FatError::Corrupt)? / 2;
+    let off = usize::try_from(off).map_err(|_| FatError::Corrupt)?;
+    if off.checked_add(2).map_or(true, |end| end > fat.len()) { return Err(FatError::Corrupt); }
+    let raw = u16::from_le_bytes([fat[off], fat[off + 1]]);
+    let packed = if cluster & 1 == 0 { (raw & 0xF000) | value } else { (raw & 0x000F) | (value << 4) };
+    fat[off..off + 2].copy_from_slice(&packed.to_le_bytes());
+    Ok(())
+}
+
+/// Allocate one free cluster in a FAT12 table, marking it EOC (`0x0FFF`).
+pub fn fat12_alloc(fat: &mut [u8], clusters: u32) -> Result<u32, FatError> {
+    let limit = clusters.checked_add(2).ok_or(FatError::Corrupt)?;
+    for c in 2..limit {
+        if fat12_get(fat, c)? == 0 {
+            fat12_set(fat, c, 0x0FFF)?;
+            return Ok(c);
+        }
+    }
+    Err(FatError::NoSpace)
+}
+
+/// Free a cluster in a FAT12 table (sets entry to `0`).
+pub fn fat12_free(fat: &mut [u8], cluster: u32) -> Result<(), FatError> {
+    if cluster < 2 { return Err(FatError::Corrupt); }
+    fat12_set(fat, cluster, 0)
+}
+
+/// Read a 16-bit FAT16 entry from an in-memory FAT buffer.
+pub fn fat16_get(fat: &[u8], cluster: u32) -> Result<u16, FatError> {
+    let off = (cluster as u64).checked_mul(2).ok_or(FatError::Corrupt)?;
+    let off = usize::try_from(off).map_err(|_| FatError::Corrupt)?;
+    if off.checked_add(2).map_or(true, |end| end > fat.len()) { return Err(FatError::Corrupt); }
+    Ok(u16::from_le_bytes([fat[off], fat[off + 1]]))
+}
+
+/// Write a 16-bit FAT16 entry into an in-memory FAT buffer.
+pub fn fat16_set(fat: &mut [u8], cluster: u32, value: u16) -> Result<(), FatError> {
+    let off = (cluster as u64).checked_mul(2).ok_or(FatError::Corrupt)?;
+    let off = usize::try_from(off).map_err(|_| FatError::Corrupt)?;
+    if off.checked_add(2).map_or(true, |end| end > fat.len()) { return Err(FatError::Corrupt); }
+    fat[off..off + 2].copy_from_slice(&value.to_le_bytes());
+    Ok(())
+}
+
+/// Allocate one free cluster in a FAT16 table, marking it EOC (`0xFFFF`).
+pub fn fat16_alloc(fat: &mut [u8], clusters: u32) -> Result<u32, FatError> {
+    let limit = clusters.checked_add(2).ok_or(FatError::Corrupt)?;
+    for c in 2..limit {
+        if fat16_get(fat, c)? == 0 {
+            fat16_set(fat, c, 0xFFFF)?;
+            return Ok(c);
+        }
+    }
+    Err(FatError::NoSpace)
+}
+
+/// Free a cluster in a FAT16 table (sets entry to `0`).
+pub fn fat16_free(fat: &mut [u8], cluster: u32) -> Result<(), FatError> {
+    if cluster < 2 { return Err(FatError::Corrupt); }
+    fat16_set(fat, cluster, 0)
+}
+
+/// VFAT LFN short-name checksum over an 11-byte 8.3 directory name.
+pub fn lfn_checksum(short: &[u8; 11]) -> u8 {
+    let mut sum = 0u8;
+    for &b in short {
+        sum = ((sum & 1) << 7).wrapping_add(sum >> 1).wrapping_add(b);
+    }
+    sum
+}
+
+/// Encode a UTF-8 filename into VFAT LFN 32-byte directory entries (on-disk reverse order).
+pub fn encode_lfn_entries(name: &str, short: &[u8; 11]) -> Result<Vec<[u8; 32]>, FatError> {
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains('\0') {
+        return Err(FatError::BadName);
+    }
+    let units: Vec<u16> = name.encode_utf16().collect();
+    if units.len() > 255 { return Err(FatError::BadName); }
+    let csum = lfn_checksum(short);
+    let count = units.len().div_ceil(13);
+    let mut out = Vec::with_capacity(count);
+    for seq in (1..=count).rev() {
+        let mut e = [0u8; 32];
+        e[0] = (seq as u8) | if seq == count { 0x40 } else { 0 };
+        e[11] = 0x0F;
+        e[13] = csum;
+        let base = (seq - 1) * 13;
+        let mut chars = [0xFFFFu16; 13];
+        for (i, slot) in chars.iter_mut().enumerate() {
+            let idx = base + i;
+            if idx < units.len() { *slot = units[idx]; }
+            else if idx == units.len() { *slot = 0x0000; }
+        }
+        let mut ci = 0usize;
+        for range in [1..11, 14..26, 28..32] {
+            for chunk in e[range].chunks_exact_mut(2) {
+                chunk.copy_from_slice(&chars[ci].to_le_bytes());
+                ci += 1;
+            }
+        }
+        out.push(e);
+    }
+    Ok(out)
+}
+
+/// Decode VFAT LFN 32-byte entries (in on-disk reverse order) and verify checksum & sequence.
+pub fn decode_lfn_entries(entries: &[[u8; 32]], short: &[u8; 11]) -> Result<String, FatError> {
+    if entries.is_empty() || entries.len() > 20 { return Err(FatError::Corrupt); }
+    let expected_csum = lfn_checksum(short);
+    let count = entries.len();
+    let mut units = Vec::with_capacity(count * 13);
+    for (idx, e) in entries.iter().rev().enumerate() {
+        let seq = idx + 1;
+        let expected_ord = (seq as u8) | if seq == count { 0x40 } else { 0 };
+        if e[0] != expected_ord || e[11] != 0x0F || e[12] != 0 || e[13] != expected_csum || e[26] != 0 || e[27] != 0 {
+            return Err(FatError::Corrupt);
+        }
+        for range in [1..11, 14..26, 28..32] {
+            for chunk in e[range].chunks_exact(2) {
+                let u = u16::from_le_bytes([chunk[0], chunk[1]]);
+                if u == 0x0000 || u == 0xFFFF { return Ok(String::from_utf16_lossy(&units)); }
+                units.push(u);
+            }
+        }
+    }
+    Ok(String::from_utf16_lossy(&units))
+}
+
+/// Issue reported by `fsck_fat`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FsckIssue {
+    Cycle(u32),
+    CrossLinked(u32),
+    OutOfRange(u32),
+}
+
+/// Summary of a read-only FAT filesystem consistency check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FsckReport {
+    pub entries: usize,
+    pub clusters: usize,
+    pub issues: Vec<FsckIssue>,
+}
+
+impl FsckReport {
+    pub fn is_clean(&self) -> bool { self.issues.is_empty() }
+}
+
+fn fsck_check_chain(
+    p: &mut dyn Part,
+    v: &Vol,
+    limit: u32,
+    start: u32,
+    owned: &mut alloc::collections::BTreeSet<u32>,
+    issues: &mut Vec<FsckIssue>,
+) -> Result<Vec<u32>, FatError> {
+    let mut chain = Vec::new();
+    if start == 0 { return Ok(chain); }
+    let mut in_chain = alloc::collections::BTreeSet::new();
+    let mut c = start;
+    loop {
+        if c < 2 || c >= limit {
+            issues.push(FsckIssue::OutOfRange(c));
+            break;
+        }
+        if !in_chain.insert(c) {
+            issues.push(FsckIssue::Cycle(c));
+            break;
+        }
+        if !owned.insert(c) {
+            issues.push(FsckIssue::CrossLinked(c));
+        }
+        chain.push(c);
+        let next = v.get(p, c)?;
+        if next >= 0x0FFF_FFF8 { break; }
+        if next == 0 || next == 0x0FFF_FFF7 {
+            issues.push(FsckIssue::OutOfRange(next));
+            break;
+        }
+        c = next;
+    }
+    Ok(chain)
+}
+
+/// Read-only FAT12/16/32 consistency checker: detects cyclic chains, cross-linked
+/// clusters, and out-of-range cluster links across all reachable files and directories.
+pub fn fsck_fat(p: &mut dyn Part, v: &Vol) -> Result<FsckReport, FatError> {
+    use alloc::collections::BTreeSet;
+    let limit = v.clusters.checked_add(2).ok_or(FatError::Corrupt)?;
+    let mut owned = BTreeSet::new();
+    let mut visited_dirs = BTreeSet::new();
+    let mut issues = Vec::new();
+    let mut entries = 0usize;
+
+    let mut stack = vec![v.root];
+    while let Some(dir_cluster) = stack.pop() {
+        if !visited_dirs.insert(dir_cluster) { continue; }
+        let raw = if dir_cluster == 0 && v.bits != 32 {
+            let mut r = rd(p, v.reserved + v.fats * v.fat_size, v.root_sectors as usize)?;
+            r.truncate(v.root_entries * 32);
+            r
+        } else {
+            let ch = fsck_check_chain(p, v, limit, dir_cluster, &mut owned, &mut issues)?;
+            let mut r = Vec::new();
+            for c in ch { r.extend(rd(p, v.clba(c), v.spc as usize)?); }
+            r
+        };
+        for e in raw.chunks_exact(32) {
+            if e[0] == 0 { break; }
+            if e[0] == 0xE5 || e[11] == 0x0F || e[11] & 0x08 != 0 { continue; }
+            if &e[..11] == b".          " || &e[..11] == b"..         " { continue; }
+            entries += 1;
+            let first = (if v.bits == 32 { (u16::from_le_bytes([e[20], e[21]]) as u32) << 16 } else { 0 })
+                | u16::from_le_bytes([e[26], e[27]]) as u32;
+            if e[11] & 0x10 != 0 {
+                if first < 2 || first >= limit { issues.push(FsckIssue::OutOfRange(first)); }
+                else { stack.push(first); }
+            } else {
+                let _ = fsck_check_chain(p, v, limit, first, &mut owned, &mut issues)?;
+            }
+        }
+    }
+    Ok(FsckReport { entries, clusters: owned.len(), issues })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -888,5 +1130,72 @@ mod overwrite_tests {
         assert!(v.overwrite_in_place(&mut p, "HKOS/SLOTS", &[b'c'; 511]).is_err());
         assert!(v.overwrite_in_place(&mut p, "HKOS/MISSING", &[b'c'; 512]).is_err());
         assert_eq!(add_dir(&mut p, &v, "HKOS", "SLOT0001", &[("KERNEL.ELF", &[1])]), Err(FatError::Exists), "slot directories are never replaced");
+    }
+    #[test] fn fat12_and_fat16_table_helpers() {
+        let mut f12 = vec![0u8; 64];
+        fat12_set(&mut f12, 2, 0x345).unwrap();
+        fat12_set(&mut f12, 3, 0xABC).unwrap();
+        assert_eq!(fat12_get(&f12, 2).unwrap(), 0x345);
+        assert_eq!(fat12_get(&f12, 3).unwrap(), 0xABC);
+        let c = fat12_alloc(&mut f12, 8).unwrap();
+        assert_eq!(c, 4);
+        assert_eq!(fat12_get(&f12, 4).unwrap(), 0x0FFF);
+        fat12_free(&mut f12, 4).unwrap();
+        assert_eq!(fat12_get(&f12, 4).unwrap(), 0);
+        assert_eq!(fat12_set(&mut f12, 2, 0x1000), Err(FatError::Corrupt));
+
+        let mut f16 = vec![0u8; 32];
+        fat16_set(&mut f16, 2, 0x1234).unwrap();
+        assert_eq!(fat16_get(&f16, 2).unwrap(), 0x1234);
+        let c16 = fat16_alloc(&mut f16, 4).unwrap();
+        assert_eq!(c16, 3);
+        assert_eq!(fat16_get(&f16, 3).unwrap(), 0xFFFF);
+        fat16_free(&mut f16, 3).unwrap();
+        assert_eq!(fat16_get(&f16, 3).unwrap(), 0);
+    }
+    #[test] fn lfn_encode_decode_and_file_size_guard() {
+        let short = *b"LONGFI~1TXT";
+        let name = "My Long Unicode File Name — Report 2026.txt";
+        let entries = encode_lfn_entries(name, &short).unwrap();
+        assert!(entries.len() >= 3);
+        assert_eq!(decode_lfn_entries(&entries, &short).unwrap(), name);
+        let mut bad = entries.clone();
+        bad[0][13] ^= 1;
+        assert_eq!(decode_lfn_entries(&bad, &short), Err(FatError::Corrupt));
+        assert_eq!(check_fat_file_size(u32::MAX as u64), Ok(u32::MAX));
+        assert_eq!(check_fat_file_size(u32::MAX as u64 + 1), Err(FatError::TooLarge));
+    }
+    #[test] fn fsck_fat_detects_clean_cycle_crosslink_and_oor() {
+        let mut p = blank(); let v = Vol::open(&mut p).unwrap();
+        create_file(&mut p, &v, "", "A.BIN", &[1u8; 1024]).unwrap();
+        create_file(&mut p, &v, "", "B.BIN", &[2u8; 512]).unwrap();
+        let clean = fsck_fat(&mut p, &v).unwrap();
+        assert!(clean.is_clean());
+        assert_eq!(clean.entries, 2);
+
+        // Inject cycle in A.BIN
+        let (_, a_first, _) = v.lookup(&mut p, "A.BIN").unwrap();
+        let a_next = v.get(&mut p, a_first).unwrap();
+        let o_next = (v.reserved * 512 + a_next as u64 * 4) as usize;
+        let saved_next = p.0[o_next..o_next + 4].to_vec();
+        p.0[o_next..o_next + 4].copy_from_slice(&a_first.to_le_bytes());
+        let cyc = fsck_fat(&mut p, &v).unwrap();
+        assert!(cyc.issues.contains(&FsckIssue::Cycle(a_first)));
+        p.0[o_next..o_next + 4].copy_from_slice(&saved_next);
+
+        // Inject cross-link: point B.BIN's cluster to A.BIN's first cluster
+        let (_, b_first, _) = v.lookup(&mut p, "B.BIN").unwrap();
+        let o_b = (v.reserved * 512 + b_first as u64 * 4) as usize;
+        let saved_b = p.0[o_b..o_b + 4].to_vec();
+        p.0[o_b..o_b + 4].copy_from_slice(&a_first.to_le_bytes());
+        let xl = fsck_fat(&mut p, &v).unwrap();
+        assert!(xl.issues.contains(&FsckIssue::CrossLinked(a_first)));
+
+        // Inject out-of-range cluster link
+        let bad_c = v.clusters + 10;
+        p.0[o_b..o_b + 4].copy_from_slice(&bad_c.to_le_bytes());
+        let oor = fsck_fat(&mut p, &v).unwrap();
+        assert!(oor.issues.contains(&FsckIssue::OutOfRange(bad_c)));
+        p.0[o_b..o_b + 4].copy_from_slice(&saved_b);
     }
 }

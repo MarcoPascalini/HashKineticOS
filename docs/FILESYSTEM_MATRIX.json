@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "os": "HashKineticOS",
+  "filesystems": [
+    {
+      "family": "HKFS2",
+      "module": "kernel/src/pure/hkfs2.rs",
+      "read": "supported",
+      "write": "supported",
+      "format": "supported",
+      "fsck": "supported",
+      "status": "production",
+      "notes": "Native persistent OS filesystem with journaling, snapshots, and pools."
+    },
+    {
+      "family": "FAT12",
+      "module": "kernel/src/pure/fat32w.rs",
+      "read": "supported",
+      "write": "experimental_exclusive",
+      "format": "not_implemented",
+      "fsck": "read_only_check",
+      "status": "supported_rw_gated",
+      "notes": "Read-only by default; exclusive offline/legacy write via open_legacy_write, packed 12-bit helpers, fsck_fat."
+    },
+    {
+      "family": "FAT16",
+      "module": "kernel/src/pure/fat32w.rs",
+      "read": "supported",
+      "write": "experimental_exclusive",
+      "format": "not_implemented",
+      "fsck": "read_only_check",
+      "status": "supported_rw_gated",
+      "notes": "Read-only by default; exclusive offline/legacy write via open_legacy_write, 16-bit helpers, fsck_fat."
+    },
+    {
+      "family": "FAT32",
+      "module": "kernel/src/pure/fat32w.rs",
+      "read": "supported",
+      "write": "supported",
+      "format": "not_implemented",
+      "fsck": "read_only_check",
+      "status": "production_esp_and_rw",
+      "notes": "Shared-ESP add_dir, exclusive R/W, VFAT LFN encode/decode, 4 GiB-1 size guard, fsck_fat."
+    },
+    {
+      "family": "exFAT",
+      "module": "kernel/src/pure/exfat.rs",
+      "read": "supported",
+      "write": "supported_clean_only",
+      "format": "supported",
+      "fsck": "boot_checksum_only",
+      "status": "native_pure_module",
+      "notes": "Pure no_std boot checksum verifier, dirty-volume write refusal, allocation bitmap, UTF-16LE entry sets, format_exfat, R/W."
+    },
+    {
+      "family": "NTFS",
+      "module": "kernel/src/pure/ntfs_api.rs",
+      "read": "supported",
+      "write": "gated_resident_test_only",
+      "format": "not_implemented",
+      "fsck": "preflight_validation",
+      "status": "read_plus_gated_experimental",
+      "notes": "Native read + validation; writes gated behind default-off Cargo feature and opt-in HKOS journal for same-size resident fixtures only."
+    },
+    {
+      "family": "ext2",
+      "module": "kernel/src/pure/linuxfs.rs",
+      "read": "supported",
+      "write": "not_implemented",
+      "format": "not_implemented",
+      "fsck": "not_implemented",
+      "status": "read_only",
+      "notes": "Read-only Linux ext2 support."
+    },
+    {
+      "family": "ext3",
+      "module": "kernel/src/pure/linuxfs.rs",
+      "read": "supported",
+      "write": "not_implemented",
+      "format": "not_implemented",
+      "fsck": "not_implemented",
+      "status": "read_only",
+      "notes": "Read-only Linux ext3 support."
+    },
+    {
+      "family": "ext4",
+      "module": "kernel/src/pure/linuxfs.rs",
+      "read": "supported",
+      "write": "gated_disposable_test_only",
+      "format": "not_implemented",
+      "fsck": "not_implemented",
+      "status": "read_plus_gated_experimental",
+      "notes": "Native no_std ext4 read; kernel writes gated by disposable-UUID test feature with reserved redo trailer."
+    },
+    {
+      "family": "Btrfs",
+      "module": "kernel/src/pure/foreignfs.rs",
+      "read": "probe_only",
+      "write": "not_implemented",
+      "format": "not_implemented",
+      "fsck": "not_implemented",
+      "status": "planned",
+      "notes": "Superblock magic detection only; full B-tree reader not yet implemented."
+    },
+    {
+      "family": "XFS",
+      "module": "kernel/src/pure/foreignfs.rs",
+      "read": "probe_only",
+      "write": "not_implemented",
+      "format": "not_implemented",
+      "fsck": "not_implemented",
+      "status": "planned",
+      "notes": "Superblock magic detection only; AG/B-tree reader not yet implemented."
+    },
+    {
+      "family": "HFS+",
+      "module": "kernel/src/pure/foreignfs.rs",
+      "read": "probe_only",
+      "write": "not_implemented",
+      "format": "not_implemented",
+      "fsck": "not_implemented",
+      "status": "planned",
+      "notes": "Volume header detection only; catalog B-tree reader not yet implemented."
+    },
+    {
+      "family": "APFS",
+      "module": "kernel/src/pure/foreignfs.rs",
+      "read": "probe_only",
+      "write": "not_implemented",
+      "format": "not_implemented",
+      "fsck": "not_implemented",
+      "status": "planned",
+      "notes": "NXSB container superblock detection only; object map reader not yet implemented."
+    },
+    {
+      "family": "ISO9660/Joliet/RR",
+      "module": "tools/mkiso",
+      "read": "probe_only",
+      "write": "image_builder_only",
+      "format": "image_builder_only",
+      "fsck": "not_implemented",
+      "status": "planned_kernel_reader",
+      "notes": "Host ISO builder in tools/mkiso; native kernel ISO9660/Joliet/Rock Ridge reader planned."
+    },
+    {
+      "family": "UDF",
+      "module": "kernel/src/pure/foreignfs.rs",
+      "read": "probe_only",
+      "write": "not_implemented",
+      "format": "not_implemented",
+      "fsck": "not_implemented",
+      "status": "planned",
+      "notes": "Optical/removable UDF descriptor detection only; full reader not yet implemented."
+    }
+  ]
+}
