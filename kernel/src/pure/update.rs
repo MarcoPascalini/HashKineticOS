@@ -6,6 +6,12 @@ use alloc::string::String;
 
 pub use hkos_boot::slots::{Version, Slots, TRIAL_BOOTS, dir_name};
 
+/// Official HashKineticOS website URL.
+pub const OFFICIAL_WEBSITE: &str = "https://hashkinetic.com";
+
+/// Default HTTPS base URL for signed automatic OS updates.
+pub const DEFAULT_UPDATE_BASE_URL: &str = "https://hashkinetic.com/updates/";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manifest { pub version: Version, pub channel: String, pub image_sha256: [u8; 32], pub image_size: u64, pub needs_restart: bool }
 #[derive(Debug, PartialEq, Eq)]
@@ -159,6 +165,100 @@ impl AbBootTracker {
     }
 }
 
+/// Signed remote update manifest fetched from [`DEFAULT_UPDATE_BASE_URL`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteUpdateManifest {
+    pub url: String,
+    pub version: Version,
+    pub channel: String,
+    pub sha256: [u8; 32],
+    pub size_bytes: u64,
+    pub ed25519_sig: [u8; 64],
+}
+
+/// Errors returned by [`AutoUpdateChecker::evaluate`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoUpdateError {
+    UntrustedUrl,
+    WrongChannel,
+    Downgrade,
+    MissingSignature,
+    MissingSha256,
+    InvalidSize,
+}
+
+/// A/B staging verdict returned by [`AutoUpdateChecker::evaluate`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AutoUpdateVerdict {
+    UpToDate,
+    StageToSlot {
+        target_slot: u8,
+        version: Version,
+        url: String,
+    },
+}
+
+/// Automatic update policy checker enforcing HTTPS-only official origin,
+/// anti-downgrade, non-empty Ed25519 + SHA-256 metadata, and A/B slot staging.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AutoUpdateChecker {
+    base_url: String,
+    channel: String,
+    installed: Version,
+    highest_confirmed: Version,
+    active_slot: u8,
+}
+
+impl AutoUpdateChecker {
+    pub fn new(channel: &str, installed: Version, highest_confirmed: Version, active_slot: u8) -> Self {
+        Self {
+            base_url: String::from(DEFAULT_UPDATE_BASE_URL),
+            channel: String::from(channel),
+            installed,
+            highest_confirmed,
+            active_slot: active_slot & 1,
+        }
+    }
+
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    pub fn evaluate(&self, manifest: &RemoteUpdateManifest) -> Result<AutoUpdateVerdict, AutoUpdateError> {
+        if !manifest.url.starts_with(DEFAULT_UPDATE_BASE_URL)
+            || manifest.url.len() <= DEFAULT_UPDATE_BASE_URL.len()
+            || manifest.url.contains("..")
+            || manifest.url.bytes().any(|b| b <= 0x20 || b >= 0x7f)
+        {
+            return Err(AutoUpdateError::UntrustedUrl);
+        }
+        if manifest.channel != self.channel {
+            return Err(AutoUpdateError::WrongChannel);
+        }
+        if manifest.version < self.installed || manifest.version < self.highest_confirmed {
+            return Err(AutoUpdateError::Downgrade);
+        }
+        if manifest.version == self.installed {
+            return Ok(AutoUpdateVerdict::UpToDate);
+        }
+        if manifest.ed25519_sig.iter().all(|&b| b == 0) {
+            return Err(AutoUpdateError::MissingSignature);
+        }
+        if manifest.sha256.iter().all(|&b| b == 0) {
+            return Err(AutoUpdateError::MissingSha256);
+        }
+        if manifest.size_bytes == 0 {
+            return Err(AutoUpdateError::InvalidSize);
+        }
+        let target_slot = if self.active_slot == 0 { 1 } else { 0 };
+        Ok(AutoUpdateVerdict::StageToSlot {
+            target_slot,
+            version: manifest.version,
+            url: manifest.url.clone(),
+        })
+    }
+}
+
 #[cfg(test)] mod tests {
     use super::*;
     use ed25519_dalek::{SigningKey, Signer};
@@ -251,5 +351,82 @@ impl AbBootTracker {
         assert_eq!(tracker.active_slot(), 1);
         assert_eq!(tracker.active_version(), Version(0, 3, 0));
         assert_eq!(tracker.record_boot_attempt(), BootAttemptOutcome::HealthyActive(1));
+    }
+
+    #[test]
+    fn auto_update_checker_enforces_official_https_signature_and_ab_staging() {
+        assert_eq!(OFFICIAL_WEBSITE, "https://hashkinetic.com");
+        assert_eq!(DEFAULT_UPDATE_BASE_URL, "https://hashkinetic.com/updates/");
+
+        let checker = AutoUpdateChecker::new("stable", Version(0, 2, 0), Version(0, 2, 0), 0);
+        assert_eq!(checker.base_url(), DEFAULT_UPDATE_BASE_URL);
+
+        let valid = RemoteUpdateManifest {
+            url: String::from("https://hashkinetic.com/updates/hkos-0.3.0.img"),
+            version: Version(0, 3, 0),
+            channel: String::from("stable"),
+            sha256: [0xAB; 32],
+            size_bytes: 64 * 1024 * 1024,
+            ed25519_sig: [0xCD; 64],
+        };
+        assert_eq!(
+            checker.evaluate(&valid),
+            Ok(AutoUpdateVerdict::StageToSlot {
+                target_slot: 1,
+                version: Version(0, 3, 0),
+                url: valid.url.clone(),
+            })
+        );
+
+        let checker_slot1 = AutoUpdateChecker::new("stable", Version(0, 2, 0), Version(0, 2, 0), 1);
+        assert_eq!(
+            checker_slot1.evaluate(&valid),
+            Ok(AutoUpdateVerdict::StageToSlot {
+                target_slot: 0,
+                version: Version(0, 3, 0),
+                url: valid.url.clone(),
+            })
+        );
+
+        // Non-HTTPS, foreign host, and traversal URLs are refused.
+        for bad_url in [
+            "http://hashkinetic.com/updates/hkos-0.3.0.img",
+            "https://evil.example/updates/hkos-0.3.0.img",
+            "https://hashkinetic.com/updates/",
+            "https://hashkinetic.com/updates/../secret.img",
+        ] {
+            let mut m = valid.clone();
+            m.url = String::from(bad_url);
+            assert_eq!(checker.evaluate(&m), Err(AutoUpdateError::UntrustedUrl));
+        }
+
+        // Same version -> UpToDate; downgrade or below highest_confirmed -> Downgrade.
+        let mut same = valid.clone();
+        same.version = Version(0, 2, 0);
+        assert_eq!(checker.evaluate(&same), Ok(AutoUpdateVerdict::UpToDate));
+
+        let mut older = valid.clone();
+        older.version = Version(0, 1, 9);
+        assert_eq!(checker.evaluate(&older), Err(AutoUpdateError::Downgrade));
+
+        let rolled_back = AutoUpdateChecker::new("stable", Version(0, 2, 0), Version(0, 4, 0), 0);
+        assert_eq!(rolled_back.evaluate(&valid), Err(AutoUpdateError::Downgrade));
+
+        // Channel, signature, SHA-256, and size checks.
+        let mut bad_ch = valid.clone();
+        bad_ch.channel = String::from("beta");
+        assert_eq!(checker.evaluate(&bad_ch), Err(AutoUpdateError::WrongChannel));
+
+        let mut no_sig = valid.clone();
+        no_sig.ed25519_sig = [0; 64];
+        assert_eq!(checker.evaluate(&no_sig), Err(AutoUpdateError::MissingSignature));
+
+        let mut no_sha = valid.clone();
+        no_sha.sha256 = [0; 32];
+        assert_eq!(checker.evaluate(&no_sha), Err(AutoUpdateError::MissingSha256));
+
+        let mut zero_sz = valid;
+        zero_sz.size_bytes = 0;
+        assert_eq!(checker.evaluate(&zero_sz), Err(AutoUpdateError::InvalidSize));
     }
 }

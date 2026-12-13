@@ -559,6 +559,122 @@ impl DriverBroker {
     }
 }
 
+/// PCI hardware device discovered during boot-time enumeration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DetectedDevice {
+    pub addr: PciAddress,
+    pub vendor_id: u16,
+    pub device_id: u16,
+    pub class: u8,
+    pub subclass: u8,
+    pub prog_if: u8,
+    pub is_new_hardware: bool,
+}
+
+/// Catalog entry for a Linux KPI driver package.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinuxDriverEntry {
+    pub driver: String,
+    pub package: String,
+    pub open_source: bool,
+    pub rule: DriverMatchRule,
+}
+
+/// Boot-time automatic driver resolution decision for a detected device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AutoDriverAction {
+    KeepInstalled { driver: String, family: DriverFamily },
+    InstallLinuxOpenSource { driver: String, package: String },
+    BindCompatibleFallback { driver: String, class_label: &'static str },
+    Unsupported,
+}
+
+/// Boot-time hardware detector and automatic driver resolver.
+pub struct AutoDriverResolver;
+
+impl AutoDriverResolver {
+    /// Resolve boot-time driver actions for all detected PCI devices:
+    /// 1. Keep any already-installed driver binding in `installed`.
+    /// 2. Select the most specific free/open-source Linux KPI driver from `linux_catalog`.
+    /// 3. Fall back to a safe class-compatible generic driver when no exact driver exists.
+    /// 4. Refuse unknown/unsupported device classes with `AutoDriverAction::Unsupported`.
+    pub fn resolve_on_boot(
+        detected: &[DetectedDevice],
+        installed: &DriverBroker,
+        linux_catalog: &[LinuxDriverEntry],
+    ) -> Vec<(PciAddress, AutoDriverAction)> {
+        let mut plan = Vec::with_capacity(detected.len());
+        for dev in detected {
+            let action = if let Some(binding) = installed.get(dev.addr) {
+                AutoDriverAction::KeepInstalled {
+                    driver: binding.driver.clone(),
+                    family: binding.family,
+                }
+            } else if let Some(entry) = Self::best_open_source_linux(dev, linux_catalog) {
+                AutoDriverAction::InstallLinuxOpenSource {
+                    driver: entry.driver.clone(),
+                    package: entry.package.clone(),
+                }
+            } else if let Some((driver, class_label)) =
+                Self::compatible_fallback(dev.class, dev.subclass, dev.prog_if)
+            {
+                AutoDriverAction::BindCompatibleFallback {
+                    driver: String::from(driver),
+                    class_label,
+                }
+            } else {
+                AutoDriverAction::Unsupported
+            };
+            plan.push((dev.addr, action));
+        }
+        plan
+    }
+
+    fn best_open_source_linux<'a>(
+        dev: &DetectedDevice,
+        linux_catalog: &'a [LinuxDriverEntry],
+    ) -> Option<&'a LinuxDriverEntry> {
+        let mut best: Option<&'a LinuxDriverEntry> = None;
+        for entry in linux_catalog {
+            if !entry.open_source
+                || !entry.rule.matches(dev.vendor_id, dev.device_id, dev.class, dev.subclass)
+            {
+                continue;
+            }
+            let replace = match best {
+                None => true,
+                Some(cur) => {
+                    let cand_spec = entry.rule.specificity();
+                    let cur_spec = cur.rule.specificity();
+                    cand_spec > cur_spec || (cand_spec == cur_spec && entry.driver < cur.driver)
+                }
+            };
+            if replace {
+                best = Some(entry);
+            }
+        }
+        best
+    }
+
+    /// Safe class-compatible generic fallback drivers for standard PCI classes.
+    pub const fn compatible_fallback(
+        class: u8,
+        subclass: u8,
+        prog_if: u8,
+    ) -> Option<(&'static str, &'static str)> {
+        match (class, subclass, prog_if) {
+            (0x01, 0x06, 0x01) => Some(("ahci_generic", "AHCI")),
+            (0x01, 0x08, 0x02) => Some(("nvme_generic", "NVMe")),
+            (0x0c, 0x03, 0x30) => Some(("xhci_generic", "xHCI")),
+            (0x09, _, _) => Some(("hid_generic", "HID")),
+            (0x04, 0x03, _) => Some(("hda_generic", "HDA")),
+            (0x03, 0x00, _) => Some(("drm_gop_generic", "DRM-GOP")),
+            (0x02, 0x00, _) => Some(("nic_generic", "generic-NIC")),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModuleElfSummary {
     pub sections: u16,
@@ -759,5 +875,163 @@ mod tests {
         let cands3 = [linux_b, linux_a];
         let winner3 = DriverBroker::arbitrate_candidates(&cands3, 0x8086, 0x100e, 0x02, 0x00).unwrap();
         assert_eq!(winner3.driver, "linux_a");
+    }
+
+    #[test]
+    fn auto_driver_resolver_boot_policies() {
+        let mut installed = DriverBroker::new();
+        let addr_installed = PciAddress { bus: 0, device: 1, function: 0 };
+        let addr_new_linux = PciAddress { bus: 0, device: 2, function: 0 };
+        let addr_fallback_nvme = PciAddress { bus: 0, device: 3, function: 0 };
+        let addr_fallback_xhci = PciAddress { bus: 0, device: 4, function: 0 };
+        let addr_unknown = PciAddress { bus: 0, device: 5, function: 0 };
+
+        let bar = [PciBarRange { bar_index: 0, base: 0xf100_0000, size: 0x4000 }];
+        installed
+            .bind_device(
+                addr_installed,
+                "hk_e1000",
+                DriverFamily::Native,
+                &bar,
+                Some(33),
+                IommuPolicy::HardwareIsolated { domain_id: 1 },
+            )
+            .unwrap();
+
+        let catalog = [
+            LinuxDriverEntry {
+                driver: String::from("closed_gpu_blob"),
+                package: String::from("linux-drv-closed"),
+                open_source: false,
+                rule: DriverMatchRule {
+                    vendor_id: Some(0x10de),
+                    device_id: Some(0x2684),
+                    class: Some(0x03),
+                    subclass: Some(0x00),
+                },
+            },
+            LinuxDriverEntry {
+                driver: String::from("nouveau"),
+                package: String::from("linux-drv-nouveau"),
+                open_source: true,
+                rule: DriverMatchRule {
+                    vendor_id: Some(0x10de),
+                    device_id: Some(0x2684),
+                    class: Some(0x03),
+                    subclass: Some(0x00),
+                },
+            },
+            LinuxDriverEntry {
+                driver: String::from("e1000e"),
+                package: String::from("linux-drv-e1000e"),
+                open_source: true,
+                rule: DriverMatchRule {
+                    vendor_id: Some(0x8086),
+                    device_id: Some(0x100e),
+                    class: Some(0x02),
+                    subclass: Some(0x00),
+                },
+            },
+        ];
+
+        let detected = [
+            DetectedDevice {
+                addr: addr_installed,
+                vendor_id: 0x8086,
+                device_id: 0x100e,
+                class: 0x02,
+                subclass: 0x00,
+                prog_if: 0x00,
+                is_new_hardware: false,
+            },
+            DetectedDevice {
+                addr: addr_new_linux,
+                vendor_id: 0x10de,
+                device_id: 0x2684,
+                class: 0x03,
+                subclass: 0x00,
+                prog_if: 0x00,
+                is_new_hardware: true,
+            },
+            DetectedDevice {
+                addr: addr_fallback_nvme,
+                vendor_id: 0x144d,
+                device_id: 0xa80a,
+                class: 0x01,
+                subclass: 0x08,
+                prog_if: 0x02,
+                is_new_hardware: true,
+            },
+            DetectedDevice {
+                addr: addr_fallback_xhci,
+                vendor_id: 0x1b21,
+                device_id: 0x2142,
+                class: 0x0c,
+                subclass: 0x03,
+                prog_if: 0x30,
+                is_new_hardware: true,
+            },
+            DetectedDevice {
+                addr: addr_unknown,
+                vendor_id: 0xdead,
+                device_id: 0xbeef,
+                class: 0xff,
+                subclass: 0x00,
+                prog_if: 0x00,
+                is_new_hardware: true,
+            },
+        ];
+
+        let plan = AutoDriverResolver::resolve_on_boot(&detected, &installed, &catalog);
+        assert_eq!(plan.len(), 5);
+        assert_eq!(
+            plan[0],
+            (
+                addr_installed,
+                AutoDriverAction::KeepInstalled {
+                    driver: String::from("hk_e1000"),
+                    family: DriverFamily::Native,
+                }
+            )
+        );
+        assert_eq!(
+            plan[1],
+            (
+                addr_new_linux,
+                AutoDriverAction::InstallLinuxOpenSource {
+                    driver: String::from("nouveau"),
+                    package: String::from("linux-drv-nouveau"),
+                }
+            )
+        );
+        assert_eq!(
+            plan[2],
+            (
+                addr_fallback_nvme,
+                AutoDriverAction::BindCompatibleFallback {
+                    driver: String::from("nvme_generic"),
+                    class_label: "NVMe",
+                }
+            )
+        );
+        assert_eq!(
+            plan[3],
+            (
+                addr_fallback_xhci,
+                AutoDriverAction::BindCompatibleFallback {
+                    driver: String::from("xhci_generic"),
+                    class_label: "xHCI",
+                }
+            )
+        );
+        assert_eq!(plan[4], (addr_unknown, AutoDriverAction::Unsupported));
+
+        // Verify remaining class-compatible fallbacks.
+        assert_eq!(AutoDriverResolver::compatible_fallback(0x01, 0x06, 0x01), Some(("ahci_generic", "AHCI")));
+        assert_eq!(AutoDriverResolver::compatible_fallback(0x09, 0x00, 0x00), Some(("hid_generic", "HID")));
+        assert_eq!(AutoDriverResolver::compatible_fallback(0x04, 0x03, 0x00), Some(("hda_generic", "HDA")));
+        assert_eq!(AutoDriverResolver::compatible_fallback(0x03, 0x00, 0x00), Some(("drm_gop_generic", "DRM-GOP")));
+        assert_eq!(AutoDriverResolver::compatible_fallback(0x02, 0x00, 0x00), Some(("nic_generic", "generic-NIC")));
+        assert_eq!(AutoDriverResolver::compatible_fallback(0xfe, 0x00, 0x00), None);
     }
 }

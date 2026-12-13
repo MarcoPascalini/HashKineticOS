@@ -872,6 +872,38 @@ impl AppLifecycleManager {
     }
 }
 
+/// Queue and install a curated initial bundle of `(id, version, sha256_hex, format)` items
+/// into `AppLifecycleManager`, rejecting duplicate IDs and invalid/zero SHA-256 hashes before mutating.
+pub fn plan_initial_bundle_install(
+    mgr: &mut AppLifecycleManager,
+    items: &[(&str, &str, &str, PackageFormat)],
+) -> Result<Vec<RollbackRecord>, LifecycleError> {
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut validated: Vec<(&str, &str, [u8; 32], PackageFormat)> = Vec::with_capacity(items.len());
+    for &(id, version, sha256_hex, format) in items {
+        SandboxPolicy::default_for_app(id).map_err(|_| LifecycleError::InvalidPackageId)?;
+        if version.is_empty() {
+            return Err(LifecycleError::InvalidPackageId);
+        }
+        if !seen.insert(id) || mgr.get(id).is_some() {
+            return Err(LifecycleError::AlreadyInstalled);
+        }
+        let hash = hex32(sha256_hex).ok_or(LifecycleError::HashMismatch)?;
+        if hash == [0u8; 32] {
+            return Err(LifecycleError::HashMismatch);
+        }
+        validated.push((id, version, hash, format));
+    }
+
+    let mut records = Vec::with_capacity(validated.len());
+    for (id, version, hash, format) in validated {
+        let ep = alloc::format!("/var/lib/hk/sandboxes/{}/bin/{}", id, id);
+        let rb = mgr.install(id, version, format, AppKind::Application, &hash, &hash, &ep)?;
+        records.push(rb);
+    }
+    Ok(records)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1116,5 +1148,71 @@ Package: old\nVersion: 1\nDepends: libc6 (>= 9.0)\n";
         let removed = mgr.uninstall("office").unwrap();
         assert_eq!(removed.format, PackageFormat::Msi);
         assert_eq!(mgr.launch("office"), Err(LifecycleError::NotInstalled));
+    }
+
+    #[test]
+    fn initial_foss_bundle_install_queues_valid_and_rejects_dups_or_bad_hashes() {
+        let mut mgr = AppLifecycleManager::new();
+        let h_vlc = "11".repeat(32);
+        let h_ff = "22".repeat(32);
+        let h_zero = "00".repeat(32);
+
+        // Invalid hex hash rejected without mutating manager
+        assert_eq!(
+            plan_initial_bundle_install(
+                &mut mgr,
+                &[
+                    ("vlc", "3.0.21", &h_vlc, PackageFormat::Deb),
+                    ("firefox", "128.0", "not-a-valid-sha256", PackageFormat::Deb),
+                ],
+            ),
+            Err(LifecycleError::HashMismatch)
+        );
+        assert!(mgr.get("vlc").is_none());
+
+        // All-zero hash rejected
+        assert_eq!(
+            plan_initial_bundle_install(
+                &mut mgr,
+                &[("vlc", "3.0.21", &h_zero, PackageFormat::Deb)],
+            ),
+            Err(LifecycleError::HashMismatch)
+        );
+
+        // Duplicate id within the bundle rejected without partial install
+        assert_eq!(
+            plan_initial_bundle_install(
+                &mut mgr,
+                &[
+                    ("vlc", "3.0.21", &h_vlc, PackageFormat::Deb),
+                    ("vlc", "3.0.21", &h_ff, PackageFormat::Deb),
+                ],
+            ),
+            Err(LifecycleError::AlreadyInstalled)
+        );
+        assert!(mgr.get("vlc").is_none());
+
+        // Valid bundle installs cleanly with committed rollback records
+        let recs = plan_initial_bundle_install(
+            &mut mgr,
+            &[
+                ("vlc", "3.0.21", &h_vlc, PackageFormat::Deb),
+                ("firefox", "128.0", &h_ff, PackageFormat::Deb),
+            ],
+        )
+        .unwrap();
+        assert_eq!(recs.len(), 2);
+        assert_eq!(recs[0].state, RollbackState::Committed);
+        assert_eq!(mgr.get("vlc").unwrap().version, "3.0.21");
+        assert_eq!(mgr.get("firefox").unwrap().sha256, [0x22; 32]);
+
+        // Re-installing an already-installed bundle item is rejected
+        assert_eq!(
+            plan_initial_bundle_install(
+                &mut mgr,
+                &[("vlc", "3.0.21", &h_vlc, PackageFormat::Deb)],
+            ),
+            Err(LifecycleError::AlreadyInstalled)
+        );
     }
 }

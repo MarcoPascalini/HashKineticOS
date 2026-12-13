@@ -10,6 +10,17 @@ use alloc::{collections::BTreeMap, string::String, vec::Vec};
 /// Maximum length of a sanitized download filename in bytes.
 pub const MAX_DOWNLOAD_FILENAME_LEN: usize = 128;
 
+/// Official HashKineticOS website URL (default browser homepage).
+pub const OFFICIAL_OS_WEBSITE: &str = "https://hashkinetic.com";
+
+/// Returns the validated HTTPS security `Origin` for [`OFFICIAL_OS_WEBSITE`].
+pub fn default_homepage_origin() -> Origin {
+    let origin = Origin::parse(OFFICIAL_OS_WEBSITE)
+        .expect("OFFICIAL_OS_WEBSITE must be a valid HTTPS origin");
+    debug_assert!(origin.is_secure());
+    origin
+}
+
 /// Errors returned by origin parsing, tab sandboxing, and broker policy gates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SandboxError {
@@ -472,5 +483,17 @@ mod tests {
             broker.request_download(&tab, "...", true),
             Err(SandboxError::InvalidDownloadFilename)
         );
+    }
+
+    #[test]
+    fn official_os_website_homepage_origin_is_validated_https() {
+        assert_eq!(OFFICIAL_OS_WEBSITE, "https://hashkinetic.com");
+        let home = default_homepage_origin();
+        assert_eq!(home.scheme, Scheme::Https);
+        assert_eq!(home.host, "hashkinetic.com");
+        assert_eq!(home.port, 443);
+        assert!(home.is_secure());
+        let tab = TabProcess::spawn(99, home.clone(), TabSandboxCaps::isolated(4096, true)).unwrap();
+        assert_eq!(tab.check_navigation(&home), Ok(()));
     }
 }

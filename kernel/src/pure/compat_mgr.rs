@@ -603,6 +603,87 @@ pub fn lookup_app_profile(id: &str) -> Option<AppProfile> {
     builtin_app_catalog().into_iter().find(|p| p.id == id)
 }
 
+/// Curated, license-audited free/open-source application entry for the initial user bundle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FossBundleEntry {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub license: &'static str,
+    pub upstream_url: &'static str,
+    pub package_source: PackageSource,
+    pub install_on_first_boot: bool,
+}
+
+/// Default initial FOSS software bundle for regular users (all OSI-approved licenses).
+pub fn default_initial_foss_bundle() -> Vec<FossBundleEntry> {
+    vec![
+        FossBundleEntry {
+            id: "vlc",
+            name: "VLC media player",
+            license: "GPL-2.0-or-later",
+            upstream_url: "https://www.videolan.org/vlc/",
+            package_source: PackageSource::DebianApt,
+            install_on_first_boot: true,
+        },
+        FossBundleEntry {
+            id: "firefox",
+            name: "Mozilla Firefox",
+            license: "MPL-2.0",
+            upstream_url: "https://www.mozilla.org/firefox/",
+            package_source: PackageSource::DebianApt,
+            install_on_first_boot: true,
+        },
+        FossBundleEntry {
+            id: "thunderbird",
+            name: "Mozilla Thunderbird",
+            license: "MPL-2.0",
+            upstream_url: "https://www.thunderbird.net/",
+            package_source: PackageSource::DebianApt,
+            install_on_first_boot: true,
+        },
+        FossBundleEntry {
+            id: "openoffice",
+            name: "Apache OpenOffice",
+            license: "Apache-2.0",
+            upstream_url: "https://www.openoffice.org/",
+            package_source: PackageSource::DebianApt,
+            install_on_first_boot: true,
+        },
+        FossBundleEntry {
+            id: "mc",
+            name: "Midnight Commander",
+            license: "GPL-3.0-or-later",
+            upstream_url: "https://midnight-commander.org/",
+            package_source: PackageSource::DebianApt,
+            install_on_first_boot: true,
+        },
+        FossBundleEntry {
+            id: "gimp",
+            name: "GIMP",
+            license: "GPL-3.0-or-later",
+            upstream_url: "https://www.gimp.org/",
+            package_source: PackageSource::DebianApt,
+            install_on_first_boot: true,
+        },
+        FossBundleEntry {
+            id: "p7zip",
+            name: "7-Zip / p7zip",
+            license: "LGPL-2.1",
+            upstream_url: "https://www.7-zip.org/",
+            package_source: PackageSource::DebianApt,
+            install_on_first_boot: true,
+        },
+        FossBundleEntry {
+            id: "htop",
+            name: "htop",
+            license: "GPL-2.0-or-later",
+            upstream_url: "https://htop.dev/",
+            package_source: PackageSource::DebianApt,
+            install_on_first_boot: true,
+        },
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -761,5 +842,55 @@ mod tests {
         assert_eq!(pkgs.package_source, PackageSource::HkRepo);
         assert_eq!(pkgs.readiness, Readiness::Supported);
         assert!(lookup_app_profile("nonexistent-app").is_none());
+    }
+
+    #[test]
+    fn default_initial_foss_bundle_is_license_audited_and_complete() {
+        let bundle = default_initial_foss_bundle();
+        assert_eq!(bundle.len(), 8);
+
+        let osi_licenses = [
+            "GPL-2.0-or-later",
+            "GPL-3.0-or-later",
+            "MPL-2.0",
+            "Apache-2.0",
+            "LGPL-2.1",
+        ];
+        let mut seen = alloc::collections::BTreeSet::new();
+        for entry in &bundle {
+            assert!(!entry.id.is_empty());
+            assert!(seen.insert(entry.id), "duplicate bundle id: {}", entry.id);
+            assert!(!entry.name.is_empty());
+            assert!(!entry.license.is_empty());
+            assert!(
+                osi_licenses.contains(&entry.license),
+                "unexpected non-OSI license {} for {}",
+                entry.license,
+                entry.id
+            );
+            assert!(entry.upstream_url.starts_with("https://"));
+            assert!(matches!(
+                entry.package_source,
+                PackageSource::HkRepo
+                    | PackageSource::DebianApt
+                    | PackageSource::WindowsInstaller
+                    | PackageSource::PortableArchive
+            ));
+            assert!(entry.install_on_first_boot);
+        }
+
+        for (id, lic) in [
+            ("vlc", "GPL-2.0-or-later"),
+            ("firefox", "MPL-2.0"),
+            ("thunderbird", "MPL-2.0"),
+            ("openoffice", "Apache-2.0"),
+            ("mc", "GPL-3.0-or-later"),
+            ("gimp", "GPL-3.0-or-later"),
+            ("p7zip", "LGPL-2.1"),
+            ("htop", "GPL-2.0-or-later"),
+        ] {
+            let e = bundle.iter().find(|e| e.id == id).expect("missing bundle entry");
+            assert_eq!(e.license, lic);
+        }
     }
 }
