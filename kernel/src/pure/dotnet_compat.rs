@@ -92,6 +92,73 @@ pub struct TargetFramework {
     pub patch: u16,
 }
 
+/// Canonical .NET Target Framework profiles for ST-NET-03 / ST-NET-04.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetFrameworkKind {
+    Net8,
+    Net9,
+    Net48,
+}
+
+impl TargetFrameworkKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Net8 => "net8.0",
+            Self::Net9 => "net9.0",
+            Self::Net48 => "net48",
+        }
+    }
+
+    pub fn to_target_framework(self) -> TargetFramework {
+        match self {
+            Self::Net8 => TargetFramework::NET8,
+            Self::Net9 => TargetFramework::NET9,
+            Self::Net48 => TargetFramework::NET48,
+        }
+    }
+
+    pub fn from_tfm(tfm: &str) -> Option<Self> {
+        let parsed = parse_tfm(tfm)?;
+        parsed.kind()
+    }
+}
+
+impl TargetFramework {
+    pub const NET8: Self = Self {
+        family: DotNetRuntimeFamily::CoreClr,
+        major: 8,
+        minor: 0,
+        patch: 0,
+    };
+
+    pub const NET9: Self = Self {
+        family: DotNetRuntimeFamily::CoreClr,
+        major: 9,
+        minor: 0,
+        patch: 0,
+    };
+
+    pub const NET48: Self = Self {
+        family: DotNetRuntimeFamily::FrameworkLegacy,
+        major: 4,
+        minor: 8,
+        patch: 0,
+    };
+
+    pub fn kind(&self) -> Option<TargetFrameworkKind> {
+        match (self.family, self.major, self.minor, self.patch) {
+            (DotNetRuntimeFamily::CoreClr, 8, 0, 0) => Some(TargetFrameworkKind::Net8),
+            (DotNetRuntimeFamily::CoreClr, 9, 0, 0) => Some(TargetFrameworkKind::Net9),
+            (DotNetRuntimeFamily::FrameworkLegacy, 4, 8, 0 | 1) => Some(TargetFrameworkKind::Net48),
+            _ => None,
+        }
+    }
+
+    pub fn moniker(&self) -> Option<&'static str> {
+        self.kind().map(TargetFrameworkKind::as_str)
+    }
+}
+
 /// Support state for a CoreCLR PAL or Windows P/Invoke surface on HKOS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PalSupportState {
@@ -1109,6 +1176,479 @@ impl PInvokeResolver {
     }
 }
 
+// ---------------------------------------------------------------------------
+// ST-NET-03: .NET BCL Capability Probe & CLI Command Plan Validation
+// ---------------------------------------------------------------------------
+
+/// Core .NET Base Class Library (BCL) subsystem categories.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BclSubsystem {
+    FileIo,
+    Networking,
+    Cryptography,
+    ProcessManagement,
+}
+
+/// Readiness status for a BCL subsystem on HKOS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BclCapabilityStatus {
+    Ready,
+    Degraded,
+    Unavailable,
+}
+
+/// Probes and reports HKOS readiness across .NET BCL subsystems
+/// (file I/O, networking, cryptography, process management).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BclCapabilityProbe {
+    pub file_io: BclCapabilityStatus,
+    pub networking: BclCapabilityStatus,
+    pub cryptography: BclCapabilityStatus,
+    pub process_management: BclCapabilityStatus,
+}
+
+impl BclCapabilityProbe {
+    pub const fn new(
+        file_io: BclCapabilityStatus,
+        networking: BclCapabilityStatus,
+        cryptography: BclCapabilityStatus,
+        process_management: BclCapabilityStatus,
+    ) -> Self {
+        Self {
+            file_io,
+            networking,
+            cryptography,
+            process_management,
+        }
+    }
+
+    /// Honest HKOS baseline readiness for BCL subsystems.
+    pub const fn hkos_baseline() -> Self {
+        Self {
+            file_io: BclCapabilityStatus::Ready,
+            networking: BclCapabilityStatus::Degraded,
+            cryptography: BclCapabilityStatus::Ready,
+            process_management: BclCapabilityStatus::Degraded,
+        }
+    }
+
+    pub const fn status_of(&self, sub: BclSubsystem) -> BclCapabilityStatus {
+        match sub {
+            BclSubsystem::FileIo => self.file_io,
+            BclSubsystem::Networking => self.networking,
+            BclSubsystem::Cryptography => self.cryptography,
+            BclSubsystem::ProcessManagement => self.process_management,
+        }
+    }
+
+    pub const fn all_ready(&self) -> bool {
+        matches!(self.file_io, BclCapabilityStatus::Ready)
+            && matches!(self.networking, BclCapabilityStatus::Ready)
+            && matches!(self.cryptography, BclCapabilityStatus::Ready)
+            && matches!(self.process_management, BclCapabilityStatus::Ready)
+    }
+
+    pub const fn ready_count(&self) -> usize {
+        let mut count = 0usize;
+        if matches!(self.file_io, BclCapabilityStatus::Ready) {
+            count += 1;
+        }
+        if matches!(self.networking, BclCapabilityStatus::Ready) {
+            count += 1;
+        }
+        if matches!(self.cryptography, BclCapabilityStatus::Ready) {
+            count += 1;
+        }
+        if matches!(self.process_management, BclCapabilityStatus::Ready) {
+            count += 1;
+        }
+        count
+    }
+
+    /// Return any BCL subsystems that are not `Ready` for a given `dotnet` CLI command.
+    pub fn missing_for_cli(&self, cmd: DotnetCliCommand) -> Vec<BclSubsystem> {
+        let mut missing = Vec::new();
+        if self.file_io != BclCapabilityStatus::Ready {
+            missing.push(BclSubsystem::FileIo);
+        }
+        if self.process_management != BclCapabilityStatus::Ready {
+            missing.push(BclSubsystem::ProcessManagement);
+        }
+        if matches!(cmd, DotnetCliCommand::Publish) && self.cryptography != BclCapabilityStatus::Ready
+        {
+            missing.push(BclSubsystem::Cryptography);
+        }
+        missing
+    }
+}
+
+/// Supported `dotnet` CLI subcommands for ST-NET-03.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DotnetCliCommand {
+    Build,
+    Test,
+    Run,
+    Publish,
+}
+
+impl DotnetCliCommand {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Build => "build",
+            Self::Test => "test",
+            Self::Run => "run",
+            Self::Publish => "publish",
+        }
+    }
+}
+
+/// Validation errors for `DotnetCliPlan`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DotnetCliError {
+    EmptyProjectPath,
+    InvalidPath,
+    UnsupportedTfm,
+    InvalidConfiguration,
+    InvalidArgument,
+    TooManyArguments,
+    IncompatibleOption,
+}
+
+/// Maximum number of extra CLI arguments accepted by `DotnetCliPlan`.
+pub const DOTNET_CLI_MAX_EXTRA_ARGS: usize = 32;
+
+fn validate_cli_project_path(path: &str) -> Result<String, DotnetCliError> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err(DotnetCliError::EmptyProjectPath);
+    }
+    if trimmed.contains('\0') || trimmed.contains('\\') || trimmed.contains('\n') || trimmed.contains('\r')
+    {
+        return Err(DotnetCliError::InvalidPath);
+    }
+    for seg in trimmed.split('/') {
+        if seg == ".." {
+            return Err(DotnetCliError::InvalidPath);
+        }
+    }
+    Ok(String::from(trimmed))
+}
+
+fn validate_cli_arg(arg: &str) -> Result<String, DotnetCliError> {
+    if arg.is_empty() || arg.len() > 256 {
+        return Err(DotnetCliError::InvalidArgument);
+    }
+    for b in arg.bytes() {
+        if b == 0 || b == b'\n' || b == b'\r' || b == b';' || b == b'|' || b == b'&' || b == b'`' || b == b'$' {
+            return Err(DotnetCliError::InvalidArgument);
+        }
+    }
+    Ok(String::from(arg))
+}
+
+/// Validated `dotnet` CLI execution plan (`build`, `test`, `run`, `publish`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DotnetCliPlan {
+    pub command: DotnetCliCommand,
+    pub project_path: String,
+    pub tfm: TargetFramework,
+    pub tfm_kind: TargetFrameworkKind,
+    pub configuration: String,
+    pub extra_args: Vec<String>,
+    pub self_contained: bool,
+}
+
+impl DotnetCliPlan {
+    pub fn new(
+        command: DotnetCliCommand,
+        project_path: &str,
+        tfm_str: &str,
+        configuration: &str,
+        extra_args: &[&str],
+        self_contained: bool,
+    ) -> Result<Self, DotnetCliError> {
+        let project = validate_cli_project_path(project_path)?;
+        let tfm = parse_tfm(tfm_str).ok_or(DotnetCliError::UnsupportedTfm)?;
+        let tfm_kind = tfm.kind().ok_or(DotnetCliError::UnsupportedTfm)?;
+
+        if configuration != "Debug" && configuration != "Release" {
+            return Err(DotnetCliError::InvalidConfiguration);
+        }
+
+        if self_contained
+            && (command != DotnetCliCommand::Publish || tfm.family != DotNetRuntimeFamily::CoreClr)
+        {
+            return Err(DotnetCliError::IncompatibleOption);
+        }
+
+        if extra_args.len() > DOTNET_CLI_MAX_EXTRA_ARGS {
+            return Err(DotnetCliError::TooManyArguments);
+        }
+        let mut validated_args = Vec::with_capacity(extra_args.len());
+        for &arg in extra_args {
+            validated_args.push(validate_cli_arg(arg)?);
+        }
+
+        Ok(Self {
+            command,
+            project_path: project,
+            tfm,
+            tfm_kind,
+            configuration: String::from(configuration),
+            extra_args: validated_args,
+            self_contained,
+        })
+    }
+
+    /// Materialize the validated plan into a deterministic `argv` vector.
+    pub fn to_argv(&self) -> Vec<String> {
+        let mut argv = Vec::with_capacity(7usize.saturating_add(self.extra_args.len()));
+        argv.push(String::from("dotnet"));
+        argv.push(String::from(self.command.as_str()));
+        argv.push(self.project_path.clone());
+        argv.push(String::from("-f"));
+        argv.push(String::from(self.tfm_kind.as_str()));
+        argv.push(String::from("-c"));
+        argv.push(self.configuration.clone());
+        if self.self_contained {
+            argv.push(String::from("--self-contained"));
+            argv.push(String::from("true"));
+        }
+        for arg in &self.extra_args {
+            argv.push(arg.clone());
+        }
+        argv
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ST-NET-04: .NET Desktop / Windows Compat Bridge (WinForms / WPF & TFM Routing)
+// ---------------------------------------------------------------------------
+
+/// Managed Windows desktop UI framework bridged to Win32 HWNDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopUiFramework {
+    WinForms,
+    Wpf,
+}
+
+/// Runtime routing decision for a given `TargetFramework`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuntimeRoute {
+    pub family: DotNetRuntimeFamily,
+    pub runtime_host: &'static str,
+    pub requires_win32_compat: bool,
+    pub supports_desktop_ui: bool,
+}
+
+/// Route a `TargetFramework` to either the legacy .NET Framework compatibility
+/// host (`net48`) or modern CoreCLR (`net8.0` / `net9.0`).
+pub fn select_runtime_for_tfm(tfm: TargetFramework) -> RuntimeRoute {
+    match tfm.family {
+        DotNetRuntimeFamily::FrameworkLegacy => RuntimeRoute {
+            family: DotNetRuntimeFamily::FrameworkLegacy,
+            runtime_host: "framework_legacy_compat",
+            requires_win32_compat: true,
+            supports_desktop_ui: true,
+        },
+        DotNetRuntimeFamily::CoreClr => RuntimeRoute {
+            family: DotNetRuntimeFamily::CoreClr,
+            runtime_host: "coreclr",
+            requires_win32_compat: false,
+            supports_desktop_ui: true,
+        },
+        DotNetRuntimeFamily::NativeAot => RuntimeRoute {
+            family: DotNetRuntimeFamily::NativeAot,
+            runtime_host: "native_aot",
+            requires_win32_compat: false,
+            supports_desktop_ui: false,
+        },
+        DotNetRuntimeFamily::Unknown => RuntimeRoute {
+            family: DotNetRuntimeFamily::Unknown,
+            runtime_host: "unsupported",
+            requires_win32_compat: false,
+            supports_desktop_ui: false,
+        },
+    }
+}
+
+/// Minimum and maximum supported integer DPI values (96 = 100%, 480 = 500%).
+pub const MIN_WINDOW_DPI: u32 = 96;
+pub const MAX_WINDOW_DPI: u32 = 480;
+
+/// Errors returned by `ManagedWindowMap`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManagedWindowError {
+    DuplicateManagedId,
+    DuplicateHwnd,
+    UnknownManagedId,
+    UnknownHwnd,
+    InvalidHwnd,
+    InvalidDpi,
+    CapacityExceeded,
+}
+
+/// Win32 message-pump payload dispatched to a bound managed window/control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowMessage {
+    pub msg_id: u32,
+    pub wparam: u64,
+    pub lparam: u64,
+}
+
+/// Binding between a managed WinForms/WPF control or window ID and a Win32 HWND.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ManagedWindowBinding {
+    pub managed_id: u64,
+    pub hwnd: u64,
+    pub framework: DesktopUiFramework,
+    pub dpi: u32,
+    pub scale_percent: u32,
+    pub dispatched_messages: u64,
+    pub last_msg_id: Option<u32>,
+    pub closed: bool,
+}
+
+fn compute_scale_percent(dpi: u32) -> Result<u32, ManagedWindowError> {
+    if !(MIN_WINDOW_DPI..=MAX_WINDOW_DPI).contains(&dpi) {
+        return Err(ManagedWindowError::InvalidDpi);
+    }
+    let scaled = dpi.checked_mul(100).ok_or(ManagedWindowError::InvalidDpi)?;
+    Ok(scaled / 96)
+}
+
+/// Tracks managed WinForms/WPF window/control IDs bound to Win32 HWNDs with
+/// integer DPI scaling, message-pump dispatch, and deterministic close cleanup.
+#[derive(Debug, Clone)]
+pub struct ManagedWindowMap {
+    max_windows: usize,
+    bindings: Vec<ManagedWindowBinding>,
+    total_closed: u64,
+}
+
+impl ManagedWindowMap {
+    pub fn new(max_windows: usize) -> Self {
+        Self {
+            max_windows,
+            bindings: Vec::new(),
+            total_closed: 0,
+        }
+    }
+
+    pub fn bind(
+        &mut self,
+        managed_id: u64,
+        hwnd: u64,
+        framework: DesktopUiFramework,
+        dpi: u32,
+    ) -> Result<&ManagedWindowBinding, ManagedWindowError> {
+        if hwnd == 0 {
+            return Err(ManagedWindowError::InvalidHwnd);
+        }
+        let scale_percent = compute_scale_percent(dpi)?;
+        if self.bindings.iter().any(|b| b.managed_id == managed_id) {
+            return Err(ManagedWindowError::DuplicateManagedId);
+        }
+        if self.bindings.iter().any(|b| b.hwnd == hwnd) {
+            return Err(ManagedWindowError::DuplicateHwnd);
+        }
+        if self.bindings.len() >= self.max_windows {
+            return Err(ManagedWindowError::CapacityExceeded);
+        }
+        self.bindings.push(ManagedWindowBinding {
+            managed_id,
+            hwnd,
+            framework,
+            dpi,
+            scale_percent,
+            dispatched_messages: 0,
+            last_msg_id: None,
+            closed: false,
+        });
+        Ok(self.bindings.last().expect("just pushed"))
+    }
+
+    pub fn update_dpi(&mut self, hwnd: u64, new_dpi: u32) -> Result<u32, ManagedWindowError> {
+        let scale_percent = compute_scale_percent(new_dpi)?;
+        let binding = self
+            .bindings
+            .iter_mut()
+            .find(|b| b.hwnd == hwnd)
+            .ok_or(ManagedWindowError::UnknownHwnd)?;
+        binding.dpi = new_dpi;
+        binding.scale_percent = scale_percent;
+        Ok(scale_percent)
+    }
+
+    pub fn dispatch_message(
+        &mut self,
+        hwnd: u64,
+        msg: WindowMessage,
+    ) -> Result<u64, ManagedWindowError> {
+        let binding = self
+            .bindings
+            .iter_mut()
+            .find(|b| b.hwnd == hwnd)
+            .ok_or(ManagedWindowError::UnknownHwnd)?;
+        binding.dispatched_messages = binding.dispatched_messages.saturating_add(1);
+        binding.last_msg_id = Some(msg.msg_id);
+        Ok(binding.managed_id)
+    }
+
+    /// Deterministically remove and mark closed a binding by Win32 HWND.
+    pub fn close_by_hwnd(&mut self, hwnd: u64) -> Result<ManagedWindowBinding, ManagedWindowError> {
+        let idx = self
+            .bindings
+            .iter()
+            .position(|b| b.hwnd == hwnd)
+            .ok_or(ManagedWindowError::UnknownHwnd)?;
+        let mut removed = self.bindings.remove(idx);
+        removed.closed = true;
+        self.total_closed = self.total_closed.saturating_add(1);
+        Ok(removed)
+    }
+
+    /// Deterministically remove and mark closed a binding by managed control/window ID.
+    pub fn close_by_managed_id(
+        &mut self,
+        managed_id: u64,
+    ) -> Result<ManagedWindowBinding, ManagedWindowError> {
+        let idx = self
+            .bindings
+            .iter()
+            .position(|b| b.managed_id == managed_id)
+            .ok_or(ManagedWindowError::UnknownManagedId)?;
+        let mut removed = self.bindings.remove(idx);
+        removed.closed = true;
+        self.total_closed = self.total_closed.saturating_add(1);
+        Ok(removed)
+    }
+
+    /// Deterministically clean up all remaining active window bindings.
+    pub fn close_all(&mut self) -> usize {
+        let count = self.bindings.len();
+        self.bindings.clear();
+        self.total_closed = self.total_closed.saturating_add(count as u64);
+        count
+    }
+
+    pub fn get_by_hwnd(&self, hwnd: u64) -> Option<&ManagedWindowBinding> {
+        self.bindings.iter().find(|b| b.hwnd == hwnd)
+    }
+
+    pub fn get_by_managed_id(&self, managed_id: u64) -> Option<&ManagedWindowBinding> {
+        self.bindings.iter().find(|b| b.managed_id == managed_id)
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.bindings.len()
+    }
+
+    pub fn total_closed(&self) -> u64 {
+        self.total_closed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1415,5 +1955,243 @@ mod tests {
             resolver.resolve_symbol("default", "../etc/passwd", "ComputeHash"),
             Err(PInvokeError::PathTraversal)
         );
+    }
+
+    #[test]
+    fn tfm_profiles_and_runtime_routing_distinguish_coreclr_from_net48() {
+        assert_eq!(TargetFrameworkKind::from_tfm("net8.0"), Some(TargetFrameworkKind::Net8));
+        assert_eq!(TargetFrameworkKind::from_tfm("net9.0"), Some(TargetFrameworkKind::Net9));
+        assert_eq!(TargetFrameworkKind::from_tfm("net48"), Some(TargetFrameworkKind::Net48));
+        assert_eq!(TargetFramework::NET8.moniker(), Some("net8.0"));
+        assert_eq!(TargetFramework::NET9.moniker(), Some("net9.0"));
+        assert_eq!(TargetFramework::NET48.moniker(), Some("net48"));
+
+        let r8 = select_runtime_for_tfm(TargetFramework::NET8);
+        assert_eq!(r8.family, DotNetRuntimeFamily::CoreClr);
+        assert_eq!(r8.runtime_host, "coreclr");
+        assert!(!r8.requires_win32_compat);
+        assert!(r8.supports_desktop_ui);
+
+        let r9 = select_runtime_for_tfm(TargetFramework::NET9);
+        assert_eq!(r9.family, DotNetRuntimeFamily::CoreClr);
+        assert_eq!(r9.runtime_host, "coreclr");
+
+        let r48 = select_runtime_for_tfm(TargetFramework::NET48);
+        assert_eq!(r48.family, DotNetRuntimeFamily::FrameworkLegacy);
+        assert_eq!(r48.runtime_host, "framework_legacy_compat");
+        assert!(r48.requires_win32_compat);
+        assert!(r48.supports_desktop_ui);
+    }
+
+    #[test]
+    fn bcl_capability_probe_reports_readiness_and_cli_requirements() {
+        let baseline = BclCapabilityProbe::hkos_baseline();
+        assert!(!baseline.all_ready());
+        assert_eq!(baseline.ready_count(), 2);
+        assert_eq!(baseline.status_of(BclSubsystem::FileIo), BclCapabilityStatus::Ready);
+        assert_eq!(baseline.status_of(BclSubsystem::Networking), BclCapabilityStatus::Degraded);
+        assert_eq!(
+            baseline.missing_for_cli(DotnetCliCommand::Build),
+            vec![BclSubsystem::ProcessManagement]
+        );
+
+        let full = BclCapabilityProbe::new(
+            BclCapabilityStatus::Ready,
+            BclCapabilityStatus::Ready,
+            BclCapabilityStatus::Ready,
+            BclCapabilityStatus::Ready,
+        );
+        assert!(full.all_ready());
+        assert_eq!(full.ready_count(), 4);
+        assert!(full.missing_for_cli(DotnetCliCommand::Publish).is_empty());
+    }
+
+    #[test]
+    fn dotnet_cli_plan_validates_commands_tfms_and_arguments() {
+        // Valid publish plan on net9.0 with self-contained.
+        let plan = DotnetCliPlan::new(
+            DotnetCliCommand::Publish,
+            "/work/app/App.csproj",
+            "net9.0",
+            "Release",
+            &["--no-restore", "-r", "linux-x64"],
+            true,
+        )
+        .unwrap();
+        assert_eq!(plan.tfm_kind, TargetFrameworkKind::Net9);
+        let argv = plan.to_argv();
+        assert_eq!(argv[0], "dotnet");
+        assert_eq!(argv[1], "publish");
+        assert_eq!(argv[2], "/work/app/App.csproj");
+        assert!(argv.contains(&String::from("--self-contained")));
+
+        // Valid build/test/run plans.
+        assert!(DotnetCliPlan::new(
+            DotnetCliCommand::Build,
+            "/work/app/App.csproj",
+            "net8.0",
+            "Debug",
+            &[],
+            false,
+        )
+        .is_ok());
+        assert!(DotnetCliPlan::new(
+            DotnetCliCommand::Test,
+            "/work/app/Tests.csproj",
+            "net48",
+            "Debug",
+            &[],
+            false,
+        )
+        .is_ok());
+        assert!(DotnetCliPlan::new(
+            DotnetCliCommand::Run,
+            "/work/app/App.csproj",
+            "net8.0",
+            "Release",
+            &[],
+            false,
+        )
+        .is_ok());
+
+        // Reject invalid paths, unsupported TFMs, bad configs, incompatible self-contained, and shell metachars.
+        assert_eq!(
+            DotnetCliPlan::new(DotnetCliCommand::Build, "", "net8.0", "Debug", &[], false),
+            Err(DotnetCliError::EmptyProjectPath)
+        );
+        assert_eq!(
+            DotnetCliPlan::new(
+                DotnetCliCommand::Build,
+                "/work/../etc/App.csproj",
+                "net8.0",
+                "Debug",
+                &[],
+                false
+            ),
+            Err(DotnetCliError::InvalidPath)
+        );
+        assert_eq!(
+            DotnetCliPlan::new(
+                DotnetCliCommand::Build,
+                "/work/App.csproj",
+                "net35",
+                "Debug",
+                &[],
+                false
+            ),
+            Err(DotnetCliError::UnsupportedTfm)
+        );
+        assert_eq!(
+            DotnetCliPlan::new(
+                DotnetCliCommand::Build,
+                "/work/App.csproj",
+                "net8.0",
+                "Staging",
+                &[],
+                false
+            ),
+            Err(DotnetCliError::InvalidConfiguration)
+        );
+        assert_eq!(
+            DotnetCliPlan::new(
+                DotnetCliCommand::Publish,
+                "/work/App.csproj",
+                "net48",
+                "Release",
+                &[],
+                true
+            ),
+            Err(DotnetCliError::IncompatibleOption)
+        );
+        assert_eq!(
+            DotnetCliPlan::new(
+                DotnetCliCommand::Run,
+                "/work/App.csproj",
+                "net8.0",
+                "Debug",
+                &["--arg;rm -rf /"],
+                false
+            ),
+            Err(DotnetCliError::InvalidArgument)
+        );
+    }
+
+    #[test]
+    fn managed_window_map_binds_dispatches_and_cleans_up_winforms_and_wpf() {
+        let mut map = ManagedWindowMap::new(4);
+
+        // Reject null HWND and out-of-range DPI.
+        assert_eq!(
+            map.bind(1, 0, DesktopUiFramework::WinForms, 96),
+            Err(ManagedWindowError::InvalidHwnd)
+        );
+        assert_eq!(
+            map.bind(1, 0x1001, DesktopUiFramework::WinForms, 48),
+            Err(ManagedWindowError::InvalidDpi)
+        );
+
+        // Bind a WinForms form (96 DPI = 100%) and a WPF window (144 DPI = 150%).
+        let wf = map.bind(101, 0x1001, DesktopUiFramework::WinForms, 96).unwrap();
+        assert_eq!(wf.framework, DesktopUiFramework::WinForms);
+        assert_eq!(wf.scale_percent, 100);
+
+        let wpf = map.bind(202, 0x2002, DesktopUiFramework::Wpf, 144).unwrap();
+        assert_eq!(wpf.framework, DesktopUiFramework::Wpf);
+        assert_eq!(wpf.scale_percent, 150);
+        assert_eq!(map.active_count(), 2);
+
+        // Reject duplicate managed ID or HWND.
+        assert_eq!(
+            map.bind(101, 0x3003, DesktopUiFramework::WinForms, 96),
+            Err(ManagedWindowError::DuplicateManagedId)
+        );
+        assert_eq!(
+            map.bind(303, 0x2002, DesktopUiFramework::Wpf, 96),
+            Err(ManagedWindowError::DuplicateHwnd)
+        );
+
+        // Update DPI and dispatch message pump events.
+        assert_eq!(map.update_dpi(0x1001, 192), Ok(200));
+        let target = map
+            .dispatch_message(
+                0x1001,
+                WindowMessage {
+                    msg_id: 0x000F, // WM_PAINT
+                    wparam: 0,
+                    lparam: 0,
+                },
+            )
+            .unwrap();
+        assert_eq!(target, 101);
+        let wf_after = map.get_by_hwnd(0x1001).unwrap();
+        assert_eq!(wf_after.dispatched_messages, 1);
+        assert_eq!(wf_after.last_msg_id, Some(0x000F));
+        assert_eq!(wf_after.scale_percent, 200);
+
+        // Deterministic cleanup on close.
+        let closed_wf = map.close_by_hwnd(0x1001).unwrap();
+        assert!(closed_wf.closed);
+        assert_eq!(closed_wf.managed_id, 101);
+        assert!(map.get_by_hwnd(0x1001).is_none());
+        assert_eq!(map.active_count(), 1);
+        assert_eq!(map.total_closed(), 1);
+
+        // Dispatching to a closed HWND fails cleanly.
+        assert_eq!(
+            map.dispatch_message(
+                0x1001,
+                WindowMessage {
+                    msg_id: 0x0010,
+                    wparam: 0,
+                    lparam: 0,
+                }
+            ),
+            Err(ManagedWindowError::UnknownHwnd)
+        );
+
+        // Close remaining windows via close_all.
+        assert_eq!(map.close_all(), 1);
+        assert_eq!(map.active_count(), 0);
+        assert_eq!(map.total_closed(), 2);
     }
 }

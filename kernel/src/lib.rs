@@ -83,6 +83,8 @@ extern crate alloc;
 #[path = "pure/wayland.rs"] pub mod wayland;
 #[path = "pure/win_prefix.rs"] pub mod win_prefix;
 #[path = "pure/foreign_journal.rs"] pub mod foreign_journal;
+#[path = "pure/daily_apps.rs"] pub mod daily_apps;
+#[path = "pure/browser_sandbox.rs"] pub mod browser_sandbox;
 pub mod graphics {
     #[derive(Clone, Copy)] pub enum Format { Rgb, Bgr }
     pub struct Surface<'a> { pixels: &'a mut [u32], width: usize, height: usize, stride: usize, format: Format }
