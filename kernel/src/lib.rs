@@ -80,6 +80,9 @@ extern crate alloc;
 #[path = "pure/drv_wdm.rs"] pub mod drv_wdm;
 #[path = "pure/events.rs"] pub mod events;
 #[path = "pure/aarch64.rs"] pub mod aarch64;
+#[path = "pure/wayland.rs"] pub mod wayland;
+#[path = "pure/win_prefix.rs"] pub mod win_prefix;
+#[path = "pure/foreign_journal.rs"] pub mod foreign_journal;
 pub mod graphics {
     #[derive(Clone, Copy)] pub enum Format { Rgb, Bgr }
     pub struct Surface<'a> { pixels: &'a mut [u32], width: usize, height: usize, stride: usize, format: Format }
