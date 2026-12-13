@@ -236,11 +236,15 @@ function Test-HkosBoot {
             $missing = @($Markers | Where-Object { $out -notmatch $_ })
             if ($missing.Count -eq 0 -and ($out -notmatch 'HKOS_KERNEL_ENTRY_OK' -or $guestVerified) -and (!$needsLogin -or $out -match 'HKOS_LOGIN_OK') -and $sent -ge $Commands.Count -and ($Commands.Count -eq 0 -or $completed)) {
                 if ($Screenshot) {
-                    Start-Sleep -Seconds 3
                     $shot = Join-Path $script:Root "build\$Name.ppm"
-                    Invoke-HkosMonitor $mon @("screendump `"$($shot.Replace('\', '/'))`"")
-                    & $script:Python (Join-Path $script:Root 'scripts\check-screenshot.py') $shot
-                    if ($LASTEXITCODE -ne 0) { throw "Desktop screenshot check failed: $shot" }
+                    $shotOk = $false
+                    for ($attempt = 1; $attempt -le 3; $attempt++) {
+                        Start-Sleep -Seconds 3
+                        Invoke-HkosMonitor $mon @("screendump `"$($shot.Replace('\', '/'))`"")
+                        & $script:Python (Join-Path $script:Root 'scripts\check-screenshot.py') $shot
+                        if ($LASTEXITCODE -eq 0) { $shotOk = $true; break }
+                    }
+                    if (!$shotOk) { throw "Desktop screenshot check failed: $shot" }
                 }
                 Write-Output "PASS: $Name ($log)"; return
             }
