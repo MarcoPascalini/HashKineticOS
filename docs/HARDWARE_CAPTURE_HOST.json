@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "ticket": "183 / G26-E",
+  "captured_at_utc": "2026-12-13T15:48:00Z",
+  "host_os": "Windows 10 Home 10.0.19045",
+  "bare_metal_hkos_booted": false,
+  "cpu": {
+    "name": "Intel(R) Core(TM) i7-6700HQ CPU @ 2.60GHz",
+    "cores": 4,
+    "logical_processors": 8,
+    "arch": "x86_64"
+  },
+  "devices": [
+    {
+      "kind": "GPU",
+      "name": "NVIDIA GeForce GTX 965M",
+      "pnp_device_id": "PCI\\VEN_10DE&DEV_1619&SUBSYS_1CED1043&REV_A1\\4&33381910&0&0008",
+      "vendor_id": "0x10DE",
+      "device_id": "0x1619",
+      "subsystem_id": "0x1CED1043",
+      "vram_bytes": 2147483648,
+      "windows_driver_version": "32.0.15.8266",
+      "architecture_family": "Maxwell GM204 (no proprietary GSP firmware)",
+      "open_source_linux_kpi_match": "nouveau",
+      "cuda_bare_metal_qualified": false
+    },
+    {
+      "kind": "Ethernet",
+      "name": "Realtek PCIe GBE Family Controller",
+      "pnp_device_id": "PCI\\VEN_10EC&DEV_8168&SUBSYS_200F1043&REV_10\\4&2FAD0E45&0&00E3",
+      "vendor_id": "0x10EC",
+      "device_id": "0x8168",
+      "subsystem_id": "0x200F1043",
+      "open_source_linux_kpi_match": "r8169"
+    },
+    {
+      "kind": "Wi-Fi",
+      "name": "Intel(R) Dual Band Wireless-AC 7265",
+      "pnp_device_id": "PCI\\VEN_8086&DEV_095A&SUBSYS_50108086&REV_59\\4&4165D15&0&00E0",
+      "vendor_id": "0x8086",
+      "device_id": "0x095A",
+      "subsystem_id": "0x50108086",
+      "open_source_linux_kpi_match": "iwlwifi"
+    }
+  ]
+}
