@@ -938,5 +938,30 @@
       "test-network"
     ],
     "status": "passed"
+  },
+  "lanes_06_10_finalization": {
+    "date": "2026-12-13",
+    "commit": "2d806d9",
+    "status": "passed",
+    "lanes": [
+      "06",
+      "07",
+      "08",
+      "09",
+      "10"
+    ],
+    "kernel_lib_tests": {
+      "passed": 583,
+      "failed": 0,
+      "ignored": 2
+    },
+    "kernel_regressions_tests": {
+      "passed": 18,
+      "failed": 0,
+      "ignored": 0
+    },
+    "debug_build": "passed",
+    "qemu_boot_tests": "passed (desktop screenshot 1280x800, boot-512-4, boot-nohpet)",
+    "qemu_userspace_tests": "passed (userspace)"
   }
 }

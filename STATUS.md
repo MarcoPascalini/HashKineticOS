@@ -34,6 +34,13 @@ Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `6af1f2d`:
 - **Host unit & regression tests:** `kernel` lib **572 passed, 0 failed, 2 ignored**; `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored**.
 - **Debug build & QEMU acceptance:** `scripts/build.ps1 -Profile debug`, `test-boot.ps1 -NoBuild` (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`), `test-userspace.ps1 -NoBuild` (`userspace`), and `test-storage.ps1 -NoBuild` (all 8 storage safety/persistence cases) all **PASS**.
 
+## Lanes 06–10 — Display, Installer/Updates, Desktop, Packages & Compat Finalization (commit `2d806d9`)
+
+Observed on Windows 10 Home (rustc 1.95.0, QEMU 11.1.0 TCG) at commit `2d806d9`:
+- **Implemented:** `kernel/src/pure/gpu.rs` (`ModeRollbackGuard`), `kernel/src/pure/installer.rs` (`ExistingOsKind::{Windows, Linux, Hkos}` dual-boot OS preservation guard), `kernel/src/pure/update.rs` (`BootRollbackPolicy`/`AbBootTracker` A/B boot-failure auto-rollback), `kernel/src/pure/workspaces.rs` (`MonitorBindings`, `Desks::move_by`, live previews), `kernel/src/pure/taskmgr.rs` (`ProcTelemetry`, `authorize_terminate`), `kernel/src/pure/hkdb.rs` (`Db::plan_autoremove`, `RepoKeyPin`), `kernel/src/pure/win_prefix.rs` (DOS/VFS drive-letter translation), `kernel/src/pure/wayland.rs` (`WlDataDevice`, `WlDataOffer`, `DndSession`), and `kernel/src/pure/compat_mgr.rs` (`CompatSessionTable` mixed-ABI session tracking and fault containment).
+- **Host unit & regression tests:** `kernel` lib **583 passed, 0 failed, 2 ignored**; `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored**.
+- **Debug build & QEMU acceptance:** `scripts/build.ps1 -Profile debug`, `test-boot.ps1 -NoBuild` (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`), and `test-userspace.ps1 -NoBuild` (`userspace`) all **PASS**.
+
 ## Experimental NTFS filesystem write API
 
 The alloc/core kernel-library API now exposes typed journal-protected operations only
