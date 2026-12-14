@@ -46,7 +46,7 @@ fn main(_: &str) -> i32 {
     ok &= index_search("m104needle").map(|s| s.contains(path)).unwrap_or(false);
     if stat("/mnt/disk0p1/README.TXT").is_ok() { ok &= matches!(open("/mnt/disk0p1/README.TXT", O_WRITE), Err(-1)); }
     let q = quota();
-    let expected = (sysinfo().total_pages.saturating_mul(4096) / 4).clamp(64 * 1024 * 1024, 4 * 1024 * 1024 * 1024);
+    let expected = (sysinfo().total_pages.saturating_mul(4096).saturating_mul(3) / 4).clamp(64 * 1024 * 1024, 16 * 1024 * 1024 * 1024);
     let quota_ok = q.split_whitespace().any(|f| f == "uid=1000") && q.split_whitespace().find_map(|f| f.strip_prefix("quota=")?.parse::<u64>().ok()) == Some(expected);
     println!("HKOS_M104_QUOTA_POLICY ok={} expected={} actual={}", quota_ok, expected, q.trim());
     ok &= quota_ok;
