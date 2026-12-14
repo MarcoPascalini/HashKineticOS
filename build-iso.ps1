@@ -11,6 +11,20 @@ try {
     if (!$NoBuild) { Build-Hkos $Profile }
     $esp = New-HkosEsp 'esp-iso' $Profile
     $iso = Join-Path $PSScriptRoot "build\HashKineticOS-$Version-live.iso"
-    Invoke-Cargo (Join-Path $PSScriptRoot 'tools\mkiso') @('run', '--release', '--', '--esp', $esp, '--output', $iso, '--label', 'HASHKINETICOS', '--uefi', '--verify')
+    $biosCandidates = @(
+        (Join-Path $PSScriptRoot "build\hkos-bios-$Profile.img"),
+        (Join-Path $PSScriptRoot 'build\hkos-bios.img'),
+        (Join-Path $PSScriptRoot "dist\preview-$Version\hkos-bios.img")
+    )
+    $biosImg = $biosCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    $mkisoArgs = @('run', '--release', '--', '--esp', $esp, '--output', $iso, '--label', 'HASHKINETICOS', '--uefi')
+    if ($biosImg) { $mkisoArgs += @('--bios', $biosImg) }
+    $mkisoArgs += '--verify'
+    Invoke-Cargo (Join-Path $PSScriptRoot 'tools\mkiso') $mkisoArgs
+    $isoSize = (Get-Item -LiteralPath $iso).Length
+    if ($isoSize -gt 4700000000) {
+        Remove-Item -LiteralPath $iso -Force -ErrorAction SilentlyContinue
+        throw "ISO size $isoSize bytes exceeds the 4,700,000,000-byte single-layer DVD cap."
+    }
     Get-FileHash -LiteralPath $iso -Algorithm SHA256
 } finally { Pop-Location }

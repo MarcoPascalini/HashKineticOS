@@ -3,7 +3,7 @@
 //! new slot directory, cancel a pending update. Policy lives in pure/update.rs and hkos_boot::slots.
 use alloc::{format, string::String, vec::Vec};
 use hkos_kernel::update::{self as up, Slots, Version};
-use hkos_kernel::fat32w::Vol;
+use hkos_kernel::fat32w::{FatError, Vol};
 use crate::fs::persist::{installed_esp, EspDisk};
 
 /// Release public keys (Ed25519, 32 bytes each) from kernel/update-keys/*.pub, embedded at build time.
@@ -24,7 +24,8 @@ fn esp() -> Result<(EspDisk, Vol, &'static str), String> {
 fn read_state(p: &mut EspDisk, v: &Vol, prefix: &str) -> Result<Option<Slots>, String> {
     match v.read_file(p, &format!("{}/SLOTS", prefix), 1024) {
         Ok(b) => Slots::parse(&b).map(Some).ok_or_else(|| String::from("The update state file is damaged; updates are paused so the current system keeps booting.")),
-        Err(_) => Ok(None),
+        Err(FatError::NotFound) => Ok(None),
+        Err(e) => Err(format!("Could not read the update state ({:?}); updates are paused so the current system keeps booting.", e)),
     }
 }
 fn write_state(p: &mut EspDisk, v: &Vol, prefix: &str, s: &Slots) -> Result<(), String> {
@@ -68,7 +69,10 @@ pub fn install_from_downloads(progress: &mut dyn FnMut(&str)) -> Result<String, 
     progress("Checking the signature");
     let m = up::verify_manifest(&text, &sig, &trusted_keys()).map_err(|e| String::from(e.explain()))?;
     let (mut p, v, prefix) = esp()?;
-    let mut s = match read_state(&mut p, &v, prefix)? { Some(s) => s, None => Slots::new(installed_version()) };
+    let (mut s, state_missing) = match read_state(&mut p, &v, prefix)? {
+        Some(s) => (s, false),
+        None => (Slots::new(installed_version()), true),
+    };
     if s.trial.is_some() { return Err("An update is already waiting for a restart. Restart or cancel it first.".into()); }
     progress("Checking version and image");
     up::check_image(&m, CHANNEL, s.active_version, s.highest_confirmed, &bundle).map_err(|e| String::from(e.explain()))?;
@@ -78,7 +82,7 @@ pub fn install_from_downloads(progress: &mut dyn FnMut(&str)) -> Result<String, 
     let slot = s.next_slot().ok_or("No free update slot is left.")?;
     let name = String::from(core::str::from_utf8(&up::dir_name(slot)).unwrap_or("SLOT9999"));
     // A fresh own-ESP install has no \HKOS yet: create it with the state file first.
-    if v.read_file(&mut p, &format!("{}/SLOTS", prefix), 1024).is_err() {
+    if state_missing {
         if prefix != "HKOS" { return Err("This shared boot partition has no update state file; reinstall HKOS to enable updates.".into()); }
         let fresh = s.format().ok_or("state")?;
         hkos_kernel::fat32w::add_dir(&mut p, &v, "", "HKOS", &[("SLOTS", &fresh)]).map_err(|e| format!("Could not prepare the boot partition ({:?}); nothing was changed.", e))?;

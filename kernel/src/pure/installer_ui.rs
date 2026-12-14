@@ -13,12 +13,28 @@ pub enum Step { Welcome, Disks, Review, Confirm, Ready, Help }
 pub enum Action { None, Install { disk: usize, plan: Plan } }
 
 pub struct DiskChoice { pub id: DiskIdentity, pub existing: Existing, pub live_medium: bool, pub boot_code_free: bool }
-pub struct Wizard { pub step: Step, pub disks: Vec<DiskChoice>, pub sel: usize, pub plan: Option<Plan>, pub typed: String, pub note: String, back_to: Step, pub help_text: String, pub scanning: bool, help_fresh: bool, pub esp_sectors: Option<u64>, pub progress: String, pub running: bool, pub pct: u8, pub bios_sectors: Option<u64>, pub root_min: u64, pub root_max: u64, pub root_sectors: u64 }
+pub struct Wizard { pub step: Step, pub disks: Vec<DiskChoice>, pub sel: usize, pub plan: Option<Plan>, pub typed: String, pub note: String, back_to: Step, pub help_text: String, pub scanning: bool, help_fresh: bool, pub esp_sectors: Option<u64>, pub progress: String, pub running: bool, pub pct: u8, pub bios_sectors: Option<u64>, pub root_min: u64, pub root_max: u64, pub root_sectors: u64, pub wipe_requested: bool }
 
-fn existing_label(e: &Existing) -> String { match e { Existing::Blank => "blank".into(), Existing::Gpt(p) => format!("GPT, {} partition(s)", p.len()), Existing::Unrecognised => "no GPT - press W to format".into(), Existing::WipeConfirmed => "WIPE & FORMAT ENTIRE DISK (GPT)".into() } }
+fn existing_label(e: &Existing) -> String { match e { Existing::Blank => "blank".into(), Existing::Gpt(p) => format!("GPT, {} partition(s)", p.len()), Existing::Unrecognised => "no GPT - press W to format".into(), Existing::WipeConfirmed(_) => "WIPE & FORMAT ENTIRE DISK (GPT)".into() } }
 
 impl Wizard {
-    pub fn new(disks: Vec<DiskChoice>) -> Self { Wizard { step: Step::Welcome, disks, sel: 0, plan: None, typed: String::new(), note: String::new(), back_to: Step::Welcome, help_text: String::new(), scanning: false, help_fresh: false, esp_sectors: None, progress: String::new(), running: false, pct: 0, bios_sectors: None, root_min: 0, root_max: 0, root_sectors: 0 } }
+    pub fn new(disks: Vec<DiskChoice>) -> Self { Wizard { step: Step::Welcome, disks, sel: 0, plan: None, typed: String::new(), note: String::new(), back_to: Step::Welcome, help_text: String::new(), scanning: false, help_fresh: false, esp_sectors: None, progress: String::new(), running: false, pct: 0, bios_sectors: None, root_min: 0, root_max: 0, root_sectors: 0, wipe_requested: false } }
+    /// Replace disk list after a rescan, clearing any pending wipe request or plan.
+    pub fn finish_scan(&mut self, disks: Vec<DiskChoice>) {
+        self.disks = disks;
+        self.sel = 0;
+        self.plan = None;
+        self.wipe_requested = false;
+        self.scanning = false;
+    }
+    fn effective_existing(&self, idx: usize) -> Option<Existing> {
+        let d = self.disks.get(idx)?;
+        if idx == self.sel && self.wipe_requested {
+            Some(ins::wipe_confirmed(&d.id, &d.existing))
+        } else {
+            Some(d.existing.clone())
+        }
+    }
     fn init_review_slider(&mut self) {
         if let Some(p) = self.plan.as_ref().and_then(|pl| pl.parts.iter().find(|p| p.role == ins::Role::Root)) {
             self.root_max = p.sectors();
@@ -33,8 +49,8 @@ impl Wizard {
         let Some(mut plan) = self.plan.clone() else { return };
         let Some(idx) = plan.parts.iter().position(|p| p.role == ins::Role::Root) else { return };
         ins::resize(&mut plan, idx, aligned);
-        if let Some(d) = self.disks.get(self.sel) {
-            if ins::validate(&d.id, &d.existing, &plan).is_ok() {
+        if let (Some(d), Some(eff)) = (self.disks.get(self.sel), self.effective_existing(self.sel)) {
+            if ins::validate(&d.id, &eff, &plan).is_ok() {
                 self.root_sectors = aligned;
                 self.plan = Some(plan);
             }
@@ -46,11 +62,12 @@ impl Wizard {
         match self.step {
             Step::Welcome => if i == Input::Enter { self.step = Step::Disks; self.note.clear(); },
             Step::Disks => match i {
-                Input::Up => self.sel = self.sel.saturating_sub(1),
-                Input::Down => if self.sel + 1 < self.disks.len() { self.sel += 1 },
-                Input::Back => self.step = Step::Welcome,
+                Input::Up => { self.sel = self.sel.saturating_sub(1); self.wipe_requested = false; self.plan = None; }
+                Input::Down => { if self.sel + 1 < self.disks.len() { self.sel += 1; } self.wipe_requested = false; self.plan = None; }
+                Input::Back => { self.wipe_requested = false; self.plan = None; self.step = Step::Welcome; }
                 Input::Enter => {
                     if self.scanning { return Action::None; }
+                    self.wipe_requested = false;
                     let Some(d) = self.disks.get(self.sel) else { self.note = "No disk found".into(); return Action::None };
                     if d.live_medium { self.note = "That disk is the live USB HKOS is running from".into(); return Action::None; }
                     let Some(esp) = self.esp_sectors else { self.note = "LiveEspMissing: start the installer from the HKOS live USB".into(); return Action::None };
@@ -67,18 +84,17 @@ impl Wizard {
                     if d.live_medium { self.note = "That disk is the live USB HKOS is running from".into(); return Action::None; }
                     let Some(esp) = self.esp_sectors else { self.note = "LiveEspMissing: start the installer from the HKOS live USB".into(); return Action::None };
                     let bios = if d.boot_code_free { self.bios_sectors } else { None };
-                    self.disks[self.sel].existing = Existing::WipeConfirmed;
-                    let d = &self.disks[self.sel];
-                    match ins::suggest_full(&d.id, &d.existing, esp, bios).and_then(|p| ins::validate(&d.id, &d.existing, &p).map(|_| p)) {
-                        Ok(p) => { self.plan = Some(p); self.init_review_slider(); self.step = Step::Review; self.note.clear(); }
-                        Err(ins::PlanError::Unrecognised) => self.note = "Unrecognised: press W to wipe & format this entire disk as GPT".into(),
-                        Err(e) => self.note = format!("{:?}", e),
+                    let eff = ins::wipe_confirmed(&d.id, &d.existing);
+                    match ins::suggest_full(&d.id, &eff, esp, bios).and_then(|p| ins::validate(&d.id, &eff, &p).map(|_| p)) {
+                        Ok(p) => { self.wipe_requested = true; self.plan = Some(p); self.init_review_slider(); self.step = Step::Review; self.note.clear(); }
+                        Err(ins::PlanError::Unrecognised) => { self.wipe_requested = false; self.note = "Unrecognised: press W to wipe & format this entire disk as GPT".into(); }
+                        Err(e) => { self.wipe_requested = false; self.note = format!("{:?}", e); }
                     }
                 }
                 _ => {}
             },
             Step::Review => match i {
-                Input::Back => self.step = Step::Disks,
+                Input::Back => { self.wipe_requested = false; self.plan = None; self.step = Step::Disks; }
                 Input::Left | Input::Char(b'-') => {
                     let step = ((self.root_max.saturating_sub(self.root_min)) / 20).max(2048);
                     self.adjust_root(self.root_sectors.saturating_sub(step));
@@ -102,7 +118,7 @@ impl Wizard {
                 }
                 _ => {}
             },
-            Step::Ready => if i == Input::Back && !self.running { self.step = Step::Disks },
+            Step::Ready => if i == Input::Back && !self.running { self.wipe_requested = false; self.plan = None; self.step = Step::Disks },
             Step::Help => match i {
                 Input::Back => self.step = self.back_to.clone(),
                 Input::Backspace => { self.help_text.pop(); }
@@ -135,7 +151,8 @@ impl Wizard {
             }
             Step::Review => {
                 let d = &self.disks[self.sel];
-                for l in ins::summary(&d.id, &d.existing, self.plan.as_ref().unwrap()) { s += &l; s += "\n"; }
+                let eff = self.effective_existing(self.sel).unwrap_or_else(|| d.existing.clone());
+                for l in ins::summary(&d.id, &eff, self.plan.as_ref().unwrap()) { s += &l; s += "\n"; }
                 if self.root_max > self.root_min {
                     let span = self.root_max - self.root_min;
                     let fill = (((self.root_sectors - self.root_min) * 20) / span).min(20) as usize;
@@ -235,5 +252,47 @@ mod tests {
         assert!(explain("PC won't start after install").contains("UEFI"));
         assert!(explain("LiveEspMissing: start the installer from the HKOS live USB").contains("mkliveusb"));
         assert!(explain("zzz").contains("No known match"));
+    }
+    #[test] fn backing_out_from_wipe_restores_scanned_gpt_layout() {
+        let gpt_parts = alloc::vec![
+            Partition { type_guid: ins::ESP_TYPE_GUID, first: 2048, last: 2048 + ins::MIN_ESP - 1, name: "ESP".into(), unique: [1; 16] },
+            Partition { type_guid: ins::WINDOWS_BASIC_DATA_GUID, first: 300_000, last: 500_000, name: "Windows".into(), unique: [2; 16] },
+        ];
+        let mut w = Wizard::new(alloc::vec![
+            disk("SSD1", 4, Existing::Gpt(gpt_parts.clone()), false),
+            disk("SSD2", 4, Existing::Blank, false),
+        ]);
+        w.esp_sectors = Some(ins::DEFAULT_ESP);
+        w.input(Input::Enter);
+        assert_eq!(w.step, Step::Disks);
+        // Press W to stage a wipe: DiskChoice.existing must remain immutable!
+        w.input(Input::Char(b'w'));
+        assert_eq!(w.step, Step::Review);
+        assert!(w.wipe_requested);
+        assert_eq!(w.disks[0].existing, Existing::Gpt(gpt_parts.clone()));
+        assert!(w.plan.as_ref().unwrap().erase_whole_disk);
+        // Back out from Review -> Disks: wipe_requested is cleared, scanned GPT layout is restored.
+        w.input(Input::Back);
+        assert_eq!(w.step, Step::Disks);
+        assert!(!w.wipe_requested);
+        assert!(w.plan.is_none());
+        // Enter on the same disk now plans a non-destructive dual-boot install.
+        w.input(Input::Enter);
+        assert_eq!(w.step, Step::Review);
+        let p = w.plan.as_ref().unwrap();
+        assert!(!p.erase_whole_disk);
+        assert!(p.parts.iter().any(|x| x.role == ins::Role::Keep && x.first == 300_000));
+        // Changing disk selection or finish_scan also clears wipe_requested.
+        w.input(Input::Back);
+        w.input(Input::Char(b'w'));
+        assert!(w.wipe_requested);
+        w.input(Input::Back);
+        assert!(!w.wipe_requested);
+        w.wipe_requested = true;
+        w.input(Input::Down);
+        assert!(!w.wipe_requested);
+        w.wipe_requested = true;
+        w.finish_scan(alloc::vec![disk("SSD1", 4, Existing::Gpt(gpt_parts), false)]);
+        assert!(!w.wipe_requested);
     }
 }

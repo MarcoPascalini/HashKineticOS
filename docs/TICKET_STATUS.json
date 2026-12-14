@@ -353,7 +353,7 @@
         "test-matrix.ps1"
       ],
       "evidence": [
-        "I \u2014 src/, bios/, boot-abi/, arch/smp.rs; historical QEMU and Windows-host boot",
+        "I — src/, bios/, boot-abi/, arch/smp.rs; historical QEMU and Windows-host boot",
         "Lanes 02-05 software hardening & consolidated verification on bca9341: kernel lib 552/552 (+2 ignored), gc 10/10, kernel-regressions 18/18, build.ps1 -Profile debug, test-boot/userspace/storage/security/network all PASS."
       ],
       "result": "complete"
@@ -378,7 +378,7 @@
         "kernel: boot_progress"
       ],
       "evidence": [
-        "P \u2014 ui/boot.rs, pure/boot_progress.rs; hardware stages",
+        "P — ui/boot.rs, pure/boot_progress.rs; hardware stages",
         "Lanes 02-05 software hardening & consolidated verification on bca9341: kernel lib 552/552 (+2 ignored), gc 10/10, kernel-regressions 18/18, build.ps1 -Profile debug, test-boot/userspace/storage/security/network all PASS."
       ],
       "result": "complete"
@@ -692,7 +692,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [
@@ -718,7 +718,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [
@@ -743,7 +743,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [
@@ -769,7 +769,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -788,7 +788,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -807,7 +807,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -826,7 +826,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [
@@ -847,7 +847,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -866,7 +866,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -885,7 +885,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -904,7 +904,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -923,7 +923,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [
@@ -943,7 +943,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -962,7 +962,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -981,12 +981,12 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [
-        "fs/persist.rs",
-        "pure/hkfs2.rs"
+        "kernel/src/fs/persist.rs",
+        "kernel/src/pure/hkfs2.rs"
       ],
       "test": [],
       "evidence": [
@@ -1008,7 +1008,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [],
@@ -1032,7 +1032,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [],
@@ -1056,7 +1056,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [
@@ -1084,11 +1084,11 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [
-        "persist.rs"
+        "kernel/src/fs/persist.rs"
       ],
       "test": [],
       "evidence": [
@@ -1110,7 +1110,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [],
@@ -1134,7 +1134,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [],
@@ -1158,7 +1158,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [],
@@ -1182,12 +1182,12 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [
-        "disk_safety.rs",
-        "fs/persist.rs"
+        "kernel/src/pure/disk_safety.rs",
+        "kernel/src/fs/persist.rs"
       ],
       "test": [],
       "evidence": [
@@ -1209,7 +1209,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [
@@ -1233,7 +1233,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [
@@ -1256,7 +1256,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [
@@ -1280,14 +1280,14 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [
         "SECURITY.md",
-        "audit.rs",
-        "process.rs",
-        "pure/authorization.rs"
+        "kernel/src/audit.rs",
+        "kernel/src/process.rs",
+        "kernel/src/pure/authorization.rs"
       ],
       "test": [],
       "evidence": [
@@ -1306,13 +1306,13 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [
         "STATUS.md",
-        "pure/login.rs",
-        "ui/login.rs"
+        "kernel/src/pure/login.rs",
+        "kernel/src/ui/login.rs"
       ],
       "test": [],
       "evidence": [
@@ -1331,7 +1331,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [],
@@ -1352,7 +1352,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [],
@@ -1373,7 +1373,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [],
@@ -1394,12 +1394,12 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
-        "display.rs",
-        "virtio_gpu.rs"
+        "kernel/src/drivers/display.rs",
+        "kernel/src/drivers/virtio_gpu.rs"
       ],
       "test": [],
       "evidence": [
@@ -1425,14 +1425,14 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
-        "ahci.rs",
-        "block.rs",
-        "nvme.rs",
-        "xhci.rs"
+        "kernel/src/drivers/ahci.rs",
+        "kernel/src/drivers/block.rs",
+        "kernel/src/drivers/nvme.rs",
+        "kernel/src/drivers/xhci.rs"
       ],
       "test": [],
       "evidence": [
@@ -1458,7 +1458,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1490,7 +1490,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1522,7 +1522,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1550,7 +1550,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1578,7 +1578,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1606,7 +1606,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1634,7 +1634,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1662,7 +1662,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1692,7 +1692,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1720,7 +1720,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1748,7 +1748,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1776,7 +1776,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1804,7 +1804,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1832,13 +1832,13 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
-        "drivers/display.rs",
-        "pure/typography.rs",
-        "ui/fb.rs"
+        "kernel/src/drivers/display.rs",
+        "kernel/src/pure/typography.rs",
+        "kernel/src/ui/fb.rs"
       ],
       "test": [],
       "evidence": [
@@ -1864,11 +1864,11 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
-        "drivers/display.rs"
+        "kernel/src/drivers/display.rs"
       ],
       "test": [],
       "evidence": [
@@ -1894,11 +1894,11 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
-        "ui/sound.rs"
+        "kernel/src/ui/sound.rs"
       ],
       "test": [],
       "evidence": [
@@ -1924,11 +1924,11 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
-        "drivers/xhci.rs"
+        "kernel/src/drivers/xhci.rs"
       ],
       "test": [],
       "evidence": [
@@ -1954,12 +1954,12 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "dependency": "Lanes 4–6; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [
-        "pure/update.rs",
-        "updater.rs"
+        "kernel/src/pure/update.rs",
+        "kernel/src/updater.rs"
       ],
       "test": [],
       "evidence": [
@@ -1985,11 +1985,11 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "dependency": "Lanes 4–6; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [
-        "fs/persist.rs"
+        "kernel/src/fs/persist.rs"
       ],
       "test": [],
       "evidence": [
@@ -2015,7 +2015,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "dependency": "Lanes 4–6; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [],
@@ -2043,7 +2043,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "dependency": "Lanes 4–6; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [],
@@ -2071,7 +2071,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "dependency": "Lanes 4–6; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [],
@@ -2095,7 +2095,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "dependency": "Lanes 4–6; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [],
@@ -2123,7 +2123,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
@@ -2153,7 +2153,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2181,7 +2181,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2209,7 +2209,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2237,7 +2237,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2265,7 +2265,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2293,7 +2293,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2321,7 +2321,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2349,7 +2349,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2377,7 +2377,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2405,7 +2405,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2433,7 +2433,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2461,7 +2461,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2489,7 +2489,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2517,7 +2517,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2545,7 +2545,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2573,7 +2573,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2601,7 +2601,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2629,7 +2629,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2657,7 +2657,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2685,7 +2685,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2713,7 +2713,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2741,7 +2741,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2769,7 +2769,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2797,7 +2797,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2825,7 +2825,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2853,7 +2853,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2881,7 +2881,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2909,14 +2909,14 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
-        "appearance.rs",
-        "pure/workspaces.rs",
-        "theme.rs",
-        "ui/desktop.rs"
+        "kernel/src/pure/appearance.rs",
+        "kernel/src/pure/workspaces.rs",
+        "kernel/src/pure/theme.rs",
+        "kernel/src/ui/desktop.rs"
       ],
       "test": [],
       "evidence": [
@@ -2942,7 +2942,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
@@ -2974,12 +2974,12 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
-        "pure/taskmgr.rs",
-        "ui/desktop.rs"
+        "kernel/src/pure/taskmgr.rs",
+        "kernel/src/ui/desktop.rs"
       ],
       "test": [],
       "evidence": [
@@ -3005,14 +3005,14 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
-        "console.rs",
-        "drivers/ps2.rs",
-        "linux_tty.rs",
-        "pure/keymap.rs"
+        "kernel/src/console.rs",
+        "kernel/src/drivers/ps2.rs",
+        "kernel/src/linux_tty.rs",
+        "kernel/src/pure/keymap.rs"
       ],
       "test": [],
       "evidence": [
@@ -3038,12 +3038,12 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
+      "dependency": "Lanes 3–6; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
-        "ui/desktop.rs",
-        "ui/login.rs"
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/login.rs"
       ],
       "test": [],
       "evidence": [
@@ -3069,13 +3069,13 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
-        "panic.rs",
-        "process.rs",
-        "updater.rs"
+        "kernel/src/panic.rs",
+        "kernel/src/process.rs",
+        "kernel/src/updater.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
@@ -3101,7 +3101,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3129,7 +3129,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3157,7 +3157,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3185,7 +3185,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3213,7 +3213,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3250,7 +3250,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3278,7 +3278,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3315,7 +3315,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3343,7 +3343,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3371,7 +3371,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3408,13 +3408,13 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
-        "linux_net.rs",
-        "net.rs",
-        "tcp.rs"
+        "kernel/src/linux_net.rs",
+        "kernel/src/net.rs",
+        "kernel/src/tcp.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
@@ -3440,12 +3440,12 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
-        "pure/netcfg.rs",
-        "ui/desktop.rs"
+        "kernel/src/pure/netcfg.rs",
+        "kernel/src/ui/desktop.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
@@ -3471,7 +3471,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3508,7 +3508,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3545,12 +3545,12 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
-        "drivers/pcnet.rs",
-        "nic.rs"
+        "kernel/src/drivers/pcnet.rs",
+        "kernel/src/drivers/nic.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
@@ -3576,7 +3576,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4\u20137; validated network and persistence.",
+      "dependency": "Lanes 4–7; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3613,7 +3613,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3645,7 +3645,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3677,7 +3677,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3701,7 +3701,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3725,7 +3725,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3757,7 +3757,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3781,7 +3781,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3805,7 +3805,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3837,7 +3837,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3869,7 +3869,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3901,7 +3901,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3925,7 +3925,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3949,7 +3949,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3981,7 +3981,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4013,7 +4013,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4037,7 +4037,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4061,7 +4061,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4085,7 +4085,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4117,7 +4117,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4141,7 +4141,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4173,7 +4173,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4205,7 +4205,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4229,7 +4229,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4253,7 +4253,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4277,7 +4277,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4305,7 +4305,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4333,7 +4333,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4365,7 +4365,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4397,7 +4397,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4429,7 +4429,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4461,7 +4461,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4498,13 +4498,13 @@
       "owner": "hkos-lane-11",
       "code": [
         "BENCHMARKS.md",
-        "pure/damage.rs",
-        "sched.rs",
-        "ui/fb.rs"
+        "kernel/src/pure/damage.rs",
+        "kernel/src/sched.rs",
+        "kernel/src/ui/fb.rs"
       ],
       "test": [],
       "evidence": [
-        "P \u2014 pure/damage.rs, ui/fb.rs, sched.rs; BENCHMARKS.md no comparative results",
+        "P — pure/damage.rs, ui/fb.rs, sched.rs; BENCHMARKS.md no comparative results",
         "Commit ac2591b: wired kernel/src/pure/release_qual.rs (QualCheckKind, QualResult, SoakReport, ReleaseReadiness, evaluate_release_readiness). Verified: kernel lib 618 passed/0 failed/2 ignored; kernel-regressions 18 passed/0 failed; build.ps1 -Profile debug; test-boot.ps1 -NoBuild (desktop 1280x800, boot-512-4, boot-nohpet PASS); test-userspace.ps1 -NoBuild PASS."
       ],
       "result": "partial"
@@ -4524,7 +4524,7 @@
       ],
       "test": [],
       "evidence": [
-        "P \u2014 LICENSES.md: repository license not selected; attributed ext4/crates",
+        "P — LICENSES.md: repository license not selected; attributed ext4/crates",
         "Commit ac2591b: wired kernel/src/pure/release_qual.rs (QualCheckKind, QualResult, SoakReport, ReleaseReadiness, evaluate_release_readiness). Verified: kernel lib 618 passed/0 failed/2 ignored; kernel-regressions 18 passed/0 failed; build.ps1 -Profile debug; test-boot.ps1 -NoBuild (desktop 1280x800, boot-512-4, boot-nohpet PASS); test-userspace.ps1 -NoBuild PASS."
       ],
       "result": "partial"
@@ -5076,7 +5076,7 @@
       "revision": "54a6e35",
       "owner": "hkos-lane-12",
       "code": [
-        "fat32w.rs"
+        "kernel/src/pure/fat32w.rs"
       ],
       "test": [],
       "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
@@ -5094,7 +5094,7 @@
       "revision": "54a6e35",
       "owner": "hkos-lane-12",
       "code": [
-        "fat32w.rs"
+        "kernel/src/pure/fat32w.rs"
       ],
       "test": [],
       "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
@@ -5112,7 +5112,7 @@
       "revision": "54a6e35",
       "owner": "hkos-lane-12",
       "code": [
-        "foreignfs.rs"
+        "kernel/src/pure/foreignfs.rs"
       ],
       "test": [],
       "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
@@ -5761,7 +5761,7 @@
       "revision": "a5754ff",
       "owner": "hkos-lane-13",
       "code": [
-        "linux_abi.rs"
+        "kernel/src/pure/linux_abi.rs"
       ],
       "test": [],
       "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
@@ -5780,7 +5780,7 @@
       "revision": "a5754ff",
       "owner": "hkos-lane-13",
       "code": [
-        "ui/linux_apps.rs"
+        "kernel/src/ui/linux_apps.rs"
       ],
       "test": [],
       "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
@@ -6009,7 +6009,7 @@
       "revision": "26bfd1cb48ebc3974c0f889c0f0f30fb77f8e785",
       "owner": "hkos-lane-14",
       "code": [
-        "sched.rs"
+        "kernel/src/sched.rs"
       ],
       "test": [],
       "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
@@ -6947,7 +6947,7 @@
       "evidence": [
         "HKOS2_Release4_Verification_Register.md"
       ],
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts."
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts."
     },
     {
       "id": "040",
@@ -6964,7 +6964,7 @@
       "evidence": [
         "HKOS2_Release4_Verification_Register.md"
       ],
-      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts."
+      "dependency": "Lanes 1–2; validated syscall and allocation contracts."
     },
     {
       "id": "044",
@@ -6981,7 +6981,7 @@
       "evidence": [
         "HKOS2_Release4_Verification_Register.md"
       ],
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts."
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts."
     },
     {
       "id": "045",
@@ -6998,7 +6998,7 @@
       "evidence": [
         "HKOS2_Release4_Verification_Register.md"
       ],
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts."
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts."
     },
     {
       "id": "046",
@@ -7015,7 +7015,7 @@
       "evidence": [
         "HKOS2_Release4_Verification_Register.md"
       ],
-      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts."
+      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts."
     },
     {
       "id": "089",
@@ -7036,7 +7036,7 @@
         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
       ],
-      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
+      "dependency": "Lanes 4–6; durable storage and signature verification.",
       "notes": "Wave 2 (8fc2155): verified kernel/src/acpi.rs (flush_all + clean) enforces pure/power.rs::decide refusal on failed PageCache/Volume/Disks flush, SUSPEND_AVAILABLE=false (suspend/hibernate/fast restore hidden), power:: 5/5 PASS. Blocker: physical-hardware ACPI shutdown/reboot and suspend qualification on stated machines."
     }
   ],

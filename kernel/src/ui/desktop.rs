@@ -442,19 +442,8 @@ impl Desktop {
             StartAct::SoftwareHome => self.open(Kind::SoftwareHome),
             StartAct::MediaPlayer => { self.media_player.restore_window(); self.open(Kind::MediaPlayer); }
             StartAct::SupportUs => self.open(Kind::SupportUs),
-            StartAct::Firefox => {
-                self.open(Kind::Terminal);
-                let cmd = if crate::fs::lookup("/usr/bin/firefox-esr").is_ok() { "firefox-esr\n" }
-                    else if crate::fs::lookup("/usr/bin/firefox").is_ok() { "firefox\n" }
-                    else { "hk install -y firefox-esr; firefox-esr\n" };
-                crate::console::input_sequence(cmd.as_bytes());
-            }
-            StartAct::Thunderbird => {
-                self.open(Kind::Terminal);
-                let cmd = if crate::fs::lookup("/usr/bin/thunderbird").is_ok() { "thunderbird\n" }
-                    else { "hk install -y thunderbird; thunderbird\n" };
-                crate::console::input_sequence(cmd.as_bytes());
-            }
+            StartAct::Firefox => self.launch_or_prompt_store(&["/usr/bin/firefox-esr", "/usr/bin/firefox"], "firefox", "Firefox"),
+            StartAct::Thunderbird => self.launch_or_prompt_store(&["/usr/bin/thunderbird"], "thunderbird", "Thunderbird"),
             StartAct::Cat(i) => { self.start_open = true; self.start_cat = i; self.start_query.clear(); self.start_sel = 0; }
             StartAct::Restart | StartAct::Shutdown => {
                 let op = if a == StartAct::Restart { hkos_kernel::power::Op::Restart } else { hkos_kernel::power::Op::Shutdown };
@@ -464,6 +453,17 @@ impl Desktop {
                 super::widgets::notify("Power off refused", hkos_kernel::power::refusal_text(step));
                 self.open_text("Could not turn off safely", alloc::string::String::from(hkos_kernel::power::refusal_text(step)));
             }
+        }
+    }
+    fn launch_or_prompt_store(&mut self, bins: &[&str], store_query: &str, app_name: &str) {
+        if let Some(bin) = bins.iter().copied().find(|p| crate::fs::lookup(p).is_ok()) {
+            self.open(Kind::Terminal);
+            let cmd = format!("{}\n", bin.rsplit('/').next().unwrap_or(bin));
+            crate::console::input_sequence(cmd.as_bytes());
+        } else {
+            self.store_query = String::from(store_query);
+            self.open(Kind::SoftwareHome);
+            super::widgets::notify(&format!("{} is not installed", app_name), "Review and confirm installation in Software Home.");
         }
     }
     fn launch(&mut self, app: App) {
@@ -572,7 +572,7 @@ Chromium rendering is not available yet.".into()); },
             "app://youtube-player" => { self.media_player.restore_window(); self.open(Kind::MediaPlayer); }
             "app://support-us" => self.open(Kind::SupportUs),
             "app://explorer" => self.open_files("/home/user"),
-            "app://browser" => self.open_network(),
+            "app://browser" => self.launch(App::Browser),
             "app://ai-assistant" => self.open_text("AI Assistant", "Type ? <prompt> in Smart Hub (Super+Space).".into()),
             _ => self.open_text("Smart Hub", format!("Target: {}", target)),
         }
@@ -588,7 +588,8 @@ Chromium rendering is not available yet.".into()); },
                 else if low.contains("youtube") || low.contains("media") { self.media_player.restore_window(); self.open(Kind::MediaPlayer); }
                 else if low.contains("support") { self.open(Kind::SupportUs); }
                 else if low.contains("explorer") || low.contains("files") { self.open_files("/home/user"); }
-                else if low.contains("browser") { self.open_network(); }
+                else if low.contains("browser") { self.launch(App::Browser); }
+                else if low.contains("network") { self.open_network(); }
                 else if low.contains("terminal") { self.open(Kind::Terminal); }
                 else if low.contains("settings") { self.launch(App::Settings); }
                 else { self.open_text("Smart Hub", format!("Launching {}", name)); }
@@ -628,7 +629,7 @@ Chromium rendering is not available yet.".into()); },
         use super::login::Outcome;
         match o {
             Outcome::Stay => {}
-            Outcome::SignedIn => { crate::console::set_locked(false); crate::console::start_session(self.login.as_ref().map_or(1000, |l| l.session_uid()), self.login.as_ref().is_some_and(|l| l.session_admin())); super::sound::play(Sound::Login); super::widgets::notify("Signed in", "Session started on this computer."); self.can_lock = self.login.as_ref().is_some_and(|l| !matches!(l.mode, super::login::Mode::Live)); self.login = None; self.init_desktop_folder(); let t = crate::time::uptime_ms(); for w in &mut self.windows { w.born = t; } self.restore_layout(); crate::net::load_settings(); crate::drivers::rtc::load_clock(); }
+            Outcome::SignedIn => { crate::console::set_locked(false); crate::console::start_session(self.login.as_ref().map_or(1000, |l| l.session_uid()), self.login.as_ref().is_some_and(|l| l.session_admin())); super::sound::play(Sound::Login); super::widgets::notify("Signed in", "Session started on this computer."); self.can_lock = self.login.as_ref().is_some_and(|l| !matches!(l.mode, super::login::Mode::Live)); self.login = None; self.init_desktop_folder(); let t = crate::time::uptime_ms(); for w in &mut self.windows { w.born = t; } self.restore_layout(); crate::net::load_settings(); crate::drivers::rtc::load_clock(); crate::sched::spawn_kernel("update-confirm", update_confirm, 0, 2); }
             Outcome::ToggleMotion => { let v = !super::boot::REDUCED_MOTION.fetch_xor(true, Ordering::SeqCst); crate::kprintln!("HKOS_REDUCED_MOTION {}", v); }
             Outcome::Power(op) => { let step = crate::acpi::clean(op); if let Some(l) = self.login.as_mut() { l.msg = String::from(hkos_kernel::power::refusal_text(step)); } }
         }
@@ -2530,8 +2531,6 @@ extern "C" fn desktop_thread(_: u64) {
     super::boot::stop();
     ACTIVE.store(true, Ordering::SeqCst);
     crate::kprintln!("HKOS_DESKTOP_READY {}x{}", d.w, d.h);
-    // M1-B4: a trial system that reached the desktop confirms itself (disk work off the UI task).
-    crate::sched::spawn_kernel("update-confirm", update_confirm, 0, 2);
     super::sound::play(Sound::Startup);
     // Present the initial login frame before accepting queued input.
     crate::kprintln!("HKOS_LOGIN_FRAME_BEGIN");

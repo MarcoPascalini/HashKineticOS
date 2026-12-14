@@ -22,30 +22,66 @@ pub struct Partition { pub type_guid: [u8; 16], pub first: u64, pub last: u64, p
 impl PartialEq for Partition { fn eq(&self, o: &Self) -> bool { self.type_guid == o.type_guid && self.first == o.first && self.last == o.last && self.name == o.name } }
 impl Eq for Partition {}
 
-/// Parse a GPT given LBA1 (header) and a reader for the entry array bytes.
-pub fn parse_gpt(header: &[u8], read: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<Vec<Partition>> {
+/// Full metadata for a single GPT partition entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GptEntryMeta {
+    pub type_guid: [u8; 16],
+    pub unique_guid: [u8; 16],
+    pub first: u64,
+    pub last: u64,
+    pub attributes: u64,
+    pub name: String,
+}
+
+/// Full GPT header and partition entry metadata for pre-write revalidation and preservation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GptMetadata {
+    pub disk_guid: [u8; 16],
+    pub header_crc: u32,
+    pub entries_crc: u32,
+    pub first_usable: u64,
+    pub last_usable: u64,
+    pub entries: Vec<GptEntryMeta>,
+}
+
+/// Parse a GPT header + entry array into full metadata (disk GUID, CRCs, attributes, unique GUIDs, extents, names, types).
+pub fn parse_gpt_metadata(header: &[u8], read: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<GptMetadata> {
     if header.len() < 92 || &header[..8] != b"EFI PART" { return None; }
     let hsize = u32le(header, 12) as usize;
     if !(92..=header.len()).contains(&hsize) { return None; }
+    let header_crc = u32le(header, 16);
     let mut h = header[..hsize].to_vec(); h[16..20].fill(0);
-    if crc32(&h) != u32le(header, 16) { return None; }
+    if crc32(&h) != header_crc { return None; }
+    let first_usable = u64le(header, 40);
+    let last_usable = u64le(header, 48);
+    let mut disk_guid = [0u8; 16];
+    disk_guid.copy_from_slice(&header[56..72]);
     let entries_lba = u64le(header, 72); let count = u32le(header, 80) as usize; let esize = u32le(header, 84) as usize;
+    let entries_crc = u32le(header, 88);
     if !(128..=4096).contains(&esize) || esize % 8 != 0 || count == 0 || count > 1024 { return None; }
     let length = count.checked_mul(esize)?;
     let bytes = read(entries_lba, length)?;
     if bytes.len() != length { return None; }
-    if crc32(&bytes) != u32le(header, 88) { return None; }
-    let mut out = Vec::new();
+    if crc32(&bytes) != entries_crc { return None; }
+    let mut entries = Vec::new();
     for e in bytes.chunks_exact(esize) {
         if e[..16].iter().all(|&b| b == 0) { continue; }
         let name: String = e[56..128].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).map(|c| char::from_u32(c as u32).unwrap_or('?')).collect();
-        let mut t = [0u8; 16]; t.copy_from_slice(&e[..16]); let mut unique = [0u8; 16]; unique.copy_from_slice(&e[16..32]);
+        let mut t = [0u8; 16]; t.copy_from_slice(&e[..16]);
+        let mut unique_guid = [0u8; 16]; unique_guid.copy_from_slice(&e[16..32]);
         let first = u64le(e, 32); let last = u64le(e, 40);
-        if first > last || first < u64le(header, 40) || last > u64le(header, 48)
-            || out.iter().any(|p: &Partition| first <= p.last && p.first <= last) { return None; }
-        out.push(Partition { type_guid: t, first, last, name, unique });
+        let attributes = u64le(e, 48);
+        if first > last || first < first_usable || last > last_usable
+            || entries.iter().any(|p: &GptEntryMeta| first <= p.last && p.first <= last) { return None; }
+        entries.push(GptEntryMeta { type_guid: t, unique_guid, first, last, attributes, name });
     }
-    Some(out)
+    Some(GptMetadata { disk_guid, header_crc, entries_crc, first_usable, last_usable, entries })
+}
+
+/// Parse a GPT given LBA1 (header) and a reader for the entry array bytes.
+pub fn parse_gpt(header: &[u8], read: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<Vec<Partition>> {
+    let meta = parse_gpt_metadata(header, read)?;
+    Some(meta.entries.into_iter().map(|e| Partition { type_guid: e.type_guid, first: e.first, last: e.last, name: e.name, unique: e.unique_guid }).collect())
 }
 /// Validate GPT geometry against the actual 512-byte-sector device before reading entries.
 pub fn parse_gpt_bounded(header: &[u8], current: u64, sectors: u64,
@@ -204,5 +240,26 @@ mod tests {
         let s = serialize(&r); let d = deserialize(&s).unwrap();
         assert_eq!(d.len(), 2); assert!(d[0].dir); assert_eq!(d[1].data, b"hi");
         assert!(deserialize(&s[..s.len() - 1]).is_none());
+    }
+    #[test] fn gpt_metadata_captures_disk_guid_attributes_and_crcs() {
+        let dg = [0x42u8; 16];
+        let mut w = build_gpt(100_000, dg);
+        let attrs = 0x8000_0000_0000_0005u64;
+        w[2].1[48..56].copy_from_slice(&attrs.to_le_bytes());
+        let ecrc = crc32(&w[2].1);
+        w[1].1[88..92].copy_from_slice(&ecrc.to_le_bytes());
+        w[1].1[16..20].fill(0);
+        let hcrc = crc32(&w[1].1[..92]);
+        w[1].1[16..20].copy_from_slice(&hcrc.to_le_bytes());
+        let meta = parse_gpt_metadata(&w[1].1, &mut |lba, n| { assert_eq!(lba, 2); Some(w[2].1[..n].to_vec()) }).unwrap();
+        assert_eq!(meta.disk_guid, dg);
+        assert_eq!(meta.header_crc, hcrc);
+        assert_eq!(meta.entries_crc, ecrc);
+        assert_eq!(meta.first_usable, 34);
+        assert_eq!(meta.last_usable, 100_000 - 34);
+        assert_eq!(meta.entries.len(), 1);
+        assert_eq!(meta.entries[0].attributes, attrs);
+        let mut want_uniq = dg; want_uniq[15] ^= 0x5A;
+        assert_eq!(meta.entries[0].unique_guid, want_uniq);
     }
 }

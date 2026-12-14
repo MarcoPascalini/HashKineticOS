@@ -9,7 +9,7 @@
 //! backup) is either the complete old table or the complete new table.
 //! Re-running the same plan is idempotent (deterministic writes) = recovery path.
 use alloc::{format, string::String, vec, vec::Vec};
-use crate::storage::{crc32, parse_gpt, Partition, HKOS_TYPE_GUID};
+use crate::storage::{crc32, parse_gpt, parse_gpt_metadata, GptMetadata, Partition, HKOS_TYPE_GUID};
 
 pub const SECTOR: u64 = 512;
 pub const ALIGN: u64 = 2048; // 1 MiB
@@ -75,7 +75,7 @@ pub fn detect_existing_os_partitions(ex: &Existing) -> Vec<DetectedOsPartition> 
                 })
             })
             .collect(),
-        Existing::Blank | Existing::Unrecognised | Existing::WipeConfirmed => Vec::new(),
+        Existing::Blank | Existing::Unrecognised | Existing::WipeConfirmed(_) => Vec::new(),
     }
 }
 
@@ -120,8 +120,134 @@ impl DiskIdentity {
     pub fn describe(&self) -> String { format!("{} (serial {}) {}.{} GiB, {} sectors", self.model, self.serial, self.gib_tenths() / 10, self.gib_tenths() % 10, self.sectors) }
 }
 
+/// Returns true when a disk serial is missing or a placeholder like "(no serial reported)".
+pub fn is_ambiguous_serial(serial: &str) -> bool {
+    let s = serial.trim();
+    s.is_empty() || s.starts_with('(')
+}
+
+/// FNV-1a digest over a GPT partition list (including unique GUIDs, type GUIDs, extents, and names).
+pub fn gpt_layout_digest(ps: &[Partition]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |bytes: &[u8]| {
+        for &b in bytes {
+            h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    };
+    feed(&(ps.len() as u64).to_le_bytes());
+    for p in ps {
+        feed(&p.type_guid);
+        feed(&p.unique);
+        feed(&p.first.to_le_bytes());
+        feed(&p.last.to_le_bytes());
+        feed(&(p.name.len() as u64).to_le_bytes());
+        feed(p.name.as_bytes());
+    }
+    h
+}
+
+/// Digest of the device's on-disk header sectors (LBA 0 MBR, LBA 1 primary GPT header, LBA sectors-1 backup header).
+/// Returns `None` on I/O error.
+pub fn disk_header_digest(dev: &mut dyn SectorDev, sectors: u64) -> Option<u64> {
+    if sectors < 2 {
+        return None;
+    }
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut buf = [0u8; 512];
+    for lba in [0u64, 1u64, sectors - 1] {
+        if !dev.read(lba, &mut buf) {
+            return None;
+        }
+        for &b in &buf {
+            h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    Some(h)
+}
+
+fn disk_has_nonzero_header(dev: &mut dyn SectorDev, sectors: u64) -> Option<bool> {
+    if sectors < 2 {
+        return None;
+    }
+    let mut buf = [0u8; 512];
+    for lba in [0u64, 1u64, sectors - 1] {
+        if !dev.read(lba, &mut buf) {
+            return None;
+        }
+        if buf.iter().any(|&b| b != 0) {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+/// Reviewed layout kind captured at confirmation time for `WipeBinding`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Existing { Blank, Gpt(Vec<Partition>), Unrecognised, WipeConfirmed }
+pub enum ReviewedLayout {
+    Blank,
+    Unrecognised,
+    Gpt(u64),
+}
+
+/// Cryptographic/digest binding for destructive whole-disk wipe confirmation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WipeBinding {
+    pub device: DiskIdentity,
+    pub layout: ReviewedLayout,
+    pub header_digest: Option<u64>,
+    pub strong_gpt_identity: bool,
+}
+
+impl WipeBinding {
+    /// True when the binding uniquely identifies the target disk even without a hardware serial.
+    pub fn is_strongly_bound(&self) -> bool {
+        self.header_digest.is_some()
+            || (matches!(self.layout, ReviewedLayout::Gpt(_)) && self.strong_gpt_identity)
+    }
+}
+
+/// Construct a `WipeBinding` from a reviewed `DiskIdentity` and `Existing` layout.
+pub fn wipe_binding(d: &DiskIdentity, ex: &Existing, header_digest: Option<u64>) -> WipeBinding {
+    match ex {
+        Existing::Blank => WipeBinding {
+            device: d.clone(),
+            layout: ReviewedLayout::Blank,
+            header_digest,
+            strong_gpt_identity: false,
+        },
+        Existing::Unrecognised => WipeBinding {
+            device: d.clone(),
+            layout: ReviewedLayout::Unrecognised,
+            header_digest,
+            strong_gpt_identity: false,
+        },
+        Existing::Gpt(ps) => WipeBinding {
+            device: d.clone(),
+            layout: ReviewedLayout::Gpt(gpt_layout_digest(ps)),
+            header_digest,
+            strong_gpt_identity: ps.iter().any(|p| p.unique.iter().any(|&b| b != 0)),
+        },
+        Existing::WipeConfirmed(b) => b.clone(),
+    }
+}
+
+/// Construct `Existing::WipeConfirmed` bound to the reviewed device identity and layout.
+pub fn wipe_confirmed(d: &DiskIdentity, ex: &Existing) -> Existing {
+    Existing::WipeConfirmed(wipe_binding(d, ex, None))
+}
+
+/// Construct `Existing::WipeConfirmed` bound to both layout and on-disk header digest from `dev`.
+pub fn wipe_confirmed_with_dev(d: &DiskIdentity, ex: &Existing, dev: &mut dyn SectorDev) -> Option<Existing> {
+    let hd = if disk_has_nonzero_header(dev, d.sectors)? {
+        disk_header_digest(dev, d.sectors)
+    } else {
+        None
+    };
+    Some(Existing::WipeConfirmed(wipe_binding(d, ex, hd)))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Existing { Blank, Gpt(Vec<Partition>), Unrecognised, WipeConfirmed(WipeBinding) }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role { Esp, Root, Keep, BiosBoot }
@@ -130,7 +256,12 @@ pub struct Planned { pub role: Role, pub first: u64, pub last: u64, pub name: St
 impl Planned { pub fn sectors(&self) -> u64 { self.last - self.first + 1 } }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Plan { pub parts: Vec<Planned>, pub erase_whole_disk: bool }
+pub struct Plan {
+    pub parts: Vec<Planned>,
+    pub erase_whole_disk: bool,
+    pub disk_guid: Option<[u8; 16]>,
+    pub wipe_binding: Option<WipeBinding>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlanError { DiskTooSmall, NoFreeSpace, Unrecognised, Misaligned(usize), OutOfRange(usize), Overlap(usize, usize), EspTooSmall, RootTooSmall, NeedOneRoot, NeedOneEsp, KeptChanged, ConfirmationMismatch }
@@ -156,7 +287,13 @@ pub fn suggest_full(d: &DiskIdentity, ex: &Existing, esp: u64, bios: Option<u64>
     let mut parts = Vec::new();
     let (start, end) = match ex {
         Existing::Unrecognised => return Err(PlanError::Unrecognised),
-        Existing::Blank | Existing::WipeConfirmed => (ALIGN, d.last_usable()),
+        Existing::Blank => (ALIGN, d.last_usable()),
+        Existing::WipeConfirmed(b) => {
+            if b.device != *d || (is_ambiguous_serial(&d.serial) && !b.is_strongly_bound()) {
+                return Err(PlanError::ConfirmationMismatch);
+            }
+            (ALIGN, d.last_usable())
+        }
         Existing::Gpt(ps) => {
             for p in ps { parts.push(Planned { role: Role::Keep, first: p.first, last: p.last, name: p.name.clone(), type_guid: p.type_guid, format: false, keep_id: None }); }
             largest_gap(d, ps).ok_or(PlanError::NoFreeSpace)?
@@ -165,14 +302,19 @@ pub fn suggest_full(d: &DiskIdentity, ex: &Existing, esp: u64, bios: Option<u64>
     let have_esp = parts.iter().any(|p| p.type_guid == ESP_TYPE_GUID);
     let mut s = start;
     if !have_esp {
-        if end < s + esp + MIN_ROOT { return Err(if matches!(ex, Existing::Blank | Existing::WipeConfirmed) { PlanError::DiskTooSmall } else { PlanError::NoFreeSpace }); }
+        if end < s + esp + MIN_ROOT { return Err(if matches!(ex, Existing::Blank | Existing::WipeConfirmed(_)) { PlanError::DiskTooSmall } else { PlanError::NoFreeSpace }); }
         parts.push(Planned { role: Role::Esp, first: s, last: s + esp - 1, name: "EFI System Partition".into(), type_guid: ESP_TYPE_GUID, format: true, keep_id: None });
         s = align_up(s + esp);
         if let Some(b) = bios { if end >= s + b + MIN_ROOT { parts.push(Planned { role: Role::BiosBoot, first: s, last: s + b - 1, name: "BIOS boot partition".into(), type_guid: BIOS_TYPE_GUID, format: true, keep_id: None }); s = align_up(s + b); } }
     }
     if end < s || end - s + 1 < MIN_ROOT { return Err(PlanError::NoFreeSpace); }
     parts.push(Planned { role: Role::Root, first: s, last: end, name: "HKOSDATA".into(), type_guid: HKOS_TYPE_GUID, format: true, keep_id: None });
-    Ok(Plan { parts, erase_whole_disk: matches!(ex, Existing::Blank | Existing::WipeConfirmed) })
+    Ok(Plan {
+        parts,
+        erase_whole_disk: matches!(ex, Existing::Blank | Existing::WipeConfirmed(_)),
+        disk_guid: None,
+        wipe_binding: match ex { Existing::WipeConfirmed(b) => Some(b.clone()), _ => None },
+    })
 }
 
 /// Advanced edit: resize a new partition (by index) to `sectors`, shifting later new ones.
@@ -180,11 +322,26 @@ pub fn resize(plan: &mut Plan, idx: usize, sectors: u64) { if let Some(p) = plan
 
 pub fn validate(d: &DiskIdentity, ex: &Existing, plan: &Plan) -> Result<(), PlanError> {
     if d.sectors < 4096 { return Err(PlanError::DiskTooSmall); }
-    if matches!(ex, Existing::Unrecognised) { return Err(PlanError::Unrecognised); }
+    let binding = match ex {
+        Existing::WipeConfirmed(b) => Some(b),
+        _ if plan.erase_whole_disk => plan.wipe_binding.as_ref(),
+        _ => None,
+    };
+    if let Some(b) = binding {
+        if b.device != *d { return Err(PlanError::ConfirmationMismatch); }
+        if is_ambiguous_serial(&d.serial) && !b.is_strongly_bound() {
+            return Err(PlanError::ConfirmationMismatch);
+        }
+    }
+    if matches!(ex, Existing::Unrecognised) && binding.is_none() { return Err(PlanError::Unrecognised); }
     let kept: Vec<&Planned> = plan.parts.iter().filter(|p| p.role == Role::Keep).collect();
-    if let Existing::Gpt(ps) = ex { if !plan.erase_whole_disk {
-        if kept.len() != ps.len() || ps.iter().any(|o| !kept.iter().any(|k| k.first == o.first && k.last == o.last && k.type_guid == o.type_guid && !k.format)) { return Err(PlanError::KeptChanged); }
-    } }
+    if let Existing::Gpt(ps) = ex {
+        if !plan.erase_whole_disk {
+            if kept.len() != ps.len() || ps.iter().any(|o| !kept.iter().any(|k| k.first == o.first && k.last == o.last && k.type_guid == o.type_guid && !k.format)) { return Err(PlanError::KeptChanged); }
+        } else if binding.is_none() {
+            return Err(PlanError::ConfirmationMismatch);
+        }
+    }
     if plan.parts.iter().filter(|p| p.role == Role::Root).count() != 1 { return Err(PlanError::NeedOneRoot); }
     if plan.parts.iter().filter(|p| p.type_guid == ESP_TYPE_GUID).count() != 1 { return Err(PlanError::NeedOneEsp); }
     for (i, p) in plan.parts.iter().enumerate() {
@@ -228,7 +385,12 @@ pub fn gpt_writes_with(d: &DiskIdentity, plan: &Plan, seed: u32, code: &[u8; 446
         e[32..40].copy_from_slice(&p.first.to_le_bytes()); e[40..48].copy_from_slice(&p.last.to_le_bytes());
         for (k, c) in p.name.encode_utf16().take(36).enumerate() { e[56 + k * 2..58 + k * 2].copy_from_slice(&c.to_le_bytes()); }
     }
-    let ecrc = crc32(&entries); let dg = guid(seed, 1);
+    let ecrc = crc32(&entries);
+    let dg = if !plan.erase_whole_disk {
+        plan.disk_guid.unwrap_or_else(|| guid(seed, 1))
+    } else {
+        guid(seed, 1)
+    };
     let header = |my: u64, alt: u64, ent: u64| { let mut h = vec![0u8; 512];
         h[..8].copy_from_slice(b"EFI PART"); h[8..12].copy_from_slice(&0x0001_0000u32.to_le_bytes()); h[12..16].copy_from_slice(&92u32.to_le_bytes());
         h[24..32].copy_from_slice(&my.to_le_bytes()); h[32..40].copy_from_slice(&alt.to_le_bytes());
@@ -257,11 +419,29 @@ pub fn entry_ids(read: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>, sectors: u
     Vec::new()
 }
 pub fn keep_identities(plan: &mut Plan, ids: &[(u64, [u8; 16], u64)]) { for p in plan.parts.iter_mut().filter(|p| p.role == Role::Keep) { p.keep_id = ids.iter().find(|i| i.0 == p.first).map(|i| (i.1, i.2)); } }
+/// Preserve the original GPT disk GUID on a non-destructive install beside existing partitions.
+pub fn keep_disk_guid(plan: &mut Plan, disk_guid: [u8; 16]) {
+    if !plan.erase_whole_disk {
+        plan.disk_guid = Some(disk_guid);
+    }
+}
 
 /// Effective table the way firmware and repair tools resolve it: valid primary, else valid backup.
 pub fn effective_table(read: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>, sectors: u64) -> Option<Vec<Partition>> {
     for lba in [1, sectors.checked_sub(1)?] {
         if let Some(h) = read(lba, 512) { if let Some(t) = parse_gpt(&h, read) { return Some(t); } }
+    }
+    None
+}
+
+/// Effective table full metadata (disk GUID, CRCs, attributes, unique GUIDs, extents, names, types).
+pub fn effective_table_metadata(read: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>, sectors: u64) -> Option<GptMetadata> {
+    for lba in [1, sectors.checked_sub(1)?] {
+        if let Some(h) = read(lba, 512) {
+            if let Some(m) = parse_gpt_metadata(&h, read) {
+                return Some(m);
+            }
+        }
     }
     None
 }
@@ -348,6 +528,45 @@ fn resumable_blank(dev: &mut dyn SectorDev, sectors: u64, plan: &Plan) -> bool {
     true
 }
 
+fn verify_wipe_binding(
+    b: &WipeBinding,
+    d: &DiskIdentity,
+    dev: &mut dyn SectorDev,
+    plan: &Plan,
+    resuming: bool,
+) -> Result<(), InstallError> {
+    if b.device != *d || dev.sectors() != d.sectors {
+        return Err(InstallError::DeviceChanged);
+    }
+    if is_ambiguous_serial(&d.serial) && !b.is_strongly_bound() {
+        return Err(InstallError::Plan(PlanError::ConfirmationMismatch));
+    }
+    if resuming {
+        return Ok(());
+    }
+    if let Some(want_hd) = b.header_digest {
+        if disk_header_digest(dev, d.sectors) != Some(want_hd) {
+            return Err(InstallError::DeviceChanged);
+        }
+    }
+    let cur = effective_table(&mut rd(dev), d.sectors);
+    let ok = match b.layout {
+        ReviewedLayout::Blank => {
+            cur.is_none() && (whole_disk_zero(dev, d.sectors) || resumable_blank(dev, d.sectors, plan))
+        }
+        ReviewedLayout::Unrecognised => cur.is_none(),
+        ReviewedLayout::Gpt(want_digest) => cur.as_ref().is_some_and(|t| {
+            gpt_layout_digest(t) == want_digest
+                && (!b.strong_gpt_identity || t.iter().any(|p| p.unique.iter().any(|&x| x != 0)))
+        }),
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(InstallError::DeviceChanged)
+    }
+}
+
 /// Execute a confirmed plan. `ex` is what the user reviewed; the device must
 /// still show it (or this plan's own table, when resuming an interrupted
 /// install). Contents go only into new partitions, then the GPT is published
@@ -357,25 +576,37 @@ pub fn execute(dev: &mut dyn SectorDev, d: &DiskIdentity, ex: &Existing, plan: &
     progress(Stage::Checking);
     if dev.sectors() != d.sectors { return Err(InstallError::DeviceChanged); }
     validate(d, ex, plan).map_err(InstallError::Plan)?;
+    let wipe_binding = match ex {
+        Existing::WipeConfirmed(b) => Some(b),
+        _ if plan.erase_whole_disk => plan.wipe_binding.as_ref(),
+        _ => None,
+    };
+    if wipe_binding.is_none() && matches!(ex, Existing::Gpt(_)) {
+        guard_dual_boot_preservation(ex, plan, false).map_err(InstallError::Plan)?;
+    }
     let new_table = planned_table(plan);
+    let initial_gpt_meta = effective_table_metadata(&mut rd(dev), d.sectors);
     let cur = effective_table(&mut rd(dev), d.sectors);
     let resuming = cur.as_ref() == Some(&new_table);
-    let unchanged = match ex {
-        // The review's blank verdict came from a complete scan; repeat that complete scan now, not just the GPT area.
-        Existing::Blank => cur.is_none() && (whole_disk_zero(dev, d.sectors) || resumable_blank(dev, d.sectors, plan)),
-        Existing::Gpt(t) => cur.as_ref() == Some(t),
-        Existing::Unrecognised => false,
-        Existing::WipeConfirmed => true,
-    };
-    if !unchanged && !resuming { return Err(InstallError::DeviceChanged); }
-    // Record our intent before the first content write so an interrupted install can be resumed
-    // without weakening the complete blank check (see resumable_blank).
-    if matches!(ex, Existing::Blank) && !resuming {
-        let m = intent_marker(plan); let mut cur_m = vec![0u8; 512];
-        if !dev.read(INTENT_LBA, &mut cur_m) { return Err(InstallError::Io("intent")); }
-        if cur_m != m && (!dev.write(INTENT_LBA, &m) || !dev.flush()) { return Err(InstallError::Io("intent")); }
+    if let Some(b) = wipe_binding {
+        verify_wipe_binding(b, d, dev, plan, resuming)?;
+    } else {
+        let unchanged = match ex {
+            // The review's blank verdict came from a complete scan; repeat that complete scan now, not just the GPT area.
+            Existing::Blank => cur.is_none() && (whole_disk_zero(dev, d.sectors) || resumable_blank(dev, d.sectors, plan)),
+            Existing::Gpt(t) => cur.as_ref().is_some_and(|c| c == t && c.iter().zip(t.iter()).all(|(a, b)| a.unique == b.unique)),
+            Existing::Unrecognised => false,
+            Existing::WipeConfirmed(_) => unreachable!(),
+        };
+        if !unchanged && !resuming { return Err(InstallError::DeviceChanged); }
     }
     let mut plan = plan.clone();
+    // Preserve original GPT disk GUID on non-destructive installs (and keep GUIDs stable on resume).
+    if let Some(meta) = &initial_gpt_meta {
+        if !plan.erase_whole_disk && plan.disk_guid.is_none() {
+            plan.disk_guid = Some(meta.disk_guid);
+        }
+    }
     // Kept partitions keep their GUID/attributes (on resume they are read back from our own published table).
     keep_identities(&mut plan, &entry_ids(&mut rd(dev), d.sectors));
     let root = plan.parts.iter().find(|p| p.role == Role::Root).cloned().ok_or(InstallError::Plan(PlanError::NeedOneRoot))?;
@@ -404,6 +635,26 @@ pub fn execute(dev: &mut dyn SectorDev, d: &DiskIdentity, ex: &Existing, plan: &
             crate::fat32w::plan_add(&mut p, &v, "EFI", SHARED_DIR, pay.efi_files).map_err(InstallError::SharedEsp)?;
         }
     }
+    // Revalidate full GPT metadata and wipe binding immediately before first write.
+    if dev.sectors() != d.sectors || effective_table_metadata(&mut rd(dev), d.sectors) != initial_gpt_meta {
+        return Err(InstallError::DeviceChanged);
+    }
+    if let Some(b) = wipe_binding {
+        if !resuming {
+            if let Some(want_hd) = b.header_digest {
+                if disk_header_digest(dev, d.sectors) != Some(want_hd) {
+                    return Err(InstallError::DeviceChanged);
+                }
+            }
+        }
+    }
+    // Record our intent before the first content write so an interrupted install can be resumed
+    // without weakening the complete blank check (see resumable_blank).
+    if matches!(ex, Existing::Blank) && !resuming {
+        let m = intent_marker(&plan); let mut cur_m = vec![0u8; 512];
+        if !dev.read(INTENT_LBA, &mut cur_m) { return Err(InstallError::Io("intent")); }
+        if cur_m != m && (!dev.write(INTENT_LBA, &m) || !dev.flush()) { return Err(InstallError::Io("intent")); }
+    }
     // 1. New ESP: clone with per-chunk CRC readback.
     let mut crcs = Vec::new(); let mut buf = vec![0u8; (CHUNK * SECTOR) as usize];
     if let Some(esp) = &new_esp {
@@ -430,11 +681,17 @@ pub fn execute(dev: &mut dyn SectorDev, d: &DiskIdentity, ex: &Existing, plan: &
         let mut back = vec![0u8; padded.len()]; if !dev.read(bp.first, &mut back) || back != padded { return Err(InstallError::Verify("bios readback")); }
         crcs.extend_from_slice(&crc32(&padded).to_le_bytes());
     }
-    // 2. Root HKFS2.
-    progress(Stage::Root);
+    // 2. Root HKFS2 (never reformat an already-completed, fsck-clean root when resuming).
     let blocks = root.sectors() * SECTOR / crate::hkfs2::BS as u64;
-    drop(crate::hkfs2::format(Window { dev: &mut *dev, first: root.first, blocks }).map_err(|_| InstallError::Format)?);
-    if !dev.flush() { return Err(InstallError::Io("root flush")); }
+    let root_already_valid = resuming && match crate::hkfs2::mount(Window { dev: &mut *dev, first: root.first, blocks }) {
+        Ok((mut fs, _)) => fs.fsck().ok(),
+        Err(_) => false,
+    };
+    if !root_already_valid {
+        progress(Stage::Root);
+        drop(crate::hkfs2::format(Window { dev: &mut *dev, first: root.first, blocks }).map_err(|_| InstallError::Format)?);
+        if !dev.flush() { return Err(InstallError::Io("root flush")); }
+    }
     // 3. GPT publication, flushed write by write (protective MBR keeps existing or adds our boot code).
     for (i, (lba, b)) in gpt_writes_with(d, &plan, crc32(&crcs), &code).iter().enumerate() {
         progress(Stage::Table(i as u8 + 1));
@@ -456,6 +713,12 @@ pub fn execute(dev: &mut dyn SectorDev, d: &DiskIdentity, ex: &Existing, plan: &
     let mut m2 = vec![0u8; 512]; if !dev.read(0, &mut m2) || m2[..446] != code[..] { return Err(InstallError::Verify("boot code")); }
     let (mut fs, _) = crate::hkfs2::mount(Window { dev: &mut *dev, first: root.first, blocks }).map_err(|_| InstallError::Verify("root mount"))?;
     if !fs.fsck().ok() { return Err(InstallError::Verify("root fsck")); }
+    // Ensure any incomplete-install intent marker is cleared on completion.
+    let mut cur_m = vec![0u8; 512];
+    if dev.read(INTENT_LBA, &mut cur_m) && cur_m.starts_with(b"HKOS-INSTALL-IN1") {
+        let zero = [0u8; 512];
+        if !dev.write(INTENT_LBA, &zero) || !dev.flush() { return Err(InstallError::Io("intent clear")); }
+    }
     progress(Stage::Done);
     Ok(())
 }
@@ -528,7 +791,7 @@ mod tests {
     #[test] fn interruption_at_every_sector_leaves_old_or_new_table() {
         let d = DiskIdentity { sectors: 1 << 21, ..disk(1) };
         let old = Existing::Gpt(vec![Partition { type_guid: ESP_TYPE_GUID, first: 2048, last: 206847, name: "EFI".into(), unique: [0; 16] }]);
-        let old_plan = Plan { parts: vec![Planned { role: Role::Esp, first: 2048, last: 206847, name: "EFI".into(), type_guid: ESP_TYPE_GUID, format: false, keep_id: None }], erase_whole_disk: false };
+        let old_plan = Plan { parts: vec![Planned { role: Role::Esp, first: 2048, last: 206847, name: "EFI".into(), type_guid: ESP_TYPE_GUID, format: false, keep_id: None }], erase_whole_disk: false, disk_guid: None, wipe_binding: None };
         let new_plan = suggest(&d, &old).unwrap(); validate(&d, &old, &new_plan).unwrap();
         let mut base = Img::new(); apply(&mut base, &gpt_writes(&d, &old_plan, 1));
         let sectors: Vec<(u64, Vec<u8>)> = gpt_writes(&d, &new_plan, 2).into_iter().flat_map(|(l, b)| b.chunks(512).enumerate().map(move |(i, c)| (l + i as u64, c.to_vec())).collect::<Vec<_>>()).collect();
@@ -594,7 +857,7 @@ mod tests {
     #[test] fn foreign_boot_code_is_preserved_and_never_overwritten() {
         let d = DiskIdentity { model: "T".into(), serial: "S".into(), sectors: 300 * 2048 };
         // Existing GPT (e.g. Linux on a BIOS PC) with GRUB code in the protective MBR and a gap.
-        let old = Plan { parts: alloc::vec![Planned { role: Role::Keep, first: 2048, last: 2048 + MIN_ROOT, name: "linux".into(), type_guid: [7; 16], format: false, keep_id: None }], erase_whole_disk: false };
+        let old = Plan { parts: alloc::vec![Planned { role: Role::Keep, first: 2048, last: 2048 + MIN_ROOT, name: "linux".into(), type_guid: [7; 16], format: false, keep_id: None }], erase_whole_disk: false, disk_guid: None, wipe_binding: None };
         let mut m = Mem { s: vec![0; (d.sectors * 512) as usize], budget: None };
         for (lba, b) in gpt_writes(&d, &old, 9) { let o = (lba * 512) as usize; m.s[o..o + b.len()].copy_from_slice(&b); }
         m.s[..440].fill(0xEB);
@@ -729,6 +992,135 @@ mod tests {
             pipe.errors(),
             vec![(FirstBootStage::InstallBaseOs, String::from("write failure"))]
         );
+    }
+
+    #[test] fn wipe_confirmed_binds_device_and_refuses_ambiguous_no_serial() {
+        let d = DiskIdentity { model: "T".into(), serial: "S1".into(), sectors: 180 * 2048 };
+        let mut m = Mem { s: vec![0; (d.sectors * 512) as usize], budget: None };
+        // Seed a non-empty GPT on m.
+        let old = Plan {
+            parts: vec![Planned { role: Role::Keep, first: 2048, last: 2048 + MIN_ESP - 1, name: "OLD".into(), type_guid: ESP_TYPE_GUID, format: false, keep_id: Some(([0xAA; 16], 0)) }],
+            erase_whole_disk: false,
+            disk_guid: Some([0xBB; 16]),
+            wipe_binding: None,
+        };
+        for (lba, b) in gpt_writes(&d, &old, 5) { let o = (lba * 512) as usize; m.s[o..o + b.len()].copy_from_slice(&b); }
+        let ex_gpt = Existing::Gpt(effective_table(&mut rd(&mut m), d.sectors).unwrap());
+        let bound = wipe_confirmed(&d, &ex_gpt);
+        let p = suggest_with(&d, &bound, MIN_ESP).unwrap();
+        // Swapped device serial must be refused.
+        let wrong_d = DiskIdentity { serial: "OTHER".into(), ..d.clone() };
+        assert!(execute(&mut m, &wrong_d, &bound, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}).is_err());
+        // Mutated on-disk GPT since review must be refused with DeviceChanged.
+        let mut m_changed = Mem { s: m.s.clone(), budget: None };
+        let alt_old = Plan {
+            parts: vec![Planned { role: Role::Keep, first: 2048, last: 2048 + MIN_ESP, name: "CHANGED".into(), type_guid: ESP_TYPE_GUID, format: false, keep_id: Some(([0xCC; 16], 0)) }],
+            erase_whole_disk: false,
+            disk_guid: Some([0xBB; 16]),
+            wipe_binding: None,
+        };
+        for (lba, b) in gpt_writes(&d, &alt_old, 6) { let o = (lba * 512) as usize; m_changed.s[o..o + b.len()].copy_from_slice(&b); }
+        assert_eq!(execute(&mut m_changed, &d, &bound, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}), Err(InstallError::DeviceChanged));
+
+        // Ambiguous "(no serial reported)" without strong binding must be refused.
+        let no_ser = DiskIdentity { model: "USB".into(), serial: "(no serial reported)".into(), sectors: 180 * 2048 };
+        let weak = wipe_confirmed(&no_ser, &Existing::Unrecognised);
+        assert_eq!(suggest_with(&no_ser, &weak, MIN_ESP), Err(PlanError::ConfirmationMismatch));
+        let mut m_unrec = Mem { s: vec![0; (no_ser.sectors * 512) as usize], budget: None };
+        m_unrec.s[440] = 0x12; m_unrec.s[510] = 0x55; m_unrec.s[511] = 0xAA;
+        let strong = wipe_confirmed_with_dev(&no_ser, &Existing::Unrecognised, &mut m_unrec).unwrap();
+        let p_strong = suggest_with(&no_ser, &strong, MIN_ESP).unwrap();
+        // If header changes before execute, strong binding catches it.
+        let mut m_tampered = Mem { s: m_unrec.s.clone(), budget: None };
+        m_tampered.s[440] ^= 1;
+        assert_eq!(execute(&mut m_tampered, &no_ser, &strong, &p_strong, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}), Err(InstallError::DeviceChanged));
+        // Untampered strongly bound disk succeeds.
+        execute(&mut m_unrec, &no_ser, &strong, &p_strong, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}).unwrap();
+    }
+
+    #[test] fn execute_wires_dual_boot_guard_and_revalidates_unique_guid() {
+        let d = DiskIdentity { model: "T".into(), serial: "S".into(), sectors: 300 * 2048 };
+        let old = Plan {
+            parts: vec![
+                Planned { role: Role::Keep, first: 2048, last: 2048 + MIN_ESP - 1, name: "ESP".into(), type_guid: ESP_TYPE_GUID, format: false, keep_id: Some(([0x10; 16], 0)) },
+                Planned { role: Role::Keep, first: 300_000, last: 350_000, name: "Windows".into(), type_guid: WINDOWS_BASIC_DATA_GUID, format: false, keep_id: Some(([0x20; 16], 0)) },
+            ],
+            erase_whole_disk: false,
+            disk_guid: Some([0x30; 16]),
+            wipe_binding: None,
+        };
+        let mut m = Mem { s: vec![0; (d.sectors * 512) as usize], budget: None };
+        for (lba, b) in gpt_writes(&d, &old, 9) { let o = (lba * 512) as usize; m.s[o..o + b.len()].copy_from_slice(&b); }
+        let ex = Existing::Gpt(effective_table(&mut rd(&mut m), d.sectors).unwrap());
+        let mut bad_wipe = suggest_with(&d, &ex, MIN_ESP).unwrap();
+        bad_wipe.erase_whole_disk = true;
+        assert_eq!(
+            execute(&mut m, &d, &ex, &bad_wipe, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}),
+            Err(InstallError::Plan(PlanError::ConfirmationMismatch))
+        );
+        // Mismatched unique GUID on Existing::Gpt is caught before any write.
+        let mut stale_ex_parts = effective_table(&mut rd(&mut m), d.sectors).unwrap();
+        stale_ex_parts[1].unique = [0x99; 16];
+        let stale_ex = Existing::Gpt(stale_ex_parts);
+        let safe = suggest_with(&d, &stale_ex, MIN_ESP).unwrap();
+        assert_eq!(
+            execute(&mut m, &d, &stale_ex, &safe, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}),
+            Err(InstallError::DeviceChanged)
+        );
+    }
+
+    #[test] fn retrying_completed_install_preserves_root_sentinel_file() {
+        let (d, p) = small();
+        let mut m = Mem { s: vec![0; (d.sectors * 512) as usize], budget: None };
+        execute(&mut m, &d, &Existing::Blank, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}).unwrap();
+        // Intent marker must not remain after completion.
+        let mut intent_sec = [0u8; 512];
+        assert!(m.read(INTENT_LBA, &mut intent_sec));
+        assert!(!intent_sec.starts_with(b"HKOS-INSTALL-IN1"));
+        // Write a sentinel file into the installed HKFS2 root partition.
+        let root = p.parts.iter().find(|x| x.role == Role::Root).unwrap();
+        let blocks = root.sectors() * SECTOR / crate::hkfs2::BS as u64;
+        {
+            let (mut fs, _) = crate::hkfs2::mount(Window { dev: &mut m, first: root.first, blocks }).unwrap();
+            fs.write_file("/sentinel.txt", b"user-data-keep-me", 42).unwrap();
+            fs.commit().unwrap();
+        }
+        // Retry execute on the already-completed disk.
+        execute(&mut m, &d, &Existing::Blank, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}).unwrap();
+        // Sentinel file and its contents must still be intact.
+        let (mut fs, _) = crate::hkfs2::mount(Window { dev: &mut m, first: root.first, blocks }).unwrap();
+        assert_eq!(fs.read_path("/sentinel.txt").unwrap(), b"user-data-keep-me");
+    }
+
+    #[test] fn non_destructive_install_preserves_disk_guid_and_kept_attributes() {
+        let d = DiskIdentity { model: "T".into(), serial: "S".into(), sectors: 300 * 2048 };
+        let orig_disk_guid = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x47, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x01];
+        let kept_unique = [0xAA, 0xBB, 0xCC, 0xDD, 0x11, 0x22, 0x43, 0x44, 0x85, 0x66, 0x77, 0x88, 0x99, 0x00, 0x11, 0x22];
+        let kept_attrs = 0x8000_0000_0000_0005u64;
+        let old = Plan {
+            parts: vec![
+                Planned { role: Role::Keep, first: 2048, last: 50_000, name: "Linux".into(), type_guid: LINUX_FS_GUID, format: false, keep_id: Some((kept_unique, kept_attrs)) },
+            ],
+            erase_whole_disk: false,
+            disk_guid: Some(orig_disk_guid),
+            wipe_binding: None,
+        };
+        let mut m = Mem { s: vec![0; (d.sectors * 512) as usize], budget: None };
+        for (lba, b) in gpt_writes(&d, &old, 9) { let o = (lba * 512) as usize; m.s[o..o + b.len()].copy_from_slice(&b); }
+        let ex = Existing::Gpt(effective_table(&mut rd(&mut m), d.sectors).unwrap());
+        let p = suggest_with(&d, &ex, MIN_ESP).unwrap();
+        execute(&mut m, &d, &ex, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}).unwrap();
+        let meta = effective_table_metadata(&mut rd(&mut m), d.sectors).unwrap();
+        assert_eq!(meta.disk_guid, orig_disk_guid);
+        let kept = meta.entries.iter().find(|e| e.first == 2048).unwrap();
+        assert_eq!(kept.unique_guid, kept_unique);
+        assert_eq!(kept.attributes, kept_attrs);
+        // Blank/wiped plans still generate a fresh disk GUID (not orig_disk_guid).
+        let mut blank_p = suggest_with(&d, &Existing::Blank, MIN_ESP).unwrap();
+        blank_p.disk_guid = Some(orig_disk_guid);
+        let blank_w = gpt_writes(&d, &blank_p, 77);
+        let blank_meta = parse_gpt_metadata(&blank_w[4].1, &mut |lba, n| blank_w.iter().find(|x| x.0 == lba).map(|x| x.1[..n].to_vec())).unwrap();
+        assert_ne!(blank_meta.disk_guid, orig_disk_guid);
     }
 }
 

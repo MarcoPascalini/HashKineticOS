@@ -20,12 +20,22 @@ const MAX_IO: u64 = 1 << 20;
 
 #[derive(Clone, Copy, Default)]
 pub struct SigAct { pub handler: u64, pub flags: u64, pub restorer: u64, pub mask: u64 }
+#[derive(Clone, Copy, Default)]
+pub struct AltStack { pub sp: u64, pub size: u64, pub flags: u32 }
+const SS_ONSTACK: u32 = 1;
+const SS_DISABLE: u32 = 2;
+const SS_AUTODISARM: u32 = 0x8000_0000;
+const MINSIGSTKSZ: u64 = 2048;
+const SA_ONSTACK: u64 = 0x0800_0000;
+fn on_sig_stack(rsp: u64, alt: AltStack) -> bool {
+    alt.flags & SS_DISABLE == 0 && alt.size > 0 && rsp > alt.sp && rsp.saturating_sub(alt.sp) <= alt.size
+}
 #[derive(Clone)]
 pub struct State { pub compat32: bool, pub brk_start: u64, pub brk: u64, pub cwd: String, pub exe: String, pub reported: Vec<u64>,
     pub umask: u16,
     pub thread_names: Vec<(u64, [u8; 16])>,
     /// (tid, address) for CLONE_CHILD_CLEARTID / set_tid_address: zeroed and futex-woken on thread exit.
-    pub clear_tids: Vec<(u64, u64)>, pub robust_lists: Vec<(u64, u64)>, pub suspend_masks: Vec<(u64, u128)>, pub cloexec: [u64; 4], pub acts: [SigAct; 65],
+    pub clear_tids: Vec<(u64, u64)>, pub robust_lists: Vec<(u64, u64)>, pub suspend_masks: Vec<(u64, u128)>, pub alt_stacks: Vec<(u64, AltStack)>, pub cloexec: [u64; 4], pub acts: [SigAct; 65],
     /// siginfo of queued signals (sig, si_code, sender pid, sender uid, si_value), oldest first.
     pub rtq: Vec<(u32, i32, u32, u32, u64)>,
     /// NUL-separated argv and environment, shown in /proc/<pid>/cmdline and environ.
@@ -73,6 +83,19 @@ pub(crate) fn pipe_read(e: &PipeEnd, max: usize) -> Result<Vec<u8>, i64> {
         {
             let mut b = e.pipe.buf.lock();
             if !b.is_empty() { let n = max.min(b.len()); let v: Vec<u8> = b.drain(..n).collect(); drop(b); e.pipe.writers.wake_all(); return Ok(v); }
+            if e.pipe.wclosed.load(Ordering::Acquire) || max == 0 { return Ok(Vec::new()); }
+            if e.nonblock.load(Ordering::Relaxed) { return Err(EAGAIN); }
+            e.pipe.readers.prepare(Some(crate::time::ms_to_ticks(50)));
+        }
+        sched::schedule();
+        if interrupted() { return Err(EINTR); }
+    }
+}
+pub(crate) fn pipe_peek(e: &PipeEnd, max: usize) -> Result<Vec<u8>, i64> {
+    loop {
+        {
+            let b = e.pipe.buf.lock();
+            if !b.is_empty() { let n = max.min(b.len()); return Ok(b.iter().take(n).copied().collect()); }
             if e.pipe.wclosed.load(Ordering::Acquire) || max == 0 { return Ok(Vec::new()); }
             if e.nonblock.load(Ordering::Relaxed) { return Err(EAGAIN); }
             e.pipe.readers.prepare(Some(crate::time::ms_to_ticks(50)));
@@ -185,7 +208,7 @@ pub fn spawn32(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Resul
     })();
     let frame = match result { Ok(f)=>f, Err(e)=>{space.destroy();return Err(e);} };
     let p = process::register(ppid,path.rsplit('/').next().unwrap_or(path),space,process::default_handles());
-    p.set_linux_personality(State { compat32: true, brk_start: 0, brk: 0, cwd: String::from("/"), exe: String::from(path), reported: Vec::new(), umask: 0o022, thread_names: Vec::new(), clear_tids: Vec::new(), robust_lists: Vec::new(), suspend_masks: Vec::new(), cloexec: [0;4], acts: [SigAct::default();65], rtq: Vec::new(), cmdline: Vec::new(), environ: Vec::new(), pgid: 0, sid: 0, stopped: 0, report: None });
+    p.set_linux_personality(State { compat32: true, brk_start: 0, brk: 0, cwd: String::from("/"), exe: String::from(path), reported: Vec::new(), umask: 0o022, thread_names: Vec::new(), clear_tids: Vec::new(), robust_lists: Vec::new(), suspend_masks: Vec::new(), alt_stacks: Vec::new(), cloexec: [0;4], acts: [SigAct::default();65], rtq: Vec::new(), cmdline: Vec::new(), environ: Vec::new(), pgid: 0, sid: 0, stopped: 0, report: None });
     if let Err(e) = process::add_thread(&p,frame,false) { process::discard_unstarted(&p); return Err(e); }
     Ok(p.pid)
 }
@@ -241,7 +264,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &abi::Image, a
     let brk = abi::align_up(bias + img.hi) + ((r >> 60) << 12);
     let mut f = sched::user_frame(entry, rsp, 0, 0); f.rdx = 0;
     let z = |v: &[&str]| { let mut o = Vec::new(); for a in v { o.extend_from_slice(a.as_bytes()); o.push(0); } o };
-    Ok((f, State { compat32: false, brk_start: brk, brk, cwd: String::from("/"), exe: String::from(path), reported: Vec::new(), umask: 0o022, thread_names: Vec::new(), clear_tids: Vec::new(), robust_lists: Vec::new(), suspend_masks: Vec::new(), cloexec: [0; 4], acts: [SigAct::default(); 65],
+    Ok((f, State { compat32: false, brk_start: brk, brk, cwd: String::from("/"), exe: String::from(path), reported: Vec::new(), umask: 0o022, thread_names: Vec::new(), clear_tids: Vec::new(), robust_lists: Vec::new(), suspend_masks: Vec::new(), alt_stacks: Vec::new(), cloexec: [0; 4], acts: [SigAct::default(); 65],
         rtq: Vec::new(), cmdline: z(&argv), environ: z(&envp), pgid: 0, sid: 0, stopped: 0, report: None }))
 }
 
@@ -554,13 +577,23 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         59 => { let path = path_at(&p, AT_FDCWD as u64, a0)?; execve(&p, f, path, a1, a2) }
         322 => { // execveat: reject unsupported flags rather than silently following a link.
             if a4 & !(AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW) != 0 { return Err(EINVAL); }
-            if a4 & AT_EMPTY_PATH != 0 && user_cstr(&p, a1)?.is_empty() { return Err(ENOSYS); }
+            if a4 & AT_EMPTY_PATH != 0 && user_cstr(&p, a1)?.is_empty() {
+                if a0 as i32 as i64 == AT_FDCWD {
+                    let cwd = with(&p, |s| s.cwd.clone());
+                    return execve_with_fd(&p, f, cwd, None, a2, a3);
+                }
+                let h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
+                let Object::File(file) = h.obj else { return Err(EACCES); };
+                if file.node.is_dir() { return Err(EACCES); }
+                let path = file.path.clone();
+                return execve_with_fd(&p, f, path, Some(file), a2, a3);
+            }
             let path = if a4 & AT_SYMLINK_NOFOLLOW != 0 {
                 let path = path_at_nofollow(&p, a0, a1)?;
                 if lookup_node(&p, &path)?.link_target().is_some() { return Err(ELOOP); }
                 path
             } else { path_at(&p, a0, a1)? };
-            execve(&p, f, path, a2, a3)
+            execve_with_fd(&p, f, path, None, a2, a3)
         }
         61 => wait4(&p, a0 as i32 as i64, a1, a2 as u32 as u64, a3), // pid_t is 32-bit
         247 => { // waitid(idtype, id, infop, options): P_ALL 0, P_PID 1, P_PGID 2; WEXITED 4 required
@@ -731,13 +764,49 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let old = if a1 != 0 { let set = u64::from_le_bytes(copy_in(&p, a1, 8)?[..8].try_into().unwrap()); sched::sigprocmask(a0, abi::mask_to_native(set))? } else { sched::current_sig_mask() };
             if a2 != 0 { copy_out(&p, a2, &abi::mask_from_native(old).to_le_bytes())?; } Ok(0)
         }
-        131 => { // sigaltstack: query or disable only; alternate signal stacks are not implemented.
+        131 => { // sigaltstack(ss, old_ss): per-thread alternate signal stack enable/disable/query.
+            let tid = sched::current_tid();
+            let cur = with(&p, |s| s.alt_stacks.iter().find(|e| e.0 == tid).map(|e| e.1))
+                .unwrap_or(AltStack { sp: 0, size: 0, flags: SS_DISABLE });
+            let on_stack = on_sig_stack(f.rsp, cur);
+            let mut next: Option<AltStack> = None;
             if a0 != 0 {
                 let b = copy_in(&p, a0, 24)?;
+                let sp = u64::from_le_bytes(b[0..8].try_into().unwrap());
                 let flags = u32::from_le_bytes(b[8..12].try_into().unwrap());
-                if flags != 2 { return Err(if flags == 0 { ENOSYS } else { EINVAL }); }
+                let size = u64::from_le_bytes(b[16..24].try_into().unwrap());
+                if on_stack { return Err(EPERM); }
+                if flags & !(SS_DISABLE | SS_AUTODISARM) != 0 { return Err(EINVAL); }
+                if flags & SS_DISABLE != 0 {
+                    if flags != SS_DISABLE { return Err(EINVAL); }
+                    next = Some(AltStack { sp: 0, size: 0, flags: SS_DISABLE });
+                } else {
+                    if size < MINSIGSTKSZ { return Err(ENOMEM); }
+                    if sp == 0 || !crate::mm::is_user_range(sp, size) { return Err(EFAULT); }
+                    next = Some(AltStack { sp, size, flags });
+                }
             }
-            if a1 != 0 { let mut b = [0u8; 24]; b[8..12].copy_from_slice(&2u32.to_le_bytes()); copy_out(&p, a1, &b)?; } Ok(0)
+            if a1 != 0 {
+                let mut b = [0u8; 24];
+                let out_flags = if cur.flags & SS_DISABLE != 0 {
+                    SS_DISABLE
+                } else if on_stack {
+                    cur.flags | SS_ONSTACK
+                } else {
+                    cur.flags
+                };
+                b[0..8].copy_from_slice(&cur.sp.to_le_bytes());
+                b[8..12].copy_from_slice(&out_flags.to_le_bytes());
+                b[16..24].copy_from_slice(&cur.size.to_le_bytes());
+                copy_out(&p, a1, &b)?;
+            }
+            if let Some(alt) = next {
+                with(&p, |s| {
+                    s.alt_stacks.retain(|e| e.0 != tid);
+                    if alt.flags & SS_DISABLE == 0 { s.alt_stacks.push((tid, alt)); }
+                });
+            }
+            Ok(0)
         }
         16 => ioctl(&p, a0 as u32 as u64, a1 as u32 as u64, a2),
         17 => { if a3 > i64::MAX as u64 { return Err(EINVAL); } let h = p.handles.lock().get(a0, RIGHT_READ).map_err(|_| EBADF)?; let Object::File(file) = h.obj else { return Err(ESPIPE) }; let d = pread(&file, a3, a2.min(MAX_IO) as usize)?; copy_out(&p, a1, &d)?; Ok(d.len() as u64) }
@@ -1593,6 +1662,7 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64) {
         s.clear_tids.retain(|e| e.0 != tid);
         s.thread_names.retain(|e| e.0 != tid);
         s.suspend_masks.retain(|e| e.0 != tid);
+        s.alt_stacks.retain(|e| e.0 != tid);
         let robust = s.robust_lists.iter().find(|e| e.0 == tid).map(|e| e.1);
         s.robust_lists.retain(|e| e.0 != tid);
         (addr, robust)
@@ -1756,12 +1826,13 @@ fn fork_clone(p: &Arc<Process>, f: &TrapFrame, flags: u64, newsp: u64, ptid: u64
         })?;
         return Ok(tid);
     }
+    let inherited_alt = with(p, |s| s.alt_stacks.iter().find(|e| e.0 == caller_tid).map(|e| e.1));
     let child_space = p.space.lock().fork();
     crate::arch::smp::shootdown();
     let child_space = child_space.ok_or(ENOMEM)?;
     let handles = p.handles.lock().clone();
     let c = process::register(p.pid, &p.name, child_space, handles);
-    let mut st = with(p, |s| s.clone()); st.clear_tids.clear(); st.robust_lists.clear(); st.thread_names.clear(); st.suspend_masks.clear(); st.rtq.clear(); st.stopped = 0; st.report = None;
+    let mut st = with(p, |s| s.clone()); st.clear_tids.clear(); st.robust_lists.clear(); st.thread_names.clear(); st.suspend_masks.clear(); st.alt_stacks.clear(); st.rtq.clear(); st.stopped = 0; st.report = None;
     st.pgid = pgid_of(p); st.sid = sid_of(p);
     c.set_linux_personality(st);
     let cc = c.clone();
@@ -1770,6 +1841,7 @@ fn fork_clone(p: &Arc<Process>, f: &TrapFrame, flags: u64, newsp: u64, ptid: u64
         if flags & CLONE_CHILD_SETTID != 0 && !cc.space.lock().copy_out(ctid, &v) { return Err(EFAULT); }
         if flags & CLONE_CHILD_CLEARTID != 0 { with(&cc, |s| s.clear_tids.push((tid, ctid))); }
         if let Some(name) = inherited_name { with(&cc, |s| s.thread_names.push((tid, name))); }
+        if let Some(alt) = inherited_alt { with(&cc, |s| s.alt_stacks.push((tid, alt))); }
         Ok(())
     });
     match r {
@@ -1813,15 +1885,45 @@ fn read_strv(p: &Process, mut ptr: u64) -> Result<Vec<String>, i64> {
 /// execve: build the new image completely first; only then (point of no return) end the other
 /// threads, close close-on-exec descriptors and swap the address space in place, keeping the pid.
 fn execve(p: &Arc<Process>, f: &mut TrapFrame, path: String, argvp: u64, envp: u64) -> Result<u64, i64> {
+    execve_with_fd(p, f, path, None, argvp, envp)
+}
+
+fn execve_with_fd(p: &Arc<Process>, f: &mut TrapFrame, path: String, fd_file: Option<Arc<fs::OpenFile>>, argvp: u64, envp: u64) -> Result<u64, i64> {
     let mut argv = read_strv(p, argvp)?; let env = read_strv(p, envp)?;
     if argv.is_empty() { argv.push(path.clone()); }
     let mut path = linux_view(&path);
     let mut image = Vec::new();
     for depth in 0..3 {
-        path = resolve(Some(p), &path, true)?;
-        fs::access(&path, p.uid, p.gid, 1).map_err(|e| if e.errno() == ENOENT { ENOENT } else { EACCES })?;
-        if fs::lookup(&path).map_err(|e| e.errno())?.is_dir() { return Err(EACCES); }
-        image = fs::read_all(&path).map_err(|e| e.errno())?;
+        if depth == 0 {
+            if let Some(ref file) = fd_file {
+                let mode = *file.node.mode.lock();
+                let perm = if p.uid == 0 {
+                    if mode & 0o111 != 0 { 1 } else { 0 }
+                } else if p.uid == file.node.uid {
+                    (mode >> 6) & 7
+                } else if p.gid == file.node.gid {
+                    (mode >> 3) & 7
+                } else {
+                    mode & 7
+                };
+                if perm & 1 == 0 || file.node.is_dir() { return Err(EACCES); }
+                file.node.ensure_loaded().map_err(|e| e.errno())?;
+                image = match &file.node.kind {
+                    Kind::File(d) => d.lock().bytes.clone(),
+                    Kind::Dir(_) => return Err(EACCES),
+                };
+            } else {
+                path = resolve(Some(p), &path, true)?;
+                fs::access(&path, p.uid, p.gid, 1).map_err(|e| if e.errno() == ENOENT { ENOENT } else { EACCES })?;
+                if fs::lookup(&path).map_err(|e| e.errno())?.is_dir() { return Err(EACCES); }
+                image = fs::read_all(&path).map_err(|e| e.errno())?;
+            }
+        } else {
+            path = resolve(Some(p), &path, true)?;
+            fs::access(&path, p.uid, p.gid, 1).map_err(|e| if e.errno() == ENOENT { ENOENT } else { EACCES })?;
+            if fs::lookup(&path).map_err(|e| e.errno())?.is_dir() { return Err(EACCES); }
+            image = fs::read_all(&path).map_err(|e| e.errno())?;
+        }
         let Some((interp, arg)) = abi::shebang(&image) else { break };
         if depth == 2 { return Err(-40); } // ELOOP
         let interp = linux_view(&interp);
@@ -1863,7 +1965,12 @@ fn execve(p: &Arc<Process>, f: &mut TrapFrame, path: String, argvp: u64, envp: u
 pub fn deliver_signal(frame: &mut TrapFrame, sig: u32, old_mask: u128) {
     let Some(p) = process::current() else { return };
     let t = sched::current_tid();
-    let (act, saved) = with(&p, |s| { let m = s.suspend_masks.iter().find(|e| e.0 == t).map(|e| e.1); s.suspend_masks.retain(|e| e.0 != t); (s.acts[sig as usize], m) });
+    let (act, saved, alt) = with(&p, |s| {
+        let m = s.suspend_masks.iter().find(|e| e.0 == t).map(|e| e.1);
+        s.suspend_masks.retain(|e| e.0 != t);
+        let alt = s.alt_stacks.iter().find(|e| e.0 == t).map(|e| e.1);
+        (s.acts[sig as usize], m, alt)
+    });
     let old_mask = saved.unwrap_or(old_mask);
     if matches!(sig, 19..=22) && act.handler == 0 { park_while_stopped(&p); sched::set_mask(old_mask); return; }
     if act.handler == 1 || (act.handler == 0 && abi::default_ignored(sig)) { sched::set_mask(old_mask); return; }
@@ -1878,11 +1985,20 @@ pub fn deliver_signal(frame: &mut TrapFrame, sig: u32, old_mask: u128) {
     let mut fx = crate::arch::cpu::FpuState::new(); unsafe { fx.save(); }
     let mut img = fx.bytes().to_vec(); let xs = crate::arch::cpu::FpuState::uses_xsave();
     if xs { abi::mark_xstate(&mut img, crate::arch::cpu::xcr0()); }
-    let (sp, uc, info, fp) = abi::sigframe_layout_fp(frame.rsp, crate::arch::cpu::FpuState::area_size() as u64);
+    let use_alt = act.flags & SA_ONSTACK != 0
+        && alt.is_some_and(|a| a.flags & SS_DISABLE == 0 && !on_sig_stack(frame.rsp, a));
+    let stack_top = if use_alt { let a = alt.unwrap(); a.sp + a.size } else { frame.rsp };
+    let (sp, uc, info, fp) = abi::sigframe_layout_fp(stack_top, crate::arch::cpu::FpuState::area_size() as u64);
+    let alt_ok = !use_alt || alt.is_some_and(|a| sp >= a.sp && sp < a.sp + a.size);
     let si = take_siginfo(&p, sig);
-    let ok = { let mut s = p.space.lock();
+    let ok = alt_ok && { let mut s = p.space.lock();
         s.copy_out(fp, &img) && s.copy_out(sp, &act.restorer.to_le_bytes()) && s.copy_out(uc, &abi::encode_ucontext_fp(&r, abi::mask_from_native(old_mask), fp, if xs { abi::UC_FP_XSTATE } else { 0 })) && s.copy_out(info, &si) };
-    if ok { unsafe { crate::arch::cpu::FpuState::new().restore(); } }
+    if ok {
+        unsafe { crate::arch::cpu::FpuState::new().restore(); }
+        if use_alt && alt.is_some_and(|a| a.flags & SS_AUTODISARM != 0) {
+            with(&p, |s| s.alt_stacks.retain(|e| e.0 != t));
+        }
+    }
     if !ok { crate::kprintln!("HKOS_LINUX_SIGNAL pid={} signal={} action=terminate reason=bad-stack", p.pid, sig); crate::syscall::kill_siblings_and_exit(p, -(sig as i64)); }
     if act.flags & 0x8000_0000 != 0 { with(&p, |s| s.acts[sig as usize] = SigAct::default()); } // SA_RESETHAND
     let defer = if act.flags & 0x4000_0000 != 0 { 0 } else { 1 << sig };

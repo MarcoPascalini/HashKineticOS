@@ -34,7 +34,7 @@ enum St {
     TcpListen { owner: u64, lid: u64, port: u16 },
     Udp { port: u16, peer: Option<(Addr, u16)> },
 }
-pub struct Socket { pub domain: u16, pub stype: u16, pub nonblock: AtomicBool, st: SpinLock<St> }
+pub struct Socket { pub domain: u16, pub stype: u16, pub nonblock: AtomicBool, st: SpinLock<St>, tcp_peek: SpinLock<VecDeque<u8>>, udp_peek: SpinLock<VecDeque<(Addr, u16, Vec<u8>)>> }
 impl Drop for Socket {
     fn drop(&mut self) {
         match &*self.st.lock() {
@@ -46,7 +46,7 @@ impl Drop for Socket {
         }
     }
 }
-fn new_sock(domain: u16, stype: u16, nb: bool, st: St) -> Arc<Socket> { Arc::new(Socket { domain, stype, nonblock: AtomicBool::new(nb), st: SpinLock::new(st) }) }
+fn new_sock(domain: u16, stype: u16, nb: bool, st: St) -> Arc<Socket> { Arc::new(Socket { domain, stype, nonblock: AtomicBool::new(nb), st: SpinLock::new(st), tcp_peek: SpinLock::new(VecDeque::new()), udp_peek: SpinLock::new(VecDeque::new()) }) }
 pub(crate) fn dummy_socket() -> Arc<Socket> { new_sock(1, 1, false, St::New { bound: None }) }
 fn install(p: &Process, s: Arc<Socket>, flags: u64) -> Result<u64, i64> {
     let fd = p.handles.lock().insert(Handle { obj: Object::Socket(s), rights: RIGHT_READ | RIGHT_WRITE | RIGHT_DUP | RIGHT_TRANSFER })?;
@@ -296,29 +296,112 @@ fn send(p: &Process, s: &Socket, data: &[u8], dest: Option<SockAddr>, flags: u64
 fn recv(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<(Vec<u8>, Option<Vec<u8>>), i64> {
     let _ = p;
     let nb = s.nonblock.load(Ordering::Relaxed) || flags & MSG_DONTWAIT != 0;
+    let peek = flags & MSG_PEEK != 0;
     enum T { Unix(Arc<PipeEnd>), Tcp(u64, u64), Udp(u16), Eof }
     let t = match &*s.st.lock() {
         St::Unix { rx: Some(rx), .. } => T::Unix(rx.clone()), St::Unix { rx: None, .. } => T::Eof,
         St::Tcp { owner, id } => T::Tcp(*owner, *id), St::Udp { port, .. } => T::Udp(*port), _ => return Err(ENOTCONN),
     };
-    if flags & MSG_PEEK != 0 { return Err(EOPNOTSUPP); }
     match t {
         T::Eof => Ok((Vec::new(), None)),
-        T::Unix(rx) => { if nb && !linux::pipe_poll(&rx).0 { return Err(EAGAIN); } Ok((linux::pipe_read(&rx, max)?, Some(unnamed()))) }
-        T::Tcp(owner, id) => loop {
-            let mut buf = vec![0u8; max.min(64 * 1024)];
-            match crate::tcp::recv(owner, id, &mut buf, if nb { 0 } else { 100 }) {
-                Ok(n) => { buf.truncate(n); let from = crate::tcp::endpoints(owner, id).map(|(_, (a, port))| abi::encode_sockaddr(&from_addr(a, port))); return Ok((buf, from)); }
-                Err(-11) | Err(-110) => { if nb { return Err(EAGAIN); } if linux::interrupted() { return Err(linux::EINTR); } }
-                Err(e) => return Err(e),
+        T::Unix(rx) => {
+            if nb && !linux::pipe_poll(&rx).0 { return Err(EAGAIN); }
+            let d = if peek { linux::pipe_peek(&rx, max)? } else { linux::pipe_read(&rx, max)? };
+            Ok((d, Some(unnamed())))
+        }
+        T::Tcp(owner, id) => {
+            let from = crate::tcp::endpoints(owner, id).map(|(_, (a, port))| abi::encode_sockaddr(&from_addr(a, port)));
+            if max == 0 { return Ok((Vec::new(), from)); }
+            if peek {
+                let mut pq = s.tcp_peek.lock();
+                if pq.len() < max {
+                    let want = (max - pq.len()).min(64 * 1024);
+                    drop(pq);
+                    let mut buf = vec![0u8; want];
+                    if !s.tcp_peek.lock().is_empty() {
+                        if let Ok(n) = crate::tcp::recv(owner, id, &mut buf, 0) {
+                            if n > 0 { s.tcp_peek.lock().extend(&buf[..n]); }
+                        }
+                    } else {
+                        loop {
+                            match crate::tcp::recv(owner, id, &mut buf, if nb { 0 } else { 100 }) {
+                                Ok(n) => {
+                                    if n > 0 { s.tcp_peek.lock().extend(&buf[..n]); }
+                                    break;
+                                }
+                                Err(-11) | Err(-110) => { if nb { return Err(EAGAIN); } if linux::interrupted() { return Err(linux::EINTR); } }
+                                Err(e) => return Err(e),
+                            }
+                        }
+                    }
+                    pq = s.tcp_peek.lock();
+                }
+                let n = max.min(pq.len());
+                let out: Vec<u8> = pq.iter().take(n).copied().collect();
+                return Ok((out, from));
             }
-        },
-        T::Udp(port) => loop {
-            if port != 0 { if let Some((ip, sp, mut d)) = crate::net::udp_take(port) { d.truncate(max); let from = match (ip, s.domain) { (Addr::V4(v4), abi::AF_INET6) => { let mut m = [0u8; 16]; m[10] = 0xff; m[11] = 0xff; m[12..].copy_from_slice(&v4); SockAddr::V6(m, sp) } _ => from_addr(ip, sp) }; return Ok((d, Some(abi::encode_sockaddr(&from)))); } }
-            if nb { return Err(EAGAIN); }
-            if linux::interrupted() { return Err(linux::EINTR); }
-            sched::sleep_ms(5);
-        },
+            let mut out = {
+                let mut pq = s.tcp_peek.lock();
+                let n = max.min(pq.len());
+                pq.drain(..n).collect::<Vec<u8>>()
+            };
+            if out.len() < max {
+                let want = (max - out.len()).min(64 * 1024);
+                let mut buf = vec![0u8; want];
+                if !out.is_empty() {
+                    if let Ok(n) = crate::tcp::recv(owner, id, &mut buf, 0) {
+                        out.extend_from_slice(&buf[..n]);
+                    }
+                    return Ok((out, from));
+                }
+                loop {
+                    match crate::tcp::recv(owner, id, &mut buf, if nb { 0 } else { 100 }) {
+                        Ok(n) => { out.extend_from_slice(&buf[..n]); return Ok((out, from)); }
+                        Err(-11) | Err(-110) => { if nb { return Err(EAGAIN); } if linux::interrupted() { return Err(linux::EINTR); } }
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+            Ok((out, from))
+        }
+        T::Udp(port) => {
+            let fmt_from = |ip: Addr, sp: u16| {
+                let from = match (ip, s.domain) {
+                    (Addr::V4(v4), abi::AF_INET6) => {
+                        let mut m = [0u8; 16]; m[10] = 0xff; m[11] = 0xff; m[12..].copy_from_slice(&v4);
+                        SockAddr::V6(m, sp)
+                    }
+                    _ => from_addr(ip, sp),
+                };
+                abi::encode_sockaddr(&from)
+            };
+            loop {
+                {
+                    let mut pq = s.udp_peek.lock();
+                    if peek {
+                        if let Some((ip, sp, d)) = pq.front() {
+                            let n = max.min(d.len());
+                            return Ok((d[..n].to_vec(), Some(fmt_from(*ip, *sp))));
+                        }
+                    } else if let Some((ip, sp, mut d)) = pq.pop_front() {
+                        d.truncate(max);
+                        return Ok((d, Some(fmt_from(ip, sp))));
+                    }
+                }
+                if port != 0 {
+                    if let Some((ip, sp, mut d)) = crate::net::udp_take(port) {
+                        if peek {
+                            s.udp_peek.lock().push_back((ip, sp, d.clone()));
+                        }
+                        d.truncate(max);
+                        return Ok((d, Some(fmt_from(ip, sp))));
+                    }
+                }
+                if nb { return Err(EAGAIN); }
+                if linux::interrupted() { return Err(linux::EINTR); }
+                sched::sleep_ms(5);
+            }
+        }
     }
 }
 /// struct msghdr: name(8) namelen(4)+pad(4) iov(8) iovlen(8) control(8) controllen(8) flags(4).
@@ -391,8 +474,8 @@ pub fn ready(p: &Process, fd: u64) -> Option<(bool, bool, bool)> {
             St::New { .. } => (false, false, false),
             St::Listen { l, .. } => (!l.q.lock().is_empty(), false, false),
             St::Unix { rx, tx, .. } => { let r = rx.as_ref().map(|e| linux::pipe_poll(e)).unwrap_or((true, false, true)); let w = tx.as_ref().map(|e| linux::pipe_poll(e)).unwrap_or((false, false, true)); (r.0, w.1, r.2 || w.2) }
-            St::Tcp { owner, id } => crate::tcp::poll(*owner, *id),
-            St::Udp { port, .. } => (*port != 0 && crate::net::udp4_ready(*port), true, false),
+            St::Tcp { owner, id } => { let (r, w, h) = crate::tcp::poll(*owner, *id); (r || !s.tcp_peek.lock().is_empty(), w, h) }
+            St::Udp { port, .. } => (!s.udp_peek.lock().is_empty() || (*port != 0 && crate::net::udp4_ready(*port)), true, false),
             St::TcpListen { owner, lid, .. } => (crate::tcp::accept_ready(*owner, *lid), false, false),
         },
     })

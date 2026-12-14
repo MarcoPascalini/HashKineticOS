@@ -5,7 +5,7 @@
 use crate::drivers::block::DISKS;
 use crate::sync::SpinLock;
 use alloc::{format, string::String, vec::Vec};
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use hkos_kernel::storage as st;
 use hkos_kernel::disk_safety::{self, Scan};
 use hkos_kernel::hkfs2::{self, BlockDev, Block, Fs, BS};
@@ -593,9 +593,134 @@ pub fn start() { if FS.lock().is_some() { crate::sched::spawn_kernel("syncd", sy
 
 /// Disks for the installer wizard: identity, existing layout (blank only after a
 /// complete zero scan) and whether it carries the running HKOS live/boot ESP.
-/// Full zero scans above this size would stall the live session; such disks are refused until a background scan exists.
-const INSTALLER_SCAN_MAX: u64 = 256 << 11; // 256 MiB in sectors (instant scan; larger disks use W: wipe & format)
+/// Full zero scans above 256 MiB use the cancellable, yielding background scan helper.
+const INSTALLER_SCAN_MAX: u64 = 256 << 11; // 256 MiB in sectors (instant scan; larger disks use background scan or W: wipe & format)
 const CHUNK: u64 = disk_safety::MAX_AUTOFORMAT_BYTES / 512;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum BlankScanState {
+    Idle = 0,
+    Running = 1,
+    Blank = 2,
+    Occupied = 3,
+    Cancelled = 4,
+    IoError = 5,
+    Invalid = 6,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlankScanProgress {
+    pub state: BlankScanState,
+    pub disk: usize,
+    pub done_sectors: u64,
+    pub total_sectors: u64,
+    pub generation: u64,
+}
+
+static BLANK_SCAN_STATE: AtomicU8 = AtomicU8::new(BlankScanState::Idle as u8);
+static BLANK_SCAN_DISK: AtomicUsize = AtomicUsize::new(usize::MAX);
+static BLANK_SCAN_DONE_SECTORS: AtomicU64 = AtomicU64::new(0);
+static BLANK_SCAN_TOTAL_SECTORS: AtomicU64 = AtomicU64::new(0);
+static BLANK_SCAN_GENERATION: AtomicU64 = AtomicU64::new(0);
+static BLANK_SCAN_CANCEL: AtomicBool = AtomicBool::new(false);
+
+fn decode_scan_state(v: u8) -> BlankScanState {
+    match v {
+        1 => BlankScanState::Running,
+        2 => BlankScanState::Blank,
+        3 => BlankScanState::Occupied,
+        4 => BlankScanState::Cancelled,
+        5 => BlankScanState::IoError,
+        6 => BlankScanState::Invalid,
+        _ => BlankScanState::Idle,
+    }
+}
+
+/// Full-disk zero scan with cooperative yielding and atomic cancel/progress tracking.
+/// Never equates cancellation, I/O errors, or partial samples with `BlankScanState::Blank`.
+pub fn scan_disk_blank_cancellable(disk: usize, cancel: &AtomicBool, progress_sectors: &AtomicU64) -> BlankScanState {
+    progress_sectors.store(0, Ordering::Release);
+    if cancel.load(Ordering::Acquire) { return BlankScanState::Cancelled; }
+    let sectors = {
+        let disks = DISKS.lock();
+        let Some(d) = disks.get(disk) else { return BlankScanState::IoError; };
+        let n = d.lock().sectors(); n
+    };
+    if sectors == 0 { return BlankScanState::Invalid; }
+    let chunk_sectors = (disk_safety::SCAN_BYTES / 512).max(1) as u64;
+    let mut buf = alloc::vec![0u8; chunk_sectors as usize * 512];
+    let mut done = 0u64;
+    while done < sectors {
+        if cancel.load(Ordering::Acquire) { return BlankScanState::Cancelled; }
+        let n = (sectors - done).min(chunk_sectors) as usize;
+        let bytes = n * 512;
+        buf[..bytes].fill(0xff);
+        let ok = {
+            let disks = DISKS.lock();
+            let Some(d) = disks.get(disk) else { return BlankScanState::IoError; };
+            let r = d.lock().read(done, &mut buf[..bytes]); r
+        };
+        if !ok { return BlankScanState::IoError; }
+        if buf[..bytes].iter().any(|&b| b != 0) { return BlankScanState::Occupied; }
+        done += n as u64;
+        progress_sectors.store(done, Ordering::Release);
+        crate::sched::yield_now();
+    }
+    if done == sectors && !cancel.load(Ordering::Acquire) {
+        BlankScanState::Blank
+    } else {
+        BlankScanState::Cancelled
+    }
+}
+
+extern "C" fn background_blank_scan_task(disk: u64) {
+    let result = scan_disk_blank_cancellable(disk as usize, &BLANK_SCAN_CANCEL, &BLANK_SCAN_DONE_SECTORS);
+    BLANK_SCAN_STATE.store(result as u8, Ordering::Release);
+}
+
+/// Request cancellation of any active background blank scan.
+pub fn cancel_blank_scan() {
+    BLANK_SCAN_CANCEL.store(true, Ordering::Release);
+}
+
+/// Snapshot the current background blank-scan state and sector progress.
+pub fn blank_scan_progress() -> BlankScanProgress {
+    BlankScanProgress {
+        state: decode_scan_state(BLANK_SCAN_STATE.load(Ordering::Acquire)),
+        disk: BLANK_SCAN_DISK.load(Ordering::Acquire),
+        done_sectors: BLANK_SCAN_DONE_SECTORS.load(Ordering::Acquire),
+        total_sectors: BLANK_SCAN_TOTAL_SECTORS.load(Ordering::Acquire),
+        generation: BLANK_SCAN_GENERATION.load(Ordering::Acquire),
+    }
+}
+
+/// Start a background yielding blank scan for `disk` (intended for disks > 256 MiB).
+/// Returns false if a scan is already running or the disk is unavailable/empty.
+pub fn start_background_blank_scan(disk: usize) -> bool {
+    let sectors = {
+        let disks = DISKS.lock();
+        let Some(d) = disks.get(disk) else { return false; };
+        let n = d.lock().sectors(); n
+    };
+    if sectors == 0 { return false; }
+    let cur = BLANK_SCAN_STATE.load(Ordering::Acquire);
+    if cur == BlankScanState::Running as u8 { return false; }
+    if BLANK_SCAN_STATE.compare_exchange(
+        cur,
+        BlankScanState::Running as u8,
+        Ordering::AcqRel,
+        Ordering::Acquire,
+    ).is_err() { return false; }
+    BLANK_SCAN_CANCEL.store(false, Ordering::Release);
+    BLANK_SCAN_DISK.store(disk, Ordering::Release);
+    BLANK_SCAN_DONE_SECTORS.store(0, Ordering::Release);
+    BLANK_SCAN_TOTAL_SECTORS.store(sectors, Ordering::Release);
+    BLANK_SCAN_GENERATION.fetch_add(1, Ordering::AcqRel);
+    crate::sched::spawn_kernel("blank-scan", background_blank_scan_task, disk as u64, crate::sched::PRIO_IDLE_WORK);
+    true
+}
+
 pub fn installer_disks() -> Vec<hkos_kernel::installer_ui::DiskChoice> {
     use hkos_kernel::installer::{self as ins, DiskIdentity, Existing};
     let n = DISKS.lock().len();
@@ -604,7 +729,19 @@ pub fn installer_disks() -> Vec<hkos_kernel::installer_ui::DiskChoice> {
         let (sectors, model, hw_serial) = { let disks = DISKS.lock(); let d = disks[disk].lock(); (d.sectors(), d.model(), d.serial()) };
         let table = ins::effective_table(&mut |lba, bytes| read(disk, lba, bytes.div_ceil(512)).map(|mut v| { v.truncate(bytes); v }), sectors);
         let live = table.as_ref().is_some_and(|t| t.iter().any(|p| p.name == LIVE_ESP_NAME || p.name == "HKOS LIVE"));
-        let existing = match table { Some(t) => Existing::Gpt(t), None if sectors <= INSTALLER_SCAN_MAX && (0..sectors).step_by(CHUNK as usize).all(|f| region_blank(disk, f, CHUNK.min(sectors - f)) == Scan::Blank) => Existing::Blank, None => Existing::Unrecognised };
+        let bg_blank = {
+            let p = blank_scan_progress();
+            p.state == BlankScanState::Blank
+                && p.disk == disk
+                && p.total_sectors == sectors
+                && p.done_sectors == sectors
+        };
+        let existing = match table {
+            Some(t) => Existing::Gpt(t),
+            None if sectors <= INSTALLER_SCAN_MAX && (0..sectors).step_by(CHUNK as usize).all(|f| region_blank(disk, f, CHUNK.min(sectors - f)) == Scan::Blank) => Existing::Blank,
+            None if sectors > INSTALLER_SCAN_MAX && bg_blank => Existing::Blank,
+            None => Existing::Unrecognised,
+        };
         let model = if model.trim().is_empty() { alloc::format!("disk{}", disk) } else { model.trim().into() };
         let boot_code_free = read(disk, 0, 1).is_some_and(|m| m[..440].iter().all(|&b| b == 0));
         out.push(hkos_kernel::installer_ui::DiskChoice { id: DiskIdentity { model, serial: if hw_serial.is_empty() { String::from(NO_SERIAL) } else { hw_serial }, sectors }, existing, live_medium: live, boot_code_free });
