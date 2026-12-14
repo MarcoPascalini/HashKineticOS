@@ -224,7 +224,7 @@ struct Desktop {
 
 /// What a Start menu hit target does.
 #[derive(Clone, PartialEq)]
-enum StartAct { App(App), Linux(usize), Recent(String), Cat(usize), Settings, Lock, Restart, Shutdown, SoftwareHome, MediaPlayer, SupportUs }
+enum StartAct { App(App), Linux(usize), Recent(String), Cat(usize), Settings, Lock, Restart, Shutdown, SoftwareHome, MediaPlayer, SupportUs, Firefox, Thunderbird }
 /// Taskbar / dock hit targets.
 #[derive(Clone, Copy, PartialEq)]
 enum Tb { Start, Search, Desk(usize), Overview, Pin(App), Win(u32), Net, Sound, Clock, Bell }
@@ -407,7 +407,13 @@ impl Desktop {
                     v.push(((rx + i as i32 * cw, extra_y, cw, 72), a));
                 }
             }
-            let ry = y + 176 + 3 * 76 + 24;
+            let extra_y2 = y + 176 + 3 * 76;
+            if extra_y2 + 72 <= bottom {
+                for (i, a) in [StartAct::Firefox, StartAct::Thunderbird].into_iter().enumerate() {
+                    v.push(((rx + i as i32 * cw, extra_y2, cw, 72), a));
+                }
+            }
+            let ry = y + 176 + 4 * 76 + 24;
             for (i, p) in self.start_recent.iter().enumerate() { let yy = ry + i as i32 * 32; if yy + 30 <= bottom { v.push(((rx, yy, rw, 30), StartAct::Recent(p.clone()))); } }
         } else {
             let mut i = 0i32;
@@ -430,6 +436,19 @@ impl Desktop {
             StartAct::SoftwareHome => self.open(Kind::SoftwareHome),
             StartAct::MediaPlayer => { self.media_player.restore_window(); self.open(Kind::MediaPlayer); }
             StartAct::SupportUs => self.open(Kind::SupportUs),
+            StartAct::Firefox => {
+                self.open(Kind::Terminal);
+                let cmd = if crate::fs::lookup("/usr/bin/firefox-esr").is_ok() { "firefox-esr\n" }
+                    else if crate::fs::lookup("/usr/bin/firefox").is_ok() { "firefox\n" }
+                    else { "hk install -y firefox-esr; firefox-esr\n" };
+                crate::console::input_sequence(cmd.as_bytes());
+            }
+            StartAct::Thunderbird => {
+                self.open(Kind::Terminal);
+                let cmd = if crate::fs::lookup("/usr/bin/thunderbird").is_ok() { "thunderbird\n" }
+                    else { "hk install -y thunderbird; thunderbird\n" };
+                crate::console::input_sequence(cmd.as_bytes());
+            }
             StartAct::Cat(i) => { self.start_open = true; self.start_cat = i; self.start_query.clear(); self.start_sel = 0; }
             StartAct::Restart | StartAct::Shutdown => {
                 let op = if a == StartAct::Restart { hkos_kernel::power::Op::Restart } else { hkos_kernel::power::Op::Shutdown };
@@ -2235,12 +2254,14 @@ fn draw_start(c: &mut Canvas, (x, y, w, h): R, dy: i32, items: &[(R, StartAct)],
                 cat_glyph(c, *i, rx + 22, ry + rh / 2);
                 tx::draw_fit(c, rx + 44, ry + (rh - tx::line_h(Face::Regular, 15)) / 2, launcher::CATEGORIES[*i], Face::Regular, 15, if on { 0xFFFFFF } else { KG_TEXT }, rw - 52);
             }
-            StartAct::SoftwareHome | StartAct::MediaPlayer | StartAct::SupportUs => {
+            StartAct::SoftwareHome | StartAct::MediaPlayer | StartAct::SupportUs | StartAct::Firefox | StartAct::Thunderbird => {
                 any_app = true;
                 let (tcx, tile) = (rx + rw / 2, 42);
                 let (col, tag, label) = match a {
                     StartAct::SoftwareHome => (0x0EA5E9, "SH", "Software Home"),
                     StartAct::MediaPlayer => (0xE11D48, "YT", "YouTube Music"),
+                    StartAct::Firefox => (0xF97316, "FF", "Firefox"),
+                    StartAct::Thunderbird => (0x2563EB, "TB", "Thunderbird"),
                     _ => (0x10B981, "\u{2665}", "Support Us"),
                 };
                 c.fill_rounded(tcx - tile / 2, ry, tile, tile, [12; 4], col, 255);

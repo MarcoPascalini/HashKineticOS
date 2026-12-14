@@ -63,6 +63,7 @@ pub fn handle(f: &mut TrapFrame) {
 }
 
 fn drop_and_exit(code: i64) -> ! {
+    crate::console::set_raw(false);
     if let Some(p) = crate::process::current() {
         { let mut st = p.state.lock(); if *st == crate::process::PState::Running { *st = crate::process::PState::Exited(code); } }
         let pid = p.pid; drop(p);
