@@ -822,14 +822,14 @@ pub fn init(initramfs: &[u8]) -> usize {
         "/home/user/Downloads", "/home/user/Applications", "/tmp", "/trash",
         "/etc", "/etc/alternatives", "/usr", "/usr/share", "/usr/lib",
         "/usr/bin", "/usr/local", "/var", "/var/lib", "/var/cache", "/var/log",
-        "/opt", "/lib", "/lib64",
+        "/opt", "/lib", "/lib64", "/mnt",
     ] { mkdir_p_system(d, false); }
     for d in [
         "/home/user", "/home/user/Documents", "/home/user/Desktop",
         "/home/user/Downloads", "/home/user/Applications", "/tmp", "/trash",
         "/etc", "/etc/alternatives", "/usr", "/usr/share", "/usr/lib",
         "/usr/bin", "/usr/local", "/var", "/var/lib", "/var/cache", "/var/log",
-        "/opt", "/lib", "/lib64",
+        "/opt", "/lib", "/lib64", "/mnt",
     ] {
         if let Ok(n) = lookup(d) { *n.mode.lock() = 0o777; }
     }

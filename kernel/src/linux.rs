@@ -199,7 +199,7 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64,i64> {
     dispatch64(&mut translated)
 }
 
-const DEFAULT_ENV: [&str; 7] = ["PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin", "HOME=/home/user", "TERM=xterm", "TERMINFO=/usr/share/terminfo", "LANG=C.UTF-8", "SHELL=/bin/sh", "HKOS=1"];
+const DEFAULT_ENV: [&str; 8] = ["PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin", "HOME=/home/user", "TERM=xterm", "TERMINFO=/usr/share/terminfo", "LANG=C.UTF-8", "SHELL=/bin/sh", "HKOS=1", "LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu:/lib/x86_64-linux-gnu:/usr/lib:/lib"];
 fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &abi::Image, argv: &[String], envp: &[String], uid: u32, gid: u32) -> Result<(TrapFrame, State), i64> {
     let r = crate::random::u64();
     // Program at a randomised base well below the mmap area; the heap (brk) follows it.

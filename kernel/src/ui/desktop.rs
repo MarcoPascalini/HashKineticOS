@@ -79,7 +79,7 @@ fn wait_input(ms: u64) {
 
 #[derive(Clone, PartialEq)]
 enum Kind { Terminal, SysInfo, Installer, Settings { row: usize }, Files { path: String, entries: Vec<(String, bool, usize)>, selected: usize }, ThisPc { selected: usize }, Text { body: String }, Updates { status: String, result: String }, Network { form: hkos_kernel::netcfg::Form }, Win32 { pid: u64, hwnd: u64 }, TaskMgr { selected: u64, jobs: bool, job: Option<crate::process::DesktopJobToken>, confirm: Option<crate::process::DesktopJobToken> }, Programs, SupportUs, SoftwareHome, MediaPlayer }
-struct Window { id: u32, title: String, kind: Kind, x: i32, y: i32, w: i32, h: i32, minimized: bool, restore: Option<(i32, i32, i32, i32)>, born: u64 }
+struct Window { id: u32, title: String, kind: Kind, x: i32, y: i32, w: i32, h: i32, minimized: bool, restore: Option<(i32, i32, i32, i32)>, born: u64, scroll: i32 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Icon { Computer, Documents, Network, Terminal, Recycle }
@@ -92,7 +92,7 @@ struct Overview { goal: String, rename: Option<(usize, String)>, drag: Option<(u
 enum Ov { Goal, Organize, Tile(usize), Name(usize), Win(usize, usize), Close }
 
 #[derive(Clone)]
-enum ContextAction { Open(String, bool), Run(String), Properties(String), Refresh(u32, String), Computer, Resolution, Settings, Terminal, ProcessManager, Icon(Icon), Close(u32), DriveInfo(usize), DetachDrive(hkos_kernel::drive_letters::Volume), Copy(String), Paste(u32, String), NewFolder(u32, String), Delete(u32, String, String, bool), Minimize(u32), SystemInfo, Network, Duplicate(u32, String, String), MoveFile(u32, String), NetworkInfo, SelectParent(u32, String), Transfers, PauseTransfers, ResumeTransfers, CancelTransfers }
+enum ContextAction { Open(String, bool), Run(String), Properties(String), Refresh(u32, String), Computer, Resolution, Settings, ChangeTheme, Terminal, ProcessManager, Icon(Icon), Close(u32), DriveInfo(usize), DetachDrive(hkos_kernel::drive_letters::Volume), Copy(String), Paste(u32, String), NewFolder(u32, String), Delete(u32, String, String, bool), Minimize(u32), SystemInfo, Network, Duplicate(u32, String, String), MoveFile(u32, String), NetworkInfo, SelectParent(u32, String), Transfers, PauseTransfers, ResumeTransfers, CancelTransfers }
 struct ContextMenu { x: i32, y: i32, row_h: i32, selected: usize, items: Vec<(&'static str, ContextAction)> }
 fn session_uid() -> u32 { crate::process::SESSION_UID.load(Ordering::Relaxed) }
 fn explorer_entries(path: &str) -> Result<Vec<(String, bool, usize)>, crate::fs::FsError> {
@@ -305,7 +305,7 @@ impl Desktop {
         let (w, h) = (w.min(self.w - 40), h.min(self.h - TASKBAR_H - 40));
         let x = (140 + n * 28).min(self.w - w); let y = (40 + n * 28).min(self.h - TASKBAR_H - h);
         let id = self.next_id; self.next_id += 1;
-        self.windows.push(Window { id, title, kind, x, y, w, h, minimized: false, restore: None, born: crate::time::uptime_ms() });
+        self.windows.push(Window { id, title, kind, x, y, w, h, minimized: false, restore: None, born: crate::time::uptime_ms(), scroll: 0 });
         self.dirty = true; self.save_layout();
     }
     fn open_files(&mut self, path: &str) {
@@ -649,6 +649,7 @@ Chromium rendering is not available yet.".into()); },
             },
             ContextAction::Resolution => self.open_display(),
             ContextAction::Settings => self.open(Kind::Settings { row: 0 }),
+            ContextAction::ChangeTheme => self.open(Kind::Settings { row: 11 }),
             ContextAction::Terminal => self.open(Kind::Terminal),
             ContextAction::ProcessManager => self.launch(App::TaskManager),
             ContextAction::Icon(i) => self.open_icon(i),
@@ -737,7 +738,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 items.push(("Open Desktop folder",ContextAction::Open(self.desktop_folder.clone(),true)));
                 items.push(("Refresh desktop",ContextAction::Refresh(0,self.desktop_folder.clone())));
             }
-            items.push(("Set resolution",ContextAction::Resolution)); items.push(("My Computer",ContextAction::Computer)); items.push(("Computer properties",ContextAction::SystemInfo)); items.push(("Network settings",ContextAction::Network)); items.push(("Network information",ContextAction::NetworkInfo)); items.push(("Terminal",ContextAction::Terminal)); items.push(("Process Manager",ContextAction::ProcessManager)); items.push(("Settings",ContextAction::Settings));
+            items.push(("Change theme",ContextAction::ChangeTheme)); items.push(("Set resolution",ContextAction::Resolution)); items.push(("My Computer",ContextAction::Computer)); items.push(("Computer properties",ContextAction::SystemInfo)); items.push(("Network settings",ContextAction::Network)); items.push(("Network information",ContextAction::NetworkInfo)); items.push(("Terminal",ContextAction::Terminal)); items.push(("Process Manager",ContextAction::ProcessManager)); items.push(("Settings",ContextAction::Settings));
         }
         let row_h = ((self.h-12)/items.len().max(1) as i32).clamp(16,30); let h = items.len() as i32*row_h+12; self.context = Some(ContextMenu { x:x.min((self.w-220).max(0)), y:y.min((self.h-h).max(0)), row_h, selected: 0, items }); self.dirty=true;
     }
@@ -888,12 +889,13 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 return;
             }
             if let Kind::Settings { row } = &mut w.kind {
+                let sry = ry + w.scroll;
                 for i in 0..SETTINGS_ROWS {
                     let top = settings_row_y(TITLE_H, i) - 6;
-                    if ry >= top && ry < top + settings_row_h(i) {
+                    if sry >= top && sry < top + settings_row_h(i) {
                         *row = i;
                         let (sx, sw) = (2 + 22, w.w - 4 - 44);
-                        if i >= 3 { adjust_setting(i, 1, None); } else if ry >= top + 26 { adjust_setting(i, 0, Some(((rx - sx) * 1000 / sw.max(1)).clamp(0, 1000))); }
+                        if i >= 3 { adjust_setting(i, 1, None); } else if sry >= top + 26 { adjust_setting(i, 0, Some(((rx - sx) * 1000 / sw.max(1)).clamp(0, 1000))); }
                     }
                 }
                 return;
@@ -1347,10 +1349,14 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             }
         }
         if wheel != 0 && !self.start_open && self.context.is_none() && self.drag.is_none() {
-            if self.window_at(self.mx,self.my).is_some_and(|i| matches!(self.windows[i].kind, Kind::Terminal)) {
-                let back = TERM_SCROLL.load(Ordering::Relaxed);
-                let delta = wheel.unsigned_abs().min(32) as usize * 3;
-                TERM_SCROLL.store(if wheel > 0 { back.saturating_add(delta) } else { back.saturating_sub(delta) }, Ordering::Relaxed);
+            if let Some(i) = self.window_at(self.mx, self.my) {
+                if matches!(self.windows[i].kind, Kind::Terminal) {
+                    let back = TERM_SCROLL.load(Ordering::Relaxed);
+                    let delta = wheel.unsigned_abs().min(32) as usize * 3;
+                    TERM_SCROLL.store(if wheel > 0 { back.saturating_add(delta) } else { back.saturating_sub(delta) }, Ordering::Relaxed);
+                } else {
+                    self.windows[i].scroll = (self.windows[i].scroll - wheel * 32).clamp(0, 480);
+                }
                 self.dirty = true;
                 if old_buttons == b { return; }
             }
@@ -1455,7 +1461,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let win = &self.windows[k]; if win.minimized { continue; }
             // Open animation: the window rises 18 px into place with ease-out.
             let e = if reduced { 256 } else { hkos_kernel::glass::ease_out(now.saturating_sub(win.born), 260) as i32 };
-            let moved; let win = if e < 256 { let m = Window { id: win.id, title: win.title.clone(), kind: win.kind.clone(), x: win.x, y: win.y + (256 - e) * 18 / 256, w: win.w, h: win.h, minimized: false, restore: None, born: win.born }; moved = m; &moved } else { win };
+            let moved; let win = if e < 256 { let m = Window { id: win.id, title: win.title.clone(), kind: win.kind.clone(), x: win.x, y: win.y + (256 - e) * 18 / 256, w: win.w, h: win.h, minimized: false, restore: None, born: win.born, scroll: win.scroll }; moved = m; &moved } else { win };
             if matches!(win.kind, Kind::Installer) { if let Some(wz) = self.installer.as_ref() { draw_installer(c, win, focused, wz); continue; } }
             draw_window(c, win, focused, None, &self.software_store, &self.media_player);
         }
@@ -1996,7 +2002,7 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
         }
         Kind::Updates { status, result } => { let t = if result.is_empty() { status.clone() } else { format!("{}\n\n{}", result, status) }; text_block(c, ix + 14, iy + 12, iw - 28, &t, KG_TEXT); }
         Kind::Installer => { let t = installer_text.unwrap_or_default(); text_block(c, ix + 14, iy + 12, iw - 28, &t, KG_TEXT); }
-        Kind::Settings { row } => draw_settings(c, ix, iy, iw, *row),
+        Kind::Settings { row } => draw_settings(c, ix, iy, iw, ih, w.scroll, *row),
         Kind::Network { form } => draw_network(c, ix, iy, iw, form),
         Kind::Win32 { pid, hwnd } => {
             // Windows program: its own client pixels, drawn 1:1 inside the Kinetic Glass frame.
@@ -2249,46 +2255,74 @@ fn net_glyph(c: &mut Canvas, cx: i32, cy: i32, col: u32) {
 }
 fn isqrt_i(v: i32) -> i32 { if v <= 0 { 0 } else { let mut r = 0; while (r + 1) * (r + 1) <= v { r += 1; } r } }
 /// Settings rows: opacity, blur, text size (tall rows with a control below), then on/off switches.
-const SETTINGS_ROWS: usize = 11;
+static ACTIVE_THEME: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+const THEME_NAMES: [&str; 7] = ["Midnight", "Daylight", "High Contrast", "Aurora", "Sunset Kinetic", "Obsidian Gold", "Cyber Glass"];
+const SETTINGS_ROWS: usize = 12;
 fn settings_row_h(i: usize) -> i32 { if i < 3 { 58 } else { 40 } }
 fn settings_row_y(y: i32, i: usize) -> i32 { y + 76 + i.min(3) as i32 * 58 + i.saturating_sub(3) as i32 * 40 }
-fn draw_settings(c: &mut Canvas, x: i32, y: i32, w: i32, row: usize) {
+fn draw_settings(c: &mut Canvas, x: i32, y: i32, w: i32, ih: i32, scroll: i32, row: usize) {
     let ap = *APPEARANCE.lock();
-    tx::draw(c, x + 20, y + 14, "Appearance", Face::Semibold, 22, KG_TEXT);
-    tx::draw_fit(c, x + 20, y + 46, "Glass, text, taskbar, widgets, effects and sound. Changes apply at once and are saved.", Face::Regular, 12, KG_MUTED, w - 40);
-    let labels = ["Window opacity", "Background blur", "Text size", "Animations", "Floating dock taskbar", "Desktop widgets", "Kinetic Focus (dim background windows)", "System sounds", "Developer mode (open terminal at sign-in)", "Hardware clock keeps local time (Windows dual-boot)", "Time zone"];
+    let total_h = settings_row_y(0, SETTINGS_ROWS) + 32;
+    let max_scroll = (total_h - ih).max(0);
+    let sy_off = scroll.clamp(0, max_scroll);
+    let y0 = y - sy_off;
+    tx::draw(c, x + 20, y0 + 14, "Appearance & Themes", Face::Semibold, 22, KG_TEXT);
+    tx::draw_fit(c, x + 20, y0 + 46, "Glass, theme, text, taskbar, widgets, effects and sound. Scroll with mouse wheel.", Face::Regular, 12, KG_MUTED, w - 48);
+    let labels = ["Window opacity", "Background blur", "Text size", "Animations", "Floating dock taskbar", "Desktop widgets", "Kinetic Focus (dim background windows)", "System sounds", "Developer mode (open terminal at sign-in)", "Hardware clock keeps local time (Windows dual-boot)", "Time zone", "Color theme"];
     let on = [ap.animations, ap.dock, ap.widgets, ap.focus, ap.sounds, ap.developer];
     for i in 0..SETTINGS_ROWS {
-        let ry = settings_row_y(y, i);
+        let ry = settings_row_y(y0, i);
+        if ry + settings_row_h(i) < y || ry > y + ih { continue; }
         let st = if i == row { kit::State::Focused } else { kit::State::Normal };
-        if i == row { c.fill_rounded(x + 10, ry - 6, w - 20, settings_row_h(i) - 4, [10; 4], KG_CYAN, 22); }
+        if i == row { c.fill_rounded(x + 10, ry - 6, w - 26, settings_row_h(i) - 4, [10; 4], KG_CYAN, 22); }
+        if i == 11 {
+            let tname = THEME_NAMES[ACTIVE_THEME.load(Ordering::Relaxed) % THEME_NAMES.len()];
+            tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, KG_TEXT, w - 180);
+            let vw = tx::measure(tname, Face::Semibold, 14); tx::draw(c, x + w - 28 - vw, ry + 4, tname, Face::Semibold, 14, KG_CYAN);
+            continue;
+        }
         if i == 10 {
             let v = crate::drivers::rtc::CLOCK.lock().offset_text();
             tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, KG_TEXT, w - 160);
-            let vw = tx::measure(&v, Face::Semibold, 14); tx::draw(c, x + w - 24 - vw, ry + 4, &v, Face::Semibold, 14, KG_TEXT);
+            let vw = tx::measure(&v, Face::Semibold, 14); tx::draw(c, x + w - 28 - vw, ry + 4, &v, Face::Semibold, 14, KG_TEXT);
             continue;
         }
-        if i == 9 { tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, KG_TEXT, w - 110); kit::switch(c, x + w - 22 - 44, ry, crate::drivers::rtc::CLOCK.lock().rtc_local, st); continue; }
+        if i == 9 { tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, KG_TEXT, w - 110); kit::switch(c, x + w - 28 - 44, ry, crate::drivers::rtc::CLOCK.lock().rtc_local, st); continue; }
         if i >= 3 {
             tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, KG_TEXT, w - 110);
-            kit::switch(c, x + w - 22 - 44, ry, on[i - 3], st);
+            kit::switch(c, x + w - 28 - 44, ry, on[i - 3], st);
             continue;
         }
         let value = match i { 0 => format!("{}%", ap.opacity), 1 => format!("{} px", ap.blur), _ => format!("{}%", ap.text_scale) };
         tx::draw_fit(c, x + 22, ry, labels[i], Face::Regular, 14, KG_TEXT, w - 160);
-        let vw = tx::measure(&value, Face::Semibold, 14); tx::draw(c, x + w - 24 - vw, ry, &value, Face::Semibold, 14, KG_TEXT);
-        let (sx, sw, sy) = (x + 22, w - 44, ry + 34);
+        let vw = tx::measure(&value, Face::Semibold, 14); tx::draw(c, x + w - 28 - vw, ry, &value, Face::Semibold, 14, KG_TEXT);
+        let (sx, sw, sy) = (x + 22, w - 50, ry + 34);
         match i {
             0 => kit::slider(c, sx, sy, sw, (ap.opacity as i32 - 40) * 1000 / 55, st),
             1 => kit::slider(c, sx, sy, sw, ap.blur as i32 * 1000 / 16, st),
             _ => { let n = hkos_kernel::appearance::SCALES.len() as i32; let seg = sw / n; for (k, sc) in hkos_kernel::appearance::SCALES.iter().enumerate() { let on = *sc == ap.text_scale; kit::button(c, sx + k as i32 * seg + 2, sy - 12, seg - 4, 24, &format!("{}%", sc), if on { kit::State::Selected } else { kit::State::Normal }); } }
         }
     }
-    tx::draw_fit(c, x + 20, settings_row_y(y, SETTINGS_ROWS) + 4, "Up/Down: choose  \u{2022}  Left/Right: change  \u{2022}  or click a control", Face::Regular, 12, KG_MUTED, w - 40);
+    tx::draw_fit(c, x + 20, settings_row_y(y0, SETTINGS_ROWS) + 4, "Up/Down: choose  \u{2022}  Left/Right: change  \u{2022}  Wheel: scroll", Face::Regular, 12, KG_MUTED, w - 48);
+    if max_scroll > 0 {
+        let track_h = (ih - 16).max(20);
+        let thumb_h = (track_h * ih / total_h).clamp(24, track_h);
+        let thumb_y = y + 8 + (track_h - thumb_h) * sy_off / max_scroll;
+        c.fill_rounded(x + w - 10, y + 8, 5, track_h, [3; 4], 0xFFFFFF, 28);
+        c.fill_rounded(x + w - 10, thumb_y, 5, thumb_h, [3; 4], KG_CYAN, 180);
+    }
 }
 /// Change setting `row` one step (dir = -1 / +1) or set it from a click fraction 0..=1000.
 fn adjust_setting(row: usize, dir: i32, click: Option<i32>) {
     use hkos_kernel::appearance::{SCALES, OPACITY, BLUR};
+    if row == 11 {
+        let cur = ACTIVE_THEME.load(Ordering::Relaxed);
+        let next = if dir < 0 { (cur + THEME_NAMES.len() - 1) % THEME_NAMES.len() } else { (cur + 1) % THEME_NAMES.len() };
+        ACTIVE_THEME.store(next, Ordering::Relaxed);
+        let t = hkos_kernel::theme::Theme::by_name(THEME_NAMES[next]);
+        super::widgets::notify("Theme changed", &t.name);
+        return;
+    }
     if row >= 9 {
         let mut c = *crate::drivers::rtc::CLOCK.lock();
         if row == 9 { c.rtc_local = !c.rtc_local; } else { c.step(if dir < 0 { -1 } else { 1 }); }
