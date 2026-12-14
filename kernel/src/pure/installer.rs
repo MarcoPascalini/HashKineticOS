@@ -75,7 +75,7 @@ pub fn detect_existing_os_partitions(ex: &Existing) -> Vec<DetectedOsPartition> 
                 })
             })
             .collect(),
-        Existing::Blank | Existing::Unrecognised => Vec::new(),
+        Existing::Blank | Existing::Unrecognised | Existing::WipeConfirmed => Vec::new(),
     }
 }
 
@@ -121,7 +121,7 @@ impl DiskIdentity {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Existing { Blank, Gpt(Vec<Partition>), Unrecognised }
+pub enum Existing { Blank, Gpt(Vec<Partition>), Unrecognised, WipeConfirmed }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role { Esp, Root, Keep, BiosBoot }
@@ -156,7 +156,7 @@ pub fn suggest_full(d: &DiskIdentity, ex: &Existing, esp: u64, bios: Option<u64>
     let mut parts = Vec::new();
     let (start, end) = match ex {
         Existing::Unrecognised => return Err(PlanError::Unrecognised),
-        Existing::Blank => (ALIGN, d.last_usable()),
+        Existing::Blank | Existing::WipeConfirmed => (ALIGN, d.last_usable()),
         Existing::Gpt(ps) => {
             for p in ps { parts.push(Planned { role: Role::Keep, first: p.first, last: p.last, name: p.name.clone(), type_guid: p.type_guid, format: false, keep_id: None }); }
             largest_gap(d, ps).ok_or(PlanError::NoFreeSpace)?
@@ -165,14 +165,14 @@ pub fn suggest_full(d: &DiskIdentity, ex: &Existing, esp: u64, bios: Option<u64>
     let have_esp = parts.iter().any(|p| p.type_guid == ESP_TYPE_GUID);
     let mut s = start;
     if !have_esp {
-        if end < s + esp + MIN_ROOT { return Err(if matches!(ex, Existing::Blank) { PlanError::DiskTooSmall } else { PlanError::NoFreeSpace }); }
+        if end < s + esp + MIN_ROOT { return Err(if matches!(ex, Existing::Blank | Existing::WipeConfirmed) { PlanError::DiskTooSmall } else { PlanError::NoFreeSpace }); }
         parts.push(Planned { role: Role::Esp, first: s, last: s + esp - 1, name: "EFI System Partition".into(), type_guid: ESP_TYPE_GUID, format: true, keep_id: None });
         s = align_up(s + esp);
         if let Some(b) = bios { if end >= s + b + MIN_ROOT { parts.push(Planned { role: Role::BiosBoot, first: s, last: s + b - 1, name: "BIOS boot partition".into(), type_guid: BIOS_TYPE_GUID, format: true, keep_id: None }); s = align_up(s + b); } }
     }
     if end < s || end - s + 1 < MIN_ROOT { return Err(PlanError::NoFreeSpace); }
     parts.push(Planned { role: Role::Root, first: s, last: end, name: "HKOSDATA".into(), type_guid: HKOS_TYPE_GUID, format: true, keep_id: None });
-    Ok(Plan { parts, erase_whole_disk: matches!(ex, Existing::Blank) })
+    Ok(Plan { parts, erase_whole_disk: matches!(ex, Existing::Blank | Existing::WipeConfirmed) })
 }
 
 /// Advanced edit: resize a new partition (by index) to `sectors`, shifting later new ones.
@@ -365,6 +365,7 @@ pub fn execute(dev: &mut dyn SectorDev, d: &DiskIdentity, ex: &Existing, plan: &
         Existing::Blank => cur.is_none() && (whole_disk_zero(dev, d.sectors) || resumable_blank(dev, d.sectors, plan)),
         Existing::Gpt(t) => cur.as_ref() == Some(t),
         Existing::Unrecognised => false,
+        Existing::WipeConfirmed => true,
     };
     if !unchanged && !resuming { return Err(InstallError::DeviceChanged); }
     // Record our intent before the first content write so an interrupted install can be resumed

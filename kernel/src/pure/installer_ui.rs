@@ -15,7 +15,7 @@ pub enum Action { None, Install { disk: usize, plan: Plan } }
 pub struct DiskChoice { pub id: DiskIdentity, pub existing: Existing, pub live_medium: bool, pub boot_code_free: bool }
 pub struct Wizard { pub step: Step, pub disks: Vec<DiskChoice>, pub sel: usize, pub plan: Option<Plan>, pub typed: String, pub note: String, back_to: Step, pub help_text: String, pub scanning: bool, help_fresh: bool, pub esp_sectors: Option<u64>, pub progress: String, pub running: bool, pub pct: u8, pub bios_sectors: Option<u64> }
 
-fn existing_label(e: &Existing) -> String { match e { Existing::Blank => "blank".into(), Existing::Gpt(p) => format!("GPT, {} partition(s)", p.len()), Existing::Unrecognised => "unrecognised data".into() } }
+fn existing_label(e: &Existing) -> String { match e { Existing::Blank => "blank".into(), Existing::Gpt(p) => format!("GPT, {} partition(s)", p.len()), Existing::Unrecognised => "unrecognised data".into(), Existing::WipeConfirmed => "WIPE & FORMAT ENTIRE DISK (GPT)".into() } }
 
 impl Wizard {
     pub fn new(disks: Vec<DiskChoice>) -> Self { Wizard { step: Step::Welcome, disks, sel: 0, plan: None, typed: String::new(), note: String::new(), back_to: Step::Welcome, help_text: String::new(), scanning: false, help_fresh: false, esp_sectors: None, progress: String::new(), running: false, pct: 0, bios_sectors: None } }
@@ -34,6 +34,19 @@ impl Wizard {
                     if d.live_medium { self.note = "That disk is the live USB HKOS is running from".into(); return Action::None; }
                     let Some(esp) = self.esp_sectors else { self.note = "LiveEspMissing: start the installer from the HKOS live USB".into(); return Action::None };
                     let bios = if d.boot_code_free { self.bios_sectors } else { None };
+                    match ins::suggest_full(&d.id, &d.existing, esp, bios).and_then(|p| ins::validate(&d.id, &d.existing, &p).map(|_| p)) {
+                        Ok(p) => { self.plan = Some(p); self.step = Step::Review; self.note.clear(); }
+                        Err(e) => self.note = format!("{:?}", e),
+                    }
+                }
+                Input::Char(b'w' | b'W') => {
+                    if self.scanning { return Action::None; }
+                    let Some(d) = self.disks.get(self.sel) else { self.note = "No disk found".into(); return Action::None };
+                    if d.live_medium { self.note = "That disk is the live USB HKOS is running from".into(); return Action::None; }
+                    let Some(esp) = self.esp_sectors else { self.note = "LiveEspMissing: start the installer from the HKOS live USB".into(); return Action::None };
+                    let bios = if d.boot_code_free { self.bios_sectors } else { None };
+                    self.disks[self.sel].existing = Existing::WipeConfirmed;
+                    let d = &self.disks[self.sel];
                     match ins::suggest_full(&d.id, &d.existing, esp, bios).and_then(|p| ins::validate(&d.id, &d.existing, &p).map(|_| p)) {
                         Ok(p) => { self.plan = Some(p); self.step = Step::Review; self.note.clear(); }
                         Err(e) => self.note = format!("{:?}", e),
@@ -83,7 +96,7 @@ impl Wizard {
                 for (k, d) in self.disks.iter().enumerate() {
                     s += &format!("{} {}  [{}]{}\n", if k == self.sel { ">" } else { " " }, d.id.describe(), existing_label(&d.existing), if d.live_medium { "  (live USB)" } else { "" });
                 }
-                s += "\nUp/Down: select   Enter: review   Esc: back   F1: help";
+                s += "\nUp/Down: select   Enter: review   W: wipe & format disk   Esc: back   F1: help";
             }
             Step::Review => {
                 let d = &self.disks[self.sel];
