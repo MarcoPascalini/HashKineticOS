@@ -667,9 +667,37 @@ impl hkos_kernel::fat32w::Part for EspDisk {
     fn write(&mut self, l: u64, b: &[u8]) -> bool { if l + (b.len() as u64).div_ceil(512) > self.n { return false; } let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false }; let ok = d.lock().write(self.first + l, b); ok }
     fn flush(&mut self) -> bool { let disks = DISKS.lock(); let Some(d) = disks.get(self.disk) else { return false }; let ok = d.lock().flush(); ok }
 }
-/// Read a file from the live USB ESP (read-only).
+static LIVE_ESP_RAM: SpinLock<Option<(u64, u64)>> = SpinLock::new(None);
+/// Register the UEFI-captured boot ESP image in RAM (used when booting from Live ISO/CD-ROM).
+pub fn set_live_esp_ram(phys: u64, bytes: u64) {
+    if phys != 0 && bytes >= 512 { *LIVE_ESP_RAM.lock() = Some((phys, bytes)); }
+}
+/// Sector count of the live boot ESP (disk partition first, then UEFI RAM fallback).
+pub fn live_esp_sectors() -> Option<u64> {
+    live_esp().map(|(_, _, n)| n).or_else(|| LIVE_ESP_RAM.lock().map(|(_, b)| b / 512))
+}
+struct RamPart { base: *const u8, n: u64 }
+impl hkos_kernel::fat32w::Part for RamPart {
+    fn sectors(&self) -> u64 { self.n }
+    fn read(&mut self, l: u64, b: &mut [u8]) -> bool {
+        let secs = (b.len() as u64).div_ceil(512);
+        if l.saturating_add(secs) > self.n { return false; }
+        unsafe { core::ptr::copy_nonoverlapping(self.base.add((l * 512) as usize), b.as_mut_ptr(), b.len()); }
+        true
+    }
+    fn write(&mut self, _: u64, _: &[u8]) -> bool { false }
+    fn flush(&mut self) -> bool { true }
+}
+/// Read a file from the live USB ESP or UEFI-captured Live ISO ESP (read-only).
 pub fn live_file(path: &str, max: usize) -> Option<Vec<u8>> {
-    let (disk, first, n) = live_esp()?; let mut p = LivePart { disk, first, n };
+    if let Some((disk, first, n)) = live_esp() {
+        let mut p = LivePart { disk, first, n };
+        if let Ok(v) = hkos_kernel::fat32w::Vol::open(&mut p) {
+            if let Ok(data) = v.read_file(&mut p, path, max) { return Some(data); }
+        }
+    }
+    let (phys, bytes) = (*LIVE_ESP_RAM.lock())?;
+    let mut p = RamPart { base: crate::mm::phys_ptr::<u8>(phys), n: bytes / 512 };
     let v = hkos_kernel::fat32w::Vol::open(&mut p).ok()?; v.read_file(&mut p, path, max).ok()
 }
 /// Write a confirmed installer plan to `disk`, cloning the live ESP (or adding \EFI\HKOS to a shared one). Refuses the live medium itself.
@@ -683,8 +711,16 @@ pub fn install_to(disk: usize, id: &hkos_kernel::installer::DiskIdentity, ex: &h
         return Err(InstallError::Io("Target disk has mounted volumes; use an offline installation target"));
     }
 
-    let (src, first, n) = live_esp().ok_or(InstallError::EspSource)?;
-    if src == disk { return Err(InstallError::DeviceChanged); }
+    let disk_src = live_esp();
+    let ram_src = if disk_src.is_none() { *LIVE_ESP_RAM.lock() } else { None };
+    let n = if let Some((src, _, n)) = disk_src {
+        if src == disk { return Err(InstallError::DeviceChanged); }
+        n
+    } else if let Some((_, bytes)) = ram_src {
+        bytes / 512
+    } else {
+        return Err(InstallError::EspSource);
+    };
     // The disk at this index must still be the reviewed device (hardware serial + model + size), not a swapped one.
     match disk_identity(disk) { Some((m, s, n)) if s == id.serial && n == id.sectors && (m == id.model || (m.is_empty() && id.model == alloc::format!("disk{}", disk))) => {} _ => return Err(InstallError::DeviceChanged) }
     if let Some(e) = plan.parts.iter().find(|p| p.role == Role::Esp) { if e.sectors() != n { return Err(InstallError::EspSize); } }
@@ -696,6 +732,15 @@ pub fn install_to(disk: usize, id: &hkos_kernel::installer::DiskIdentity, ex: &h
     let loader = if need_bios { Some(live_file("HKBIOS.BIN", 64 << 10).ok_or(InstallError::BiosPayload)?) } else { None };
     let slots = hkos_kernel::update::Slots::new(hkos_kernel::update::Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(hkos_kernel::update::Version(0, 0, 0))).format().map(|b| b.to_vec()).unwrap_or_default();
     let files: [(&str, &[u8]); 4] = [("BOOTX64.EFI", &efi), ("KERNEL.ELF", &kernel), ("INITRD.TAR", &initrd), ("SLOTS", &slots)];
-    let mut esp = |off: u64, buf: &mut [u8]| -> bool { if off + (buf.len() as u64 / 512) > n { return false; } let disks = DISKS.lock(); let Some(d) = disks.get(src) else { return false }; let ok = d.lock().read(first + off, buf); ok };
+    let mut esp = |off: u64, buf: &mut [u8]| -> bool {
+        let secs = (buf.len() as u64).div_ceil(512);
+        if off.saturating_add(secs) > n { return false; }
+        if let Some((src, first, _)) = disk_src {
+            let disks = DISKS.lock(); let Some(d) = disks.get(src) else { return false }; let ok = d.lock().read(first + off, buf); ok
+        } else if let Some((phys, _)) = ram_src {
+            unsafe { core::ptr::copy_nonoverlapping(crate::mm::phys_ptr::<u8>(phys).add((off * 512) as usize), buf.as_mut_ptr(), buf.len()); }
+            true
+        } else { false }
+    };
     hkos_kernel::installer::execute(&mut WholeDisk(disk), id, ex, plan, hkos_kernel::installer::Payload { esp_src: &mut esp, efi_files: if shared { &files } else { &[] }, bios: loader.as_deref().map(|l| (l, &kernel[..], &initrd[..])) }, progress)
 }

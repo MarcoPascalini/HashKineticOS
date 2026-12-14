@@ -43,6 +43,8 @@ pub struct BootInfo {
     pub initramfs_address: u64,
     pub initramfs_bytes: u64,
     pub acpi_rsdp_address: u64,
+    pub live_esp_address: u64,
+    pub live_esp_bytes: u64,
 }
 
 /// Layout of one UEFI memory descriptor. The real stride is
@@ -162,7 +164,7 @@ mod tests {
             memory_map_address: 0x1000, memory_map_bytes: 480, memory_descriptor_size: 48,
             framebuffer_address: 0x8000_0000, framebuffer_bytes: 800 * 600 * 4, framebuffer_width: 800,
             framebuffer_height: 600, framebuffer_stride: 800, framebuffer_format: 1,
-            initramfs_address: 0x2000, initramfs_bytes: 2048, acpi_rsdp_address: 0 }
+            initramfs_address: 0x2000, initramfs_bytes: 2048, acpi_rsdp_address: 0, live_esp_address: 0, live_esp_bytes: 0 }
     }
     #[test] fn accepts_valid() { assert!(sample().valid()); }
     #[test] fn rejects_version() { let mut b = sample(); b.version = 1; assert!(!b.valid()); }

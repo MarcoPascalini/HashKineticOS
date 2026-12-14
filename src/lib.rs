@@ -598,7 +598,7 @@ mod tests {
             memory_map_bytes: core::mem::size_of_val(&map) as u64,
             memory_descriptor_size: core::mem::size_of::<hkos_boot_abi::MemoryDescriptor>() as u64,
             framebuffer_address: 0, framebuffer_bytes: 0, framebuffer_width: 0, framebuffer_height: 0, framebuffer_stride: 0, framebuffer_format: 0,
-            initramfs_address: 0, initramfs_bytes: 0, acpi_rsdp_address: 0,
+            initramfs_address: 0, initramfs_bytes: 0, acpi_rsdp_address: 0, live_esp_address: 0, live_esp_bytes: 0,
         };
         let end = b.memory_map_address + b.memory_map_bytes;
         assert!(b.valid_for_mapped_range(end));

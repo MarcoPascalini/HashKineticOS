@@ -14,7 +14,7 @@ const KERNEL_FILE: u64 = 0x0800_0000; // staging above the kernel load window (3
 
 static mut MAP: [MemoryDescriptor; 256] = [MemoryDescriptor { kind: 0, pad: 0, physical: 0, virtual_address: 0, pages: 0, attributes: 0 }; 256];
 static mut INFO: BootInfo = BootInfo { version: 0, size: 0, memory_map_address: 0, memory_map_bytes: 0, memory_descriptor_size: 0, framebuffer_address: 0,
-    framebuffer_bytes: 0, framebuffer_width: 0, framebuffer_height: 0, framebuffer_stride: 0, framebuffer_format: 0, initramfs_address: 0, initramfs_bytes: 0, acpi_rsdp_address: 0 };
+    framebuffer_bytes: 0, framebuffer_width: 0, framebuffer_height: 0, framebuffer_stride: 0, framebuffer_format: 0, initramfs_address: 0, initramfs_bytes: 0, acpi_rsdp_address: 0, live_esp_address: 0, live_esp_bytes: 0 };
 
 unsafe fn outb(p: u16, v: u8) { core::arch::asm!("out dx, al", in("dx") p, in("al") v, options(nomem, nostack)); }
 unsafe fn inb(p: u16) -> u8 { let v: u8; core::arch::asm!("in al, dx", in("dx") p, out("al") v, options(nomem, nostack)); v }
@@ -94,7 +94,7 @@ extern "C" fn stage3_main() -> ! {
     *info = BootInfo { version: BOOT_INFO_VERSION, size: core::mem::size_of::<BootInfo>() as u32, memory_map_address: map.as_ptr() as u64,
         memory_map_bytes: (nd * core::mem::size_of::<MemoryDescriptor>()) as u64, memory_descriptor_size: core::mem::size_of::<MemoryDescriptor>() as u64,
         framebuffer_address: 0, framebuffer_bytes: 0, framebuffer_width: 0, framebuffer_height: 0, framebuffer_stride: 0, framebuffer_format: 0,
-        initramfs_address: if h.initrd_bytes > 0 { initrd } else { 0 }, initramfs_bytes: h.initrd_bytes as u64, acpi_rsdp_address: find_rsdp() };
+        initramfs_address: if h.initrd_bytes > 0 { initrd } else { 0 }, initramfs_bytes: h.initrd_bytes as u64, acpi_rsdp_address: find_rsdp(), live_esp_address: 0, live_esp_bytes: 0 };
     if info.acpi_rsdp_address != 0 { log(b"HKOS_ACPI_RSDP_OK\r\n"); }
     if unsafe { core::ptr::read_volatile(core::ptr::addr_of!(hk_vbe_ok)) } != 0 {
         let m = 0x6200 as *const u8;

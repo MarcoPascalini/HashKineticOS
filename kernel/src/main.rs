@@ -205,6 +205,7 @@ extern "C" fn kmain(info_ptr: *const BootInfo) -> ! {
     ui::fb::init(info.framebuffer_address, info.framebuffer_width, info.framebuffer_height, info.framebuffer_stride, info.framebuffer_format);
     ui::boot::early_frame(); // branded, no fabricated progress
     let initramfs = unsafe { core::slice::from_raw_parts(mm::phys_ptr::<u8>(info.initramfs_address), info.initramfs_bytes as usize) };
+    fs::persist::set_live_esp_ram(info.live_esp_address, info.live_esp_bytes);
     let files = fs::init(initramfs);
     kprintln!("HKOS_VFS_OK initramfs_files={}", files);
 

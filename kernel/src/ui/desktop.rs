@@ -24,7 +24,7 @@ static SCAN_RESULT: SpinLock<Option<Vec<hkos_kernel::installer_ui::DiskChoice>>>
 static SCAN_ESP: SpinLock<Option<u64>> = SpinLock::new(None);
 static SCAN_BIOS: SpinLock<bool> = SpinLock::new(false);
 extern "C" fn update_confirm(_: u64) { crate::updater::confirm_boot(); crate::sched::exit_current(0); }
-extern "C" fn installer_scan(_: u64) { *SCAN_ESP.lock() = crate::fs::persist::live_esp().map(|e| e.2); *SCAN_BIOS.lock() = crate::fs::persist::live_file("HKBIOS.BIN", 64 << 10).is_some(); let v = crate::fs::persist::installer_disks(); *SCAN_RESULT.lock() = Some(v); crate::sched::exit_current(0); }
+extern "C" fn installer_scan(_: u64) { *SCAN_ESP.lock() = crate::fs::persist::live_esp_sectors(); *SCAN_BIOS.lock() = crate::fs::persist::live_file("HKBIOS.BIN", 64 << 10).is_some(); let v = crate::fs::persist::installer_disks(); *SCAN_RESULT.lock() = Some(v); crate::sched::exit_current(0); }
 type Job = (usize, hkos_kernel::installer::DiskIdentity, hkos_kernel::installer::Existing, hkos_kernel::installer::Plan);
 static INSTALL_JOB: SpinLock<Option<Job>> = SpinLock::new(None);
 /// (progress text, finished, error note)

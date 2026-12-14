@@ -33,6 +33,55 @@ struct BootServices {
     after_exit: [usize; 10],
     locate_protocol: extern "efiapi" fn(*const Guid, *const c_void, *mut *mut c_void) -> usize,
 }
+#[repr(C)]
+struct EfiBlockIoMedia {
+    media_id: u32,
+    removable_media: u8,
+    media_present: u8,
+    logical_partition: u8,
+    read_only: u8,
+    write_caching: u8,
+    block_size: u32,
+    io_align: u32,
+    last_block: u64,
+}
+#[repr(C)]
+struct EfiBlockIo {
+    revision: u64,
+    media: *const EfiBlockIoMedia,
+    reset: extern "efiapi" fn(*mut EfiBlockIo, u8) -> usize,
+    read_blocks: extern "efiapi" fn(*mut EfiBlockIo, u32, u64, usize, *mut u8) -> usize,
+}
+fn capture_live_esp(services: &BootServices, image: usize) -> (u64, u64) {
+    const BLOCK_IO_GUID: Guid = Guid { a: 0x964e5b21, b: 0x6459, c: 0x11d2, d: [0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b] };
+    let mut loaded = core::ptr::null_mut();
+    if (services.handle_protocol)(image, &LOADED_IMAGE_GUID, &mut loaded) != 0 || loaded.is_null() { return (0, 0); }
+    let dev = unsafe { (*(loaded as *const LoadedImage)).device };
+    let mut bio_ptr = core::ptr::null_mut();
+    if (services.handle_protocol)(dev, &BLOCK_IO_GUID, &mut bio_ptr) != 0 || bio_ptr.is_null() { return (0, 0); }
+    let bio = bio_ptr as *mut EfiBlockIo;
+    let media_ptr = unsafe { (*bio).media };
+    if media_ptr.is_null() { return (0, 0); }
+    let media = unsafe { &*media_ptr };
+    if media.media_present == 0 || media.block_size < 512 || media.block_size % 512 != 0 { return (0, 0); }
+    let total_bytes = media.last_block.saturating_add(1).saturating_mul(media.block_size as u64);
+    if total_bytes < 512 * 1024 || total_bytes > 128 * 1024 * 1024 { return (0, 0); }
+    let mut addr = 0u64;
+    if (services.allocate_pages)(0, 2, (total_bytes as usize).div_ceil(4096), &mut addr) != 0 || addr == 0 { return (0, 0); }
+    let bsz = media.block_size as usize;
+    let chunk_blocks = ((1 << 20) / bsz).max(1);
+    let total_blocks = media.last_block + 1;
+    let mut lba = 0u64;
+    while lba < total_blocks {
+        let count = (total_blocks - lba).min(chunk_blocks as u64) as usize;
+        let bytes = count * bsz;
+        let dst = (addr + lba * bsz as u64) as *mut u8;
+        if unsafe { ((*bio).read_blocks)(bio, media.media_id, lba, bytes, dst) } != 0 { return (0, 0); }
+        lba += count as u64;
+    }
+    log(b"HKOS_LIVE_ESP_RAM_OK\r\n");
+    (addr, total_bytes)
+}
 #[repr(C)] struct LoadedImage { revision: u32, parent: usize, system: usize, device: usize, path: usize, reserved: usize, options_size: u32, options: usize, image_base: usize, image_size: u64, code_type: u32, data_type: u32, unload: usize }
 #[repr(C)] struct SimpleFs { revision: u64, open_volume: extern "efiapi" fn(*mut SimpleFs, *mut *mut File) -> usize }
 #[repr(C)] struct File { revision: u64, open: extern "efiapi" fn(*mut File, *mut *mut File, *const u16, u64, u64) -> usize, close: extern "efiapi" fn(*mut File) -> usize, delete: usize, read: extern "efiapi" fn(*mut File, *mut usize, *mut u8) -> usize,
@@ -433,6 +482,7 @@ pub extern "efiapi" fn efi_main(image: usize, system_table: *const c_void) -> us
             }
         }
     }
+    let (live_esp_address, live_esp_bytes) = capture_live_esp(services, image);
     for _ in 0..3 {
         let mut size = 65536usize;
         let mut key = 0usize;
@@ -454,6 +504,8 @@ pub extern "efiapi" fn efi_main(image: usize, system_table: *const c_void) -> us
                 framebuffer_stride: fb_stride, framebuffer_format: fb_format,
                 initramfs_address: initramfs.as_ptr() as u64, initramfs_bytes: initramfs.len() as u64,
                 acpi_rsdp_address: acpi_rsdp,
+                live_esp_address,
+                live_esp_bytes,
             };
             if boot_info.valid() {
                 log(b"HKOS_BOOT_INFO_OK\r\n");
