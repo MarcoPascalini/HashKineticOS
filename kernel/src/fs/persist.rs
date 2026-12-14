@@ -594,7 +594,7 @@ pub fn start() { if FS.lock().is_some() { crate::sched::spawn_kernel("syncd", sy
 /// Disks for the installer wizard: identity, existing layout (blank only after a
 /// complete zero scan) and whether it carries the running HKOS live/boot ESP.
 /// Full zero scans above this size would stall the live session; such disks are refused until a background scan exists.
-const INSTALLER_SCAN_MAX: u64 = 16 << 21; // 16 GiB in sectors
+const INSTALLER_SCAN_MAX: u64 = 256 << 11; // 256 MiB in sectors (instant scan; larger disks use W: wipe & format)
 const CHUNK: u64 = disk_safety::MAX_AUTOFORMAT_BYTES / 512;
 pub fn installer_disks() -> Vec<hkos_kernel::installer_ui::DiskChoice> {
     use hkos_kernel::installer::{self as ins, DiskIdentity, Existing};

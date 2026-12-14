@@ -15,7 +15,7 @@ pub enum Action { None, Install { disk: usize, plan: Plan } }
 pub struct DiskChoice { pub id: DiskIdentity, pub existing: Existing, pub live_medium: bool, pub boot_code_free: bool }
 pub struct Wizard { pub step: Step, pub disks: Vec<DiskChoice>, pub sel: usize, pub plan: Option<Plan>, pub typed: String, pub note: String, back_to: Step, pub help_text: String, pub scanning: bool, help_fresh: bool, pub esp_sectors: Option<u64>, pub progress: String, pub running: bool, pub pct: u8, pub bios_sectors: Option<u64>, pub root_min: u64, pub root_max: u64, pub root_sectors: u64 }
 
-fn existing_label(e: &Existing) -> String { match e { Existing::Blank => "blank".into(), Existing::Gpt(p) => format!("GPT, {} partition(s)", p.len()), Existing::Unrecognised => "unrecognised data".into(), Existing::WipeConfirmed => "WIPE & FORMAT ENTIRE DISK (GPT)".into() } }
+fn existing_label(e: &Existing) -> String { match e { Existing::Blank => "blank".into(), Existing::Gpt(p) => format!("GPT, {} partition(s)", p.len()), Existing::Unrecognised => "no GPT - press W to format".into(), Existing::WipeConfirmed => "WIPE & FORMAT ENTIRE DISK (GPT)".into() } }
 
 impl Wizard {
     pub fn new(disks: Vec<DiskChoice>) -> Self { Wizard { step: Step::Welcome, disks, sel: 0, plan: None, typed: String::new(), note: String::new(), back_to: Step::Welcome, help_text: String::new(), scanning: false, help_fresh: false, esp_sectors: None, progress: String::new(), running: false, pct: 0, bios_sectors: None, root_min: 0, root_max: 0, root_sectors: 0 } }
