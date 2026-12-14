@@ -285,6 +285,8 @@ pub fn suggest_with(d: &DiskIdentity, ex: &Existing, esp: u64) -> Result<Plan, P
 /// As `suggest_with`; `bios` = size of a legacy-BIOS boot partition added after a NEW ESP (never beside a shared one).
 pub fn suggest_full(d: &DiskIdentity, ex: &Existing, esp: u64, bios: Option<u64>) -> Result<Plan, PlanError> {
     let mut parts = Vec::new();
+    // The destination may be larger than the live FAT image.
+    let esp = esp.max(MIN_ESP);
     let (start, end) = match ex {
         Existing::Unrecognised => return Err(PlanError::Unrecognised),
         Existing::Blank => (ALIGN, d.last_usable()),
@@ -765,6 +767,14 @@ mod tests {
         assert_eq!(p.parts[0].first, 2048); assert_eq!(p.parts[0].sectors(), DEFAULT_ESP);
         assert_eq!(p.parts[1].first, 2048 + DEFAULT_ESP); assert_eq!(p.parts[1].last, d.sectors - 34);
         validate(&d, &Existing::Blank, &p).unwrap();
+    }
+    #[test] fn small_live_esp_fits_minimum_on_15_gib_disk() {
+        let d = disk(15);
+        for ex in [Existing::Blank, wipe_confirmed(&d, &Existing::Unrecognised)] {
+            let p = suggest_full(&d, &ex, 64 * 1024 * 1024 / SECTOR, None).unwrap();
+            assert_eq!(p.parts.iter().find(|p| p.role == Role::Esp).unwrap().sectors(), MIN_ESP);
+            validate(&d, &ex, &p).unwrap();
+        }
     }
     #[test] fn existing_partitions_are_kept_and_esp_reused() {
         let d = disk(8);

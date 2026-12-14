@@ -860,7 +860,7 @@ pub fn install_to(disk: usize, id: &hkos_kernel::installer::DiskIdentity, ex: &h
     };
     // The disk at this index must still be the reviewed device (hardware serial + model + size), not a swapped one.
     match disk_identity(disk) { Some((m, s, n)) if s == id.serial && n == id.sectors && (m == id.model || (m.is_empty() && id.model == alloc::format!("disk{}", disk))) => {} _ => return Err(InstallError::DeviceChanged) }
-    if let Some(e) = plan.parts.iter().find(|p| p.role == Role::Esp) { if e.sectors() != n { return Err(InstallError::EspSize); } }
+    if let Some(e) = plan.parts.iter().find(|p| p.role == Role::Esp) { if e.sectors() < n { return Err(InstallError::EspSize); } }
     let shared = !plan.parts.iter().any(|p| p.role == Role::Esp);
     let need_bios = plan.parts.iter().any(|p| p.role == Role::BiosBoot);
     let (efi, kernel, initrd) = if shared || need_bios {
@@ -871,7 +871,19 @@ pub fn install_to(disk: usize, id: &hkos_kernel::installer::DiskIdentity, ex: &h
     let files: [(&str, &[u8]); 4] = [("BOOTX64.EFI", &efi), ("KERNEL.ELF", &kernel), ("INITRD.TAR", &initrd), ("SLOTS", &slots)];
     let mut esp = |off: u64, buf: &mut [u8]| -> bool {
         let secs = (buf.len() as u64).div_ceil(512);
-        if off.saturating_add(secs) > n { return false; }
+        if off >= n { buf.fill(0); return true; }
+        if off.saturating_add(secs) > n {
+            let source_bytes = ((n - off) * 512) as usize;
+            let (source, padding) = buf.split_at_mut(source_bytes);
+            padding.fill(0);
+            if let Some((src, first, _)) = disk_src {
+                let disks = DISKS.lock(); let Some(d) = disks.get(src) else { return false }; let ok = d.lock().read(first + off, source); return ok;
+            } else if let Some((phys, _)) = ram_src {
+                unsafe { core::ptr::copy_nonoverlapping(crate::mm::phys_ptr::<u8>(phys).add((off * 512) as usize), source.as_mut_ptr(), source.len()); }
+                return true;
+            }
+            return false;
+        }
         if let Some((src, first, _)) = disk_src {
             let disks = DISKS.lock(); let Some(d) = disks.get(src) else { return false }; let ok = d.lock().read(first + off, buf); ok
         } else if let Some((phys, _)) = ram_src {
