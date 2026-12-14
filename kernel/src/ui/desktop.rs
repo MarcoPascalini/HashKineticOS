@@ -218,7 +218,7 @@ struct Desktop {
     login: Option<super::login::Login>, backdrop: Vec<u32>, start_at: u64, hover_icon: Option<Icon>, can_lock: bool,
     smart_hub_open: bool, smart_hub: hkos_kernel::smart_hub::SmartHub, smart_hub_query: String,
     notif_open: bool, notif_center: hkos_kernel::notifications::NotificationCenter,
-    software_store: hkos_kernel::software_home::SoftwareHomeStore,
+    software_store: hkos_kernel::software_home::SoftwareHomeStore, store_query: String,
     media_player: hkos_kernel::media_player::YouTubePlayer,
 }
 
@@ -262,16 +262,13 @@ impl Desktop {
         let can_lock = matches!(login.mode, super::login::Mode::Unlock(..) | super::login::Mode::Create { .. });
         let mut notif_center = hkos_kernel::notifications::NotificationCenter::default();
         notif_center.push("hkos", "Welcome to HashKineticOS", "Press Super+Space for Smart Hub or click Start.", hkos_kernel::notifications::NotifPriority::Info, 0);
-        let mut software_store = hkos_kernel::software_home::SoftwareHomeStore::new();
-        software_store.add_listing(hkos_kernel::software_home::StoreListing { id: "firefox-esr".into(), name: "Firefox ESR".into(), version: "128.0".into(), source: hkos_kernel::software_home::StoreSource::LinuxRepo, price: hkos_kernel::software_home::PriceModel::Free, size_kb: 98_400, category: "Browser".into() });
-        software_store.add_listing(hkos_kernel::software_home::StoreListing { id: "vlc-android".into(), name: "VLC Media".into(), version: "3.5.4".into(), source: hkos_kernel::software_home::StoreSource::AndroidStore, price: hkos_kernel::software_home::PriceModel::Free, size_kb: 42_100, category: "Media".into() });
-        software_store.add_listing(hkos_kernel::software_home::StoreListing { id: "hk-studio".into(), name: "HK Studio".into(), version: "1.0.0".into(), source: hkos_kernel::software_home::StoreSource::HashKineticStore, price: hkos_kernel::software_home::PriceModel::Free, size_kb: 18_500, category: "Creative".into() });
+        let software_store = hkos_kernel::software_home::SoftwareHomeStore::with_default_catalog();
         let mut d = Desktop { display: None, w: w as i32, h: h as i32, wallpaper: wp.buf, canvas: Canvas::new(w, h), windows: Vec::new(), next_id: 1, desks: hkos_kernel::workspaces::Desks::new(), desk_at: 0, super_alone: false, mouse_mods: 0, desk_names: ws::default_names(), overview: None, restoring: false,
             mx: w as i32 / 2, my: h as i32 / 2, buttons: 0, context: None, file_clipboard: None, desktop_folder: String::new(), desktop_entries: Vec::new(), desktop_selected: None, file_drag: None, start_open: false, start_hover: None, start_query: String::new(), start_sel: 0, start_recent: Vec::new(), start_cat: 0, logo_brand: super::brand::logo(48), logo_orb: super::brand::logo(34), press: (0, 0, 0), drag: None,
             last_click: (0, -100, -100), selected_icon: None, multi_icons: Vec::new(), marquee: None, dirty: true, cursor_at: (0, 0), cursor_under: [0; CUR_W * CUR_H], full_due: 0, console_gen: 0, win32_gen: 0, clock: String::new(), installer: None,
             login: Some(login), backdrop: bk.buf, start_at: 0, hover_icon: None, can_lock,
             smart_hub_open: false, smart_hub: hkos_kernel::smart_hub::SmartHub::new(), smart_hub_query: String::new(),
-            notif_open: false, notif_center, software_store,
+            notif_open: false, notif_center, software_store, store_query: String::new(),
             media_player: hkos_kernel::media_player::YouTubePlayer::with_default_playlist() };
         // The terminal opens at sign-in only in developer mode (Settings); otherwise from Start or the dock.
         if saved.developer { d.open(Kind::Terminal); }
@@ -305,6 +302,7 @@ impl Desktop {
         let (w, h) = (w.min(self.w - 40), h.min(self.h - TASKBAR_H - 40));
         let x = (140 + n * 28).min(self.w - w); let y = (40 + n * 28).min(self.h - TASKBAR_H - h);
         let id = self.next_id; self.next_id += 1;
+        if matches!(kind, Kind::SoftwareHome) { load_debian_packages_into_store(&mut self.software_store); }
         self.windows.push(Window { id, title, kind, x, y, w, h, minimized: false, restore: None, born: crate::time::uptime_ms(), scroll: 0 });
         self.dirty = true; self.save_layout();
     }
@@ -832,6 +830,29 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 return;
             }
             if matches!(w.kind, Kind::Programs) { super::programs::click(rx - 2, ry - TITLE_H, w.w - 4, w.h - TITLE_H - 2); return; }
+            if matches!(w.kind, Kind::SoftwareHome) {
+                let items = self.software_store.browse(None, false, &self.store_query);
+                let total_h = items.len() as i32 * 72 + 12;
+                let ih = w.h - TITLE_H - 2;
+                let max_scroll = (total_h - (ih - 86)).max(0);
+                let sy_off = w.scroll.clamp(0, max_scroll);
+                let mut install_hit: Option<(String, String)> = None;
+                for (i, item) in items.iter().enumerate() {
+                    let row_y = TITLE_H + 86 - sy_off + i as i32 * 72;
+                    if ry >= row_y + 14 && ry < row_y + 48 && rx >= w.w - 134 && rx < w.w - 28 {
+                        install_hit = Some((item.id.clone(), item.name.clone()));
+                        break;
+                    }
+                }
+                if let Some((pkg_id, pkg_name)) = install_hit {
+                    self.open(Kind::Terminal);
+                    let cmd = format!("hk install {}\n", pkg_id);
+                    crate::console::input_sequence(cmd.as_bytes());
+                    super::widgets::notify("Installing package", &pkg_name);
+                    self.dirty = true;
+                }
+                return;
+            }
             if matches!(w.kind, Kind::MediaPlayer) {
                 let by = TITLE_H + 176;
                 if ry >= by && ry < by + 34 {
@@ -1161,6 +1182,15 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             return;
         }
         if matches!(self.windows[top].kind, Kind::Programs) { super::programs::key(ev, self.windows[top].h - TITLE_H - 2); return; }
+        if matches!(self.windows[top].kind, Kind::SoftwareHome) {
+            match ev.key {
+                Key::Backspace => { self.store_query.pop(); self.windows[top].scroll = 0; }
+                Key::Escape => { self.store_query.clear(); self.windows[top].scroll = 0; }
+                Key::Char(c) if (32..127).contains(&c) => { if self.store_query.len() < 48 { self.store_query.push(c as char); self.windows[top].scroll = 0; } }
+                _ => {}
+            }
+            return;
+        }
         if let Kind::Settings { row } = &mut self.windows[top].kind {
             match ev.key {
                 Key::Up => *row = row.saturating_sub(1), Key::Down => *row = (*row + 1).min(SETTINGS_ROWS - 1),
@@ -1463,7 +1493,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let e = if reduced { 256 } else { hkos_kernel::glass::ease_out(now.saturating_sub(win.born), 260) as i32 };
             let moved; let win = if e < 256 { let m = Window { id: win.id, title: win.title.clone(), kind: win.kind.clone(), x: win.x, y: win.y + (256 - e) * 18 / 256, w: win.w, h: win.h, minimized: false, restore: None, born: win.born, scroll: win.scroll }; moved = m; &moved } else { win };
             if matches!(win.kind, Kind::Installer) { if let Some(wz) = self.installer.as_ref() { draw_installer(c, win, focused, wz); continue; } }
-            draw_window(c, win, focused, None, &self.software_store, &self.media_player);
+            draw_window(c, win, focused, None, &self.software_store, &self.store_query, &self.media_player);
         }
         if let Some((src,x,y)) = &self.file_drag {
             if (self.mx-*x).abs().max((self.my-*y).abs()) >= 6 {
@@ -1827,7 +1857,29 @@ fn draw_icon(c: &mut Canvas, i: Icon, x: i32, y: i32, selected: bool, hover: boo
     }
 }
 
-fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option<String>, store: &hkos_kernel::software_home::SoftwareHomeStore, player: &hkos_kernel::media_player::YouTubePlayer) {
+fn load_debian_packages_into_store(store: &mut hkos_kernel::software_home::SoftwareHomeStore) {
+    let Ok(bytes) = crate::fs::read_all("/var/lib/hk/Packages") else { return; };
+    let Ok(text) = core::str::from_utf8(&bytes) else { return; };
+    let mut added = 0usize;
+    for stanza in text.split("\n\n") {
+        if added >= 200 { break; }
+        let (mut pkg, mut ver, mut sec) = ("", "1.0", "Linux");
+        for line in stanza.lines() {
+            if let Some(v) = line.strip_prefix("Package: ") { pkg = v.trim(); }
+            else if let Some(v) = line.strip_prefix("Version: ") { ver = v.trim(); }
+            else if let Some(v) = line.strip_prefix("Section: ") { sec = v.trim(); }
+        }
+        if pkg.is_empty() || store.browse(None, false, "").iter().any(|l| l.id == pkg) { continue; }
+        store.add_listing(hkos_kernel::software_home::StoreListing {
+            id: String::from(pkg), name: String::from(pkg), version: String::from(ver),
+            source: hkos_kernel::software_home::StoreSource::LinuxRepo,
+            price: hkos_kernel::software_home::PriceModel::Free, size_kb: 1024, category: String::from(sec),
+        });
+        added += 1;
+    }
+}
+
+fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option<String>, store: &hkos_kernel::software_home::SoftwareHomeStore, store_query: &str, player: &hkos_kernel::media_player::YouTubePlayer) {
     c.reset_clip();
     let ap = *APPEARANCE.lock();
     // Kinetic Glass window: soft layered shadow, real background blur, configurable opacity, lit edge.
@@ -1936,20 +1988,39 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
             }
         }
         Kind::SoftwareHome => {
-            tx::draw_fit(c, ix + 18, iy + 12, "Software Home  \u{2022}  Linux Repo, Android Store & HashKinetic Store", Face::Semibold, 15, KG_CYAN, iw - 36);
-            let items = store.browse(None, false, "");
+            let items = store.browse(None, false, store_query);
+            tx::draw_fit(c, ix + 18, iy + 10, &format!("Software Home ({} apps)  \u{2022}  Linux, Android & HashKinetic Store", items.len()), Face::Semibold, 15, KG_CYAN, iw - 36);
+            c.fill_rounded(ix + 14, iy + 38, iw - 28, 34, [8; 4], 0xFFFFFF, 20);
+            c.stroke_rounded(ix + 14, iy + 38, iw - 28, 34, 8, 1, KG_CYAN, 180);
+            let qtext = if store_query.is_empty() { "Type to search Linux, Android & HKOS apps..." } else { store_query };
+            tx::draw_fit(c, ix + 24, iy + 46, qtext, Face::Regular, 13, if store_query.is_empty() { KG_MUTED } else { KG_TEXT }, iw - 48);
+            let list_top = iy + 86;
+            let list_h = (ih - 86).max(40);
+            let total_h = items.len() as i32 * 72 + 12;
+            let max_scroll = (total_h - list_h).max(0);
+            let sy_off = w.scroll.clamp(0, max_scroll);
+            c.set_clip(ix, list_top, iw, list_h);
             for (i, item) in items.iter().enumerate() {
-                let ry = iy + 46 + i as i32 * 72;
-                if ry + 64 > iy + ih - 8 { break; }
-                c.fill_rounded(ix + 14, ry, iw - 28, 62, [10; 4], 0xFFFFFF, 16);
-                c.stroke_rounded(ix + 14, ry, iw - 28, 62, 10, 1, 0x2A3A5C, 220);
+                let ry = list_top - sy_off + i as i32 * 72;
+                if ry + 64 < list_top || ry > iy + ih { continue; }
+                c.fill_rounded(ix + 14, ry, iw - 34, 62, [10; 4], 0xFFFFFF, 16);
+                c.stroke_rounded(ix + 14, ry, iw - 34, 62, 10, 1, 0x2A3A5C, 220);
                 let src = match item.source {
                     hkos_kernel::software_home::StoreSource::LinuxRepo => "Linux Repo",
                     hkos_kernel::software_home::StoreSource::AndroidStore => "Android Store",
                     hkos_kernel::software_home::StoreSource::HashKineticStore => "HashKinetic Store",
                 };
-                tx::draw_fit(c, ix + 26, ry + 10, &format!("{}  v{}", item.name, item.version), Face::Semibold, 14, KG_TEXT, iw - 56);
-                tx::draw_fit(c, ix + 26, ry + 34, &format!("{}  \u{2022}  {}  \u{2022}  {} KB  \u{2022}  {}", src, item.category, item.size_kb, if item.price.is_free() { "Free" } else { "Paid" }), Face::Regular, 12, KG_MUTED, iw - 56);
+                tx::draw_fit(c, ix + 26, ry + 10, &format!("{}  v{}", item.name, item.version), Face::Semibold, 14, KG_TEXT, iw - 165);
+                tx::draw_fit(c, ix + 26, ry + 34, &format!("{}  \u{2022}  {}  \u{2022}  {} KB  \u{2022}  {}", src, item.category, item.size_kb, if item.price.is_free() { "Free" } else { "Paid" }), Face::Regular, 12, KG_MUTED, iw - 165);
+                c.fill_rounded(ix + iw - 130, ry + 14, 96, 34, [8; 4], 0x0EA5E9, 235);
+                tx::draw_center(c, ix + iw - 82, ry + 23, 90, "Install", Face::Semibold, 13, 0xFFFFFF);
+            }
+            if max_scroll > 0 {
+                let track_h = (list_h - 12).max(20);
+                let thumb_h = (track_h * list_h / total_h).clamp(24, track_h);
+                let thumb_y = list_top + 4 + (track_h - thumb_h) * sy_off / max_scroll;
+                c.fill_rounded(ix + iw - 12, list_top + 4, 5, track_h, [3; 4], 0xFFFFFF, 28);
+                c.fill_rounded(ix + iw - 12, thumb_y, 5, thumb_h, [3; 4], KG_CYAN, 180);
             }
         }
         Kind::MediaPlayer => {
