@@ -67,15 +67,16 @@ impl Nic {
 
 pub fn init() -> bool {
     let mut entries = Vec::new();
-    let probes: [fn() -> Option<Nic>; 4] = [
-        || super::e1000::init().map(Nic::E1000),
-        || super::virtio_net::init().map(Nic::Virtio),
-        || super::rtl8139::init().map(Nic::Rtl8139),
-        || super::pcnet::init().map(Nic::Pcnet),
+    let probes: [fn(usize) -> Vec<Nic>; 4] = [
+        |limit| super::e1000::init_all(limit).into_iter().map(Nic::E1000).collect(),
+        |limit| super::virtio_net::init_all(limit).into_iter().map(Nic::Virtio).collect(),
+        |limit| super::rtl8139::init_all(limit).into_iter().map(Nic::Rtl8139).collect(),
+        |limit| super::pcnet::init_all(limit).into_iter().map(Nic::Pcnet).collect(),
     ];
     for probe in probes {
         if entries.len() >= MAX_NICS { break; }
-        if let Some(nic) = probe() {
+        for nic in probe(MAX_NICS - entries.len()) {
+            if entries.len() >= MAX_NICS { break; }
             let index = entries.len();
             let driver = nic.driver();
             let mac = nic.mac();

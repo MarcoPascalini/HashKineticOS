@@ -19,8 +19,7 @@ impl Nic {
     pub fn recv(&mut self,out:&mut alloc::vec::Vec<u8>)->bool {let i=self.rx;let d=self.desc(false,i);let status=unsafe{read_volatile(core::ptr::addr_of!((*d).status))};if status&OWN!=0{return false;}fence(Ordering::Acquire);let len=(unsafe{read_volatile(core::ptr::addr_of!((*d).misc))}&0xfff) as usize;out.clear();if status&0x4300==0x0300 && (18..=1522).contains(&len){out.extend_from_slice(unsafe{core::slice::from_raw_parts(phys_ptr::<u8>(self.buffers[i]),len-4)});}self.reset_desc(false,i,2048,OWN);self.rx=(i+1)%N;true}
 }
 fn dma()->Option<u64>{let p=frame::alloc()?;if p>0xffff_f000{frame::free(p);None}else{Some(p)}}
-pub fn init()->Option<Nic>{
-    let d=super::pci::DEVICES.lock().iter().find(|d|d.vendor==0x1022&&d.device==0x2000).copied()?;
+pub fn init_pci(d:super::pci::Device)->Option<Nic>{
     let bar=super::pci::read32(d.bus,d.dev,d.func,0x10);if bar&1==0||bar&!3>0xffe0||bar&!3==0{return None;}
     let port=(bar&!3) as u16;
     let cmd=super::pci::read32(d.bus,d.dev,d.func,4);super::pci::write32(d.bus,d.dev,d.func,4,(cmd&0xffff)|5);
@@ -37,4 +36,18 @@ pub fn init()->Option<Nic>{
     for _ in 0..1_000_000{if n.csr(0)&0x0100!=0{n.set(0,0x0102);crate::kprintln!("HKOS_NIC pcnet link={}",n.link_up());return Some(n);}core::hint::spin_loop();}
     n.set(0,4); // Retain DMA pages on failed initialization: device quiescence not verified.
     None
+}
+
+pub fn init_all(limit:usize)->alloc::vec::Vec<Nic>{
+    let devs:alloc::vec::Vec<_>=super::pci::DEVICES.lock().iter().filter(|d|d.vendor==0x1022&&d.device==0x2000).copied().collect();
+    let mut out=alloc::vec::Vec::new();
+    for d in devs {
+        if out.len()>=limit { break; }
+        if let Some(nic)=init_pci(d) { out.push(nic); }
+    }
+    out
+}
+
+pub fn init()->Option<Nic>{
+    init_all(1).into_iter().next()
 }

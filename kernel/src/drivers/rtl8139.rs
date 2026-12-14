@@ -39,8 +39,7 @@ impl Nic {
     }
 }
 
-pub fn init() -> Option<Nic> {
-    let d = super::pci::DEVICES.lock().iter().find(|d| d.vendor == 0x10EC && d.device == 0x8139).copied()?;
+pub fn init_pci(d: super::pci::Device) -> Option<Nic> {
     let bar = super::pci::read32(d.bus, d.dev, d.func, 0x10); if bar & 1 == 0 { return None; }
     let io = (bar & !3) as u16;
     let cmd = super::pci::read32(d.bus, d.dev, d.func, 0x04); super::pci::write32(d.bus, d.dev, d.func, 0x04, cmd | 0x5);
@@ -58,4 +57,18 @@ pub fn init() -> Option<Nic> {
     unsafe { outl(io + 0x40, 0x0300_0700); } // TCR: IFG normal, max DMA burst
     crate::kprintln!("HKOS_NIC rtl8139 {:04x}:{:04x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} link={}", d.vendor, d.device, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], nic.link_up());
     Some(nic)
+}
+
+pub fn init_all(limit: usize) -> Vec<Nic> {
+    let devs: Vec<_> = super::pci::DEVICES.lock().iter().filter(|d| d.vendor == 0x10EC && d.device == 0x8139).copied().collect();
+    let mut out = Vec::new();
+    for d in devs {
+        if out.len() >= limit { break; }
+        if let Some(nic) = init_pci(d) { out.push(nic); }
+    }
+    out
+}
+
+pub fn init() -> Option<Nic> {
+    init_all(1).into_iter().next()
 }

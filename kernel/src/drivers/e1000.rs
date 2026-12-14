@@ -42,9 +42,7 @@ impl Nic {
 
 /// Intel 8254x-family IDs that share this legacy-descriptor register set (82540..82547, 82571/2/3, 82574L, I217/82577 as before).
 const IDS: &[u16] = &[0x1000, 0x1001, 0x1004, 0x1008, 0x1009, 0x100C, 0x100D, 0x100E, 0x100F, 0x1010, 0x1011, 0x1012, 0x1013, 0x1015, 0x1016, 0x1017, 0x1018, 0x1019, 0x101A, 0x101D, 0x101E, 0x1026, 0x1027, 0x1028, 0x1075, 0x1076, 0x1077, 0x1078, 0x1079, 0x107A, 0x107B, 0x107C, 0x105E, 0x105F, 0x1060, 0x107D, 0x107E, 0x107F, 0x10B9, 0x10D3, 0x10EA, 0x153A];
-pub fn init() -> Option<Nic> {
-    let dev = super::pci::DEVICES.lock().iter().find(|d| d.vendor == 0x8086 && IDS.contains(&d.device)).copied();
-    let d = dev?;
+pub fn init_pci(d: super::pci::Device) -> Option<Nic> {
     let bar = super::pci::read32(d.bus, d.dev, d.func, 0x10) as u64 & !0xF;
     let cmd = super::pci::read32(d.bus, d.dev, d.func, 0x04); super::pci::write32(d.bus, d.dev, d.func, 0x04, cmd | 0x6);
     let rx = frame::alloc()?;
@@ -75,4 +73,18 @@ pub fn init() -> Option<Nic> {
     nic.rx_next = 0;
     crate::kprintln!("HKOS_NIC e1000 {:04x}:{:04x} mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} link={}", d.vendor, d.device, nic.mac[0], nic.mac[1], nic.mac[2], nic.mac[3], nic.mac[4], nic.mac[5], nic.link_up());
     Some(nic)
+}
+
+pub fn init_all(limit: usize) -> alloc::vec::Vec<Nic> {
+    let devs: alloc::vec::Vec<_> = super::pci::DEVICES.lock().iter().filter(|d| d.vendor == 0x8086 && IDS.contains(&d.device)).copied().collect();
+    let mut out = alloc::vec::Vec::new();
+    for d in devs {
+        if out.len() >= limit { break; }
+        if let Some(nic) = init_pci(d) { out.push(nic); }
+    }
+    out
+}
+
+pub fn init() -> Option<Nic> {
+    init_all(1).into_iter().next()
 }

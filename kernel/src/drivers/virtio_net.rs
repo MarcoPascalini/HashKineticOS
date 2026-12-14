@@ -80,8 +80,7 @@ impl Nic {
     }
 }
 
-pub fn init() -> Option<Nic> {
-    let d = super::pci::DEVICES.lock().iter().find(|d| d.vendor == 0x1AF4 && (d.device == 0x1000 || d.device == 0x1041)).copied()?;
+pub fn init_pci(d: super::pci::Device) -> Option<Nic> {
     let bar = super::pci::read32(d.bus, d.dev, d.func, 0x10);
     if d.device == 0x1041 || bar & 1 == 0 { return init_modern(d); }
     let io = (bar & !3) as u16;
@@ -164,4 +163,18 @@ fn init_modern(d: super::pci::Device) -> Option<Nic> {
     nic.kick(0);
     crate::kprintln!("HKOS_NIC virtio-net {:04x}:{:04x} modern mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} link={}", d.vendor, d.device, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], nic.link_up());
     Some(nic)
+}
+
+pub fn init_all(limit: usize) -> Vec<Nic> {
+    let devs: Vec<_> = super::pci::DEVICES.lock().iter().filter(|d| d.vendor == 0x1AF4 && (d.device == 0x1000 || d.device == 0x1041)).copied().collect();
+    let mut out = Vec::new();
+    for d in devs {
+        if out.len() >= limit { break; }
+        if let Some(nic) = init_pci(d) { out.push(nic); }
+    }
+    out
+}
+
+pub fn init() -> Option<Nic> {
+    init_all(1).into_iter().next()
 }

@@ -98,8 +98,19 @@ pub fn dispatch(p: &Arc<Process>, n: u64, a: [u64; 6]) -> Option<Result<u64, i64
         }
         45 => { // recvfrom
             let s = match sock(p, a[0]) { Ok(s) => s, Err(e) => return Some(Err(e)) };
-            recv(p, &s, a[2].min(MAX_IO as u64) as usize, a[3]).and_then(|(d, from)| {
-                copy_out(p, a[1], &d)?; if let Some(f) = from { write_addr(p, a[4], a[5], &f)?; } Ok(d.len() as u64) })
+            recv_chunk(p, &s, a[2].min(MAX_IO as u64) as usize, a[3]).and_then(|chunk| {
+                if let Err(e) = copy_out(p, a[1], &chunk.data) {
+                    restore_unread(&s, chunk.restore, &chunk.data);
+                    return Err(e);
+                }
+                if let Some(f) = chunk.from {
+                    if let Err(e) = write_addr(p, a[4], a[5], &f) {
+                        restore_unread(&s, chunk.restore, &chunk.data);
+                        return Err(e);
+                    }
+                }
+                Ok(chunk.data.len() as u64)
+            })
         }
         46 => sendmsg(p, a[0], a[1], a[2]),
         47 => recvmsg(p, a[0], a[1], a[2]),
@@ -293,7 +304,39 @@ fn send(p: &Process, s: &Socket, data: &[u8], dest: Option<SockAddr>, flags: u64
         }
     }
 }
-fn recv(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<(Vec<u8>, Option<Vec<u8>>), i64> {
+enum RecvRestore {
+    Tcp,
+    Udp(Addr, u16, Vec<u8>),
+}
+
+struct RecvChunk {
+    data: Vec<u8>,
+    from: Option<Vec<u8>>,
+    restore: Option<RecvRestore>,
+}
+
+/// Push unread TCP bytes back to the front of `tcp_peek` in original order.
+fn push_tcp_front(pq: &mut VecDeque<u8>, bytes: &[u8]) {
+    for &b in bytes.iter().rev() {
+        pq.push_front(b);
+    }
+}
+
+/// Restore consumed data to `tcp_peek` / `udp_peek` when `copy_out` fails.
+fn restore_unread(s: &Socket, restore: Option<RecvRestore>, unread_tcp: &[u8]) {
+    match restore {
+        Some(RecvRestore::Tcp) if !unread_tcp.is_empty() => {
+            let mut pq = s.tcp_peek.lock();
+            push_tcp_front(&mut pq, unread_tcp);
+        }
+        Some(RecvRestore::Udp(ip, sp, d)) => {
+            s.udp_peek.lock().push_front((ip, sp, d));
+        }
+        _ => {}
+    }
+}
+
+fn recv_chunk(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<RecvChunk, i64> {
     let _ = p;
     let nb = s.nonblock.load(Ordering::Relaxed) || flags & MSG_DONTWAIT != 0;
     let peek = flags & MSG_PEEK != 0;
@@ -303,15 +346,15 @@ fn recv(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<(Vec<u8>, Opt
         St::Tcp { owner, id } => T::Tcp(*owner, *id), St::Udp { port, .. } => T::Udp(*port), _ => return Err(ENOTCONN),
     };
     match t {
-        T::Eof => Ok((Vec::new(), None)),
+        T::Eof => Ok(RecvChunk { data: Vec::new(), from: None, restore: None }),
         T::Unix(rx) => {
             if nb && !linux::pipe_poll(&rx).0 { return Err(EAGAIN); }
             let d = if peek { linux::pipe_peek(&rx, max)? } else { linux::pipe_read(&rx, max)? };
-            Ok((d, Some(unnamed())))
+            Ok(RecvChunk { data: d, from: Some(unnamed()), restore: None })
         }
         T::Tcp(owner, id) => {
             let from = crate::tcp::endpoints(owner, id).map(|(_, (a, port))| abi::encode_sockaddr(&from_addr(a, port)));
-            if max == 0 { return Ok((Vec::new(), from)); }
+            if max == 0 { return Ok(RecvChunk { data: Vec::new(), from, restore: None }); }
             if peek {
                 let mut pq = s.tcp_peek.lock();
                 if pq.len() < max {
@@ -338,7 +381,7 @@ fn recv(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<(Vec<u8>, Opt
                 }
                 let n = max.min(pq.len());
                 let out: Vec<u8> = pq.iter().take(n).copied().collect();
-                return Ok((out, from));
+                return Ok(RecvChunk { data: out, from, restore: None });
             }
             let mut out = {
                 let mut pq = s.tcp_peek.lock();
@@ -352,17 +395,20 @@ fn recv(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<(Vec<u8>, Opt
                     if let Ok(n) = crate::tcp::recv(owner, id, &mut buf, 0) {
                         out.extend_from_slice(&buf[..n]);
                     }
-                    return Ok((out, from));
+                    return Ok(RecvChunk { data: out, from, restore: Some(RecvRestore::Tcp) });
                 }
                 loop {
                     match crate::tcp::recv(owner, id, &mut buf, if nb { 0 } else { 100 }) {
-                        Ok(n) => { out.extend_from_slice(&buf[..n]); return Ok((out, from)); }
+                        Ok(n) => {
+                            out.extend_from_slice(&buf[..n]);
+                            return Ok(RecvChunk { data: out, from, restore: Some(RecvRestore::Tcp) });
+                        }
                         Err(-11) | Err(-110) => { if nb { return Err(EAGAIN); } if linux::interrupted() { return Err(linux::EINTR); } }
                         Err(e) => return Err(e),
                     }
                 }
             }
-            Ok((out, from))
+            Ok(RecvChunk { data: out, from, restore: Some(RecvRestore::Tcp) })
         }
         T::Udp(port) => {
             let fmt_from = |ip: Addr, sp: u16| {
@@ -381,20 +427,25 @@ fn recv(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<(Vec<u8>, Opt
                     if peek {
                         if let Some((ip, sp, d)) = pq.front() {
                             let n = max.min(d.len());
-                            return Ok((d[..n].to_vec(), Some(fmt_from(*ip, *sp))));
+                            return Ok(RecvChunk { data: d[..n].to_vec(), from: Some(fmt_from(*ip, *sp)), restore: None });
                         }
-                    } else if let Some((ip, sp, mut d)) = pq.pop_front() {
-                        d.truncate(max);
-                        return Ok((d, Some(fmt_from(ip, sp))));
+                    } else if let Some((ip, sp, full_d)) = pq.pop_front() {
+                        let n = max.min(full_d.len());
+                        let data = full_d[..n].to_vec();
+                        return Ok(RecvChunk { data, from: Some(fmt_from(ip, sp)), restore: Some(RecvRestore::Udp(ip, sp, full_d)) });
                     }
                 }
                 if port != 0 {
-                    if let Some((ip, sp, mut d)) = crate::net::udp_take(port) {
-                        if peek {
-                            s.udp_peek.lock().push_back((ip, sp, d.clone()));
-                        }
-                        d.truncate(max);
-                        return Ok((d, Some(fmt_from(ip, sp))));
+                    if let Some((ip, sp, full_d)) = crate::net::udp_take(port) {
+                        let n = max.min(full_d.len());
+                        let data = full_d[..n].to_vec();
+                        let restore = if peek {
+                            s.udp_peek.lock().push_back((ip, sp, full_d));
+                            None
+                        } else {
+                            Some(RecvRestore::Udp(ip, sp, full_d))
+                        };
+                        return Ok(RecvChunk { data, from: Some(fmt_from(ip, sp)), restore });
                     }
                 }
                 if nb { return Err(EAGAIN); }
@@ -420,12 +471,38 @@ fn sendmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
 fn recvmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
     let s = sock(p, fd)?; let m = copy_in(p, msg, 56)?; let g = |o: usize| u64::from_le_bytes(m[o..o + 8].try_into().unwrap());
     let iov = iovecs(p, g(16), g(24))?; let total: u64 = iov.iter().map(|v| v.1).sum();
-    let (d, from) = recv(p, &s, (total as usize).min(MAX_IO), flags)?;
+    let chunk = recv_chunk(p, &s, (total as usize).min(MAX_IO), flags)?;
     let mut off = 0usize;
-    for (b, l) in iov { if off >= d.len() { break; } let n = (l as usize).min(d.len() - off); copy_out(p, b, &d[off..off + n])?; off += n; }
-    if g(0) != 0 { let cap = (g(8) & 0xffff_ffff) as usize; let f = from.unwrap_or_else(unnamed); copy_out(p, g(0), &f[..f.len().min(cap)])?; copy_out(p, msg + 8, &(f.len() as u32).to_le_bytes())?; }
-    copy_out(p, msg + 40, &0u64.to_le_bytes())?; copy_out(p, msg + 48, &0u32.to_le_bytes())?; // no ancillary data
-    Ok(d.len() as u64)
+    for (b, l) in iov {
+        if off >= chunk.data.len() { break; }
+        let n = (l as usize).min(chunk.data.len() - off);
+        if let Err(e) = copy_out(p, b, &chunk.data[off..off + n]) {
+            restore_unread(&s, chunk.restore, &chunk.data[off..]);
+            return Err(e);
+        }
+        off += n;
+    }
+    if g(0) != 0 {
+        let cap = (g(8) & 0xffff_ffff) as usize;
+        let f = chunk.from.unwrap_or_else(unnamed);
+        if let Err(e) = copy_out(p, g(0), &f[..f.len().min(cap)]) {
+            restore_unread(&s, chunk.restore, &chunk.data[off..]);
+            return Err(e);
+        }
+        if let Err(e) = copy_out(p, msg + 8, &(f.len() as u32).to_le_bytes()) {
+            restore_unread(&s, chunk.restore, &chunk.data[off..]);
+            return Err(e);
+        }
+    }
+    if let Err(e) = copy_out(p, msg + 40, &0u64.to_le_bytes()) {
+        restore_unread(&s, chunk.restore, &chunk.data[off..]);
+        return Err(e);
+    }
+    if let Err(e) = copy_out(p, msg + 48, &0u32.to_le_bytes()) {
+        restore_unread(&s, chunk.restore, &chunk.data[off..]);
+        return Err(e);
+    } // no ancillary data
+    Ok(chunk.data.len() as u64)
 }
 fn shutdown(p: &Process, fd: u64, how: u64) -> Result<u64, i64> {
     let s = sock(p, fd)?; if how > 2 { return Err(EINVAL); }
@@ -480,7 +557,7 @@ pub fn ready(p: &Process, fd: u64) -> Option<(bool, bool, bool)> {
         },
     })
 }
-pub fn read(p: &Process, s: &Socket, max: usize) -> Result<Vec<u8>, i64> { recv(p, s, max, 0).map(|v| v.0) }
+pub fn read(p: &Process, s: &Socket, max: usize) -> Result<Vec<u8>, i64> { recv_chunk(p, s, max, 0).map(|v| v.data) }
 pub fn write(p: &Process, s: &Socket, data: &[u8]) -> Result<u64, i64> { send(p, s, data, None, 0) }
 
 /// Wait until `scan` finds something, the timeout passes or a signal arrives; `mask` (Linux layout)

@@ -37,7 +37,7 @@ pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(
 pub(crate) struct Cont { pub ret_rsp: u64, pub steps: VecDeque<(u64, [u64; 4])>, pub finish: Finish, pub last: u64, pub stop_nonzero: bool }
 impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: Finish) -> Self { Cont { ret_rsp: f.rsp, steps, finish, last: 0, stop_nonzero: false } } }
 
-struct Library { entry: u64, base: u64, size: u64, path: String, exports: BTreeMap<String,u64>, ordinals: BTreeMap<u16,u64>, tls_callbacks: Vec<u64> }
+struct Library { entry: u64, base: u64, size: u64, path: String, exports: BTreeMap<String,u64>, ordinals: BTreeMap<u16,u64>, tls_callbacks: Vec<u64>, ref_count: u32, pinned: bool }
 enum WaitObject { Thread { tid: u64, code: Option<u32> }, Event { manual: bool, signaled: bool }, Semaphore { count: u32, max: u32 }, Mutex { owner: Option<u64>, depth: u32, abandoned: bool } }
 #[derive(Clone)]
 struct RegValue { ty: u32, data: Vec<u8> }
@@ -552,6 +552,9 @@ fn load_library(p: &Arc<Process>, f: &mut TrapFrame, path: &str) -> Result<u64,i
             return Err(e);
         }
     };
+    if with(p, |s| s.libraries[..before].iter_mut().find(|l| l.base == h).map(|l| l.ref_count = l.ref_count.saturating_add(1)).is_some()) {
+        return Ok(h);
+    }
     let steps: VecDeque<_> = with(p, |s| {
         let mut q = VecDeque::new();
         for l in &s.libraries[before..] {
@@ -683,7 +686,7 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
     for value in exports.values_mut() { *value+=base; }
     for value in ordinals.values_mut() { *value+=base; }
     exports.extend(forwarded_names); ordinals.extend(forwarded_ordinals);
-    with(p,|s| s.libraries.push(Library{entry: if img.entry_rva == 0 { 0 } else { base + img.entry_rva as u64 },base,size,path,exports,ordinals,tls_callbacks})); Ok(base)
+    with(p,|s| s.libraries.push(Library{entry: if img.entry_rva == 0 { 0 } else { base + img.entry_rva as u64 },base,size,path,exports,ordinals,tls_callbacks,ref_count: 1, pinned: false})); Ok(base)
 }
 
 // The initial user stack already contains the executable's return address.
@@ -1388,7 +1391,14 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             } else if a[1] == 0 { with(p, |s| s.image_base) } else {
                 match loaded_module(p, &cstr(p, a[1], w)?) { Some(h) => h, None => return fail(p, ERROR_MOD_NOT_FOUND, 0) }
             };
-            put64(p, a[2], h)?; ok_clear(p, 1)
+            put64(p, a[2], h)?;
+            with(p, |s| {
+                if let Some(l) = s.libraries.iter_mut().find(|l| l.base == h) {
+                    if flags & 1 != 0 { l.pinned = true; }
+                    if flags & 2 == 0 { l.ref_count = l.ref_count.saturating_add(1); }
+                }
+            });
+            ok_clear(p, 1)
         }
         "LoadLibraryA" | "LoadLibraryW" | "LoadLibraryExA" | "LoadLibraryExW" => {
             if name.starts_with("LoadLibraryEx") && (a[1] != 0 || a[2] != 0) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
@@ -1413,7 +1423,29 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 Err(ENOMEM) => fail(p, ERROR_NOT_ENOUGH_MEMORY, 0), Err(_) => fail(p, 193, 0),
             }
         }
-        "FreeLibrary" => if module_group(a[0]).is_some() { Ok(1) } else if with(p, |s| s.libraries.iter().any(|l| l.base == a[0])) { fail(p,120,0) } else { fail(p, ERROR_INVALID_HANDLE, 0) },
+        "FreeLibrary" => {
+            if module_group(a[0]).is_some() { return Ok(1); }
+            let unmap_range = with(p, |s| {
+                if s.image_base == a[0] { return Some(None); }
+                let idx = s.libraries.iter().position(|l| l.base == a[0])?;
+                if s.libraries[idx].pinned { return Some(None); }
+                s.libraries[idx].ref_count = s.libraries[idx].ref_count.saturating_sub(1);
+                if s.libraries[idx].ref_count == 0 {
+                    let lib = s.libraries.remove(idx);
+                    Some(Some((lib.base, lib.size)))
+                } else {
+                    Some(None)
+                }
+            });
+            match unmap_range {
+                None => fail(p, ERROR_INVALID_HANDLE, 0),
+                Some(None) => Ok(1),
+                Some(Some((base, size))) => {
+                    if p.space.lock().unmap(base, size)? { crate::arch::smp::shootdown(); }
+                    Ok(1)
+                }
+            }
+        }
         "GetProcAddress" => {
             if module_group(a[0]).is_none() && !with(p, |s| s.image_base == a[0] || s.libraries.iter().any(|l| l.base == a[0])) {
                 return fail(p, ERROR_INVALID_HANDLE, 0);

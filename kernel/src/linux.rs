@@ -1476,7 +1476,9 @@ impl crate::linux_tty::Special for DrmCard {
         if req == DRM_IOCTL_GET_CAP {
             let mut buf = copy_in(p, arg, 16)?;
             let cap = u64::from_le_bytes(buf[..8].try_into().unwrap());
-            let val: u64 = if cap == DRM_CAP_DUMB_BUFFER { 1 } else { 0 };
+            // Dumb buffers are not implemented (CREATE_DUMB/MAP_DUMB/DESTROY_DUMB return ENOTTY),
+            // so report 0 for DRM_CAP_DUMB_BUFFER as well.
+            let val: u64 = if cap == DRM_CAP_DUMB_BUFFER { 0 } else { 0 };
             buf[8..16].copy_from_slice(&val.to_le_bytes());
             copy_out(p, arg, &buf)?;
             return Ok(0);
