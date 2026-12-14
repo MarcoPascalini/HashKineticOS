@@ -1379,9 +1379,9 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "SetLastError" => { sched::set_win_last_error(a[0] as u32); Ok(0) }
         "GetModuleHandleA" | "GetModuleHandleW" => if a[0] == 0 { Ok(with(p, |s| s.image_base)) } else { let n = cstr(p, a[0], w)?; match loaded_module(p, &n) { Some(h) => Ok(h), None => fail(p, ERROR_MOD_NOT_FOUND, 0) } },
         "GetModuleHandleExA" | "GetModuleHandleExW" => {
-            // Address lookup for loaded DLLs; reference-count changes remain unsupported.
-            if a[2] == 0 || !matches!(a[0], 2 | 6) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let h = if a[0] == 6 {
+            let flags = a[0] as u32;
+            if a[2] == 0 || (flags & !7) != 0 || (flags & 3) == 3 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let h = if flags & 4 != 0 {
                 match with(p, |s| if a[1] >= s.image_base && a[1] - s.image_base < s.image_size { Some(s.image_base) } else { s.libraries.iter().find(|l| a[1] >= l.base && a[1] - l.base < l.size).map(|l| l.base) }) {
                     Some(h) => h, None => return fail(p, ERROR_MOD_NOT_FOUND, 0),
                 }

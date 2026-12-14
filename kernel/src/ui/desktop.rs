@@ -1100,14 +1100,17 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
     fn view_file(&mut self, path: &str) {
         let uid = session_uid();
         let result = crate::fs::open_as(path, 0, uid, uid).and_then(|f| {
-            match crate::fs::foreign::preview(path,16384) {
+            match crate::fs::foreign::preview(path, 16385) {
                 Some(r) => r.map_err(|_| crate::fs::FsError::Io),
-                None => f.read(16384),
+                None => f.read(16385),
             }
         });
         let data = match result { Ok(v) => v, Err(e) => { self.open_text("Cannot open file", format!("{}: {:?}", path, e)); return; } };
-        let body = if data.iter().take(512).all(|&b| b == b'\n' || b == b'\t' || (0x20..0x7f).contains(&b)) { String::from_utf8_lossy(&data[..data.len().min(16384)]).into_owned() }
+        let truncated = data.len() > 16384;
+        let slice = &data[..data.len().min(16384)];
+        let mut body = if slice.iter().take(512).all(|&b| b == b'\n' || b == b'\t' || (0x20..0x7f).contains(&b)) { String::from_utf8_lossy(slice).into_owned() }
             else { format!("{} is a binary file.\nPreview limited to 16 KiB. Run supported programs from the Terminal.", path) };
+        if truncated { body.push_str("\n\n[Quick preview truncated at 16 KiB — open in Terminal for full file]"); }
         self.open_text(path, body);
     }
 
@@ -1714,7 +1717,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
 
 fn about_text() -> String {
     let f = crate::FEATURES.get().copied().unwrap_or_default();
-    format!("HashKineticOS {} (preview)\n\nAn independent operating system written in Rust.\n\nCPU: {}\nOnline processors: {}\n\nThis is a development preview: milestone M1-01/M1-02/M1-03\nfoundations plus an in-kernel desktop shell. It is not an\ninstaller and runs no Windows, Linux or macOS applications.",
+    format!("HashKineticOS {} (preview)\n\nCreated by Marco Pascalini — an independent operating system written in Rust.\n\nCPU: {}\nOnline processors: {}\n\nCapabilities (preview):\n- Native HKFS2 persistence & in-OS GPT installer (UEFI/BIOS)\n- Selected Linux ELF64 & Windows PE32/PE32+ compatibility\n- Hardware, driver, and runtime coverage is actively expanding; not all third-party apps or devices are supported yet.",
         env!("CARGO_PKG_VERSION"), crate::arch::cpu::brand_str(&f), crate::arch::percpu::ONLINE.load(Ordering::Relaxed))
 }
 

@@ -129,7 +129,7 @@ fn reset(){for u in [1000,1001,1002]{fs::charge(u,usize::MAX,0).unwrap();}fs::in
 #[test] fn page_cache_quota_failure_is_reported_without_changing_file(){
     let _s=SERIAL.lock().unwrap();reset();
     // Restored metadata can already consume the caller's entire quota without allocating RAM.
-    fs::add_lazy_file("/home/user/full",999,fs::USER_QUOTA as usize,0o600,1000,1000).unwrap();
+    fs::add_lazy_file("/home/user/full",999,fs::user_quota() as usize,0o600,1000,1000).unwrap();
     fs::add_system_file("/home/user/small",vec![0;4096],false).unwrap();
     let node=fs::lookup("/home/user/small").unwrap();let id=mm::page_cache::register(&node);
     assert_eq!(mm::page_cache::write(id,1,&[0x44;4096]),Err(fs::FsError::Quota));assert_eq!(node.size(),4096);
