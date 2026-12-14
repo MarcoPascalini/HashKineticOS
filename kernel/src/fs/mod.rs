@@ -12,12 +12,12 @@ pub const USER_QUOTA: u64 = 64 * 1024 * 1024;
 /// All sessions use a RAM-scaled logical per-user quota, not a preallocation.
 pub fn user_quota() -> u64 {
     let total = crate::mm::frame::stats().total.saturating_mul(4096);
-    (total / 4).clamp(USER_QUOTA, 4 * 1024 * 1024 * 1024)
+    (total.saturating_mul(3) / 4).clamp(USER_QUOTA, 16 * 1024 * 1024 * 1024)
 }
 fn reserve_growth(bytes: usize) -> Result<(), FsError> {
     let free = crate::mm::frame::stats().free.saturating_mul(4096);
     // Leave room for the kernel, UI and applications; this is a best-effort guard.
-    if (bytes as u64).saturating_mul(2).saturating_add(128 * 1024 * 1024) > free { return Err(FsError::Quota); }
+    if (bytes as u64).saturating_add(64 * 1024 * 1024) > free { return Err(FsError::Quota); }
     Ok(())
 }
 /// Account a change in logical file size, including shrinkage. Overwrites must
