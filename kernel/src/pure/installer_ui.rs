@@ -6,19 +6,40 @@ use alloc::{format, string::String, vec::Vec};
 use crate::installer::{self as ins, DiskIdentity, Existing, Plan};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Input { Up, Down, Enter, Back, Char(u8), Backspace, Help }
+pub enum Input { Up, Down, Left, Right, Enter, Back, Char(u8), Backspace, Help }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step { Welcome, Disks, Review, Confirm, Ready, Help }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action { None, Install { disk: usize, plan: Plan } }
 
 pub struct DiskChoice { pub id: DiskIdentity, pub existing: Existing, pub live_medium: bool, pub boot_code_free: bool }
-pub struct Wizard { pub step: Step, pub disks: Vec<DiskChoice>, pub sel: usize, pub plan: Option<Plan>, pub typed: String, pub note: String, back_to: Step, pub help_text: String, pub scanning: bool, help_fresh: bool, pub esp_sectors: Option<u64>, pub progress: String, pub running: bool, pub pct: u8, pub bios_sectors: Option<u64> }
+pub struct Wizard { pub step: Step, pub disks: Vec<DiskChoice>, pub sel: usize, pub plan: Option<Plan>, pub typed: String, pub note: String, back_to: Step, pub help_text: String, pub scanning: bool, help_fresh: bool, pub esp_sectors: Option<u64>, pub progress: String, pub running: bool, pub pct: u8, pub bios_sectors: Option<u64>, pub root_min: u64, pub root_max: u64, pub root_sectors: u64 }
 
 fn existing_label(e: &Existing) -> String { match e { Existing::Blank => "blank".into(), Existing::Gpt(p) => format!("GPT, {} partition(s)", p.len()), Existing::Unrecognised => "unrecognised data".into(), Existing::WipeConfirmed => "WIPE & FORMAT ENTIRE DISK (GPT)".into() } }
 
 impl Wizard {
-    pub fn new(disks: Vec<DiskChoice>) -> Self { Wizard { step: Step::Welcome, disks, sel: 0, plan: None, typed: String::new(), note: String::new(), back_to: Step::Welcome, help_text: String::new(), scanning: false, help_fresh: false, esp_sectors: None, progress: String::new(), running: false, pct: 0, bios_sectors: None } }
+    pub fn new(disks: Vec<DiskChoice>) -> Self { Wizard { step: Step::Welcome, disks, sel: 0, plan: None, typed: String::new(), note: String::new(), back_to: Step::Welcome, help_text: String::new(), scanning: false, help_fresh: false, esp_sectors: None, progress: String::new(), running: false, pct: 0, bios_sectors: None, root_min: 0, root_max: 0, root_sectors: 0 } }
+    fn init_review_slider(&mut self) {
+        if let Some(p) = self.plan.as_ref().and_then(|pl| pl.parts.iter().find(|p| p.role == ins::Role::Root)) {
+            self.root_max = p.sectors();
+            self.root_min = ins::MIN_ROOT.saturating_mul(2).min(self.root_max);
+            self.root_sectors = self.root_max;
+        }
+    }
+    fn adjust_root(&mut self, target: u64) {
+        if self.root_max <= self.root_min { return; }
+        let clamped = target.clamp(self.root_min, self.root_max);
+        let aligned = if clamped == self.root_max { clamped } else { ((clamped / 2048) * 2048).clamp(self.root_min, self.root_max) };
+        let Some(mut plan) = self.plan.clone() else { return };
+        let Some(idx) = plan.parts.iter().position(|p| p.role == ins::Role::Root) else { return };
+        ins::resize(&mut plan, idx, aligned);
+        if let Some(d) = self.disks.get(self.sel) {
+            if ins::validate(&d.id, &d.existing, &plan).is_ok() {
+                self.root_sectors = aligned;
+                self.plan = Some(plan);
+            }
+        }
+    }
 
     pub fn input(&mut self, i: Input) -> Action {
         if i == Input::Help && self.step != Step::Help { self.back_to = self.step.clone(); self.step = Step::Help; self.help_text = self.note.clone(); self.help_fresh = true; return Action::None; }
@@ -35,7 +56,7 @@ impl Wizard {
                     let Some(esp) = self.esp_sectors else { self.note = "LiveEspMissing: start the installer from the HKOS live USB".into(); return Action::None };
                     let bios = if d.boot_code_free { self.bios_sectors } else { None };
                     match ins::suggest_full(&d.id, &d.existing, esp, bios).and_then(|p| ins::validate(&d.id, &d.existing, &p).map(|_| p)) {
-                        Ok(p) => { self.plan = Some(p); self.step = Step::Review; self.note.clear(); }
+                        Ok(p) => { self.plan = Some(p); self.init_review_slider(); self.step = Step::Review; self.note.clear(); }
                         Err(e) => self.note = format!("{:?}", e),
                     }
                 }
@@ -48,13 +69,25 @@ impl Wizard {
                     self.disks[self.sel].existing = Existing::WipeConfirmed;
                     let d = &self.disks[self.sel];
                     match ins::suggest_full(&d.id, &d.existing, esp, bios).and_then(|p| ins::validate(&d.id, &d.existing, &p).map(|_| p)) {
-                        Ok(p) => { self.plan = Some(p); self.step = Step::Review; self.note.clear(); }
+                        Ok(p) => { self.plan = Some(p); self.init_review_slider(); self.step = Step::Review; self.note.clear(); }
                         Err(e) => self.note = format!("{:?}", e),
                     }
                 }
                 _ => {}
             },
-            Step::Review => match i { Input::Back => self.step = Step::Disks, Input::Enter => { self.typed.clear(); self.step = Step::Confirm; } _ => {} },
+            Step::Review => match i {
+                Input::Back => self.step = Step::Disks,
+                Input::Left | Input::Char(b'-') => {
+                    let step = ((self.root_max.saturating_sub(self.root_min)) / 20).max(2048);
+                    self.adjust_root(self.root_sectors.saturating_sub(step));
+                }
+                Input::Right | Input::Char(b'+') => {
+                    let step = ((self.root_max.saturating_sub(self.root_min)) / 20).max(2048);
+                    self.adjust_root(self.root_sectors.saturating_add(step));
+                }
+                Input::Enter => { self.typed.clear(); self.step = Step::Confirm; }
+                _ => {}
+            },
             Step::Confirm => match i {
                 Input::Back => self.step = Step::Review,
                 Input::Backspace => { self.typed.pop(); }
@@ -101,7 +134,16 @@ impl Wizard {
             Step::Review => {
                 let d = &self.disks[self.sel];
                 for l in ins::summary(&d.id, &d.existing, self.plan.as_ref().unwrap()) { s += &l; s += "\n"; }
-                s += "\nPartitions marked keep are not touched.\nEnter: continue to confirmation   Esc: choose another disk";
+                if self.root_max > self.root_min {
+                    let span = self.root_max - self.root_min;
+                    let fill = (((self.root_sectors - self.root_min) * 20) / span).min(20) as usize;
+                    let bar: String = (0..20).map(|k| if k < fill { '#' } else { '-' }).collect();
+                    let cur_mb = self.root_sectors / 2048;
+                    let min_mb = self.root_min / 2048;
+                    let max_mb = self.root_max / 2048;
+                    s += &format!("\nHKOS size: {} MiB  [{}]  (min {} MiB - max {} MiB)\n", cur_mb, bar, min_mb, max_mb);
+                }
+                s += "\nPartitions marked keep are not touched.\nLeft/Right: adjust size   Enter: continue to confirmation   Esc: choose another disk";
             }
             Step::Confirm => {
                 let d = &self.disks[self.sel];
@@ -164,6 +206,19 @@ mod tests {
     #[test] fn installer_needs_live_esp() {
         let mut w = Wizard::new(alloc::vec![disk("SSD1", 4, Existing::Blank, false)]);
         w.input(Input::Enter); w.input(Input::Enter); assert!(w.note.starts_with("LiveEspMissing")); assert_eq!(w.step, Step::Disks);
+    }
+    #[test] fn review_slider_clamps_between_2x_min_and_max() {
+        let mut w = Wizard::new(alloc::vec![disk("SSD1", 4, Existing::Blank, false)]);
+        w.esp_sectors = Some(ins::DEFAULT_ESP);
+        w.input(Input::Enter); w.input(Input::Enter);
+        assert_eq!(w.step, Step::Review);
+        assert_eq!(w.root_sectors, w.root_max);
+        assert_eq!(w.root_min, ins::MIN_ROOT * 2);
+        for _ in 0..30 { w.input(Input::Left); }
+        assert!(w.root_sectors >= w.root_min && w.root_sectors <= w.root_max);
+        assert_eq!(w.root_sectors, w.root_min);
+        for _ in 0..30 { w.input(Input::Right); }
+        assert_eq!(w.root_sectors, w.root_max);
     }
     #[test] fn refusals_explain_themselves() {
         let full = Existing::Gpt(alloc::vec![Partition { type_guid: [9; 16], first: 2048, last: (1 << 21) - 34, name: "x".into(), unique: [0; 16] }]);

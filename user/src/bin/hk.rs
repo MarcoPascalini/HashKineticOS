@@ -429,6 +429,8 @@ fn get(names: &[&str], yes: bool, reviewed: Option<&str>) -> Result<(), String> 
         for f in stale { if !f.ends_with('/') { let _ = unlink_permanent(&format!("/{}", f)); } }
         if d.scripts.iter().any(|(n, _)| n == "postinst" || n == "preinst") { scripts_skipped.push(p.package.clone()); }
         save_db(&db)?;
+        let cache_path = format!("{}/{}.deb", CACHE, programs::hex_bytes(&p.sha256));
+        let _ = unlink_permanent(&cache_path);
     }
     if !scripts_skipped.is_empty() { println!("Note: setup scripts were not run for: {} (HKOS does not run maintainer scripts yet).", scripts_skipped.join(", ")); }
     println!("Done. {} package(s) installed.", plan.len());

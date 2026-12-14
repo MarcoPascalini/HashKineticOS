@@ -124,8 +124,8 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let mut b: Vec<u8> = if wd { src.iter().flat_map(|u| u.to_le_bytes()).collect() } else { src.iter().map(|&u| u as u8).collect() }; b.extend_from_slice(if wd { &[0, 0] } else { &[0] }); copy_out(p, dst, &b)?; Ok(a[0]) }
         "strncpy" => { let n = a[2].min(1 << 24) as usize; let mut s = cstr_bytes(p, a[1], n)?; s.resize(n, 0); copy_out(p, a[0], &s)?; Ok(a[0]) }
         "strncat" => { let d = cstr_bytes(p, a[0], 1 << 22)?.len() as u64; let mut s = cstr_bytes(p, a[1], a[2].min(1 << 22) as usize)?; s.push(0); copy_out(p, a[0] + d, &s)?; Ok(a[0]) }
-        "strcmp" | "strncmp" | "_stricmp" | "_strnicmp" | "stricmp" | "_strcmpi" | "wcscmp" | "_wcsicmp" => {
-            let wd = name.starts_with("wcs") || name.starts_with("_wcs"); let lim = if name.contains('n') && !name.starts_with("wcs") { a[2].min(1 << 22) as usize } else { 1 << 22 };
+        "strcmp" | "strncmp" | "_stricmp" | "_strnicmp" | "stricmp" | "_strcmpi" | "wcscmp" | "wcsncmp" | "_wcsicmp" | "_wcsnicmp" => {
+            let wd = name.starts_with("wcs") || name.starts_with("_wcs"); let lim = if name.contains("ncmp") || name.contains("nicmp") { a[2].min(1 << 22) as usize } else { 1 << 22 };
             let (mut x, mut y) = (read_units(p, a[0], wd, lim)?, read_units(p, a[1], wd, lim)?);
             if name.contains('i') && name != "strcmp" { for v in [&mut x, &mut y] { for c in v.iter_mut() { if (b'A' as u16..=b'Z' as u16).contains(c) { *c += 32; } } } }
             Ok(cmp_ret(x.cmp(&y))) }

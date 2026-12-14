@@ -82,7 +82,7 @@ enum Kind { Terminal, SysInfo, Installer, Settings { row: usize }, Files { path:
 struct Window { id: u32, title: String, kind: Kind, x: i32, y: i32, w: i32, h: i32, minimized: bool, restore: Option<(i32, i32, i32, i32)>, born: u64, scroll: i32 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Icon { Computer, Documents, Network, Terminal, Recycle }
+enum Icon { Computer, Documents, Network, Terminal, Recycle, Install }
 
 use hkos_kernel::workspaces::{self as ws, COUNT as WS};
 const DESKTOPS_FILE: &str = "/home/.hkos/desktops.conf";
@@ -236,10 +236,16 @@ static APPEARANCE: SpinLock<hkos_kernel::appearance::Appearance> = SpinLock::new
 const APPEARANCE_FILE: &str = "/home/.hkos/appearance.conf";
 
 fn icon_pos(i: Icon, w: i32, h: i32) -> (i32, i32) {
-    let _ = (w, h); match i { Icon::Computer => (18, 90), Icon::Documents => (18, 174), Icon::Network => (18, 258), Icon::Terminal => (18, 342), Icon::Recycle => ((w - 90).max(18), (h - TASKBAR_H - 90).max(90)) }
+    let _ = (w, h); match i { Icon::Computer => (18, 90), Icon::Documents => (18, 174), Icon::Network => (18, 258), Icon::Terminal | Icon::Install => (18, 342), Icon::Recycle => ((w - 90).max(18), (h - TASKBAR_H - 90).max(90)) }
 }
-const ICONS: [Icon; 4] = [Icon::Computer, Icon::Documents, Icon::Network, Icon::Recycle];
-fn icon_label(i: Icon) -> &'static str { match i { Icon::Computer => "My Computer", Icon::Documents => "Documents", Icon::Network => "Network", Icon::Terminal => "Terminal", Icon::Recycle => "Recycle Bin" } }
+fn desktop_icons() -> &'static [Icon] {
+    if crate::fs::persist::live_esp_sectors().is_some() {
+        &[Icon::Computer, Icon::Documents, Icon::Network, Icon::Install, Icon::Recycle]
+    } else {
+        &[Icon::Computer, Icon::Documents, Icon::Network, Icon::Recycle]
+    }
+}
+fn icon_label(i: Icon) -> &'static str { match i { Icon::Computer => "My Computer", Icon::Documents => "Documents", Icon::Network => "Network", Icon::Terminal => "Terminal", Icon::Install => "Install HKOS", Icon::Recycle => "Recycle Bin" } }
 
 impl Desktop {
     fn new(w: usize, h: usize) -> Self {
@@ -640,6 +646,7 @@ Chromium rendering is not available yet.".into()); },
             Icon::Documents => self.open_files("/home/user/Documents"),
             Icon::Network => self.open_network(),
             Icon::Terminal => self.open(Kind::Terminal),
+            Icon::Install => self.open(Kind::Installer),
             Icon::Recycle => self.open_files("/trash"),
         }
     }
@@ -771,7 +778,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             items.push(("Minimize",ContextAction::Minimize(id)));
             items.push(("Close window",ContextAction::Close(id)));
         } else {
-            if let Some(i) = ICONS.iter().copied().find(|&i| { let (a,b)=icon_pos(i,self.w,self.h); inside((a,b,72,76),x,y) }) { items.push(("Open",ContextAction::Icon(i))); }
+            if let Some(i) = desktop_icons().iter().copied().find(|&i| { let (a,b)=icon_pos(i,self.w,self.h); inside((a,b,72,76),x,y) }) { items.push(("Open",ContextAction::Icon(i))); }
             if !self.desktop_folder.is_empty() {
                 if let Some(i) = self.desktop_hit(x,y) { if let Some(p) = self.desktop_item(i) {
                     let dir = self.desktop_entries[i].1; self.desktop_selected = Some(i);
@@ -1000,7 +1007,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             else { self.file_drag = Some((p,x,y)); }
             return;
         } }
-        for i in ICONS {
+        for &i in desktop_icons() {
             let (ix, iy) = icon_pos(i, self.w, self.h);
             if x >= ix && x < ix + 72 && y >= iy && y < iy + 76 { self.selected_icon = Some(i); if double { self.open_icon(i); } return; }
         }
@@ -1047,7 +1054,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             }
         } else if !self.desktop_folder.is_empty() {
             if let Some(i) = self.desktop_hit(x,y) { if self.desktop_entries[i].1 { return self.desktop_item(i).map(|p| (0,p)); } }
-            if ICONS.iter().any(|&i| { let (a,b)=icon_pos(i,self.w,self.h); inside((a,b,72,76),x,y) }) || super::widgets::hit(x,y,self.w,self.h,TASKBAR_H).is_some() { return None; }
+            if desktop_icons().iter().any(|&i| { let (a,b)=icon_pos(i,self.w,self.h); inside((a,b,72,76),x,y) }) || super::widgets::hit(x,y,self.w,self.h,TASKBAR_H).is_some() { return None; }
             Some((0,self.desktop_folder.clone()))
         } else { None }
     }
@@ -1278,7 +1285,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         }
         if matches!(self.windows[top].kind, Kind::Installer) {
             use hkos_kernel::installer_ui::{Input, Action};
-            let i = match ev.key { Key::Up => Input::Up, Key::Down => Input::Down, Key::Enter => Input::Enter, Key::Escape => Input::Back, Key::Backspace => Input::Backspace, Key::F(1) => Input::Help, Key::Char(c) => Input::Char(c), _ => return };
+            let i = match ev.key { Key::Up => Input::Up, Key::Down => Input::Down, Key::Left => Input::Left, Key::Right => Input::Right, Key::Enter => Input::Enter, Key::Escape => Input::Back, Key::Backspace => Input::Backspace, Key::F(1) => Input::Help, Key::Char(c) => Input::Char(c), _ => return };
             if let Some(w) = self.installer.as_mut() {
                 if let Action::Install { disk, plan } = w.input(i) {
                     let c = &w.disks[disk];
@@ -1449,7 +1456,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             self.right_click(self.mx,self.my); return;
         }
         if self.start_open { let (mx, my) = (self.mx, self.my); self.start_hover = self.start_layout().iter().position(|(r, _)| inside(*r, mx, my)); }
-        self.hover_icon = ICONS.iter().copied().find(|&i| { let (ix, iy) = icon_pos(i, self.w, self.h); self.window_at(self.mx, self.my).is_none() && self.mx >= ix && self.mx < ix + 72 && self.my >= iy && self.my < iy + 76 });
+        self.hover_icon = desktop_icons().iter().copied().find(|&i| { let (ix, iy) = icon_pos(i, self.w, self.h); self.window_at(self.mx, self.my).is_none() && self.mx >= ix && self.mx < ix + 72 && self.my >= iy && self.my < iy + 76 });
         if pressed {
             self.file_drag = None;
             *TERM_SELECTION.lock() = None;
@@ -1467,7 +1474,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             if let Some(t) = TERM_SELECTION.lock().as_mut() { if t.dragging { let end = t.point(self.mx,self.my); if t.end != end { t.end = end; self.dirty = true; } } }
             if let Some((x,y)) = self.marquee {
                 let (l,r,t,b) = (x.min(self.mx),x.max(self.mx),y.min(self.my),y.max(self.my));
-                self.multi_icons = ICONS.iter().copied().filter(|&i| { let (ix,iy)=icon_pos(i,self.w,self.h); ix<r && ix+72>l && iy<b && iy+76>t }).collect();
+                self.multi_icons = desktop_icons().iter().copied().filter(|&i| { let (ix,iy)=icon_pos(i,self.w,self.h); ix<r && ix+72>l && iy<b && iy+76>t }).collect();
             }
         }
         if released { if let Some((src,x,y)) = self.file_drag.take() {
@@ -1523,7 +1530,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         super::brand::blit_alpha(c, &self.logo_brand, 48, 20, 18);
         tx::draw(c, 86, 18, &format!("HKOS {}", &env!("CARGO_PKG_VERSION")[..3]), Face::Semibold, 20, 0xFFFFFF);
         tx::draw(c, 86, 46, "Kinetic Glass Edition", Face::Regular, 14, 0xE2EBF5);
-        for i in ICONS { let (x, y) = icon_pos(i, w, h); draw_icon(c, i, x, y, self.selected_icon == Some(i) || self.multi_icons.contains(&i), self.hover_icon == Some(i)); }
+        for &i in desktop_icons() { let (x, y) = icon_pos(i, w, h); draw_icon(c, i, x, y, self.selected_icon == Some(i) || self.multi_icons.contains(&i), self.hover_icon == Some(i)); }
         for (i,(name,dir,_)) in self.desktop_entries.iter().enumerate() {
             if let Some((x,y,ww,hh)) = desktop_item_rect(i,w,h) {
                 if self.desktop_selected == Some(i) { c.fill_rounded(x,y,ww,hh,[6;4],KG_CYAN,65); }
@@ -1890,6 +1897,7 @@ fn draw_icon(c: &mut Canvas, i: Icon, x: i32, y: i32, selected: bool, hover: boo
         Icon::Documents => { c.fill(gx + 1, gy + 4, 22, 18, KG_VIOLET); c.fill(gx + 1, gy + 1, 9, 4, KG_VIOLET); c.fill(gx + 4, gy + 7, 16, 13, 0xE6E0FF); c.fill(gx + 6, gy + 10, 12, 1, 0x7060B0); c.fill(gx + 6, gy + 14, 12, 1, 0x7060B0); }
         Icon::Network => { c.ring(gx + 12, gy + 12, 11, 2, KG_CYAN); c.fill(gx + 1, gy + 11, 22, 2, KG_CYAN); c.fill(gx + 11, gy + 1, 2, 22, KG_CYAN); c.ring(gx + 12, gy + 12, 5, 1, KG_VIOLET); }
         Icon::Terminal => { c.round_rect(gx, gy + 2, 24, 20, 3, KG_TEXT); c.tint(gx + 1, gy + 3, 22, 18, 0x030712, 200); for k in 0..4 { c.fill(gx + 4 + k, gy + 8 + k, 2, 1, KG_CYAN); c.fill(gx + 4 + k, gy + 15 - k, 2, 1, KG_CYAN); } c.fill(gx + 12, gy + 15, 7, 2, KG_TEXT); }
+        Icon::Install => { c.round_rect(gx + 1, gy + 1, 22, 22, 4, KG_CYAN); c.fill(gx + 10, gy + 5, 4, 8, 0xFFFFFF); c.fill(gx + 7, gy + 11, 10, 2, 0xFFFFFF); c.fill(gx + 9, gy + 13, 6, 2, 0xFFFFFF); c.fill(gx + 5, gy + 17, 14, 3, KG_TEXT); }
         Icon::Recycle => { c.fill(gx + 2, gy + 3, 20, 3, KG_MUTED); c.fill(gx + 9, gy, 6, 3, KG_MUTED); c.tint(gx + 4, gy + 7, 16, 16, KG_CYAN, 70); c.rect(gx + 4, gy + 7, 16, 16, KG_CYAN); for k in 0..3 { c.fill(gx + 7 + k * 4, gy + 10, 2, 10, KG_TEXT); } }
     }
     let label = icon_label(i);
