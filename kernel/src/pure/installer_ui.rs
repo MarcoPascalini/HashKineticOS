@@ -57,6 +57,7 @@ impl Wizard {
                     let bios = if d.boot_code_free { self.bios_sectors } else { None };
                     match ins::suggest_full(&d.id, &d.existing, esp, bios).and_then(|p| ins::validate(&d.id, &d.existing, &p).map(|_| p)) {
                         Ok(p) => { self.plan = Some(p); self.init_review_slider(); self.step = Step::Review; self.note.clear(); }
+                        Err(ins::PlanError::Unrecognised) => self.note = "Unrecognised: press W to wipe & format this entire disk as GPT".into(),
                         Err(e) => self.note = format!("{:?}", e),
                     }
                 }
@@ -70,6 +71,7 @@ impl Wizard {
                     let d = &self.disks[self.sel];
                     match ins::suggest_full(&d.id, &d.existing, esp, bios).and_then(|p| ins::validate(&d.id, &d.existing, &p).map(|_| p)) {
                         Ok(p) => { self.plan = Some(p); self.init_review_slider(); self.step = Step::Review; self.note.clear(); }
+                        Err(ins::PlanError::Unrecognised) => self.note = "Unrecognised: press W to wipe & format this entire disk as GPT".into(),
                         Err(e) => self.note = format!("{:?}", e),
                     }
                 }

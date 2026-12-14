@@ -646,7 +646,7 @@ Chromium rendering is not available yet.".into()); },
             Icon::Documents => self.open_files("/home/user/Documents"),
             Icon::Network => self.open_network(),
             Icon::Terminal => self.open(Kind::Terminal),
-            Icon::Install => self.open(Kind::Installer),
+            Icon::Install => self.launch(App::Install),
             Icon::Recycle => self.open_files("/trash"),
         }
     }
