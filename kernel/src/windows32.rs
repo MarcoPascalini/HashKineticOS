@@ -7,13 +7,16 @@ const TEB:u32=DATA+0x2000; const PARAM:u32=DATA+0x4000; const LDR:u32=DATA+0x600
 const MAGIC:u32=0x58320000;
 const NT_MAJOR:u32=6; const NT_MINOR:u32=1; const NT_BUILD:u32=7601;
 const NT_SP:u16=1; const NT_PLATFORM:u32=2; const NT_CSD:&str="Service Pack 1";
-pub struct State { initial_tid:Option<sched::Tid>, base:u32, exe_size:u32, allocations:BTreeMap<u32,u32>, protections:BTreeMap<u32,(u32,u32)>, tls:Vec<bool>, fls:[bool;128], fls_callbacks:[u32;128], fls_high:u32, fls_busy:[bool;128], fls_release:BTreeMap<sched::Tid,(usize,u32,Vec<u32>)>, templates:Vec<Vec<u8>>, workers:BTreeMap<sched::Tid,(u32,u32)>, slots:[bool;64], handles:BTreeMap<u32,(u32,Option<u32>)>, next_handle:u32, exiting:Vec<sched::Tid>, modules:Vec<(u32,u32,String)>, static_modules:Vec<u32>, disabled:Vec<u32>, loader_owner:Option<sched::Tid>, loader_depth:u32, activation_frames:BTreeMap<sched::Tid,Vec<(u32,u32)>>, activation_cookie:u32, contexts:BTreeMap<u32,(u32,Vec<u8>)>, next_context:u32, seh:BTreeMap<sched::Tid,SehPending>, cwd:String, env:Vec<(String,String)> }
+#[derive(Clone)]
+struct RegValue { ty:u32, data:Vec<u8> }
+struct RegKey { values:BTreeMap<String,RegValue> }
+pub struct State { initial_tid:Option<sched::Tid>, base:u32, exe_size:u32, allocations:BTreeMap<u32,u32>, protections:BTreeMap<u32,(u32,u32)>, tls:Vec<bool>, fls:[bool;128], fls_callbacks:[u32;128], fls_high:u32, fls_busy:[bool;128], fls_release:BTreeMap<sched::Tid,(usize,u32,Vec<u32>)>, templates:Vec<Vec<u8>>, workers:BTreeMap<sched::Tid,(u32,u32)>, slots:[bool;64], handles:BTreeMap<u32,(u32,Option<u32>)>, events:BTreeMap<u32,(bool,bool)>, critical_sections:BTreeMap<u32,(sched::Tid,u32)>, next_handle:u32, reg_keys:BTreeMap<String,RegKey>, reg_handles:BTreeMap<u32,String>, next_reg_handle:u32, exiting:Vec<sched::Tid>, modules:Vec<(u32,u32,String)>, static_modules:Vec<u32>, disabled:Vec<u32>, loader_owner:Option<sched::Tid>, loader_depth:u32, activation_frames:BTreeMap<sched::Tid,Vec<(u32,u32)>>, activation_cookie:u32, contexts:BTreeMap<u32,(u32,Vec<u8>)>, next_context:u32, seh:BTreeMap<sched::Tid,SehPending>, cwd:String, env:Vec<(String,String)> }
 fn h(b:&[u8],o:usize)->Result<u16,i64>{Ok(u16::from_le_bytes(b.get(o..o.checked_add(2).ok_or(BAD)?).ok_or(BAD)?.try_into().map_err(|_|BAD)?))}
 fn w(b:&[u8],o:usize)->Result<u32,i64>{Ok(u32::from_le_bytes(b.get(o..o.checked_add(4).ok_or(BAD)?).ok_or(BAD)?.try_into().map_err(|_|BAD)?))}
 fn put(b:&mut[u8],o:usize,v:u32)->Result<(),i64>{b.get_mut(o..o.checked_add(4).ok_or(BAD)?).ok_or(BAD)?.copy_from_slice(&v.to_le_bytes());Ok(())}
 fn name(b:&[u8],o:usize)->Result<&str,i64>{let s=b.get(o..).ok_or(BAD)?;let n=s.iter().take(256).position(|&x|x==0).ok_or(BAD)?;core::str::from_utf8(&s[..n]).map_err(|_|BAD)}
 pub fn is_pe32(b:&[u8])->bool{w(b,60).ok().is_some_and(|o|h(b,o as usize+24)==Ok(0x10b))}
-const APIS:[(&str,u16);85]=[("ExitProcess",4),("GetStdHandle",4),("WriteFile",20),("GetCurrentProcessId",0),("GetLastError",0),("SetLastError",4),("GetModuleHandleA",4),("Sleep",4),("GetCurrentThreadId",0),("GetCommandLineA",0),("VirtualAlloc",16),("VirtualFree",12),("GetProcessHeap",0),("HeapAlloc",12),("HeapFree",12),("HeapSize",12),("GetCurrentProcess",0),("GetCurrentThread",0),("TlsAlloc",0),("TlsFree",4),("TlsGetValue",4),("TlsSetValue",8),("HeapValidate",12),("GetProcessId",4),("VirtualProtect",16),("GetModuleHandleW",4),("CreateThread",24),("ExitThread",4),("WaitForSingleObject",8),("GetExitCodeThread",8),("CloseHandle",4),("GetThreadId",4),("FlsAlloc",4),("FlsFree",4),("FlsGetValue",4),("FlsSetValue",8),("DisableThreadLibraryCalls",4),("GetCommandLineW",0),("GetCurrentThreadStackLimits",8),("DuplicateHandle",28),("GetEnvironmentStringsW",0),("FreeEnvironmentStringsW",4),("GetStartupInfoW",4),("GetCurrentDirectoryW",8),("GetCurrentActCtx",4),("ActivateActCtx",8),("DeactivateActCtx",8),("CreateActCtxW",4),("AddRefActCtx",4),("ReleaseActCtx",4),("RaiseException",16),("RtlUnwind",16),("RtlGetLastNtStatus",0),("RtlSetLastWin32Error",4),("GetVersion",0),("GetVersionExW",4),("GetVersionExA",4),("IsWow64Process",8),("GetSystemInfo",4),("GetNativeSystemInfo",4),("GetModuleHandleExA",12),("GetModuleHandleExW",12),("GetFileAttributesA",4),("GetFileAttributesW",4),("GetFileAttributesExA",12),("GetFileAttributesExW",12),("GetDiskFreeSpaceExA",16),("GetDiskFreeSpaceExW",16),("GetDriveTypeA",4),("GetDriveTypeW",4),("FlushFileBuffers",4),("SetFilePointerEx",20),("GetTickCount64",0),("QueryPerformanceCounter",4),("QueryPerformanceFrequency",4),("GetEnvironmentVariableA",12),("GetEnvironmentVariableW",12),("GetTempPathA",8),("GetTempPathW",8),("CreateDirectoryA",8),("CreateDirectoryW",8),("DeleteFileA",4),("DeleteFileW",4),("MoveFileA",8),("MoveFileW",8)];
+const APIS:[(&str,u16);100]=[("ExitProcess",4),("GetStdHandle",4),("WriteFile",20),("GetCurrentProcessId",0),("GetLastError",0),("SetLastError",4),("GetModuleHandleA",4),("Sleep",4),("GetCurrentThreadId",0),("GetCommandLineA",0),("VirtualAlloc",16),("VirtualFree",12),("GetProcessHeap",0),("HeapAlloc",12),("HeapFree",12),("HeapSize",12),("GetCurrentProcess",0),("GetCurrentThread",0),("TlsAlloc",0),("TlsFree",4),("TlsGetValue",4),("TlsSetValue",8),("HeapValidate",12),("GetProcessId",4),("VirtualProtect",16),("GetModuleHandleW",4),("CreateThread",24),("ExitThread",4),("WaitForSingleObject",8),("GetExitCodeThread",8),("CloseHandle",4),("GetThreadId",4),("FlsAlloc",4),("FlsFree",4),("FlsGetValue",4),("FlsSetValue",8),("DisableThreadLibraryCalls",4),("GetCommandLineW",0),("GetCurrentThreadStackLimits",8),("DuplicateHandle",28),("GetEnvironmentStringsW",0),("FreeEnvironmentStringsW",4),("GetStartupInfoW",4),("GetCurrentDirectoryW",8),("GetCurrentActCtx",4),("ActivateActCtx",8),("DeactivateActCtx",8),("CreateActCtxW",4),("AddRefActCtx",4),("ReleaseActCtx",4),("RaiseException",16),("RtlUnwind",16),("RtlGetLastNtStatus",0),("RtlSetLastWin32Error",4),("GetVersion",0),("GetVersionExW",4),("GetVersionExA",4),("IsWow64Process",8),("GetSystemInfo",4),("GetNativeSystemInfo",4),("GetModuleHandleExA",12),("GetModuleHandleExW",12),("GetFileAttributesA",4),("GetFileAttributesW",4),("GetFileAttributesExA",12),("GetFileAttributesExW",12),("GetDiskFreeSpaceExA",16),("GetDiskFreeSpaceExW",16),("GetDriveTypeA",4),("GetDriveTypeW",4),("FlushFileBuffers",4),("SetFilePointerEx",20),("GetTickCount64",0),("QueryPerformanceCounter",4),("QueryPerformanceFrequency",4),("GetEnvironmentVariableA",12),("GetEnvironmentVariableW",12),("GetTempPathA",8),("GetTempPathW",8),("CreateDirectoryA",8),("CreateDirectoryW",8),("DeleteFileA",4),("DeleteFileW",4),("MoveFileA",8),("MoveFileW",8),("InitializeCriticalSection",4),("EnterCriticalSection",4),("LeaveCriticalSection",4),("DeleteCriticalSection",4),("CreateEventA",16),("CreateEventW",16),("SetEvent",4),("ResetEvent",4),("RegOpenKeyExA",20),("RegOpenKeyExW",20),("RegQueryValueExA",24),("RegQueryValueExW",24),("RegSetValueExA",24),("RegSetValueExW",24),("RegCloseKey",4)];
 const fn api_offset(i:usize)->usize{if i<47{i*16}else{0xf000+(i-47)*16}}
 fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Result<(u32,u32),i64>{
  let p=w(b,60)? as usize; if w(b,p)?!=0x4550 || h(b,p+4)?!=0x14c || (h(b,p+22)?&0x2000!=0)!=dll{return Err(BAD)}
@@ -41,7 +44,7 @@ fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Resu
  for (a,e,prot) in regions{let addr=base as u64+a as u64;let len=(e-a) as u64;s.add_vma(addr,len,prot)?;s.map_with_data(addr,len,&mem[a..e],prot).map_err(|_|OOM)?;}
  Ok((base,base+entry as u32))
 }
-fn bind(s:&mut AddressSpace,path:&str,lib:&str,lookup:usize,iat:usize,mem:&mut[u8],ctx:&mut Loader,count:&mut usize)->Result<(),i64>{let builtin=lib.eq_ignore_ascii_case("kernel32.dll")||lib.eq_ignore_ascii_case("ntdll.dll");let module=if builtin{0}else{load(s,path,lib,ctx)?};let mut j=0;loop{let v=w(mem,if lookup==0{iat+j}else{lookup+j})?;if v==0{break}*count+=1;if *count>4096{return Err(BAD)}let target=if builtin{if v&0x80000000!=0{return Err(BAD)}let api=name(mem,v as usize+2)?;if lib.eq_ignore_ascii_case("ntdll.dll") && !matches!(api,"RtlUnwind"|"_RtlUnwind@16"|"RtlGetLastNtStatus"|"_RtlGetLastNtStatus@0"|"RtlSetLastWin32Error"|"_RtlSetLastWin32Error@4"){return Err(BAD)}let slot=APIS.iter().position(|a|a.0==api || alloc::format!("_{}@{}",a.0,a.1)==api).ok_or(BAD)?;STUB+api_offset(slot) as u32}else{let m=ctx.modules.iter().find(|m|m.base==module).ok_or(BAD)?;if v&0x80000000!=0{*m.ord.get(&(v&0xffff)).ok_or(BAD)?}else{*m.names.get(name(mem,v as usize+2)?).ok_or(BAD)?}};put(mem,iat+j,target)?;j+=4;}Ok(())}
+fn bind(s:&mut AddressSpace,path:&str,lib:&str,lookup:usize,iat:usize,mem:&mut[u8],ctx:&mut Loader,count:&mut usize)->Result<(),i64>{let builtin=lib.eq_ignore_ascii_case("kernel32.dll")||lib.eq_ignore_ascii_case("ntdll.dll")||lib.eq_ignore_ascii_case("advapi32.dll");let module=if builtin{0}else{load(s,path,lib,ctx)?};let mut j=0;loop{let v=w(mem,if lookup==0{iat+j}else{lookup+j})?;if v==0{break}*count+=1;if *count>4096{return Err(BAD)}let target=if builtin{if v&0x80000000!=0{return Err(BAD)}let api=name(mem,v as usize+2)?;if lib.eq_ignore_ascii_case("ntdll.dll") && !matches!(api,"RtlUnwind"|"_RtlUnwind@16"|"RtlGetLastNtStatus"|"_RtlGetLastNtStatus@0"|"RtlSetLastWin32Error"|"_RtlSetLastWin32Error@4"){return Err(BAD)}let slot=APIS.iter().position(|a|a.0==api || alloc::format!("_{}@{}",a.0,a.1)==api).ok_or(BAD)?;STUB+api_offset(slot) as u32}else{let m=ctx.modules.iter().find(|m|m.base==module).ok_or(BAD)?;if v&0x80000000!=0{*m.ord.get(&(v&0xffff)).ok_or(BAD)?}else{*m.names.get(name(mem,v as usize+2)?).ok_or(BAD)?}};put(mem,iat+j,target)?;j+=4;}Ok(())}
 struct Module{base:u32,size:u32,entry:u32,path:String,names:BTreeMap<String,u32>,ord:BTreeMap<u32,u32>}
 struct Loader{ranges:Vec<(u32,u32)>,modules:Vec<Module>,active:Vec<String>,attach:Vec<(u32,u32,bool)>,tls:Vec<u32>,templates:Vec<Vec<u8>>,static_modules:Vec<u32>,uid:u32,gid:u32}
 fn load(s:&mut AddressSpace,parent:&str,leaf:&str,ctx:&mut Loader)->Result<u32,i64>{
@@ -127,7 +130,8 @@ fn build(s:&mut AddressSpace,b:&[u8],path:&str,args:&[u8],uid:u32,gid:u32)->Resu
   (String::from("HKOS"),String::from("1")),
   (String::from("NUMBER_OF_PROCESSORS"),alloc::format!("{}",(crate::arch::smp::AP_STARTED.load(core::sync::atomic::Ordering::Acquire) as usize).saturating_add(1))),
  ];
- s.add_vma((STACK-0x100000) as u64,0x100000,PROT_R|PROT_W)?;let sp=STACK-16;if !s.copy_out(sp as u64,&(STUB+768).to_le_bytes()){return Err(OOM)}let mut f=sched::user_frame((STUB+1024) as u64,sp as u64,0,0);f.cs=crate::arch::gdt::USER_CS32 as u64;Ok((f,State{initial_tid:None,base,exe_size:ctx.ranges[0].1-base,allocations:BTreeMap::new(),protections:BTreeMap::new(),tls:Vec::new(),fls:[false;128],fls_callbacks:[0;128],fls_high:0,fls_busy:[false;128],fls_release:BTreeMap::new(),templates:ctx.templates,workers:BTreeMap::new(),slots:[false;64],handles:BTreeMap::new(),next_handle:0x10000,exiting:Vec::new(),modules:ctx.modules.into_iter().map(|m|(m.base,m.size,m.path)).collect(),static_modules:ctx.static_modules,disabled:Vec::new(),loader_owner:None,loader_depth:0,activation_frames:BTreeMap::new(),activation_cookie:0,contexts:BTreeMap::new(),next_context:0x40000000,seh:BTreeMap::new(),cwd,env}))
+ let mut reg_keys=default_registry();reg_load_hives(&mut reg_keys);
+ s.add_vma((STACK-0x100000) as u64,0x100000,PROT_R|PROT_W)?;let sp=STACK-16;if !s.copy_out(sp as u64,&(STUB+768).to_le_bytes()){return Err(OOM)}let mut f=sched::user_frame((STUB+1024) as u64,sp as u64,0,0);f.cs=crate::arch::gdt::USER_CS32 as u64;Ok((f,State{initial_tid:None,base,exe_size:ctx.ranges[0].1-base,allocations:BTreeMap::new(),protections:BTreeMap::new(),tls:Vec::new(),fls:[false;128],fls_callbacks:[0;128],fls_high:0,fls_busy:[false;128],fls_release:BTreeMap::new(),templates:ctx.templates,workers:BTreeMap::new(),slots:[false;64],handles:BTreeMap::new(),events:BTreeMap::new(),critical_sections:BTreeMap::new(),next_handle:0x10000,reg_keys,reg_handles:BTreeMap::new(),next_reg_handle:0x5000_0000,exiting:Vec::new(),modules:ctx.modules.into_iter().map(|m|(m.base,m.size,m.path)).collect(),static_modules:ctx.static_modules,disabled:Vec::new(),loader_owner:None,loader_depth:0,activation_frames:BTreeMap::new(),activation_cookie:0,contexts:BTreeMap::new(),next_context:0x40000000,seh:BTreeMap::new(),cwd,env}))
 }
 // NT x86 ABI subset. Explicit padding keeps host pointer width irrelevant.
 #[repr(C)]
@@ -441,9 +445,9 @@ pub fn dispatch(f:&mut TrapFrame)->Result<u64,i64>{if f.cs!=crate::arch::gdt::US
 0x102=>{let tid=sched::current_tid();loop{let acquired={let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;match st.loader_owner{None=>{st.loader_owner=Some(tid);st.loader_depth=1;true},Some(t) if t==tid=>{st.loader_depth=st.loader_depth.checked_add(1).ok_or(BAD)?;true},_=>false}};if acquired{break 1}sched::sleep_ms(1);}},
 0x103=>{let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if st.loader_owner!=Some(sched::current_tid())||st.loader_depth==0{return Err(BAD)}st.loader_depth-=1;if st.loader_depth==0{st.loader_owner=None;}1},
 0x101=>{let m=arg(0)?;(!p.windows32.lock().as_ref().ok_or(BAD)?.disabled.contains(&m)) as u32},
-28=>{let h=arg(0)?;let ms=arg(1)?;let start=crate::time::uptime_ms();loop{let status=p.windows32.lock().as_ref().ok_or(BAD)?.handles.get(&h).copied();match status{None=>{sched::set_win_last_error(6);break u32::MAX},Some((_,Some(_)))=>break 0,Some((_,None))=>{if ms!=u32::MAX&&crate::time::uptime_ms().saturating_sub(start)>=ms as u64{break 258}sched::sleep_ms(1);}}}},
+28=>{let h=arg(0)?;let ms=arg(1)?;let start=crate::time::uptime_ms();loop{enum WaitRes{Ready,Pending,Invalid}let res={let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if let Some((_,status))=st.handles.get(&h).copied(){if status.is_some(){WaitRes::Ready}else{WaitRes::Pending}}else if let Some((manual,signaled))=st.events.get_mut(&h){if *signaled{if !*manual{*signaled=false;}WaitRes::Ready}else{WaitRes::Pending}}else{WaitRes::Invalid}};match res{WaitRes::Invalid=>{sched::set_win_last_error(6);break u32::MAX},WaitRes::Ready=>break 0,WaitRes::Pending=>{if ms!=u32::MAX&&crate::time::uptime_ms().saturating_sub(start)>=ms as u64{break 258}sched::sleep_ms(1);}}}},
 29=>{let h=arg(0)?;let out=arg(1)?;let status=p.windows32.lock().as_ref().ok_or(BAD)?.handles.get(&h).copied();match status{Some((_,v))=>{if p.space.lock().copy_out(out as u64,&v.unwrap_or(259).to_le_bytes()){1}else{sched::set_win_last_error(998);0}},None=>{sched::set_win_last_error(6);0}}},
-30=>{let h=arg(0)?;if p.windows32.lock().as_mut().ok_or(BAD)?.handles.remove(&h).is_some(){1}else{sched::set_win_last_error(6);0}},
+30=>{let h=arg(0)?;let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if st.handles.remove(&h).is_some()||st.events.remove(&h).is_some(){1}else{sched::set_win_last_error(6);0}},
 31=>{let h=arg(0)?;if let Some(&(tid,_))=p.windows32.lock().as_ref().ok_or(BAD)?.handles.get(&h){tid}else{sched::set_win_last_error(6);0}},
 32=>{let cb=arg(0)?;let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if cb!=0&&!p.space.lock().vmas.values().any(|v|v.start<=cb as u64&&(cb as u64)<v.end&&v.prot&PROT_X!=0){sched::set_win_last_error(87);u32::MAX}else if let Some(i)=(1..128).find(|&i|!st.fls[i]&&!st.fls_busy[i]){if clear_fls(&p,st,i)&&publish_fls_bitmap(&p,st,i,true,cb){st.fls[i]=true;st.fls_high=st.fls_high.max(i as u32);st.fls_callbacks[i]=cb;i as u32}else{sched::set_win_last_error(998);u32::MAX}}else{sched::set_win_last_error(8);u32::MAX}},
 33=>{let i=arg(0)? as usize;let tid=sched::current_tid();let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;
@@ -473,6 +477,16 @@ pub fn dispatch(f:&mut TrapFrame)->Result<u64,i64>{if f.cs!=crate::arch::gdt::US
 79|80=>create_directory(&p,arg(0)?,id==80),
 81|82=>delete_file(&p,arg(0)?,id==82),
 83|84=>move_file(&p,arg(0)?,arg(1)?,id==84),
+85=>init_critical_section(&p,arg(0)?),
+86=>enter_critical_section(&p,arg(0)?),
+87=>leave_critical_section(&p,arg(0)?),
+88=>delete_critical_section(&p,arg(0)?),
+89|90=>create_event(&p,arg(0)?,arg(1)?,arg(2)?,arg(3)?),
+91|92=>set_event(&p,arg(0)?,id==91),
+93|94=>reg_open_key_ex(&p,arg(0)?,arg(1)?,arg(4)?,id==94),
+95|96=>reg_query_value_ex(&p,arg(0)?,arg(1)?,arg(3)?,arg(4)?,arg(5)?,id==96),
+97|98=>reg_set_value_ex(&p,arg(0)?,arg(1)?,arg(3)?,arg(4)?,arg(5)?,id==98),
+99=>reg_close_key(&p,arg(0)?),
 _=>return Err(-38)};if !p.space.lock().copy_out(teb+0x34,&sched::win_last_error().to_le_bytes()){return Err(-14)}Ok(val as u64)}
 
 // OSVERSIONINFO(A/W) and OSVERSIONINFOEX(A/W), sharing the PEB target.
@@ -766,6 +780,17 @@ fn win_path(p:&process::Process,w:&str)->String {
  let mut out=String::new();
  for x in parts{out.push('/');out.push_str(x);}
  if out.is_empty(){out.push('/');}
+ // WOW64 filesystem redirection for 32-bit processes on C:.
+ if out.as_bytes().get(..17).is_some_and(|b|b.eq_ignore_ascii_case(b"/Windows/System32"))
+  && matches!(out.as_bytes().get(17),None|Some(b'/')) {
+  let cand=alloc::format!("/Windows/SysWOW64{}",&out[17..]);
+  if crate::fs::lookup(&cand).is_ok(){return cand}
+ }
+ if out.as_bytes().get(..14).is_some_and(|b|b.eq_ignore_ascii_case(b"/Program Files"))
+  && matches!(out.as_bytes().get(14),None|Some(b'/')) {
+  let cand=alloc::format!("/Program Files (x86){}",&out[14..]);
+  if crate::fs::lookup(&cand).is_ok(){return cand}
+ }
  out
 }
 
@@ -987,4 +1012,301 @@ fn move_file(p:&process::Process,src_ptr:u32,dst_ptr:u32,wide:bool)->u32 {
   Err(-17)=>{sched::set_win_last_error(183);0},
   Err(_)=>{sched::set_win_last_error(5);0},
  }
+}
+
+fn init_critical_section(p:&process::Process,cs:u32)->u32 {
+ if cs==0{sched::set_win_last_error(87);return 0}
+ if !p.space.lock().copy_out(cs as u64,&[0u8;24]){sched::set_win_last_error(998);return 0}
+ if let Some(st)=p.windows32.lock().as_mut(){st.critical_sections.remove(&cs);}
+ 0
+}
+
+fn enter_critical_section(p:&process::Process,cs:u32)->u32 {
+ if cs==0{sched::set_win_last_error(87);return 0}
+ let tid=sched::current_tid();
+ loop {
+  let acquired={
+   let mut g=p.windows32.lock();
+   let Some(st)=g.as_mut() else{return 0};
+   let entry=st.critical_sections.entry(cs).or_insert((tid,0));
+   if entry.0==tid&&entry.1<u32::MAX{entry.1+=1;true}else{false}
+  };
+  if acquired{return 0}
+  sched::sleep_ms(1);
+ }
+}
+
+fn leave_critical_section(p:&process::Process,cs:u32)->u32 {
+ let tid=sched::current_tid();
+ let mut g=p.windows32.lock();
+ let Some(st)=g.as_mut() else{return 0};
+ match st.critical_sections.get_mut(&cs) {
+  Some((owner,depth)) if *owner==tid&&*depth>0=>{
+   *depth-=1;
+   if *depth==0{st.critical_sections.remove(&cs);}
+   0
+  }
+  _=>{sched::set_win_last_error(87);0}
+ }
+}
+
+fn delete_critical_section(p:&process::Process,cs:u32)->u32 {
+ if let Some(st)=p.windows32.lock().as_mut(){st.critical_sections.remove(&cs);}
+ 0
+}
+
+fn create_event(p:&process::Process,attrs:u32,manual:u32,initial:u32,name_ptr:u32)->u32 {
+ if attrs!=0||name_ptr!=0{sched::set_win_last_error(120);return 0}
+ let mut g=p.windows32.lock();
+ let Some(st)=g.as_mut() else{return 0};
+ if st.handles.len()+st.events.len()>=1024{sched::set_win_last_error(8);return 0}
+ let Some(next)=st.next_handle.checked_add(1) else{sched::set_win_last_error(8);return 0};
+ let h=st.next_handle;
+ st.next_handle=next;
+ st.events.insert(h,(manual!=0,initial!=0));
+ sched::set_win_last_error(0);
+ h
+}
+
+fn set_event(p:&process::Process,h:u32,signaled:bool)->u32 {
+ let mut g=p.windows32.lock();
+ let Some(st)=g.as_mut() else{return 0};
+ if let Some((_,state))=st.events.get_mut(&h){
+  *state=signaled;
+  sched::set_win_last_error(0);
+  1
+ } else {
+  sched::set_win_last_error(6);
+  0
+ }
+}
+
+fn reg_utf16_sz(s:&str)->Vec<u8> {
+ let mut out:Vec<u8>=s.encode_utf16().flat_map(|u|u.to_le_bytes()).collect();
+ out.extend_from_slice(&[0,0]);
+ out
+}
+
+fn default_registry()->BTreeMap<String,RegKey> {
+ let mut m=BTreeMap::new();
+ let mut cv=BTreeMap::new();
+ cv.insert(String::from("productname"),RegValue{ty:1,data:reg_utf16_sz("HashKineticOS Windows Compatibility")});
+ cv.insert(String::from("currentversion"),RegValue{ty:1,data:reg_utf16_sz("6.3")});
+ cv.insert(String::from("currentbuild"),RegValue{ty:1,data:reg_utf16_sz("19045")});
+ cv.insert(String::from("currentbuildnumber"),RegValue{ty:1,data:reg_utf16_sz("19045")});
+ cv.insert(String::from("currentmajorversionnumber"),RegValue{ty:4,data:10u32.to_le_bytes().to_vec()});
+ cv.insert(String::from("currentminorversionnumber"),RegValue{ty:4,data:0u32.to_le_bytes().to_vec()});
+ cv.insert(String::from("systemroot"),RegValue{ty:1,data:reg_utf16_sz("C:\\Windows")});
+ m.insert(String::from("hklm\\software\\microsoft\\windows nt\\currentversion"),RegKey{values:cv});
+ for k in [
+  "hklm\\software\\microsoft\\windows nt",
+  "hklm\\software\\microsoft",
+  "hklm\\software",
+  "hklm\\software\\dotnet",
+  "hklm\\system\\currentcontrolset\\control\\session manager\\environment",
+  "hkcu\\environment",
+  "hkcu\\software",
+  "hklm",
+  "hkcu",
+  "hkcr",
+  "hku",
+ ] {
+  m.insert(String::from(k),RegKey{values:BTreeMap::new()});
+ }
+ m
+}
+
+fn reg_base_path(st:&State,hkey:u32)->Option<String> {
+ match hkey {
+  0x8000_0000=>Some(String::from("hkcr")),
+  0x8000_0001=>Some(String::from("hkcu")),
+  0x8000_0002=>Some(String::from("hklm")),
+  0x8000_0003=>Some(String::from("hku")),
+  _=>st.reg_handles.get(&hkey).cloned(),
+ }
+}
+
+fn reg_join(base:&str,sub:&str)->String {
+ let sub_clean=sub.trim_matches(['\\','/']).replace('/',"\\").to_ascii_lowercase();
+ if sub_clean.is_empty(){String::from(base)}else{alloc::format!("{}\\{}",base,sub_clean)}
+}
+
+const REG_HIVE_MAGIC:&[u8;8]=b"HKRG\x01\x00\x00\x00";
+
+fn reg_hive_prefix(full:&str)->Option<&'static str> {
+ if full=="hkcu"||full.starts_with("hkcu\\"){Some("hkcu")}
+ else if full=="hklm"||full.starts_with("hklm\\"){Some("hklm")}
+ else{None}
+}
+
+fn reg_hive_path(prefix:&str)->&'static str {
+ if prefix=="hklm"{"/home/user/.hkos_reg_hklm.hive"}else{"/home/user/.hkos_reg_hkcu.hive"}
+}
+
+fn reg_serialize_hive(keys:&BTreeMap<String,RegKey>,prefix:&str)->Vec<u8> {
+ let mut out=Vec::from(&REG_HIVE_MAGIC[..]);
+ let sub_prefix=alloc::format!("{}\\",prefix);
+ let mut count=0u32;
+ let count_pos=out.len();
+ out.extend_from_slice(&0u32.to_le_bytes());
+ for (kpath,key) in keys {
+  if kpath!=prefix&&!kpath.starts_with(&sub_prefix){continue}
+  if count>=4096{break}
+  let kb=kpath.as_bytes();
+  out.extend_from_slice(&(kb.len() as u32).to_le_bytes());
+  out.extend_from_slice(kb);
+  out.extend_from_slice(&(key.values.len().min(1024) as u32).to_le_bytes());
+  for (vname,val) in key.values.iter().take(1024) {
+   let vb=vname.as_bytes();
+   out.extend_from_slice(&(vb.len() as u32).to_le_bytes());
+   out.extend_from_slice(vb);
+   out.extend_from_slice(&val.ty.to_le_bytes());
+   let dlen=val.data.len().min(65536);
+   out.extend_from_slice(&(dlen as u32).to_le_bytes());
+   out.extend_from_slice(&val.data[..dlen]);
+  }
+  count+=1;
+ }
+ out[count_pos..count_pos+4].copy_from_slice(&count.to_le_bytes());
+ out
+}
+
+fn reg_deserialize_hive(bytes:&[u8],out:&mut BTreeMap<String,RegKey>)->bool {
+ if bytes.len()<12||&bytes[..8]!=REG_HIVE_MAGIC{return false}
+ let mut pos=8usize;
+ let rd32=|p:&mut usize|->Option<u32>{
+  let s=bytes.get(*p..p.checked_add(4)?)?;
+  *p+=4;
+  Some(u32::from_le_bytes(s.try_into().ok()?))
+ };
+ let Some(kcount)=rd32(&mut pos) else{return false};
+ for _ in 0..kcount.min(4096) {
+  let Some(klen)=rd32(&mut pos) else{return false};
+  let Some(kb)=bytes.get(pos..pos.checked_add(klen as usize).unwrap_or(usize::MAX)) else{return false};
+  pos+=klen as usize;
+  let Ok(kpath)=core::str::from_utf8(kb) else{return false};
+  let Some(vcount)=rd32(&mut pos) else{return false};
+  let mut cur=String::new();
+  for part in kpath.split('\\') {
+   if !cur.is_empty(){cur.push('\\');}
+   cur.push_str(part);
+   out.entry(cur.clone()).or_insert_with(||RegKey{values:BTreeMap::new()});
+  }
+  let Some(entry)=out.get_mut(kpath) else{return false};
+  for _ in 0..vcount.min(1024) {
+   let Some(vlen)=rd32(&mut pos) else{return false};
+   let Some(vb)=bytes.get(pos..pos.checked_add(vlen as usize).unwrap_or(usize::MAX)) else{return false};
+   pos+=vlen as usize;
+   let Ok(vname)=core::str::from_utf8(vb) else{return false};
+   let Some(ty)=rd32(&mut pos) else{return false};
+   let Some(dlen)=rd32(&mut pos) else{return false};
+   if dlen>65536{return false}
+   let Some(db)=bytes.get(pos..pos.checked_add(dlen as usize).unwrap_or(usize::MAX)) else{return false};
+   pos+=dlen as usize;
+   entry.values.insert(String::from(vname),RegValue{ty,data:db.to_vec()});
+  }
+ }
+ true
+}
+
+fn reg_load_hives(keys:&mut BTreeMap<String,RegKey>) {
+ for prefix in ["hklm","hkcu"] {
+  if let Ok(bytes)=crate::fs::read_all(reg_hive_path(prefix)){
+   let _=reg_deserialize_hive(&bytes,keys);
+  }
+ }
+}
+
+fn reg_save_hive(p:&process::Process,prefix:&str) {
+ let data={
+  let g=p.windows32.lock();
+  let Some(st)=g.as_ref() else{return};
+  reg_serialize_hive(&st.reg_keys,prefix)
+ };
+ let fl=crate::fs::O_CREATE|crate::fs::O_TRUNC|crate::fs::O_WRITE;
+ if let Ok(f)=crate::fs::open_as(reg_hive_path(prefix),fl,p.uid,p.gid){
+  let _=f.write(&data);
+ }
+}
+
+fn reg_open_key_ex(p:&process::Process,hkey:u32,sub_ptr:u32,out:u32,wide:bool)->u32 {
+ if out==0{return 87}
+ let sub=if sub_ptr!=0{let Some(s)=read_cstr(p,sub_ptr,wide) else{return 87};s}else{String::new()};
+ let h={
+  let mut g=p.windows32.lock();
+  let Some(st)=g.as_mut() else{return 6};
+  let Some(base)=reg_base_path(st,hkey) else{return 6};
+  let full=reg_join(&base,&sub);
+  if !st.reg_keys.contains_key(&full){return 2}
+  let Some(next)=st.next_reg_handle.checked_add(4) else{return 8};
+  let h=st.next_reg_handle;
+  st.next_reg_handle=next;
+  st.reg_handles.insert(h,full);
+  h
+ };
+ if !p.space.lock().copy_out(out as u64,&h.to_le_bytes()){
+  if let Some(st)=p.windows32.lock().as_mut(){st.reg_handles.remove(&h);}
+  return 998;
+ }
+ 0
+}
+
+fn reg_query_value_ex(p:&process::Process,hkey:u32,vname_ptr:u32,ty_out:u32,data_out:u32,len_inout:u32,wide:bool)->u32 {
+ let vname=if vname_ptr!=0{let Some(s)=read_cstr(p,vname_ptr,wide) else{return 87};s.to_ascii_lowercase()}else{String::new()};
+ let val={
+  let g=p.windows32.lock();
+  let Some(st)=g.as_ref() else{return 6};
+  let Some(kpath)=reg_base_path(st,hkey) else{return 6};
+  let Some(key)=st.reg_keys.get(&kpath) else{return 6};
+  key.values.get(&vname).cloned()
+ };
+ let Some(val)=val else{return 2};
+ let mut sp=p.space.lock();
+ if ty_out!=0&&!sp.copy_out(ty_out as u64,&val.ty.to_le_bytes()){return 998}
+ let bytes:Vec<u8>=if !wide&&(val.ty==1||val.ty==2){
+  let u16s:Vec<u16>=val.data.chunks_exact(2).map(|c|u16::from_le_bytes([c[0],c[1]])).collect();
+  let s=String::from_utf16_lossy(&u16s);
+  let mut b=s.trim_end_matches('\0').as_bytes().to_vec();
+  b.push(0);
+  b
+ } else {val.data};
+ if len_inout!=0 {
+  let mut cap_b=[0u8;4];
+  if !sp.copy_in(len_inout as u64,&mut cap_b){return 998}
+  let cap=u32::from_le_bytes(cap_b) as usize;
+  if !sp.copy_out(len_inout as u64,&(bytes.len() as u32).to_le_bytes()){return 998}
+  if data_out!=0 {
+   if cap<bytes.len(){return 234}
+   if !sp.copy_out(data_out as u64,&bytes){return 998}
+  }
+ }
+ 0
+}
+
+fn reg_set_value_ex(p:&process::Process,hkey:u32,vname_ptr:u32,ty:u32,data_ptr:u32,cb:u32,wide:bool)->u32 {
+ let vname=if vname_ptr!=0{let Some(s)=read_cstr(p,vname_ptr,wide) else{return 87};s.to_ascii_lowercase()}else{String::new()};
+ let cb=(cb as u64).min(65536);
+ let raw=if cb>0&&data_ptr!=0{let Ok(b)=crate::syscall::copy_in(p,data_ptr as u64,cb) else{return 998};b}else{Vec::new()};
+ let data=if !wide&&(ty==1||ty==2){
+  let s=String::from_utf8_lossy(&raw);
+  reg_utf16_sz(s.trim_end_matches('\0'))
+ } else {raw};
+ let hive={
+  let mut g=p.windows32.lock();
+  let Some(st)=g.as_mut() else{return 6};
+  let Some(kpath)=reg_base_path(st,hkey) else{return 6};
+  let prefix=reg_hive_prefix(&kpath);
+  let Some(key)=st.reg_keys.get_mut(&kpath) else{return 6};
+  key.values.insert(vname,RegValue{ty,data});
+  prefix
+ };
+ if let Some(pr)=hive{reg_save_hive(p,pr);}
+ 0
+}
+
+fn reg_close_key(p:&process::Process,hkey:u32)->u32 {
+ if (0x8000_0000..=0x8000_0007).contains(&hkey){return 0}
+ let mut g=p.windows32.lock();
+ let Some(st)=g.as_mut() else{return 6};
+ if st.reg_handles.remove(&hkey).is_some(){0}else{6}
 }

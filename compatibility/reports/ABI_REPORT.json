@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-14T20:25:03.7060213Z",
+  "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib abi_verify --target-dir target/compat-abi",
+  "target_dir": "target/compat-abi",
+  "status": "PASSED",
+  "totals": {
+    "passed": 66,
+    "failed": 0,
+    "ignored": 0,
+    "suites_run": 8,
+    "suites_passed": 8
+  },
+  "suites": [
+    {
+      "filter": "abi_verify",
+      "exit_code": 0,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "filter": "pe::",
+      "exit_code": 0,
+      "passed": 15,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "filter": "linux_abi::",
+      "exit_code": 0,
+      "passed": 17,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "filter": "elf32::",
+      "exit_code": 0,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "filter": "dotnet_compat::",
+      "exit_code": 0,
+      "passed": 13,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "filter": "dx_compat::",
+      "exit_code": 0,
+      "passed": 11,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "filter": "drv_wdm::",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "filter": "drv_linux_kpi::",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    }
+  ]
+}

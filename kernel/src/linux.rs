@@ -539,15 +539,36 @@ fn mmap(p: &Process, addr: u64, len: u64, prot: u64, flags: u64, fd: u64, off: u
     // MAP_SHARED: pages shared with every other mapping of the same file / inherited anonymous object.
     let shared = if flags & SHARED != 0 { Some(if flags & ANON == 0 {
         let h = p.handles.lock().get(fd, RIGHT_READ).map_err(|_| EBADF)?;
-        let Object::File(file) = h.obj else { return Err(ENODEV) };
-        if file.node.is_dir() { return Err(ENODEV); }
-        if prot & PROT_W != 0 && (h.rights & RIGHT_WRITE == 0 || !file.writable) { return Err(EACCES); }
-        Some((crate::mm::page_cache::register(&file.node), off))
+        match &h.obj {
+            Object::File(file) => {
+                if file.node.is_dir() { return Err(ENODEV); }
+                if prot & PROT_W != 0 && (h.rights & RIGHT_WRITE == 0 || !file.writable) { return Err(EACCES); }
+                Some((crate::mm::page_cache::register(&file.node), off))
+            }
+            Object::Special(s) => {
+                let Some(drm) = s.as_any().downcast_ref::<DrmCard>() else { return Err(ENODEV); };
+                if prot & PROT_W != 0 && h.rights & RIGHT_WRITE == 0 { return Err(EACCES); }
+                let (node, rel_off) = drm.mmap_backing(off, len_al)?;
+                Some((crate::mm::page_cache::register(&node), rel_off))
+            }
+            _ => return Err(ENODEV),
+        }
     } else { None }) } else { None };
     let data = if flags & ANON == 0 && shared.is_none() {
         let h = p.handles.lock().get(fd, RIGHT_READ).map_err(|_| EBADF)?;
-        let Object::File(file) = h.obj else { return Err(ENODEV) };
-        Some(pread(&file, off, len as usize)?)
+        match &h.obj {
+            Object::File(file) => Some(pread(&file, off, len as usize)?),
+            Object::Special(s) => {
+                let Some(drm) = s.as_any().downcast_ref::<DrmCard>() else { return Err(ENODEV); };
+                let (node, rel_off) = drm.mmap_backing(off, len_al)?;
+                let fs::Kind::File(f) = &node.kind else { return Err(ENODEV); };
+                let d = f.lock();
+                let start = (rel_off as usize).min(d.bytes.len());
+                let end = start.saturating_add(len as usize).min(d.bytes.len());
+                Some(d.bytes[start..end].to_vec())
+            }
+            _ => return Err(ENODEV),
+        }
     } else { None };
     let compat32 = with(p, |s| s.compat32);
     let mut s = p.space.lock();
@@ -579,14 +600,46 @@ fn unsupported(p: &Process, n: u64) -> Result<u64, i64> {
     Err(ENOSYS)
 }
 
+const X32_SYSCALL_BIT: u64 = 0x4000_0000;
+
+/// Translate Linux x32 ABI syscall numbers (with `__X32_SYSCALL_BIT` stripped) to x86-64.
+fn translate_x32_syscall(raw: u64) -> Option<u64> {
+    if raw < 512 { return Some(raw); }
+    Some(match raw {
+        512 => 13,  // rt_sigaction
+        513 => 15,  // rt_sigreturn
+        514 => 16,  // ioctl
+        515 => 19,  // readv
+        516 => 20,  // writev
+        517 => 45,  // recvfrom
+        518 => 46,  // sendmsg
+        519 => 47,  // recvmsg
+        520 => 59,  // execve
+        528 => 295, // preadv
+        529 => 296, // pwritev
+        541 => 54,  // setsockopt
+        542 => 55,  // getsockopt
+        547 => 247, // waitid
+        _ => return None,
+    })
+}
+
 pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
     let compat = process::current().is_some_and(|p| p.linux.lock().as_ref().is_some_and(|s| s.compat32));
     if compat { return dispatch32(f); }
     dispatch64(f)
 }
 fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
-    let (n, a0, a1, a2, a3, a4, a5) = (f.rax, f.rdi, f.rsi, f.rdx, f.r10, f.r8, f.r9);
+    let (raw_n, a0, a1, a2, a3, a4, a5) = (f.rax, f.rdi, f.rsi, f.rdx, f.r10, f.r8, f.r9);
     let p = process::current().ok_or(-3)?;
+    let n = if raw_n & X32_SYSCALL_BIT != 0 {
+        match translate_x32_syscall(raw_n & !X32_SYSCALL_BIT) {
+            Some(mapped) => mapped,
+            None => return unsupported(&p, raw_n),
+        }
+    } else {
+        raw_n
+    };
     if let Some(r) = crate::linux_net::dispatch(&p, n, [a0, a1, a2, a3, a4, a5]) { return r; }
     match n {
         0 => { let d = read_fd(&p, a0 as u32 as u64, a2.min(MAX_IO) as usize)?; copy_out(&p, a1, &d)?; Ok(d.len() as u64) }
@@ -1614,10 +1667,135 @@ fn encode_itimerspec(interval_ns: u64, value_ns: u64) -> [u8; 32] {
     b[24..32].copy_from_slice(&(value_ns % 1_000_000_000).to_le_bytes());
     b
 }
+/// Per-fd owned DRM dumb buffer backed by an anonymous `fs::Node`.
+struct DrmDumbBuffer {
+    handle: u32,
+    offset: u64,
+    map_size: usize,
+    node: Arc<fs::Node>,
+}
+#[derive(Default)]
+struct DrmState {
+    next_handle: u32,
+    buffers: Vec<DrmDumbBuffer>,
+}
 /// Virtual `/dev/dri/card0` DRM character device (major 226, minor 0).
-struct DrmCard { nonblock: AtomicBool }
+struct DrmCard {
+    nonblock: AtomicBool,
+    state: crate::sync::SpinLock<DrmState>,
+}
 const DRM_IOCTL_GET_CAP: u64 = 0xc010_640c;
+const DRM_IOCTL_MODE_CREATE_DUMB: u64 = 0xc020_64b2;
+const DRM_IOCTL_MODE_MAP_DUMB: u64 = 0xc010_64b3;
+const DRM_IOCTL_MODE_DESTROY_DUMB: u64 = 0xc004_64b4;
 const DRM_CAP_DUMB_BUFFER: u64 = 1;
+const DRM_DUMB_MAX_BYTES: u64 = 32 * 1024 * 1024;
+const DRM_DUMB_MAX_BUFFERS: usize = 16;
+
+impl DrmCard {
+    fn new(nonblock: bool) -> Self {
+        Self {
+            nonblock: AtomicBool::new(nonblock),
+            state: crate::sync::SpinLock::new(DrmState { next_handle: 1, buffers: Vec::new() }),
+        }
+    }
+
+    fn mmap_backing(&self, off: u64, len_al: u64) -> Result<(Arc<fs::Node>, u64), i64> {
+        let st = self.state.lock();
+        for b in &st.buffers {
+            if let Some(rel) = off.checked_sub(b.offset) {
+                if rel.checked_add(len_al).is_some_and(|end| end <= b.map_size as u64) {
+                    return Ok((b.node.clone(), rel));
+                }
+            }
+        }
+        Err(EINVAL)
+    }
+
+    fn create_dumb(&self, p: &Process, arg: u64) -> Result<u64, i64> {
+        let mut buf = copy_in(p, arg, 32)?;
+        let height = u32::from_le_bytes(buf[0..4].try_into().unwrap());
+        let width = u32::from_le_bytes(buf[4..8].try_into().unwrap());
+        let bpp = u32::from_le_bytes(buf[8..12].try_into().unwrap());
+        if width == 0 || height == 0 || bpp == 0 || bpp % 8 != 0 { return Err(EINVAL); }
+        let pitch = (width as u64).checked_mul((bpp / 8) as u64).ok_or(EINVAL)?;
+        let pitch_u32 = u32::try_from(pitch).map_err(|_| EINVAL)?;
+        let size = pitch.checked_mul(height as u64).ok_or(EINVAL)?;
+        if size == 0 || size > DRM_DUMB_MAX_BYTES { return Err(ENOMEM); }
+        let map_size = ((size as usize).checked_add(4095).ok_or(ENOMEM)?) & !4095;
+        if (map_size as u64) > DRM_DUMB_MAX_BYTES { return Err(ENOMEM); }
+
+        if self.state.lock().buffers.len() >= DRM_DUMB_MAX_BUFFERS { return Err(ENOMEM); }
+        let node = fs::anon_file();
+        if let fs::Kind::File(f) = &node.kind {
+            let mut d = f.lock();
+            d.bytes.resize(map_size, 0);
+            d.size_hint = map_size;
+        }
+
+        let handle = {
+            let mut st = self.state.lock();
+            if st.buffers.len() >= DRM_DUMB_MAX_BUFFERS { return Err(ENOMEM); }
+            let mut h = st.next_handle.max(1);
+            while st.buffers.iter().any(|b| b.handle == h) {
+                h = h.wrapping_add(1).max(1);
+            }
+            st.next_handle = h.wrapping_add(1).max(1);
+            // 64 MiB stride per handle guarantees non-overlapping, page-aligned offsets.
+            let offset = (h as u64) << 26;
+            st.buffers.push(DrmDumbBuffer { handle: h, offset, map_size, node });
+            h
+        };
+
+        buf[16..20].copy_from_slice(&handle.to_le_bytes());
+        buf[20..24].copy_from_slice(&pitch_u32.to_le_bytes());
+        buf[24..32].copy_from_slice(&(map_size as u64).to_le_bytes());
+        if let Err(e) = copy_out(p, arg, &buf) {
+            let removed = {
+                let mut st = self.state.lock();
+                st.buffers.iter().position(|b| b.handle == handle).map(|i| st.buffers.remove(i))
+            };
+            if let Some(b) = removed { crate::mm::page_cache::invalidate(&b.node); }
+            return Err(e);
+        }
+        Ok(0)
+    }
+
+    fn map_dumb(&self, p: &Process, arg: u64) -> Result<u64, i64> {
+        let mut buf = copy_in(p, arg, 16)?;
+        let handle = u32::from_le_bytes(buf[0..4].try_into().unwrap());
+        let offset = self.state.lock().buffers.iter()
+            .find(|b| b.handle == handle)
+            .map(|b| b.offset)
+            .ok_or(ENOENT)?;
+        buf[4..8].fill(0);
+        buf[8..16].copy_from_slice(&offset.to_le_bytes());
+        copy_out(p, arg, &buf)?;
+        Ok(0)
+    }
+
+    fn destroy_dumb(&self, p: &Process, arg: u64) -> Result<u64, i64> {
+        let buf = copy_in(p, arg, 4)?;
+        let handle = u32::from_le_bytes(buf[0..4].try_into().unwrap());
+        let removed = {
+            let mut st = self.state.lock();
+            let pos = st.buffers.iter().position(|b| b.handle == handle).ok_or(ENOENT)?;
+            st.buffers.remove(pos)
+        };
+        crate::mm::page_cache::invalidate(&removed.node);
+        Ok(0)
+    }
+}
+
+impl Drop for DrmCard {
+    fn drop(&mut self) {
+        let buffers = core::mem::take(&mut self.state.lock().buffers);
+        for b in buffers {
+            crate::mm::page_cache::invalidate(&b.node);
+        }
+    }
+}
+
 impl crate::linux_tty::Special for DrmCard {
     fn read(&self, _p: &Process, _max: usize) -> Result<Vec<u8>, i64> { Err(EINVAL) }
     fn write(&self, _p: &Process, _data: &[u8]) -> Result<u64, i64> { Err(EINVAL) }
@@ -1626,17 +1804,20 @@ impl crate::linux_tty::Special for DrmCard {
     fn stat(&self) -> (u32, u64, u64) { (abi::S_IFCHR | 0o666, 226 << 8, 226) }
     fn name(&self) -> String { String::from("/dev/dri/card0") }
     fn ioctl(&self, p: &Process, req: u64, arg: u64) -> Result<u64, i64> {
-        if req == DRM_IOCTL_GET_CAP {
-            let mut buf = copy_in(p, arg, 16)?;
-            let cap = u64::from_le_bytes(buf[..8].try_into().unwrap());
-            // Dumb buffers are not implemented (CREATE_DUMB/MAP_DUMB/DESTROY_DUMB return ENOTTY),
-            // so report 0 for DRM_CAP_DUMB_BUFFER as well.
-            let val: u64 = if cap == DRM_CAP_DUMB_BUFFER { 0 } else { 0 };
-            buf[8..16].copy_from_slice(&val.to_le_bytes());
-            copy_out(p, arg, &buf)?;
-            return Ok(0);
+        match req {
+            DRM_IOCTL_GET_CAP => {
+                let mut buf = copy_in(p, arg, 16)?;
+                let cap = u64::from_le_bytes(buf[..8].try_into().unwrap());
+                let val: u64 = if cap == DRM_CAP_DUMB_BUFFER { 1 } else { 0 };
+                buf[8..16].copy_from_slice(&val.to_le_bytes());
+                copy_out(p, arg, &buf)?;
+                Ok(0)
+            }
+            DRM_IOCTL_MODE_CREATE_DUMB => self.create_dumb(p, arg),
+            DRM_IOCTL_MODE_MAP_DUMB => self.map_dumb(p, arg),
+            DRM_IOCTL_MODE_DESTROY_DUMB => self.destroy_dumb(p, arg),
+            _ => Err(ENOTTY),
         }
-        Err(ENOTTY)
     }
     fn as_any(&self) -> &dyn core::any::Any { self }
 }
@@ -1678,7 +1859,7 @@ fn open(p: &Process, dirfd: u64, pathp: u64, flags: u64, mode: u64) -> Result<u6
     }
     if path == "/dev/console" { return insert(Object::Console, tty_rights); }
     if let Some(d) = dev_of(&path) { return insert(Object::Dev(d), tty_rights); }
-    if path == "/dev/dri/card0" { return insert(Object::Special(Arc::new(DrmCard { nonblock: AtomicBool::new(flags & 0x800 != 0) })), tty_rights); }
+    if path == "/dev/dri/card0" { return insert(Object::Special(Arc::new(DrmCard::new(flags & 0x800 != 0))), tty_rights); }
     if path == "/dev/ptmx" || path == "/dev/pts/ptmx" { let m = crate::linux_tty::open_master(flags & 0x800 != 0)?; crate::kprintln!("HKOS_LINUX_PTY pid={} open pts={}", p.pid, m.pty.index); return insert(Object::Special(m), RIGHT_READ | RIGHT_WRITE); }
     if let Some(i) = crate::linux_tty::pty_index(&path) { let s = crate::linux_tty::open_slave(p, i, flags & 0x100 != 0, flags & 0x800 != 0)?; return insert(Object::Special(s), tty_rights); }
     let write = flags & (WRONLY | RDWR) != 0;

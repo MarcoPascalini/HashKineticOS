@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-14T19:27:38Z",
+  "generated_at": "2026-12-14T20:24:59Z",
   "node_count": 19,
   "edge_count": 17,
   "nodes": [
@@ -111,9 +111,9 @@
     {
       "id": "windows32-api",
       "inventory": "windows32-api.json",
-      "total_records": 82,
+      "total_records": 97,
       "verified": 0,
-      "partial": 82,
+      "partial": 97,
       "readiness": "PARTIAL"
     },
     {

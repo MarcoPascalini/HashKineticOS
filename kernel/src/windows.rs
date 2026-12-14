@@ -69,6 +69,7 @@ pub struct State {
     reg_keys: BTreeMap<String, RegKey>,
     reg_handles: BTreeMap<u64, String>,
     next_reg_handle: u64,
+    reg_loaded: bool,
     /// Vectored exception handlers: (handle, callback_addr).
     veh_handlers: Vec<(u64, u64)>,
     next_veh: u64,
@@ -295,13 +296,12 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
     let env = vec![("PATH".into(), "C:\\bin;C:\\usr\\bin".into()), ("USERPROFILE".into(), "C:\\home\\user".into()), ("HOMEDRIVE".into(), "C:".into()), ("HOMEPATH".into(), "\\home\\user".into()),
         ("TEMP".into(), "C:\\tmp".into()), ("TMP".into(), "C:\\tmp".into()), ("COMPUTERNAME".into(), "HKOS".into()), ("USERNAME".into(), "user".into()), ("OS".into(), "Windows_NT".into()),
         ("HKOS".into(), "1".into()), ("NUMBER_OF_PROCESSORS".into(), format!("{}", (crate::arch::percpu::ONLINE.load(core::sync::atomic::Ordering::Relaxed) as usize).max(1)))];
-    let mut reg_keys = default_registry();
-    reg_load_hives(&mut reg_keys);
+    let reg_keys = default_registry();
     Ok((f, State { libraries: Vec::new(), loader_busy: false, critical_sections: BTreeMap::new(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, heap_next: 0, heap_end: 0,
         heap_live: BTreeMap::new(), heap_free: Vec::new(), virt: BTreeMap::new(), cwd, tbase, cap, conts: BTreeMap::new(), argv, env, module_path,
         tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
-        reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000,
+        reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000, reg_loaded: false,
         veh_handlers: Vec::new(), next_veh: 1, apcs: BTreeMap::new(), addr_waiters: BTreeMap::new(),
         tls_callbacks, next_tls_index: 1, com_init: BTreeMap::new(),
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
@@ -975,6 +975,7 @@ fn default_registry() -> BTreeMap<String, RegKey> {
     m.insert("hklm\\software\\microsoft\\windows nt".into(), RegKey { values: BTreeMap::new() });
     m.insert("hklm\\software\\microsoft".into(), RegKey { values: BTreeMap::new() });
     m.insert("hklm\\software".into(), RegKey { values: BTreeMap::new() });
+    m.insert("hklm\\software\\wow6432node".into(), RegKey { values: BTreeMap::new() });
     m.insert("hklm\\software\\dotnet".into(), RegKey { values: BTreeMap::new() });
     m.insert("hklm\\system\\currentcontrolset\\control\\session manager\\environment".into(), RegKey { values: BTreeMap::new() });
     m.insert("hkcu\\environment".into(), RegKey { values: BTreeMap::new() });
@@ -1002,25 +1003,27 @@ fn reg_join(base: &str, sub: &str) -> String {
 }
 
 const REG_HIVE_MAGIC: &[u8; 8] = b"HKRG\x01\x00\x00\x00";
+const REG_HIVE_FILE: &str = "/home/.hkos/registry.hk";
+const KEY_WOW64_64KEY: u32 = 0x0100;
+const KEY_WOW64_32KEY: u32 = 0x0200;
 
-fn reg_hive_prefix(full: &str) -> Option<&'static str> {
-    if full == "hkcu" || full.starts_with("hkcu\\") { Some("hkcu") }
-    else if full == "hklm" || full.starts_with("hklm\\") { Some("hklm") }
-    else { None }
+fn reg_apply_wow64(full: String, sam: u32) -> String {
+    if (sam & KEY_WOW64_32KEY) != 0 && (sam & KEY_WOW64_64KEY) == 0 {
+        if let Some(rest) = full.strip_prefix("hklm\\software\\") {
+            if !rest.is_empty() && rest != "wow6432node" && !rest.starts_with("wow6432node\\") {
+                return format!("hklm\\software\\wow6432node\\{}", rest);
+            }
+        }
+    }
+    full
 }
 
-fn reg_hive_path(prefix: &str) -> &'static str {
-    if prefix == "hklm" { "/home/user/.hkos_reg_hklm.hive" } else { "/home/user/.hkos_reg_hkcu.hive" }
-}
-
-fn reg_serialize_hive(keys: &BTreeMap<String, RegKey>, prefix: &str) -> Vec<u8> {
+fn reg_serialize_hive(keys: &BTreeMap<String, RegKey>) -> Vec<u8> {
     let mut out = Vec::from(&REG_HIVE_MAGIC[..]);
-    let sub_prefix = format!("{}\\", prefix);
     let mut count = 0u32;
     let count_pos = out.len();
     out.extend_from_slice(&0u32.to_le_bytes());
     for (kpath, key) in keys {
-        if kpath != prefix && !kpath.starts_with(&sub_prefix) { continue; }
         if count >= 4096 { break; }
         let kb = kpath.as_bytes();
         out.extend_from_slice(&(kb.len() as u32).to_le_bytes());
@@ -1079,18 +1082,27 @@ fn reg_deserialize_hive(bytes: &[u8], out: &mut BTreeMap<String, RegKey>) -> boo
     true
 }
 
-fn reg_load_hives(keys: &mut BTreeMap<String, RegKey>) {
-    for prefix in ["hklm", "hkcu"] {
-        if let Ok(bytes) = crate::fs::read_all(reg_hive_path(prefix)) {
-            let _ = reg_deserialize_hive(&bytes, keys);
+fn reg_ensure_loaded(p: &Process) {
+    if with(p, |s| s.reg_loaded) { return; }
+    let bytes = crate::fs::read_all(REG_HIVE_FILE).ok();
+    with(p, |s| {
+        if s.reg_loaded { return; }
+        if let Some(ref b) = bytes {
+            let _ = reg_deserialize_hive(b, &mut s.reg_keys);
         }
-    }
+        s.reg_loaded = true;
+    });
 }
 
-fn reg_save_hive(p: &Process, prefix: &str) {
-    let data = with(p, |s| reg_serialize_hive(&s.reg_keys, prefix));
+fn reg_save_hive(p: &Process) {
+    let data = with(p, |s| reg_serialize_hive(&s.reg_keys));
+    if crate::fs::lookup("/home/.hkos").is_err() {
+        if crate::fs::mkdir_as("/home/.hkos", 0, 0).is_err() {
+            return;
+        }
+    }
     let fl = crate::fs::O_CREATE | crate::fs::O_TRUNC | crate::fs::O_WRITE;
-    if let Ok(f) = crate::fs::open_as(reg_hive_path(prefix), fl, p.uid, p.gid) {
+    if let Ok(f) = crate::fs::open_as(REG_HIVE_FILE, fl, 0, 0) {
         let _ = f.write(&data);
     }
 }
@@ -2841,12 +2853,14 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(if removed { 1 } else { 0 })
         }
         "RegOpenKeyExW" | "RegOpenKeyExA" => {
+            reg_ensure_loaded(p);
             let sub = if a[1] != 0 { cstr(p, a[1], w)? } else { String::new() };
+            let sam = a[3] as u32;
             let out = arg(p, f, 4)?;
             if out == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
             let res = with(p, |s| {
                 let base = reg_base_path(s, a[0])?;
-                let full = reg_join(&base, &sub);
+                let full = reg_apply_wow64(reg_join(&base, &sub), sam);
                 if !s.reg_keys.contains_key(&full) { return None; }
                 let h = s.next_reg_handle; s.next_reg_handle += 4;
                 s.reg_handles.insert(h, full);
@@ -2855,13 +2869,15 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             match res { Some(h) => { put64(p, out, h)?; Ok(0) } None => Ok(ERROR_FILE_NOT_FOUND as u64) }
         }
         "RegCreateKeyExW" | "RegCreateKeyExA" => {
+            reg_ensure_loaded(p);
             let sub = if a[1] != 0 { cstr(p, a[1], w)? } else { String::new() };
+            let sam = arg(p, f, 5)? as u32;
             let out = arg(p, f, 7)?;
             let disp = arg(p, f, 8)?;
             if out == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
             let res = with(p, |s| {
                 let base = reg_base_path(s, a[0])?;
-                let full = reg_join(&base, &sub);
+                let full = reg_apply_wow64(reg_join(&base, &sub), sam);
                 let existed = s.reg_keys.contains_key(&full);
                 if !existed {
                     let mut cur = String::new();
@@ -2872,19 +2888,19 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                     }
                 }
                 let h = s.next_reg_handle; s.next_reg_handle += 4;
-                let hive = if !existed { reg_hive_prefix(&full) } else { None };
                 s.reg_handles.insert(h, full);
-                Some((h, if existed { 2u32 } else { 1u32 }, hive))
+                Some((h, if existed { 2u32 } else { 1u32 }, !existed))
             });
             match res {
-                Some((h, d, hive)) => {
-                    if let Some(prefix) = hive { reg_save_hive(p, prefix); }
+                Some((h, d, created)) => {
+                    if created { reg_save_hive(p); }
                     put64(p, out, h)?; put32(p, disp, d)?; Ok(0)
                 }
                 None => Ok(ERROR_INVALID_HANDLE as u64),
             }
         }
         "RegQueryValueExW" | "RegQueryValueExA" => {
+            reg_ensure_loaded(p);
             let vname = if a[1] != 0 { cstr(p, a[1], w)?.to_ascii_lowercase() } else { String::new() };
             let ty_out = a[3];
             let data_out = arg(p, f, 4)?;
@@ -2911,6 +2927,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(0)
         }
         "RegGetValueW" => {
+            reg_ensure_loaded(p);
             let sub = if a[1] != 0 { cstr(p, a[1], true)? } else { String::new() };
             let vname = if a[2] != 0 { cstr(p, a[2], true)?.to_ascii_lowercase() } else { String::new() };
             let ty_out = arg(p, f, 4)?;
@@ -2934,6 +2951,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(0)
         }
         "RegSetValueExW" | "RegSetValueExA" => {
+            reg_ensure_loaded(p);
             let vname = if a[1] != 0 { cstr(p, a[1], w)?.to_ascii_lowercase() } else { String::new() };
             let ty = a[3] as u32;
             let data_ptr = arg(p, f, 4)?;
@@ -2943,51 +2961,52 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 let s = String::from_utf8_lossy(&raw);
                 reg_utf16_sz(s.trim_end_matches('\0'))
             } else { raw };
-            let hive = with(p, |s| {
+            let ok = with(p, |s| {
                 let kpath = reg_base_path(s, a[0])?;
-                let prefix = reg_hive_prefix(&kpath);
                 s.reg_keys.get_mut(&kpath)?.values.insert(vname, RegValue { ty, data });
-                Some(prefix)
+                Some(())
             });
-            if let Some(prefix) = hive {
-                if let Some(pr) = prefix { reg_save_hive(p, pr); }
+            if ok.is_some() {
+                reg_save_hive(p);
                 Ok(0)
             } else { Ok(ERROR_INVALID_HANDLE as u64) }
         }
         "RegDeleteValueW" | "RegDeleteValueA" => {
+            reg_ensure_loaded(p);
             let vname = if a[1] != 0 { cstr(p, a[1], w)?.to_ascii_lowercase() } else { String::new() };
-            let hive = with(p, |s| {
+            let ok = with(p, |s| {
                 let kpath = reg_base_path(s, a[0])?;
-                let prefix = reg_hive_prefix(&kpath);
                 s.reg_keys.get_mut(&kpath)?.values.remove(&vname)?;
-                Some(prefix)
+                Some(())
             });
-            if let Some(prefix) = hive {
-                if let Some(pr) = prefix { reg_save_hive(p, pr); }
+            if ok.is_some() {
+                reg_save_hive(p);
                 Ok(0)
             } else { Ok(ERROR_FILE_NOT_FOUND as u64) }
         }
         "RegDeleteKeyW" | "RegDeleteKeyA" => {
+            reg_ensure_loaded(p);
             let sub = if a[1] != 0 { cstr(p, a[1], w)? } else { String::new() };
-            let hive = with(p, |s| {
+            let ok = with(p, |s| {
                 let base = reg_base_path(s, a[0])?;
                 let full = reg_join(&base, &sub);
-                let prefix = reg_hive_prefix(&full);
                 s.reg_keys.remove(&full)?;
-                Some(prefix)
+                Some(())
             });
-            if let Some(prefix) = hive {
-                if let Some(pr) = prefix { reg_save_hive(p, pr); }
+            if ok.is_some() {
+                reg_save_hive(p);
                 Ok(0)
             } else { Ok(ERROR_FILE_NOT_FOUND as u64) }
         }
         "RegFlushKey" => {
+            reg_ensure_loaded(p);
             let kpath = with(p, |s| reg_base_path(s, a[0]));
-            let Some(kpath) = kpath else { return Ok(ERROR_INVALID_HANDLE as u64); };
-            if let Some(prefix) = reg_hive_prefix(&kpath) { reg_save_hive(p, prefix); }
+            if kpath.is_none() { return Ok(ERROR_INVALID_HANDLE as u64); }
+            reg_save_hive(p);
             Ok(0)
         }
         "RegEnumKeyExW" => {
+            reg_ensure_loaded(p);
             let idx = a[1] as usize;
             let name_ptr = a[2];
             let cch_ptr = a[3];
@@ -3011,6 +3030,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             }
         }
         "RegEnumValueW" => {
+            reg_ensure_loaded(p);
             let idx = a[1] as usize;
             let name_ptr = a[2];
             let cch_ptr = a[3];

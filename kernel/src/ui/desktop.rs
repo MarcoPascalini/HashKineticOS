@@ -1120,6 +1120,100 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         let entries = match explorer_entries(path) { Ok(v) => v, Err(e) => { self.open_text("Cannot open folder", format!("{}: {:?}", path, e)); return; } };
         if let Some(w) = self.windows.iter_mut().find(|w| w.id == id) { w.kind = Kind::Files { path: path.to_string(), entries, selected: 0 }; w.title = format!("Files - {}", path); }
     }
+    fn launch_detected_executable(&mut self, path: &str, fmt: hkos_kernel::compat_diag::DetectedFormat, uid: u32) {
+        let file_name = path.rsplit('/').next().unwrap_or(path);
+        let result = crate::fs::access(path, uid, uid, 5)
+            .map_err(|e| e.errno())
+            .and_then(|_| crate::process::spawn(path, b"", 0));
+        match result {
+            Ok(pid) => {
+                super::widgets::notify(
+                    "Application started",
+                    &format!("{} ({}) running as PID {}.", file_name, fmt.label(), pid),
+                );
+            }
+            Err(e) => {
+                super::sound::play(Sound::Error);
+                self.open_text(
+                    "Cannot run application",
+                    format!(
+                        "Detected format: {}\nPath: {}\n\nFailed to launch as user {}: error {}.",
+                        fmt.label(),
+                        path,
+                        uid,
+                        e
+                    ),
+                );
+                super::widgets::notify(
+                    "Cannot run application",
+                    &format!("{} ({}) failed: error {}.", file_name, fmt.label(), e),
+                );
+            }
+        }
+    }
+    fn open_deb_in_software_home(&mut self, path: &str, size_bytes: usize) {
+        let file_name = path.rsplit('/').next().unwrap_or(path);
+        if !self.software_store.browse(None, false, "").iter().any(|l| l.id == path) {
+            self.software_store.add_listing(hkos_kernel::software_home::StoreListing {
+                id: String::from(path),
+                name: String::from(file_name),
+                version: String::from("local .deb"),
+                source: hkos_kernel::software_home::StoreSource::LinuxRepo,
+                price: hkos_kernel::software_home::PriceModel::Free,
+                size_kb: (size_bytes as u64 / 1024).max(1),
+                category: String::from("Debian Package"),
+            });
+        }
+        self.store_query = String::from(file_name);
+        self.open(Kind::SoftwareHome);
+        super::widgets::notify(
+            "Debian package (.deb)",
+            &format!("Review {} in Software Home before installing.", file_name),
+        );
+    }
+    fn open_compat_diagnostic_notice(&mut self, path: &str, fmt: hkos_kernel::compat_diag::DetectedFormat) {
+        use hkos_kernel::compat_diag::{CompatDiagnostic, DetectedFormat, FailureKind, Severity};
+        let (detail, remediation) = match fmt {
+            DetectedFormat::MSI_OLE2 => (
+                "Windows Installer package (MSI / OLE2 compound file) cannot be executed directly.",
+                "Requires Windows Installer (msiexec) and OLE2 structured-storage extraction support.",
+            ),
+            DetectedFormat::MSIX_ZIP => (
+                "Windows App Package or ZIP archive (MSIX/ZIP) cannot be executed directly.",
+                "Requires MSIX/APPX package installer support, or extract with a ZIP archive tool if it is a standard archive.",
+            ),
+            DetectedFormat::RPM => (
+                "Red Hat / Fedora RPM package cannot be executed directly.",
+                "Requires RPM package manager (rpm/dnf) and CPIO payload support; HKOS currently supports Debian (.deb) packages via Software Home and hk.",
+            ),
+            DetectedFormat::AppImage => (
+                "Linux AppImage bundle cannot be executed directly.",
+                "Requires FUSE / SquashFS userspace mount support (or --appimage-extract) to unpack and run the bundled application.",
+            ),
+            DetectedFormat::PE_CLR => (
+                ".NET / CLR managed Windows executable (PE/CLR) cannot be executed directly.",
+                "Requires a .NET / CLR managed runtime (Mono or .NET Runtime) in addition to Win32 PE loading.",
+            ),
+            _ => (
+                "Unsupported binary or package format cannot be executed directly.",
+                "Install or enable the required runtime/installer support for this format.",
+            ),
+        };
+        let diag = CompatDiagnostic::new(FailureKind::MissingRuntime, Severity::Warning, fmt.label(), detail)
+            .with_remediation(remediation);
+        let file_name = path.rsplit('/').next().unwrap_or(path);
+        let body = format!(
+            "File: {}\nDetected format: {}\nDiagnostic: {} ({:?})\n\n{}\n\nRequired runtime / installer support:\n{}",
+            path,
+            diag.component,
+            diag.kind.as_str(),
+            diag.severity,
+            diag.detail,
+            diag.remediation.as_deref().unwrap_or("No remediation available.")
+        );
+        self.open_text(&format!("Compatibility Notice - {}", file_name), body);
+        super::widgets::notify("Compatibility notice", &format!("{}: {}", file_name, diag.component));
+    }
     fn view_file(&mut self, path: &str) {
         let uid = session_uid();
         let result = crate::fs::open_as(path, 0, uid, uid).and_then(|f| {
@@ -1131,6 +1225,29 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         let data = match result { Ok(v) => v, Err(e) => { self.open_text("Cannot open file", format!("{}: {:?}", path, e)); return; } };
         let truncated = data.len() > 16384;
         let slice = &data[..data.len().min(16384)];
+        let fmt = hkos_kernel::compat_diag::detect_format(slice);
+        match fmt {
+            hkos_kernel::compat_diag::DetectedFormat::PE32
+            | hkos_kernel::compat_diag::DetectedFormat::PE32Plus
+            | hkos_kernel::compat_diag::DetectedFormat::ELF64
+            | hkos_kernel::compat_diag::DetectedFormat::ELF32 => {
+                self.launch_detected_executable(path, fmt, uid);
+                return;
+            }
+            hkos_kernel::compat_diag::DetectedFormat::DEB_AR => {
+                self.open_deb_in_software_home(path, data.len());
+                return;
+            }
+            hkos_kernel::compat_diag::DetectedFormat::MSI_OLE2
+            | hkos_kernel::compat_diag::DetectedFormat::MSIX_ZIP
+            | hkos_kernel::compat_diag::DetectedFormat::RPM
+            | hkos_kernel::compat_diag::DetectedFormat::AppImage
+            | hkos_kernel::compat_diag::DetectedFormat::PE_CLR => {
+                self.open_compat_diagnostic_notice(path, fmt);
+                return;
+            }
+            _ => {}
+        }
         let mut body = if slice.iter().take(512).all(|&b| b == b'\n' || b == b'\t' || (0x20..0x7f).contains(&b)) { String::from_utf8_lossy(slice).into_owned() }
             else { format!("{} is a binary file.\nPreview limited to 16 KiB. Run supported programs from the Terminal.", path) };
         if truncated { body.push_str("\n\n[Quick preview truncated at 16 KiB — open in Terminal for full file]"); }

@@ -1,10 +1,10 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-14T19:27:38Z",
-  "total_records": 1238,
+  "generated_at": "2026-12-14T20:25:00Z",
+  "total_records": 1253,
   "status_totals": {
     "IMPLEMENTED_VERIFIED": 0,
-    "IMPLEMENTED_PARTIAL": 1038,
+    "IMPLEMENTED_PARTIAL": 1053,
     "PROTOTYPE_ONLY": 139,
     "STUBBED": 12,
     "BLOCKED_EXTERNAL": 13,
@@ -177,10 +177,10 @@
     },
     {
       "file": "windows32-api.json",
-      "total_records": 82,
+      "total_records": 97,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 82,
+        "IMPLEMENTED_PARTIAL": 97,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,

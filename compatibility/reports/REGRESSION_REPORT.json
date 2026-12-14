@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-14T20:25:05.2352100Z",
+  "status": "PASSED",
+  "totals": {
+    "passed": 27,
+    "failed": 0,
+    "ignored": 0,
+    "suites_run": 2,
+    "suites_passed": 2
+  },
+  "suites": [
+    {
+      "name": "tools/kernel-regressions",
+      "command": "cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib -- --test-threads=1",
+      "exit_code": 0,
+      "passed": 18,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "name": "kernel compat_mgr",
+      "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib -- compat_mgr::",
+      "exit_code": 0,
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    }
+  ]
+}
