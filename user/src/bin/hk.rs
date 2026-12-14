@@ -315,7 +315,11 @@ fn resolve(st: Vec<debpkg::Stanza>, db: &hkdb::Db, names: &[&str]) -> Result<Vec
     if names.iter().any(|n| !programs::name_ok(n)) { return Err(String::from("invalid package name")); }
     let idx = hkpkg::Index::for_arch(st, ARCH);
     let inst = hkpkg::Installed::from_versions(&db.versions());
-    hkpkg::plan(&idx, names, &inst).map_err(|e| match e {
+    let mut req: Vec<&str> = names.to_vec();
+    if !names.is_empty() && !db.pkgs.contains_key("libcom-err2") && idx.has("libcom-err2") && !req.contains(&"libcom-err2") {
+        req.push("libcom-err2");
+    }
+    hkpkg::plan(&idx, &req, &inst).map_err(|e| match e {
         hkpkg::ResolveError::NotFound(n) => format!("no package named '{}' (try 'hk search')", n),
         hkpkg::ResolveError::Unsatisfiable(n) => format!("cannot satisfy dependencies of '{}'", n),
         hkpkg::ResolveError::Conflict(a, b) => format!("'{}' conflicts with '{}'", a, b),

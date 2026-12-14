@@ -161,6 +161,8 @@ pub struct Index { pkgs: BTreeMap<String, Vec<Stanza>>, provides: BTreeMap<Strin
 impl Index {
     /// All stanzas, any architecture.
     pub fn new(stanzas: Vec<Stanza>) -> Index { Self::build(stanzas, None) }
+    /// Whether `name` is present in the package index.
+    pub fn has(&self, name: &str) -> bool { self.pkgs.contains_key(name) }
     /// Only stanzas for `arch` or `Architecture: all` (stanzas without Architecture are dropped).
     pub fn for_arch(stanzas: Vec<Stanza>, arch: &str) -> Index { Self::build(stanzas, Some(arch)) }
     fn build(stanzas: Vec<Stanza>, arch: Option<&str>) -> Index {

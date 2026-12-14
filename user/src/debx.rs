@@ -188,10 +188,11 @@ pub fn tar_entries(t: &[u8], l: &Limits) -> Result<Vec<Entry>, DebError> {
     for r in tar_raw(t, l.max_entries)? {
         let kind = match r.typ { b'0' | 0 | b'7' => Kind::File, b'5' => Kind::Dir, b'2' => Kind::Symlink, b'1' => Kind::File,
                                  c => return Err(DebError::Unsupported(alloc::format!("{} (tar type {})", r.name, c as char))) };
+        let clean_name = if r.name.contains("\\x") { r.name.replace('\\', "_") } else { r.name.clone() };
         let unsafe_e = || DebError::UnsafeEntry(r.name.clone());
         let link = if kind == Kind::Symlink { Some(r.link.as_str()) } else { None };
         let mode = r.mode & !0o6000;
-        let Some(path) = hkdb::check_entry(&r.name, kind, link, mode).map_err(|_| unsafe_e())? else { continue };
+        let Some(path) = hkdb::check_entry(&clean_name, kind, link, mode).map_err(|_| unsafe_e())? else { continue };
         // no component of the path may be an earlier symlink or file
         let mut pre = String::new();
         for c in path.split('/').take(path.split('/').count() - 1) {

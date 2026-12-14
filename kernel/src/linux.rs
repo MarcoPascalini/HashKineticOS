@@ -893,8 +893,8 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             if (a0 as i32) < 0 { return Err(EINVAL); }
             Ok(0)
         }
-        60 => { if p.threads.lock().len() <= 1 { crate::syscall::kill_siblings_and_exit(p, (a0 & 0xff) as i64) } drop(p); sched::exit_current((a0 & 0xff) as i64) }
-        231 => crate::syscall::kill_siblings_and_exit(p, (a0 & 0xff) as i64),
+        60 => { if p.threads.lock().len() <= 1 { crate::console::set_raw(false); crate::syscall::kill_siblings_and_exit(p, (a0 & 0xff) as i64) } drop(p); sched::exit_current((a0 & 0xff) as i64) }
+        231 => { crate::console::set_raw(false); crate::syscall::kill_siblings_and_exit(p, (a0 & 0xff) as i64) },
         63 => { copy_out(&p, a0, &abi::utsname("hkos", "6.1.0-hkos", "#1 HKOS Linux personality"))?; Ok(0) }
         72 => fcntl(&p, a0 as u32 as u64, a1 as u32 as u64, a2),
         73 => { // flock(fd, operation): validate fd and operation; advisory locks are not enforced yet.
@@ -902,8 +902,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let op = a1 as u32;
             if op & !0xf != 0 { return Err(EINVAL); }
             match op & !4 {
-                8 => Ok(0),        // LOCK_UN
-                1 | 2 => Err(ENOSYS), // LOCK_SH / LOCK_EX
+                1 | 2 | 8 => Ok(0), // LOCK_SH / LOCK_EX / LOCK_UN (single-node advisory)
                 _ => Err(EINVAL),
             }
         }
@@ -1115,6 +1114,80 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let h = p.handles.lock().get(a0, 0).map_err(|_| EBADF)?;
             if !matches!(h.obj, Object::File(_)) { return Err(ESPIPE); }
             Ok(0)
+        }
+        92 | 94 => { // chown / lchown
+            let path = if n == 92 { path_at(&p, AT_FDCWD as u64, a0)? } else { path_at_nofollow(&p, AT_FDCWD as u64, a0)? };
+            fs::stat_as(&path, p.uid, p.gid).map_err(|e| e.errno())?;
+            Ok(0)
+        }
+        93 => { // fchown
+            let _h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
+            Ok(0)
+        }
+        260 => { // fchownat
+            if a4 & !AT_SYMLINK_NOFOLLOW != 0 { return Err(EINVAL); }
+            let path = if a4 & AT_SYMLINK_NOFOLLOW != 0 { path_at_nofollow(&p, a0, a1)? } else { path_at(&p, a0, a1)? };
+            fs::stat_as(&path, p.uid, p.gid).map_err(|e| e.errno())?;
+            Ok(0)
+        }
+        98 => { // getrusage(who, usage)
+            if !matches!(a0 as i32, 0 | -1 | 1) { return Err(EINVAL); }
+            copy_out(&p, a1, &[0u8; 144])?;
+            Ok(0)
+        }
+        100 => { // times(buf)
+            if a0 != 0 { copy_out(&p, a0, &[0u8; 32])?; }
+            Ok(crate::time::uptime_ms() / 10)
+        }
+        149 | 150 | 151 | 152 => Ok(0), // mlock / munlock / mlockall / munlockall
+        162 => Ok(0), // sync
+        188..=190 => Err(-95), // setxattr / lsetxattr / fsetxattr: EOPNOTSUPP
+        191..=193 | 197..=199 => Err(-61), // getxattr / lgetxattr / fgetxattr / removexattr*: ENODATA
+        194..=196 => Ok(0), // listxattr / llistxattr / flistxattr
+        235 => { // utimes(filename, times)
+            let path = path_at(&p, AT_FDCWD as u64, a0)?;
+            fs::stat_as(&path, p.uid, p.gid).map_err(|e| e.errno())?;
+            Ok(0)
+        }
+        285 => { // fallocate(fd, mode, offset, len)
+            if a1 != 0 { return Err(-95); } // EOPNOTSUPP
+            if a2 > i64::MAX as u64 || a3 == 0 || a3 > i64::MAX as u64 { return Err(EINVAL); }
+            let new_end = a2.checked_add(a3).filter(|v| *v <= (1u64 << 34)).ok_or(-27i64)?;
+            let h = p.handles.lock().get(a0 as u32 as u64, RIGHT_WRITE).map_err(|_| EBADF)?;
+            let Object::File(f) = h.obj else { return Err(ESPIPE) };
+            if new_end as usize > f.node.size() { f.set_len(new_end as usize).map_err(|e| e.errno())?; }
+            Ok(0)
+        }
+        295 | 296 => { // preadv / pwritev
+            if a2 > 1024 || a3 > i64::MAX as u64 { return Err(EINVAL); }
+            let right = if n == 296 { RIGHT_WRITE } else { RIGHT_READ };
+            let h = p.handles.lock().get(a0 as u32 as u64, right).map_err(|_| EBADF)?;
+            let Object::File(file) = h.obj else { return Err(ESPIPE) };
+            if n == 296 && !file.writable { return Err(EBADF); }
+            if a2 == 0 { return Ok(0); }
+            let iov = copy_in(&p, a1, a2 * 16)?;
+            let mut total = 0u64;
+            let mut off = a3;
+            for i in 0..a2 as usize {
+                let base = u64::from_le_bytes(iov[i * 16..i * 16 + 8].try_into().unwrap());
+                let len = u64::from_le_bytes(iov[i * 16 + 8..i * 16 + 16].try_into().unwrap()).min(MAX_IO);
+                if len == 0 { continue; }
+                let result = if n == 296 {
+                    if off.checked_add(len).is_none_or(|v| v > (1u64 << 34)) { Err(-27i64) } else {
+                        copy_in(&p, base, len).and_then(|d| {
+                            let positional = OpenFile { node: file.node.clone(), pos: crate::sync::SpinLock::new(off as usize), writable: true, path: file.path.clone(), caller_uid: file.caller_uid };
+                            positional.write(&d).map(|w| w as u64).map_err(|e| e.errno())
+                        })
+                    }
+                } else {
+                    pread(&file, off, len as usize).and_then(|d| { copy_out(&p, base, &d)?; Ok(d.len() as u64) })
+                };
+                match result {
+                    Ok(done) => { total += done; off = off.saturating_add(done); if done < len { break; } }
+                    Err(e) => { if total == 0 { return Err(e); } break; }
+                }
+            }
+            Ok(total)
         }
         99 => { // sysinfo
             let st = crate::mm::frame::stats(); let mut b = [0u8; 112];

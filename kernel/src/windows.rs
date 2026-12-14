@@ -1529,7 +1529,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 Ok(Err(need)) => Ok(need), Err(_) => fail(p, 998, 0),
             }
         }
-        "GetTempPathA" | "GetTempPathW" => {
+        "GetTempPathA" | "GetTempPathW" | "GetTempPath2A" | "GetTempPath2W" => {
             if crate::fs::lookup("/tmp").is_err() { let _ = crate::fs::mkdir_as("/tmp", p.uid, p.gid); }
             match put_str(p, a[1], a[0] & 0xffff_ffff, "C:\\tmp\\", w) { Ok(Ok(n)) => Ok(n), Ok(Err(need)) => Ok(need), Err(_) => fail(p, 998, 0) }
         }
@@ -1756,6 +1756,21 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "GetCurrentProcess" => Ok(u64::MAX), "GetCurrentThread" => Ok(u64::MAX - 1),
         "GetProcessId" => if a[0] == u64::MAX { Ok(p.pid) } else { fail(p, ERROR_INVALID_HANDLE, 0) },
         "IsDebuggerPresent" => Ok(0),
+        "CheckRemoteDebuggerPresent" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            copy_out(p, a[1], &0u32.to_le_bytes())?;
+            Ok(1)
+        }
+        "GetFinalPathNameByHandleA" | "GetFinalPathNameByHandleW" => {
+            let Ok(h) = p.handles.lock().get(a[0], 0) else { return fail(p, ERROR_INVALID_HANDLE, 0); };
+            let Object::File(f) = h.obj else { return fail(p, ERROR_INVALID_HANDLE, 0); };
+            let wp = if (a[3] & 0xf) == 8 { f.path.replace('/', "\\") } else { format!("\\\\?\\C:{}", f.path.replace('/', "\\")) };
+            match put_str(p, a[1], a[2] & 0xffff_ffff, &wp, w) {
+                Ok(Ok(n)) => Ok(n),
+                Ok(Err(need)) => Ok(need),
+                Err(_) => fail(p, 998, 0),
+            }
+        }
         "OutputDebugStringA" | "OutputDebugStringW" => { let s = cstr(p, a[0], w)?; crate::kprintln!("HKOS_WIN_DEBUG pid={} {}", p.pid, s.trim_end()); Ok(0) }
         "GetTickCount" => Ok(crate::time::uptime_ms() & 0xffff_ffff), "GetTickCount64" => Ok(crate::time::uptime_ms()),
         "Sleep" | "SleepEx" => {

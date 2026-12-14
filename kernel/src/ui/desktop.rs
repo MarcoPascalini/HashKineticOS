@@ -92,7 +92,7 @@ struct Overview { goal: String, rename: Option<(usize, String)>, drag: Option<(u
 enum Ov { Goal, Organize, Tile(usize), Name(usize), Win(usize, usize), Close }
 
 #[derive(Clone)]
-enum ContextAction { Open(String, bool), Run(String), Properties(String), Refresh(u32, String), Computer, Resolution, Settings, ChangeTheme, Terminal, ProcessManager, Icon(Icon), Close(u32), DriveInfo(usize), DetachDrive(hkos_kernel::drive_letters::Volume), Copy(String), Paste(u32, String), NewFolder(u32, String), Delete(u32, String, String, bool), Minimize(u32), SystemInfo, Network, Duplicate(u32, String, String), MoveFile(u32, String), NetworkInfo, SelectParent(u32, String), Transfers, PauseTransfers, ResumeTransfers, CancelTransfers }
+enum ContextAction { Open(String, bool), Run(String), Properties(String), Refresh(u32, String), Computer, Resolution, Settings, ChangeTheme, Terminal, ProcessManager, Icon(Icon), NewWindow(u32), Close(u32), DriveInfo(usize), DetachDrive(hkos_kernel::drive_letters::Volume), Copy(String), Paste(u32, String), NewFolder(u32, String), Delete(u32, String, String, bool), Minimize(u32), SystemInfo, Network, Duplicate(u32, String, String), MoveFile(u32, String), NetworkInfo, SelectParent(u32, String), Transfers, PauseTransfers, ResumeTransfers, CancelTransfers }
 struct ContextMenu { x: i32, y: i32, row_h: i32, selected: usize, items: Vec<(&'static str, ContextAction)> }
 fn session_uid() -> u32 { crate::process::SESSION_UID.load(Ordering::Relaxed) }
 fn explorer_entries(path: &str) -> Result<Vec<(String, bool, usize)>, crate::fs::FsError> {
@@ -276,7 +276,7 @@ impl Desktop {
     }
 
     fn open(&mut self, kind: Kind) {
-        let (title, w, h) = match &kind {
+        let (_title, _w, _h) = match &kind {
             Kind::Terminal => ("Kinetic Terminal".to_string(), 760, 460),
             Kind::SysInfo => ("My Computer - System Information".to_string(), 680, 470),
             Kind::Files { path, .. } => (format!("Files - {}", path), 520, 400),
@@ -298,6 +298,26 @@ impl Desktop {
         if let Some(i) = self.windows.iter().position(|w| w.kind == kind || (matches!(kind, Kind::Terminal) && matches!(w.kind, Kind::Terminal)) || (matches!(kind, Kind::Settings { .. }) && matches!(w.kind, Kind::Settings { .. })) || (matches!(kind, Kind::Network { .. }) && matches!(w.kind, Kind::Network { .. })) || (matches!(kind, Kind::TaskMgr { .. }) && matches!(w.kind, Kind::TaskMgr { .. }))) {
             let mut win = self.windows.remove(i); win.minimized = false; self.windows.push(win); self.dirty = true; return;
         }
+        self.open_new(kind);
+    }
+    fn open_new(&mut self, kind: Kind) {
+        let (title, w, h) = match &kind {
+            Kind::Terminal => ("Kinetic Terminal".to_string(), 760, 460),
+            Kind::Files { path, .. } => (format!("Files - {}", path), 700, 440),
+            Kind::ThisPc { .. } => ("My Computer".to_string(), 700, 460),
+            Kind::SysInfo => ("Computer properties".to_string(), 620, 480),
+            Kind::Text { .. } => ("Details".to_string(), 580, 420),
+            Kind::Updates { .. } => ("Software Updates".to_string(), 680, 480),
+            Kind::Installer => ("Install HashKineticOS".to_string(), 820, 540),
+            Kind::Settings { .. } => ("Settings".to_string(), 600, 650),
+            Kind::Network { .. } => ("My Network".to_string(), 720, 670),
+            Kind::Win32 { .. } => ("Windows program".to_string(), 644, 420 + TITLE_H + 8),
+            Kind::TaskMgr { .. } => ("Task Manager".to_string(), 640, 480),
+            Kind::Programs => ("Add/Remove Programs".to_string(), 780, 640),
+            Kind::SupportUs => ("Support Us".to_string(), 620, 440),
+            Kind::SoftwareHome => ("Software Home".to_string(), 760, 520),
+            Kind::MediaPlayer => ("YouTube Music".to_string(), 640, 420),
+        };
         let n = self.windows.len() as i32;
         let (w, h) = (w.min(self.w - 40), h.min(self.h - TASKBAR_H - 40));
         let x = (140 + n * 28).min(self.w - w); let y = (40 + n * 28).min(self.h - TASKBAR_H - h);
@@ -431,9 +451,13 @@ impl Desktop {
                 }
                 self.open(Kind::Installer);
             }
-            App::Terminal => self.open(Kind::Terminal),
+            App::Terminal => self.open_new(Kind::Terminal),
             App::Documents => self.open_files("/home/user/Documents"),
-            App::Files => self.open_files("/"),
+            App::Files => {
+                if let Ok(v) = explorer_entries("/") {
+                    self.open_new(Kind::Files { path: "/".to_string(), entries: v, selected: 0 });
+                } else { self.open_files("/"); }
+            },
             App::SystemInfo => self.open(Kind::SysInfo),
             App::Settings => self.open(Kind::Settings { row: 0 }),
             App::BootLog => { let body = boot_log_report(); self.open_text("System Logs", body); }
@@ -651,6 +675,11 @@ Chromium rendering is not available yet.".into()); },
             ContextAction::Terminal => self.open(Kind::Terminal),
             ContextAction::ProcessManager => self.launch(App::TaskManager),
             ContextAction::Icon(i) => self.open_icon(i),
+            ContextAction::NewWindow(id) => {
+                if let Some(kind) = self.windows.iter().find(|w| w.id == id).map(|w| w.kind.clone()) {
+                    self.open_new(kind);
+                }
+            },
             ContextAction::Close(id) => self.close(id),
             ContextAction::Minimize(id) => { if let Some(w) = self.windows.iter_mut().find(|w| w.id == id) { w.minimized = true; } },
             ContextAction::Copy(p) => { self.file_clipboard = Some((session_uid(), p)); },
@@ -709,7 +738,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
     fn right_click(&mut self, x: i32, y: i32) {
         self.start_open = false; self.context = None; self.drag = None; self.file_drag = None;
         let mut items = Vec::new();
-        if let Some((_,Tb::Win(id))) = self.taskbar_layout().into_iter().find(|(r,t)| matches!(t,Tb::Win(_)) && inside(*r,x,y)) { items.push(("Close window",ContextAction::Close(id))); items.push(("Process Manager",ContextAction::ProcessManager)); } else if let Some(i) = self.window_at(x,y) {
+        if let Some((_,Tb::Win(id))) = self.taskbar_layout().into_iter().find(|(r,t)| matches!(t,Tb::Win(_)) && inside(*r,x,y)) { items.push(("New window",ContextAction::NewWindow(id))); items.push(("Close window",ContextAction::Close(id))); items.push(("Process Manager",ContextAction::ProcessManager)); } else if let Some(i) = self.window_at(x,y) {
             let w = &self.windows[i]; let id = w.id; let ry = y-w.y;
             if let Kind::Win32 { pid, hwnd } = w.kind { if ry >= TITLE_H { crate::win_user::right_click(pid,hwnd,x-w.x-2,ry-TITLE_H); return; } }
             match &w.kind {
