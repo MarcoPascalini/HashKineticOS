@@ -319,6 +319,8 @@ pub fn input(b: u8) {
 /// Foreground process group of the console when a Linux shell controls it (0 = none), and the
 /// job-control signal typed for it (^C = SIGINT, ^Z = SIGTSTP, ^\\ = SIGQUIT), sent from task context.
 pub static FG_PGRP: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+/// Session ID of the Linux session that owns the console as its controlling TTY (0 = unowned).
+pub static CONTROLLING_SID: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 pub static JOB_SIGNAL: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 pub fn input_count() -> usize { INPUT.lock().ready.len() }
 pub fn has_input() -> bool { input_count() != 0 }

@@ -1,0 +1,529 @@
+# Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+<#
+.SYNOPSIS
+    Scans HKOS2 kernel sources and generates all 19 compatibility inventory JSON files
+    conforming to compatibility/schemas/api-record.schema.json.
+#>
+[CmdletBinding()]
+param(
+    [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot)
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$InventoryDir = Join-Path $PSScriptRoot 'inventory'
+if (-not (Test-Path -LiteralPath $InventoryDir)) {
+    New-Item -ItemType Directory -Path $InventoryDir -Force | Out-Null
+}
+
+function Read-SourceLines {
+    param([string]$RelPath)
+    $full = Join-Path $RepoRoot $RelPath
+    if (-not (Test-Path -LiteralPath $full)) {
+        throw "Required source file missing: $RelPath ($full)"
+    }
+    return [System.IO.File]::ReadAllLines($full)
+}
+
+function Read-SourceText {
+    param([string]$RelPath)
+    $full = Join-Path $RepoRoot $RelPath
+    if (-not (Test-Path -LiteralPath $full)) {
+        throw "Required source file missing: $RelPath ($full)"
+    }
+    return [System.IO.File]::ReadAllText($full)
+}
+
+function New-ApiRecord {
+    param(
+        [Parameter(Mandatory)][string]$Id,
+        [Parameter(Mandatory)][ValidateSet('windows','linux','directx','dotnet')][string]$Platform,
+        [Parameter(Mandatory)][ValidateSet('x86','x86_64','x32','wow64','arch_independent')][string]$Architecture,
+        [Parameter(Mandatory)][string]$Module,
+        [Parameter(Mandatory)][string]$Symbol,
+        [Parameter(Mandatory)][ValidateSet(
+            'win32_api','crt_api','win32k_api','nt_syscall','wow64_thunk',
+            'com_api','winrt_api','driver_contract','directx_contract',
+            'dotnet_contract','linux_syscall','linux_ioctl','linux_kpi',
+            'glibc_api','userspace_contract'
+        )][string]$SymbolType,
+        [Parameter(Mandatory)][ValidateSet('P0','P1','P2','P3')][string]$Priority,
+        [Parameter(Mandatory)][ValidateSet(
+            'IMPLEMENTED_VERIFIED','IMPLEMENTED_PARTIAL','PROTOTYPE_ONLY',
+            'STUBBED','BLOCKED_EXTERNAL','UNIMPLEMENTED'
+        )][string]$Status,
+        [Parameter(Mandatory)][string[]]$ImplementationFiles,
+        [Parameter(Mandatory)][string[]]$ImplementationSymbols,
+        [bool]$AbiVerified = $false,
+        [bool]$SemanticBehaviorVerified = $false,
+        [bool]$SecurityVerified = $false,
+        [bool]$ConcurrencyVerified = $false,
+        [bool]$IntegrationVerified = $false,
+        [bool]$RealWorldVerified = $false
+    )
+    $cleanId = ($Id.ToUpperInvariant() -replace '[^A-Z0-9_-]', '_')
+    if ($cleanId.Length -lt 3) { $cleanId = "REC_$cleanId" }
+    return [ordered]@{
+        id                         = $cleanId
+        platform                   = $Platform
+        architecture               = $Architecture
+        module                     = $Module
+        symbol                     = $Symbol
+        symbol_type                = $SymbolType
+        priority                   = $Priority
+        status                     = $Status
+        implementation_files       = @($ImplementationFiles)
+        implementation_symbols     = @($ImplementationSymbols)
+        abi_verified               = $AbiVerified
+        semantic_behavior_verified = $SemanticBehaviorVerified
+        security_verified          = $SecurityVerified
+        concurrency_verified       = $ConcurrencyVerified
+        integration_verified       = $IntegrationVerified
+        real_world_verified        = $RealWorldVerified
+    }
+}
+
+function Write-InventoryFile {
+    param(
+        [string]$FileName,
+        $Records
+    )
+    $outPath = Join-Path $InventoryDir $FileName
+    $seen = @{}
+    $deduped = New-Object System.Collections.Generic.List[object]
+    foreach ($rec in $Records) {
+        $id = $rec.id
+        if ($seen.ContainsKey($id)) {
+            $suffix = $seen[$id] + 1
+            $seen[$id] = $suffix
+            $rec.id = "${id}_$suffix"
+        } else {
+            $seen[$id] = 1
+        }
+        $deduped.Add($rec)
+    }
+    if ($deduped.Count -eq 0) {
+        $json = '[]'
+    } elseif ($deduped.Count -eq 1) {
+        $json = "[$($deduped[0] | ConvertTo-Json -Depth 6)]"
+    } else {
+        $json = $deduped.ToArray() | ConvertTo-Json -Depth 6
+    }
+    [System.IO.File]::WriteAllText($outPath, $json + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+    return $deduped.Count
+}
+
+# --- 1. Parse kernel/src/windows_exports.rs ---
+$winExportsText = Read-SourceText 'kernel/src/windows_exports.rs'
+$winExportMatches = [regex]::Matches($winExportsText, '\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)')
+
+$win64Api = New-Object System.Collections.Generic.List[object]
+$win64Win32k = New-Object System.Collections.Generic.List[object]
+$winComApi = New-Object System.Collections.Generic.List[object]
+
+$comNames = @('CoCreateGuid','CoCreateInstance','CoInitialize','CoInitializeEx','CoTaskMemAlloc','CoTaskMemFree','CoTaskMemRealloc','CoUninitialize','CLSIDFromString')
+
+foreach ($m in $winExportMatches) {
+    $dll = $m.Groups[1].Value
+    $sym = $m.Groups[2].Value
+    if ($comNames -contains $sym) {
+        $winComApi.Add((New-ApiRecord `
+            -Id "WIN_COM_$sym" -Platform 'windows' -Architecture 'x86_64' -Module $dll -Symbol $sym `
+            -SymbolType 'com_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows_exports.rs', 'kernel/src/windows.rs') `
+            -ImplementationSymbols @("IMPLEMENTED::$dll!$sym")))
+    } elseif ($dll -eq 'user32' -or $dll -eq 'gdi32') {
+        $win64Win32k.Add((New-ApiRecord `
+            -Id "WIN64_W32K_${dll}_$sym" -Platform 'windows' -Architecture 'x86_64' -Module $dll -Symbol $sym `
+            -SymbolType 'win32k_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows_exports.rs', 'kernel/src/win_user.rs', 'kernel/src/pure/win32_gui.rs') `
+            -ImplementationSymbols @("win_user::$dll($sym)")))
+    } elseif ($dll -eq 'msvcrt') {
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_CRT_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'msvcrt' -Symbol $sym `
+            -SymbolType 'crt_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows_exports.rs', 'kernel/src/win_crt.rs', 'kernel/src/pure/win_fmt.rs') `
+            -ImplementationSymbols @("win_crt::msvcrt($sym)")))
+    } else {
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_${dll}_$sym" -Platform 'windows' -Architecture 'x86_64' -Module $dll -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows_exports.rs', 'kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    }
+}
+
+# Add unimplemented core COM interface contracts honestly
+foreach ($comContract in @('IUnknown', 'IClassFactory', 'IDispatch', 'IStream', 'IPersistFile', 'CoRegisterClassObject')) {
+    $winComApi.Add((New-ApiRecord `
+        -Id "WIN_COM_CONTRACT_$comContract" -Platform 'windows' -Architecture 'x86_64' -Module 'ole32' -Symbol $comContract `
+        -SymbolType 'com_api' -Priority 'P2' -Status 'UNIMPLEMENTED' `
+        -ImplementationFiles @('kernel/src/windows.rs') `
+        -ImplementationSymbols @('windows::com_unimplemented')))
+}
+
+# --- 2. Parse kernel/src/windows32.rs ---
+$win32Text = Read-SourceText 'kernel/src/windows32.rs'
+$apisMatch = [regex]::Match($win32Text, 'const\s+APIS\s*:\s*\[[^\]]+\]\s*=\s*\[([^\]]+)\]')
+if (-not $apisMatch.Success) {
+    throw 'Could not locate APIS table in kernel/src/windows32.rs'
+}
+$win32ApiMatches = [regex]::Matches($apisMatch.Groups[1].Value, '\(\s*"([^"]+)"\s*,\s*(\d+)\s*\)')
+
+$win32Api = New-Object System.Collections.Generic.List[object]
+$win32Nt = New-Object System.Collections.Generic.List[object]
+$winWow64 = New-Object System.Collections.Generic.List[object]
+
+foreach ($m in $win32ApiMatches) {
+    $sym = $m.Groups[1].Value
+    $stackBytes = $m.Groups[2].Value
+    if ($sym -like 'Rtl*') {
+        $win32Nt.Add((New-ApiRecord `
+            -Id "WIN32_NT_$sym" -Platform 'windows' -Architecture 'x86' -Module 'ntdll' -Symbol $sym `
+            -SymbolType 'nt_syscall' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows32.rs') `
+            -ImplementationSymbols @("windows32::APIS($sym/$stackBytes)")))
+    } else {
+        $win32Api.Add((New-ApiRecord `
+            -Id "WIN32_K32_$sym" -Platform 'windows' -Architecture 'x86' -Module 'kernel32' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows32.rs') `
+            -ImplementationSymbols @("windows32::APIS($sym/$stackBytes)")))
+    }
+}
+
+# WOW64 / PE32 thunks from windows32.rs
+foreach ($wowSym in @(
+    @{ sym = 'IsWow64Process'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::APIS(IsWow64Process)' },
+    @{ sym = 'USER_CS32_CompatDispatch'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::dispatch' },
+    @{ sym = 'TEB32_ClientId_LastError'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::process_data' },
+    @{ sym = 'PEB32_Ldr_ProcessParameters'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::process_data' },
+    @{ sym = 'SEH32_RegistrationChain'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::SehPending' },
+    @{ sym = 'Wow64Transition_32To64'; status = 'STUBBED'; fn = 'windows32::STUB' }
+)) {
+    $winWow64.Add((New-ApiRecord `
+        -Id "WOW64_$($wowSym.sym)" -Platform 'windows' -Architecture 'wow64' -Module 'wow64' -Symbol $wowSym.sym `
+        -SymbolType 'wow64_thunk' -Priority 'P1' -Status $wowSym.status `
+        -ImplementationFiles @('kernel/src/windows32.rs', 'kernel/src/pure/pe.rs') `
+        -ImplementationSymbols @($wowSym.fn)))
+}
+
+# --- 3. Windows64 NT Syscalls & Windows32 Win32k & WinRT ---
+$win64Nt = New-Object System.Collections.Generic.List[object]
+$ntContracts = @(
+    @{ sym = 'NtClose'; status = 'STUBBED'; fn = 'windows::CloseHandle' },
+    @{ sym = 'NtAllocateVirtualMemory'; status = 'STUBBED'; fn = 'windows::VirtualAlloc' },
+    @{ sym = 'NtFreeVirtualMemory'; status = 'STUBBED'; fn = 'windows::VirtualFree' },
+    @{ sym = 'NtProtectVirtualMemory'; status = 'STUBBED'; fn = 'windows::VirtualProtect' },
+    @{ sym = 'NtCreateFile'; status = 'STUBBED'; fn = 'windows::CreateFileW' },
+    @{ sym = 'NtReadFile'; status = 'STUBBED'; fn = 'windows::ReadFile' },
+    @{ sym = 'NtWriteFile'; status = 'STUBBED'; fn = 'windows::WriteFile' },
+    @{ sym = 'NtCreateThreadEx'; status = 'STUBBED'; fn = 'windows::CreateThread' },
+    @{ sym = 'NtTerminateProcess'; status = 'STUBBED'; fn = 'windows::ExitProcess' },
+    @{ sym = 'NtWaitForSingleObject'; status = 'STUBBED'; fn = 'windows::WaitForSingleObject' },
+    @{ sym = 'NtQuerySystemInformation'; status = 'UNIMPLEMENTED'; fn = 'windows::nt_unimplemented' },
+    @{ sym = 'NtQueryInformationProcess'; status = 'UNIMPLEMENTED'; fn = 'windows::nt_unimplemented' },
+    @{ sym = 'RtlAddVectoredExceptionHandler'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows::AddVectoredExceptionHandler' },
+    @{ sym = 'RtlCaptureContext'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows::RtlCaptureContext' },
+    @{ sym = 'RtlUnwindEx'; status = 'UNIMPLEMENTED'; fn = 'windows::nt_unimplemented' }
+)
+foreach ($nt in $ntContracts) {
+    $win64Nt.Add((New-ApiRecord `
+        -Id "WIN64_NT_$($nt.sym)" -Platform 'windows' -Architecture 'x86_64' -Module 'ntdll' -Symbol $nt.sym `
+        -SymbolType 'nt_syscall' -Priority 'P1' -Status $nt.status `
+        -ImplementationFiles @('kernel/src/windows.rs') `
+        -ImplementationSymbols @($nt.fn)))
+}
+
+$win32Win32k = New-Object System.Collections.Generic.List[object]
+foreach ($w32kSym in @('CreateWindowExW', 'RegisterClassExW', 'GetMessageW', 'DispatchMessageW', 'DefWindowProcW', 'BeginPaint', 'EndPaint', 'GetDC', 'ReleaseDC', 'MessageBoxW')) {
+    $win32Win32k.Add((New-ApiRecord `
+        -Id "WIN32_W32K_$w32kSym" -Platform 'windows' -Architecture 'x86' -Module 'user32' -Symbol $w32kSym `
+        -SymbolType 'win32k_api' -Priority 'P2' -Status 'UNIMPLEMENTED' `
+        -ImplementationFiles @('kernel/src/windows32.rs', 'kernel/src/win_user.rs') `
+        -ImplementationSymbols @('windows32::console_only_no_gui')))
+}
+
+$winWinrt = New-Object System.Collections.Generic.List[object]
+foreach ($rtSym in @('RoInitialize', 'RoUninitialize', 'RoGetActivationFactory', 'RoActivateInstance', 'WindowsCreateString', 'WindowsDeleteString', 'WindowsGetStringRawBuffer')) {
+    $winWinrt.Add((New-ApiRecord `
+        -Id "WINRT_$rtSym" -Platform 'windows' -Architecture 'x86_64' -Module 'combase' -Symbol $rtSym `
+        -SymbolType 'winrt_api' -Priority 'P3' -Status 'UNIMPLEMENTED' `
+        -ImplementationFiles @('kernel/src/windows.rs') `
+        -ImplementationSymbols @('windows::winrt_unimplemented')))
+}
+
+# --- 4. Windows Driver API (kernel/src/pure/drv_wdm.rs) ---
+$wdmText = Read-SourceText 'kernel/src/pure/drv_wdm.rs'
+$winDrvApi = New-Object System.Collections.Generic.List[object]
+$wdmFns = [regex]::Matches($wdmText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')
+foreach ($m in $wdmFns) {
+    $fn = $m.Groups[1].Value
+    $winDrvApi.Add((New-ApiRecord `
+        -Id "WIN_DRV_WDM_$fn" -Platform 'windows' -Architecture 'x86_64' -Module 'ntoskrnl_wdm' -Symbol $fn `
+        -SymbolType 'driver_contract' -Priority 'P2' -Status 'PROTOTYPE_ONLY' `
+        -ImplementationFiles @('kernel/src/pure/drv_wdm.rs') `
+        -ImplementationSymbols @("drv_wdm::$fn")))
+}
+
+# --- 5. DirectX / Graphics API (kernel/src/pure/dx_compat.rs, gpu_compute.rs) ---
+$dxText = Read-SourceText 'kernel/src/pure/dx_compat.rs'
+$dxApi = New-Object System.Collections.Generic.List[object]
+$dxContracts = [regex]::Matches($dxText, 'api:\s*GraphicsApi::([A-Za-z0-9_]+),\s*target_backend:\s*GraphicsBackend::([A-Za-z0-9_]+),\s*state:\s*ApiSupportState::([A-Za-z0-9_]+)')
+foreach ($m in $dxContracts) {
+    $apiName = $m.Groups[1].Value
+    $state = $m.Groups[3].Value
+    $status = switch ($state) {
+        'Supported'       { 'IMPLEMENTED_PARTIAL' }
+        'PrototypeOnly'   { 'PROTOTYPE_ONLY' }
+        'BlockedOnDriver' { 'BLOCKED_EXTERNAL' }
+        default           { 'UNIMPLEMENTED' }
+    }
+    $dxApi.Add((New-ApiRecord `
+        -Id "DX_$apiName" -Platform 'directx' -Architecture 'x86_64' -Module 'dx_compat' -Symbol $apiName `
+        -SymbolType 'directx_contract' -Priority 'P1' -Status $status `
+        -ImplementationFiles @('kernel/src/pure/dx_compat.rs') `
+        -ImplementationSymbols @("dx_compat::GraphicsApi::$apiName")))
+}
+$gpuText = Read-SourceText 'kernel/src/pure/gpu_compute.rs'
+$gpuFns = [regex]::Matches($gpuText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')
+foreach ($m in $gpuFns) {
+    $fn = $m.Groups[1].Value
+    $dxApi.Add((New-ApiRecord `
+        -Id "DX_GPU_$fn" -Platform 'directx' -Architecture 'x86_64' -Module 'gpu_compute' -Symbol $fn `
+        -SymbolType 'directx_contract' -Priority 'P2' -Status 'PROTOTYPE_ONLY' `
+        -ImplementationFiles @('kernel/src/pure/gpu_compute.rs') `
+        -ImplementationSymbols @("gpu_compute::$fn")))
+}
+
+# --- 6. .NET / CLR API (kernel/src/pure/dotnet_compat.rs) ---
+$dotnetText = Read-SourceText 'kernel/src/pure/dotnet_compat.rs'
+$dotnetApi = New-Object System.Collections.Generic.List[object]
+$dotnetFns = [regex]::Matches($dotnetText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')
+foreach ($m in $dotnetFns) {
+    $fn = $m.Groups[1].Value
+    $dotnetApi.Add((New-ApiRecord `
+        -Id "DOTNET_CONTRACT_$fn" -Platform 'dotnet' -Architecture 'arch_independent' -Module 'dotnet_compat' -Symbol $fn `
+        -SymbolType 'dotnet_contract' -Priority 'P1' -Status 'PROTOTYPE_ONLY' `
+        -ImplementationFiles @('kernel/src/pure/dotnet_compat.rs') `
+        -ImplementationSymbols @("dotnet_compat::$fn")))
+}
+foreach ($palSym in @('CoreCLR_PAL_Init', 'PAL_VirtualAlloc', 'PAL_CreateThread', 'PAL_InitializeCoreCLR', 'PInvoke_MarshalDispatch')) {
+    $dotnetApi.Add((New-ApiRecord `
+        -Id "DOTNET_PAL_$palSym" -Platform 'dotnet' -Architecture 'x86_64' -Module 'coreclr_pal' -Symbol $palSym `
+        -SymbolType 'dotnet_contract' -Priority 'P1' -Status 'BLOCKED_EXTERNAL' `
+        -ImplementationFiles @('kernel/src/pure/dotnet_compat.rs') `
+        -ImplementationSymbols @('dotnet_compat::pal_contracts')))
+}
+
+# --- 7. Linux Syscalls (kernel/src/linux.rs, kernel/src/linux_net.rs) ---
+$linuxLines = Read-SourceLines 'kernel/src/linux.rs'
+$linuxNetLines = Read-SourceLines 'kernel/src/linux_net.rs'
+
+# Locate dispatch32 and dispatch64 ranges
+$d32Start = -1; $d32End = -1; $d64Start = -1; $d64End = -1
+for ($i = 0; $i -lt $linuxLines.Count; $i++) {
+    $ln = $linuxLines[$i]
+    if ($d32Start -lt 0 -and $ln -match '^\s*fn\s+dispatch32\s*\(') { $d32Start = $i }
+    elseif ($d32Start -ge 0 -and $d32End -lt 0 -and $ln -match '^\s*const\s+DEFAULT_ENV|^\s*fn\s+build\s*\(') { $d32End = $i }
+    if ($d64Start -lt 0 -and $ln -match '^\s*fn\s+dispatch64\s*\(') { $d64Start = $i }
+    elseif ($d64Start -ge 0 -and $d64End -lt 0 -and $ln -match '^\s*fn\s+epoll_of\s*\(') { $d64End = $i }
+}
+if ($d32Start -lt 0 -or $d32End -lt 0 -or $d64Start -lt 0 -or $d64End -lt 0) {
+    throw "Failed to locate dispatch32/dispatch64 bounds in kernel/src/linux.rs"
+}
+
+$linux32 = New-Object System.Collections.Generic.List[object]
+$inTransTable = $false
+for ($i = $d32Start; $i -lt $d32End; $i++) {
+    $ln = $linuxLines[$i]
+    if ($ln -match 'let\s+n\s*=\s*match\s+f\.rax') { $inTransTable = $true; continue }
+    if ($inTransTable) {
+        if ($ln -match '_\s*=>\s*return\s+Err\(ENOSYS\)') { $inTransTable = $false; continue }
+        $pairs = [regex]::Matches($ln, '(\d+)\s*=>\s*(\d+)')
+        foreach ($p in $pairs) {
+            $nr32 = $p.Groups[1].Value
+            $nr64 = $p.Groups[2].Value
+            $linux32.Add((New-ApiRecord `
+                -Id "LINUX32_SYS_$nr32" -Platform 'linux' -Architecture 'x86' -Module 'linux_i386' -Symbol "sys32_$nr32" `
+                -SymbolType 'linux_syscall' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+                -ImplementationFiles @('kernel/src/linux.rs') `
+                -ImplementationSymbols @("linux::dispatch32($nr32->x64:$nr64)")))
+        }
+    } elseif ($ln -match '^\s*(\d+)\s*=>\s*\{.*//\s*(.+)$') {
+        $nr32 = $Matches[1]
+        $desc = ($Matches[2].Trim() -split '[\s(]')[0]
+        $linux32.Add((New-ApiRecord `
+            -Id "LINUX32_SYS_${nr32}_$desc" -Platform 'linux' -Architecture 'x86' -Module 'linux_i386' -Symbol $desc `
+            -SymbolType 'linux_syscall' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/linux.rs') `
+            -ImplementationSymbols @("linux::dispatch32($nr32)")))
+    }
+}
+
+$linux64 = New-Object System.Collections.Generic.List[object]
+$seen64 = @{}
+for ($i = $d64Start; $i -lt $d64End; $i++) {
+    $ln = $linuxLines[$i]
+    if ($ln -match '^\s*(\d+(?:\s*\|\s*\d+)*)\s*=>') {
+        $nums = $Matches[1] -split '\|' | ForEach-Object { $_.Trim() }
+        foreach ($nr in $nums) {
+            if (-not $seen64.ContainsKey($nr)) {
+                $seen64[$nr] = $true
+                $linux64.Add((New-ApiRecord `
+                    -Id "LINUX64_SYS_$nr" -Platform 'linux' -Architecture 'x86_64' -Module 'linux_x86_64' -Symbol "syscall_$nr" `
+                    -SymbolType 'linux_syscall' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+                    -ImplementationFiles @('kernel/src/linux.rs') `
+                    -ImplementationSymbols @("linux::dispatch64($nr)")))
+            }
+        }
+    }
+}
+foreach ($ln in $linuxNetLines) {
+    if ($ln -match '^\s*(\d+(?:\s*\|\s*\d+)*)\s*=>') {
+        $nums = $Matches[1] -split '\|' | ForEach-Object { $_.Trim() }
+        foreach ($nr in $nums) {
+            if (-not $seen64.ContainsKey($nr)) {
+                $seen64[$nr] = $true
+                $linux64.Add((New-ApiRecord `
+                    -Id "LINUX64_NET_SYS_$nr" -Platform 'linux' -Architecture 'x86_64' -Module 'linux_net' -Symbol "syscall_$nr" `
+                    -SymbolType 'linux_syscall' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+                    -ImplementationFiles @('kernel/src/linux_net.rs') `
+                    -ImplementationSymbols @("linux_net::dispatch($nr)")))
+            }
+        }
+    }
+}
+
+# Linux x32 syscalls (explicitly unimplemented ABI)
+$linuxX32 = New-Object System.Collections.Generic.List[object]
+foreach ($x32Sym in @('x32_read', 'x32_write', 'x32_openat', 'x32_close', 'x32_mmap', 'x32_ioctl', 'x32_rt_sigaction', 'x32_clone', 'x32_execve', 'x32_exit_group')) {
+    $linuxX32.Add((New-ApiRecord `
+        -Id "LINUXX32_$x32Sym" -Platform 'linux' -Architecture 'x32' -Module 'linux_x32' -Symbol $x32Sym `
+        -SymbolType 'linux_syscall' -Priority 'P3' -Status 'UNIMPLEMENTED' `
+        -ImplementationFiles @('kernel/src/linux.rs') `
+        -ImplementationSymbols @('linux::x32_enosys')))
+}
+
+# --- 8. Linux IOCTL API (linux_tty.rs, linux.rs) ---
+$ttyText = Read-SourceText 'kernel/src/linux_tty.rs'
+$linuxIoctl = New-Object System.Collections.Generic.List[object]
+$ttyIoctlMatches = [regex]::Matches($ttyText, '(0x[0-9a-fA-F]+(?:\s*\|\s*0x[0-9a-fA-F]+)?)\s*(?:if\s+[^=]+)?=>[^\n]*//\s*([^\r\n]+)')
+foreach ($m in $ttyIoctlMatches) {
+    $code = $m.Groups[1].Value.Trim()
+    $name = $m.Groups[2].Value.Trim()
+    $idPart = ($name -replace '[^A-Za-z0-9]+', '_').Trim('_')
+    $linuxIoctl.Add((New-ApiRecord `
+        -Id "LINUX_IOCTL_$idPart" -Platform 'linux' -Architecture 'x86_64' -Module 'linux_tty' -Symbol $name `
+        -SymbolType 'linux_ioctl' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/linux_tty.rs') `
+        -ImplementationSymbols @("linux_tty::tty_ioctl($code)")))
+}
+$drmMatch = [regex]::Match((Read-SourceText 'kernel/src/linux.rs'), 'const\s+(DRM_IOCTL_[A-Z0-9_]+)\s*:\s*u64\s*=\s*(0x[0-9a-fA-F_]+)')
+if ($drmMatch.Success) {
+    $drmName = $drmMatch.Groups[1].Value
+    $linuxIoctl.Add((New-ApiRecord `
+        -Id "LINUX_IOCTL_$drmName" -Platform 'linux' -Architecture 'x86_64' -Module 'drm' -Symbol $drmName `
+        -SymbolType 'linux_ioctl' -Priority 'P1' -Status 'STUBBED' `
+        -ImplementationFiles @('kernel/src/linux.rs') `
+        -ImplementationSymbols @("linux::DrmCard::ioctl($drmName)")))
+}
+
+# --- 9. Linux Driver KPI (drv_linux_kpi.rs, kmod.rs) ---
+$kpiText = Read-SourceText 'kernel/src/pure/drv_linux_kpi.rs'
+$linuxDrv = New-Object System.Collections.Generic.List[object]
+$kpiFns = [regex]::Matches($kpiText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')
+foreach ($m in $kpiFns) {
+    $fn = $m.Groups[1].Value
+    $linuxDrv.Add((New-ApiRecord `
+        -Id "LINUX_KPI_$fn" -Platform 'linux' -Architecture 'x86_64' -Module 'drv_linux_kpi' -Symbol $fn `
+        -SymbolType 'linux_kpi' -Priority 'P2' -Status 'PROTOTYPE_ONLY' `
+        -ImplementationFiles @('kernel/src/pure/drv_linux_kpi.rs') `
+        -ImplementationSymbols @("drv_linux_kpi::$fn")))
+}
+
+# --- 10. Linux glibc / ELF ABI (linux_abi.rs, elf32.rs) ---
+$abiText = Read-SourceText 'kernel/src/pure/linux_abi.rs'
+$elf32Text = Read-SourceText 'kernel/src/pure/elf32.rs'
+$linuxGlibc = New-Object System.Collections.Generic.List[object]
+foreach ($m in [regex]::Matches($abiText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')) {
+    $fn = $m.Groups[1].Value
+    $linuxGlibc.Add((New-ApiRecord `
+        -Id "LINUX_ABI64_$fn" -Platform 'linux' -Architecture 'x86_64' -Module 'linux_abi' -Symbol $fn `
+        -SymbolType 'glibc_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/pure/linux_abi.rs') `
+        -ImplementationSymbols @("linux_abi::$fn")))
+}
+foreach ($m in [regex]::Matches($elf32Text, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')) {
+    $fn = $m.Groups[1].Value
+    $linuxGlibc.Add((New-ApiRecord `
+        -Id "LINUX_ABI32_$fn" -Platform 'linux' -Architecture 'x86' -Module 'elf32' -Symbol $fn `
+        -SymbolType 'glibc_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/pure/elf32.rs') `
+        -ImplementationSymbols @("elf32::$fn")))
+}
+
+# --- 11. Linux Userspace Contracts (linux_proc.rs, wayland.rs, debpkg.rs) ---
+$procText = Read-SourceText 'kernel/src/linux_proc.rs'
+$linuxUser = New-Object System.Collections.Generic.List[object]
+foreach ($procEntry in @('/proc/self', '/proc/thread-self', '/proc/cpuinfo', '/proc/meminfo', '/proc/uptime', '/proc/loadavg', '/proc/version', '/proc/stat', '/proc/mounts')) {
+    if ($procText -match [regex]::Escape($procEntry.Replace('/proc/', '')) -or $procText -match [regex]::Escape($procEntry)) {
+        $idPart = ($procEntry -replace '[^A-Za-z0-9]+', '_').Trim('_')
+        $linuxUser.Add((New-ApiRecord `
+            -Id "LINUX_PROC_$idPart" -Platform 'linux' -Architecture 'x86_64' -Module 'linux_proc' -Symbol $procEntry `
+            -SymbolType 'userspace_contract' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/linux_proc.rs') `
+            -ImplementationSymbols @("linux_proc::$procEntry")))
+    }
+}
+$waylandText = Read-SourceText 'kernel/src/pure/wayland.rs'
+foreach ($m in [regex]::Matches($waylandText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')) {
+    $fn = $m.Groups[1].Value
+    $linuxUser.Add((New-ApiRecord `
+        -Id "LINUX_WAYLAND_$fn" -Platform 'linux' -Architecture 'x86_64' -Module 'wayland' -Symbol $fn `
+        -SymbolType 'userspace_contract' -Priority 'P2' -Status 'PROTOTYPE_ONLY' `
+        -ImplementationFiles @('kernel/src/pure/wayland.rs') `
+        -ImplementationSymbols @("wayland::$fn")))
+}
+$debText = Read-SourceText 'kernel/src/pure/debpkg.rs'
+foreach ($m in [regex]::Matches($debText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')) {
+    $fn = $m.Groups[1].Value
+    $linuxUser.Add((New-ApiRecord `
+        -Id "LINUX_DEBPKG_$fn" -Platform 'linux' -Architecture 'arch_independent' -Module 'debpkg' -Symbol $fn `
+        -SymbolType 'userspace_contract' -Priority 'P2' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/pure/debpkg.rs') `
+        -ImplementationSymbols @("debpkg::$fn")))
+}
+
+# --- Write all 19 inventory JSON files ---
+$outputs = [ordered]@{
+    'windows32-api.json'         = $win32Api
+    'windows64-api.json'         = $win64Api
+    'windows32-nt-syscalls.json' = $win32Nt
+    'windows64-nt-syscalls.json' = $win64Nt
+    'windows32-win32k.json'      = $win32Win32k
+    'windows64-win32k.json'      = $win64Win32k
+    'windows-driver-api.json'    = $winDrvApi
+    'windows-com-api.json'       = $winComApi
+    'windows-winrt-api.json'     = $winWinrt
+    'windows-wow64-api.json'     = $winWow64
+    'directx-api.json'           = $dxApi
+    'dotnet-api.json'            = $dotnetApi
+    'linux32-syscalls.json'      = $linux32
+    'linux64-syscalls.json'      = $linux64
+    'linux-x32-syscalls.json'    = $linuxX32
+    'linux-ioctl-api.json'       = $linuxIoctl
+    'linux-driver-api.json'      = $linuxDrv
+    'linux-glibc-api.json'       = $linuxGlibc
+    'linux-userspace-api.json'   = $linuxUser
+}
+
+$total = 0
+foreach ($kv in $outputs.GetEnumerator()) {
+    $cnt = Write-InventoryFile -FileName $kv.Key -Records $kv.Value
+    $total += $cnt
+    Write-Output ("{0,-28} : {1,4} records" -f $kv.Key, $cnt)
+}
+Write-Output ("TOTAL INVENTORY RECORDS      : {0,4}" -f $total)
+exit 0

@@ -30,12 +30,13 @@ pub(crate) const ERROR_FILE_NOT_FOUND: u32 = 2; pub(crate) const ERROR_PATH_NOT_
 pub(crate) const ERROR_INVALID_HANDLE: u32 = 6; pub(crate) const ERROR_NOT_ENOUGH_MEMORY: u32 = 8; pub(crate) const ERROR_NO_MORE_FILES: u32 = 18;
 pub(crate) const ERROR_NOT_SUPPORTED: u32 = 50;
 pub(crate) const ERROR_SHARING_VIOLATION: u32 = 32;
-pub(crate) const ERROR_FILE_EXISTS: u32 = 80; pub(crate) const ERROR_INVALID_PARAMETER: u32 = 87; pub(crate) const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+pub(crate) const ERROR_FILE_EXISTS: u32 = 80; pub(crate) const ERROR_INVALID_PARAMETER: u32 = 87; pub(crate) const ERROR_BROKEN_PIPE: u32 = 109; pub(crate) const ERROR_DISK_FULL: u32 = 112; pub(crate) const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+const WAIT_IO_COMPLETION: u64 = 0xC0;
 pub(crate) const ERROR_MOD_NOT_FOUND: u32 = 126; pub(crate) const ERROR_PROC_NOT_FOUND: u32 = 127; pub(crate) const ERROR_ALREADY_EXISTS: u32 = 183;
 pub(crate) const ERROR_ENVVAR_NOT_FOUND: u32 = 203; pub(crate) const ERROR_DIR_NOT_EMPTY: u32 = 145;
 
 /// Program state finished after a sequence of callbacks into the program.
-pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), Attach(u64) }
+pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), Attach(u64), Exception { code: u32, buf: u64 } }
 pub(crate) struct Cont { pub ret_rsp: u64, pub steps: VecDeque<(u64, [u64; 4])>, pub finish: Finish, pub last: u64, pub stop_nonzero: bool }
 impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: Finish) -> Self { Cont { ret_rsp: f.rsp, steps, finish, last: 0, stop_nonzero: false } } }
 
@@ -71,6 +72,8 @@ pub struct State {
     /// Vectored exception handlers: (handle, callback_addr).
     veh_handlers: Vec<(u64, u64)>,
     next_veh: u64,
+    /// Per-thread queued user APCs: tid -> deque of (func, arg).
+    apcs: BTreeMap<u64, VecDeque<(u64, u64)>>,
     /// WaitOnAddress waiters: (address, tid) -> woken.
     addr_waiters: BTreeMap<(u64, u64), bool>,
     /// PE32+ TLS callbacks collected from the main executable: (module_base, callback_va).
@@ -299,7 +302,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
         reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000,
-        veh_handlers: Vec::new(), next_veh: 1, addr_waiters: BTreeMap::new(),
+        veh_handlers: Vec::new(), next_veh: 1, apcs: BTreeMap::new(), addr_waiters: BTreeMap::new(),
         tls_callbacks, next_tls_index: 1, com_init: BTreeMap::new(),
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2 }))
@@ -309,6 +312,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
 pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
     if let Some(s) = p.windows.lock().as_mut() {
         s.conts.remove(&tid);
+        s.apcs.remove(&tid);
         s.cv_waiters.retain(|&(_, t), _| t != tid);
         s.addr_waiters.retain(|&(_, t), _| t != tid);
         s.critical_sections.retain(|_, (owner, _)| *owner != tid);
@@ -497,7 +501,10 @@ fn callback_stub(p: &Process) -> u64 { with(p, |s| s.tbase + (s.cap as u64 + 1) 
 pub(crate) fn run(p: &Arc<Process>, f: &mut TrapFrame, mut c: Cont) -> Result<u64, i64> {
     loop {
         if matches!(&c.finish, Finish::Attach(_)) && c.last == 0 { exit(p.clone(), 1114); }
-        if c.stop_nonzero && c.last as u32 != 0 { let v = c.last as u32 as u64; return finish(p, f, Cont { finish: Finish::Value(v), ..c }); }
+        if c.stop_nonzero && c.last as u32 != 0 {
+            if matches!(c.finish, Finish::Exception { .. }) { return finish(p, f, c); }
+            let v = c.last as u32 as u64; return finish(p, f, Cont { finish: Finish::Value(v), ..c });
+        }
         let Some((proc, args)) = c.steps.pop_front() else { return finish(p, f, c) };
         if proc == 0 { continue; }
         let tid = sched::current_tid();
@@ -516,6 +523,11 @@ fn finish(p: &Arc<Process>, f: &mut TrapFrame, c: Cont) -> Result<u64, i64> {
         Finish::Destroy(list) => { crate::win_user::destroy_done(p, &list); 1 }
         Finish::Exit(code) => exit(p.clone(), code),
         Finish::Attach(h) => { with(p, |s| s.loader_busy = false); sched::set_win_last_error(0); h },
+        Finish::Exception { code, buf } => {
+            if buf != 0 { heap_free(p, buf); }
+            if c.last as i32 == -1 { 0 }
+            else { stop(p.clone(), &format!("it raised Windows exception {:#x} (structured exceptions are not supported yet)", code)) }
+        }
     };
     let ra = get64(p, c.ret_rsp)?; f.rip = ra; f.rsp = c.ret_rsp + 8; Ok(v)
 }
@@ -1292,6 +1304,107 @@ fn rtl_virtual_unwind(p: &Process, image_base: u64, control_pc: u64, fn_entry: u
     }
 }
 
+fn errno_to_win32(e: i64) -> u32 {
+    use crate::syscall::*;
+    match e {
+        EPERM | -13 | EISDIR => ERROR_ACCESS_DENIED,
+        ENOENT => ERROR_FILE_NOT_FOUND,
+        ENOTDIR => ERROR_PATH_NOT_FOUND,
+        ENOSPC => ERROR_DISK_FULL,
+        EPIPE => ERROR_BROKEN_PIPE,
+        EBADF => ERROR_INVALID_HANDLE,
+        EEXIST => ERROR_FILE_EXISTS,
+        EINVAL => ERROR_INVALID_PARAMETER,
+        ENOMEM => ERROR_NOT_ENOUGH_MEMORY,
+        _ => ERROR_INVALID_HANDLE,
+    }
+}
+
+fn pread_fd(p: &Process, fd: u64, off: u64, max: usize) -> Result<Vec<u8>, i64> {
+    if off > i64::MAX as u64 { return Err(crate::syscall::EINVAL); }
+    let h = p.handles.lock().get(fd, RIGHT_READ).map_err(|_| crate::syscall::EBADF)?;
+    let Object::File(file) = h.obj else { return Err(-29); };
+    let positional = crate::fs::OpenFile {
+        node: file.node.clone(),
+        pos: crate::sync::SpinLock::new(off as usize),
+        writable: file.writable,
+        path: file.path.clone(),
+        caller_uid: file.caller_uid,
+    };
+    positional.read(max).map_err(|e| e.errno())
+}
+
+fn pwrite_fd(p: &Process, fd: u64, off: u64, data: &[u8]) -> Result<u64, i64> {
+    if off > i64::MAX as u64 { return Err(crate::syscall::EINVAL); }
+    let h = p.handles.lock().get(fd, RIGHT_WRITE).map_err(|_| crate::syscall::EBADF)?;
+    let Object::File(file) = h.obj else { return Err(-29); };
+    if !file.writable { return Err(crate::syscall::EPERM); }
+    let positional = crate::fs::OpenFile {
+        node: file.node.clone(),
+        pos: crate::sync::SpinLock::new(off as usize),
+        writable: true,
+        path: file.path.clone(),
+        caller_uid: file.caller_uid,
+    };
+    positional.write(data).map(|n| n as u64).map_err(|e| e.errno())
+}
+
+fn signal_overlapped_event(p: &Process, h_event: u64) {
+    if h_event == 0 { return; }
+    with(p, |s| {
+        if let Some(e) = s.events.get(&h_event) {
+            if let WaitObject::Event { signaled, .. } = &mut *e.lock() { *signaled = true; }
+        }
+    });
+}
+
+fn drain_apcs(p: &Arc<Process>, f: &mut TrapFrame) -> Result<Option<u64>, i64> {
+    let tid = sched::current_tid();
+    let Some(queued) = with(p, |s| s.apcs.remove(&tid)) else { return Ok(None); };
+    let steps: VecDeque<(u64, [u64; 4])> = queued.into_iter().filter(|&(func, _)| func != 0).map(|(func, arg)| (func, [arg, 0, 0, 0])).collect();
+    if steps.is_empty() { return Ok(None); }
+    run(p, f, Cont::new(f, steps, Finish::Value(WAIT_IO_COMPLETION))).map(Some)
+}
+
+fn raise_exception(p: &Arc<Process>, f: &mut TrapFrame, a: [u64; 4]) -> Result<u64, i64> {
+    let code = a[0] as u32;
+    let handlers: Vec<u64> = with(p, |s| s.veh_handlers.iter().map(|&(_, addr)| addr).collect());
+    if handlers.is_empty() {
+        stop(p.clone(), &format!("it raised Windows exception {:#x} (structured exceptions are not supported yet)", code));
+    }
+    let buf = heap_alloc(p, 0x600, true)?;
+    if buf == 0 {
+        stop(p.clone(), &format!("it raised Windows exception {:#x} (out of memory for exception record)", code));
+    }
+    let ctx_ptr = buf;
+    let rec_ptr = buf + 0x4E0;
+    let ptrs_ptr = buf + 0x580;
+    if rtl_capture_context(p, f, ctx_ptr).is_err() {
+        heap_free(p, buf);
+        stop(p.clone(), &format!("it raised Windows exception {:#x} (context capture failed)", code));
+    }
+    let caller_rip = get64(p, f.rsp)?;
+    let mut rec = [0u8; 0x98];
+    rec[0..4].copy_from_slice(&code.to_le_bytes());
+    rec[4..8].copy_from_slice(&(a[1] as u32).to_le_bytes());
+    rec[0x10..0x18].copy_from_slice(&caller_rip.to_le_bytes());
+    let nargs = if a[3] != 0 { (a[2] as usize).min(15) } else { 0 };
+    rec[0x18..0x1C].copy_from_slice(&(nargs as u32).to_le_bytes());
+    if nargs > 0 {
+        let args_raw = copy_in(p, a[3], (nargs * 8) as u64)?;
+        rec[0x20..0x20 + nargs * 8].copy_from_slice(&args_raw);
+    }
+    copy_out(p, rec_ptr, &rec)?;
+    let mut ptrs = [0u8; 16];
+    ptrs[0..8].copy_from_slice(&rec_ptr.to_le_bytes());
+    ptrs[8..16].copy_from_slice(&ctx_ptr.to_le_bytes());
+    copy_out(p, ptrs_ptr, &ptrs)?;
+    let steps: VecDeque<(u64, [u64; 4])> = handlers.into_iter().map(|h| (h, [ptrs_ptr, 0, 0, 0])).collect();
+    let mut c = Cont::new(f, steps, Finish::Exception { code, buf });
+    c.stop_nonzero = true;
+    run(p, f, c)
+}
+
 // exports:kernel32
 fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     let w = name.ends_with('W');
@@ -1309,27 +1422,74 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             else { with(p, |s| s.std_handles[idx] = a[1]); Ok(1) }
         }
         "WriteFile" | "WriteConsoleA" => {
-            if name == "WriteFile" && arg(p, f, 4)? != 0 { return fail(p, 120, 0); }
+            let ov = if name == "WriteFile" { arg(p, f, 4)? } else { 0 };
             let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0) };
             let data = copy_in(p, a[1], (a[2] & 0xffff_ffff).min(1 << 20))?;
-            match crate::linux::write_fd(p, fd, &data) { Ok(n) => { put32(p, a[3], n as u32)?; Ok(1) } Err(_) => fail(p, ERROR_INVALID_HANDLE, 0) }
+            if ov != 0 {
+                let off = (get32(p, ov + 16)? as u64) | ((get32(p, ov + 20)? as u64) << 32);
+                let h_event = get64(p, ov + 24)?;
+                match pwrite_fd(p, fd, off, &data) {
+                    Ok(n) => {
+                        put64(p, ov, 0)?; put64(p, ov + 8, n)?;
+                        if a[3] != 0 { put32(p, a[3], n as u32)?; }
+                        signal_overlapped_event(p, h_event);
+                        ok_clear(p, 1)
+                    }
+                    Err(e) => fail(p, errno_to_win32(e), 0),
+                }
+            } else {
+                match crate::linux::write_fd(p, fd, &data) {
+                    Ok(n) => { if a[3] != 0 { put32(p, a[3], n as u32)?; } ok_clear(p, 1) }
+                    Err(e) => fail(p, errno_to_win32(e), 0),
+                }
+            }
         }
         "WriteConsoleW" => {
             let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0) };
             let n = (a[2] & 0xffff_ffff).min(1 << 19); let raw = copy_in(p, a[1], n * 2)?;
             let u: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-            match crate::linux::write_fd(p, fd, String::from_utf16_lossy(&u).as_bytes()) { Ok(_) => { put32(p, a[3], n as u32)?; Ok(1) } Err(_) => fail(p, ERROR_INVALID_HANDLE, 0) }
+            match crate::linux::write_fd(p, fd, String::from_utf16_lossy(&u).as_bytes()) {
+                Ok(_) => { if a[3] != 0 { put32(p, a[3], n as u32)?; } ok_clear(p, 1) }
+                Err(e) => fail(p, errno_to_win32(e), 0),
+            }
         }
         "ReadFile" | "ReadConsoleA" => {
-            if name == "ReadFile" && arg(p, f, 4)? != 0 { return fail(p, 120, 0); }
+            let ov = if name == "ReadFile" { arg(p, f, 4)? } else { 0 };
             let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0) };
-            match crate::linux::read_fd(p, fd, (a[2] & 0xffff_ffff).min(1 << 20) as usize) { Ok(d) => { copy_out(p, a[1], &d)?; put32(p, a[3], d.len() as u32)?; Ok(1) } Err(_) => fail(p, ERROR_INVALID_HANDLE, 0) }
+            let max = (a[2] & 0xffff_ffff).min(1 << 20) as usize;
+            if ov != 0 {
+                let off = (get32(p, ov + 16)? as u64) | ((get32(p, ov + 20)? as u64) << 32);
+                let h_event = get64(p, ov + 24)?;
+                match pread_fd(p, fd, off, max) {
+                    Ok(d) => {
+                        copy_out(p, a[1], &d)?;
+                        let n = d.len() as u64;
+                        put64(p, ov, 0)?; put64(p, ov + 8, n)?;
+                        if a[3] != 0 { put32(p, a[3], n as u32)?; }
+                        signal_overlapped_event(p, h_event);
+                        ok_clear(p, 1)
+                    }
+                    Err(e) => fail(p, errno_to_win32(e), 0),
+                }
+            } else {
+                match crate::linux::read_fd(p, fd, max) {
+                    Ok(d) => { copy_out(p, a[1], &d)?; if a[3] != 0 { put32(p, a[3], d.len() as u32)?; } ok_clear(p, 1) }
+                    Err(e) => fail(p, errno_to_win32(e), 0),
+                }
+            }
         }
         "ReadConsoleW" => {
             let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0) };
             match crate::linux::read_fd(p, fd, (a[2] & 0xffff_ffff).min(1 << 18) as usize) { Ok(d) => {
                 let u: Vec<u8> = String::from_utf8_lossy(&d).encode_utf16().take((a[2] & 0xffff_ffff) as usize).flat_map(|x| x.to_le_bytes()).collect();
-                copy_out(p, a[1], &u)?; put32(p, a[3], (u.len() / 2) as u32)?; Ok(1) } Err(_) => fail(p, ERROR_INVALID_HANDLE, 0) }
+                copy_out(p, a[1], &u)?; if a[3] != 0 { put32(p, a[3], (u.len() / 2) as u32)?; } ok_clear(p, 1) } Err(e) => fail(p, errno_to_win32(e), 0) }
+        }
+        "GetOverlappedResult" | "GetOverlappedResultEx" => {
+            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if a[1] == 0 || a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let transferred = get64(p, a[1] + 8)?;
+            put32(p, a[2], transferred as u32)?;
+            ok_clear(p, 1)
         }
         "CloseHandle" => {
             if with(p, |s| s.events.remove(&a[0]).is_some() || s.finds.remove(&a[0]).is_some()) { return Ok(1); }
@@ -1919,16 +2079,39 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "OutputDebugStringA" | "OutputDebugStringW" => { let s = cstr(p, a[0], w)?; crate::kprintln!("HKOS_WIN_DEBUG pid={} {}", p.pid, s.trim_end()); Ok(0) }
         "GetTickCount" => Ok(crate::time::uptime_ms() & 0xffff_ffff), "GetTickCount64" => Ok(crate::time::uptime_ms()),
         "Sleep" | "SleepEx" => {
-            let ms = a[0] & 0xffff_ffff;
-            if ms == 0 { sched::yield_now(); } else {
-                let deadline = crate::time::uptime_ms().saturating_add(ms);
+            let ms = a[0] as u32;
+            let alertable = name == "SleepEx" && a[1] as u32 != 0;
+            if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
+            if ms == 0 {
+                sched::yield_now();
+                if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
+            } else if ms == u32::MAX && alertable {
                 loop {
+                    if let Some(v) = drain_apcs(p, f)? { return Ok(v); }
+                    sched::sleep_ms(10);
+                }
+            } else {
+                let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
+                loop {
+                    if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
                     let remaining = deadline.saturating_sub(crate::time::uptime_ms());
                     if remaining == 0 { break; }
-                    sched::sleep_ms(remaining.min(3_600_000));
+                    sched::sleep_ms(remaining.min(if alertable { 10 } else { 3_600_000 }));
                 }
             }
             Ok(0)
+        }
+        "QueueUserAPC" => {
+            if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let target_tid = if a[1] == u64::MAX - 1 { Some(sched::current_tid()) } else {
+                with(p, |s| s.events.get(&a[1]).and_then(|o| match &*o.lock() {
+                    WaitObject::Thread { tid, code } if code.is_none() => Some(*tid),
+                    _ => None,
+                }))
+            };
+            let Some(target_tid) = target_tid else { return fail(p, ERROR_INVALID_HANDLE, 0); };
+            with(p, |s| s.apcs.entry(target_tid).or_default().push_back((a[0], a[2])));
+            Ok(1)
         }
         "SwitchToThread" => Ok(sched::schedule_switch() as u64),
         "QueryPerformanceFrequency" => { if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); } if put64(p, a[0], 1_000_000_000).is_err() { return fail(p, ERROR_INVALID_PARAMETER, 0); } Ok(1) }
@@ -2385,7 +2568,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "TlsSetValue" | "FlsSetValue" => { let tid = sched::current_tid(); let valid = with(p, |s| { let slots = if name == "TlsSetValue" { &mut s.tls } else { &mut s.fls }; match slots.get_mut(a[0] as u32 as usize) { Some(Some(values)) => { if a[1] == 0 { values.remove(&tid); } else { values.insert(tid, a[1]); } true } _ => false } }); if valid { Ok(1) } else { fail(p, ERROR_INVALID_PARAMETER, 0) } }
         "SetUnhandledExceptionFilter" => Ok(with(p, |s| core::mem::replace(&mut s.unhandled_filter, a[0]))),
         "UnhandledExceptionFilter" => Ok(0),
-        "RaiseException" => stop(p.clone(), &format!("it raised Windows exception {:#x} (structured exceptions are not supported yet)", a[0] as u32)),
+        "RaiseException" => raise_exception(p, f, a),
         "SetErrorMode" | "GetErrorMode" => Ok(0),
         "SetThreadErrorMode" => { put32(p, a[1], 0)?; Ok(1) }
         "Beep" => Ok(1),
@@ -2457,7 +2640,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "WaitForMultipleObjects" | "WaitForMultipleObjectsEx" => {
             let count = a[0] as u32 as usize;
             if count == 0 || count > 64 || a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0xffff_ffff); }
-            if name == "WaitForMultipleObjectsEx" && arg(p, f, 4)? as u32 != 0 { return fail(p, 120, 0xffff_ffff); }
+            let alertable = name == "WaitForMultipleObjectsEx" && arg(p, f, 4)? as u32 != 0;
             let raw = match copy_in(p, a[1], (count * 8) as u64) { Ok(b) => b, Err(_) => return fail(p, 998, 0xffff_ffff) };
             let handles: Vec<u64> = raw.chunks_exact(8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).collect();
             let all = a[2] as u32 != 0;
@@ -2505,14 +2688,15 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                     Ok(Some(if let Some(i) = abandoned_index { 0x80 + i as u64 } else if all { 0 } else { selected[0] as u64 }))
                 });
                 match result { Err(e) => return fail(p, e, 0xffff_ffff), Ok(Some(v)) => return Ok(v), Ok(None) => {} }
+                if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
                 let remaining = deadline.saturating_sub(crate::time::uptime_ms());
                 if ms != u32::MAX && remaining == 0 { return Ok(0x102); }
                 sched::sleep_ms(if ms == u32::MAX { 10 } else { remaining.min(10) });
             }
         }
         "WaitForSingleObject" | "WaitForSingleObjectEx" => {
+            let alertable = name == "WaitForSingleObjectEx" && a[2] as u32 != 0;
             if (0x10000000..0x20000000).contains(&a[0]) {
-                if name == "WaitForSingleObjectEx" && a[2] as u32 != 0 { return fail(p, 120, 0xffff_ffff); }
                 let ms = a[1] as u32;
                 let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
                 let tid = sched::current_tid();
@@ -2531,6 +2715,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                         }
                     }));
                     match ready { None => return fail(p, ERROR_INVALID_HANDLE, 0xffff_ffff), Some(Some(0xffff_ffff)) => return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0xffff_ffff), Some(Some(result)) => return Ok(result), Some(None) => {} }
+                    if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
                     let remaining = deadline.saturating_sub(crate::time::uptime_ms());
                     if ms != u32::MAX && remaining == 0 { return Ok(0x102); }
                     sched::sleep_ms(if ms == u32::MAX { 10 } else { remaining.min(10) });
@@ -2539,18 +2724,25 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
 
             if a[0] != u64::MAX - 1 && a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0xffff_ffff); }
             let ms = a[1] as u32;
-            if name == "WaitForSingleObjectEx" && a[2] as u32 != 0 { return fail(p, 120, 0xffff_ffff); }
+            if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
             if ms == 0 { return Ok(0x102); }
             // A live caller cannot observe its own termination. Finite non-alertable
             // waits on its own pseudo-handles therefore expire, without busy polling.
-            if ms == u32::MAX || (name == "WaitForSingleObjectEx" && a[2] as u32 != 0) {
+            if ms == u32::MAX {
+                if alertable {
+                    loop {
+                        if let Some(v) = drain_apcs(p, f)? { return Ok(v); }
+                        sched::sleep_ms(10);
+                    }
+                }
                 return fail(p, 120, 0xffff_ffff);
             }
             let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
             loop {
+                if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
                 let remaining = deadline.saturating_sub(crate::time::uptime_ms());
                 if remaining == 0 { break; }
-                sched::sleep_ms(remaining.min(1000));
+                sched::sleep_ms(remaining.min(if alertable { 10 } else { 1000 }));
             }
             Ok(0x102)
         }, // own process/thread: timeout; others: WAIT_FAILED

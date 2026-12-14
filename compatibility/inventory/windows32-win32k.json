@@ -1,0 +1,232 @@
+[
+  {
+    "id": "WIN32_W32K_CREATEWINDOWEXW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "CreateWindowExW",
+    "symbol_type": "win32k_api",
+    "priority": "P2",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::console_only_no_gui"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_REGISTERCLASSEXW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "RegisterClassExW",
+    "symbol_type": "win32k_api",
+    "priority": "P2",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::console_only_no_gui"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_GETMESSAGEW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "GetMessageW",
+    "symbol_type": "win32k_api",
+    "priority": "P2",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::console_only_no_gui"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_DISPATCHMESSAGEW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "DispatchMessageW",
+    "symbol_type": "win32k_api",
+    "priority": "P2",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::console_only_no_gui"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_DEFWINDOWPROCW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "DefWindowProcW",
+    "symbol_type": "win32k_api",
+    "priority": "P2",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::console_only_no_gui"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_BEGINPAINT",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "BeginPaint",
+    "symbol_type": "win32k_api",
+    "priority": "P2",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::console_only_no_gui"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_ENDPAINT",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "EndPaint",
+    "symbol_type": "win32k_api",
+    "priority": "P2",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::console_only_no_gui"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_GETDC",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "GetDC",
+    "symbol_type": "win32k_api",
+    "priority": "P2",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::console_only_no_gui"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_RELEASEDC",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "ReleaseDC",
+    "symbol_type": "win32k_api",
+    "priority": "P2",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::console_only_no_gui"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_MESSAGEBOXW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "MessageBoxW",
+    "symbol_type": "win32k_api",
+    "priority": "P2",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::console_only_no_gui"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

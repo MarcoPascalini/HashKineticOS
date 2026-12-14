@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "version": "0.1.16",
+  "baseline_commit": "14125df",
+  "project_license": "Apache-2.0",
+  "trademark_policy": "TRADEMARKS.md (Apache-2.0 Section 6 excludes HashKinetic/HKOS trademarks and official services)",
+  "prohibited_components": [
+    "Wine (LGPL-2.1)",
+    "Proton (BSD/LGPL/Wine composite)",
+    "ReactOS (GPL-2.0 / LGPL-2.1)",
+    "Linux kernel ring-0 source code (GPL-2.0-only)",
+    "Proprietary Microsoft Windows DLLs / .NET Framework binaries / DirectX redistributables"
+  ],
+  "kernel_dependencies": [
+    {"crate": "font8x8", "version": "0.3", "license": "MIT OR Apache-2.0", "status": "APPROVED"},
+    {"crate": "sha2", "version": "0.10", "license": "MIT OR Apache-2.0", "status": "APPROVED"},
+    {"crate": "chacha20", "version": "0.9", "license": "Apache-2.0 OR MIT", "status": "APPROVED"},
+    {"crate": "aes", "version": "0.8", "license": "MIT OR Apache-2.0", "status": "APPROVED"},
+    {"crate": "hmac", "version": "0.12", "license": "MIT OR Apache-2.0", "status": "APPROVED"},
+    {"crate": "ed25519-dalek", "version": "2", "license": "BSD-3-Clause", "status": "APPROVED"},
+    {"crate": "stable-aml (aml)", "version": "0.0.3", "license": "MIT OR Apache-2.0", "status": "APPROVED"},
+    {"crate": "argon2", "version": "0.5", "license": "MIT OR Apache-2.0", "status": "APPROVED"},
+    {"crate": "fontdue", "version": "0.9.5", "license": "MIT OR Apache-2.0 OR Zlib", "status": "APPROVED"},
+    {"crate": "miniz_oxide", "version": "0.9", "license": "MIT OR Zlib OR Apache-2.0", "status": "APPROVED"}
+  ],
+  "user_dependencies": [
+    {"crate": "rustls", "version": "0.23", "license": "Apache-2.0 OR ISC OR MIT", "status": "APPROVED"},
+    {"crate": "rustls-rustcrypto", "version": "0.1.0-pre.0", "license": "MIT OR Apache-2.0", "status": "APPROVED"},
+    {"crate": "webpki-roots", "version": "1", "license": "CDLA-Permissive-2.0", "status": "APPROVED"},
+    {"crate": "getrandom", "version": "0.4", "license": "MIT OR Apache-2.0", "status": "APPROVED"},
+    {"crate": "rsa", "version": "0.10", "license": "MIT OR Apache-2.0", "status": "APPROVED"},
+    {"crate": "sha1", "version": "0.11", "license": "MIT OR Apache-2.0", "status": "APPROVED"},
+    {"crate": "ruzstd", "version": "0.9", "license": "MIT", "status": "APPROVED"},
+    {"crate": "lzma-rust2", "version": "0.26", "license": "Apache-2.0", "status": "APPROVED"}
+  ],
+  "evaluated_future_upstreams": [
+    {"name": "dotnet/runtime (CoreCLR + PAL)", "license": "MIT", "clean_room_eligible": true, "notes": "Eligible for user-space PAL port"},
+    {"name": "Mesa (Lavapipe / RADV / ANV / NVK)", "license": "MIT / BSD", "clean_room_eligible": true, "notes": "Eligible for user-space graphics stack"},
+    {"name": "DirectXShaderCompiler (DXC)", "license": "Apache-2.0 WITH LLVM-exception", "clean_room_eligible": true, "notes": "Eligible for user-space shader compilation"},
+    {"name": "DXVK", "license": "Zlib", "clean_room_eligible": "CONDITIONAL", "notes": "Must compile against native HKOS Vulkan/Win32 without Wine"},
+    {"name": "vkd3d-proton", "license": "LGPL-2.1", "clean_room_eligible": "CONDITIONAL", "notes": "Requires dynamic-linking compliance and zero Wine/Proton dependency"}
+  ]
+}

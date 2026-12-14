@@ -1,0 +1,354 @@
+[
+  {
+    "id": "LINUX_IOCTL_TCGETS",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TCGETS",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x5401)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TCSETS_TCSETSW_TCSETSF",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TCSETS / TCSETSW / TCSETSF",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x5404)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TIOCGWINSZ",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TIOCGWINSZ",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x5413)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TIOCSWINSZ_SIGWINCH",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TIOCSWINSZ -> SIGWINCH",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x5414)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TIOCGPGRP",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TIOCGPGRP",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x540f)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TIOCSPGRP",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TIOCSPGRP",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x5410)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TIOCGSID",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TIOCGSID",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x5429)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TIOCSCTTY",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TIOCSCTTY",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x540E)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TIOCNOTTY",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TIOCNOTTY",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x5422)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_FIONREAD",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "FIONREAD",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x541B)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TIOCGPTN",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TIOCGPTN",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x80045430)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TIOCSPTLCK",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TIOCSPTLCK",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x40045431)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TIOCGPTLCK",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TIOCGPTLCK",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x80045439)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TCFLSH",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TCFLSH",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x540B)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_TCSBRK_TCXONC",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_tty",
+    "symbol": "TCSBRK / TCXONC",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_tty.rs"
+    ],
+    "implementation_symbols": [
+      "linux_tty::tty_ioctl(0x5409 | 0x540A)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_DRM_IOCTL_GET_CAP",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drm",
+    "symbol": "DRM_IOCTL_GET_CAP",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "STUBBED",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::DrmCard::ioctl(DRM_IOCTL_GET_CAP)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

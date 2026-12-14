@@ -1,0 +1,222 @@
+[
+  {
+    "id": "LINUXX32_X32_READ",
+    "platform": "linux",
+    "architecture": "x32",
+    "module": "linux_x32",
+    "symbol": "x32_read",
+    "symbol_type": "linux_syscall",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::x32_enosys"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUXX32_X32_WRITE",
+    "platform": "linux",
+    "architecture": "x32",
+    "module": "linux_x32",
+    "symbol": "x32_write",
+    "symbol_type": "linux_syscall",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::x32_enosys"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUXX32_X32_OPENAT",
+    "platform": "linux",
+    "architecture": "x32",
+    "module": "linux_x32",
+    "symbol": "x32_openat",
+    "symbol_type": "linux_syscall",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::x32_enosys"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUXX32_X32_CLOSE",
+    "platform": "linux",
+    "architecture": "x32",
+    "module": "linux_x32",
+    "symbol": "x32_close",
+    "symbol_type": "linux_syscall",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::x32_enosys"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUXX32_X32_MMAP",
+    "platform": "linux",
+    "architecture": "x32",
+    "module": "linux_x32",
+    "symbol": "x32_mmap",
+    "symbol_type": "linux_syscall",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::x32_enosys"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUXX32_X32_IOCTL",
+    "platform": "linux",
+    "architecture": "x32",
+    "module": "linux_x32",
+    "symbol": "x32_ioctl",
+    "symbol_type": "linux_syscall",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::x32_enosys"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUXX32_X32_RT_SIGACTION",
+    "platform": "linux",
+    "architecture": "x32",
+    "module": "linux_x32",
+    "symbol": "x32_rt_sigaction",
+    "symbol_type": "linux_syscall",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::x32_enosys"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUXX32_X32_CLONE",
+    "platform": "linux",
+    "architecture": "x32",
+    "module": "linux_x32",
+    "symbol": "x32_clone",
+    "symbol_type": "linux_syscall",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::x32_enosys"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUXX32_X32_EXECVE",
+    "platform": "linux",
+    "architecture": "x32",
+    "module": "linux_x32",
+    "symbol": "x32_execve",
+    "symbol_type": "linux_syscall",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::x32_enosys"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUXX32_X32_EXIT_GROUP",
+    "platform": "linux",
+    "architecture": "x32",
+    "module": "linux_x32",
+    "symbol": "x32_exit_group",
+    "symbol_type": "linux_syscall",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::x32_enosys"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

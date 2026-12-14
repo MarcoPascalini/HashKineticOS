@@ -1,0 +1,140 @@
+[
+  {
+    "id": "WOW64_ISWOW64PROCESS",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "IsWow64Process",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(IsWow64Process)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_USER_CS32_COMPATDISPATCH",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "USER_CS32_CompatDispatch",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::dispatch"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_TEB32_CLIENTID_LASTERROR",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "TEB32_ClientId_LastError",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::process_data"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_PEB32_LDR_PROCESSPARAMETERS",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "PEB32_Ldr_ProcessParameters",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::process_data"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_SEH32_REGISTRATIONCHAIN",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "SEH32_RegistrationChain",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::SehPending"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_WOW64TRANSITION_32TO64",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "Wow64Transition_32To64",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "STUBBED",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::STUB"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

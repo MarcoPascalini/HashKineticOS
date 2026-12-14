@@ -1,0 +1,464 @@
+[
+  {
+    "id": "DX_VULKAN13",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "dx_compat",
+    "symbol": "Vulkan13",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dx_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dx_compat::GraphicsApi::Vulkan13"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_OPENGL46",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "dx_compat",
+    "symbol": "OpenGl46",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dx_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dx_compat::GraphicsApi::OpenGl46"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_DXGI",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "dx_compat",
+    "symbol": "Dxgi",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dx_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dx_compat::GraphicsApi::Dxgi"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_DIRECT3D8",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "dx_compat",
+    "symbol": "Direct3D8",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dx_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dx_compat::GraphicsApi::Direct3D8"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_DIRECT3D9",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "dx_compat",
+    "symbol": "Direct3D9",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dx_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dx_compat::GraphicsApi::Direct3D9"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_DIRECT3D10",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "dx_compat",
+    "symbol": "Direct3D10",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dx_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dx_compat::GraphicsApi::Direct3D10"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_DIRECT3D11",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "dx_compat",
+    "symbol": "Direct3D11",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dx_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dx_compat::GraphicsApi::Direct3D11"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_DIRECT3D12",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "dx_compat",
+    "symbol": "Direct3D12",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dx_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dx_compat::GraphicsApi::Direct3D12"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_FROM_PCI_VENDOR",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "from_pci_vendor",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::from_pci_vendor"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_IS_CUDA_QUALIFIED",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "is_cuda_qualified",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::is_cuda_qualified"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_SUPPORTS_BACKEND",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "supports_backend",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::supports_backend"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_NEW",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "new",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_DEVICE",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "device",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::device"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_ALLOCATED_VRAM",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "allocated_vram",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::allocated_vram"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_DISPATCHED_KERNELS",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "dispatched_kernels",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::dispatched_kernels"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_CREATE_CONTEXT",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "create_context",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::create_context"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_ALLOC_VRAM",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "alloc_vram",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::alloc_vram"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_FREE_VRAM",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "free_vram",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::free_vram"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_CREATE_STREAM",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "create_stream",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::create_stream"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_LAUNCH_KERNEL",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "launch_kernel",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::launch_kernel"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_GPU_SYNC_STREAM",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "gpu_compute",
+    "symbol": "sync_stream",
+    "symbol_type": "directx_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/gpu_compute.rs"
+    ],
+    "implementation_symbols": [
+      "gpu_compute::sync_stream"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

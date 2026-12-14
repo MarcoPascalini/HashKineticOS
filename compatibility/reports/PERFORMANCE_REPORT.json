@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "version": "0.1.16",
+  "baseline_commit": "14125df",
+  "honesty_statement": "No third-party Windows/Linux application or 3D game performance benchmarks have been run at 0.1.16. Only native boot/storage/pointer latency tests in scripts/ exist.",
+  "measured_native_paths": {
+    "boot_autoformat_cap": "BOOT_AUTOFORMAT_MAX_SECTORS = 524_288 (256 MiB) avoids full-disk zero-scan stalls on large blank disks during boot",
+    "pointer_and_gfx_scripts": ["scripts/test-pointer-performance.ps1", "scripts/test-preview-acceleration.ps1"]
+  },
+  "unmeasured_compatibility_paths": {
+    "win32_win64_syscall_overhead": "NOT_MEASURED",
+    "linux_elf32_elf64_throughput": "NOT_MEASURED",
+    "dx_vulkan_frame_pacing": "NOT_MEASURED (pure/dx_compat.rs provides integer stats helpers only; no 3D renderer)",
+    "dotnet_jit_gc_latency": "NOT_MEASURED (no CoreCLR runtime)"
+  }
+}

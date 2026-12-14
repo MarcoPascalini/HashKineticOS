@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "version": "0.1.16",
+  "baseline_commit": "14125df",
+  "implemented_controls_at_14125df": [
+    "Kernel W^X page tables, SMEP/NX/WP/UMIP, null-page unmapped, ASLR layout variance (verified in test-security.ps1)",
+    "Cross-user isolation: /proc/<pid>/{exe,cwd,root,fd} UID-gated (AUD-057), kill/signals owner/root-gated, /home/.hkos root-only",
+    "Entropy safety: /dev/random and /dev/urandom routed through random::key_material returning EAGAIN on degraded entropy (AUD-060)",
+    "Storage safety: HKFS2 zero-byte blankness scan, foreign FAT32/ext4/NTFS writes default-off/gated, installer Dual-Boot OS preservation",
+    "Package safety: SHA-256 + size + RFC2822 anti-rollback verification, SandboxPolicy script runner with warning acknowledgement",
+    "Ring-0 isolation: Foreign Windows .sys and Linux .ko binaries are NOT executed in ring 0"
+  ],
+  "open_security_risks": [
+    {
+      "id": "SEC-001",
+      "area": "Win64 SEH/VEH & Multithreaded DLL Unload",
+      "status": "OPEN",
+      "notes": "RaiseException stops process at 0.1.16; multithreaded DLL attach/detach/unmap requires lock-free guest callback safety (AUD-026, AUD-033)."
+    },
+    {
+      "id": "SEC-002",
+      "area": "Linux Controlling TTY Session Ownership",
+      "status": "OPEN",
+      "notes": "Per-session TIOCSCTTY/TIOCNOTTY/TIOCSPGRP ownership enforcement queued for 0.1.17 (AUD-051)."
+    },
+    {
+      "id": "SEC-003",
+      "area": "VirtIO GPU Setup Error Rollback",
+      "status": "OPEN",
+      "notes": "AUD-031 allocation rollback and DMA quiescence before freeing frames requires fault-injection verification."
+    },
+    {
+      "id": "SEC-004",
+      "area": "Foreign Driver DMA Isolation",
+      "status": "BLOCKED_EXTERNAL",
+      "notes": "IOMMU-constrained user-mode driver host not yet implemented."
+    }
+  ]
+}

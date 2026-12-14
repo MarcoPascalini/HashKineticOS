@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hashkineticos.local/compatibility/schemas/api-record.schema.json",
+  "title": "HKOS2 Compatibility API Record",
+  "description": "Schema for each API, syscall, ioctl, or contract record in compatibility/inventory/*.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "platform",
+    "architecture",
+    "module",
+    "symbol",
+    "symbol_type",
+    "priority",
+    "status",
+    "implementation_files",
+    "implementation_symbols",
+    "abi_verified",
+    "semantic_behavior_verified",
+    "security_verified",
+    "concurrency_verified",
+    "integration_verified",
+    "real_world_verified"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 3,
+      "pattern": "^[A-Z0-9_-]+$"
+    },
+    "platform": {
+      "type": "string",
+      "enum": ["windows", "linux", "directx", "dotnet"]
+    },
+    "architecture": {
+      "type": "string",
+      "enum": ["x86", "x86_64", "x32", "wow64", "arch_independent"]
+    },
+    "module": {
+      "type": "string",
+      "minLength": 1
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1
+    },
+    "symbol_type": {
+      "type": "string",
+      "enum": [
+        "win32_api",
+        "crt_api",
+        "win32k_api",
+        "nt_syscall",
+        "wow64_thunk",
+        "com_api",
+        "winrt_api",
+        "driver_contract",
+        "directx_contract",
+        "dotnet_contract",
+        "linux_syscall",
+        "linux_ioctl",
+        "linux_kpi",
+        "glibc_api",
+        "userspace_contract"
+      ]
+    },
+    "priority": {
+      "type": "string",
+      "enum": ["P0", "P1", "P2", "P3"]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "IMPLEMENTED_VERIFIED",
+        "IMPLEMENTED_PARTIAL",
+        "PROTOTYPE_ONLY",
+        "STUBBED",
+        "BLOCKED_EXTERNAL",
+        "UNIMPLEMENTED"
+      ]
+    },
+    "implementation_files": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "implementation_symbols": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "abi_verified": {
+      "type": "boolean"
+    },
+    "semantic_behavior_verified": {
+      "type": "boolean"
+    },
+    "security_verified": {
+      "type": "boolean"
+    },
+    "concurrency_verified": {
+      "type": "boolean"
+    },
+    "integration_verified": {
+      "type": "boolean"
+    },
+    "real_world_verified": {
+      "type": "boolean"
+    }
+  }
+}

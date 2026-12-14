@@ -1,0 +1,750 @@
+[
+  {
+    "id": "LINUX_ABI64_PARSE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "parse",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::parse"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_ALIGN_UP",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "align_up",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::align_up"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_IS_LINUX",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "is_linux",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::is_linux"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_BIAS",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "bias",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::bias"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_INITIAL_STACK",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "initial_stack",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::initial_stack"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_SPLIT_ARGS",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "split_args",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::split_args"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_STAT_BYTES",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "stat_bytes",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::stat_bytes"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_DIRENT64",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "dirent64",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::dirent64"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_UTSNAME",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "utsname",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::utsname"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_JOIN_PATH",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "join_path",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::join_path"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_DEV_RDEV",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "dev_rdev",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::dev_rdev"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_OBJECT_STAT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "object_stat",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::object_stat"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_OBJECT_STATX",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "object_statx",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::object_statx"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_WAIT_STATUS",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "wait_status",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::wait_status"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_MASK_TO_NATIVE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "mask_to_native",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::mask_to_native"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_MASK_FROM_NATIVE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "mask_from_native",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::mask_from_native"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_DEFAULT_IGNORED",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "default_ignored",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::default_ignored"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_SHEBANG",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "shebang",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::shebang"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_ENCODE_UCONTEXT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "encode_ucontext",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::encode_ucontext"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_ENCODE_UCONTEXT_FP",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "encode_ucontext_fp",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::encode_ucontext_fp"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_UCONTEXT_FPSTATE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "ucontext_fpstate",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::ucontext_fpstate"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_DECODE_UCONTEXT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "decode_ucontext",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::decode_ucontext"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_SIGINFO",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "siginfo",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::siginfo"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_SIGFRAME_LAYOUT_FP",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "sigframe_layout_fp",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::sigframe_layout_fp"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_MARK_XSTATE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "mark_xstate",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::mark_xstate"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_FPSTATE_LOADABLE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "fpstate_loadable",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::fpstate_loadable"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_SIGINFO_VALUE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "siginfo_value",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::siginfo_value"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_PARSE_SOCKADDR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "parse_sockaddr",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::parse_sockaddr"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_ENCODE_SOCKADDR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "encode_sockaddr",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::encode_sockaddr"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_SIGFRAME_LAYOUT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "sigframe_layout",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::sigframe_layout"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_STATX_BYTES",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "statx_bytes",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::statx_bytes"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI64_I386_TO_X64_SYSCALL",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_abi",
+    "symbol": "i386_to_x64_syscall",
+    "symbol_type": "glibc_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/linux_abi.rs"
+    ],
+    "implementation_symbols": [
+      "linux_abi::i386_to_x64_syscall"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI32_PARSE_ELF32",
+    "platform": "linux",
+    "architecture": "x86",
+    "module": "elf32",
+    "symbol": "parse_elf32",
+    "symbol_type": "glibc_api",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/elf32.rs"
+    ],
+    "implementation_symbols": [
+      "elf32::parse_elf32"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_ABI32_BUILD_I386_STACK",
+    "platform": "linux",
+    "architecture": "x86",
+    "module": "elf32",
+    "symbol": "build_i386_stack",
+    "symbol_type": "glibc_api",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/elf32.rs"
+    ],
+    "implementation_symbols": [
+      "elf32::build_i386_stack"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

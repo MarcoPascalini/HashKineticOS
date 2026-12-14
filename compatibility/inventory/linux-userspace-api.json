@@ -1,0 +1,1124 @@
+[
+  {
+    "id": "LINUX_PROC_PROC_SELF",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_proc",
+    "symbol": "/proc/self",
+    "symbol_type": "userspace_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_proc.rs"
+    ],
+    "implementation_symbols": [
+      "linux_proc::/proc/self"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_PROC_PROC_THREAD_SELF",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_proc",
+    "symbol": "/proc/thread-self",
+    "symbol_type": "userspace_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_proc.rs"
+    ],
+    "implementation_symbols": [
+      "linux_proc::/proc/thread-self"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_PROC_PROC_CPUINFO",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_proc",
+    "symbol": "/proc/cpuinfo",
+    "symbol_type": "userspace_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_proc.rs"
+    ],
+    "implementation_symbols": [
+      "linux_proc::/proc/cpuinfo"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_PROC_PROC_MEMINFO",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_proc",
+    "symbol": "/proc/meminfo",
+    "symbol_type": "userspace_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_proc.rs"
+    ],
+    "implementation_symbols": [
+      "linux_proc::/proc/meminfo"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_PROC_PROC_UPTIME",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_proc",
+    "symbol": "/proc/uptime",
+    "symbol_type": "userspace_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_proc.rs"
+    ],
+    "implementation_symbols": [
+      "linux_proc::/proc/uptime"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_PROC_PROC_LOADAVG",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_proc",
+    "symbol": "/proc/loadavg",
+    "symbol_type": "userspace_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_proc.rs"
+    ],
+    "implementation_symbols": [
+      "linux_proc::/proc/loadavg"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_PROC_PROC_VERSION",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_proc",
+    "symbol": "/proc/version",
+    "symbol_type": "userspace_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_proc.rs"
+    ],
+    "implementation_symbols": [
+      "linux_proc::/proc/version"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_PROC_PROC_STAT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_proc",
+    "symbol": "/proc/stat",
+    "symbol_type": "userspace_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_proc.rs"
+    ],
+    "implementation_symbols": [
+      "linux_proc::/proc/stat"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_PROC_PROC_MOUNTS",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_proc",
+    "symbol": "/proc/mounts",
+    "symbol_type": "userspace_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux_proc.rs"
+    ],
+    "implementation_symbols": [
+      "linux_proc::/proc/mounts"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_NEW",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "new",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_CREATE_BUFFER",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "create_buffer",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::create_buffer"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_NEW_2",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "new",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_ATTACH",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "attach",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::attach"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_DAMAGE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "damage",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::damage"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_COMMIT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "commit",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::commit"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_NEW_3",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "new",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_SET_TITLE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "set_title",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::set_title"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_SET_APP_ID",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "set_app_id",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::set_app_id"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_CONFIGURE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "configure",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::configure"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_ACK_CONFIGURE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "ack_configure",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::ack_configure"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_NEW_4",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "new",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_SET_POINTER_FOCUS",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "set_pointer_focus",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::set_pointer_focus"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_SET_KEYBOARD_FOCUS",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "set_keyboard_focus",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::set_keyboard_focus"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_DISPATCH_POINTER_MOTION",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "dispatch_pointer_motion",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::dispatch_pointer_motion"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_DISPATCH_POINTER_BUTTON",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "dispatch_pointer_button",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::dispatch_pointer_button"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_DISPATCH_KEY",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "dispatch_key",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::dispatch_key"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_POP_EVENT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "pop_event",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::pop_event"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_NEW_5",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "new",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_CREATE_SURFACE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "create_surface",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::create_surface"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_CREATE_TOPLEVEL",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "create_toplevel",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::create_toplevel"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_NEW_6",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "new",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_MAP_WINDOW",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "map_window",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::map_window"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_UNMAP_WINDOW",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "unmap_window",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::unmap_window"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_SYNC_GEOMETRY",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "sync_geometry",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::sync_geometry"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_SYNC_TITLE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "sync_title",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::sync_title"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_SURFACE_FOR_XID",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "surface_for_xid",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::surface_for_xid"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_XID_FOR_SURFACE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "xid_for_surface",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::xid_for_surface"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_NEW_7",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "new",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_SET_SELECTION",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "set_selection",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::set_selection"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_CLEAR_SELECTION",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "clear_selection",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::clear_selection"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_READ_SELECTION",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "read_selection",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::read_selection"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_START_DRAG",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "start_drag",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::start_drag"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_UPDATE_DRAG_TARGET",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "update_drag_target",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::update_drag_target"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_DROP_DRAG",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "drop_drag",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::drop_drag"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_WAYLAND_CANCEL_DRAG",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "wayland",
+    "symbol": "cancel_drag",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/wayland.rs"
+    ],
+    "implementation_symbols": [
+      "wayland::cancel_drag"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_DEBPKG_SPLIT",
+    "platform": "linux",
+    "architecture": "arch_independent",
+    "module": "debpkg",
+    "symbol": "split",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/debpkg.rs"
+    ],
+    "implementation_symbols": [
+      "debpkg::split"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_DEBPKG_COMPARE",
+    "platform": "linux",
+    "architecture": "arch_independent",
+    "module": "debpkg",
+    "symbol": "compare",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/debpkg.rs"
+    ],
+    "implementation_symbols": [
+      "debpkg::compare"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_DEBPKG_GET",
+    "platform": "linux",
+    "architecture": "arch_independent",
+    "module": "debpkg",
+    "symbol": "get",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/debpkg.rs"
+    ],
+    "implementation_symbols": [
+      "debpkg::get"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_DEBPKG_PARSE_STANZAS",
+    "platform": "linux",
+    "architecture": "arch_independent",
+    "module": "debpkg",
+    "symbol": "parse_stanzas",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/debpkg.rs"
+    ],
+    "implementation_symbols": [
+      "debpkg::parse_stanzas"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_DEBPKG_PARSE_DEPENDS",
+    "platform": "linux",
+    "architecture": "arch_independent",
+    "module": "debpkg",
+    "symbol": "parse_depends",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/debpkg.rs"
+    ],
+    "implementation_symbols": [
+      "debpkg::parse_depends"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_DEBPKG_SATISFIES",
+    "platform": "linux",
+    "architecture": "arch_independent",
+    "module": "debpkg",
+    "symbol": "satisfies",
+    "symbol_type": "userspace_contract",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/debpkg.rs"
+    ],
+    "implementation_symbols": [
+      "debpkg::satisfies"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

@@ -1,0 +1,222 @@
+[
+  {
+    "id": "WIN_DRV_WDM_COMPLETE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "ntoskrnl_wdm",
+    "symbol": "complete",
+    "symbol_type": "driver_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_wdm.rs"
+    ],
+    "implementation_symbols": [
+      "drv_wdm::complete"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_WDM_IS_VALID",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "ntoskrnl_wdm",
+    "symbol": "is_valid",
+    "symbol_type": "driver_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_wdm.rs"
+    ],
+    "implementation_symbols": [
+      "drv_wdm::is_valid"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_WDM_REGISTER_DRIVER",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "ntoskrnl_wdm",
+    "symbol": "register_driver",
+    "symbol_type": "driver_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_wdm.rs"
+    ],
+    "implementation_symbols": [
+      "drv_wdm::register_driver"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_WDM_CREATE_DEVICE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "ntoskrnl_wdm",
+    "symbol": "create_device",
+    "symbol_type": "driver_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_wdm.rs"
+    ],
+    "implementation_symbols": [
+      "drv_wdm::create_device"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_WDM_ALLOCATE_IRP",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "ntoskrnl_wdm",
+    "symbol": "allocate_irp",
+    "symbol_type": "driver_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_wdm.rs"
+    ],
+    "implementation_symbols": [
+      "drv_wdm::allocate_irp"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_WDM_DISPATCH_IRP",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "ntoskrnl_wdm",
+    "symbol": "dispatch_irp",
+    "symbol_type": "driver_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_wdm.rs"
+    ],
+    "implementation_symbols": [
+      "drv_wdm::dispatch_irp"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_WDM_TEARDOWN_DEVICE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "ntoskrnl_wdm",
+    "symbol": "teardown_device",
+    "symbol_type": "driver_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_wdm.rs"
+    ],
+    "implementation_symbols": [
+      "drv_wdm::teardown_device"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_WDM_TEARDOWN_DRIVER",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "ntoskrnl_wdm",
+    "symbol": "teardown_driver",
+    "symbol_type": "driver_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_wdm.rs"
+    ],
+    "implementation_symbols": [
+      "drv_wdm::teardown_driver"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_WDM_GET_DEVICE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "ntoskrnl_wdm",
+    "symbol": "get_device",
+    "symbol_type": "driver_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_wdm.rs"
+    ],
+    "implementation_symbols": [
+      "drv_wdm::get_device"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_WDM_GET_DRIVER",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "ntoskrnl_wdm",
+    "symbol": "get_driver",
+    "symbol_type": "driver_contract",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_wdm.rs"
+    ],
+    "implementation_symbols": [
+      "drv_wdm::get_driver"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

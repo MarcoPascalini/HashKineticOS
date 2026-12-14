@@ -148,6 +148,7 @@ fn map_image(space: &mut AddressSpace, file: &[u8], img: &abi::Image, bias: u64)
 pub fn spawn(path: &str, image: &[u8], img: abi::Image, args: &[u8], ppid: sched::Pid) -> Result<sched::Pid, i64> {
     let (uid, gid) = process::get(ppid).map(|p| (p.uid, p.gid)).unwrap_or_else(|| { let u = process::SESSION_UID.load(core::sync::atomic::Ordering::Relaxed); (u, u) });
     let mut space = AddressSpace::new().ok_or(ENOMEM)?;
+    space.mmap_next = 0x4000_0000;
     let mut argv: Vec<String> = vec![String::from(path)]; argv.extend(abi::split_args(args));
     let envp: Vec<String> = DEFAULT_ENV.iter().map(|s| String::from(*s)).collect();
     match build(&mut space, path, image, &img, &argv, &envp, uid, gid) {
@@ -191,6 +192,7 @@ pub fn spawn32(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Resul
     segs.sort_by_key(|s| s.0);
     if !executable || segs.windows(2).any(|w| w[0].1 > w[1].0) { return Err(ENOEXEC); }
     let mut space = AddressSpace::new().ok_or(ENOMEM)?;
+    space.mmap_next = 0x4000_0000;
     let result = (|| -> Result<TrapFrame,i64> {
         for &(start,end,va,file,fs,ms,flags) in &segs {
             let prot = PROT_R | if flags&2 != 0 {PROT_W} else {0} | if flags&1 != 0 {PROT_X} else {0};
@@ -213,12 +215,102 @@ pub fn spawn32(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Resul
     Ok(p.pid)
 }
 
-/// Only layout-independent i386 calls are admitted; never pass i386 structs to x64 handlers.
-fn dispatch32(f: &mut TrapFrame) -> Result<u64,i64> {
+/// Only layout-independent i386 calls forward to x64; struct-bearing calls are translated here.
+fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
     if f.cs != crate::arch::gdt::USER_CS32 as u64 { return Err(ENOSYS); }
-    let n = match f.rax as u32 { 1=>60, 3=>0, 4=>1, 6=>3, 20=>39, 24=>102, 47=>104, 49=>107, 50=>108, 64=>110, 158=>24, 199=>102, 200=>104, 201=>107, 202=>108, 224=>186, 252=>231, _=>return Err(ENOSYS) };
+    let (a0, a1, a2, a3, a4, a5) = (
+        f.rbx as u32 as u64, f.rcx as u32 as u64, f.rdx as u32 as u64,
+        f.rsi as u32 as u64, f.rdi as u32 as u64, f.rbp as u32 as u64,
+    );
+    match f.rax as u32 {
+        122 => { // uname
+            let p = process::current().ok_or(-3)?;
+            let mut u = abi::utsname("hkos", "6.1.0-hkos", "#1 HKOS Linux personality");
+            u[260..325].fill(0);
+            u[260..264].copy_from_slice(b"i686");
+            copy_out(&p, a0, &u)?;
+            return Ok(0);
+        }
+        140 => { // _llseek(fd, offset_high, offset_low, result, whence)
+            let p = process::current().ok_or(-3)?;
+            let h = p.handles.lock().get(a0, 0).map_err(|_| EBADF)?;
+            let Object::File(file) = h.obj else { return Err(ESPIPE); };
+            let size = file.node.size() as i64;
+            let mut pos = file.pos.lock();
+            let base = match a4 { 0 => 0i64, 1 => *pos as i64, 2 => size, _ => return Err(EINVAL) };
+            let off = ((a1 << 32) | a2) as i64;
+            let np = base.checked_add(off).filter(|v| *v >= 0).ok_or(EINVAL)?;
+            copy_out(&p, a3, &(np as u64).to_le_bytes())?;
+            *pos = np as usize;
+            return Ok(0);
+        }
+        192 => { // mmap2(addr, len, prot, flags, fd, pgoff)
+            let p = process::current().ok_or(-3)?;
+            let off = a5.checked_mul(4096).ok_or(EINVAL)?;
+            return mmap(&p, a0, a1, a2, a3, a4, off);
+        }
+        195 => { // stat64
+            let p = process::current().ok_or(-3)?;
+            let path = path_at(&p, AT_FDCWD as u64, a0)?;
+            let st = stat64_from_stat(&stat_path_bytes(&p, &path)?);
+            copy_out(&p, a1, &st)?;
+            return Ok(0);
+        }
+        196 => { // lstat64
+            let p = process::current().ok_or(-3)?;
+            let path = path_at_nofollow(&p, AT_FDCWD as u64, a0)?;
+            let st = stat64_from_stat(&stat_path_bytes(&p, &path)?);
+            copy_out(&p, a1, &st)?;
+            return Ok(0);
+        }
+        197 => { // fstat64
+            let p = process::current().ok_or(-3)?;
+            let st = stat64_from_stat(&fstat_bytes(&p, a0)?);
+            copy_out(&p, a1, &st)?;
+            return Ok(0);
+        }
+        240 => { // futex (32-bit timespec)
+            let p = process::current().ok_or(-3)?;
+            return futex_impl(&p, a0, a1, a2, a3, a4, a5, true);
+        }
+        243 => { // set_thread_area(struct user_desc *u_info)
+            let p = process::current().ok_or(-3)?;
+            let b = copy_in(&p, a0, 16)?;
+            let entry = i32::from_le_bytes(b[0..4].try_into().unwrap());
+            let base = u32::from_le_bytes(b[4..8].try_into().unwrap()) as u64;
+            if entry == -1 {
+                // Assign USER_DS (GDT index 3, selector 0x1b) so user `mov gs, sel` never #GPs.
+                copy_out(&p, a0, &3i32.to_le_bytes())?;
+            } else if !matches!(entry, 3 | 6..=8 | 12..=14) {
+                return Err(EINVAL);
+            }
+            sched::set_user_gs_base(base)?;
+            sched::set_fs_base(base)?;
+            return Ok(0);
+        }
+        265 => { // clock_gettime (32-bit timespec)
+            let p = process::current().ok_or(-3)?;
+            let ns = clock_gettime_ns(&p, a0 as i32)?;
+            let mut b = [0u8; 8];
+            b[0..4].copy_from_slice(&((ns / 1_000_000_000) as u32).to_le_bytes());
+            b[4..8].copy_from_slice(&((ns % 1_000_000_000) as u32).to_le_bytes());
+            copy_out(&p, a1, &b)?;
+            return Ok(0);
+        }
+        _ => {}
+    }
+    let n = match f.rax as u32 {
+        1 => 60, 3 => 0, 4 => 1, 6 => 3, 20 => 39, 24 => 102, 41 => 32, 42 => 22,
+        47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 158 => 24, 168 => 7,
+        199 => 102, 200 => 104, 201 => 107, 202 => 108, 220 => 217, 221 => 72,
+        224 => 186, 252 => 231, 258 => 218, 295 => 257, 331 => 293, 355 => 318,
+        383 => 332, 403 => 228,
+        _ => return Err(ENOSYS),
+    };
     let mut translated = *f;
-    translated.rax=n; translated.rdi=f.rbx as u32 as u64; translated.rsi=f.rcx as u32 as u64; translated.rdx=f.rdx as u32 as u64;
+    translated.rax = n;
+    translated.rdi = a0; translated.rsi = a1; translated.rdx = a2;
+    translated.r10 = a3; translated.r8 = a4; translated.r9 = a5;
     dispatch64(&mut translated)
 }
 
@@ -416,6 +508,13 @@ pub(crate) fn timespec_ms(p: &Process, ptr: u64) -> Result<u64, i64> {
     if s > i64::MAX as u64 || ns >= 1_000_000_000 { return Err(EINVAL); }
     Ok(s.saturating_mul(1000).saturating_add(ns.div_ceil(1_000_000)))
 }
+fn timespec32_ms(p: &Process, ptr: u64) -> Result<u64, i64> {
+    let b = copy_in(p, ptr, 8)?;
+    let s = i32::from_le_bytes(b[..4].try_into().unwrap());
+    let ns = i32::from_le_bytes(b[4..8].try_into().unwrap());
+    if s < 0 || !(0..1_000_000_000).contains(&ns) { return Err(EINVAL); }
+    Ok((s as u64).saturating_mul(1000).saturating_add((ns as u64).div_ceil(1_000_000)))
+}
 pub(crate) fn write_fd(p: &Process, fd: u64, data: &[u8]) -> Result<u64, i64> {
     let h = p.handles.lock().get(fd, RIGHT_WRITE).map_err(|_| EBADF)?;
     match h.obj { Object::Console => { crate::console::user_write(data); Ok(data.len() as u64) }
@@ -450,16 +549,24 @@ fn mmap(p: &Process, addr: u64, len: u64, prot: u64, flags: u64, fd: u64, off: u
         let Object::File(file) = h.obj else { return Err(ENODEV) };
         Some(pread(&file, off, len as usize)?)
     } else { None };
+    let compat32 = with(p, |s| s.compat32);
     let mut s = p.space.lock();
     let at_ = if flags & (FIXED | NOREPLACE) != 0 {
         if addr % 4096 != 0 || !crate::mm::is_user_range(addr, len_al) { return Err(EINVAL); }
+        if compat32 && addr.checked_add(len_al).is_none_or(|e| e > 0x1_0000_0000) { return Err(ENOMEM); }
         if flags & NOREPLACE != 0 {
             if s.vmas.range(..addr + len_al).any(|(_, v)| v.end > addr) { return Err(EEXIST); }
         } else if s.unmap(addr, len_al)? { crate::arch::smp::shootdown(); }
         addr
-    } else if addr != 0 && addr % 4096 == 0 && crate::mm::is_user_range(addr, len_al) && s.add_vma(addr, len_al, prot).is_ok() {
+    } else if addr != 0 && addr % 4096 == 0 && crate::mm::is_user_range(addr, len_al)
+        && (!compat32 || addr.checked_add(len_al).is_some_and(|e| e <= 0x1_0000_0000))
+        && s.add_vma(addr, len_al, prot).is_ok() {
         s.unmap(addr, len_al)?; addr
-    } else { s.find_free(len_al).ok_or(ENOMEM)? };
+    } else {
+        let a = s.find_free(len_al).ok_or(ENOMEM)?;
+        if compat32 && a.checked_add(len_al).is_none_or(|e| e > 0x1_0000_0000) { return Err(ENOMEM); }
+        a
+    };
     if let Some(file) = shared { s.add_shared_vma(at_, len_al, prot, file)?; return Ok(at_); }
     s.add_vma(at_, len_al, prot)?;
     if let Some(d) = data { if s.map_with_data(at_, len_al, &d, prot).is_err() { let _ = s.unmap(at_, len_al); return Err(ENOMEM); } }
@@ -1045,15 +1152,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         96 => { let ms = now_ms(); let mut b = [0u8; 16]; b[..8].copy_from_slice(&(ms / 1000).to_le_bytes()); b[8..].copy_from_slice(&((ms % 1000) * 1000).to_le_bytes()); if a0 != 0 { copy_out(&p, a0, &b)?; } if a1 != 0 { copy_out(&p, a1, &[0u8; 8])?; } Ok(0) }
         201 => { let t = now_ms() / 1000; if a0 != 0 { copy_out(&p, a0, &t.to_le_bytes())?; } Ok(t) }
         228 => { // clock_gettime
-            let clock = a0 as i32;
-            let ns = match clock {
-                0 | 5 => now_ms().saturating_mul(1_000_000),
-                1 | 4 | 7 => crate::time::uptime_ns(),
-                6 => crate::time::uptime_ms().saturating_mul(1_000_000),
-                2 => p.cpu_ticks.load(core::sync::atomic::Ordering::Relaxed).saturating_mul(10_000_000),
-                3 => sched::list().iter().find(|t| t.tid == sched::current_tid()).map(|t| t.ticks.saturating_mul(10_000_000)).ok_or(EINVAL)?,
-                _ => return Err(EINVAL),
-            };
+            let ns = clock_gettime_ns(&p, a0 as i32)?;
             let mut b = [0u8; 16]; b[..8].copy_from_slice(&(ns / 1_000_000_000).to_le_bytes()); b[8..].copy_from_slice(&(ns % 1_000_000_000).to_le_bytes()); copy_out(&p, a1, &b)?; Ok(0)
         }
         229 => { // clock_getres: report the actual clock source granularity.
@@ -1082,33 +1181,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
                 copy_out(&p, a1, &v.to_le_bytes())?; Ok(0)
             }, _ => Err(EINVAL)
         },
-        202 => { // futex: WAIT / WAKE (private or shared within this process)
-            if a0 & 3 != 0 || a1 & !0x1ff != 0 { return Err(EINVAL); }
-            if a0 == 0 { return Err(EFAULT); }
-            if p.space.lock().read_u32(a0).is_none() { return Err(EFAULT); }
-            let op = a1 & 0x7f;
-            if a1 & 0x100 != 0 && op != 9 { return Err(EINVAL); }
-            let mask = if matches!(op, 9 | 10) { a5 as u32 } else { u32::MAX };
-            if mask == 0 { return Err(EINVAL); }
-            match op {
-                0 | 9 => { let timeout = if a3 != 0 {
-                    let ms = timespec_ms(&p, a3)?;
-                    let remaining = if op == 9 { ms.saturating_sub(if a1 & 0x100 != 0 { now_ms() } else { crate::time::uptime_ms() }) } else { ms };
-                    // Bound multiplication in ms_to_ticks and preserve immediate expiry.
-                    Some(crate::time::ms_to_ticks(remaining.min((u64::MAX - 999) / 100)))
-                } else { None };
-                    let pp = p.clone(); let r = crate::ipc::futex_wait_mask(p.pid, a0, a2 as u32, timeout, mask, move || pp.space.lock().read_u32(a0));
-                    if r == ETIMEDOUT { Err(-110) } else if r < 0 { Err(r) } else { Ok(0) } }
-                1 | 10 => { if (a2 as u32 as i32) < 0 { return Err(EINVAL); } Ok(crate::ipc::futex_wake_mask(p.pid, a0, a2 as u32 as usize, mask) as u64) },
-                3 | 4 => {
-                    if a4 & 3 != 0 || a0 == a4 || (a2 as u32 as i32) < 0 || (a3 as u32 as i32) < 0 { return Err(EINVAL); }
-                    if a4 == 0 || p.space.lock().read_u32(a4).is_none() { return Err(EFAULT); }
-                    let compare = if op == 4 { Some(a5 as u32) } else { None };
-                    crate::ipc::futex_requeue(p.pid, a0, a4, a2 as u32 as usize, a3 as u32 as usize, compare, || p.space.lock().read_u32(a0)).map(|n| n as u64)
-                }
-                _ => unsupported(&p, 0x2020_0000 | (a1 & 0x7f)),
-            }
-        }
+        202 => futex_impl(&p, a0, a1, a2, a3, a4, a5, false),
         140 | 141 => { // getpriority / setpriority: current thread, normal nice value only.
             if a0 != 0 { return Err(ENOSYS); }
             if (a1 as i32) < 0 { return Err(EINVAL); }
@@ -1633,17 +1706,84 @@ pub(crate) fn rename(p: &Process, src: &str, dst: &str, noreplace: bool) -> Resu
     fs::rename_file_as(src, dst, p.uid, p.gid, noreplace).map_err(|e| e.errno())?;
     Ok(0)
 }
+fn stat_path_bytes(p: &Process, path: &str) -> Result<[u8; 144], i64> {
+    if path == "/dev/tty" || path == "/dev/console" { return Ok(console_stat()); }
+    if let Some(d) = dev_of(path) { return Ok(dev_stat(d)); }
+    if path == "/dev/dri/card0" { return Ok(abi::stat_bytes(226, abi::S_IFCHR | 0o666, 0, 0, 0, 226 << 8, 0)); }
+    if let Some((m, r, i)) = pty_path_stat(path) { return Ok(abi::stat_bytes(i, m, p.uid, 5, 0, r, 0)); }
+    let n = lookup_node(p, path)?; Ok(file_stat(&n))
+}
+fn fstat_bytes(p: &Process, fd: u64) -> Result<[u8; 144], i64> {
+    let h = p.handles.lock().get(fd, 0).map_err(|_| EBADF)?;
+    Ok(abi::object_stat(object_kind(p, &h.obj)))
+}
+/// Convert x86-64 `struct stat` (144 bytes) into i386 `struct stat64` (96 bytes).
+fn stat64_from_stat(s: &[u8; 144]) -> [u8; 96] {
+    let mut o = [0u8; 96];
+    o[0..8].copy_from_slice(&s[0..8]);     // st_dev
+    o[12..16].copy_from_slice(&s[8..12]);  // __st_ino (low 32)
+    o[16..20].copy_from_slice(&s[24..28]); // st_mode
+    o[20..24].copy_from_slice(&s[16..20]); // st_nlink
+    o[24..28].copy_from_slice(&s[28..32]); // st_uid
+    o[28..32].copy_from_slice(&s[32..36]); // st_gid
+    o[32..40].copy_from_slice(&s[40..48]); // st_rdev
+    o[44..52].copy_from_slice(&s[48..56]); // st_size
+    o[52..56].copy_from_slice(&s[56..60]); // st_blksize
+    o[56..64].copy_from_slice(&s[64..72]); // st_blocks
+    o[64..68].copy_from_slice(&s[72..76]); // st_atime
+    o[72..76].copy_from_slice(&s[88..92]); // st_mtime
+    o[80..84].copy_from_slice(&s[104..108]); // st_ctime
+    o[88..96].copy_from_slice(&s[8..16]);  // st_ino
+    o
+}
+fn clock_gettime_ns(p: &Process, clock: i32) -> Result<u64, i64> {
+    match clock {
+        0 | 5 => Ok(now_ms().saturating_mul(1_000_000)),
+        1 | 4 | 7 => Ok(crate::time::uptime_ns()),
+        6 => Ok(crate::time::uptime_ms().saturating_mul(1_000_000)),
+        2 => Ok(p.cpu_ticks.load(core::sync::atomic::Ordering::Relaxed).saturating_mul(10_000_000)),
+        3 => sched::list().iter().find(|t| t.tid == sched::current_tid()).map(|t| t.ticks.saturating_mul(10_000_000)).ok_or(EINVAL),
+        _ => Err(EINVAL),
+    }
+}
+fn futex_impl(p: &Arc<Process>, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, compat32: bool) -> Result<u64, i64> {
+    if a0 & 3 != 0 || a1 & !0x1ff != 0 { return Err(EINVAL); }
+    if a0 == 0 { return Err(EFAULT); }
+    if p.space.lock().read_u32(a0).is_none() { return Err(EFAULT); }
+    let op = a1 & 0x7f;
+    if a1 & 0x100 != 0 && op != 9 { return Err(EINVAL); }
+    let mask = if matches!(op, 9 | 10) { a5 as u32 } else { u32::MAX };
+    if mask == 0 { return Err(EINVAL); }
+    match op {
+        0 | 9 => {
+            let timeout = if a3 != 0 {
+                let ms = if compat32 { timespec32_ms(p, a3)? } else { timespec_ms(p, a3)? };
+                let remaining = if op == 9 { ms.saturating_sub(if a1 & 0x100 != 0 { now_ms() } else { crate::time::uptime_ms() }) } else { ms };
+                // Bound multiplication in ms_to_ticks and preserve immediate expiry.
+                Some(crate::time::ms_to_ticks(remaining.min((u64::MAX - 999) / 100)))
+            } else { None };
+            let pp = p.clone();
+            let r = crate::ipc::futex_wait_mask(p.pid, a0, a2 as u32, timeout, mask, move || pp.space.lock().read_u32(a0));
+            if r == ETIMEDOUT { Err(-110) } else if r < 0 { Err(r) } else { Ok(0) }
+        }
+        1 | 10 => {
+            if (a2 as u32 as i32) < 0 { return Err(EINVAL); }
+            Ok(crate::ipc::futex_wake_mask(p.pid, a0, a2 as u32 as usize, mask) as u64)
+        }
+        3 | 4 => {
+            if a4 & 3 != 0 || a0 == a4 || (a2 as u32 as i32) < 0 || (a3 as u32 as i32) < 0 { return Err(EINVAL); }
+            if a4 == 0 || p.space.lock().read_u32(a4).is_none() { return Err(EFAULT); }
+            let compare = if op == 4 { Some(a5 as u32) } else { None };
+            crate::ipc::futex_requeue(p.pid, a0, a4, a2 as u32 as usize, a3 as u32 as usize, compare, || p.space.lock().read_u32(a0)).map(|n| n as u64)
+        }
+        _ => unsupported(p, 0x2020_0000 | (a1 & 0x7f)),
+    }
+}
 fn stat_path(p: &Process, path: &str, out: u64) -> Result<u64, i64> {
-    if path == "/dev/tty" || path == "/dev/console" { copy_out(p, out, &console_stat())?; return Ok(0); }
-    if let Some(d) = dev_of(path) { copy_out(p, out, &dev_stat(d))?; return Ok(0); }
-    if path == "/dev/dri/card0" { copy_out(p, out, &abi::stat_bytes(226, abi::S_IFCHR | 0o666, 0, 0, 0, 226 << 8, 0))?; return Ok(0); }
-    if let Some((m, r, i)) = pty_path_stat(path) { copy_out(p, out, &abi::stat_bytes(i, m, p.uid, 5, 0, r, 0))?; return Ok(0); }
-    let n = lookup_node(p, path)?; copy_out(p, out, &file_stat(&n))?; Ok(0)
+    copy_out(p, out, &stat_path_bytes(p, path)?)?; Ok(0)
 }
 fn fstat(p: &Process, fd: u64, out: u64) -> Result<u64, i64> {
-    let h = p.handles.lock().get(fd, 0).map_err(|_| EBADF)?;
-    let s = abi::object_stat(object_kind(p, &h.obj));
-    copy_out(p, out, &s)?; Ok(0)
+    copy_out(p, out, &fstat_bytes(p, fd)?)?; Ok(0)
 }
 fn statx_fd(p: &Process, fd: u64, out: u64) -> Result<u64, i64> {
     let h = p.handles.lock().get(fd, 0).map_err(|_| EBADF)?;
@@ -1679,12 +1819,31 @@ fn ioctl(p: &Process, fd: u64, req: u64, arg: u64) -> Result<u64, i64> {
         0x5413 => { let (rows, cols) = crate::console::dimensions(); let mut w = [0u8;8]; w[..2].copy_from_slice(&(rows as u16).to_le_bytes()); w[2..4].copy_from_slice(&(cols as u16).to_le_bytes()); copy_out(p, arg, &w)?; Ok(0) }
         0x540f => { let fg = crate::console::FG_PGRP.load(Ordering::Relaxed); copy_out(p, arg, &((if fg == 0 { pgid_of(p) } else { fg }) as u32).to_le_bytes())?; Ok(0) } // TIOCGPGRP
         0x5410 => { // TIOCSPGRP: the console's foreground job gets ^C / ^Z / ^\
+            let csid = crate::console::CONTROLLING_SID.load(Ordering::Acquire);
+            if csid != 0 && csid != sid_of(p) { return Err(ENOTTY); }
             let g = u32::from_le_bytes(copy_in(p, arg, 4)?[..4].try_into().unwrap()) as u64;
             if !linux_procs().iter().any(|q| pgid_of(q) == g && sid_of(q) == sid_of(p)) { return Err(EPERM); }
             crate::console::claim_linux_foreground(g)?; start_jobctl(); Ok(0)
         }
         0x5429 => { copy_out(p, arg, &(sid_of(p) as u32).to_le_bytes())?; Ok(0) } // TIOCGSID
-        0x540E | 0x5422 => Ok(0), // TIOCSCTTY / TIOCNOTTY: the HKOS console is every session's terminal
+        0x540E => { // TIOCSCTTY: session-leader ownership (arg == 1 && root may steal)
+            let sid = sid_of(p);
+            if sid != p.pid { return Err(EPERM); }
+            let cur = crate::console::CONTROLLING_SID.load(Ordering::Acquire);
+            if cur != 0 && cur != sid && !(arg == 1 && p.uid == 0) { return Err(EPERM); }
+            crate::console::CONTROLLING_SID.store(sid, Ordering::Release);
+            Ok(0)
+        }
+        0x5422 => { // TIOCNOTTY: relinquish controlling TTY if caller's session owns it
+            let sid = sid_of(p);
+            if crate::console::CONTROLLING_SID.load(Ordering::Acquire) != sid { return Err(ENOTTY); }
+            crate::console::CONTROLLING_SID.store(0, Ordering::Release);
+            let fg = crate::console::FG_PGRP.load(Ordering::Acquire);
+            if fg != 0 && linux_procs().iter().any(|q| pgid_of(q) == fg && sid_of(q) == sid) {
+                crate::console::clear_linux_foreground(fg);
+            }
+            Ok(0)
+        }
         0x541B => { let n = crate::console::input_count().min(u32::MAX as usize) as u32; copy_out(p, arg, &n.to_le_bytes())?; Ok(0) } // FIONREAD (lower bound)
         _ => Err(ENOTTY),
     }
@@ -2059,6 +2218,7 @@ fn execve_with_fd(p: &Arc<Process>, f: &mut TrapFrame, path: String, fd_file: Op
     let img = abi::parse(&image).map_err(|_| ENOEXEC)?;
     if !abi::is_linux(&img) { return Err(ENOEXEC); }
     let mut space = AddressSpace::new().ok_or(ENOMEM)?;
+    space.mmap_next = 0x4000_0000;
     let (frame, mut st) = match build(&mut space, &path, &image, &img, &argv, &env, p.uid, p.gid) { Ok(v) => v, Err(e) => { space.destroy(); return Err(e); } };
     // ---- point of no return ----
     let me = sched::current_tid();

@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0",
+  "version": "0.1.16",
+  "baseline_commit": "14125df",
+  "honesty_statement": "QEMU virtual devices are tested in CI/acceptance scripts. Physical bare-metal hardware, Wi-Fi, Bluetooth, 3D GPUs, and foreign binary kernel drivers remain UNVERIFIED / BLOCKED_EXTERNAL.",
+  "drivers": [
+    {
+      "id": "DRV-STORAGE-AHCI-NVME-VIRTIO",
+      "name": "AHCI, NVMe, VirtIO-blk, xHCI USB Mass Storage (BOT/UAS)",
+      "environment": "QEMU TCG",
+      "status": "VERIFIED_QEMU",
+      "notes": "Covered by test-storage.ps1 and release-gate.ps1; physical bare-metal controllers remain unverified."
+    },
+    {
+      "id": "DRV-NET-E1000-VIRTIO-RTL",
+      "name": "e1000, VirtIO-net, RTL8139, RTL8169",
+      "environment": "QEMU TCG",
+      "status": "VERIFIED_QEMU",
+      "notes": "Covered by test-network.ps1; multi-identical-NIC enumeration and physical NICs remain unverified."
+    },
+    {
+      "id": "DRV-DISPLAY-GOP-VBE-VIRTIO2D",
+      "name": "UEFI GOP, VBE, VirtIO-GPU 2D",
+      "environment": "QEMU TCG",
+      "status": "PARTIAL",
+      "notes": "2D framebuffer presentation verified in QEMU; VirtIO GPU setup error-path resource rollback (AUD-031) and 3D/VirGL remain open."
+    },
+    {
+      "id": "DRV-AUDIO-AC97-HDA-ES1370",
+      "name": "AC97, Intel HDA, ES1370",
+      "environment": "QEMU TCG",
+      "status": "PARTIAL",
+      "notes": "QEMU audio motif/playback implemented; physical codec/hardware qualification unverified."
+    },
+    {
+      "id": "DRV-GPU-3D-INTEL-AMD-NVIDIA",
+      "name": "Hardware 3D GPU Drivers (Intel/AMD/NVIDIA) & CUDA",
+      "environment": "Physical Hardware",
+      "status": "BLOCKED_EXTERNAL",
+      "blockers": ["Physical GPU hardware-in-the-loop", "Native 3D DRM/KMS drivers & firmware", "CUDA proprietary stack"],
+      "verified": false
+    },
+    {
+      "id": "DRV-WIFI-BT-PRINTER-CAM",
+      "name": "Wi-Fi (802.11), Bluetooth (HCI/L2CAP), Printers (IPP/USB), UVC Cameras",
+      "environment": "Physical / Simulated",
+      "status": "BLOCKED_EXTERNAL",
+      "blockers": ["802.11/BT radio firmware & protocol stacks", "Non-blocking hw_fallback.rs active"],
+      "verified": false
+    },
+    {
+      "id": "DRV-FOREIGN-WDM-LKM",
+      "name": "Unmodified Windows WDM/KMDF (.sys) & Linux LKM (.ko) Binaries",
+      "environment": "Kernel / User-mode Host",
+      "status": "BLOCKED_EXTERNAL",
+      "blockers": ["Ring-0 foreign binary execution prohibited", "User-mode driver host + IOMMU DMA isolation not yet implemented; pure/drv_wdm.rs and pure/drv_linux_kpi.rs are contract layers only"],
+      "verified": false
+    }
+  ]
+}

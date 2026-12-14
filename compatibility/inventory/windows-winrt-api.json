@@ -1,0 +1,156 @@
+[
+  {
+    "id": "WINRT_ROINITIALIZE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "combase",
+    "symbol": "RoInitialize",
+    "symbol_type": "winrt_api",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::winrt_unimplemented"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WINRT_ROUNINITIALIZE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "combase",
+    "symbol": "RoUninitialize",
+    "symbol_type": "winrt_api",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::winrt_unimplemented"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WINRT_ROGETACTIVATIONFACTORY",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "combase",
+    "symbol": "RoGetActivationFactory",
+    "symbol_type": "winrt_api",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::winrt_unimplemented"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WINRT_ROACTIVATEINSTANCE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "combase",
+    "symbol": "RoActivateInstance",
+    "symbol_type": "winrt_api",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::winrt_unimplemented"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WINRT_WINDOWSCREATESTRING",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "combase",
+    "symbol": "WindowsCreateString",
+    "symbol_type": "winrt_api",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::winrt_unimplemented"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WINRT_WINDOWSDELETESTRING",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "combase",
+    "symbol": "WindowsDeleteString",
+    "symbol_type": "winrt_api",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::winrt_unimplemented"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WINRT_WINDOWSGETSTRINGRAWBUFFER",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "combase",
+    "symbol": "WindowsGetStringRawBuffer",
+    "symbol_type": "winrt_api",
+    "priority": "P3",
+    "status": "UNIMPLEMENTED",
+    "implementation_files": [
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::winrt_unimplemented"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

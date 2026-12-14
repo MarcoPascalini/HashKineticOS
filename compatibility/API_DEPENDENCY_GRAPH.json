@@ -1,0 +1,247 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-14T19:27:38Z",
+  "node_count": 19,
+  "edge_count": 17,
+  "nodes": [
+    {
+      "id": "directx-api",
+      "inventory": "directx-api.json",
+      "total_records": 21,
+      "verified": 0,
+      "partial": 0,
+      "readiness": "UNVERIFIED"
+    },
+    {
+      "id": "dotnet-api",
+      "inventory": "dotnet-api.json",
+      "total_records": 66,
+      "verified": 0,
+      "partial": 0,
+      "readiness": "UNVERIFIED"
+    },
+    {
+      "id": "linux-driver-api",
+      "inventory": "linux-driver-api.json",
+      "total_records": 19,
+      "verified": 0,
+      "partial": 0,
+      "readiness": "UNVERIFIED"
+    },
+    {
+      "id": "linux-glibc-api",
+      "inventory": "linux-glibc-api.json",
+      "total_records": 34,
+      "verified": 0,
+      "partial": 34,
+      "readiness": "PARTIAL"
+    },
+    {
+      "id": "linux-ioctl-api",
+      "inventory": "linux-ioctl-api.json",
+      "total_records": 16,
+      "verified": 0,
+      "partial": 15,
+      "readiness": "PARTIAL"
+    },
+    {
+      "id": "linux-userspace-api",
+      "inventory": "linux-userspace-api.json",
+      "total_records": 51,
+      "verified": 0,
+      "partial": 15,
+      "readiness": "PARTIAL"
+    },
+    {
+      "id": "linux-x32-syscalls",
+      "inventory": "linux-x32-syscalls.json",
+      "total_records": 10,
+      "verified": 0,
+      "partial": 0,
+      "readiness": "UNVERIFIED"
+    },
+    {
+      "id": "linux32-syscalls",
+      "inventory": "linux32-syscalls.json",
+      "total_records": 38,
+      "verified": 0,
+      "partial": 38,
+      "readiness": "PARTIAL"
+    },
+    {
+      "id": "linux64-syscalls",
+      "inventory": "linux64-syscalls.json",
+      "total_records": 192,
+      "verified": 0,
+      "partial": 192,
+      "readiness": "PARTIAL"
+    },
+    {
+      "id": "windows-com-api",
+      "inventory": "windows-com-api.json",
+      "total_records": 15,
+      "verified": 0,
+      "partial": 9,
+      "readiness": "PARTIAL"
+    },
+    {
+      "id": "windows-driver-api",
+      "inventory": "windows-driver-api.json",
+      "total_records": 10,
+      "verified": 0,
+      "partial": 0,
+      "readiness": "UNVERIFIED"
+    },
+    {
+      "id": "windows-winrt-api",
+      "inventory": "windows-winrt-api.json",
+      "total_records": 7,
+      "verified": 0,
+      "partial": 0,
+      "readiness": "UNVERIFIED"
+    },
+    {
+      "id": "windows-wow64-api",
+      "inventory": "windows-wow64-api.json",
+      "total_records": 6,
+      "verified": 0,
+      "partial": 5,
+      "readiness": "PARTIAL"
+    },
+    {
+      "id": "windows32-api",
+      "inventory": "windows32-api.json",
+      "total_records": 82,
+      "verified": 0,
+      "partial": 82,
+      "readiness": "PARTIAL"
+    },
+    {
+      "id": "windows32-nt-syscalls",
+      "inventory": "windows32-nt-syscalls.json",
+      "total_records": 3,
+      "verified": 0,
+      "partial": 3,
+      "readiness": "PARTIAL"
+    },
+    {
+      "id": "windows32-win32k",
+      "inventory": "windows32-win32k.json",
+      "total_records": 10,
+      "verified": 0,
+      "partial": 0,
+      "readiness": "UNVERIFIED"
+    },
+    {
+      "id": "windows64-api",
+      "inventory": "windows64-api.json",
+      "total_records": 481,
+      "verified": 0,
+      "partial": 481,
+      "readiness": "PARTIAL"
+    },
+    {
+      "id": "windows64-nt-syscalls",
+      "inventory": "windows64-nt-syscalls.json",
+      "total_records": 15,
+      "verified": 0,
+      "partial": 2,
+      "readiness": "PARTIAL"
+    },
+    {
+      "id": "windows64-win32k",
+      "inventory": "windows64-win32k.json",
+      "total_records": 162,
+      "verified": 0,
+      "partial": 162,
+      "readiness": "PARTIAL"
+    }
+  ],
+  "edges": [
+    {
+      "from": "windows64-api",
+      "to": "windows64-nt-syscalls",
+      "relation": "requires_nt_layer"
+    },
+    {
+      "from": "windows64-win32k",
+      "to": "windows64-api",
+      "relation": "requires_base_win32"
+    },
+    {
+      "from": "windows-com-api",
+      "to": "windows64-api",
+      "relation": "requires_heap_and_loader"
+    },
+    {
+      "from": "windows-winrt-api",
+      "to": "windows-com-api",
+      "relation": "requires_com_activation"
+    },
+    {
+      "from": "windows32-api",
+      "to": "windows32-nt-syscalls",
+      "relation": "requires_nt32_layer"
+    },
+    {
+      "from": "windows-wow64-api",
+      "to": "windows32-api",
+      "relation": "hosts_pe32_execution"
+    },
+    {
+      "from": "windows32-win32k",
+      "to": "windows-wow64-api",
+      "relation": "requires_wow64_thunks"
+    },
+    {
+      "from": "directx-api",
+      "to": "windows64-win32k",
+      "relation": "requires_hwnd_surface"
+    },
+    {
+      "from": "directx-api",
+      "to": "windows-com-api",
+      "relation": "requires_com_interfaces"
+    },
+    {
+      "from": "directx-api",
+      "to": "windows-driver-api",
+      "relation": "requires_gpu_driver_or_icd"
+    },
+    {
+      "from": "dotnet-api",
+      "to": "windows64-api",
+      "relation": "requires_win64_pal"
+    },
+    {
+      "from": "dotnet-api",
+      "to": "linux64-syscalls",
+      "relation": "requires_linux_pal"
+    },
+    {
+      "from": "linux-glibc-api",
+      "to": "linux64-syscalls",
+      "relation": "requires_elf64_syscalls"
+    },
+    {
+      "from": "linux-userspace-api",
+      "to": "linux64-syscalls",
+      "relation": "requires_proc_and_vfs"
+    },
+    {
+      "from": "linux-userspace-api",
+      "to": "linux-ioctl-api",
+      "relation": "requires_tty_and_drm_ioctls"
+    },
+    {
+      "from": "linux32-syscalls",
+      "to": "linux64-syscalls",
+      "relation": "translates_compat32_to_x64"
+    },
+    {
+      "from": "linux-x32-syscalls",
+      "to": "linux64-syscalls",
+      "relation": "requires_x32_abi_translation"
+    }
+  ]
+}

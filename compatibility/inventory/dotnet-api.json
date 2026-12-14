@@ -1,0 +1,1454 @@
+[
+  {
+    "id": "DOTNET_CONTRACT_IS_IL_ONLY",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "is_il_only",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::is_il_only"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_REQUIRES_32BIT",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "requires_32bit",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::requires_32bit"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_PREFERS_32BIT",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "prefers_32bit",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::prefers_32bit"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_IS_STRONG_NAME_SIGNED",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "is_strong_name_signed",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::is_strong_name_signed"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_AS_STR",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "as_str",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::as_str"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_TO_TARGET_FRAMEWORK",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "to_target_framework",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::to_target_framework"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_FROM_TFM",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "from_tfm",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::from_tfm"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_KIND",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "kind",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::kind"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_MONIKER",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "moniker",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::moniker"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_PARSE_CLR_HEADER",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "parse_clr_header",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::parse_clr_header"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_PARSE_TFM",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "parse_tfm",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::parse_tfm"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_CLASSIFY_RUNTIME_FAMILY",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "classify_runtime_family",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::classify_runtime_family"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_PAL_CONTRACT",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "pal_contract",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::pal_contract"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_FROM_BITS",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "from_bits",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::from_bits"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_TO_BITS",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "to_bits",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::to_bits"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_END",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "end",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::end"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_NEW",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "new",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_RESERVE",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "reserve",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::reserve"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_COMMIT",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "commit",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::commit"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_COMMIT_BITS",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "commit_bits",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::commit_bits"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_PROTECT",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "protect",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::protect"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_PROTECT_BITS",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "protect_bits",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::protect_bits"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_DECOMMIT",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "decommit",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::decommit"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_RELEASE",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "release",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::release"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_REGION",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "region",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::region"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_TOTAL_RESERVED",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "total_reserved",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::total_reserved"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_TOTAL_COMMITTED",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "total_committed",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::total_committed"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_NEW_2",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "new",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_PHASE",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "phase",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::phase"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_STATS",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "stats",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::stats"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_THREAD",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "thread",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::thread"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_REGISTER_THREAD",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "register_thread",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::register_thread"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_UNREGISTER_THREAD",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "unregister_thread",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::unregister_thread"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_ENTER_PREEMPTIVE",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "enter_preemptive",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::enter_preemptive"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_LEAVE_PREEMPTIVE",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "leave_preemptive",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::leave_preemptive"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_REQUEST_GC",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "request_gc",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::request_gc"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_POLL_SAFEPOINT",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "poll_safepoint",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::poll_safepoint"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_CHECK_TIMEOUT",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "check_timeout",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::check_timeout"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_ABORT_GC",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "abort_gc",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::abort_gc"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_RESUME_ALL",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "resume_all",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::resume_all"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_NEW_3",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "new",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_CREATE_CONTEXT",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "create_context",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::create_context"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_REGISTER_LIBRARY",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "register_library",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::register_library"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_RESOLVE_LIBRARY",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "resolve_library",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::resolve_library"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_RESOLVE_SYMBOL",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "resolve_symbol",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::resolve_symbol"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_MISSING_FOR_CLI",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "missing_for_cli",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::missing_for_cli"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_NEW_4",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "new",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_TO_ARGV",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "to_argv",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::to_argv"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_SELECT_RUNTIME_FOR_TFM",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "select_runtime_for_tfm",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::select_runtime_for_tfm"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_NEW_5",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "new",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_BIND",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "bind",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::bind"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_UPDATE_DPI",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "update_dpi",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::update_dpi"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_DISPATCH_MESSAGE",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "dispatch_message",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::dispatch_message"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_CLOSE_BY_HWND",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "close_by_hwnd",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::close_by_hwnd"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_CLOSE_BY_MANAGED_ID",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "close_by_managed_id",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::close_by_managed_id"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_CLOSE_ALL",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "close_all",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::close_all"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_GET_BY_HWND",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "get_by_hwnd",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::get_by_hwnd"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_GET_BY_MANAGED_ID",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "get_by_managed_id",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::get_by_managed_id"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_ACTIVE_COUNT",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "active_count",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::active_count"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_TOTAL_CLOSED",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "total_closed",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::total_closed"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CONTRACT_RESOLVE_MANAGED_DEPS",
+    "platform": "dotnet",
+    "architecture": "arch_independent",
+    "module": "dotnet_compat",
+    "symbol": "resolve_managed_deps",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::resolve_managed_deps"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_PAL_CORECLR_PAL_INIT",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "coreclr_pal",
+    "symbol": "CoreCLR_PAL_Init",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::pal_contracts"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_PAL_PAL_VIRTUALALLOC",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "coreclr_pal",
+    "symbol": "PAL_VirtualAlloc",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::pal_contracts"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_PAL_PAL_CREATETHREAD",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "coreclr_pal",
+    "symbol": "PAL_CreateThread",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::pal_contracts"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_PAL_PAL_INITIALIZECORECLR",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "coreclr_pal",
+    "symbol": "PAL_InitializeCoreCLR",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::pal_contracts"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_PAL_PINVOKE_MARSHALDISPATCH",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "coreclr_pal",
+    "symbol": "PInvoke_MarshalDispatch",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "BLOCKED_EXTERNAL",
+    "implementation_files": [
+      "kernel/src/pure/dotnet_compat.rs"
+    ],
+    "implementation_symbols": [
+      "dotnet_compat::pal_contracts"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

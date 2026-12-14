@@ -101,6 +101,7 @@ extern crate alloc;
 #[path = "pure/media_player.rs"] pub mod media_player;
 #[path = "pure/progress_ui.rs"] pub mod progress_ui;
 #[path = "pure/smart_hub.rs"] pub mod smart_hub;
+#[path = "pure/compat_diag.rs"] pub mod compat_diag;
 pub mod graphics {
     #[derive(Clone, Copy)] pub enum Format { Rgb, Bgr }
     pub struct Surface<'a> { pixels: &'a mut [u32], width: usize, height: usize, stride: usize, format: Format }

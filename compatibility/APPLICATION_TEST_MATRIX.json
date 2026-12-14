@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0",
+  "version": "0.1.16",
+  "baseline_commit": "14125df",
+  "policy": "Unmodified third-party applications must pass end-to-end execution on the shipped QEMU image before status can move from UNVERIFIED/BLOCKED to VERIFIED.",
+  "applications": [
+    {
+      "id": "APP-HKOS-NATIVE-USERLAND",
+      "name": "HKOS Native Userspace & Shell Suite",
+      "format": "ELF64",
+      "architecture": "x86_64",
+      "status": "VERIFIED_QEMU",
+      "evidence": "test-userspace.ps1 & release-gate.ps1 (41/41 steps at 0.1.0; 18/18 kernel-regressions + 669 kernel lib tests at 0.1.16)",
+      "real_world_verified": true
+    },
+    {
+      "id": "APP-WIN64-CONSOLE-FIXTURES",
+      "name": "Pinned Win64 PE32+ Console & CRT Fixtures",
+      "format": "PE32+",
+      "architecture": "x86_64",
+      "status": "PARTIAL",
+      "notes": "Kernel loader and 649 exports exist; full external unmodified Windows app suite not yet run in QEMU compatibility gate.",
+      "real_world_verified": false
+    },
+    {
+      "id": "APP-WIN32-CONSOLE-FIXTURES",
+      "name": "Pinned Win32 PE32 Console & SEH Fixtures",
+      "format": "PE32",
+      "architecture": "x86",
+      "status": "PARTIAL",
+      "notes": "57 stdcall exports in windows32.rs; TEB32 and API surface expansion queued for 0.1.17.",
+      "real_world_verified": false
+    },
+    {
+      "id": "APP-WIN64-GUI-NOTEPAD-LIKE",
+      "name": "Unmodified Win64 GUI Desktop Application",
+      "format": "PE32+",
+      "architecture": "x86_64",
+      "status": "UNVERIFIED",
+      "blockers": ["AUD-041 APC/alertable waits", "AUD-042 OVERLAPPED I/O", "AUD-026 VEH", "AUD-033 multithreaded DLL lifecycle", "Full User32/GDI32/COM coverage"],
+      "real_world_verified": false
+    },
+    {
+      "id": "APP-LINUX-GLIBC-CLI",
+      "name": "Unmodified Linux x86_64 glibc CLI Utilities (coreutils/bash/curl)",
+      "format": "ELF64",
+      "architecture": "x86_64",
+      "status": "UNVERIFIED",
+      "blockers": ["External glibc ld.so + rootfs fixture qualification in QEMU", "AUD-030 MSG_PEEK concurrency"],
+      "real_world_verified": false
+    },
+    {
+      "id": "APP-LINUX-GUI-FIREFOX-THUNDERBIRD",
+      "name": "Linux Desktop Applications (Firefox / Thunderbird)",
+      "format": "ELF64",
+      "architecture": "x86_64",
+      "status": "BLOCKED_EXTERNAL",
+      "blockers": ["Not bundled in initramfs/ISO", "Requires Wayland/X11 client bridge + DRM/Mesa + full glibc/GTK/NSS qualification"],
+      "real_world_verified": false
+    },
+    {
+      "id": "APP-DOTNET-CONSOLE",
+      "name": ".NET 8/9 Self-Contained Console Application",
+      "format": "PE_CLR",
+      "architecture": "x86_64",
+      "status": "BLOCKED_EXTERNAL",
+      "blockers": ["CoreCLR PAL not yet ported to HKOS user space (dotnet_compat.rs is contracts-only)"],
+      "real_world_verified": false
+    },
+    {
+      "id": "APP-MSI-INSTALLER",
+      "name": "Third-Party Windows MSI Installer Package",
+      "format": "MSI_OLE2",
+      "architecture": "x86_64",
+      "status": "UNVERIFIED",
+      "blockers": ["pure/msi.rs parses OLE2/MSI tables; full Windows Installer custom actions & Registry transaction execution not yet verified"],
+      "real_world_verified": false
+    }
+  ]
+}

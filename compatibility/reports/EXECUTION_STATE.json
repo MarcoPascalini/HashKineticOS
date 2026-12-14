@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "version": "0.1.16",
+  "baseline_commit": "14125df",
+  "phase": "COMPATIBILITY_FRAMEWORK_AND_0_1_17_WAVE_ACTIVE",
+  "verified_baseline_checks": {
+    "kernel_lib_tests": {"passed": 669, "failed": 0, "ignored": 2},
+    "kernel_regressions": {"passed": 18, "failed": 0, "ignored": 0},
+    "kernel_bare_metal_check": {"target": "x86_64-unknown-none", "exit_code": 0},
+    "release_iso_verified": true
+  },
+  "compatibility_gates": {
+    "abi_tests": "PENDING_FIXTURE_EXECUTION",
+    "conformance_tests": "PENDING_FIXTURE_EXECUTION",
+    "application_matrix": "UNVERIFIED_EXTERNAL_APPS",
+    "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD",
+    "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED",
+    "performance_benchmarks": "UNMEASURED_FOR_FOREIGN_WORKLOADS"
+  }
+}

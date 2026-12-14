@@ -7,13 +7,13 @@ const TEB:u32=DATA+0x2000; const PARAM:u32=DATA+0x4000; const LDR:u32=DATA+0x600
 const MAGIC:u32=0x58320000;
 const NT_MAJOR:u32=6; const NT_MINOR:u32=1; const NT_BUILD:u32=7601;
 const NT_SP:u16=1; const NT_PLATFORM:u32=2; const NT_CSD:&str="Service Pack 1";
-pub struct State { initial_tid:Option<sched::Tid>, base:u32, allocations:BTreeMap<u32,u32>, protections:BTreeMap<u32,(u32,u32)>, tls:Vec<bool>, fls:[bool;128], fls_callbacks:[u32;128], fls_high:u32, fls_busy:[bool;128], fls_release:BTreeMap<sched::Tid,(usize,u32,Vec<u32>)>, templates:Vec<Vec<u8>>, workers:BTreeMap<sched::Tid,(u32,u32)>, slots:[bool;64], handles:BTreeMap<u32,(u32,Option<u32>)>, next_handle:u32, exiting:Vec<sched::Tid>, modules:Vec<(u32,String)>, static_modules:Vec<u32>, disabled:Vec<u32>, loader_owner:Option<sched::Tid>, loader_depth:u32, activation_frames:BTreeMap<sched::Tid,Vec<(u32,u32)>>, activation_cookie:u32, contexts:BTreeMap<u32,(u32,Vec<u8>)>, next_context:u32, seh:BTreeMap<sched::Tid,SehPending> }
+pub struct State { initial_tid:Option<sched::Tid>, base:u32, exe_size:u32, allocations:BTreeMap<u32,u32>, protections:BTreeMap<u32,(u32,u32)>, tls:Vec<bool>, fls:[bool;128], fls_callbacks:[u32;128], fls_high:u32, fls_busy:[bool;128], fls_release:BTreeMap<sched::Tid,(usize,u32,Vec<u32>)>, templates:Vec<Vec<u8>>, workers:BTreeMap<sched::Tid,(u32,u32)>, slots:[bool;64], handles:BTreeMap<u32,(u32,Option<u32>)>, next_handle:u32, exiting:Vec<sched::Tid>, modules:Vec<(u32,u32,String)>, static_modules:Vec<u32>, disabled:Vec<u32>, loader_owner:Option<sched::Tid>, loader_depth:u32, activation_frames:BTreeMap<sched::Tid,Vec<(u32,u32)>>, activation_cookie:u32, contexts:BTreeMap<u32,(u32,Vec<u8>)>, next_context:u32, seh:BTreeMap<sched::Tid,SehPending>, cwd:String, env:Vec<(String,String)> }
 fn h(b:&[u8],o:usize)->Result<u16,i64>{Ok(u16::from_le_bytes(b.get(o..o.checked_add(2).ok_or(BAD)?).ok_or(BAD)?.try_into().map_err(|_|BAD)?))}
 fn w(b:&[u8],o:usize)->Result<u32,i64>{Ok(u32::from_le_bytes(b.get(o..o.checked_add(4).ok_or(BAD)?).ok_or(BAD)?.try_into().map_err(|_|BAD)?))}
 fn put(b:&mut[u8],o:usize,v:u32)->Result<(),i64>{b.get_mut(o..o.checked_add(4).ok_or(BAD)?).ok_or(BAD)?.copy_from_slice(&v.to_le_bytes());Ok(())}
 fn name(b:&[u8],o:usize)->Result<&str,i64>{let s=b.get(o..).ok_or(BAD)?;let n=s.iter().take(256).position(|&x|x==0).ok_or(BAD)?;core::str::from_utf8(&s[..n]).map_err(|_|BAD)}
 pub fn is_pe32(b:&[u8])->bool{w(b,60).ok().is_some_and(|o|h(b,o as usize+24)==Ok(0x10b))}
-const APIS:[(&str,u16);57]=[("ExitProcess",4),("GetStdHandle",4),("WriteFile",20),("GetCurrentProcessId",0),("GetLastError",0),("SetLastError",4),("GetModuleHandleA",4),("Sleep",4),("GetCurrentThreadId",0),("GetCommandLineA",0),("VirtualAlloc",16),("VirtualFree",12),("GetProcessHeap",0),("HeapAlloc",12),("HeapFree",12),("HeapSize",12),("GetCurrentProcess",0),("GetCurrentThread",0),("TlsAlloc",0),("TlsFree",4),("TlsGetValue",4),("TlsSetValue",8),("HeapValidate",12),("GetProcessId",4),("VirtualProtect",16),("GetModuleHandleW",4),("CreateThread",24),("ExitThread",4),("WaitForSingleObject",8),("GetExitCodeThread",8),("CloseHandle",4),("GetThreadId",4),("FlsAlloc",4),("FlsFree",4),("FlsGetValue",4),("FlsSetValue",8),("DisableThreadLibraryCalls",4),("GetCommandLineW",0),("GetCurrentThreadStackLimits",8),("DuplicateHandle",28),("GetEnvironmentStringsW",0),("FreeEnvironmentStringsW",4),("GetStartupInfoW",4),("GetCurrentDirectoryW",8),("GetCurrentActCtx",4),("ActivateActCtx",8),("DeactivateActCtx",8),("CreateActCtxW",4),("AddRefActCtx",4),("ReleaseActCtx",4),("RaiseException",16),("RtlUnwind",16),("RtlGetLastNtStatus",0),("RtlSetLastWin32Error",4),("GetVersion",0),("GetVersionExW",4),("GetVersionExA",4)];
+const APIS:[(&str,u16);85]=[("ExitProcess",4),("GetStdHandle",4),("WriteFile",20),("GetCurrentProcessId",0),("GetLastError",0),("SetLastError",4),("GetModuleHandleA",4),("Sleep",4),("GetCurrentThreadId",0),("GetCommandLineA",0),("VirtualAlloc",16),("VirtualFree",12),("GetProcessHeap",0),("HeapAlloc",12),("HeapFree",12),("HeapSize",12),("GetCurrentProcess",0),("GetCurrentThread",0),("TlsAlloc",0),("TlsFree",4),("TlsGetValue",4),("TlsSetValue",8),("HeapValidate",12),("GetProcessId",4),("VirtualProtect",16),("GetModuleHandleW",4),("CreateThread",24),("ExitThread",4),("WaitForSingleObject",8),("GetExitCodeThread",8),("CloseHandle",4),("GetThreadId",4),("FlsAlloc",4),("FlsFree",4),("FlsGetValue",4),("FlsSetValue",8),("DisableThreadLibraryCalls",4),("GetCommandLineW",0),("GetCurrentThreadStackLimits",8),("DuplicateHandle",28),("GetEnvironmentStringsW",0),("FreeEnvironmentStringsW",4),("GetStartupInfoW",4),("GetCurrentDirectoryW",8),("GetCurrentActCtx",4),("ActivateActCtx",8),("DeactivateActCtx",8),("CreateActCtxW",4),("AddRefActCtx",4),("ReleaseActCtx",4),("RaiseException",16),("RtlUnwind",16),("RtlGetLastNtStatus",0),("RtlSetLastWin32Error",4),("GetVersion",0),("GetVersionExW",4),("GetVersionExA",4),("IsWow64Process",8),("GetSystemInfo",4),("GetNativeSystemInfo",4),("GetModuleHandleExA",12),("GetModuleHandleExW",12),("GetFileAttributesA",4),("GetFileAttributesW",4),("GetFileAttributesExA",12),("GetFileAttributesExW",12),("GetDiskFreeSpaceExA",16),("GetDiskFreeSpaceExW",16),("GetDriveTypeA",4),("GetDriveTypeW",4),("FlushFileBuffers",4),("SetFilePointerEx",20),("GetTickCount64",0),("QueryPerformanceCounter",4),("QueryPerformanceFrequency",4),("GetEnvironmentVariableA",12),("GetEnvironmentVariableW",12),("GetTempPathA",8),("GetTempPathW",8),("CreateDirectoryA",8),("CreateDirectoryW",8),("DeleteFileA",4),("DeleteFileW",4),("MoveFileA",8),("MoveFileW",8)];
 const fn api_offset(i:usize)->usize{if i<47{i*16}else{0xf000+(i-47)*16}}
 fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Result<(u32,u32),i64>{
  let p=w(b,60)? as usize; if w(b,p)?!=0x4550 || h(b,p+4)?!=0x14c || (h(b,p+22)?&0x2000!=0)!=dll{return Err(BAD)}
@@ -113,7 +113,21 @@ fn build(s:&mut AddressSpace,b:&[u8],path:&str,args:&[u8],uid:u32,gid:u32)->Resu
  let opt=w(b,60)? as usize+24;
  for (off,value) in [(0xb4,h(b,opt+68)? as u32),(0xb8,h(b,opt+48)? as u32),(0xbc,h(b,opt+50)? as u32)] {put(&mut data,off,value)?;}
  s.add_vma(DATA as u64,data.len() as u64,PROT_R|PROT_W)?;s.map_with_data(DATA as u64,data.len() as u64,&data,PROT_R|PROT_W).map_err(|_|OOM)?;
- s.add_vma((STACK-0x100000) as u64,0x100000,PROT_R|PROT_W)?;let sp=STACK-16;if !s.copy_out(sp as u64,&(STUB+768).to_le_bytes()){return Err(OOM)}let mut f=sched::user_frame((STUB+1024) as u64,sp as u64,0,0);f.cs=crate::arch::gdt::USER_CS32 as u64;Ok((f,State{initial_tid:None,base,allocations:BTreeMap::new(),protections:BTreeMap::new(),tls:Vec::new(),fls:[false;128],fls_callbacks:[0;128],fls_high:0,fls_busy:[false;128],fls_release:BTreeMap::new(),templates:ctx.templates,workers:BTreeMap::new(),slots:[false;64],handles:BTreeMap::new(),next_handle:0x10000,exiting:Vec::new(),modules:ctx.modules.into_iter().map(|m|(m.base,m.path)).collect(),static_modules:ctx.static_modules,disabled:Vec::new(),loader_owner:None,loader_depth:0,activation_frames:BTreeMap::new(),activation_cookie:0,contexts:BTreeMap::new(),next_context:0x40000000,seh:BTreeMap::new()}))
+ let cwd=String::from(path.rsplit_once('/').map(|x|if x.0.is_empty(){"/"}else{x.0}).unwrap_or("/"));
+ let env=vec![
+  (String::from("PATH"),String::from("C:\\bin;C:\\usr\\bin")),
+  (String::from("USERPROFILE"),String::from("C:\\home\\user")),
+  (String::from("HOMEDRIVE"),String::from("C:")),
+  (String::from("HOMEPATH"),String::from("\\home\\user")),
+  (String::from("TEMP"),String::from("C:\\tmp")),
+  (String::from("TMP"),String::from("C:\\tmp")),
+  (String::from("COMPUTERNAME"),String::from("HKOS")),
+  (String::from("USERNAME"),String::from("user")),
+  (String::from("OS"),String::from("Windows_NT")),
+  (String::from("HKOS"),String::from("1")),
+  (String::from("NUMBER_OF_PROCESSORS"),alloc::format!("{}",(crate::arch::smp::AP_STARTED.load(core::sync::atomic::Ordering::Acquire) as usize).saturating_add(1))),
+ ];
+ s.add_vma((STACK-0x100000) as u64,0x100000,PROT_R|PROT_W)?;let sp=STACK-16;if !s.copy_out(sp as u64,&(STUB+768).to_le_bytes()){return Err(OOM)}let mut f=sched::user_frame((STUB+1024) as u64,sp as u64,0,0);f.cs=crate::arch::gdt::USER_CS32 as u64;Ok((f,State{initial_tid:None,base,exe_size:ctx.ranges[0].1-base,allocations:BTreeMap::new(),protections:BTreeMap::new(),tls:Vec::new(),fls:[false;128],fls_callbacks:[0;128],fls_high:0,fls_busy:[false;128],fls_release:BTreeMap::new(),templates:ctx.templates,workers:BTreeMap::new(),slots:[false;64],handles:BTreeMap::new(),next_handle:0x10000,exiting:Vec::new(),modules:ctx.modules.into_iter().map(|m|(m.base,m.size,m.path)).collect(),static_modules:ctx.static_modules,disabled:Vec::new(),loader_owner:None,loader_depth:0,activation_frames:BTreeMap::new(),activation_cookie:0,contexts:BTreeMap::new(),next_context:0x40000000,seh:BTreeMap::new(),cwd,env}))
 }
 // NT x86 ABI subset. Explicit padding keeps host pointer width irrelevant.
 #[repr(C)]
@@ -287,7 +301,7 @@ fn process_data(base:u32,entry:u32,size:u32,path:&str,cmd:&str,ctx:&Loader)->Res
  // PEB TLS bitmap descriptors and backing words (NT x86 offsets).
  for (o,v) in [(0x40,DATA+0x5000),(0x150,DATA+0x5008),(0x5000,64),(0x5004,DATA+0x44),(0x5008,1024),(0x500c,DATA+0x154)]{put(&mut d,o,v)?;}
  // NT_TIB and commonly consumed TEB fields. Unsupported fields remain zero.
- for (o,v) in [(0,u32::MAX),(4,STACK),(8,STACK-0x100000),(0x18,TEB),(0xc4,0x409),(0x2c,TEB+0x1000),(0x30,DATA),(0xe0c,STACK-0x100000),(0xf94,tls_expansion(TEB as u64) as u32),(0xfb4,fls_base(TEB as u64) as u32)]{put(&mut d,0x2000+o,v)?;}
+ for (o,v) in [(0,u32::MAX),(4,STACK),(8,STACK-0x100000),(0x18,TEB),(0xc4,0x409),(0x2c,TEB+0x1000),(0x30,DATA),(0x34,0),(0xe0c,STACK-0x100000),(0xf94,tls_expansion(TEB as u64) as u32),(0xfb4,fls_base(TEB as u64) as u32)]{put(&mut d,0x2000+o,v)?;}
  init_activation(&mut d,0x2000,0x22000,DATA)?;
  init_teb_links(&mut d,0x2000,TEB)?;
  // SameTebFlags.InitialThread (bit 3), only for the process initial thread.
@@ -440,8 +454,26 @@ pub fn dispatch(f:&mut TrapFrame)->Result<u64,i64>{if f.cs!=crate::arch::gdt::US
  if clear_fls(&p,st,i)&&publish_fls_bitmap(&p,st,i,false,0){st.fls[i]=false;st.fls_callbacks[i]=0;if !values.is_empty(){st.fls_busy[i]=true;st.fls_release.insert(tid,(i,cb,values));f.rip=(STUB+896) as u64;}1}else{sched::set_win_last_error(998);0}}},
 0x105=>{if f.rip!=(STUB+903) as u64{return Err(BAD)}let tid=sched::current_tid();let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;let (i,cb,values)=st.fls_release.get_mut(&tid).ok_or(BAD)?;if let Some(value)=values.pop(){let cb=*cb;if !p.space.lock().vmas.values().any(|v|v.start<=cb as u64&&(cb as u64)<v.end&&v.prot&PROT_X!=0){return Err(BAD)}f.rdx=value as u64;cb}else{let i=*i;st.fls_release.remove(&tid);st.fls_busy[i]=false;0}},
 34=>{let i=arg(0)? as usize;let g=p.windows32.lock();let st=g.as_ref().ok_or(BAD)?;let mut b=[0;4];if st.fls.get(i)==Some(&true)&&p.space.lock().copy_in(fls_address(teb,i),&mut b){sched::set_win_last_error(0);u32::from_le_bytes(b)}else{sched::set_win_last_error(87);0}},
-35=>{let i=arg(0)? as usize;let v=arg(1)?;let g=p.windows32.lock();let st=g.as_ref().ok_or(BAD)?;if st.fls.get(i)==Some(&true)&&p.space.lock().copy_out(fls_address(teb,i),&v.to_le_bytes()){1}else{sched::set_win_last_error(87);0}},36=>{let m=arg(0)?;let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if !st.modules.iter().any(|(b,_)|*b==m)||st.static_modules.contains(&m){sched::set_win_last_error(87);0}else{if !st.disabled.contains(&m){st.disabled.push(m);}1}},37=>DATA+0x1000,
-38=>{let low=arg(0)?;let high=arg(1)?;let top=if teb==TEB as u64{STACK}else{let g=p.windows32.lock();let st=g.as_ref().ok_or(BAD)?;let &(base,top)=st.workers.get(&sched::current_tid()).ok_or(BAD)?;if base as u64!=teb{return Err(BAD)}top};let mut sp=p.space.lock();if low==0||high==0||!sp.copy_out(low as u64,&(top-0x100000).to_le_bytes())||!sp.copy_out(high as u64,&top.to_le_bytes()){sched::set_win_last_error(998);}0},39=>{let src=arg(0)?;let h=arg(1)?;let dst=arg(2)?;let out=arg(3)?;let access=arg(4)?;let inherit=arg(5)?;let options=arg(6)?;let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if src!=u32::MAX||dst!=u32::MAX||access!=0||inherit!=0||options!=2||st.handles.len()>=1024{sched::set_win_last_error(87);0}else if let Some(record)=st.handles.get(&h).copied(){let new=st.next_handle;st.next_handle=st.next_handle.checked_add(1).ok_or(OOM)?;if p.space.lock().copy_out(out as u64,&new.to_le_bytes()){st.handles.insert(new,record);1}else{sched::set_win_last_error(998);0}}else{sched::set_win_last_error(6);0}},40=>DATA+0x7ff0,41=>{if arg(0)?==DATA+0x7ff0{1}else{sched::set_win_last_error(87);0}},42=>{let out=arg(0)?;let mut info=[0u8;68];put(&mut info,0,68)?;let mut params=[0u8;0x90];if !p.space.lock().copy_in(PARAM as u64,&mut params){return Err(-14)}for (dst,src) in [(8,0x7c),(12,0x74),(16,0x4c),(20,0x50),(24,0x54),(28,0x58),(32,0x5c),(36,0x60),(40,0x64),(44,0x68),(56,0x18),(60,0x1c),(64,0x20)]{put(&mut info,dst,w(&params,src)?)?;}if !p.space.lock().copy_out(out as u64,&info){sched::set_win_last_error(998);}0},43=>{let cap=arg(0)?;let out=arg(1)?;let mut sp=p.space.lock();let mut desc=[0u8;8];if !sp.copy_in((PARAM+0x24) as u64,&mut desc){return Err(BAD)}let n=h(&desc,0)? as u32;let addr=w(&desc,4)?;if n%2!=0||n>65532||addr<DATA+0x8000||addr.checked_add(n+2).is_none_or(|e|e>DATA+0x20000){sched::set_win_last_error(87);0}else if cap<=n/2{n/2+1}else{let mut buf=vec![0u8;n as usize+2];if sp.copy_in(addr as u64,&mut buf)&&sp.copy_out(out as u64,&buf){n/2}else{sched::set_win_last_error(998);0}}},44=>activation_current(&p,arg(0)?),45=>activation_push(&p,teb,arg(0)?,arg(1)?),46=>{let flags=arg(0)?;let cookie=arg(1)?;if flags&!1!=0{sched::set_win_last_error(87);0}else{activation_pop(&p,teb,cookie,flags==1)}},47=>context_create(&p,arg(0)?),48=>{let handle=arg(0)?;let mut g=p.windows32.lock();if !context_addref(g.as_mut().ok_or(BAD)?,handle){sched::set_win_last_error(6);}0},52=>{let mut b=[0;4];if !p.space.lock().copy_in(teb+0xbf4,&mut b){return Err(-14)}u32::from_le_bytes(b)},53=>{sched::set_win_last_error(arg(0)?);0},54=>NT_MAJOR|(NT_MINOR<<8)|(NT_BUILD<<16),55|56=>version_info(&p,arg(0)?,id==55),49=>{let handle=arg(0)?;let mut g=p.windows32.lock();context_release(g.as_mut().ok_or(BAD)?,handle);0},_=>return Err(-38)};if !p.space.lock().copy_out(teb+0x34,&sched::win_last_error().to_le_bytes()){return Err(-14)}Ok(val as u64)}
+35=>{let i=arg(0)? as usize;let v=arg(1)?;let g=p.windows32.lock();let st=g.as_ref().ok_or(BAD)?;if st.fls.get(i)==Some(&true)&&p.space.lock().copy_out(fls_address(teb,i),&v.to_le_bytes()){1}else{sched::set_win_last_error(87);0}},36=>{let m=arg(0)?;let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if !st.modules.iter().any(|(b,_,_)|*b==m)||st.static_modules.contains(&m){sched::set_win_last_error(87);0}else{if !st.disabled.contains(&m){st.disabled.push(m);}1}},37=>DATA+0x1000,
+38=>{let low=arg(0)?;let high=arg(1)?;let top=if teb==TEB as u64{STACK}else{let g=p.windows32.lock();let st=g.as_ref().ok_or(BAD)?;let &(base,top)=st.workers.get(&sched::current_tid()).ok_or(BAD)?;if base as u64!=teb{return Err(BAD)}top};let mut sp=p.space.lock();if low==0||high==0||!sp.copy_out(low as u64,&(top-0x100000).to_le_bytes())||!sp.copy_out(high as u64,&top.to_le_bytes()){sched::set_win_last_error(998);}0},39=>{let src=arg(0)?;let h=arg(1)?;let dst=arg(2)?;let out=arg(3)?;let access=arg(4)?;let inherit=arg(5)?;let options=arg(6)?;let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if src!=u32::MAX||dst!=u32::MAX||access!=0||inherit!=0||options!=2||st.handles.len()>=1024{sched::set_win_last_error(87);0}else if let Some(record)=st.handles.get(&h).copied(){let new=st.next_handle;st.next_handle=st.next_handle.checked_add(1).ok_or(OOM)?;if p.space.lock().copy_out(out as u64,&new.to_le_bytes()){st.handles.insert(new,record);1}else{sched::set_win_last_error(998);0}}else{sched::set_win_last_error(6);0}},40=>DATA+0x7ff0,41=>{if arg(0)?==DATA+0x7ff0{1}else{sched::set_win_last_error(87);0}},42=>{let out=arg(0)?;let mut info=[0u8;68];put(&mut info,0,68)?;let mut params=[0u8;0x90];if !p.space.lock().copy_in(PARAM as u64,&mut params){return Err(-14)}for (dst,src) in [(8,0x7c),(12,0x74),(16,0x4c),(20,0x50),(24,0x54),(28,0x58),(32,0x5c),(36,0x60),(40,0x64),(44,0x68),(56,0x18),(60,0x1c),(64,0x20)]{put(&mut info,dst,w(&params,src)?)?;}if !p.space.lock().copy_out(out as u64,&info){sched::set_win_last_error(998);}0},43=>{let cap=arg(0)?;let out=arg(1)?;let mut sp=p.space.lock();let mut desc=[0u8;8];if !sp.copy_in((PARAM+0x24) as u64,&mut desc){return Err(BAD)}let n=h(&desc,0)? as u32;let addr=w(&desc,4)?;if n%2!=0||n>65532||addr<DATA+0x8000||addr.checked_add(n+2).is_none_or(|e|e>DATA+0x20000){sched::set_win_last_error(87);0}else if cap<=n/2{n/2+1}else{let mut buf=vec![0u8;n as usize+2];if sp.copy_in(addr as u64,&mut buf)&&sp.copy_out(out as u64,&buf){n/2}else{sched::set_win_last_error(998);0}}},44=>activation_current(&p,arg(0)?),45=>activation_push(&p,teb,arg(0)?,arg(1)?),46=>{let flags=arg(0)?;let cookie=arg(1)?;if flags&!1!=0{sched::set_win_last_error(87);0}else{activation_pop(&p,teb,cookie,flags==1)}},47=>context_create(&p,arg(0)?),48=>{let handle=arg(0)?;let mut g=p.windows32.lock();if !context_addref(g.as_mut().ok_or(BAD)?,handle){sched::set_win_last_error(6);}0},52=>{let mut b=[0;4];if !p.space.lock().copy_in(teb+0xbf4,&mut b){return Err(-14)}u32::from_le_bytes(b)},53=>{sched::set_win_last_error(arg(0)?);0},54=>NT_MAJOR|(NT_MINOR<<8)|(NT_BUILD<<16),55|56=>version_info(&p,arg(0)?,id==55),49=>{let handle=arg(0)?;let mut g=p.windows32.lock();context_release(g.as_mut().ok_or(BAD)?,handle);0},
+57=>is_wow64_process(&p,arg(0)?,arg(1)?),
+58|59=>system_info(&p,arg(0)?,id==59),
+60|61=>module_handle_ex(&p,arg(0)?,arg(1)?,arg(2)?,id==61),
+62|63=>get_file_attributes(&p,arg(0)?,id==63),
+64|65=>get_file_attributes_ex(&p,arg(0)?,arg(1)?,arg(2)?,id==65),
+66|67=>disk_free_space_ex(&p,arg(0)?,arg(1)?,arg(2)?,arg(3)?,id==67),
+68|69=>drive_type(&p,arg(0)?,id==69),
+70=>flush_file_buffers(&p,arg(0)?),
+71=>set_file_pointer_ex(&p,arg(0)?,arg(1)?,arg(2)?,arg(3)?,arg(4)?),
+72=>{let ms=crate::time::uptime_ms();f.rdx=(ms>>32) as u64;ms as u32},
+73=>{let out=arg(0)?;if out==0{sched::set_win_last_error(87);0}else if p.space.lock().copy_out(out as u64,&crate::time::uptime_ns().to_le_bytes()){1}else{sched::set_win_last_error(87);0}},
+74=>{let out=arg(0)?;if out==0{sched::set_win_last_error(87);0}else if p.space.lock().copy_out(out as u64,&1_000_000_000u64.to_le_bytes()){1}else{sched::set_win_last_error(87);0}},
+75|76=>get_env_var(&p,arg(0)?,arg(1)?,arg(2)?,id==76),
+77|78=>get_temp_path(&p,arg(0)?,arg(1)?,id==78),
+79|80=>create_directory(&p,arg(0)?,id==80),
+81|82=>delete_file(&p,arg(0)?,id==82),
+83|84=>move_file(&p,arg(0)?,arg(1)?,id==84),
+_=>return Err(-38)};if !p.space.lock().copy_out(teb+0x34,&sched::win_last_error().to_le_bytes()){return Err(-14)}Ok(val as u64)}
 
 // OSVERSIONINFO(A/W) and OSVERSIONINFOEX(A/W), sharing the PEB target.
 fn version_info(p:&process::Process,out:u32,wide:bool)->u32 {
@@ -480,7 +512,7 @@ fn create_worker(p:&alloc::sync::Arc<process::Process>,entry:u32,param:u32,out:u
  let (base,top,handle)={let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if st.handles.len()>=1024{return Err(OOM)}let handle=st.next_handle;st.next_handle=st.next_handle.checked_add(1).ok_or(OOM)?;let slot=st.slots.iter().enumerate().find(|&(i,v)| !*v && worker_slot_clear(&p.space.lock(),0x72000000+i as u32*0x400000)).map(|(i,_)|i).ok_or(OOM)?;
  let base=0x72000000+slot as u32*0x400000;let top=base+0x400000;
  let mut sp=p.space.lock();if !sp.vmas.values().any(|v|v.start<=entry as u64&&(entry as u64)<v.end&&v.prot&PROT_X!=0){return Err(BAD)}
- let mut data=vec![0u8;0x120000];for (o,v) in [(0,u32::MAX),(4,top),(8,top-0x100000),(0x18,base),(0xc4,0x409),(0x20,p.pid as u32),(0x2c,base+0x1000),(0x30,DATA),(0xe0c,top-0x100000),(0xf94,tls_expansion(base as u64) as u32),(0xfb4,fls_base(base as u64) as u32)]{put(&mut data,o,v)?;}
+ let mut data=vec![0u8;0x120000];for (o,v) in [(0,u32::MAX),(4,top),(8,top-0x100000),(0x18,base),(0xc4,0x409),(0x20,p.pid as u32),(0x2c,base+0x1000),(0x30,DATA),(0x34,0),(0xe0c,top-0x100000),(0xf94,tls_expansion(base as u64) as u32),(0xfb4,fls_base(base as u64) as u32)]{put(&mut data,o,v)?;}
  init_activation(&mut data,0,0x114000,base)?;
  init_teb_links(&mut data,0,base)?;
  for (i,t) in st.templates.iter().enumerate(){let off=0x2000+i*0x10000;put(&mut data,0x1000+i*4,base+off as u32)?;data[off..off+t.len()].copy_from_slice(t);}
@@ -520,7 +552,7 @@ fn module_handle(p:&process::Process,ptr:u32,wide:bool)->u32 {
  if ptr==0{return p.windows32.lock().as_ref().map(|s|s.base).unwrap_or(0)}
  let mut units=Vec::new();let mut terminated=false;
  {let mut space=p.space.lock();for i in 0..260u64 {let mut b=[0u8;2];let n=if wide{2}else{1};if !space.copy_in(ptr as u64+i*n as u64,&mut b[..n]){break}let v=u16::from_le_bytes(b);if v==0{terminated=true;break}units.push(v);}}
- if terminated {if let Ok(name)=String::from_utf16(&units){let g=p.windows32.lock();if let Some(st)=g.as_ref(){if let Some((base,_))=st.modules.iter().find(|(_,path)|path.eq_ignore_ascii_case(&name)||path.rsplit('/').next().is_some_and(|x|x.eq_ignore_ascii_case(&name))){return *base}}}}
+ if terminated {if let Ok(name)=String::from_utf16(&units){let g=p.windows32.lock();if let Some(st)=g.as_ref(){if let Some((base,_,_))=st.modules.iter().find(|(_,_,path)|path.eq_ignore_ascii_case(&name)||path.rsplit('/').next().is_some_and(|x|x.eq_ignore_ascii_case(&name))){return *base}}}}
  sched::set_win_last_error(126);0
 }
 
@@ -667,4 +699,292 @@ fn begin_unwind(p:&process::Process,f:&mut TrapFrame,target:u32,ip:u32,record:u3
  if !sp.copy_out((stack+32) as u64,&rec)||!sp.copy_out((stack+128) as u64,&ctx){return false}
  let mut pending=SehPending{original:*f,next:head,record:stack+32,context:stack+128,stack,top,count:0,flags,unwind:Some((target,ip,value)),active:0};
  if !unwind_step(&mut sp,&mut pending,f){return false}if pending.unwind.is_some(){st.seh.insert(tid,pending);}true
+}
+
+fn read_cstr(p:&process::Process,ptr:u32,wide:bool)->Option<String> {
+ if ptr==0{return None}
+ let mut sp=p.space.lock();
+ if wide {
+  let mut units=Vec::new();
+  for i in 0..1024u64 {
+   let mut b=[0u8;2];
+   if !sp.copy_in(ptr as u64+i*2,&mut b){return None}
+   let v=u16::from_le_bytes(b);
+   if v==0{return String::from_utf16(&units).ok()}
+   units.push(v);
+  }
+  None
+ } else {
+  let mut bytes=Vec::new();
+  for i in 0..1024u64 {
+   let mut b=[0u8;1];
+   if !sp.copy_in(ptr as u64+i,&mut b){return None}
+   if b[0]==0{return core::str::from_utf8(&bytes).ok().map(String::from)}
+   bytes.push(b[0]);
+  }
+  None
+ }
+}
+
+fn write_win_str(p:&process::Process,ptr:u32,cap:u32,value:&str,wide:bool)->Result<u32,u32> {
+ if wide {
+  let units:Vec<u16>=value.encode_utf16().collect();
+  let len=units.len() as u32;
+  if cap<=len{return Ok(len+1)}
+  if ptr==0{return Err(998)}
+  let mut buf=Vec::with_capacity((units.len()+1)*2);
+  for u in units{buf.extend_from_slice(&u.to_le_bytes());}
+  buf.extend_from_slice(&[0,0]);
+  if !p.space.lock().copy_out(ptr as u64,&buf){return Err(998)}
+  Ok(len)
+ } else {
+  let bytes=value.as_bytes();
+  let len=bytes.len() as u32;
+  if cap<=len{return Ok(len+1)}
+  if ptr==0{return Err(998)}
+  let mut buf=Vec::with_capacity(bytes.len()+1);
+  buf.extend_from_slice(bytes);
+  buf.push(0);
+  if !p.space.lock().copy_out(ptr as u64,&buf){return Err(998)}
+  Ok(len)
+ }
+}
+
+fn win_path(p:&process::Process,w:&str)->String {
+ let s=w.replace('\\',"/");
+ let s=if s.len()>=2&&s.as_bytes()[0].is_ascii_alphabetic()&&s.as_bytes()[1]==b':' {
+  if s.as_bytes()[0].eq_ignore_ascii_case(&b'c'){String::from(&s[2..])}
+  else{alloc::format!("/drives/{}{}",&s[..1].to_ascii_uppercase(),&s[2..])}
+ } else {s};
+ let s=if s.is_empty(){String::from("/")}else{s};
+ let full=if s.starts_with('/'){s}else{
+  let c=p.windows32.lock().as_ref().map_or_else(||String::from("/"),|st|st.cwd.clone());
+  if c=="/"{alloc::format!("/{}",s)}else{alloc::format!("{}/{}",c,s)}
+ };
+ let mut parts:Vec<&str>=Vec::new();
+ for c in full.split('/'){match c{""|"."=>{},".."=>{parts.pop();}x=>parts.push(x)}}
+ let mut out=String::new();
+ for x in parts{out.push('/');out.push_str(x);}
+ if out.is_empty(){out.push('/');}
+ out
+}
+
+fn file_attrs(path:&str,n:&crate::fs::Node)->u32 {
+ let mut attrs=if n.is_dir(){0x10}else{0};
+ if n.readonly||(*n.mode.lock()&0o222==0){attrs|=0x01;}
+ let leaf=path.rsplit('/').next().unwrap_or("");
+ if leaf.starts_with('.')&&leaf!="."&&leaf!=".."{attrs|=0x02;}
+ if attrs==0{attrs=0x80;}
+ attrs
+}
+
+fn is_wow64_process(p:&process::Process,h:u32,out:u32)->u32 {
+ if out==0{sched::set_win_last_error(87);return 0}
+ if h!=u32::MAX&&h!=p.pid as u32{sched::set_win_last_error(6);return 0}
+ if !p.space.lock().copy_out(out as u64,&1u32.to_le_bytes()){sched::set_win_last_error(998);return 0}
+ sched::set_win_last_error(0);1
+}
+
+fn system_info(p:&process::Process,out:u32,native:bool)->u32 {
+ if out==0{sched::set_win_last_error(87);return 0}
+ let mut mask=0u32;
+ for i in 0..crate::arch::percpu::MAX_CPUS.min(32) {
+  if crate::arch::percpu::get(i).is_some_and(|c|c.online.load(core::sync::atomic::Ordering::Acquire)){mask|=1u32<<i;}
+ }
+ if mask==0{mask=1;}
+ let n=mask.count_ones();
+ let mut b=[0u8;36];
+ let arch:u16=if native{9}else{0};
+ let proc_type:u32=if native{8664}else{586};
+ b[0..2].copy_from_slice(&arch.to_le_bytes());
+ b[4..8].copy_from_slice(&4096u32.to_le_bytes());
+ b[8..12].copy_from_slice(&0x10000u32.to_le_bytes());
+ b[12..16].copy_from_slice(&0x7fff_ffffu32.to_le_bytes());
+ b[16..20].copy_from_slice(&mask.to_le_bytes());
+ b[20..24].copy_from_slice(&n.to_le_bytes());
+ b[24..28].copy_from_slice(&proc_type.to_le_bytes());
+ b[28..32].copy_from_slice(&0x10000u32.to_le_bytes());
+ b[32..34].copy_from_slice(&6u16.to_le_bytes());
+ if !p.space.lock().copy_out(out as u64,&b){sched::set_win_last_error(998);}
+ 0
+}
+
+fn module_handle_ex(p:&process::Process,flags:u32,name_or_addr:u32,out:u32,wide:bool)->u32 {
+ if out==0||(flags&!7!=0)||(flags&3==3){sched::set_win_last_error(87);return 0}
+ let hmod=if flags&4!=0 {
+  if name_or_addr==0{sched::set_win_last_error(87);return 0}
+  let g=p.windows32.lock();
+  let Some(st)=g.as_ref() else{return 0};
+  if name_or_addr>=st.base&&name_or_addr<st.base.saturating_add(st.exe_size){
+   st.base
+  } else if let Some(&(base,_,_)) = st.modules.iter().find(|&&(b,sz,_)|name_or_addr>=b&&name_or_addr<b.saturating_add(sz)) {
+   base
+  } else {
+   sched::set_win_last_error(126);return 0
+  }
+ } else {
+  let h=module_handle(p,name_or_addr,wide);
+  if h==0{return 0}
+  h
+ };
+ if !p.space.lock().copy_out(out as u64,&hmod.to_le_bytes()){sched::set_win_last_error(998);return 0}
+ sched::set_win_last_error(0);1
+}
+
+fn get_file_attributes(p:&process::Process,ptr:u32,wide:bool)->u32 {
+ let Some(raw)=read_cstr(p,ptr,wide) else{sched::set_win_last_error(87);return u32::MAX};
+ if raw.is_empty(){sched::set_win_last_error(3);return u32::MAX}
+ let path=win_path(p,&raw);
+ match crate::fs::lookup(&path) {
+  Ok(n)=>{sched::set_win_last_error(0);file_attrs(&path,&n)},
+  Err(_)=>{sched::set_win_last_error(2);u32::MAX},
+ }
+}
+
+fn get_file_attributes_ex(p:&process::Process,ptr:u32,level:u32,out:u32,wide:bool)->u32 {
+ if level!=0||out==0{sched::set_win_last_error(87);return 0}
+ let Some(raw)=read_cstr(p,ptr,wide) else{sched::set_win_last_error(87);return 0};
+ if raw.is_empty(){sched::set_win_last_error(3);return 0}
+ let path=win_path(p,&raw);
+ let Ok(n)=crate::fs::lookup(&path) else{sched::set_win_last_error(2);return 0};
+ let mut b=[0u8;36];
+ b[0..4].copy_from_slice(&file_attrs(&path,&n).to_le_bytes());
+ let ft=n.mtime().saturating_add(11_644_473_600).saturating_mul(10_000_000).to_le_bytes();
+ b[4..12].copy_from_slice(&ft);
+ b[12..20].copy_from_slice(&ft);
+ b[20..28].copy_from_slice(&ft);
+ let sz=n.size() as u64;
+ b[28..32].copy_from_slice(&((sz>>32) as u32).to_le_bytes());
+ b[32..36].copy_from_slice(&(sz as u32).to_le_bytes());
+ if !p.space.lock().copy_out(out as u64,&b){sched::set_win_last_error(998);return 0}
+ sched::set_win_last_error(0);1
+}
+
+fn disk_free_space_ex(p:&process::Process,dir_ptr:u32,avail_ptr:u32,total_ptr:u32,free_ptr:u32,wide:bool)->u32 {
+ let path=if dir_ptr==0{
+  p.windows32.lock().as_ref().map_or_else(||String::from("/"),|st|st.cwd.clone())
+ } else {
+  let Some(raw)=read_cstr(p,dir_ptr,wide) else{sched::set_win_last_error(87);return 0};
+  if raw.is_empty(){sched::set_win_last_error(87);return 0}
+  win_path(p,&raw)
+ };
+ if crate::fs::stat_as(&path,p.uid,p.gid).is_err(){sched::set_win_last_error(3);return 0}
+ let (avail,total_bytes,free_bytes)=if path=="/drives"||path.starts_with("/drives/")||path=="/mnt"||path.starts_with("/mnt/") {
+  let Some((total,_used,free))=crate::fs::foreign::volume_usage(&path) else{sched::set_win_last_error(50);return 0};
+  (free,total,free)
+ } else {
+  let Some((used,total))=crate::fs::persist::usage() else{sched::set_win_last_error(50);return 0};
+  let free=total.saturating_sub(used).saturating_mul(4096);
+  (free.min(crate::fs::quota_available(p.uid)),total.saturating_mul(4096),free)
+ };
+ let mut sp=p.space.lock();
+ if (avail_ptr!=0&&!sp.copy_out(avail_ptr as u64,&avail.to_le_bytes()))
+  ||(total_ptr!=0&&!sp.copy_out(total_ptr as u64,&total_bytes.to_le_bytes()))
+  ||(free_ptr!=0&&!sp.copy_out(free_ptr as u64,&free_bytes.to_le_bytes())) {
+  sched::set_win_last_error(998);return 0
+ }
+ sched::set_win_last_error(0);1
+}
+
+fn drive_type(p:&process::Process,root_ptr:u32,wide:bool)->u32 {
+ if root_ptr==0{return 3}
+ let Some(raw)=read_cstr(p,root_ptr,wide) else{return 1};
+ let map_medium=|m:hkos_kernel::drive_letters::MediumKind|->u32 {
+  use hkos_kernel::drive_letters::MediumKind;
+  match m{MediumKind::Removable=>2,MediumKind::Fixed=>3,MediumKind::Network=>4,MediumKind::Optical=>5,MediumKind::Unknown=>0}
+ };
+ let b=raw.as_bytes();
+ if b.len()>=2&&b[0].is_ascii_alphabetic()&&b[1]==b':' {
+  let ch=(b[0] as char).to_ascii_uppercase();
+  if let Some(d)=crate::fs::foreign::drives().into_iter().find(|d|d.letter==Some(ch)){return map_medium(d.vol.medium)}
+  return if ch=='C'{3}else{1};
+ }
+ let path=win_path(p,&raw);
+ if path=="/drives"||path.starts_with("/drives/")||path=="/mnt"||path.starts_with("/mnt/") {
+  if let Some(d)=crate::fs::foreign::drives().into_iter().find(|d|d.vol.path.as_deref().is_some_and(|vp|path==vp||path.starts_with(&alloc::format!("{}/",vp)))) {
+   return map_medium(d.vol.medium);
+  }
+ }
+ if crate::fs::lookup(&path).is_ok(){3}else{1}
+}
+
+fn flush_file_buffers(p:&process::Process,h:u32)->u32 {
+ if h>=0x10000{sched::set_win_last_error(6);return 0}
+ match p.handles.lock().get(h as u64,process::RIGHT_WRITE) {
+  Ok(handle) if matches!(handle.obj,process::Object::File(_))=>{
+   if crate::fs::persist::mounted()&&crate::fs::persist::sync().is_err(){sched::set_win_last_error(5);0}else{sched::set_win_last_error(0);1}
+  },
+  _=>{sched::set_win_last_error(6);0},
+ }
+}
+
+fn set_file_pointer_ex(p:&process::Process,h:u32,dist_lo:u32,dist_hi:u32,new_ptr:u32,method:u32)->u32 {
+ if h>=0x10000{sched::set_win_last_error(6);return 0}
+ let Ok(handle)=p.handles.lock().get(h as u64,0) else{sched::set_win_last_error(6);return 0};
+ let process::Object::File(ref file)=handle.obj else{sched::set_win_last_error(6);return 0};
+ let d=((dist_hi as i32 as i64)<<32)|(dist_lo as i64);
+ let size=file.node.size() as i64;
+ let mut cursor=file.pos.lock();
+ let base=match method{0=>0,1=>*cursor as i64,2=>size,_=>{sched::set_win_last_error(87);return 0}};
+ let Some(np)=base.checked_add(d) else{sched::set_win_last_error(87);return 0};
+ if np<0{sched::set_win_last_error(131);return 0}
+ *cursor=np as usize;drop(cursor);
+ if new_ptr!=0&&!p.space.lock().copy_out(new_ptr as u64,&(np as u64).to_le_bytes()){sched::set_win_last_error(998);return 0}
+ sched::set_win_last_error(0);1
+}
+
+fn get_env_var(p:&process::Process,name_ptr:u32,buf_ptr:u32,size:u32,wide:bool)->u32 {
+ let Some(k)=read_cstr(p,name_ptr,wide) else{sched::set_win_last_error(87);return 0};
+ if k.is_empty()||k.contains('='){sched::set_win_last_error(87);return 0}
+ let val=p.windows32.lock().as_ref().and_then(|st|st.env.iter().find(|(n,_)|n.eq_ignore_ascii_case(&k)).map(|(_,v)|v.clone()));
+ match val {
+  None=>{sched::set_win_last_error(203);0},
+  Some(v)=>match write_win_str(p,buf_ptr,size,&v,wide){
+   Ok(n)=>{if size>n{sched::set_win_last_error(0);}n},
+   Err(e)=>{sched::set_win_last_error(e);0},
+  },
+ }
+}
+
+fn get_temp_path(p:&process::Process,cap:u32,buf_ptr:u32,wide:bool)->u32 {
+ if crate::fs::lookup("/tmp").is_err(){let _=crate::fs::mkdir_as("/tmp",p.uid,p.gid);}
+ match write_win_str(p,buf_ptr,cap,"C:\\tmp\\",wide) {
+  Ok(n)=>n,
+  Err(e)=>{sched::set_win_last_error(e);0},
+ }
+}
+
+fn create_directory(p:&process::Process,ptr:u32,wide:bool)->u32 {
+ let Some(raw)=read_cstr(p,ptr,wide) else{sched::set_win_last_error(87);return 0};
+ if raw.is_empty(){sched::set_win_last_error(3);return 0}
+ let path=win_path(p,&raw);
+ if crate::fs::lookup(&path).is_ok(){sched::set_win_last_error(183);return 0}
+ match crate::fs::mkdir_as(&path,p.uid,p.gid) {
+  Ok(())=>{sched::set_win_last_error(0);1},
+  Err(crate::fs::FsError::NotFound)=>{sched::set_win_last_error(3);0},
+  Err(_)=>{sched::set_win_last_error(5);0},
+ }
+}
+
+fn delete_file(p:&process::Process,ptr:u32,wide:bool)->u32 {
+ let Some(raw)=read_cstr(p,ptr,wide) else{sched::set_win_last_error(87);return 0};
+ if raw.is_empty(){sched::set_win_last_error(2);return 0}
+ let path=win_path(p,&raw);
+ match crate::fs::remove_typed_as(&path,p.uid,p.gid,false) {
+  Ok(())=>{sched::set_win_last_error(0);1},
+  Err(crate::fs::FsError::NotFound)=>{sched::set_win_last_error(2);0},
+  Err(_)=>{sched::set_win_last_error(5);0},
+ }
+}
+
+fn move_file(p:&process::Process,src_ptr:u32,dst_ptr:u32,wide:bool)->u32 {
+ let (Some(raw_src),Some(raw_dst))=(read_cstr(p,src_ptr,wide),read_cstr(p,dst_ptr,wide)) else{sched::set_win_last_error(87);return 0};
+ if raw_src.is_empty()||raw_dst.is_empty(){sched::set_win_last_error(87);return 0}
+ let (src,dst)=(win_path(p,&raw_src),win_path(p,&raw_dst));
+ match crate::linux::rename(p,&src,&dst,true) {
+  Ok(_)=>{sched::set_win_last_error(0);1},
+  Err(-2)=>{sched::set_win_last_error(2);0},
+  Err(-17)=>{sched::set_win_last_error(183);0},
+  Err(_)=>{sched::set_win_last_error(5);0},
+ }
 }

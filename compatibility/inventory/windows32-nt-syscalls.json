@@ -1,0 +1,68 @@
+[
+  {
+    "id": "WIN32_NT_RTLUNWIND",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ntdll",
+    "symbol": "RtlUnwind",
+    "symbol_type": "nt_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(RtlUnwind/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_NT_RTLGETLASTNTSTATUS",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ntdll",
+    "symbol": "RtlGetLastNtStatus",
+    "symbol_type": "nt_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(RtlGetLastNtStatus/0)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_NT_RTLSETLASTWIN32ERROR",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ntdll",
+    "symbol": "RtlSetLastWin32Error",
+    "symbol_type": "nt_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(RtlSetLastWin32Error/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

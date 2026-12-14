@@ -1,0 +1,64 @@
+{
+  "schema_version": "1.0",
+  "version": "0.1.16",
+  "baseline_commit": "14125df",
+  "honesty_statement": "Zero third-party 2D/3D commercial or indie games are verified on HashKineticOS 0.1.16. pure/dx_compat.rs provides clean-room capability contracts, shader-cache hashing, and frame-pacing statistics only.",
+  "games": [
+    {
+      "id": "GAME-VULKAN-NATIVE",
+      "title": "Native Vulkan 1.3 Reference Workload (e.g. vkcube / Lavapipe)",
+      "graphics_api": "Vulkan 1.3",
+      "status": "BLOCKED_EXTERNAL",
+      "blockers": [
+        "No user-space Vulkan 1.3 loader/ICD (Mesa Lavapipe or hardware ICD) integrated",
+        "DrmCard reports DRM_CAP_DUMB_BUFFER = 0",
+        "No WSI swapchain integration in compositor"
+      ],
+      "verified": false
+    },
+    {
+      "id": "GAME-D3D9-D3D11-DXVK",
+      "title": "Direct3D 9 / 10 / 11 Windows Games (via native DXVK without Wine)",
+      "graphics_api": "D3D9/D3D11 -> Vulkan 1.3",
+      "status": "BLOCKED_EXTERNAL",
+      "blockers": [
+        "Requires native HKOS Vulkan 1.3 ICD",
+        "Requires Win32 GUI/DXGI swapchain & COM",
+        "Requires C++20 user-space runtime + DXVK build against HKOS"
+      ],
+      "verified": false
+    },
+    {
+      "id": "GAME-D3D12-VKD3D",
+      "title": "Direct3D 12 Windows Games",
+      "graphics_api": "D3D12 -> Vulkan 1.3",
+      "status": "BLOCKED_EXTERNAL",
+      "blockers": [
+        "Requires Vulkan 1.3 timeline semaphores, descriptor indexing, dynamic rendering",
+        "Requires DXIL->SPIR-V path and Win32 COM/DXGI"
+      ],
+      "verified": false
+    },
+    {
+      "id": "GAME-OPENGL-MESA",
+      "title": "OpenGL 2.x–4.6 Linux / Windows Games",
+      "graphics_api": "OpenGL",
+      "status": "BLOCKED_EXTERNAL",
+      "blockers": [
+        "No Mesa / OpenGL user-space stack shipped",
+        "Software framebuffer compositor only"
+      ],
+      "verified": false
+    },
+    {
+      "id": "GAME-ANTICHEAT",
+      "title": "Kernel Anti-Cheat Protected Online Games",
+      "graphics_api": "D3D11/D3D12",
+      "status": "UNSUPPORTED",
+      "blockers": [
+        "Third-party ring-0 anti-cheat drivers are incompatible and prohibited from unverified ring-0 execution"
+      ],
+      "verified": false
+    }
+  ]
+}

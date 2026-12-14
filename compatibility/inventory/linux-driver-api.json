@@ -1,0 +1,420 @@
+[
+  {
+    "id": "LINUX_KPI_NEW",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "new",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_ENQUEUE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "enqueue",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::enqueue"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_RUN_NEXT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "run_next",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::run_next"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_FLUSH_DEVICE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "flush_device",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::flush_device"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_PENDING_LEN",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "pending_len",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::pending_len"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_REGISTER_DRIVER",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "register_driver",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::register_driver"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_UNREGISTER_DRIVER",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "unregister_driver",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::unregister_driver"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_BIND_DEVICE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "bind_device",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::bind_device"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_DMA_ALLOC_COHERENT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "dma_alloc_coherent",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::dma_alloc_coherent"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_DMA_FREE_COHERENT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "dma_free_coherent",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::dma_free_coherent"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_REQUEST_IRQ",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "request_irq",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::request_irq"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_FREE_IRQ",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "free_irq",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::free_irq"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_DISPATCH_IRQ",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "dispatch_irq",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::dispatch_irq"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_CREATE_WORKQUEUE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "create_workqueue",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::create_workqueue"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_QUEUE_WORK",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "queue_work",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::queue_work"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_RUN_WORKQUEUE_NEXT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "run_workqueue_next",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::run_workqueue_next"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_UNBIND_DEVICE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "unbind_device",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::unbind_device"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_DMA_TOTAL_BYTES",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "dma_total_bytes",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::dma_total_bytes"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_KPI_BOUND_DRIVER",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drv_linux_kpi",
+    "symbol": "bound_driver",
+    "symbol_type": "linux_kpi",
+    "priority": "P2",
+    "status": "PROTOTYPE_ONLY",
+    "implementation_files": [
+      "kernel/src/pure/drv_linux_kpi.rs"
+    ],
+    "implementation_symbols": [
+      "drv_linux_kpi::bound_driver"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  }
+]

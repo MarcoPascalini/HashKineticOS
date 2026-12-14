@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0",
+  "version": "0.1.16",
+  "baseline_commit": "14125df",
+  "blockers": [
+    {
+      "id": "BLK-001",
+      "category": "WINDOWS_64_RUNTIME",
+      "severity": "HIGH",
+      "summary": "Alertable waits/APC (AUD-041), OVERLAPPED I/O (AUD-042), Vectored Exception Handling (AUD-026), and multithreaded DLL lifecycle (AUD-033) incomplete at 0.1.16",
+      "external": false
+    },
+    {
+      "id": "BLK-002",
+      "category": "WINDOWS_32_WOW64",
+      "severity": "HIGH",
+      "summary": "PE32/WOW64 limited to 57 console stdcall APIs in windows32.rs; TEB32 fields incomplete and no 32-bit GUI/User32 thunking",
+      "external": false
+    },
+    {
+      "id": "BLK-003",
+      "category": "LINUX_I386_AND_TTY",
+      "severity": "HIGH",
+      "summary": "i386 dispatch32 has only 17 syscall translations (AUD-012); controlling TTY ownership per session (AUD-051) and concurrent MSG_PEEK qualification (AUD-030) open at 0.1.16",
+      "external": false
+    },
+    {
+      "id": "BLK-004",
+      "category": "GRAPHICS_3D_AND_DRM",
+      "severity": "CRITICAL",
+      "summary": "No hardware 3D GPU driver, no Vulkan 1.3 ICD, no Mesa/DXVK/vkd3d-proton user-space stack; DrmCard reports DRM_CAP_DUMB_BUFFER = 0 (AUD-029)",
+      "external": true
+    },
+    {
+      "id": "BLK-005",
+      "category": "DOTNET_RUNTIME",
+      "severity": "HIGH",
+      "summary": "CoreCLR PAL not ported to HKOS user space; dotnet_compat.rs provides header/contract parsing only",
+      "external": true
+    },
+    {
+      "id": "BLK-006",
+      "category": "PHYSICAL_HARDWARE_AND_WIRELESS",
+      "severity": "CRITICAL",
+      "summary": "Physical bare-metal machines, Wi-Fi (802.11), Bluetooth, printers, cameras, and physical GPUs are unverified",
+      "external": true
+    },
+    {
+      "id": "BLK-007",
+      "category": "FOREIGN_DRIVERS",
+      "severity": "CRITICAL",
+      "summary": "No isolated user-mode foreign driver host or IOMMU DMA enforcement for third-party WDM/KMDF or Linux KPI drivers",
+      "external": true
+    },
+    {
+      "id": "BLK-008",
+      "category": "REAL_WORLD_APP_FIXTURES",
+      "severity": "HIGH",
+      "summary": "Unmodified third-party Windows/Linux/game binaries have not yet been executed in automated QEMU compatibility suites",
+      "external": true
+    }
+  ]
+}

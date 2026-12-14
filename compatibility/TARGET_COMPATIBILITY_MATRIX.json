@@ -1,0 +1,95 @@
+{
+  "schema_version": "1.0",
+  "project": "HashKineticOS",
+  "version": "0.1.16",
+  "baseline_commit": "14125df",
+  "clean_room_policy": "Clean-room Rust implementation only; no Wine, no Proton, no ReactOS, no Linux kernel code reuse.",
+  "status_legend": {
+    "VERIFIED": "Implemented and verified end-to-end in QEMU or hardware-in-the-loop",
+    "PARTIAL": "Subset implemented in kernel/user; gaps remain in ABI, concurrency, or QEMU/real-world qualification",
+    "CONTRACTS_ONLY": "Pure parser/contract structures exist in kernel/src/pure/; no live runtime or driver execution",
+    "UNSUPPORTED": "Not implemented; explicit diagnostic or ENOSYS/error returned"
+  },
+  "targets": {
+    "windows_x86_64_pe32plus": {
+      "status": "PARTIAL",
+      "implemented_surface": "649 exports in windows_exports.rs; PE32+ loader, TLS, fibers, CRT (win_crt.rs), GDI/User32 subset (win_user.rs), FILETIME/file sharing/EDIT/heap tracking landed in 0.1.16",
+      "gaps": [
+        "Alertable waits / APC queue (AUD-041)",
+        "OVERLAPPED async I/O & full Win32 error mapping (AUD-042)",
+        "Vectored Exception Handling / RaiseException dispatch (AUD-026)",
+        "Multithreaded dynamic DLL attach/detach & unload (AUD-033)",
+        "Full COM/WinRT/Registry persistence"
+      ],
+      "real_world_apps_verified": false
+    },
+    "windows_x86_pe32_wow64": {
+      "status": "PARTIAL",
+      "implemented_surface": "Restricted PE32 console loader in windows32.rs (57 stdcall APIS, bounded SehPending registration-chain dispatch, USER_CS32)",
+      "gaps": [
+        "TEB32 ClientId/PEB32/LastErrorValue completeness",
+        "Exit unwind and collided unwind",
+        "GUI/User32/GDI32 32-bit thunking",
+        "Expanded Win32 API surface beyond 57 entries"
+      ],
+      "real_world_apps_verified": false
+    },
+    "linux_x86_64_elf64": {
+      "status": "PARTIAL",
+      "implemented_surface": "Native ELF64 execution, 153+ syscall arms in linux.rs::dispatch64, /proc (linux_proc.rs), sockets (linux_net.rs), PTY/TTY (linux_tty.rs), sigaltstack, flock, memfd seals, statfs",
+      "gaps": [
+        "Full glibc dynamic linker (ld.so) qualification across unmodified distros",
+        "DRM dumb buffers / KMS (DrmCard reports DRM_CAP_DUMB_BUFFER = 0)",
+        "Concurrent TCP/UDP MSG_PEEK qualification (AUD-030)",
+        "openat2 nonzero resolve flags"
+      ],
+      "real_world_apps_verified": false
+    },
+    "linux_i386_elf32": {
+      "status": "PARTIAL",
+      "implemented_surface": "Initial 17-entry dispatch32 table in linux.rs + pure/elf32.rs parser",
+      "gaps": [
+        "Full i386 syscall translation & 32-bit struct marshaling (AUD-012)",
+        "ELF32 dynamic interpreter and TLS (set_thread_area)"
+      ],
+      "real_world_apps_verified": false
+    },
+    "dotnet_managed": {
+      "status": "CONTRACTS_ONLY",
+      "implemented_surface": "ECMA-335 IMAGE_COR20_HEADER, BSJB metadata, TFM classification, and PAL contract table in pure/dotnet_compat.rs",
+      "gaps": [
+        "CoreCLR (dotnet/runtime) PAL port (W^X JIT, GC safepoints, SEH, P/Invoke)",
+        "Legacy .NET Framework prohibited from proprietary redistribution"
+      ],
+      "real_world_apps_verified": false
+    },
+    "graphics_directx_vulkan_opengl": {
+      "status": "CONTRACTS_ONLY",
+      "implemented_surface": "Capability contracts, shader-cache hashing (DXBC/DXIL/SPIR-V), and frame-pacing stats in pure/dx_compat.rs & pure/gpu_compute.rs; VirtIO 2D / VBE / GOP software compositor",
+      "gaps": [
+        "Native Vulkan 1.3 ICD & DRM/KMS buffer/fence ioctls",
+        "Hardware 3D GPU drivers (Intel/AMD/NVIDIA)",
+        "User-space Mesa / Lavapipe / DXVK / vkd3d-proton integration"
+      ],
+      "real_world_games_verified": false
+    },
+    "drivers_and_hardware": {
+      "status": "PARTIAL",
+      "implemented_surface": "QEMU-verified VirtIO-blk/net/gpu, AHCI, NVMe, xHCI/USB MSC/Hub/UAS, e1000/RTL8139/RTL8169, PS/2, AC97/HDA/ES1370; 14-class hw_fallback.rs; clean-room drv_wdm.rs & drv_linux_kpi.rs contracts",
+      "gaps": [
+        "Physical bare-metal hardware qualification",
+        "Wi-Fi (802.11), Bluetooth (HCI/L2CAP), printers, cameras",
+        "Isolated user-mode foreign driver host + IOMMU DMA enforcement"
+      ],
+      "physical_hardware_verified": false
+    },
+    "legacy_dos": {
+      "status": "PARTIAL",
+      "implemented_surface": "Checked-arithmetic MZ/COM header validation in pure/compat_mgr.rs::parse_mz_header",
+      "gaps": [
+        "16-bit real-mode / V86 CPU & INT 21h DOS interrupt emulation"
+      ],
+      "real_world_apps_verified": false
+    }
+  }
+}
