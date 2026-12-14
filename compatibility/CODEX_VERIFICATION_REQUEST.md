@@ -1,7 +1,7 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Codex Verification Request — HKOS2 Compatibility Audit
 
-**Baseline Under Audit:** `master` `9853c6b` (`VERSION` = `0.1.17`) + `compatibility/` framework  
+**Baseline Under Audit:** `master` `c558ede` (`VERSION` = `0.1.18`) + `compatibility/` framework  
 **Purpose:** Independent verification checklist for Codex / external reviewers to validate every claim in `compatibility/` against actual repository source and reproducible test runs.
 
 ## 1. Required Verification Commands
@@ -12,13 +12,13 @@ Run from repository root (`d:\Proiecte-AI\MadOS`) on Windows PowerShell 5.1 or P
    ```powershell
    cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/verify-ktest
    ```
-   Expected at `9853c6b`: `676 passed, 0 failed, 2 ignored`.
+   Expected at `c558ede`: `680 passed, 0 failed, 2 ignored`.
 
 2. **Kernel Host Regression Suite:**
    ```powershell
    cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/verify-reg -- --test-threads=1
    ```
-   Expected at `9853c6b`: `18 passed, 0 failed, 0 ignored`.
+   Expected at `c558ede`: `18 passed, 0 failed, 0 ignored`.
 
 3. **Bare-Metal Kernel Compile Check:**
    ```powershell
@@ -31,11 +31,13 @@ Run from repository root (`d:\Proiecte-AI\MadOS`) on Windows PowerShell 5.1 or P
    pwsh -NoProfile -ExecutionPolicy Bypass -File .\compatibility\generate-inventory.ps1
    pwsh -NoProfile -ExecutionPolicy Bypass -File .\compatibility\validate-inventory.ps1
    pwsh -NoProfile -ExecutionPolicy Bypass -File .\compatibility\audit-compatibility.ps1
+   pwsh -NoProfile -ExecutionPolicy Bypass -File .\compatibility\run-abi-tests.ps1
+   pwsh -NoProfile -ExecutionPolicy Bypass -File .\compatibility\run-regression-tests.ps1
    pwsh -NoProfile -ExecutionPolicy Bypass -File .\compatibility\validate-release.ps1
    ```
-   Expected: exit `0` on inventory/schema/audit; `validate-release.ps1` must honestly report `BLOCKED_EXTERNAL` / `UNVERIFIED` for unverified apps, games, drivers, and physical hardware.
+   Expected: exit `0` on inventory/schema/audit (19 inventory files, 1253 records, 8 release blockers); `ABI_REPORT.json` (`66 passed, 0 failed, 0 ignored`) and `REGRESSION_REPORT.json` (`27 passed, 0 failed, 0 ignored`: 18 `tools/kernel-regressions` + 9 `compat_mgr`); `validate-release.ps1` must honestly report `BLOCKED_EXTERNAL` / `UNVERIFIED` for unverified apps, games, drivers, and physical hardware.
 
-5. **Release Packaging & ISO Integrity (`0.1.17`):**
+5. **Release Packaging & ISO Integrity (`0.1.18`):**
    ```powershell
    pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify-release.ps1
    ```
