@@ -214,9 +214,6 @@ fn cpu_range() -> String {
     let n = ncpu();
     if n <= 1 { String::from("0\n") } else { format!("0-{}\n", n - 1) }
 }
-fn nic_info() -> Option<(bool, [u8; 6])> {
-    crate::drivers::nic::NIC.lock().as_ref().map(|n| (n.link_up(), n.mac()))
-}
 /// Read-only /sys virtual sysfs tree reporting live CPU and NIC state.
 pub fn sys_node(path: &str) -> Result<Arc<Node>, i64> {
     let rest = path.strip_prefix("/sys").ok_or(ENOENT)?.trim_start_matches('/');
@@ -255,7 +252,9 @@ pub fn sys_node(path: &str) -> Result<Arc<Node>, i64> {
         ["class", "drm", "card0", "dev"] => file(String::from("226:0\n")),
         ["class", "net"] => {
             let mut v = alloc::vec![(String::from("lo"), stub(true))];
-            if nic_info().is_some() { v.push((String::from("eth0"), stub(true))); }
+            for nic in crate::drivers::nic::list() {
+                v.push((format!("eth{}", nic.index), stub(true)));
+            }
             dir(v)
         }
         ["class", "net", "lo"] => dir(["operstate", "address", "mtu", "carrier", "type", "ifindex"].iter().map(|n| (String::from(*n), stub(false))).collect()),
@@ -265,16 +264,22 @@ pub fn sys_node(path: &str) -> Result<Arc<Node>, i64> {
         ["class", "net", "lo", "carrier"] => file(String::from("1\n")),
         ["class", "net", "lo", "type"] => file(String::from("772\n")),
         ["class", "net", "lo", "ifindex"] => file(String::from("1\n")),
-        ["class", "net", "eth0"] if nic_info().is_some() => dir(["operstate", "address", "mtu", "carrier", "type", "ifindex"].iter().map(|n| (String::from(*n), stub(false))).collect()),
-        ["class", "net", "eth0", attr] => {
-            let (up, m) = nic_info().ok_or(ENOENT)?;
+        ["class", "net", name] => {
+            let idx: usize = name.strip_prefix("eth").and_then(|s| s.parse().ok()).ok_or(ENOENT)?;
+            if !crate::drivers::nic::list().iter().any(|n| n.index == idx) { return Err(ENOENT); }
+            dir(["operstate", "address", "mtu", "carrier", "type", "ifindex"].iter().map(|n| (String::from(*n), stub(false))).collect())
+        }
+        ["class", "net", name, attr] => {
+            let idx: usize = name.strip_prefix("eth").and_then(|s| s.parse().ok()).ok_or(ENOENT)?;
+            let nic = crate::drivers::nic::list().into_iter().find(|n| n.index == idx).ok_or(ENOENT)?;
+            let (up, m) = (nic.link_up, nic.mac);
             match *attr {
                 "operstate" => file(String::from(if up { "up\n" } else { "down\n" })),
                 "address" => file(format!("{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\n", m[0], m[1], m[2], m[3], m[4], m[5])),
                 "mtu" => file(String::from("1500\n")),
                 "carrier" => file(String::from(if up { "1\n" } else { "0\n" })),
                 "type" => file(String::from("1\n")),
-                "ifindex" => file(String::from("2\n")),
+                "ifindex" => file(format!("{}\n", idx + 2)),
                 _ => return Err(ENOENT),
             }
         }

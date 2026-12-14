@@ -337,12 +337,78 @@
     "symbol": "DRM_IOCTL_GET_CAP",
     "symbol_type": "linux_ioctl",
     "priority": "P1",
-    "status": "STUBBED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::DrmCard::ioctl(DRM_IOCTL_GET_CAP)"
+      "linux::DrmCard::ioctl(DRM_IOCTL_GET_CAP=0xc010_640c)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_DRM_IOCTL_MODE_CREATE_DUMB",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drm",
+    "symbol": "DRM_IOCTL_MODE_CREATE_DUMB",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::DrmCard::ioctl(DRM_IOCTL_MODE_CREATE_DUMB=0xc020_64b2)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_DRM_IOCTL_MODE_MAP_DUMB",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drm",
+    "symbol": "DRM_IOCTL_MODE_MAP_DUMB",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::DrmCard::ioctl(DRM_IOCTL_MODE_MAP_DUMB=0xc010_64b3)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_DRM_IOCTL_MODE_DESTROY_DUMB",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "drm",
+    "symbol": "DRM_IOCTL_MODE_DESTROY_DUMB",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::DrmCard::ioctl(DRM_IOCTL_MODE_DESTROY_DUMB=0xc004_64b4)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-14T20:24:59Z",
+  "generated_at": "2026-12-14T21:30:39Z",
   "node_count": 19,
   "edge_count": 17,
   "nodes": [
@@ -39,9 +39,9 @@
     {
       "id": "linux-ioctl-api",
       "inventory": "linux-ioctl-api.json",
-      "total_records": 16,
+      "total_records": 19,
       "verified": 0,
-      "partial": 15,
+      "partial": 19,
       "readiness": "PARTIAL"
     },
     {
@@ -55,17 +55,17 @@
     {
       "id": "linux-x32-syscalls",
       "inventory": "linux-x32-syscalls.json",
-      "total_records": 10,
+      "total_records": 16,
       "verified": 0,
-      "partial": 0,
-      "readiness": "UNVERIFIED"
+      "partial": 15,
+      "readiness": "PARTIAL"
     },
     {
       "id": "linux32-syscalls",
       "inventory": "linux32-syscalls.json",
-      "total_records": 38,
+      "total_records": 39,
       "verified": 0,
-      "partial": 38,
+      "partial": 39,
       "readiness": "PARTIAL"
     },
     {
@@ -111,9 +111,9 @@
     {
       "id": "windows32-api",
       "inventory": "windows32-api.json",
-      "total_records": 97,
+      "total_records": 115,
       "verified": 0,
-      "partial": 97,
+      "partial": 115,
       "readiness": "PARTIAL"
     },
     {
@@ -135,9 +135,9 @@
     {
       "id": "windows64-api",
       "inventory": "windows64-api.json",
-      "total_records": 481,
+      "total_records": 506,
       "verified": 0,
-      "partial": 481,
+      "partial": 506,
       "readiness": "PARTIAL"
     },
     {

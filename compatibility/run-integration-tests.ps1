@@ -1,8 +1,9 @@
 # Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
 <#
 .SYNOPSIS
-    Runs QEMU integration tests (test-boot.ps1 / test-userspace.ps1) when -ExecuteQemu is specified
-    and QEMU is available; otherwise reports explicit SKIPPED/BLOCKED_EXTERNAL status.
+    Runs QEMU integration tests (test-boot.ps1 -NoBuild, test-userspace.ps1 -NoBuild,
+    test-network.ps1 -NoBuild, test-tcp.ps1 -NoBuild) when QEMU and build artifacts exist,
+    capturing real pass/fail/exit codes into compatibility/reports/INTEGRATION_REPORT.json.
 #>
 [CmdletBinding()]
 param(
@@ -13,36 +14,161 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$bootScript = Join-Path $RepoRoot 'test-boot.ps1'
-$userScript = Join-Path $RepoRoot 'test-userspace.ps1'
+$reportDir = Join-Path $RepoRoot 'compatibility\reports'
+$reportPath = Join-Path $reportDir 'INTEGRATION_REPORT.json'
+if (-not (Test-Path -LiteralPath $reportDir)) {
+    New-Item -ItemType Directory -Path $reportDir -Force | Out-Null
+}
 
-if (-not (Test-Path -LiteralPath $bootScript) -or -not (Test-Path -LiteralPath $userScript)) {
-    Write-Output "INTEGRATION_TESTS: BLOCKED_EXTERNAL (missing root QEMU test scripts)"
+$suiteSpecs = @(
+    @{ name = 'test-boot';      script = 'test-boot.ps1' },
+    @{ name = 'test-userspace'; script = 'test-userspace.ps1' },
+    @{ name = 'test-network';   script = 'test-network.ps1' },
+    @{ name = 'test-tcp';       script = 'test-tcp.ps1' }
+)
+
+$missingScripts = @()
+foreach ($spec in $suiteSpecs) {
+    $p = Join-Path $RepoRoot $spec.script
+    if (-not (Test-Path -LiteralPath $p)) {
+        $missingScripts += $spec.script
+    }
+}
+if ($missingScripts.Count -gt 0) {
+    $report = [ordered]@{
+        schema_version = '1.0'
+        generated_at   = (Get-Date).ToUniversalTime().ToString('o')
+        status         = 'BLOCKED_EXTERNAL'
+        reason         = "Missing root QEMU test scripts: $($missingScripts -join ', ')"
+        totals         = [ordered]@{ suites_run = 0; suites_passed = 0; suites_failed = 0; suites_skipped = $suiteSpecs.Count }
+        suites         = @()
+    }
+    $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding UTF8
+    Write-Output "INTEGRATION_TESTS: BLOCKED_EXTERNAL (missing root QEMU test scripts: $($missingScripts -join ', '))"
     exit 1
 }
 
-$qemu = Get-Command qemu-system-x86_64 -ErrorAction SilentlyContinue
-if (-not $qemu) {
-    Write-Output "INTEGRATION_TESTS: BLOCKED_EXTERNAL (qemu-system-x86_64 not found on PATH)"
+$qemuPath = $null
+if ($env:HKOS_QEMU -and (Test-Path -LiteralPath $env:HKOS_QEMU)) {
+    $qemuPath = $env:HKOS_QEMU
+} elseif (Test-Path -LiteralPath 'C:\Program Files\qemu\qemu-system-x86_64.exe') {
+    $qemuPath = 'C:\Program Files\qemu\qemu-system-x86_64.exe'
+} else {
+    $qemuCmd = Get-Command qemu-system-x86_64 -ErrorAction SilentlyContinue
+    if ($qemuCmd) { $qemuPath = $qemuCmd.Source }
+}
+
+$firmwarePath = if ($env:HKOS_FIRMWARE) { $env:HKOS_FIRMWARE } else { 'C:\Program Files\qemu\share\edk2-x86_64-code.fd' }
+$requiredArtifacts = @(
+    'target\x86_64-unknown-uefi\debug\hkos-boot.efi',
+    'kernel\target\x86_64-unknown-none\debug\hkos-kernel',
+    'build\initramfs.tar'
+)
+$missingArtifacts = @()
+foreach ($rel in $requiredArtifacts) {
+    $full = Join-Path $RepoRoot $rel
+    if (-not (Test-Path -LiteralPath $full)) {
+        $missingArtifacts += $rel
+    }
+}
+
+$blockReasons = @()
+if (-not $qemuPath) { $blockReasons += 'qemu-system-x86_64 not found' }
+if (-not (Test-Path -LiteralPath $firmwarePath)) { $blockReasons += "OVMF firmware not found ($firmwarePath)" }
+if ($missingArtifacts.Count -gt 0) { $blockReasons += "missing build artifacts: $($missingArtifacts -join ', ')" }
+
+if ($blockReasons.Count -gt 0) {
+    $reason = $blockReasons -join '; '
+    $skippedSuites = @()
+    foreach ($spec in $suiteSpecs) {
+        $skippedSuites += [ordered]@{
+            name        = $spec.name
+            script      = $spec.script
+            command     = "pwsh -NoProfile -ExecutionPolicy Bypass -File $($spec.script) -NoBuild"
+            exit_code   = $null
+            duration_ms = 0
+            status      = 'BLOCKED_EXTERNAL'
+        }
+    }
+    $report = [ordered]@{
+        schema_version = '1.0'
+        generated_at   = (Get-Date).ToUniversalTime().ToString('o')
+        status         = 'BLOCKED_EXTERNAL'
+        reason         = $reason
+        qemu_path      = $qemuPath
+        firmware_path  = $firmwarePath
+        totals         = [ordered]@{
+            suites_run     = 0
+            suites_passed  = 0
+            suites_failed  = 0
+            suites_skipped = $suiteSpecs.Count
+        }
+        suites         = $skippedSuites
+    }
+    $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding UTF8
+    Write-Output "Wrote integration report to $reportPath"
+    Write-Output "INTEGRATION_TESTS: BLOCKED_EXTERNAL ($reason)"
     exit 0
 }
 
-if (-not $ExecuteQemu) {
-    Write-Output "INTEGRATION_TESTS: SKIPPED (pass -ExecuteQemu to launch full QEMU boot/userspace runs)"
-    exit 0
+$suites = @()
+$suitesPassed = 0
+$suitesFailed = 0
+$overallExit = 0
+
+foreach ($spec in $suiteSpecs) {
+    $scriptPath = Join-Path $RepoRoot $spec.script
+    $cmdLabel = "pwsh -NoProfile -ExecutionPolicy Bypass -File $($spec.script) -NoBuild"
+    Write-Output "=== Running $($spec.script) -NoBuild ==="
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $output = & pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath -NoBuild 2>&1
+    $exitCode = $LASTEXITCODE
+    $sw.Stop()
+    $output | ForEach-Object { Write-Output $_ }
+
+    $suiteStatus = if ($exitCode -eq 0) { 'PASSED' } else { 'FAILED' }
+    if ($suiteStatus -eq 'PASSED') {
+        $suitesPassed += 1
+    } else {
+        $suitesFailed += 1
+        if ($overallExit -eq 0) {
+            $overallExit = if ($exitCode -ne 0) { $exitCode } else { 1 }
+        }
+    }
+
+    $suites += [ordered]@{
+        name        = $spec.name
+        script      = $spec.script
+        command     = $cmdLabel
+        exit_code   = $exitCode
+        duration_ms = [int64]$sw.ElapsedMilliseconds
+        status      = $suiteStatus
+    }
 }
 
-& pwsh -NoProfile -ExecutionPolicy Bypass -File $bootScript
-if ($LASTEXITCODE -ne 0) {
-    Write-Output "INTEGRATION_TESTS: FAILED (test-boot.ps1 exit=$LASTEXITCODE)"
-    exit $LASTEXITCODE
+$overallStatus = if ($overallExit -eq 0) { 'PASSED' } else { 'FAILED' }
+$report = [ordered]@{
+    schema_version = '1.0'
+    generated_at   = (Get-Date).ToUniversalTime().ToString('o')
+    status         = $overallStatus
+    qemu_path      = $qemuPath
+    firmware_path  = $firmwarePath
+    totals         = [ordered]@{
+        suites_run     = $suites.Count
+        suites_passed  = $suitesPassed
+        suites_failed  = $suitesFailed
+        suites_skipped = 0
+    }
+    suites         = $suites
 }
 
-& pwsh -NoProfile -ExecutionPolicy Bypass -File $userScript -NoBuild
-if ($LASTEXITCODE -ne 0) {
-    Write-Output "INTEGRATION_TESTS: FAILED (test-userspace.ps1 exit=$LASTEXITCODE)"
-    exit $LASTEXITCODE
+$report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding UTF8
+Write-Output "Wrote integration report to $reportPath"
+
+if ($overallExit -ne 0) {
+    Write-Output "INTEGRATION_TESTS: FAILED (exit=$overallExit, passed=$suitesPassed, failed=$suitesFailed)"
+    exit $overallExit
 }
 
-Write-Output "INTEGRATION_TESTS: PASSED"
+Write-Output "INTEGRATION_TESTS: PASSED (passed=$suitesPassed/$($suites.Count))"
 exit 0

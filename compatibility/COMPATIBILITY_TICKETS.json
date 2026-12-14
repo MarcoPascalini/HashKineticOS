@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-14T20:24:58Z",
+  "generated_at": "2026-12-14T21:30:38Z",
   "ticket_count": 27,
   "tickets": [
     {
@@ -12,8 +12,8 @@
       "status": "OPEN",
       "total_gap_records": 21,
       "status_breakdown": {
-        "BLOCKED_EXTERNAL": 8,
-        "PROTOTYPE_ONLY": 13
+        "PROTOTYPE_ONLY": 13,
+        "BLOCKED_EXTERNAL": 8
       },
       "implementation_files": [
         "kernel/src/pure/dx_compat.rs",
@@ -44,8 +44,8 @@
       "status": "OPEN",
       "total_gap_records": 66,
       "status_breakdown": {
-        "BLOCKED_EXTERNAL": 5,
-        "PROTOTYPE_ONLY": 61
+        "PROTOTYPE_ONLY": 61,
+        "BLOCKED_EXTERNAL": 5
       },
       "implementation_files": [
         "kernel/src/pure/dotnet_compat.rs"
@@ -134,10 +134,9 @@
       "architecture": "x86_64",
       "priority": "P1",
       "status": "OPEN",
-      "total_gap_records": 16,
+      "total_gap_records": 19,
       "status_breakdown": {
-        "STUBBED": 1,
-        "IMPLEMENTED_PARTIAL": 15
+        "IMPLEMENTED_PARTIAL": 19
       },
       "implementation_files": [
         "kernel/src/linux_tty.rs",
@@ -168,8 +167,8 @@
       "status": "OPEN",
       "total_gap_records": 51,
       "status_breakdown": {
-        "PROTOTYPE_ONLY": 36,
-        "IMPLEMENTED_PARTIAL": 15
+        "IMPLEMENTED_PARTIAL": 15,
+        "PROTOTYPE_ONLY": 36
       },
       "implementation_files": [
         "kernel/src/linux_proc.rs",
@@ -197,24 +196,25 @@
       "inventory_file": "linux-x32-syscalls.json",
       "platform": "linux",
       "architecture": "x32",
-      "priority": "P3",
+      "priority": "P2",
       "status": "OPEN",
-      "total_gap_records": 10,
+      "total_gap_records": 16,
       "status_breakdown": {
-        "UNIMPLEMENTED": 10
+        "UNIMPLEMENTED": 1,
+        "IMPLEMENTED_PARTIAL": 15
       },
       "implementation_files": [
         "kernel/src/linux.rs"
       ],
       "sample_symbols": [
-        "linux_x32!x32_read [UNIMPLEMENTED]",
-        "linux_x32!x32_write [UNIMPLEMENTED]",
-        "linux_x32!x32_openat [UNIMPLEMENTED]",
-        "linux_x32!x32_close [UNIMPLEMENTED]",
-        "linux_x32!x32_mmap [UNIMPLEMENTED]",
-        "linux_x32!x32_ioctl [UNIMPLEMENTED]",
-        "linux_x32!x32_rt_sigaction [UNIMPLEMENTED]",
-        "linux_x32!x32_clone [UNIMPLEMENTED]"
+        "linux_x32!x32_passthrough_lt512 [IMPLEMENTED_PARTIAL]",
+        "linux_x32!x32_rt_sigaction [IMPLEMENTED_PARTIAL]",
+        "linux_x32!x32_rt_sigreturn [IMPLEMENTED_PARTIAL]",
+        "linux_x32!x32_ioctl [IMPLEMENTED_PARTIAL]",
+        "linux_x32!x32_readv [IMPLEMENTED_PARTIAL]",
+        "linux_x32!x32_writev [IMPLEMENTED_PARTIAL]",
+        "linux_x32!x32_recvfrom [IMPLEMENTED_PARTIAL]",
+        "linux_x32!x32_sendmsg [IMPLEMENTED_PARTIAL]"
       ],
       "acceptance_criteria": [
         "Pass ABI and semantic behavior tests in QEMU (not host-only unit tests)",
@@ -229,9 +229,9 @@
       "architecture": "x86",
       "priority": "P1",
       "status": "OPEN",
-      "total_gap_records": 38,
+      "total_gap_records": 39,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 38
+        "IMPLEMENTED_PARTIAL": 39
       },
       "implementation_files": [
         "kernel/src/linux.rs"
@@ -411,9 +411,9 @@
       "architecture": "x86",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 97,
+      "total_gap_records": 115,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 97
+        "IMPLEMENTED_PARTIAL": 115
       },
       "implementation_files": [
         "kernel/src/windows32.rs"
@@ -497,9 +497,9 @@
       "architecture": "x86_64",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 481,
+      "total_gap_records": 506,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 481
+        "IMPLEMENTED_PARTIAL": 506
       },
       "implementation_files": [
         "kernel/src/pure/win_fmt.rs",

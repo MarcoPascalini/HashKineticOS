@@ -94,6 +94,8 @@ pub struct State {
     /// Distinct Win32 heap handles (`1` = process heap) mapped to their live allocation pointers.
     heaps: BTreeMap<u64, BTreeSet<u64>>,
     next_heap: u64,
+    /// Winsock2 WSAStartup reference count.
+    wsa_refs: u32,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -305,7 +307,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         veh_handlers: Vec::new(), next_veh: 1, apcs: BTreeMap::new(), addr_waiters: BTreeMap::new(),
         tls_callbacks, next_tls_index: 1, com_init: BTreeMap::new(),
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
-        heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2 }))
+        heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0 }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -544,12 +546,12 @@ include!("windows_exports.rs");
 pub(crate) fn group(dll: &str) -> Option<&'static str> {
     let lower = dll.to_ascii_lowercase();
     let d = lower.trim_end_matches(".dll");
-    Some(match d { "kernel32" | "kernelbase" | "ntdll" | "advapi32" | "bcrypt" | "ole32" | "combase" => "kernel32", "user32" => "user32", "gdi32" => "gdi32", "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
+    Some(match d { "kernel32" | "kernelbase" | "ntdll" | "advapi32" | "bcrypt" | "ole32" | "combase" => "kernel32", "user32" => "user32", "gdi32" => "gdi32", "ws2_32" | "wsock32" => "ws2_32", "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
         _ if d.starts_with("api-ms-win-core-") || d.starts_with("api-ms-win-security-") => "kernel32", _ if d.starts_with("api-ms-win-crt-") => "msvcrt", _ => return None })
 }
 pub(crate) fn implemented(group: &str, name: &str) -> bool { IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name) }
-fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, _ => 0x7FF4_0000_0000 }) }
-fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", _ => return None }) }
+fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, _ => 0x7FF4_0000_0000 }) }
+fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", _ => return None }) }
 fn dll_name(n: &str) -> String { let l = n.rsplit(['\\', '/']).next().unwrap_or(n).to_ascii_lowercase(); if l.contains('.') { l } else { format!("{}.dll", l) } }
 // Resolve already loaded modules without loading or searching the working directory.
 fn loaded_module(p: &Process, name: &str) -> Option<u64> {
@@ -852,6 +854,7 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("user32") => crate::win_user::user32(&p, f, &name, a),
         Some("gdi32") => crate::win_user::gdi32(&p, f, &name, a),
         Some("msvcrt") => crate::win_crt::msvcrt(&p, f, &name, a),
+        Some("ws2_32") => ws2_32(&p, f, &name, a),
         _ => None,
     };
     match r { Some(r) => r, None => unimplemented(p, &dll, &name) }
@@ -3110,8 +3113,10 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "CoCreateGuid" => {
             if a[0] == 0 { return Ok(0x8007_0057u32 as u64); } // E_INVALIDARG
             let mut g = [0u8; 16];
-            g[0..8].copy_from_slice(&crate::random::u64().to_le_bytes());
-            g[8..16].copy_from_slice(&crate::random::u64().to_le_bytes());
+            if crate::random::fill(&mut g).is_err() {
+                g[0..8].copy_from_slice(&crate::random::u64().to_le_bytes());
+                g[8..16].copy_from_slice(&crate::random::u64().to_le_bytes());
+            }
             g[6] = (g[6] & 0x0F) | 0x40; // RFC 4122 version 4
             g[8] = (g[8] & 0x3F) | 0x80; // RFC 4122 variant 1
             copy_out(p, a[0], &g)?;
@@ -3212,6 +3217,413 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 }
                 Err(need) => Ok(need),
             }
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// ---- Winsock2 (ws2_32.dll) ----------------------------------------------------------------------
+
+const INVALID_SOCKET: u64 = u64::MAX;
+const SOCKET_ERROR: u64 = (-1i32 as u32) as u64;
+const WSAEFAULT: u32 = 10014;
+const WSAEINVAL: u32 = 10022;
+const WSAENOTSOCK: u32 = 10038;
+const WSANOTINITIALISED: u32 = 10093;
+const WSAHOST_NOT_FOUND: u32 = 11001;
+
+fn errno_to_wsa(e: i64) -> u32 {
+    use crate::syscall::*;
+    match e {
+        -4 => 10004,         // EINTR -> WSAEINTR
+        EBADF => 10009,      // WSAEBADF
+        EPERM | -13 => 10013,// EACCES -> WSAEACCES
+        -14 => WSAEFAULT,    // EFAULT
+        EINVAL => WSAEINVAL,
+        -24 => 10024,        // EMFILE -> WSAEMFILE
+        -11 => 10035,        // EAGAIN/EWOULDBLOCK -> WSAEWOULDBLOCK
+        -115 => 10036,       // EINPROGRESS -> WSAEINPROGRESS
+        -114 => 10037,       // EALREADY -> WSAEALREADY
+        -88 => WSAENOTSOCK,  // ENOTSOCK
+        -90 => 10040,        // EMSGSIZE -> WSAEMSGSIZE
+        -92 => 10042,        // ENOPROTOOPT -> WSAENOPROTOOPT
+        -93 => 10043,        // EPROTONOSUPPORT -> WSAEPROTONOSUPPORT
+        -95 => 10045,        // EOPNOTSUPP -> WSAEOPNOTSUPP
+        -97 => 10047,        // EAFNOSUPPORT -> WSAEAFNOSUPPORT
+        -98 => 10048,        // EADDRINUSE -> WSAEADDRINUSE
+        -99 => 10049,        // EADDRNOTAVAIL -> WSAEADDRNOTAVAIL
+        -101 => 10051,       // ENETUNREACH -> WSAENETUNREACH
+        -103 => 10053,       // ECONNABORTED -> WSAECONNABORTED
+        -104 => 10054,       // ECONNRESET -> WSAECONNRESET
+        ENOMEM => 10055,     // WSAENOBUFS
+        -106 => 10056,       // EISCONN -> WSAEISCONN
+        -107 => 10057,       // ENOTCONN -> WSAENOTCONN
+        -110 => 10060,       // ETIMEDOUT -> WSAETIMEDOUT
+        -111 => 10061,       // ECONNREFUSED -> WSAECONNREFUSED
+        -113 => 10065,       // EHOSTUNREACH -> WSAEHOSTUNREACH
+        _ => WSAEINVAL,
+    }
+}
+
+fn wsa_fail(p: &Process, err: u32, ret: u64) -> Result<u64, i64> { fail(p, err, ret) }
+
+fn wsa_sock_fd(p: &Process, s: u64) -> Option<u64> {
+    let fd = h2fd(s)?;
+    let tbl = p.handles.lock();
+    let h = tbl.get(fd, 0).ok()?;
+    matches!(h.obj, Object::Socket(_)).then_some(fd)
+}
+
+fn get16(p: &Process, ptr: u64) -> Result<u16, i64> {
+    let b = copy_in(p, ptr, 2)?;
+    Ok(u16::from_le_bytes([b[0], b[1]]))
+}
+
+fn wsa_addr_in(p: &Process, ptr: u64, len: u64) -> Result<(u64, Option<u64>), i64> {
+    if ptr == 0 || len < 2 { return Ok((ptr, None)); }
+    if get16(p, ptr)? != 23 { return Ok((ptr, None)); } // only translate Windows AF_INET6 (23 -> 10)
+    let n = (len as usize).min(28);
+    let mut buf = [0u8; 28];
+    let src = copy_in(p, ptr, n as u64)?;
+    buf[..n].copy_from_slice(&src);
+    buf[0..2].copy_from_slice(&10u16.to_le_bytes());
+    let tmp = heap_alloc(p, 28, true)?;
+    if let Err(e) = copy_out(p, tmp, &buf[..n]) {
+        heap_free(p, tmp);
+        return Err(e);
+    }
+    Ok((tmp, Some(tmp)))
+}
+
+fn wsa_addr_out(p: &Process, ptr: u64, len_ptr: u64) -> Result<(), i64> {
+    if ptr == 0 || len_ptr == 0 { return Ok(()); }
+    if get32(p, len_ptr)? >= 2 && get16(p, ptr)? == 10 {
+        copy_out(p, ptr, &23u16.to_le_bytes())?;
+    }
+    Ok(())
+}
+
+fn wsa_translate_sockopt(level: u64, opt: u64) -> (u64, u64) {
+    if (level as u32) != 0xFFFF { return (level as u32 as u64, opt as u32 as u64); }
+    let linux_opt = match opt as u32 {
+        0x0004 => 2,  // SO_REUSEADDR
+        0x0008 => 9,  // SO_KEEPALIVE
+        0x0020 => 6,  // SO_BROADCAST
+        0x0080 => 13, // SO_LINGER
+        0x1001 => 7,  // SO_SNDBUF
+        0x1002 => 8,  // SO_RCVBUF
+        0x1005 => 21, // SO_SNDTIMEO
+        0x1006 => 20, // SO_RCVTIMEO
+        0x1007 => 4,  // SO_ERROR
+        0x1008 => 3,  // SO_TYPE
+        other => other as u64,
+    };
+    (1, linux_opt)
+}
+
+fn wsa_parse_ipv4(s: &str) -> Option<[u8; 4]> {
+    let mut parts = s.split('.');
+    let mut out = [0u8; 4];
+    for slot in &mut out {
+        let seg = parts.next()?;
+        if seg.is_empty() || seg.len() > 3 || !seg.bytes().all(|b| b.is_ascii_digit()) { return None; }
+        *slot = seg.parse::<u8>().ok()?;
+    }
+    if parts.next().is_some() { return None; }
+    Some(out)
+}
+
+fn wsa_read_fd_set(p: &Process, ptr: u64) -> Result<Vec<u64>, i64> {
+    if ptr == 0 { return Ok(Vec::new()); }
+    let count = (get32(p, ptr)? as usize).min(64);
+    let mut fds = Vec::with_capacity(count);
+    for i in 0..count {
+        fds.push(get64(p, ptr + 8 + (i as u64) * 8)?);
+    }
+    Ok(fds)
+}
+
+fn wsa_write_fd_set(p: &Process, ptr: u64, ready: &[u64]) -> Result<(), i64> {
+    if ptr == 0 { return Ok(()); }
+    let count = ready.len().min(64);
+    put32(p, ptr, count as u32)?;
+    for (i, &sock) in ready.iter().take(count).enumerate() {
+        put64(p, ptr + 8 + (i as u64) * 8, sock)?;
+    }
+    Ok(())
+}
+
+fn wsa_select(p: &Arc<Process>, f: &TrapFrame, a: [u64; 4]) -> Result<u64, i64> {
+    let tv_ptr = arg(p, f, 4)?;
+    let r_in = wsa_read_fd_set(p, a[1])?;
+    let w_in = wsa_read_fd_set(p, a[2])?;
+    let e_in = wsa_read_fd_set(p, a[3])?;
+    let timeout_ms = if tv_ptr != 0 {
+        let sec = get32(p, tv_ptr)? as i32;
+        let usec = get32(p, tv_ptr + 4)? as i32;
+        Some((sec.max(0) as u64).saturating_mul(1000) + (usec.max(0) as u64) / 1000)
+    } else {
+        None
+    };
+    let end = timeout_ms.map(|t| crate::time::uptime_ms().saturating_add(t));
+    let mut r_out = Vec::new();
+    let mut w_out = Vec::new();
+    let mut e_out = Vec::new();
+    loop {
+        r_out.clear(); w_out.clear(); e_out.clear();
+        for &s in &r_in {
+            if let Some(fd) = wsa_sock_fd(p, s) {
+                if let Some((r, _, h)) = crate::linux_net::ready(p, fd) { if r || h { r_out.push(s); } }
+            }
+        }
+        for &s in &w_in {
+            if let Some(fd) = wsa_sock_fd(p, s) {
+                if let Some((_, w, _)) = crate::linux_net::ready(p, fd) { if w { w_out.push(s); } }
+            }
+        }
+        for &s in &e_in {
+            if let Some(fd) = wsa_sock_fd(p, s) {
+                if let Some((_, _, h)) = crate::linux_net::ready(p, fd) { if h { e_out.push(s); } }
+            }
+        }
+        let total = r_out.len() + w_out.len() + e_out.len();
+        if total > 0 || end.is_some_and(|e| crate::time::uptime_ms() >= e) {
+            wsa_write_fd_set(p, a[1], &r_out)?;
+            wsa_write_fd_set(p, a[2], &w_out)?;
+            wsa_write_fd_set(p, a[3], &e_out)?;
+            return ok_clear(p, total as u64);
+        }
+        sched::sleep_ms(5);
+    }
+}
+
+fn wsa_getaddrinfo(p: &Process, node_p: u64, svc_p: u64, hints_p: u64, res_pp: u64) -> Result<u64, i64> {
+    if res_pp == 0 { return wsa_fail(p, WSAEFAULT, WSAEFAULT as u64); }
+    put64(p, res_pp, 0)?;
+    let (flags, req_family, socktype, proto) = if hints_p != 0 {
+        (get32(p, hints_p)? as i32, get32(p, hints_p + 4)? as i32, get32(p, hints_p + 8)? as i32, get32(p, hints_p + 12)? as i32)
+    } else {
+        (0, 0, 0, 0)
+    };
+    if !matches!(req_family, 0 | 2 | 23) { return wsa_fail(p, 10047, 10047); } // WSAEAFNOSUPPORT
+    let port: u16 = if svc_p != 0 {
+        let svc = cstr_a(p, svc_p)?;
+        if svc.is_empty() { 0 }
+        else if svc.eq_ignore_ascii_case("http") { 80 }
+        else if svc.eq_ignore_ascii_case("https") { 443 }
+        else if svc.eq_ignore_ascii_case("domain") || svc.eq_ignore_ascii_case("dns") { 53 }
+        else if let Ok(v) = svc.parse::<u16>() { v }
+        else { return wsa_fail(p, 10109, 10109); } // WSATYPE_NOT_FOUND
+    } else {
+        0
+    };
+    let use_v6 = req_family == 23;
+    let family: i32 = if use_v6 { 23 } else { 2 };
+    let host = if node_p != 0 { cstr_a(p, node_p)? } else { String::new() };
+    let sockaddr: Vec<u8> = if use_v6 {
+        let ip6 = if host.is_empty() {
+            if flags & 1 != 0 { [0u8; 16] } else { [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] }
+        } else if host.eq_ignore_ascii_case("localhost") {
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+        } else {
+            match crate::net::resolve6(&host) { Ok(ip) => ip, Err(_) => return wsa_fail(p, WSAHOST_NOT_FOUND, WSAHOST_NOT_FOUND as u64) }
+        };
+        let mut sa = vec![0u8; 28];
+        sa[0..2].copy_from_slice(&23u16.to_le_bytes());
+        sa[2..4].copy_from_slice(&port.to_be_bytes());
+        sa[8..24].copy_from_slice(&ip6);
+        sa
+    } else {
+        let ip4 = if host.is_empty() {
+            if flags & 1 != 0 { [0, 0, 0, 0] } else { [127, 0, 0, 1] }
+        } else if host.eq_ignore_ascii_case("localhost") {
+            [127, 0, 0, 1]
+        } else if let Some(ip) = wsa_parse_ipv4(&host) {
+            ip
+        } else {
+            match crate::net::resolve(&host) { Ok(ip) => ip, Err(_) => return wsa_fail(p, WSAHOST_NOT_FOUND, WSAHOST_NOT_FOUND as u64) }
+        };
+        let mut sa = vec![0u8; 16];
+        sa[0..2].copy_from_slice(&2u16.to_le_bytes());
+        sa[2..4].copy_from_slice(&port.to_be_bytes());
+        sa[4..8].copy_from_slice(&ip4);
+        sa
+    };
+    let ai_socktype = if socktype != 0 { socktype } else if proto == 17 { 2 } else { 1 };
+    let ai_proto = if proto != 0 { proto } else if ai_socktype == 2 { 17 } else { 6 };
+    let addrlen = sockaddr.len();
+    let ptr = heap_alloc(p, 48 + addrlen as u64, true)?;
+    let addr_ptr = ptr + 48;
+    let mut ai = [0u8; 48];
+    ai[4..8].copy_from_slice(&family.to_le_bytes());
+    ai[8..12].copy_from_slice(&ai_socktype.to_le_bytes());
+    ai[12..16].copy_from_slice(&ai_proto.to_le_bytes());
+    ai[16..24].copy_from_slice(&(addrlen as u64).to_le_bytes());
+    ai[32..40].copy_from_slice(&addr_ptr.to_le_bytes());
+    if let Err(e) = copy_out(p, ptr, &ai).and_then(|_| copy_out(p, addr_ptr, &sockaddr)) {
+        heap_free(p, ptr);
+        return Err(e);
+    }
+    put64(p, res_pp, ptr)?;
+    ok_clear(p, 0)
+}
+
+fn wsa_freeaddrinfo(p: &Process, mut cur: u64) -> Result<u64, i64> {
+    for _ in 0..64 {
+        if cur == 0 { break; }
+        let next = get64(p, cur + 40)?;
+        heap_free(p, cur);
+        cur = next;
+    }
+    Ok(0)
+}
+
+// exports:ws2_32
+fn ws2_32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "WSAStartup" => {
+            if a[1] == 0 { return Ok(WSAEFAULT as u64); }
+            let req = a[0] as u16;
+            let ver = if req == 0 { 0x0202 } else { req };
+            let mut data = [0u8; 408];
+            data[0..2].copy_from_slice(&ver.to_le_bytes());
+            data[2..4].copy_from_slice(&0x0202u16.to_le_bytes());
+            let desc = b"WinSock 2.0";
+            data[16..16 + desc.len()].copy_from_slice(desc);
+            let status = b"Running";
+            data[273..273 + status.len()].copy_from_slice(status);
+            copy_out(p, a[1], &data)?;
+            with(p, |s| s.wsa_refs = s.wsa_refs.saturating_add(1));
+            ok_clear(p, 0)
+        }
+        "WSACleanup" => {
+            let ok = with(p, |s| if s.wsa_refs > 0 { s.wsa_refs -= 1; true } else { false });
+            if ok { ok_clear(p, 0) } else { wsa_fail(p, WSANOTINITIALISED, SOCKET_ERROR) }
+        }
+        "WSAGetLastError" => Ok(sched::win_last_error() as u64),
+        "WSASetLastError" => { sched::set_win_last_error(a[0] as u32); Ok(0) }
+        "socket" => {
+            let af = match a[0] as i32 { 23 => 10u64, v => v as u64 };
+            match crate::linux_net::dispatch(p, 41, [af, a[1] as i32 as u64, a[2] as i32 as u64, 0, 0, 0]) {
+                Some(Ok(fd)) => ok_clear(p, fd2h(fd)),
+                Some(Err(e)) => wsa_fail(p, errno_to_wsa(e), INVALID_SOCKET),
+                None => wsa_fail(p, WSAEINVAL, INVALID_SOCKET),
+            }
+        }
+        "closesocket" => {
+            let Some(fd) = wsa_sock_fd(p, a[0]) else { return wsa_fail(p, WSAENOTSOCK, SOCKET_ERROR); };
+            match p.handles.lock().remove(fd) {
+                Ok(_) => ok_clear(p, 0),
+                Err(_) => wsa_fail(p, WSAENOTSOCK, SOCKET_ERROR),
+            }
+        }
+        "connect" | "bind" => {
+            let Some(fd) = wsa_sock_fd(p, a[0]) else { return wsa_fail(p, WSAENOTSOCK, SOCKET_ERROR); };
+            let sys = if name == "connect" { 42 } else { 49 };
+            let len = (a[2] as i32).max(0) as u64;
+            let (addr, tmp) = wsa_addr_in(p, a[1], len)?;
+            let res = crate::linux_net::dispatch(p, sys, [fd, addr, len, 0, 0, 0]);
+            if let Some(t) = tmp { heap_free(p, t); }
+            match res {
+                Some(Ok(_)) => ok_clear(p, 0),
+                Some(Err(e)) => wsa_fail(p, errno_to_wsa(e), SOCKET_ERROR),
+                None => wsa_fail(p, WSAEINVAL, SOCKET_ERROR),
+            }
+        }
+        "listen" => {
+            let Some(fd) = wsa_sock_fd(p, a[0]) else { return wsa_fail(p, WSAENOTSOCK, SOCKET_ERROR); };
+            match crate::linux_net::dispatch(p, 50, [fd, a[1] as i32 as u64, 0, 0, 0, 0]) {
+                Some(Ok(_)) => ok_clear(p, 0),
+                Some(Err(e)) => wsa_fail(p, errno_to_wsa(e), SOCKET_ERROR),
+                None => wsa_fail(p, WSAEINVAL, SOCKET_ERROR),
+            }
+        }
+        "accept" => {
+            let Some(fd) = wsa_sock_fd(p, a[0]) else { return wsa_fail(p, WSAENOTSOCK, INVALID_SOCKET); };
+            match crate::linux_net::dispatch(p, 43, [fd, a[1], a[2], 0, 0, 0]) {
+                Some(Ok(new_fd)) => {
+                    wsa_addr_out(p, a[1], a[2])?;
+                    ok_clear(p, fd2h(new_fd))
+                }
+                Some(Err(e)) => wsa_fail(p, errno_to_wsa(e), INVALID_SOCKET),
+                None => wsa_fail(p, WSAEINVAL, INVALID_SOCKET),
+            }
+        }
+        "send" | "sendto" => {
+            let Some(fd) = wsa_sock_fd(p, a[0]) else { return wsa_fail(p, WSAENOTSOCK, SOCKET_ERROR); };
+            let len = (a[2] as i32).max(0) as u64;
+            let flags = a[3] as i32 as u64;
+            let (to, tolen) = if name == "sendto" { (arg(p, f, 4)?, (arg(p, f, 5)? as i32).max(0) as u64) } else { (0, 0) };
+            let (addr, tmp) = wsa_addr_in(p, to, tolen)?;
+            let res = crate::linux_net::dispatch(p, 44, [fd, a[1], len, flags, addr, tolen]);
+            if let Some(t) = tmp { heap_free(p, t); }
+            match res {
+                Some(Ok(n)) => ok_clear(p, n),
+                Some(Err(e)) => wsa_fail(p, errno_to_wsa(e), SOCKET_ERROR),
+                None => wsa_fail(p, WSAEINVAL, SOCKET_ERROR),
+            }
+        }
+        "recv" | "recvfrom" => {
+            let Some(fd) = wsa_sock_fd(p, a[0]) else { return wsa_fail(p, WSAENOTSOCK, SOCKET_ERROR); };
+            let len = (a[2] as i32).max(0) as u64;
+            let flags = a[3] as i32 as u64;
+            let (from, fromlen) = if name == "recvfrom" { (arg(p, f, 4)?, arg(p, f, 5)?) } else { (0, 0) };
+            match crate::linux_net::dispatch(p, 45, [fd, a[1], len, flags, from, fromlen]) {
+                Some(Ok(n)) => {
+                    wsa_addr_out(p, from, fromlen)?;
+                    ok_clear(p, n)
+                }
+                Some(Err(e)) => wsa_fail(p, errno_to_wsa(e), SOCKET_ERROR),
+                None => wsa_fail(p, WSAEINVAL, SOCKET_ERROR),
+            }
+        }
+        "setsockopt" | "getsockopt" => {
+            let Some(fd) = wsa_sock_fd(p, a[0]) else { return wsa_fail(p, WSAENOTSOCK, SOCKET_ERROR); };
+            let (lvl, opt) = wsa_translate_sockopt(a[1], a[2]);
+            let optlen = arg(p, f, 4)?;
+            let sys = if name == "setsockopt" { 54 } else { 55 };
+            match crate::linux_net::dispatch(p, sys, [fd, lvl, opt, a[3], optlen, 0]) {
+                Some(Ok(_)) => ok_clear(p, 0),
+                Some(Err(e)) => wsa_fail(p, errno_to_wsa(e), SOCKET_ERROR),
+                None => wsa_fail(p, WSAEINVAL, SOCKET_ERROR),
+            }
+        }
+        "select" => wsa_select(p, f, a),
+        "ioctlsocket" => {
+            let Some(fd) = h2fd(a[0]) else { return wsa_fail(p, WSAENOTSOCK, SOCKET_ERROR); };
+            let sock = {
+                let tbl = p.handles.lock();
+                match tbl.get(fd, 0) {
+                    Ok(h) => match &h.obj { Object::Socket(s) => s.clone(), _ => return wsa_fail(p, WSAENOTSOCK, SOCKET_ERROR) },
+                    Err(_) => return wsa_fail(p, WSAENOTSOCK, SOCKET_ERROR),
+                }
+            };
+            if a[2] == 0 { return wsa_fail(p, WSAEFAULT, SOCKET_ERROR); }
+            match a[1] as u32 {
+                0x8004_667E => { // FIONBIO
+                    let v = get32(p, a[2])?;
+                    sock.nonblock.store(v != 0, core::sync::atomic::Ordering::Relaxed);
+                    ok_clear(p, 0)
+                }
+                0x4004_667F => { // FIONREAD
+                    let avail = if crate::linux_net::ready(p, fd).is_some_and(|(r, _, _)| r) { 1u32 } else { 0u32 };
+                    put32(p, a[2], avail)?;
+                    ok_clear(p, 0)
+                }
+                _ => wsa_fail(p, WSAEINVAL, SOCKET_ERROR),
+            }
+        }
+        "getaddrinfo" => wsa_getaddrinfo(p, a[0], a[1], a[2], a[3]),
+        "freeaddrinfo" => wsa_freeaddrinfo(p, a[0]),
+        "htons" => Ok((a[0] as u16).to_be() as u64),
+        "ntohs" => Ok(u16::from_be(a[0] as u16) as u64),
+        "htonl" => Ok((a[0] as u32).to_be() as u64),
+        "ntohl" => Ok(u32::from_be(a[0] as u32) as u64),
+        "inet_addr" => {
+            if a[0] == 0 { return Ok(0xFFFF_FFFF); }
+            let s = cstr_a(p, a[0])?;
+            Ok(wsa_parse_ipv4(&s).map(|b| u32::from_le_bytes(b) as u64).unwrap_or(0xFFFF_FFFF))
         }
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })

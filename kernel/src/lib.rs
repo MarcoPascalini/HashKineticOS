@@ -103,6 +103,7 @@ extern crate alloc;
 #[path = "pure/smart_hub.rs"] pub mod smart_hub;
 #[path = "pure/compat_diag.rs"] pub mod compat_diag;
 #[path = "pure/abi_verify.rs"] pub mod abi_verify;
+#[path = "pure/universal_installer.rs"] pub mod universal_installer;
 pub mod graphics {
     #[derive(Clone, Copy)] pub enum Format { Rgb, Bgr }
     pub struct Surface<'a> { pixels: &'a mut [u32], width: usize, height: usize, stride: usize, format: Format }

@@ -31,7 +31,7 @@ fn on_sig_stack(rsp: u64, alt: AltStack) -> bool {
     alt.flags & SS_DISABLE == 0 && alt.size > 0 && rsp > alt.sp && rsp.saturating_sub(alt.sp) <= alt.size
 }
 #[derive(Clone)]
-pub struct State { pub compat32: bool, pub brk_start: u64, pub brk: u64, pub cwd: String, pub exe: String, pub reported: Vec<u64>,
+pub struct State { pub compat32: bool, pub tls_base: u64, pub brk_start: u64, pub brk: u64, pub cwd: String, pub exe: String, pub reported: Vec<u64>,
     pub umask: u16,
     pub thread_names: Vec<(u64, [u8; 16])>,
     /// (tid, address) for CLONE_CHILD_CLEARTID / set_tid_address: zeroed and futex-woken on thread exit.
@@ -165,53 +165,232 @@ pub fn spawn(path: &str, image: &[u8], img: abi::Image, args: &[u8], ppid: sched
     }
 }
 
-/// Restricted static i386 ELF execution. Dynamic linking and TLS are not yet supported.
-pub fn spawn32(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Result<sched::Pid, i64> {
+struct Elf32 {
+    etype: u16,
+    entry: u64,
+    phoff: u64,
+    phnum: u16,
+    segs: Vec<(u64, u64, u64, u64, u64, u64, u32)>,
+    interp: Option<String>,
+    phdr_va: Option<u64>,
+    tls: Option<(usize, usize, usize, usize)>,
+    lo: u64,
+    hi: u64,
+}
+
+fn parse32(image: &[u8]) -> Result<Elf32, i64> {
     fn word(b: &[u8], o: usize) -> Result<u64, i64> {
-        Ok(u32::from_le_bytes(b.get(o..o+4).ok_or(ENOEXEC)?.try_into().map_err(|_| ENOEXEC)?) as u64)
+        Ok(u32::from_le_bytes(b.get(o..o + 4).ok_or(ENOEXEC)?.try_into().map_err(|_| ENOEXEC)?) as u64)
     }
     fn half(b: &[u8], o: usize) -> Result<u16, i64> {
-        Ok(u16::from_le_bytes(b.get(o..o+2).ok_or(ENOEXEC)?.try_into().map_err(|_| ENOEXEC)?))
+        Ok(u16::from_le_bytes(b.get(o..o + 2).ok_or(ENOEXEC)?.try_into().map_err(|_| ENOEXEC)?))
     }
-    if image.len() < 52 || image.get(..7) != Some(&b"\x7fELF\x01\x01\x01"[..]) || half(image,16)? != 2 || half(image,18)? != 3 || word(image,20)? != 1 || half(image,40)? != 52 || half(image,42)? != 32 { return Err(ENOEXEC); }
-    let entry = word(image,24)?; let off = word(image,28)? as usize; let count = half(image,44)? as usize;
-    if count == 0 || count > 128 || off.checked_add(count*32).is_none_or(|e| e > image.len()) { return Err(ENOEXEC); }
-    let mut segs = Vec::new(); let mut total = 0u64; let mut executable = false;
-    for i in 0..count {
-        let o = off+i*32; let typ = word(image,o)?;
-        if matches!(typ, 2 | 3 | 7) { return Err(ENOEXEC); }
-        if typ != 1 { continue; }
-        let (file, va, fs, ms, flags) = (word(image,o+4)?,word(image,o+8)?,word(image,o+16)?,word(image,o+20)?,word(image,o+24)?);
-        if fs > ms || file+fs > image.len() as u64 || va < crate::mm::USER_BASE || va+ms > 0xb0000000 || flags & 3 == 3 || file%4096 != va%4096 { return Err(ENOEXEC); }
-        if ms == 0 { continue; }
-        let start = va & !4095; let end = (va+ms+4095)&!4095;
-        total += end-start; if total > 64*1024*1024 { return Err(ENOEXEC); }
-        if flags & 1 != 0 && entry >= va && entry < va+fs { executable = true; }
-        segs.push((start,end,va,file,fs,ms,flags));
+    if image.len() < 52 || image.get(..7) != Some(&b"\x7fELF\x01\x01\x01"[..]) { return Err(ENOEXEC); }
+    let etype = half(image, 16)?;
+    if !matches!(etype, 2 | 3) || half(image, 18)? != 3 || word(image, 20)? != 1 || half(image, 40)? != 52 || half(image, 42)? != 32 {
+        return Err(ENOEXEC);
+    }
+    let entry = word(image, 24)?;
+    let phoff = word(image, 28)?;
+    let phnum = half(image, 44)?;
+    if phnum == 0 || phnum > 128 || (phoff as usize).checked_add(phnum as usize * 32).is_none_or(|e| e > image.len()) {
+        return Err(ENOEXEC);
+    }
+    let mut segs = Vec::new();
+    let mut total = 0u64;
+    let mut executable = false;
+    let mut interp = None;
+    let mut phdr_va = None;
+    let mut tls = None;
+    for i in 0..phnum as usize {
+        let o = phoff as usize + i * 32;
+        let typ = word(image, o)?;
+        match typ {
+            1 => { // PT_LOAD
+                let (file, va, fs, ms, flags) = (word(image, o + 4)?, word(image, o + 8)?, word(image, o + 16)?, word(image, o + 20)?, word(image, o + 24)?);
+                if fs > ms || file + fs > image.len() as u64 || flags & 3 == 3 || file % 4096 != va % 4096 { return Err(ENOEXEC); }
+                if etype == 2 && (va < crate::mm::USER_BASE || va + ms > 0xb000_0000) { return Err(ENOEXEC); }
+                if ms == 0 { continue; }
+                let start = va & !4095;
+                let end = (va + ms + 4095) & !4095;
+                total += end - start;
+                if total > 64 * 1024 * 1024 { return Err(ENOEXEC); }
+                if flags & 1 != 0 && entry >= va && entry < va + ms { executable = true; }
+                segs.push((start, end, va, file, fs, ms, flags as u32));
+            }
+            3 => { // PT_INTERP
+                let off = word(image, o + 4)? as usize;
+                let fs = word(image, o + 16)? as usize;
+                let raw = image.get(off..off.checked_add(fs).ok_or(ENOEXEC)?).ok_or(ENOEXEC)?;
+                let s = raw.strip_suffix(&[0]).ok_or(ENOEXEC)?;
+                let s = core::str::from_utf8(s).map_err(|_| ENOEXEC)?;
+                if !s.starts_with('/') || s.len() > 255 || s.contains('\0') { return Err(ENOEXEC); }
+                interp = Some(String::from(s));
+            }
+            6 => phdr_va = Some(word(image, o + 8)?), // PT_PHDR
+            7 => { // PT_TLS
+                let off = word(image, o + 4)? as usize;
+                let fs = word(image, o + 16)? as usize;
+                let ms = word(image, o + 20)? as usize;
+                let align = word(image, o + 28)? as usize;
+                if fs > ms || off.checked_add(fs).is_none_or(|e| e > image.len()) || ms > 16 * 1024 * 1024 {
+                    return Err(ENOEXEC);
+                }
+                tls = Some((off, fs, ms, align));
+            }
+            _ => {}
+        }
     }
     segs.sort_by_key(|s| s.0);
-    if !executable || segs.windows(2).any(|w| w[0].1 > w[1].0) { return Err(ENOEXEC); }
+    if segs.is_empty() || !executable || segs.windows(2).any(|w| w[0].1 > w[1].0) { return Err(ENOEXEC); }
+    let lo = segs[0].0;
+    let hi = segs.iter().map(|s| s.1).max().unwrap();
+    Ok(Elf32 { etype, entry, phoff, phnum, segs, interp, phdr_va, tls, lo, hi })
+}
+
+fn map_segs32(space: &mut AddressSpace, image: &[u8], segs: &[(u64, u64, u64, u64, u64, u64, u32)], bias: u64) -> Result<(), i64> {
+    for &(start, end, va, file, fs, ms, flags) in segs {
+        let prot = PROT_R | if flags & 2 != 0 { PROT_W } else { 0 } | if flags & 1 != 0 { PROT_X } else { 0 };
+        let s = bias.wrapping_add(start);
+        let v = bias.wrapping_add(va);
+        if s < crate::mm::USER_BASE || bias.wrapping_add(end) > 0xb000_0000 { return Err(ENOEXEC); }
+        space.add_vma(s, end - start, prot)?;
+        space.map_with_data(v, ms, &image[file as usize..(file + fs) as usize], prot).map_err(|_| ENOMEM)?;
+    }
+    Ok(())
+}
+
+fn initial_stack32(space: &mut AddressSpace, top: u64, argv: &[String], envp: &[String], auxv: &[(u32, u32)], rnd: &[u8; 16], execfn: &str) -> Result<u64, i64> {
+    let mut sp = top;
+    let push_bytes = |space: &mut AddressSpace, sp: &mut u64, b: &[u8]| -> Result<u32, i64> {
+        *sp -= b.len() as u64;
+        if !space.copy_out(*sp, b) { return Err(ENOMEM); }
+        Ok(*sp as u32)
+    };
+    let push_cstr = |space: &mut AddressSpace, sp: &mut u64, s: &[u8]| -> Result<u32, i64> {
+        let addr = push_bytes(space, sp, &[0])?;
+        let _ = addr;
+        push_bytes(space, sp, s)
+    };
+    let rnd_va = push_bytes(space, &mut sp, rnd)?;
+    let fn_va = push_cstr(space, &mut sp, execfn.as_bytes())?;
+    let plat_va = push_cstr(space, &mut sp, b"i686")?;
+    let mut env_ptrs = Vec::with_capacity(envp.len());
+    for e in envp { env_ptrs.push(push_cstr(space, &mut sp, e.as_bytes())?); }
+    let mut arg_ptrs = Vec::with_capacity(argv.len());
+    for a in argv { arg_ptrs.push(push_cstr(space, &mut sp, a.as_bytes())?); }
+    let mut words: Vec<u32> = Vec::with_capacity(1 + arg_ptrs.len() + 1 + env_ptrs.len() + 1 + (auxv.len() + 4) * 2);
+    words.push(arg_ptrs.len() as u32);
+    words.extend(arg_ptrs);
+    words.push(0);
+    words.extend(env_ptrs);
+    words.push(0);
+    for &(k, v) in auxv { words.push(k); words.push(v); }
+    words.extend([at::PLATFORM as u32, plat_va, at::RANDOM as u32, rnd_va, at::EXECFN as u32, fn_va, at::NULL as u32, 0]);
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    sp = (sp - bytes.len() as u64) & !15;
+    if !space.copy_out(sp, &bytes) { return Err(ENOMEM); }
+    Ok(sp)
+}
+
+fn build32(space: &mut AddressSpace, path: &str, image: &[u8], argv: &[String], envp: &[String], uid: u32, gid: u32) -> Result<(TrapFrame, State, Option<u64>, Option<String>), i64> {
+    let img = parse32(image)?;
+    let bias = if img.etype == 3 {
+        let base = 0x1000_0000u64;
+        if base + (img.hi - img.lo) > 0x4000_0000 { return Err(ENOMEM); }
+        base.wrapping_sub(img.lo)
+    } else {
+        0
+    };
+    map_segs32(space, image, &img.segs, bias)?;
+    let main_entry = bias.wrapping_add(img.entry);
+    let phdr_end = img.phoff + img.phnum as u64 * 32;
+    let phdr = img.phdr_va
+        .or_else(|| img.segs.iter().find(|s| s.3 <= img.phoff && phdr_end <= s.3 + s.4).map(|s| s.2 + (img.phoff - s.3)))
+        .map(|v| bias.wrapping_add(v))
+        .unwrap_or(0);
+    let (mut at_base, mut start_entry) = (0u64, main_entry);
+    if let Some(ref ip_raw) = img.interp {
+        let ip = resolve(None, ip_raw, true)?;
+        fs::access(&ip, uid, gid, 5).map_err(|e| e.errno())?;
+        let idata = fs::read_all(&ip).map_err(|e| e.errno())?;
+        let ii = parse32(&idata)?;
+        if ii.etype != 3 || ii.interp.is_some() { return Err(ENOEXEC); }
+        let ilen = ii.hi - ii.lo;
+        let iat = space.find_free(ilen).ok_or(ENOMEM)?;
+        if iat + ilen > 0xb000_0000 { return Err(ENOMEM); }
+        let ibias = iat.wrapping_sub(ii.lo);
+        map_segs32(space, &idata, &ii.segs, ibias)?;
+        at_base = ibias;
+        start_entry = ibias.wrapping_add(ii.entry);
+    }
+    let mut tls_base = None;
+    if let Some((tls_off, tls_fs, tls_ms, tls_align)) = img.tls {
+        if tls_ms > 0 {
+            let align = (tls_align as u64).max(16).next_power_of_two().min(4096);
+            let block_sz = ((tls_ms as u64) + align - 1) & !(align - 1);
+            let total_sz = (block_sz + 64 + 4095) & !4095;
+            let tls_va = space.find_free(total_sz).ok_or(ENOMEM)?;
+            if tls_va + total_sz > 0xb000_0000 { return Err(ENOMEM); }
+            space.add_vma(tls_va, total_sz, PROT_R | PROT_W)?;
+            space.map_with_data(tls_va, total_sz, &[], PROT_R | PROT_W).map_err(|_| ENOMEM)?;
+            if tls_fs > 0 && !space.copy_out(tls_va, &image[tls_off..tls_off + tls_fs]) { return Err(ENOMEM); }
+            let tp = tls_va + block_sz;
+            if !space.copy_out(tp, &(tp as u32).to_le_bytes()) { return Err(ENOMEM); }
+            tls_base = Some(tp);
+        }
+    }
+    let top = 0xbff0_0000u64;
+    space.add_vma(top - STACK_SIZE, STACK_SIZE, PROT_R | PROT_W)?;
+    let mut rnd = [0u8; 16];
+    crate::random::fill(&mut rnd).map_err(|_| EAGAIN)?;
+    let auxv = [
+        (at::PHDR as u32, phdr as u32),
+        (at::PHENT as u32, 32),
+        (at::PHNUM as u32, img.phnum as u32),
+        (at::PAGESZ as u32, 4096),
+        (at::BASE as u32, at_base as u32),
+        (at::FLAGS as u32, 0),
+        (at::ENTRY as u32, main_entry as u32),
+        (at::UID as u32, uid),
+        (at::EUID as u32, uid),
+        (at::GID as u32, gid),
+        (at::EGID as u32, gid),
+        (at::SECURE as u32, 0),
+        (at::CLKTCK as u32, 100),
+    ];
+    let sp = initial_stack32(space, top, argv, envp, &auxv, &rnd, path)?;
+    let mut f = sched::user_frame(start_entry, sp, 0, 0);
+    f.cs = crate::arch::gdt::USER_CS32 as u64;
+    let brk = abi::align_up(bias.wrapping_add(img.hi));
+    let z = |v: &[String]| { let mut o = Vec::new(); for a in v { o.extend_from_slice(a.as_bytes()); o.push(0); } o };
+    let st = State {
+        compat32: true, tls_base: tls_base.unwrap_or(0), brk_start: brk, brk,
+        cwd: String::from("/"), exe: String::from(path), reported: Vec::new(), umask: 0o022,
+        thread_names: Vec::new(), clear_tids: Vec::new(), robust_lists: Vec::new(),
+        suspend_masks: Vec::new(), alt_stacks: Vec::new(), cloexec: [0; 4],
+        acts: [SigAct::default(); 65], rtq: Vec::new(),
+        cmdline: z(argv), environ: z(envp), pgid: 0, sid: 0, stopped: 0, report: None,
+    };
+    Ok((f, st, tls_base, img.interp))
+}
+
+/// i386 ELF execution (static and dynamic via PT_INTERP, with PT_TLS setup).
+pub fn spawn32(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Result<sched::Pid, i64> {
+    let (uid, gid) = process::get(ppid).map(|p| (p.uid, p.gid)).unwrap_or_else(|| { let u = process::SESSION_UID.load(Ordering::Relaxed); (u, u) });
     let mut space = AddressSpace::new().ok_or(ENOMEM)?;
     space.mmap_next = 0x4000_0000;
-    let result = (|| -> Result<TrapFrame,i64> {
-        for &(start,end,va,file,fs,ms,flags) in &segs {
-            let prot = PROT_R | if flags&2 != 0 {PROT_W} else {0} | if flags&1 != 0 {PROT_X} else {0};
-            space.add_vma(start,end-start,prot)?;
-            space.map_with_data(va,ms,&image[file as usize..(file+fs) as usize],prot).map_err(|_| ENOMEM)?;
-        }
-        let top = 0xbff00000u64; space.add_vma(top-STACK_SIZE,STACK_SIZE,PROT_R|PROT_W)?;
-        let mut argv = vec![String::from(path)]; argv.extend(abi::split_args(&args[..args.len().min(4000)]));
-        let mut sp = top; let mut pointers = Vec::new();
-        for arg in &argv { sp -= arg.len() as u64+1; if !space.copy_out(sp,arg.as_bytes()) || !space.copy_out(sp+arg.len() as u64,&[0]) { return Err(ENOMEM); } pointers.push(sp as u32); }
-        let mut words = vec![argv.len() as u32]; words.extend(pointers); words.extend([0,0,6,4096,9,entry as u32,0,0]);
-        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect(); sp = (sp-bytes.len() as u64)&!15;
-        if !space.copy_out(sp,&bytes) { return Err(ENOMEM); }
-        let mut f = sched::user_frame(entry,sp,0,0); f.cs = crate::arch::gdt::USER_CS32 as u64; Ok(f)
-    })();
-    let frame = match result { Ok(f)=>f, Err(e)=>{space.destroy();return Err(e);} };
-    let p = process::register(ppid,path.rsplit('/').next().unwrap_or(path),space,process::default_handles());
-    p.set_linux_personality(State { compat32: true, brk_start: 0, brk: 0, cwd: String::from("/"), exe: String::from(path), reported: Vec::new(), umask: 0o022, thread_names: Vec::new(), clear_tids: Vec::new(), robust_lists: Vec::new(), suspend_masks: Vec::new(), alt_stacks: Vec::new(), cloexec: [0;4], acts: [SigAct::default();65], rtq: Vec::new(), cmdline: Vec::new(), environ: Vec::new(), pgid: 0, sid: 0, stopped: 0, report: None });
-    if let Err(e) = process::add_thread(&p,frame,false) { process::discard_unstarted(&p); return Err(e); }
+    let mut argv = vec![String::from(path)];
+    argv.extend(abi::split_args(&args[..args.len().min(4000)]));
+    let envp: Vec<String> = DEFAULT_ENV.iter().map(|s| String::from(*s)).collect();
+    let (frame, st, _tls_base, interp) = match build32(&mut space, path, image, &argv, &envp, uid, gid) {
+        Ok(v) => v,
+        Err(e) => { space.destroy(); return Err(e); }
+    };
+    let p = process::register(ppid, path.rsplit('/').next().unwrap_or(path), space, process::default_handles());
+    p.set_linux_personality(st);
+    crate::kprintln!("HKOS_LINUX_EXEC pid={} path={} interp={} compat32=1", p.pid, path, interp.as_deref().unwrap_or("none"));
+    if let Err(e) = process::add_thread(&p, frame, false) { process::discard_unstarted(&p); return Err(e); }
     Ok(p.pid)
 }
 
@@ -286,6 +465,7 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
             }
             sched::set_user_gs_base(base)?;
             sched::set_fs_base(base)?;
+            with(&p, |s| s.tls_base = base);
             return Ok(0);
         }
         265 => { // clock_gettime (32-bit timespec)
@@ -300,7 +480,7 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
         _ => {}
     }
     let n = match f.rax as u32 {
-        1 => 60, 3 => 0, 4 => 1, 6 => 3, 20 => 39, 24 => 102, 41 => 32, 42 => 22,
+        1 => 60, 3 => 0, 4 => 1, 6 => 3, 11 => 59, 20 => 39, 24 => 102, 41 => 32, 42 => 22,
         47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 158 => 24, 168 => 7,
         199 => 102, 200 => 104, 201 => 107, 202 => 108, 220 => 217, 221 => 72,
         224 => 186, 252 => 231, 258 => 218, 295 => 257, 331 => 293, 355 => 318,
@@ -356,7 +536,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &abi::Image, a
     let brk = abi::align_up(bias + img.hi) + ((r >> 60) << 12);
     let mut f = sched::user_frame(entry, rsp, 0, 0); f.rdx = 0;
     let z = |v: &[&str]| { let mut o = Vec::new(); for a in v { o.extend_from_slice(a.as_bytes()); o.push(0); } o };
-    Ok((f, State { compat32: false, brk_start: brk, brk, cwd: String::from("/"), exe: String::from(path), reported: Vec::new(), umask: 0o022, thread_names: Vec::new(), clear_tids: Vec::new(), robust_lists: Vec::new(), suspend_masks: Vec::new(), alt_stacks: Vec::new(), cloexec: [0; 4], acts: [SigAct::default(); 65],
+    Ok((f, State { compat32: false, tls_base: 0, brk_start: brk, brk, cwd: String::from("/"), exe: String::from(path), reported: Vec::new(), umask: 0o022, thread_names: Vec::new(), clear_tids: Vec::new(), robust_lists: Vec::new(), suspend_masks: Vec::new(), alt_stacks: Vec::new(), cloexec: [0; 4], acts: [SigAct::default(); 65],
         rtq: Vec::new(), cmdline: z(&argv), environ: z(&envp), pgid: 0, sid: 0, stopped: 0, report: None }))
 }
 
@@ -2339,12 +2519,17 @@ fn linux_view(path: &str) -> String {
 fn read_strv(p: &Process, mut ptr: u64) -> Result<Vec<String>, i64> {
     let mut v = Vec::new(); let mut total = 0usize;
     if ptr == 0 { return Ok(v); }
+    let compat32 = with(p, |s| s.compat32);
     loop {
-        let w = u64::from_le_bytes(copy_in(p, ptr, 8)?[..8].try_into().unwrap());
+        let (w, step) = if compat32 {
+            (u32::from_le_bytes(copy_in(p, ptr, 4)?[..4].try_into().unwrap()) as u64, 4u64)
+        } else {
+            (u64::from_le_bytes(copy_in(p, ptr, 8)?[..8].try_into().unwrap()), 8u64)
+        };
         if w == 0 { return Ok(v); }
         let s = user_cstr(p, w)?; total += s.len() + 1;
         if v.len() >= 4096 || total > 120 * 1024 { return Err(-7); } // E2BIG
-        v.push(s); ptr += 8;
+        v.push(s); ptr += step;
     }
 }
 
@@ -2396,11 +2581,21 @@ fn execve_with_fd(p: &Arc<Process>, f: &mut TrapFrame, path: String, fd_file: Op
         let mut nv = vec![interp.clone()]; if let Some(a) = arg { nv.push(a); } nv.push(path.clone()); nv.extend(argv.into_iter().skip(1));
         argv = nv; path = interp;
     }
-    let img = abi::parse(&image).map_err(|_| ENOEXEC)?;
-    if !abi::is_linux(&img) { return Err(ENOEXEC); }
     let mut space = AddressSpace::new().ok_or(ENOMEM)?;
     space.mmap_next = 0x4000_0000;
-    let (frame, mut st) = match build(&mut space, &path, &image, &img, &argv, &env, p.uid, p.gid) { Ok(v) => v, Err(e) => { space.destroy(); return Err(e); } };
+    let (frame, mut st, tls_base, interp_name) = if image.starts_with(b"\x7fELF\x01") {
+        match build32(&mut space, &path, &image, &argv, &env, p.uid, p.gid) {
+            Ok((fr, st, tls, interp)) => (fr, st, tls, interp),
+            Err(e) => { space.destroy(); return Err(e); }
+        }
+    } else {
+        let img = abi::parse(&image).map_err(|_| { space.destroy(); ENOEXEC })?;
+        if !abi::is_linux(&img) { space.destroy(); return Err(ENOEXEC); }
+        match build(&mut space, &path, &image, &img, &argv, &env, p.uid, p.gid) {
+            Ok((fr, st)) => (fr, st, None, img.interp),
+            Err(e) => { space.destroy(); return Err(e); }
+        }
+    };
     // ---- point of no return ----
     let me = sched::current_tid();
     if sched::kill_other_threads(p.pid, me) > 0 {
@@ -2420,9 +2615,9 @@ fn execve_with_fd(p: &Arc<Process>, f: &mut TrapFrame, path: String, fd_file: Op
     sched::set_current_cr3(root); unsafe { crate::arch::cpu::set_cr3(root); }
     prev.destroy();
     p.set_linux_personality(st);
-    let _ = sched::set_fs_base(0);
-    let _ = sched::set_user_gs_base(0);
-    crate::kprintln!("HKOS_LINUX_EXEC pid={} path={} interp={} via=execve", p.pid, path, img.interp.as_deref().unwrap_or("none"));
+    let _ = sched::set_fs_base(tls_base.unwrap_or(0));
+    let _ = sched::set_user_gs_base(tls_base.unwrap_or(0));
+    crate::kprintln!("HKOS_LINUX_EXEC pid={} path={} interp={} via=execve", p.pid, path, interp_name.as_deref().unwrap_or("none"));
     *f = frame;
     Ok(0)
 }

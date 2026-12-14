@@ -1,0 +1,95 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-14T21:32:54.6676368Z",
+  "target_dir": "target/compat-abi",
+  "status": "PASSED",
+  "totals": {
+    "passed": 73,
+    "failed": 0,
+    "ignored": 0,
+    "suites_run": 8,
+    "suites_passed": 8
+  },
+  "suites": [
+    {
+      "name": "pe",
+      "filter": "pe::",
+      "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib pe:: --target-dir target/compat-abi",
+      "exit_code": 0,
+      "passed": 15,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "name": "linux_abi",
+      "filter": "linux_abi::",
+      "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib linux_abi:: --target-dir target/compat-abi",
+      "exit_code": 0,
+      "passed": 17,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "name": "elf32",
+      "filter": "elf32::",
+      "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib elf32:: --target-dir target/compat-abi",
+      "exit_code": 0,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "name": "win_fmt",
+      "filter": "win_fmt::",
+      "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib win_fmt:: --target-dir target/compat-abi",
+      "exit_code": 0,
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "name": "compat_diag",
+      "filter": "compat_diag::",
+      "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib compat_diag:: --target-dir target/compat-abi",
+      "exit_code": 0,
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "name": "abi_verify",
+      "filter": "abi_verify::",
+      "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib abi_verify:: --target-dir target/compat-abi",
+      "exit_code": 0,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "name": "universal_installer",
+      "filter": "hkpkg::tests::universal",
+      "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib hkpkg::tests::universal --target-dir target/compat-abi",
+      "exit_code": 0,
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    },
+    {
+      "name": "kernel-regressions",
+      "filter": "tools/kernel-regressions",
+      "command": "cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib -- --test-threads=1",
+      "exit_code": 0,
+      "passed": 18,
+      "failed": 0,
+      "ignored": 0,
+      "status": "PASSED"
+    }
+  ]
+}

@@ -1,14 +1,14 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-14T20:25:00Z",
-  "total_records": 1253,
+  "generated_at": "2026-12-14T21:30:40Z",
+  "total_records": 1306,
   "status_totals": {
     "IMPLEMENTED_VERIFIED": 0,
-    "IMPLEMENTED_PARTIAL": 1053,
+    "IMPLEMENTED_PARTIAL": 1116,
     "PROTOTYPE_ONLY": 139,
-    "STUBBED": 12,
+    "STUBBED": 11,
     "BLOCKED_EXTERNAL": 13,
-    "UNIMPLEMENTED": 36
+    "UNIMPLEMENTED": 27
   },
   "verification_dimensions": {
     "abi_verified": 0,
@@ -69,12 +69,12 @@
     },
     {
       "file": "linux-ioctl-api.json",
-      "total_records": 16,
+      "total_records": 19,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 15,
+        "IMPLEMENTED_PARTIAL": 19,
         "PROTOTYPE_ONLY": 0,
-        "STUBBED": 1,
+        "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
         "UNIMPLEMENTED": 0
       }
@@ -93,22 +93,22 @@
     },
     {
       "file": "linux-x32-syscalls.json",
-      "total_records": 10,
+      "total_records": 16,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 0,
+        "IMPLEMENTED_PARTIAL": 15,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
-        "UNIMPLEMENTED": 10
+        "UNIMPLEMENTED": 1
       }
     },
     {
       "file": "linux32-syscalls.json",
-      "total_records": 38,
+      "total_records": 39,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 38,
+        "IMPLEMENTED_PARTIAL": 39,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -177,10 +177,10 @@
     },
     {
       "file": "windows32-api.json",
-      "total_records": 97,
+      "total_records": 115,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 97,
+        "IMPLEMENTED_PARTIAL": 115,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -213,10 +213,10 @@
     },
     {
       "file": "windows64-api.json",
-      "total_records": 481,
+      "total_records": 506,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 481,
+        "IMPLEMENTED_PARTIAL": 506,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,

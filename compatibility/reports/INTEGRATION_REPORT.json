@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-14T21:05:20.5688209Z",
+  "status": "FAILED",
+  "qemu_path": "C:\\Program Files\\qemu\\qemu-system-x86_64.exe",
+  "firmware_path": "C:\\Program Files\\qemu\\share\\edk2-x86_64-code.fd",
+  "totals": {
+    "suites_run": 4,
+    "suites_passed": 0,
+    "suites_failed": 4,
+    "suites_skipped": 0
+  },
+  "suites": [
+    {
+      "name": "test-boot",
+      "script": "test-boot.ps1",
+      "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-boot.ps1 -NoBuild",
+      "exit_code": 1,
+      "duration_ms": 48448,
+      "status": "FAILED"
+    },
+    {
+      "name": "test-userspace",
+      "script": "test-userspace.ps1",
+      "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-userspace.ps1 -NoBuild",
+      "exit_code": 1,
+      "duration_ms": 39339,
+      "status": "FAILED"
+    },
+    {
+      "name": "test-network",
+      "script": "test-network.ps1",
+      "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-network.ps1 -NoBuild",
+      "exit_code": 1,
+      "duration_ms": 36116,
+      "status": "FAILED"
+    },
+    {
+      "name": "test-tcp",
+      "script": "test-tcp.ps1",
+      "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-tcp.ps1 -NoBuild",
+      "exit_code": 1,
+      "duration_ms": 157865,
+      "status": "FAILED"
+    }
+  ]
+}

@@ -396,14 +396,38 @@ foreach ($ln in $linuxNetLines) {
     }
 }
 
-# Linux x32 syscalls (explicitly unimplemented ABI)
+# Linux x32 syscalls (scanned from translate_x32_syscall in kernel/src/linux.rs)
+$linuxText = Read-SourceText 'kernel/src/linux.rs'
 $linuxX32 = New-Object System.Collections.Generic.List[object]
-foreach ($x32Sym in @('x32_read', 'x32_write', 'x32_openat', 'x32_close', 'x32_mmap', 'x32_ioctl', 'x32_rt_sigaction', 'x32_clone', 'x32_execve', 'x32_exit_group')) {
+$x32Match = [regex]::Match($linuxText, 'fn\s+translate_x32_syscall\s*\([^)]*\)\s*->\s*Option<u64>\s*\{(?<body>[\s\S]*?)^\}', [System.Text.RegularExpressions.RegexOptions]::Multiline)
+if (-not $x32Match.Success) {
+    throw 'Could not locate translate_x32_syscall in kernel/src/linux.rs'
+}
+$x32Body = $x32Match.Groups['body'].Value
+if ($x32Body -match 'if\s+raw\s*<\s*512\s*\{\s*return\s+Some\(raw\)') {
     $linuxX32.Add((New-ApiRecord `
-        -Id "LINUXX32_$x32Sym" -Platform 'linux' -Architecture 'x32' -Module 'linux_x32' -Symbol $x32Sym `
+        -Id 'LINUXX32_PASSTHROUGH_LT512' -Platform 'linux' -Architecture 'x32' -Module 'linux_x32' -Symbol 'x32_passthrough_lt512' `
+        -SymbolType 'linux_syscall' -Priority 'P2' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/linux.rs') `
+        -ImplementationSymbols @('linux::translate_x32_syscall(raw<512->x64:raw)')))
+}
+$x32ArmMatches = [regex]::Matches($x32Body, '(\d+)\s*=>\s*(\d+)\s*,?\s*//\s*([A-Za-z0-9_]+)')
+foreach ($m in $x32ArmMatches) {
+    $nr32 = $m.Groups[1].Value
+    $nr64 = $m.Groups[2].Value
+    $symName = $m.Groups[3].Value
+    $linuxX32.Add((New-ApiRecord `
+        -Id "LINUXX32_SYS_${nr32}_$symName" -Platform 'linux' -Architecture 'x32' -Module 'linux_x32' -Symbol "x32_$symName" `
+        -SymbolType 'linux_syscall' -Priority 'P2' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/linux.rs') `
+        -ImplementationSymbols @("linux::translate_x32_syscall($nr32->x64:$nr64)")))
+}
+if ($x32Body -match '_\s*=>\s*return\s+None') {
+    $linuxX32.Add((New-ApiRecord `
+        -Id 'LINUXX32_UNMAPPED_FALLBACK' -Platform 'linux' -Architecture 'x32' -Module 'linux_x32' -Symbol 'x32_unmapped_enosys' `
         -SymbolType 'linux_syscall' -Priority 'P3' -Status 'UNIMPLEMENTED' `
         -ImplementationFiles @('kernel/src/linux.rs') `
-        -ImplementationSymbols @('linux::x32_enosys')))
+        -ImplementationSymbols @('linux::translate_x32_syscall(_=>None)')))
 }
 
 # --- 8. Linux IOCTL API (linux_tty.rs, linux.rs) ---
@@ -420,14 +444,17 @@ foreach ($m in $ttyIoctlMatches) {
         -ImplementationFiles @('kernel/src/linux_tty.rs') `
         -ImplementationSymbols @("linux_tty::tty_ioctl($code)")))
 }
-$drmMatch = [regex]::Match((Read-SourceText 'kernel/src/linux.rs'), 'const\s+(DRM_IOCTL_[A-Z0-9_]+)\s*:\s*u64\s*=\s*(0x[0-9a-fA-F_]+)')
-if ($drmMatch.Success) {
+$drmMatches = [regex]::Matches($linuxText, 'const\s+(DRM_IOCTL_[A-Z0-9_]+)\s*:\s*u64\s*=\s*(0x[0-9a-fA-F_]+)')
+foreach ($drmMatch in $drmMatches) {
     $drmName = $drmMatch.Groups[1].Value
+    $drmCode = $drmMatch.Groups[2].Value
+    $isHandled = $linuxText -match ("$drmName\s*=>")
+    $drmStatus = if ($isHandled) { 'IMPLEMENTED_PARTIAL' } else { 'STUBBED' }
     $linuxIoctl.Add((New-ApiRecord `
         -Id "LINUX_IOCTL_$drmName" -Platform 'linux' -Architecture 'x86_64' -Module 'drm' -Symbol $drmName `
-        -SymbolType 'linux_ioctl' -Priority 'P1' -Status 'STUBBED' `
+        -SymbolType 'linux_ioctl' -Priority 'P1' -Status $drmStatus `
         -ImplementationFiles @('kernel/src/linux.rs') `
-        -ImplementationSymbols @("linux::DrmCard::ioctl($drmName)")))
+        -ImplementationSymbols @("linux::DrmCard::ioctl($drmName=$drmCode)")))
 }
 
 # --- 9. Linux Driver KPI (drv_linux_kpi.rs, kmod.rs) ---
