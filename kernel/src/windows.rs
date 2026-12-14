@@ -15,7 +15,7 @@ use crate::mm::vmm::{self, AddressSpace, PROT_R, PROT_W, PROT_X};
 use crate::sched;
 use crate::syscall::{copy_in, copy_out};
 use crate::arch::idt::TrapFrame;
-use alloc::{collections::{BTreeMap, VecDeque}, format, string::String, sync::Arc, vec, vec::Vec};
+use alloc::{collections::{BTreeMap, BTreeSet, VecDeque}, format, string::String, sync::Arc, vec, vec::Vec};
 use hkos_kernel::pe::{self, Symbol};
 
 const ENOEXEC: i64 = -8; const ENOMEM: i64 = -12;
@@ -28,6 +28,8 @@ pub(crate) const INVALID_HANDLE: u64 = u64::MAX;
 // Win32 error codes
 pub(crate) const ERROR_FILE_NOT_FOUND: u32 = 2; pub(crate) const ERROR_PATH_NOT_FOUND: u32 = 3; pub(crate) const ERROR_ACCESS_DENIED: u32 = 5;
 pub(crate) const ERROR_INVALID_HANDLE: u32 = 6; pub(crate) const ERROR_NOT_ENOUGH_MEMORY: u32 = 8; pub(crate) const ERROR_NO_MORE_FILES: u32 = 18;
+pub(crate) const ERROR_NOT_SUPPORTED: u32 = 50;
+pub(crate) const ERROR_SHARING_VIOLATION: u32 = 32;
 pub(crate) const ERROR_FILE_EXISTS: u32 = 80; pub(crate) const ERROR_INVALID_PARAMETER: u32 = 87; pub(crate) const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 pub(crate) const ERROR_MOD_NOT_FOUND: u32 = 126; pub(crate) const ERROR_PROC_NOT_FOUND: u32 = 127; pub(crate) const ERROR_ALREADY_EXISTS: u32 = 183;
 pub(crate) const ERROR_ENVVAR_NOT_FOUND: u32 = 203; pub(crate) const ERROR_DIR_NOT_EMPTY: u32 = 145;
@@ -83,6 +85,11 @@ pub struct State {
     next_fiber: u64,
     /// Monotonic counter for GetTempFileName unique IDs.
     temp_seq: u16,
+    /// Selection / caret state `(start, end)` in chars for built-in EDIT controls.
+    pub(crate) edit_sel: BTreeMap<u64, (usize, usize)>,
+    /// Distinct Win32 heap handles (`1` = process heap) mapped to their live allocation pointers.
+    heaps: BTreeMap<u64, BTreeSet<u64>>,
+    next_heap: u64,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -294,7 +301,8 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000,
         veh_handlers: Vec::new(), next_veh: 1, addr_waiters: BTreeMap::new(),
         tls_callbacks, next_tls_index: 1, com_init: BTreeMap::new(),
-        fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1 }))
+        fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
+        heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2 }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -392,13 +400,61 @@ pub(crate) fn open_path(p: &Process, path: &str, write: bool, disposition: u64) 
     let rights = RIGHT_READ | if f.writable { RIGHT_WRITE } else { 0 } | process::RIGHT_DUP;
     Ok(Ok(p.handles.lock().insert(process::Handle { obj: Object::File(f), rights })?))
 }
-fn create_file(p: &Process, name: String, access: u64, disposition: u64) -> Result<u64, i64> {
+static FILE_SHARES: crate::sync::SpinLock<BTreeMap<usize, Vec<(u64, u64, u8, u8)>>> = crate::sync::SpinLock::new(BTreeMap::new());
+fn share_access_bits(access: u64) -> u8 {
+    ((if access & 0x9000_0001 != 0 { 1 } else { 0 })
+        | (if access & 0x5000_0006 != 0 { 2 } else { 0 })
+        | (if access & 0x1001_0000 != 0 { 4 } else { 0 })) as u8
+}
+fn share_conflict(entries: &[(u64, u64, u8, u8)], access_bits: u8, share_bits: u8) -> bool {
+    entries.iter().any(|&(_, _, ex_acc, ex_shr)| (access_bits & !ex_shr) != 0 || (ex_acc & !share_bits) != 0)
+}
+fn release_file_share(pid: u64, fd: u64) {
+    let mut shares = FILE_SHARES.lock();
+    shares.retain(|_, entries| {
+        entries.retain(|&(p, f, _, _)| p != pid || f != fd);
+        !entries.is_empty()
+    });
+}
+fn release_process_shares(pid: u64) {
+    let mut shares = FILE_SHARES.lock();
+    shares.retain(|_, entries| {
+        entries.retain(|&(p, _, _, _)| p != pid);
+        !entries.is_empty()
+    });
+}
+fn create_file(p: &Process, name: String, access: u64, share_mode: u64, disposition: u64) -> Result<u64, i64> {
     if name.is_empty() { return fail(p, ERROR_PATH_NOT_FOUND, INVALID_HANDLE); }
     let path = win_path(p, &name);
+    let access_bits = share_access_bits(access);
+    let share_bits = (share_mode as u8) & 0x7;
+    if let Ok(existing) = crate::fs::lookup(&path) {
+        if !existing.is_dir() {
+            let key = Arc::as_ptr(&existing) as usize;
+            let shares = FILE_SHARES.lock();
+            if shares.get(&key).is_some_and(|e| share_conflict(e, access_bits, share_bits)) {
+                return fail(p, ERROR_SHARING_VIOLATION, INVALID_HANDLE);
+            }
+        }
+    }
     let write = access & 0x4000_0000 != 0 || access & 0x1000_0000 != 0 || access & 0x2 != 0; // GENERIC_WRITE / GENERIC_ALL / FILE_WRITE_DATA
     let existed = crate::fs::lookup(&path).is_ok();
     match open_path(p, &path, write, disposition)? {
-        Ok(fd) => { sched::set_win_last_error(if existed && (disposition == 2 || disposition == 4) { ERROR_ALREADY_EXISTS } else { 0 }); Ok(fd2h(fd)) }
+        Ok(fd) => {
+            if let Some(f) = file_of(p, fd2h(fd)) {
+                let key = Arc::as_ptr(&f.node) as usize;
+                let mut shares = FILE_SHARES.lock();
+                let entries = shares.entry(key).or_default();
+                if share_conflict(entries, access_bits, share_bits) {
+                    drop(shares);
+                    let _ = p.handles.lock().remove(fd);
+                    return fail(p, ERROR_SHARING_VIOLATION, INVALID_HANDLE);
+                }
+                entries.push((p.pid, fd, access_bits, share_bits));
+            }
+            sched::set_win_last_error(if existed && (disposition == 2 || disposition == 4) { ERROR_ALREADY_EXISTS } else { 0 });
+            Ok(fd2h(fd))
+        }
         Err(e) => fail(p, e, INVALID_HANDLE),
     }
 }
@@ -463,7 +519,7 @@ fn finish(p: &Arc<Process>, f: &mut TrapFrame, c: Cont) -> Result<u64, i64> {
     };
     let ra = get64(p, c.ret_rsp)?; f.rip = ra; f.rsp = c.ret_rsp + 8; Ok(v)
 }
-pub(crate) fn exit(p: Arc<Process>, code: i64) -> ! { crate::win_user::gone(p.pid); crate::syscall::kill_siblings_and_exit(p, code) }
+pub(crate) fn exit(p: Arc<Process>, code: i64) -> ! { crate::win_user::gone(p.pid); release_process_shares(p.pid); crate::syscall::kill_siblings_and_exit(p, code) }
 pub(crate) fn stop(p: Arc<Process>, why: &str) -> ! {
     crate::kprintln!("HKOS_WIN_STOPPED pid={} {}", p.pid, why);
     let _ = crate::linux::write_fd(&p, 2, format!("This Windows program was stopped: {}.\n", why).as_bytes());
@@ -798,19 +854,42 @@ fn find_data(p: &Process, ptr: u64, name: &str, dir: bool, size: usize, wide: bo
     else { for (i, c) in name.bytes().take(259).enumerate() { b[44 + i] = c; } }
     copy_out(p, ptr, &b)
 }
-fn wildcard(pat: &[u8], s: &[u8]) -> bool {
-    // Iterative wildcard matching: bounded stack usage for adversarial patterns.
+fn wildcard(pat: &str, s: &str) -> bool {
+    // Iterative Unicode char-based wildcard matching with case-folding: bounded stack usage.
+    let p: Vec<char> = pat.chars().collect();
+    let t: Vec<char> = s.chars().collect();
     let (mut i, mut j) = (0usize, 0usize);
     let mut star = None;
     let mut retry = 0usize;
-    while j < s.len() {
-        if i < pat.len() && pat[i] == b'*' { star = Some(i); i += 1; retry = j; }
-        else if i < pat.len() && (pat[i] == b'?' || pat[i].eq_ignore_ascii_case(&s[j])) { i += 1; j += 1; }
+    while j < t.len() {
+        if i < p.len() && p[i] == '*' { star = Some(i); i += 1; retry = j; }
+        else if i < p.len() && (p[i] == '?' || p[i].to_lowercase().eq(t[j].to_lowercase())) { i += 1; j += 1; }
         else if let Some(k) = star { retry += 1; j = retry; i = k + 1; }
         else { return false; }
     }
-    while i < pat.len() && pat[i] == b'*' { i += 1; }
-    i == pat.len()
+    while i < p.len() && p[i] == '*' { i += 1; }
+    i == p.len()
+}
+fn unix_to_filetime(unix_secs: u64) -> u64 {
+    unix_secs.saturating_add(11_644_473_600).saturating_mul(10_000_000)
+}
+fn file_attrs(path: &str, n: &crate::fs::Node) -> u32 {
+    let mut attrs = if n.is_dir() { 0x10 } else { 0 };
+    if n.readonly || (*n.mode.lock() & 0o222 == 0) { attrs |= 0x01; }
+    let name = path.rsplit('/').next().unwrap_or("");
+    if name.starts_with('.') && name != "." && name != ".." { attrs |= 0x02; }
+    if attrs == 0 { attrs = 0x80; }
+    attrs
+}
+fn medium_to_drive_type(m: hkos_kernel::drive_letters::MediumKind) -> u64 {
+    use hkos_kernel::drive_letters::MediumKind;
+    match m {
+        MediumKind::Removable => 2,
+        MediumKind::Fixed => 3,
+        MediumKind::Network => 4,
+        MediumKind::Optical => 5,
+        MediumKind::Unknown => 0,
+    }
 }
 fn systemtime(p: &Process, ptr: u64, unix: u64, ms: u64) -> Result<(), i64> {
     let (y, mo, d, h, mi, s) = hkos_kernel::civil_time::civil(unix);
@@ -1255,7 +1334,11 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "CloseHandle" => {
             if with(p, |s| s.events.remove(&a[0]).is_some() || s.finds.remove(&a[0]).is_some()) { return Ok(1); }
             let Some(fd) = h2fd(a[0]) else { return if a[0] >= u64::MAX - 1 { Ok(1) } else { fail(p, ERROR_INVALID_HANDLE, 0) } };
-            if fd < 3 { return Ok(1); } match p.handles.lock().remove(fd) { Ok(_) => Ok(1), Err(_) => fail(p, ERROR_INVALID_HANDLE, 0) }
+            if fd < 3 { return Ok(1); }
+            match p.handles.lock().remove(fd) {
+                Ok(_) => { release_file_share(p.pid, fd); Ok(1) }
+                Err(_) => fail(p, ERROR_INVALID_HANDLE, 0),
+            }
         }
         "DuplicateHandle" => { // same-process duplicates of this process's own handles
             if a[0] != u64::MAX || a[2] != u64::MAX { return fail(p, ERROR_ACCESS_DENIED, 0); }
@@ -1280,7 +1363,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let h = p.handles.lock().get(fd, 0); let Ok(h) = h else { return fail(p, ERROR_INVALID_HANDLE, 0) };
             let nfd = p.handles.lock().insert(h)?; if let Err(e) = put64(p, a[3], fd2h(nfd)) { let _ = p.handles.lock().remove(nfd); return Err(e); } Ok(1)
         }
-        "CreateFileA" | "CreateFileW" => { let Ok(nm) = cstr(p, a[0], w) else { return fail(p, ERROR_INVALID_PARAMETER, INVALID_HANDLE); }; create_file(p, nm, a[1] as u32 as u64, arg(p, f, 4)? as u32 as u64) }
+        "CreateFileA" | "CreateFileW" => { let Ok(nm) = cstr(p, a[0], w) else { return fail(p, ERROR_INVALID_PARAMETER, INVALID_HANDLE); }; create_file(p, nm, a[1] as u32 as u64, a[2] as u32 as u64, arg(p, f, 4)? as u32 as u64) }
         "DeleteFileA" | "DeleteFileW" => {
             let path = win_path(p, &cstr(p, a[0], w)?);
             match crate::fs::remove_typed_as(&path, p.uid, p.gid, false) { Ok(()) => ok_clear(p, 1), Err(crate::fs::FsError::NotFound) => fail(p, ERROR_FILE_NOT_FOUND, 0), Err(_) => fail(p, ERROR_ACCESS_DENIED, 0) }
@@ -1320,7 +1403,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "GetFileAttributesA" | "GetFileAttributesW" => {
             let path = win_path(p, &cstr(p, a[0], w)?);
-            match crate::fs::lookup(&path) { Ok(n) => ok_clear(p, if n.is_dir() { 0x10 } else { 0x80 }), Err(_) => fail(p, ERROR_FILE_NOT_FOUND, 0xFFFF_FFFF) }
+            match crate::fs::lookup(&path) { Ok(n) => ok_clear(p, file_attrs(&path, &n) as u64), Err(_) => fail(p, ERROR_FILE_NOT_FOUND, 0xFFFF_FFFF) }
         }
         "GetFileAttributesExA" | "GetFileAttributesExW" => {
             if a[1] as u32 != 0 || a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
@@ -1328,11 +1411,30 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if raw.is_empty() { return fail(p, ERROR_PATH_NOT_FOUND, 0); }
             let path = win_path(p, &raw);
             let Ok(n) = crate::fs::lookup(&path) else { return fail(p, ERROR_FILE_NOT_FOUND, 0) };
-            let mut b = [0u8; 36]; b[0..4].copy_from_slice(&(if n.is_dir() { 0x10u32 } else { 0x80 }).to_le_bytes());
+            let mut b = [0u8; 36];
+            b[0..4].copy_from_slice(&file_attrs(&path, &n).to_le_bytes());
+            let ft = unix_to_filetime(n.mtime()).to_le_bytes();
+            b[4..12].copy_from_slice(&ft);
+            b[12..20].copy_from_slice(&ft);
+            b[20..28].copy_from_slice(&ft);
             let sz = n.size() as u64; b[28..32].copy_from_slice(&((sz >> 32) as u32).to_le_bytes()); b[32..36].copy_from_slice(&(sz as u32).to_le_bytes());
             if copy_out(p, a[2], &b).is_err() { return fail(p, 998, 0); } ok_clear(p, 1)
         }
-        "SetFileAttributesA" | "SetFileAttributesW" => fail(p, 120, 0),
+        "SetFileAttributesA" | "SetFileAttributesW" => {
+            let Ok(raw) = cstr(p, a[0], w) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
+            if raw.is_empty() { return fail(p, ERROR_PATH_NOT_FOUND, 0); }
+            let attrs = a[1] as u32;
+            if attrs & !(0x01 | 0x80) != 0 { return fail(p, ERROR_NOT_SUPPORTED, 0); }
+            let path = win_path(p, &raw);
+            let Ok(n) = crate::fs::lookup(&path) else { return fail(p, ERROR_FILE_NOT_FOUND, 0); };
+            let cur_mode = *n.mode.lock();
+            let new_mode = if attrs & 0x01 != 0 { cur_mode & !0o222 } else { cur_mode | 0o200 };
+            match crate::fs::chmod_as(&path, new_mode, p.uid, p.gid) {
+                Ok(()) => ok_clear(p, 1),
+                Err(crate::fs::FsError::NotFound) => fail(p, ERROR_FILE_NOT_FOUND, 0),
+                Err(_) => fail(p, ERROR_ACCESS_DENIED, 0),
+            }
+        }
         "FindFirstFileA" | "FindFirstFileW" | "FindFirstFileExA" | "FindFirstFileExW" => {
             let Ok(pat) = cstr(p, a[0], w) else { return fail(p, ERROR_INVALID_PARAMETER, INVALID_HANDLE); }; let out = if name.contains("Ex") { a[2] } else { a[1] };
             if pat.is_empty() || out == 0 { return fail(p, ERROR_INVALID_PARAMETER, INVALID_HANDLE); }
@@ -1340,7 +1442,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let full = win_path(p, &pat); let (dir, mask) = match full.rfind('/') { Some(0) => (String::from("/"), String::from(&full[1..])), Some(i) => (String::from(&full[..i]), String::from(&full[i + 1..])), None => (String::from("/"), full.clone()) };
             let Ok(list) = crate::fs::list_as(&dir, p.uid, p.gid) else { return fail(p, ERROR_PATH_NOT_FOUND, INVALID_HANDLE) };
             let mut all = vec![(String::from("."), true, 0usize), (String::from(".."), true, 0usize)]; all.extend(list);
-            let hits: Vec<(String, bool, usize)> = all.into_iter().filter(|e| wildcard(mask.as_bytes(), e.0.as_bytes())).collect();
+            let hits: Vec<(String, bool, usize)> = all.into_iter().filter(|e| wildcard(&mask, &e.0)).collect();
             let Some(first) = hits.first().cloned() else { return fail(p, ERROR_FILE_NOT_FOUND, INVALID_HANDLE) };
             if find_data(p, out, &first.0, first.1, first.2, w).is_err() { return fail(p, 998, INVALID_HANDLE); }
             let h = with(p, |s| { let h = s.next_find; s.next_find += 4; s.finds.insert(h, (hits, 1)); h }); ok_clear(p, h)
@@ -1510,25 +1612,36 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             ok_clear(p, need - 1)
         }
         "GetDriveTypeA" | "GetDriveTypeW" => {
-            // DRIVE_NO_ROOT_DIR = 1, DRIVE_FIXED = 3
+            // DRIVE_UNKNOWN=0, DRIVE_NO_ROOT_DIR=1, DRIVE_REMOVABLE=2, DRIVE_FIXED=3, DRIVE_REMOTE=4, DRIVE_CDROM=5
             if a[0] == 0 { return Ok(3); }
             let Ok(raw) = cstr(p, a[0], w) else { return Ok(1); };
             let b = raw.as_bytes();
             if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
                 let ch = (b[0] as char).to_ascii_uppercase();
-                if ch == 'C' || crate::fs::foreign::drives().iter().any(|d| d.letter == Some(ch)) {
-                    return Ok(3);
+                if let Some(d) = crate::fs::foreign::drives().into_iter().find(|d| d.letter == Some(ch)) {
+                    return Ok(medium_to_drive_type(d.vol.medium));
                 }
-                return Ok(1);
+                return Ok(if ch == 'C' { 3 } else { 1 });
             }
             let path = win_path(p, &raw);
+            if path == "/drives" || path.starts_with("/drives/") || path == "/mnt" || path.starts_with("/mnt/") {
+                if let Some(d) = crate::fs::foreign::drives().into_iter().find(|d| {
+                    d.vol.path.as_deref().is_some_and(|vp| path == vp || path.starts_with(&format!("{}/", vp)))
+                }) {
+                    return Ok(medium_to_drive_type(d.vol.medium));
+                }
+            }
             if crate::fs::lookup(&path).is_ok() { Ok(3) } else { Ok(1) }
         }
         "GetDiskFreeSpaceExA" | "GetDiskFreeSpaceExW" => {
             let path = if a[0] == 0 { with(p, |s| s.cwd.clone()) } else { let Ok(raw) = cstr(p,a[0],w) else { return fail(p,ERROR_INVALID_PARAMETER,0); }; if raw.is_empty() { return fail(p,ERROR_INVALID_PARAMETER,0); } win_path(p,&raw) };
-            if path == "/drives" || path.starts_with("/drives/") || path == "/mnt" || path.starts_with("/mnt/") { return fail(p,50,0); }
-            if crate::fs::stat_as(&path,p.uid,p.gid).is_err() { return fail(p,ERROR_PATH_NOT_FOUND,0); }
-            let Some((used,total)) = crate::fs::persist::usage() else { return fail(p,50,0); };
+            if crate::fs::stat_as(&path, p.uid, p.gid).is_err() { return fail(p, ERROR_PATH_NOT_FOUND, 0); }
+            if path == "/drives" || path.starts_with("/drives/") || path == "/mnt" || path.starts_with("/mnt/") {
+                let Some((total, _used, free)) = crate::fs::foreign::volume_usage(&path) else { return fail(p, ERROR_NOT_SUPPORTED, 0); };
+                if put64(p, a[1], free).is_err() || put64(p, a[2], total).is_err() || put64(p, a[3], free).is_err() { return fail(p, 998, 0); }
+                return ok_clear(p, 1);
+            }
+            let Some((used,total)) = crate::fs::persist::usage() else { return fail(p,ERROR_NOT_SUPPORTED,0); };
             let free = total.saturating_sub(used).saturating_mul(4096);
             let available = free.min(crate::fs::quota_available(p.uid));
             if put64(p,a[1],available).is_err() || put64(p,a[2],total.saturating_mul(4096)).is_err() || put64(p,a[3],free).is_err() { return fail(p,998,0); }
@@ -1851,28 +1964,104 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "FileTimeToLocalFileTime" => { let ft = get64(p, a[0])?; put64(p, a[1], ft)?; Ok(1) }
         "GetTimeZoneInformation" => { copy_out(p, a[0], &[0u8; 172])?; Ok(0) } // TIME_ZONE_ID_UNKNOWN, UTC
-        "GetProcessHeap" | "HeapCreate" => Ok(1),
-        "HeapDestroy" | "HeapValidate" | "HeapSetInformation" => Ok(1),
-        "HeapAlloc" => { if a[0] != 1 { return fail(p, ERROR_INVALID_HANDLE, 0); } let r = heap_alloc(p, a[2], a[1] & 8 != 0)?; if r == 0 { return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0); } Ok(r) }
-        "HeapFree" => if a[0] != 1 { fail(p, ERROR_INVALID_HANDLE, 0) } else if heap_free(p, a[2]) { Ok(1) } else { fail(p, ERROR_INVALID_PARAMETER, 0) },
-        "HeapReAlloc" => { if a[0] != 1 { return fail(p, ERROR_INVALID_HANDLE, 0); } if a[1] & 0x10 != 0 && with(p, |s| s.heap_live.get(&a[2]).is_some_and(|&n| a[3] > n)) { return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0); } if with(p, |s| !s.heap_live.contains_key(&a[2])) { return fail(p, ERROR_INVALID_PARAMETER, 0); } let n = heap_realloc(p, a[2], a[3], a[1] & 8 != 0)?; if n == 0 { fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) } else { Ok(n) } }
-        "HeapSize" => if a[0] != 1 { fail(p, ERROR_INVALID_HANDLE, u64::MAX) } else { match with(p, |s| s.heap_live.get(&a[2]).copied()) { Some(n) => Ok(n), None => fail(p, ERROR_INVALID_PARAMETER, u64::MAX) } },
+        "GetProcessHeap" => Ok(1),
+        "HeapCreate" => {
+            let h = with(p, |s| { let h = s.next_heap; s.next_heap += 1; s.heaps.insert(h, BTreeSet::new()); h });
+            Ok(h)
+        }
+        "HeapDestroy" => {
+            if a[0] == 1 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let Some(ptrs) = with(p, |s| s.heaps.remove(&a[0])) else { return fail(p, ERROR_INVALID_HANDLE, 0); };
+            for ptr in ptrs { heap_free(p, ptr); }
+            Ok(1)
+        }
+        "HeapValidate" => {
+            let valid = with(p, |s| match s.heaps.get(&a[0]) {
+                None => false,
+                Some(ptrs) => a[2] == 0 || (ptrs.contains(&a[2]) && s.heap_live.contains_key(&a[2])),
+            });
+            Ok(valid as u64)
+        }
+        "HeapSetInformation" => {
+            if a[0] != 0 && with(p, |s| !s.heaps.contains_key(&a[0])) { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            Ok(1)
+        }
+        "HeapAlloc" => {
+            if with(p, |s| !s.heaps.contains_key(&a[0])) { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            let r = heap_alloc(p, a[2], a[1] & 8 != 0)?;
+            if r == 0 { return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0); }
+            with(p, |s| { if let Some(set) = s.heaps.get_mut(&a[0]) { set.insert(r); } });
+            Ok(r)
+        }
+        "HeapFree" => {
+            if with(p, |s| !s.heaps.contains_key(&a[0])) { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            let owned = with(p, |s| s.heaps.get_mut(&a[0]).is_some_and(|set| set.remove(&a[2])));
+            if owned && heap_free(p, a[2]) { Ok(1) } else { fail(p, ERROR_INVALID_PARAMETER, 0) }
+        }
+        "HeapReAlloc" => {
+            let chk = with(p, |s| match s.heaps.get(&a[0]) {
+                None => Err(ERROR_INVALID_HANDLE),
+                Some(set) if !set.contains(&a[2]) => Err(ERROR_INVALID_PARAMETER),
+                Some(_) => match s.heap_live.get(&a[2]) {
+                    None => Err(ERROR_INVALID_PARAMETER),
+                    Some(&n) if a[1] & 0x10 != 0 && a[3] > n => Err(ERROR_NOT_ENOUGH_MEMORY),
+                    Some(_) => Ok(()),
+                },
+            });
+            if let Err(e) = chk { return fail(p, e, 0); }
+            let n = heap_realloc(p, a[2], a[3], a[1] & 8 != 0)?;
+            if n == 0 { return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0); }
+            if n != a[2] { with(p, |s| { if let Some(set) = s.heaps.get_mut(&a[0]) { set.remove(&a[2]); set.insert(n); } }); }
+            Ok(n)
+        }
+        "HeapSize" => {
+            if with(p, |s| !s.heaps.contains_key(&a[0])) { return fail(p, ERROR_INVALID_HANDLE, u64::MAX); }
+            match with(p, |s| s.heaps.get(&a[0]).filter(|set| set.contains(&a[2])).and_then(|_| s.heap_live.get(&a[2]).copied())) {
+                Some(n) => Ok(n),
+                None => fail(p, ERROR_INVALID_PARAMETER, u64::MAX),
+            }
+        }
         "LocalAlloc" | "GlobalAlloc" => { let r = heap_alloc(p, a[1], a[0] & 0x40 != 0)?; if r == 0 { fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) } else { Ok(r) } }
         "LocalFree" | "GlobalFree" => if a[0] == 0 || heap_free(p, a[0]) { Ok(0) } else { fail(p, ERROR_INVALID_HANDLE, a[0]) },
         "LocalReAlloc" | "GlobalReAlloc" => { let n = heap_realloc(p, a[0], a[1], a[2] & 0x40 != 0)?; if n == 0 { fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) } else { Ok(n) } }
         "GlobalLock" | "LocalLock" => Ok(a[0]), "GlobalUnlock" | "LocalUnlock" => Ok(1),
         "VirtualAlloc" => {
             // MEM_COMMIT 0x1000 / MEM_RESERVE 0x2000; PAGE_NOACCESS 1, READONLY 2, READWRITE 4, EXECUTE_READ 0x20; RWX refused (W^X).
+            let alloc_type = a[2] as u32;
+            if alloc_type == 0 || (alloc_type & !(0x1000 | 0x2000)) != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let prot = match a[3] { 1 => 0, 2 => PROT_R, 4 => PROT_R | PROT_W, 0x10 | 0x20 => PROT_R | PROT_X, 0x40 | 0x80 => return fail(p, ERROR_ACCESS_DENIED, 0), _ => return fail(p, ERROR_INVALID_PARAMETER, 0) };
             let Some(rounded) = a[1].checked_add(4095) else { return fail(p, ERROR_INVALID_PARAMETER, 0); }; let len = rounded & !4095; if len == 0 || len > 1 << 34 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            if a[0] != 0 && with(p, |s| s.virt.range(..=a[0]).next_back().is_some_and(|(&b, &l)| a[0] >= b && a[0].checked_add(len).is_some_and(|end| end <= b + l))) { p.space.lock().protect(a[0] & !0xfff, len, prot)?; return Ok(a[0]); } // commit inside a reservation
+            let effective_prot = if alloc_type & 0x1000 != 0 { prot } else { 0 };
+            if a[0] != 0 {
+                if with(p, |s| s.virt.range(..=a[0]).next_back().is_some_and(|(&b, &l)| a[0] >= b && a[0].checked_add(len).is_some_and(|end| end <= b + l))) {
+                    if alloc_type & 0x1000 == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                    p.space.lock().protect(a[0] & !0xfff, len, prot)?; return Ok(a[0]);
+                }
+                let req = a[0];
+                if req & 0xfff != 0 || !crate::mm::is_user_range(req, len) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                let mut sp = p.space.lock();
+                if sp.vmas.range(..req + len).next_back().is_some_and(|(_, v)| v.end > req) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                sp.add_vma(req, len, effective_prot)?; drop(sp); with(p, |s| s.virt.insert(req, len)); return Ok(req);
+            }
             let mut sp = p.space.lock(); let Some(at) = sp.find_free(len) else { return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) };
-            sp.add_vma(at, len, prot)?; drop(sp); with(p, |s| s.virt.insert(at, len)); Ok(at)
+            sp.add_vma(at, len, effective_prot)?; drop(sp); with(p, |s| s.virt.insert(at, len)); Ok(at)
         }
         "VirtualFree" => {
-            let Some(len) = with(p, |s| s.virt.get(&a[0]).copied()) else { return fail(p, ERROR_INVALID_PARAMETER, 0) };
-            if a[2] != 0x8000 || a[1] != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            if p.space.lock().unmap(a[0], len)? { crate::arch::smp::shootdown(); } with(p, |s| s.virt.remove(&a[0])); Ok(1)
+            let free_type = a[2] as u32;
+            if free_type == 0x8000 { // MEM_RELEASE
+                let Some(len) = with(p, |s| s.virt.get(&a[0]).copied()) else { return fail(p, ERROR_INVALID_PARAMETER, 0) };
+                if a[1] != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                if p.space.lock().unmap(a[0], len)? { crate::arch::smp::shootdown(); } with(p, |s| s.virt.remove(&a[0])); Ok(1)
+            } else if free_type == 0x4000 { // MEM_DECOMMIT
+                if a[0] & 0xfff != 0 || a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                let Some(rounded) = a[1].checked_add(4095) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
+                let len = rounded & !4095;
+                let in_virt = with(p, |s| s.virt.range(..=a[0]).next_back().is_some_and(|(&b, &l)| a[0] >= b && a[0].checked_add(len).is_some_and(|end| end <= b + l)));
+                if !in_virt { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                p.space.lock().protect(a[0], len, 0)?; Ok(1)
+            } else {
+                fail(p, ERROR_INVALID_PARAMETER, 0)
+            }
         }
         "VirtualProtect" => {
             let prot = match a[2] { 1 => 0, 2 => PROT_R, 4 => PROT_R | PROT_W, 0x10 | 0x20 => PROT_R | PROT_X, _ => return fail(p, ERROR_ACCESS_DENIED, 0) };
@@ -1956,7 +2145,15 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "FlushFileBuffers" => {
             let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0); };
             let handle = p.handles.lock().get(fd, RIGHT_WRITE);
-            match handle { Ok(h) if matches!(h.obj, Object::File(_)) => fail(p, 50, 0), _ => fail(p, ERROR_INVALID_HANDLE, 0) }
+            match handle {
+                Ok(h) if matches!(h.obj, Object::File(_)) => {
+                    if crate::fs::persist::mounted() && crate::fs::persist::sync().is_err() {
+                        return fail(p, ERROR_ACCESS_DENIED, 0);
+                    }
+                    ok_clear(p, 1)
+                }
+                _ => fail(p, ERROR_INVALID_HANDLE, 0),
+            }
         }
         "SetConsoleTitleA" | "SetConsoleTitleW" | "SetConsoleCtrlHandler" | "AllocConsole" | "FreeConsole" | "AttachConsole" | "FlushConsoleInputBuffer" | "SetConsoleTextAttribute" | "SetHandleInformation" => Ok(1),
         "GetConsoleOutputCP" | "GetConsoleCP" | "GetACP" | "GetOEMCP" => Ok(65001),

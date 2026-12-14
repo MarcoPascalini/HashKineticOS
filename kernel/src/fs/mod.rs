@@ -52,6 +52,23 @@ pub struct FileData {
 impl Deref for FileData { type Target = Vec<u8>; fn deref(&self) -> &Vec<u8> { &self.bytes } }
 impl DerefMut for FileData { fn deref_mut(&mut self) -> &mut Vec<u8> { &mut self.bytes } }
 
+pub const F_SEAL_SEAL: u32 = 1;
+pub const F_SEAL_SHRINK: u32 = 2;
+pub const F_SEAL_GROW: u32 = 4;
+pub const F_SEAL_WRITE: u32 = 8;
+
+pub const LOCK_SH: u32 = 1;
+pub const LOCK_EX: u32 = 2;
+pub const LOCK_NB: u32 = 4;
+pub const LOCK_UN: u32 = 8;
+
+fn now_ts() -> u64 {
+    #[cfg(target_os = "none")]
+    { crate::drivers::rtc::unix_now().unwrap_or(0) }
+    #[cfg(not(target_os = "none"))]
+    { crate::time::uptime_ms() }
+}
+
 pub enum Kind { Dir(SpinLock<BTreeMap<String, Arc<Node>>>), File(SpinLock<FileData>) }
 pub struct Node {
     pub kind: Kind,
@@ -59,6 +76,8 @@ pub struct Node {
     pub uid: u32,
     pub gid: u32,
     pub mode: SpinLock<u16>,
+    pub mtime: SpinLock<u64>,
+    pub seals: SpinLock<Option<u32>>,
 }
 /// Symbolic links are file nodes whose contents are the target path and whose mode carries
 /// MODE_SYMLINK (kept in HKFS2's mode field, so links persist). The VFS itself never follows them;
@@ -70,6 +89,55 @@ pub const MODE_SYMLINK: u16 = 0o100000;
 pub const MODE_HARDLINK: u16 = 0o040000;
 static LINKS: SpinLock<BTreeMap<usize, u32>> = SpinLock::new(BTreeMap::new());
 fn node_key(n: &Arc<Node>) -> usize { Arc::as_ptr(n) as usize }
+pub static FLOCKS: SpinLock<BTreeMap<usize, Vec<(u64, bool)>>> = SpinLock::new(BTreeMap::new());
+/// Apply or release an advisory `flock` lock on `node` for `owner_id`.
+pub fn flock_op(node: &Arc<Node>, owner_id: u64, op: u32) -> Result<(), i64> {
+    let cmd = op & !LOCK_NB;
+    let key = node_key(node);
+    let mut flocks = FLOCKS.lock();
+    match cmd {
+        LOCK_UN => {
+            if let Some(entries) = flocks.get_mut(&key) {
+                entries.retain(|(id, _)| *id != owner_id);
+                if entries.is_empty() { flocks.remove(&key); }
+            }
+            Ok(())
+        }
+        LOCK_SH => {
+            let entries = flocks.entry(key).or_default();
+            if entries.iter().any(|(id, ex)| *id != owner_id && *ex) {
+                return Err(crate::syscall::EAGAIN);
+            }
+            if let Some(entry) = entries.iter_mut().find(|(id, _)| *id == owner_id) {
+                entry.1 = false;
+            } else {
+                entries.push((owner_id, false));
+            }
+            Ok(())
+        }
+        LOCK_EX => {
+            let entries = flocks.entry(key).or_default();
+            if entries.iter().any(|(id, _)| *id != owner_id) {
+                return Err(crate::syscall::EAGAIN);
+            }
+            if let Some(entry) = entries.iter_mut().find(|(id, _)| *id == owner_id) {
+                entry.1 = true;
+            } else {
+                entries.push((owner_id, true));
+            }
+            Ok(())
+        }
+        _ => Err(crate::syscall::EINVAL),
+    }
+}
+/// Release all `flock` locks held by `owner_id`.
+pub fn flock_release_owner(owner_id: u64) {
+    let mut flocks = FLOCKS.lock();
+    flocks.retain(|_, entries| {
+        entries.retain(|(id, _)| *id != owner_id);
+        !entries.is_empty()
+    });
+}
 /// Number of names a node has (Linux st_nlink).
 pub fn nlink(n: &Arc<Node>) -> u32 { if n.is_dir() { 2 } else { 1 + LINKS.lock().get(&node_key(n)).copied().unwrap_or(0) } }
 /// Give an existing file a second name (link(2)): same data, owner and mode under both names.
@@ -125,19 +193,36 @@ impl Node {
     pub fn set_backing(&self, ino: u32) {
         if let Kind::File(f) = &self.kind { let mut f = f.lock(); f.backing = Some(ino); f.size_hint = f.bytes.len(); }
     }
+    pub fn mtime(&self) -> u64 { *self.mtime.lock() }
+    pub fn set_mtime(&self, ts: u64) { *self.mtime.lock() = ts; }
+    pub fn enable_sealing(&self) {
+        let mut s = self.seals.lock();
+        if s.is_none() { *s = Some(0); }
+    }
+    pub fn get_seals(&self) -> Option<u32> { *self.seals.lock() }
+    pub fn add_seals(&self, add: u32) -> Result<u32, FsError> {
+        let valid = F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE;
+        if add & !valid != 0 { return Err(FsError::Invalid); }
+        let mut s = self.seals.lock();
+        let cur = (*s).ok_or(FsError::Invalid)?;
+        if cur & F_SEAL_SEAL != 0 { return Err(FsError::ReadOnly); }
+        let next = cur | add;
+        *s = Some(next);
+        Ok(next)
+    }
 }
 
 static ROOT: SpinLock<Option<Arc<Node>>> = SpinLock::new(None);
 fn root() -> Arc<Node> { ROOT.lock().as_ref().unwrap().clone() }
 fn new_dir(readonly: bool) -> Arc<Node> {
-    Arc::new(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o755 }) })
+    Arc::new(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o755 }), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) })
 }
 fn new_file(data: Vec<u8>, readonly: bool) -> Arc<Node> {
     let size = data.len();
-    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: data, backing: None, secondary: None, loaded: true, size_hint: size })), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o644 }) })
+    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: data, backing: None, secondary: None, loaded: true, size_hint: size })), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o644 }), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) })
 }
 pub fn lazy_file(ino: u32, size: usize) -> Arc<Node> {
-    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false, uid: 1000, gid: 1000, mode: SpinLock::new(0o644) })
+    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false, uid: 1000, gid: 1000, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) })
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -186,8 +271,8 @@ fn insert(path: &str, node: Arc<Node>, system: bool) -> Result<Arc<Node>, FsErro
 }
 pub fn mkdir(path: &str) -> Result<(), FsError> { insert(path, new_dir(false), false).map(|_| ()) }
 fn owned(mut n: Node, uid: u32, gid: u32) -> Arc<Node> { n.uid = uid; n.gid = gid; Arc::new(n) }
-fn new_dir_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o755) }, uid, gid) }
-fn new_file_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: None, secondary: None, loaded: true, size_hint: 0 })), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o644) }, uid, gid) }
+fn new_dir_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o755), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) }, uid, gid) }
+fn new_file_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: None, secondary: None, loaded: true, size_hint: 0 })), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) }, uid, gid) }
 /// Create a symbolic link owned by the caller (checked like file creation).
 pub fn symlink_as(path: &str, target: &str, uid: u32, gid: u32) -> Result<(), FsError> {
     if target.is_empty() || target.len() > 4095 || target.contains('\0') { return Err(FsError::Invalid); }
@@ -250,7 +335,7 @@ pub fn add_lazy_file(path: &str, ino: u32, size: usize, mode: u16, uid: u32, gid
         return Err(FsError::Exists);
     }
     let node = Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false,
-        uid: if mode == 0 { 1000 } else { uid }, gid: if mode == 0 { 1000 } else { gid }, mode: SpinLock::new(if mode == 0 { 0o644 } else { mode & (0o777 | MODE_SYMLINK) }) });
+        uid: if mode == 0 { 1000 } else { uid }, gid: if mode == 0 { 1000 } else { gid }, mode: SpinLock::new(if mode == 0 { 0o644 } else { mode & (0o777 | MODE_SYMLINK) }), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) });
     insert(path, node, true).map(|_| ())
 }
 pub fn read_all(path: &str) -> Result<Vec<u8>, FsError> {
@@ -410,6 +495,8 @@ pub fn copy_controlled_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: b
             uid: 0,
             gid: 0,
             mode: SpinLock::new(mode),
+            mtime: SpinLock::new(now_ts()),
+            seals: SpinLock::new(None),
         }, uid, gid)
     } else {
         let node = new_file_as(uid, gid);
@@ -786,6 +873,8 @@ impl OpenFile {
     }
     pub fn write(&self, data: &[u8]) -> Result<usize, FsError> {
         if !self.writable { return Err(FsError::ReadOnly); }
+        let seals = self.node.get_seals().unwrap_or(0);
+        if seals & F_SEAL_WRITE != 0 { return Err(FsError::ReadOnly); }
         self.node.ensure_loaded()?;
         let canonical = alloc::format!("/{}", components(&self.path)?.join("/"));
         match &self.node.kind {
@@ -794,6 +883,7 @@ impl OpenFile {
                 let mut d = d.lock(); let mut p = self.pos.lock();
                 let old = d.len(); let end = p.checked_add(data.len()).ok_or(FsError::Invalid)?.max(*p);
                 let new_size = old.max(end);
+                if new_size > old && (seals & F_SEAL_GROW != 0) { return Err(FsError::ReadOnly); }
                 if end > old { reserve_growth(end - old)?; d.bytes.try_reserve(end - old).map_err(|_| FsError::Quota)?; }
                 charge(self.node.uid, old, new_size)?;
                 if canonical.starts_with("/mnt/") {
@@ -809,20 +899,25 @@ impl OpenFile {
                 if *p > d.len() { d.resize(*p, 0); }
                 if end > d.len() { d.resize(end, 0); }
                 d[*p..end].copy_from_slice(data); *p = end; d.size_hint = d.len(); touch();
-                drop(d); crate::mm::page_cache::invalidate(&self.node);
+                drop(d); self.node.set_mtime(now_ts()); crate::mm::page_cache::invalidate(&self.node);
                 Ok(data.len())
             }
             Kind::Dir(_) => Err(FsError::IsDir),
         }
     }
     pub fn seek(&self, pos: usize) { *self.pos.lock() = pos; }
+    pub fn truncate(&self, len: usize) -> Result<(), FsError> { self.set_len(len) }
     /// ftruncate: grow with zeros or shrink; the quota delta is charged to the owner under the file lock.
     pub fn set_len(&self, len: usize) -> Result<(), FsError> {
         if !self.writable { return Err(FsError::ReadOnly); }
+        let seals = self.node.get_seals().unwrap_or(0);
+        if seals & F_SEAL_WRITE != 0 { return Err(FsError::ReadOnly); }
         self.node.ensure_loaded()?;
         let canonical = alloc::format!("/{}", components(&self.path)?.join("/"));
         let Kind::File(d) = &self.node.kind else { return Err(FsError::IsDir) };
         let mut d = d.lock(); let old = d.len();
+        if len > old && (seals & F_SEAL_GROW != 0) { return Err(FsError::ReadOnly); }
+        if len < old && (seals & F_SEAL_SHRINK != 0) { return Err(FsError::ReadOnly); }
         if len > old { reserve_growth(len - old)?; d.bytes.try_reserve(len - old).map_err(|_| FsError::Quota)?; }
         charge(self.node.uid, old, len)?;
         if canonical.starts_with("/mnt/") {
@@ -834,6 +929,7 @@ impl OpenFile {
             }
         }
         d.resize(len, 0); d.size_hint = len; touch(); drop(d);
+        self.node.set_mtime(now_ts());
         crate::mm::page_cache::invalidate(&self.node); Ok(())
     }
 }

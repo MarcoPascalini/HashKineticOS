@@ -299,8 +299,12 @@ pub(crate) fn resolve(p: Option<&Process>, path: &str, follow: bool) -> Result<S
         cur.push(c);
         if todo.is_empty() && !follow { break; }
         let full = alloc::format!("/{}", cur.join("/"));
-        let target = if crate::linux_proc::is_proc(&full) { p.and_then(|p| crate::linux_proc::link(p, &full)).filter(|t| t.starts_with('/')) }
-            else { fs::lookup(&full).ok().and_then(|n| n.link_target()) };
+        let target = if crate::linux_proc::is_proc(&full) {
+            match p {
+                Some(p) => crate::linux_proc::link(p, &full)?.filter(|t| t.starts_with('/')),
+                None => None,
+            }
+        } else { fs::lookup(&full).ok().and_then(|n| n.link_target()) };
         if let Some(t) = target {
             hops += 1; if hops > 40 { return Err(ELOOP); }
             cur.pop(); if t.starts_with('/') { cur.clear(); }
@@ -329,7 +333,7 @@ fn synthetic(path: &str) -> Option<Arc<fs::Node>> {
 /// The node for an already-resolved path: /proc, generated files, or the VFS (with traversal checks).
 fn lookup_node(p: &Process, path: &str) -> Result<Arc<fs::Node>, i64> {
     if crate::linux_proc::is_proc(path) {
-        if crate::linux_proc::link(p, path).is_some() { return Ok(fs::memory_file(Vec::new(), fs::MODE_SYMLINK | 0o777)); }
+        if crate::linux_proc::link(p, path)?.is_some() { return Ok(fs::memory_file(Vec::new(), fs::MODE_SYMLINK | 0o777)); }
         return crate::linux_proc::node(p, path);
     }
     if crate::linux_proc::is_sys(path) { return crate::linux_proc::sys_node(path); }
@@ -374,7 +378,7 @@ fn object_kind(p: &Process, obj: &Object) -> abi::ObjectStatKind {
             gid: f.node.gid,
             size: f.node.size() as u64,
             nlink: fs::nlink(&f.node) as u64,
-            mtime: crate::drivers::rtc::unix_now().unwrap_or(0),
+            mtime: f.node.mtime(),
         },
         Object::Channel(_) => abi::ObjectStatKind::Channel,
         Object::Pipe(_) => abi::ObjectStatKind::Pipe,
@@ -397,7 +401,7 @@ fn file_stat(f: &Arc<fs::Node>) -> [u8; 144] {
         gid: f.gid,
         size: f.size() as u64,
         nlink: fs::nlink(f) as u64,
-        mtime: crate::drivers::rtc::unix_now().unwrap_or(0),
+        mtime: f.mtime(),
     })
 }
 fn dev_rdev(d: u8) -> u64 { abi::dev_rdev(d) }
@@ -423,7 +427,7 @@ pub(crate) fn write_fd(p: &Process, fd: u64, data: &[u8]) -> Result<u64, i64> {
 pub(crate) fn read_fd(p: &Process, fd: u64, max: usize) -> Result<Vec<u8>, i64> {
     let h = p.handles.lock().get(fd, RIGHT_READ).map_err(|_| EBADF)?;
     match h.obj { Object::Console => { console_job_check(p)?; { let t = *CONSOLE_TERMIOS.lock(); let flags = u32::from_le_bytes(t[12..16].try_into().unwrap()); let data = if flags & 2 == 0 { crate::console::read_timed(max, t[23], t[22]) } else { crate::console::read(max) }; if data.is_empty() && max != 0 && crate::sched::pending_signals() != 0 { Err(-4) } else { Ok(data) } } }, Object::Special(s) => s.read(p, max), Object::File(f) => f.read(max).map_err(|e| e.errno()),
-        Object::Dev(0) => Ok(Vec::new()), Object::Dev(2) => { let mut b = vec![0u8; max.min(65536)]; crate::random::fill(&mut b).map_err(|_| EAGAIN)?; Ok(b) }, Object::Dev(_) => Ok(vec![0u8; max.min(65536)]),
+        Object::Dev(0) => Ok(Vec::new()), Object::Dev(2) => { let mut b = vec![0u8; max.min(65536)]; crate::random::key_material(&mut b).map_err(|_| EAGAIN)?; Ok(b) }, Object::Dev(_) => Ok(vec![0u8; max.min(65536)]),
         Object::Pipe(e) if !e.write => pipe_read(&e, max), Object::Socket(s) => crate::linux_net::read(p, &s, max), _ => Err(EBADF) }
 }
 
@@ -504,7 +508,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         }
         2 => open(&p, AT_FDCWD as u64, a0, a1, a2),
         257 => open(&p, a0, a1, a2, a3),
-        3 => { let fd = a0 as u32 as u64; p.handles.lock().remove(fd).map_err(|_| EBADF)?; with(&p, |s| s.cloexec(fd, false)); Ok(0) }
+        3 => { let fd = a0 as u32 as u64; let h = p.handles.lock().remove(fd).map_err(|_| EBADF)?; with(&p, |s| s.cloexec(fd, false)); release_file_flock(h); Ok(0) }
         22 | 293 => { // pipe / pipe2(O_NONBLOCK, O_CLOEXEC)
             let fl = if n == 293 { a1 as u32 as u64 } else { 0 };
             if fl & !(0x800 | 0x80000) != 0 { return Err(EINVAL); }
@@ -568,7 +572,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
                 if a2 & 4 != 0 {
                     if p.handles.lock().get(fd as u64, 0).is_ok() { set_cloexec(&p, fd as u64, true); }
                 } else {
-                    let _ = p.handles.lock().remove(fd as u64);
+                    if let Ok(h) = p.handles.lock().remove(fd as u64) { release_file_flock(h); }
                     set_cloexec(&p, fd as u64, false);
                 }
             }
@@ -651,22 +655,34 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
             let Object::File(file) = h.obj else { return Err(EINVAL); };
             if file.node.readonly || (p.uid != 0 && p.uid != file.node.uid) { return Err(EPERM); }
-            if !file.node.is_symlink() { *file.node.mode.lock() = (a1 as u16) & 0o777; }
+            if !file.node.is_symlink() {
+                *file.node.mode.lock() = (a1 as u16) & 0o777;
+                fs::DIRTY.fetch_add(1, Ordering::Relaxed);
+            }
             Ok(0)
         }
         74 | 75 => { // fsync / fdatasync
             let h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
-            if !matches!(h.obj, Object::File(_)) { return Err(EINVAL); }
-            Ok(0)
+            let Object::File(ref file) = h.obj else { return Err(EINVAL); };
+            if file.path.starts_with("/memfd:") { return Ok(0); }
+            persist_sync()
         }
         280 => { // utimensat(dirfd, pathname, times[2], flags)
             if a3 & !AT_SYMLINK_NOFOLLOW != 0 { return Err(EINVAL); }
             const UTIME_NOW: u64 = 0x3fff_ffff; const UTIME_OMIT: u64 = 0x3fff_fffe;
+            let mut new_mtime: Option<u64> = if a2 == 0 { Some(crate::drivers::rtc::unix_now().unwrap_or(0)) } else { None };
             if a2 != 0 {
                 let b = copy_in(&p, a2, 32)?;
                 for i in [0usize, 16] {
                     let ns = u64::from_le_bytes(b[i + 8..i + 16].try_into().unwrap());
                     if ns >= 1_000_000_000 && ns != UTIME_NOW && ns != UTIME_OMIT { return Err(EINVAL); }
+                }
+                let mtime_ns = u64::from_le_bytes(b[24..32].try_into().unwrap());
+                if mtime_ns == UTIME_NOW {
+                    new_mtime = Some(crate::drivers::rtc::unix_now().unwrap_or(0));
+                } else if mtime_ns != UTIME_OMIT {
+                    let sec = i64::from_le_bytes(b[16..24].try_into().unwrap());
+                    new_mtime = Some(sec.max(0) as u64);
                 }
             }
             let node = if a1 == 0 {
@@ -679,6 +695,10 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             };
             if node.readonly { return Err(EPERM); }
             if p.uid != 0 && p.uid != node.uid { return Err(EPERM); }
+            if let Some(ts) = new_mtime {
+                node.set_mtime(ts);
+                fs::DIRTY.fetch_add(1, Ordering::Relaxed);
+            }
             Ok(0)
         }
         326 => { // copy_file_range(fd_in, off_in, fd_out, off_out, len, flags)
@@ -688,22 +708,28 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let (Object::File(in_f), Object::File(out_f)) = (in_h.obj, out_h.obj) else { return Err(EINVAL); };
             if in_f.node.is_dir() || out_f.node.is_dir() { return Err(-21); } // EISDIR
             if !out_f.writable { return Err(EBADF); }
-            let want = a4.min(MAX_IO) as usize;
-            if want == 0 { return Ok(0); }
             let in_off = if a1 != 0 {
                 let v = i64::from_le_bytes(copy_in(&p, a1, 8)?[..8].try_into().unwrap());
                 if v < 0 { return Err(EINVAL); }
+                copy_out(&p, a1, &v.to_le_bytes())?;
                 Some(v)
             } else { None };
             let out_off = if a3 != 0 {
                 let v = i64::from_le_bytes(copy_in(&p, a3, 8)?[..8].try_into().unwrap());
                 if v < 0 { return Err(EINVAL); }
+                copy_out(&p, a3, &v.to_le_bytes())?;
                 Some(v)
             } else { None };
-            let data = match in_off {
-                Some(off) => pread(&in_f, off as u64, want)?,
-                None => in_f.read(want).map_err(|e| e.errno())?,
-            };
+            let want = a4.min(MAX_IO) as usize;
+            if want == 0 { return Ok(0); }
+            let in_pos = in_off.map(|v| v as u64).unwrap_or_else(|| *in_f.pos.lock() as u64);
+            let out_pos = out_off.map(|v| v as u64).unwrap_or_else(|| *out_f.pos.lock() as u64);
+            if Arc::ptr_eq(&in_f.node, &out_f.node) {
+                let in_end = in_pos.saturating_add(want as u64);
+                let out_end = out_pos.saturating_add(want as u64);
+                if in_pos < out_end && out_pos < in_end { return Err(EINVAL); }
+            }
+            let data = pread(&in_f, in_pos, want)?;
             if data.is_empty() { return Ok(0); }
             let written = match out_off {
                 Some(off) => {
@@ -719,6 +745,8 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             if let Some(off) = in_off {
                 let next = off.checked_add(written as i64).ok_or(EINVAL)?;
                 copy_out(&p, a1, &next.to_le_bytes())?;
+            } else {
+                *in_f.pos.lock() = (in_pos as usize).saturating_add(written);
             }
             Ok(written as u64)
         }
@@ -925,7 +953,8 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         32 => { let fd = { let mut t = p.handles.lock(); let h = t.get(a0 as u32 as u64, 0).map_err(|_| EBADF)?; t.insert(h)? }; with(&p, |s| s.cloexec(fd, false)); Ok(fd) }
         33 | 292 => { let (a0, a1, a2) = (a0 as u32 as u64, a1 as u32 as u64, a2 as u32 as u64); if n == 292 && (a0 == a1 || a2 & !0x80000 != 0) { return Err(EINVAL); }
             if a1 >= process::MAX_HANDLES as u64 { return Err(EBADF); }
-            let fd = { let mut t = p.handles.lock(); let h = t.get(a0, 0).map_err(|_| EBADF)?; if a0 == a1 { return Ok(a1); } t.insert_at(a1, h)? };
+            let (fd, old) = { let mut t = p.handles.lock(); let h = t.get(a0, 0).map_err(|_| EBADF)?; if a0 == a1 { return Ok(a1); } let old = t.remove(a1).ok(); (t.insert_at(a1, h)?, old) };
+            if let Some(old) = old { release_file_flock(old); }
             with(&p, |s| s.cloexec(fd, n == 292 && a2 & 0x80000 != 0)); Ok(fd) }
         35 | 230 => { // nanosleep / clock_nanosleep
             let (clock, flags, req, rem) = if n == 35 { (1, 0, a0, a1) } else { (a0 as u32 as u64, a1 as u32 as u64, a2, a3) };
@@ -966,13 +995,22 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         231 => { crate::console::set_raw(false); crate::syscall::kill_siblings_and_exit(p, (a0 & 0xff) as i64) },
         63 => { copy_out(&p, a0, &abi::utsname("hkos", "6.1.0-hkos", "#1 HKOS Linux personality"))?; Ok(0) }
         72 => fcntl(&p, a0 as u32 as u64, a1 as u32 as u64, a2),
-        73 => { // flock(fd, operation): validate fd and operation; advisory locks are not enforced yet.
-            let _h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
+        73 => { // flock(fd, operation)
+            let h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
+            let Object::File(file) = h.obj else { return Err(EINVAL); };
             let op = a1 as u32;
             if op & !0xf != 0 { return Err(EINVAL); }
-            match op & !4 {
-                1 | 2 | 8 => Ok(0), // LOCK_SH / LOCK_EX / LOCK_UN (single-node advisory)
-                _ => Err(EINVAL),
+            let owner_id = Arc::as_ptr(&file) as u64;
+            let nonblock = op & 4 != 0;
+            loop {
+                match fs::flock_op(&file.node, owner_id, op) {
+                    Ok(()) => return Ok(0),
+                    Err(e) if e == EAGAIN && !nonblock => {
+                        if sched::pending_signals() != 0 { return Err(-4); }
+                        sched::yield_now();
+                    }
+                    Err(e) => return Err(e),
+                }
             }
         }
         79 => { let c = with(&p, |s| s.cwd.clone()); if (c.len() + 1) as u64 > a1 { return Err(ERANGE); } let mut b = c.into_bytes(); b.push(0); copy_out(&p, a0, &b)?; Ok(b.len() as u64) }
@@ -981,7 +1019,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let path = if n == 89 { path_at_nofollow(&p, AT_FDCWD as u64, a0)? } else { path_at_nofollow(&p, a0, a1)? };
             let (buf, sz) = if n == 89 { (a1, a2) } else { (a2, a3) };
             if sz == 0 || sz > i32::MAX as u64 { return Err(EINVAL); }
-            let t = if crate::linux_proc::is_proc(&path) { crate::linux_proc::link(&p, &path) } else { lookup_node(&p, &path)?.link_target() };
+            let t = if crate::linux_proc::is_proc(&path) { crate::linux_proc::link(&p, &path)? } else { lookup_node(&p, &path)?.link_target() };
             let t = t.ok_or_else(|| if lookup_node(&p, &path).is_ok() { EINVAL } else { ENOENT })?;
             let b = &t.as_bytes()[..t.len().min(sz as usize)]; copy_out(&p, buf, b)?; Ok(b.len() as u64)
         }
@@ -1186,18 +1224,19 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         }
         92 | 94 => { // chown / lchown
             let path = if n == 92 { path_at(&p, AT_FDCWD as u64, a0)? } else { path_at_nofollow(&p, AT_FDCWD as u64, a0)? };
-            fs::stat_as(&path, p.uid, p.gid).map_err(|e| e.errno())?;
-            Ok(0)
+            let node = lookup_node(&p, &path)?;
+            chown_node(&p, &node, a1 as u32, a2 as u32)
         }
         93 => { // fchown
-            let _h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
-            Ok(0)
+            let h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
+            let Object::File(ref file) = h.obj else { return Err(EINVAL); };
+            chown_node(&p, &file.node, a1 as u32, a2 as u32)
         }
         260 => { // fchownat
             if a4 & !AT_SYMLINK_NOFOLLOW != 0 { return Err(EINVAL); }
             let path = if a4 & AT_SYMLINK_NOFOLLOW != 0 { path_at_nofollow(&p, a0, a1)? } else { path_at(&p, a0, a1)? };
-            fs::stat_as(&path, p.uid, p.gid).map_err(|e| e.errno())?;
-            Ok(0)
+            let node = lookup_node(&p, &path)?;
+            chown_node(&p, &node, a2 as u32, a3 as u32)
         }
         98 => { // getrusage(who, usage)
             if !matches!(a0 as i32, 0 | -1 | 1) { return Err(EINVAL); }
@@ -1208,14 +1247,47 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             if a0 != 0 { copy_out(&p, a0, &[0u8; 32])?; }
             Ok(crate::time::uptime_ms() / 10)
         }
-        149 | 150 | 151 | 152 => Ok(0), // mlock / munlock / mlockall / munlockall
-        162 => Ok(0), // sync
+        149 | 150 => { // mlock / munlock
+            if a1 == 0 {
+                if a0 != 0 && !vmm::in_user(a0) { return Err(ENOMEM); }
+                return Ok(0);
+            }
+            let start = a0 & !4095;
+            let end = a0.checked_add(a1).and_then(|v| v.checked_add(4095)).map(|v| v & !4095).ok_or(EINVAL)?;
+            if !crate::mm::is_user_range(start, end - start) { return Err(ENOMEM); }
+            let space = p.space.lock();
+            let mut cur = start;
+            while cur < end {
+                let Some(vma) = space.find(cur) else { return Err(ENOMEM); };
+                cur = vma.end;
+            }
+            Ok(0)
+        }
+        151 => { // mlockall(flags): MCL_CURRENT 1, MCL_FUTURE 2, MCL_ONFAULT 4
+            if a0 == 0 || a0 & !(1 | 2 | 4) != 0 || (a0 & 4 != 0 && a0 & (1 | 2) == 0) { return Err(EINVAL); }
+            Ok(0)
+        }
+        152 => Ok(0), // munlockall
+        162 => persist_sync(), // sync
         188..=190 => Err(-95), // setxattr / lsetxattr / fsetxattr: EOPNOTSUPP
         191..=193 | 197..=199 => Err(-61), // getxattr / lgetxattr / fgetxattr / removexattr*: ENODATA
         194..=196 => Ok(0), // listxattr / llistxattr / flistxattr
         235 => { // utimes(filename, times)
             let path = path_at(&p, AT_FDCWD as u64, a0)?;
-            fs::stat_as(&path, p.uid, p.gid).map_err(|e| e.errno())?;
+            let node = lookup_node(&p, &path)?;
+            let ts = if a1 != 0 {
+                let b = copy_in(&p, a1, 32)?;
+                let us0 = i64::from_le_bytes(b[8..16].try_into().unwrap());
+                let us1 = i64::from_le_bytes(b[24..32].try_into().unwrap());
+                if !(0..1_000_000).contains(&us0) || !(0..1_000_000).contains(&us1) { return Err(EINVAL); }
+                i64::from_le_bytes(b[16..24].try_into().unwrap()).max(0) as u64
+            } else {
+                crate::drivers::rtc::unix_now().unwrap_or(0)
+            };
+            if node.readonly { return Err(EPERM); }
+            if p.uid != 0 && p.uid != node.uid { return Err(EPERM); }
+            node.set_mtime(ts);
+            fs::DIRTY.fetch_add(1, Ordering::Relaxed);
             Ok(0)
         }
         285 => { // fallocate(fd, mode, offset, len)
@@ -1267,21 +1339,26 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             b[80..82].copy_from_slice(&(sched::user_task_count().min(65535) as u16).to_le_bytes()); b[104..108].copy_from_slice(&1u32.to_le_bytes());
             copy_out(&p, a0, &b)?; Ok(0)
         }
-        137 | 138 => { // statfs / fstatfs: report measured native allocation only
+        137 | 138 => { // statfs / fstatfs: report measured native or foreign allocation
             let path = if n == 137 { let path = path_at(&p, AT_FDCWD as u64, a0)?; fs::stat_as(&path, p.uid, p.gid).map_err(|e| e.errno())?; path } else { let h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?; let Object::File(f) = h.obj else { return Err(ENOSYS); }; f.path.clone() };
-            if path == "/drives" || path.starts_with("/drives/") || path == "/mnt" || path.starts_with("/mnt/") { return Err(ENOSYS); }
-            let (total, free, kind) = if let Some((used,total)) = crate::fs::persist::usage() {
-                (total, total.saturating_sub(used), 0x484b_4653u64)
+            let (total, free, avail, kind) = if path == "/drives" || path.starts_with("/drives/") || path == "/mnt" || path.starts_with("/mnt/") {
+                let (total_bytes, _used_bytes, free_bytes) = crate::fs::foreign::volume_usage(&path).ok_or(ENOSYS)?;
+                let total = total_bytes / 4096;
+                let free = free_bytes / 4096;
+                (total, free, free, 0x4d44u64)
+            } else if let Some((used, total)) = crate::fs::persist::usage() {
+                let free = total.saturating_sub(used);
+                (total, free, free.min(fs::quota_available(p.uid) / 4096), 0x484b_4653u64)
             } else if !crate::fs::persist::mounted() {
                 // Live namespace is RAM-backed. Report conservative writable capacity,
                 // respecting the allocation guard rather than claiming all RAM is free.
                 let st = crate::mm::frame::stats();
                 let total = (st.total as u64).saturating_sub(32768) / 2;
-                let free = (st.free as u64).saturating_sub(32768) / 2;
-                (total, free.min(total), 0x0102_1994u64)
+                let free = ((st.free as u64).saturating_sub(32768) / 2).min(total);
+                (total, free, free.min(fs::quota_available(p.uid) / 4096), 0x0102_1994u64)
             } else { return Err(EAGAIN); };
             let mut b = [0u8; 120]; b[..8].copy_from_slice(&kind.to_le_bytes()); b[8..16].copy_from_slice(&4096u64.to_le_bytes());
-            b[16..24].copy_from_slice(&total.to_le_bytes()); b[24..32].copy_from_slice(&free.to_le_bytes()); b[32..40].copy_from_slice(&free.min(fs::quota_available(p.uid)/4096).to_le_bytes());
+            b[16..24].copy_from_slice(&total.to_le_bytes()); b[24..32].copy_from_slice(&free.to_le_bytes()); b[32..40].copy_from_slice(&avail.to_le_bytes());
             b[64..72].copy_from_slice(&255u64.to_le_bytes()); b[72..80].copy_from_slice(&4096u64.to_le_bytes()); copy_out(&p, a1, &b)?; Ok(0)
         }
         62 | 200 | 234 => { // kill / tkill / tgkill (thread targets are delivered to their process)
@@ -1431,7 +1508,10 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         319 => { // memfd_create(name, flags): MFD_CLOEXEC 1, MFD_ALLOW_SEALING 2
             if a1 & !(1 | 2 | 4) != 0 { return Err(EINVAL); }
             let name = user_cstr(&p, a0)?; if name.len() > 249 { return Err(EINVAL); }
-            let file = Arc::new(fs::OpenFile { node: fs::anon_file(), pos: crate::sync::SpinLock::new(0), writable: true, path: alloc::format!("/memfd:{} (deleted)", name), caller_uid: p.uid });
+            let node = fs::anon_file();
+            node.enable_sealing();
+            if a1 & 2 == 0 { let _ = node.add_seals(fs::F_SEAL_SEAL); }
+            let file = Arc::new(fs::OpenFile { node, pos: crate::sync::SpinLock::new(0), writable: true, path: alloc::format!("/memfd:{} (deleted)", name), caller_uid: p.uid });
             let fd = p.handles.lock().insert(process::Handle { obj: Object::File(file), rights: RIGHT_READ | RIGHT_WRITE | process::RIGHT_DUP | process::RIGHT_TRANSFER })?;
             with(&p, |s| s.cloexec(fd, a1 & 1 != 0)); Ok(fd)
         }
@@ -1619,8 +1699,16 @@ fn fcntl(p: &Process, fd: u64, cmd: u64, arg: u64) -> Result<u64, i64> {
         3 => { let nb = match &h.obj { Object::Pipe(e) if e.nonblock.load(Ordering::Relaxed) => 0x800, Object::Socket(s) if s.nonblock.load(Ordering::Relaxed) => 0x800, Object::Special(s) if s.nonblock().load(Ordering::Relaxed) => 0x800, _ => 0 };
             Ok(nb | match (h.rights & RIGHT_READ != 0, h.rights & RIGHT_WRITE != 0) { (true, true) => 2, (false, true) => 1, _ => 0 }) }
         4 => { match &h.obj { Object::Pipe(e) => e.nonblock.store(arg & 0x800 != 0, Ordering::Relaxed), Object::Socket(s) => s.nonblock.store(arg & 0x800 != 0, Ordering::Relaxed), Object::Special(s) => s.nonblock().store(arg & 0x800 != 0, Ordering::Relaxed), _ => {} } Ok(0) }
-        1033 => Err(EINVAL), // F_ADD_SEALS: never claim seals are enforced when they are not
-        1034 => Err(EINVAL), // F_GET_SEALS: sealing is not implemented
+        1033 => { // F_ADD_SEALS
+            let Object::File(ref file) = h.obj else { return Err(EINVAL); };
+            if h.rights & RIGHT_WRITE == 0 || !file.writable { return Err(EPERM); }
+            file.node.add_seals(arg as u32).map_err(|e| e.errno())?;
+            Ok(0)
+        }
+        1034 => { // F_GET_SEALS
+            let Object::File(ref file) = h.obj else { return Err(EINVAL); };
+            file.node.get_seals().map(|s| s as u64).ok_or(EINVAL)
+        }
         _ => Err(EINVAL),
     }
 }
@@ -1652,7 +1740,43 @@ fn getdents(p: &Process, fd: u64, buf: u64, cap: u64) -> Result<u64, i64> {
 }
 
 fn statx_node(f: &Arc<fs::Node>) -> [u8; 256] {
-    abi::statx_bytes(node_ino(f), node_mode(f), f.uid, f.gid, f.size() as u64, 0, crate::drivers::rtc::unix_now().unwrap_or(0))
+    abi::statx_bytes(node_ino(f), node_mode(f), f.uid, f.gid, f.size() as u64, 0, f.mtime())
+}
+
+fn release_file_flock(h: Handle) {
+    if let Object::File(file) = h.obj {
+        let owner_id = Arc::as_ptr(&file) as u64;
+        if Arc::strong_count(&file) == 1 {
+            drop(file);
+            fs::flock_release_owner(owner_id);
+        }
+    }
+}
+
+fn persist_sync() -> Result<u64, i64> {
+    if !crate::fs::persist::mounted() { return Ok(0); }
+    crate::fs::persist::sync().map(|_| 0).map_err(|e| {
+        crate::kprintln!("HKOS_SYNC_FAILED: {}", e);
+        match e {
+            "disk full" => -28,
+            "no volume" => -19,
+            "transaction too large" => -27,
+            "path conflict" => -17,
+            "not a directory" => -20,
+            "is a directory" => -21,
+            "path missing" => -2,
+            "invalid storage operation" => -22,
+            "unsafe package index" => -1,
+            "filesystem corrupt" => -117,
+            _ => -5,
+        }
+    })
+}
+
+fn chown_node(p: &Process, node: &fs::Node, uid: u32, gid: u32) -> Result<u64, i64> {
+    if p.uid != 0 { return Err(EPERM); }
+    if (uid != u32::MAX && uid != node.uid) || (gid != u32::MAX && gid != node.gid) { return Err(-95); }
+    Ok(0)
 }
 
 /// Zero and futex-wake the thread's CLONE_CHILD_CLEARTID word (pthread_join relies on it).

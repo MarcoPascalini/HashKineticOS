@@ -8,18 +8,32 @@ use hkos_kernel::desktop_entry::{self as de, Entry};
 pub const DIRS: [&str; 2] = ["/usr/share/applications", "/usr/local/share/applications"];
 const BIN: [&str; 5] = ["/usr/bin", "/bin", "/usr/games", "/usr/local/bin", "/usr/sbin"];
 pub const ICON_LIST: usize = 24; pub const ICON_TILE: usize = 42;
+const HASH_CAP: usize = 8192;
 pub struct LApp { pub entry: Entry, pub section: usize, pub color: u32, pub icon_list: Option<Vec<u32>>, pub icon_tile: Option<Vec<u32>> }
-struct Cache { sig: Vec<(String, usize)>, apps: Vec<LApp> }
+struct Cache { sig: Vec<(String, usize, u64)>, apps: Vec<LApp> }
 static CACHE: SpinLock<Cache> = SpinLock::new(Cache { sig: Vec::new(), apps: Vec::new() });
 
-/// Rescan when the set of .desktop files changed (names or sizes), e.g. after `hk` installs a package.
+fn fnv1a_bounded(bytes: &[u8]) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    for &b in &bytes[..bytes.len().min(HASH_CAP)] {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Rescan when the set of .desktop files changed (names, sizes, or bounded content hash), e.g. after `hk` installs a package.
 pub fn refresh() {
-    let mut sig = Vec::new();
-    for d in DIRS { for (n, dir, sz) in crate::fs::list(d).unwrap_or_default() { if !dir && n.ends_with(".desktop") { sig.push((format!("{}/{}", d, n), sz)); } } }
-    sig.sort(); sig.truncate(512);
+    let mut entries = Vec::new();
+    for d in DIRS { for (n, dir, sz) in crate::fs::list(d).unwrap_or_default() { if !dir && n.ends_with(".desktop") { entries.push((format!("{}/{}", d, n), sz)); } } }
+    entries.sort(); entries.truncate(512);
+    let sig: Vec<(String, usize, u64)> = entries.into_iter().map(|(path, sz)| {
+        let hash = crate::fs::open(&path, 0).and_then(|f| f.read(HASH_CAP)).map(|b| fnv1a_bounded(&b)).unwrap_or(0);
+        (path, sz, hash)
+    }).collect();
     if CACHE.lock().sig == sig { return; }
     let mut apps: Vec<LApp> = Vec::new();
-    for (path, _) in &sig {
+    for (path, _, _) in &sig {
         let id = path.rsplit('/').next().unwrap_or("").trim_end_matches(".desktop");
         if apps.iter().any(|a| a.entry.id == id) { continue; } // /usr/share wins over /usr/local
         let Ok(raw) = crate::fs::read_all(path) else { continue };
@@ -43,11 +57,28 @@ fn resolve(cmd: &str) -> Option<String> {
     if cmd.contains('/') { return None; }
     BIN.iter().map(|d| format!("{}/{}", d, cmd)).find(|p| crate::fs::lookup(p).is_ok())
 }
-/// Starts the entry as the signed-in user. Returns the program name or a readable reason.
+fn push_shell_arg(out: &mut String, arg: &str) {
+    if !out.is_empty() { out.push(' '); }
+    out.push('\'');
+    for ch in arg.chars() {
+        if ch == '\'' { out.push_str("'\\''"); } else { out.push(ch); }
+    }
+    out.push('\'');
+}
+/// Starts the entry as the signed-in user. Returns the program name and pid (0 when started in Terminal).
 pub fn launch(i: usize) -> Result<(String, u64), String> {
-    let (name, argv) = with(|a| a.get(i).map(|x| (x.entry.name.clone(), x.entry.exec.clone()))).ok_or_else(|| String::from("This app is no longer installed."))?;
-    let path = resolve(&argv[0]).ok_or_else(|| format!("{} is missing its program file.", argv[0]))?;
+    let (name, argv, terminal) = with(|a| a.get(i).map(|x| (x.entry.name.clone(), x.entry.expand_exec(&[]), x.entry.terminal))).ok_or_else(|| String::from("This app is no longer installed."))?;
+    let cmd = argv.first().ok_or_else(|| String::from("This app has no start command."))?;
+    let path = resolve(cmd).ok_or_else(|| format!("{} is missing its program file.", cmd))?;
+    if terminal {
+        let mut line = String::new();
+        push_shell_arg(&mut line, &path);
+        for a in &argv[1..] { push_shell_arg(&mut line, a); }
+        line.push('\n');
+        crate::console::input_sequence(line.as_bytes());
+        return Ok((name, 0));
+    }
     let mut args = String::new();
-    for a in &argv[1..] { if a.contains('\'') { return Err(String::from("This app's start command is not supported.")); } args.push('\''); args.push_str(a); args.push_str("' "); }
+    for a in &argv[1..] { push_shell_arg(&mut args, a); }
     crate::process::spawn(&path, args.as_bytes(), 0).map(|pid| (name, pid)).map_err(|e| format!("Could not start {} (error {}).", path, -e))
 }

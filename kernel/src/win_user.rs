@@ -25,6 +25,13 @@ pub static GENERATION: AtomicU64 = AtomicU64::new(0);
 const RESIZE_MARK: u64 = 0xD35C_0000;
 const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400; const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410; const ERROR_CANNOT_FIND_WND_CLASS: u32 = 1407;
 const BUILTIN: [&str; 3] = ["button", "static", "edit"];
+const WM_GETTEXT: u32 = 0x000D;
+const WM_GETTEXTLENGTH: u32 = 0x000E;
+const EM_GETSEL: u32 = 0x00B0;
+const EM_SETSEL: u32 = 0x00B1;
+const EN_CHANGE: u32 = 0x0300;
+const ES_PASSWORD: u32 = 0x0020;
+const ES_READONLY: u32 = 0x0800;
 
 // ---- Desktop side ----------------------------------------------------------------------------------
 pub fn list() -> Vec<(u64, u64, String, i32, i32)> { SHOWN.lock().iter().map(|(k, s)| (k.0, k.1, s.title.clone(), s.w, s.h)).collect() }
@@ -111,7 +118,26 @@ fn render_control(s: &mut w::State, hwnd: u64) {
     let mut c = Canvas::new(0, 0); c.buf = core::mem::take(&mut win.surface); c.w = ww as usize; c.h = wh as usize; c.reset_clip();
     match cls.as_str() {
         "button" => { c.fill(0, 0, ww, wh, 0xF4F6FA); c.fill_rounded(0, 0, ww, wh, [6; 4], 0x3B82F6, 255); let tw = tx::measure(&title, Face::Semibold, 13); tx::draw(&mut c, (ww - tw) / 2, (wh - tx::line_h(Face::Semibold, 13)) / 2, &title, Face::Semibold, 13, 0xFFFFFF); }
-        "edit" => { c.fill(0, 0, ww, wh, 0xFFFFFF); c.rect(0, 0, ww, wh, 0x94A3B8); tx::draw_fit(&mut c, 6, (wh - tx::line_h(Face::Regular, 13)) / 2, &title, Face::Regular, 13, 0x111827, ww - 12); }
+        "edit" => {
+            let masked;
+            let shown = if win.style & ES_PASSWORD != 0 {
+                masked = "*".repeat(title.chars().count());
+                masked.as_str()
+            } else {
+                title.as_str()
+            };
+            let focused = s.gui.focus == hwnd;
+            let caret = s.edit_sel.get(&hwnd).map(|&(_, e)| e).unwrap_or_else(|| shown.chars().count()).min(shown.chars().count());
+            c.fill(0, 0, ww, wh, 0xFFFFFF);
+            c.rect(0, 0, ww, wh, if focused { 0x3B82F6 } else { 0x94A3B8 });
+            let ty = (wh - tx::line_h(Face::Regular, 13)) / 2;
+            tx::draw_fit(&mut c, 6, ty, shown, Face::Regular, 13, 0x111827, ww - 12);
+            if focused && wh > 8 {
+                let prefix: String = shown.chars().take(caret).collect();
+                let cx = 6 + tx::measure(&prefix, Face::Regular, 13);
+                if cx < ww - 6 { c.fill(cx, 4, 1, wh - 8, 0x111827); }
+            }
+        }
         _ => { c.fill(0, 0, ww, wh, g::sys_color(15)); tx::draw_wrapped(&mut c, 0, 0, ww, wh, &title, Face::Regular, 13, 0x111827); }
     }
     let win = s.gui.wins.get_mut(&hwnd).unwrap(); win.surface = core::mem::take(&mut c.buf); win.generation += 1; win.invalid = false; let _ = hdc;
@@ -164,20 +190,134 @@ fn destroy(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64) -> Result<u64, i64> {
     with(p, |s| for h in &order { if let Some(x) = s.gui.wins.get_mut(h) { x.visible = false; } }); publish(p);
     w::run(p, f, Cont::new(f, steps, Finish::Destroy(order)))
 }
-pub(crate) fn destroy_done(p: &Process, list: &[u64]) { with(p, |s| s.gui.remove(list)); publish(p); }
+pub(crate) fn destroy_done(p: &Process, list: &[u64]) {
+    with(p, |s| { for h in list { s.edit_sel.remove(h); } s.gui.remove(list); });
+    publish(p);
+}
 pub(crate) fn create_done(p: &Process, h: u64, last: u64) -> u64 {
     if last as i64 == -1 { with(p, |s| { s.gui.remove(&[h]); }); crate::sched::set_win_last_error(1400); return 0; }
     with(p, |s| { if let Some(x) = s.gui.wins.get(&h) { let lp = g::make_lparam(x.w, x.h); s.gui.post(Msg { hwnd: h, message: g::WM_SIZE, lparam: lp, ..Msg::default() }); } });
     crate::kprintln!("HKOS_WIN_WINDOW pid={} hwnd={:#x} title=\"{}\"", p.pid, h, with(p, |s| s.gui.wins.get(&h).map(|x| x.title.clone()).unwrap_or_default()));
     publish(p); h
 }
-fn def_proc(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, _wp: u64, lp: u64, wide: bool) -> Result<u64, i64> {
+fn edit_replace(s: &str, start: usize, end: usize, insert: &str) -> String {
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i == start { out.push_str(insert); }
+        if i < start || i >= end { out.push(ch); }
+    }
+    if start >= s.chars().count() { out.push_str(insert); }
+    out
+}
+fn edit_sel_clamped(s: &w::State, hwnd: u64, len: usize) -> (usize, usize) {
+    let (a, b) = s.edit_sel.get(&hwnd).copied().unwrap_or((len, len));
+    let (a, b) = (a.min(len), b.min(len));
+    if a <= b { (a, b) } else { (b, a) }
+}
+fn edit_notify_change(s: &mut w::State, hwnd: u64, parent: u64, id: u64) {
+    if parent != 0 {
+        s.gui.post(Msg { hwnd: parent, message: g::WM_COMMAND, wparam: ((EN_CHANGE as u64) << 16) | (id & 0xFFFF), lparam: hwnd, time: now(), ..Msg::default() });
+    }
+}
+fn edit_apply_change(p: &Process, hwnd: u64, new_title: String, caret: usize) {
+    with(p, |s| {
+        let Some((parent, id)) = s.gui.wins.get_mut(&hwnd).map(|x| { x.title = new_title; x.generation += 1; (x.parent, x.id) }) else { return };
+        s.edit_sel.insert(hwnd, (caret, caret));
+        edit_notify_change(s, hwnd, parent, id);
+        render_control(s, hwnd);
+    });
+    publish(p);
+}
+fn edit_char(p: &Process, hwnd: u64, wp: u64) {
+    let Some((title, style)) = with(p, |s| s.gui.wins.get(&hwnd).filter(|x| x.class.eq_ignore_ascii_case("edit")).map(|x| (x.title.clone(), x.style))) else { return };
+    if style & ES_READONLY != 0 { return; }
+    let len = title.chars().count();
+    let (st, en) = with(p, |s| edit_sel_clamped(s, hwnd, len));
+    if wp == 8 {
+        if st != en { edit_apply_change(p, hwnd, edit_replace(&title, st, en, ""), st); }
+        else if st > 0 { edit_apply_change(p, hwnd, edit_replace(&title, st - 1, st, ""), st - 1); }
+    } else if let Some(ch) = char::from_u32(wp as u32).filter(|&c| c >= ' ' && c != '\x7f') {
+        let mut buf = [0u8; 4];
+        let ins = ch.encode_utf8(&mut buf);
+        edit_apply_change(p, hwnd, edit_replace(&title, st, en, ins), st + 1);
+    }
+}
+fn edit_keydown(p: &Process, hwnd: u64, wp: u64) {
+    let Some((title, style)) = with(p, |s| s.gui.wins.get(&hwnd).filter(|x| x.class.eq_ignore_ascii_case("edit")).map(|x| (x.title.clone(), x.style))) else { return };
+    let len = title.chars().count();
+    let (st, en) = with(p, |s| edit_sel_clamped(s, hwnd, len));
+    let new_caret = match wp as u32 {
+        0x25 => Some(if st != en { st } else { st.saturating_sub(1) }), // VK_LEFT
+        0x27 => Some(if st != en { en } else { (en + 1).min(len) }),     // VK_RIGHT
+        0x24 => Some(0),                                                // VK_HOME
+        0x23 => Some(len),                                              // VK_END
+        0x2E if style & ES_READONLY == 0 => {                           // VK_DELETE
+            if st != en { edit_apply_change(p, hwnd, edit_replace(&title, st, en, ""), st); }
+            else if st < len { edit_apply_change(p, hwnd, edit_replace(&title, st, st + 1, ""), st); }
+            return;
+        }
+        _ => None,
+    };
+    if let Some(c) = new_caret {
+        with(p, |s| { s.edit_sel.insert(hwnd, (c, c)); render_control(s, hwnd); });
+        publish(p);
+    }
+}
+
+fn def_proc(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, lp: u64, wide: bool) -> Result<u64, i64> {
     match msg {
         g::WM_CLOSE => { destroy(p, f, hwnd)?; Ok(0) }
         g::WM_PAINT => { with(p, |s| { let builtin = s.gui.wins.get(&hwnd).is_some_and(|x| x.wndproc == 0); if builtin { render_control(s, hwnd); } else { s.gui.begin_paint(hwnd); } }); publish(p); Ok(0) }
         g::WM_ERASEBKGND => Ok(1),
         g::WM_NCCREATE => Ok(1),
-        g::WM_SETTEXT => { let t = if lp == 0 { String::new() } else { cstr(p, lp, wide)? }; with(p, |s| { if let Some(x) = s.gui.wins.get_mut(&hwnd) { x.title = t; x.generation += 1; if x.wndproc == 0 { render_control(s, hwnd); } } }); publish(p); Ok(1) }
+        g::WM_SETTEXT => {
+            let t = if lp == 0 { String::new() } else { cstr(p, lp, wide)? };
+            let end = t.chars().count();
+            with(p, |s| {
+                if let Some(x) = s.gui.wins.get_mut(&hwnd) {
+                    let (is_edit, parent, id, builtin) = (x.class.eq_ignore_ascii_case("edit"), x.parent, x.id, x.wndproc == 0);
+                    x.title = t; x.generation += 1;
+                    if is_edit { s.edit_sel.insert(hwnd, (end, end)); edit_notify_change(s, hwnd, parent, id); }
+                    if builtin { render_control(s, hwnd); }
+                }
+            });
+            publish(p); Ok(1)
+        }
+        WM_GETTEXT => {
+            let cap = wp as u32 as u64;
+            if cap == 0 || lp == 0 { return Ok(0); }
+            let t = with(p, |s| s.gui.wins.get(&hwnd).map(|x| x.title.clone())).unwrap_or_default();
+            let t: String = t.chars().take(cap as usize - 1).collect();
+            match w::put_str(p, lp, cap, &t, wide)? { Ok(n) => Ok(n), Err(_) => Ok(0) }
+        }
+        WM_GETTEXTLENGTH => Ok(with(p, |s| s.gui.wins.get(&hwnd).map(|x| if wide { x.title.encode_utf16().count() } else { x.title.len() })).unwrap_or(0) as u64),
+        EM_GETSEL => {
+            let Some((st, en)) = with(p, |s| s.gui.wins.get(&hwnd).filter(|x| x.class.eq_ignore_ascii_case("edit")).map(|x| edit_sel_clamped(s, hwnd, x.title.chars().count()))) else { return Ok(0) };
+            if wp != 0 { put32(p, wp, st as u32)?; }
+            if lp != 0 { put32(p, lp, en as u32)?; }
+            Ok((((en as u64) & 0xFFFF) << 16) | ((st as u64) & 0xFFFF))
+        }
+        EM_SETSEL => {
+            let ok = with(p, |s| {
+                let Some(len) = s.gui.wins.get(&hwnd).filter(|x| x.class.eq_ignore_ascii_case("edit")).map(|x| x.title.chars().count()) else { return false };
+                let (s_raw, e_raw) = (wp as u32 as i32, lp as u32 as i32);
+                let sel = if s_raw == -1 {
+                    let cur = edit_sel_clamped(s, hwnd, len).1;
+                    (cur, cur)
+                } else {
+                    let a = (s_raw.max(0) as usize).min(len);
+                    let b = if e_raw == -1 { len } else { (e_raw.max(0) as usize).min(len) };
+                    if a <= b { (a, b) } else { (b, a) }
+                };
+                s.edit_sel.insert(hwnd, sel);
+                render_control(s, hwnd);
+                true
+            });
+            if ok { publish(p); }
+            Ok(ok as u64)
+        }
+        g::WM_CHAR => { edit_char(p, hwnd, wp); Ok(0) }
+        g::WM_KEYDOWN => { edit_keydown(p, hwnd, wp); Ok(0) }
         _ => Ok(0),
     }
 }

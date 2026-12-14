@@ -20,6 +20,16 @@ impl Disk {
     pub fn serial(&self) -> String { match self { Disk::Ahci(p) => p.serial.clone(), Disk::Nvme(n) => n.serial.clone(), Disk::Usb(_) | Disk::Removed(_) => String::new() } }
     pub fn flush(&mut self) -> bool { match self { Disk::Ahci(p) => p.flush(), Disk::Nvme(n) => n.flush(), Disk::Usb(u) => u.flush(), Disk::Removed(_) => false } }
     pub fn describe(&self) -> String { match self { Disk::Ahci(p) => alloc::format!("SATA  {} MiB  {}", p.sectors / 2048, p.model), Disk::Nvme(n) => alloc::format!("NVMe  {} MiB  {}", n.sectors / 2048, n.model), Disk::Usb(u) => alloc::format!("USB   {} MiB  {}", u.sectors / 2048, u.model), Disk::Removed(m) => alloc::format!("removed  {}", m) } }
+    pub fn medium_kind(&self) -> hkos_kernel::drive_letters::MediumKind {
+        match self {
+            Disk::Usb(_) => hkos_kernel::drive_letters::MediumKind::Removable,
+            Disk::Ahci(_) | Disk::Nvme(_) => hkos_kernel::drive_letters::MediumKind::Fixed,
+            Disk::Removed(_) => hkos_kernel::drive_letters::MediumKind::Unknown,
+        }
+    }
+}
+pub fn disk_medium(disk: usize) -> hkos_kernel::drive_letters::MediumKind {
+    DISKS.lock().get(disk).map_or(hkos_kernel::drive_letters::MediumKind::Unknown, |d| d.lock().medium_kind())
 }
 pub static DISKS: SpinLock<Vec<SpinLock<Disk>>> = SpinLock::new(Vec::new());
 pub fn init() -> usize {

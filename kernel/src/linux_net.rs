@@ -12,27 +12,97 @@ use crate::sched;
 use crate::sync::SpinLock;
 use crate::syscall::{copy_in, copy_out, EAGAIN, EBADF, EINVAL};
 use alloc::{collections::{BTreeMap, VecDeque}, string::String, sync::Arc, vec, vec::Vec};
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use hkos_kernel::linux_abi::{self as abi, SockAddr};
 use hkos_kernel::net6::Addr;
 
 const ENOTSOCK: i64 = -88; const EAFNOSUPPORT: i64 = -97; const EPROTONOSUPPORT: i64 = -93; const EOPNOTSUPP: i64 = -95;
 const EADDRINUSE: i64 = -98; const ENOTCONN: i64 = -107; const EISCONN: i64 = -106; const ECONNREFUSED: i64 = -111;
 const EDESTADDRREQ: i64 = -89; const ENETUNREACH: i64 = -101; const EMSGSIZE: i64 = -90;
-const MSG_DONTWAIT: u64 = 0x40; const MSG_PEEK: u64 = 2;
+const MSG_PEEK: u64 = 2; const MSG_CTRUNC: u32 = 0x8; const MSG_TRUNC: u32 = 0x20;
+const MSG_DONTWAIT: u64 = 0x40; const MSG_CMSG_CLOEXEC: u64 = 0x4000_0000;
 const SOCK_NONBLOCK: u64 = 0x800; const SOCK_CLOEXEC: u64 = 0x80000;
 const MAX_IO: usize = 1 << 20;
+const MAX_CMSG: usize = 4096;
+const MAX_SCM_RIGHTS: usize = 16;
+const CMSG_QUEUE_CAP: usize = 64;
+const UNIX_MSG_MAX_PACKETS: usize = 64;
+const UNIX_MSG_MAX_BYTES: usize = 256 * 1024;
 
-struct Listener { q: SpinLock<VecDeque<(Arc<PipeEnd>, Arc<PipeEnd>)>>, backlog: usize }
+type CmsgQueue = Arc<SpinLock<VecDeque<Vec<Handle>>>>;
+fn cmsg_pair() -> (CmsgQueue, CmsgQueue) {
+    (Arc::new(SpinLock::new(VecDeque::new())), Arc::new(SpinLock::new(VecDeque::new())))
+}
+
+struct UnixMsgQueue {
+    q: VecDeque<Vec<u8>>,
+    bytes: usize,
+    closed: bool,
+}
+struct UnixMsgEnd {
+    q: Arc<SpinLock<UnixMsgQueue>>,
+    write: bool,
+}
+impl Drop for UnixMsgEnd {
+    fn drop(&mut self) {
+        if self.write {
+            self.q.lock().closed = true;
+        }
+    }
+}
+fn unix_msg_pair() -> ((Arc<UnixMsgEnd>, Arc<UnixMsgEnd>), (Arc<UnixMsgEnd>, Arc<UnixMsgEnd>)) {
+    let q1 = Arc::new(SpinLock::new(UnixMsgQueue { q: VecDeque::new(), bytes: 0, closed: false }));
+    let q2 = Arc::new(SpinLock::new(UnixMsgQueue { q: VecDeque::new(), bytes: 0, closed: false }));
+    (
+        (Arc::new(UnixMsgEnd { q: q1.clone(), write: false }), Arc::new(UnixMsgEnd { q: q2.clone(), write: true })),
+        (Arc::new(UnixMsgEnd { q: q2, write: false }), Arc::new(UnixMsgEnd { q: q1, write: true })),
+    )
+}
+
+struct LoopTcpConn {
+    rx: Arc<PipeEnd>,
+    tx: Arc<PipeEnd>,
+    local: ([u8; 4], u16),
+    peer: ([u8; 4], u16),
+}
+struct LoopTcpListener {
+    bind_ip: Option<[u8; 4]>,
+    port: u16,
+    q: SpinLock<VecDeque<LoopTcpConn>>,
+    backlog: usize,
+}
+static LOOP_TCP_LISTENERS: SpinLock<BTreeMap<u64, Arc<LoopTcpListener>>> = SpinLock::new(BTreeMap::new());
+static NEXT_LOOP_LID: AtomicU64 = AtomicU64::new(1);
+static NEXT_LOOP_PORT: AtomicU16 = AtomicU16::new(0);
+static LOOP_UDP_QUEUES: SpinLock<BTreeMap<u16, (Option<[u8; 4]>, VecDeque<(Addr, u16, Vec<u8>)>)>> = SpinLock::new(BTreeMap::new());
+
+fn alloc_loop_port() -> u16 {
+    49152 + (NEXT_LOOP_PORT.fetch_add(1, Ordering::Relaxed) % 16384)
+}
+fn loop_tcp_port_conflict(bind_ip: Option<[u8; 4]>, port: u16) -> bool {
+    LOOP_TCP_LISTENERS.lock().values().any(|l| {
+        l.port == port && (l.bind_ip.is_none() || bind_ip.is_none() || l.bind_ip == bind_ip)
+    })
+}
+fn loop_udp_ready(port: u16) -> bool {
+    LOOP_UDP_QUEUES.lock().get(&port).is_some_and(|(_, q)| !q.is_empty())
+}
+fn loop_udp_take(port: u16) -> Option<(Addr, u16, Vec<u8>)> {
+    LOOP_UDP_QUEUES.lock().get_mut(&port).and_then(|(_, q)| q.pop_front())
+}
+
+struct Listener { q: SpinLock<VecDeque<(Arc<PipeEnd>, Arc<PipeEnd>, CmsgQueue, CmsgQueue)>>, backlog: usize }
 static NAMES: SpinLock<BTreeMap<String, Arc<Listener>>> = SpinLock::new(BTreeMap::new());
 
 enum St {
     New { bound: Option<SockAddr> },
     Listen { name: String, l: Arc<Listener> },
-    Unix { rx: Option<Arc<PipeEnd>>, tx: Option<Arc<PipeEnd>>, local: Option<String> },
+    Unix { rx: Option<Arc<PipeEnd>>, tx: Option<Arc<PipeEnd>>, rx_cmsg: CmsgQueue, tx_cmsg: CmsgQueue, local: Option<String> },
+    UnixMsg { rx: Option<Arc<UnixMsgEnd>>, tx: Option<Arc<UnixMsgEnd>>, rx_cmsg: CmsgQueue, tx_cmsg: CmsgQueue, local: Option<String> },
     Tcp { owner: u64, id: u64 },
-    TcpListen { owner: u64, lid: u64, port: u16 },
-    Udp { port: u16, peer: Option<(Addr, u16)> },
+    LoopTcp { rx: Option<Arc<PipeEnd>>, tx: Option<Arc<PipeEnd>>, local: ([u8; 4], u16), peer: ([u8; 4], u16) },
+    TcpListen { owner: u64, lid: u64, loop_lid: u64, port: u16, bind_ip: Option<[u8; 4]> },
+    Udp { port: u16, bind_ip: Option<[u8; 4]>, peer: Option<(Addr, u16)> },
 }
 pub struct Socket { pub domain: u16, pub stype: u16, pub nonblock: AtomicBool, st: SpinLock<St>, tcp_peek: SpinLock<VecDeque<u8>>, udp_peek: SpinLock<VecDeque<(Addr, u16, Vec<u8>)>> }
 impl Drop for Socket {
@@ -40,8 +110,14 @@ impl Drop for Socket {
         match &*self.st.lock() {
             St::Listen { name, .. } => { NAMES.lock().remove(name); }
             St::Tcp { owner, id } => { let _ = crate::tcp::close(*owner, *id); }
-            St::TcpListen { owner, lid, .. } => crate::tcp::unlisten(*owner, *lid),
-            St::Udp { port, .. } if *port != 0 => crate::net::udp4_unbind(*port),
+            St::TcpListen { owner, lid, loop_lid, .. } => {
+                if *lid != 0 { crate::tcp::unlisten(*owner, *lid); }
+                if *loop_lid != 0 { LOOP_TCP_LISTENERS.lock().remove(loop_lid); }
+            }
+            St::Udp { port, .. } if *port != 0 => {
+                LOOP_UDP_QUEUES.lock().remove(port);
+                crate::net::udp4_unbind(*port);
+            }
             _ => {}
         }
     }
@@ -100,12 +176,12 @@ pub fn dispatch(p: &Arc<Process>, n: u64, a: [u64; 6]) -> Option<Result<u64, i64
             let s = match sock(p, a[0]) { Ok(s) => s, Err(e) => return Some(Err(e)) };
             recv_chunk(p, &s, a[2].min(MAX_IO as u64) as usize, a[3]).and_then(|chunk| {
                 if let Err(e) = copy_out(p, a[1], &chunk.data) {
-                    restore_unread(&s, chunk.restore, &chunk.data);
+                    restore_unread(&s, chunk.restore, &chunk.data, chunk.cmsg);
                     return Err(e);
                 }
                 if let Some(f) = chunk.from {
                     if let Err(e) = write_addr(p, a[4], a[5], &f) {
-                        restore_unread(&s, chunk.restore, &chunk.data);
+                        restore_unread(&s, chunk.restore, &chunk.data, chunk.cmsg);
                         return Err(e);
                     }
                 }
@@ -153,7 +229,7 @@ fn socket(p: &Process, domain: u64, ty: u64, proto: u64) -> Result<u64, i64> {
     let st = match (domain as u16, kind) {
         (abi::AF_UNIX, 1 | 2 | 5) => St::New { bound: None },
         (abi::AF_INET | abi::AF_INET6, 1) if proto == 0 || proto == 6 => St::New { bound: None },
-        (abi::AF_INET | abi::AF_INET6, 2) if proto == 0 || proto == 17 => St::Udp { port: 0, peer: None },
+        (abi::AF_INET | abi::AF_INET6, 2) if proto == 0 || proto == 17 => St::Udp { port: 0, bind_ip: None, peer: None },
         (abi::AF_UNIX | abi::AF_INET | abi::AF_INET6, _) => return Err(EPROTONOSUPPORT),
         _ => return Err(EAFNOSUPPORT), // netlink, packet...: not provided yet
     };
@@ -163,9 +239,22 @@ fn socketpair(p: &Process, domain: u64, ty: u64, sv: u64) -> Result<u64, i64> {
     if domain as u16 != abi::AF_UNIX { return Err(EOPNOTSUPP); }
     let kind = (ty & 0xf) as u16; if !matches!(kind, 1 | 2 | 5) { return Err(EPROTONOSUPPORT); }
     let nb = ty & SOCK_NONBLOCK != 0;
-    let ((r1, t1), (r2, t2)) = unix_pair();
-    let a = install(p, new_sock(abi::AF_UNIX as u16, kind, nb, St::Unix { rx: Some(r1), tx: Some(t1), local: None }), ty)?;
-    let b = match install(p, new_sock(abi::AF_UNIX as u16, kind, nb, St::Unix { rx: Some(r2), tx: Some(t2), local: None }), ty) { Ok(b) => b, Err(e) => { let _ = p.handles.lock().remove(a); return Err(e); } };
+    let (cmsg1, cmsg2) = cmsg_pair();
+    let (sa, sb) = if kind == 1 {
+        let ((r1, t1), (r2, t2)) = unix_pair();
+        (
+            St::Unix { rx: Some(r1), tx: Some(t1), rx_cmsg: cmsg1.clone(), tx_cmsg: cmsg2.clone(), local: None },
+            St::Unix { rx: Some(r2), tx: Some(t2), rx_cmsg: cmsg2, tx_cmsg: cmsg1, local: None },
+        )
+    } else {
+        let ((r1, t1), (r2, t2)) = unix_msg_pair();
+        (
+            St::UnixMsg { rx: Some(r1), tx: Some(t1), rx_cmsg: cmsg1.clone(), tx_cmsg: cmsg2.clone(), local: None },
+            St::UnixMsg { rx: Some(r2), tx: Some(t2), rx_cmsg: cmsg2, tx_cmsg: cmsg1, local: None },
+        )
+    };
+    let a = install(p, new_sock(abi::AF_UNIX as u16, kind, nb, sa), ty)?;
+    let b = match install(p, new_sock(abi::AF_UNIX as u16, kind, nb, sb), ty) { Ok(b) => b, Err(e) => { let _ = p.handles.lock().remove(a); return Err(e); } };
     let mut v = [0u8; 8]; v[..4].copy_from_slice(&(a as u32).to_le_bytes()); v[4..].copy_from_slice(&(b as u32).to_le_bytes());
     if let Err(e) = copy_out(p, sv, &v) { let mut t = p.handles.lock(); let _ = t.remove(a); let _ = t.remove(b); return Err(e); }
     Ok(0)
@@ -181,20 +270,46 @@ fn connect(p: &Process, fd: u64, ptr: u64, len: u64) -> Result<u64, i64> {
             let name = unix_name(p, &a)?;
             let l = NAMES.lock().get(&name).cloned().ok_or(if name.starts_with('@') || crate::fs::lookup(&name).is_ok() { ECONNREFUSED } else { crate::syscall::ENOENT })?;
             let (mine, theirs) = unix_pair();
-            { let mut q = l.q.lock(); if q.len() >= l.backlog { return Err(EAGAIN); } q.push_back(theirs); }
-            *s.st.lock() = St::Unix { rx: Some(mine.0), tx: Some(mine.1), local: None }; Ok(0)
+            let (cmsg1, cmsg2) = cmsg_pair();
+            { let mut q = l.q.lock(); if q.len() >= l.backlog { return Err(EAGAIN); } q.push_back((theirs.0, theirs.1, cmsg2.clone(), cmsg1.clone())); }
+            *s.st.lock() = St::Unix { rx: Some(mine.0), tx: Some(mine.1), rx_cmsg: cmsg1, tx_cmsg: cmsg2, local: None }; Ok(0)
         }
         (abi::AF_INET | abi::AF_INET6, SockAddr::V4(..) | SockAddr::V6(..)) if s.stype == 1 => {
             if !matches!(&*s.st.lock(), St::New { .. }) { return Err(EISCONN); }
             let (addr, port) = to_addr(&a).ok_or(EINVAL)?;
-            if matches!(addr, Addr::V4([127, ..])) { return Err(ECONNREFUSED); } // no loopback interface yet
+            let loop_v4 = match addr {
+                Addr::V4(ip) if ip[0] == 127 => Some(ip),
+                Addr::V6(ip) if ip[..10] == [0; 10] && ip[10..12] == [0xff, 0xff] && ip[12] == 127 => Some([ip[12], ip[13], ip[14], ip[15]]),
+                _ => None,
+            };
+            if let Some(ip) = loop_v4 {
+                let listener = {
+                    let g = LOOP_TCP_LISTENERS.lock();
+                    g.values().find(|l| l.port == port && l.bind_ip == Some(ip)).cloned()
+                        .or_else(|| g.values().find(|l| l.port == port && l.bind_ip.is_none()).cloned())
+                }.ok_or(ECONNREFUSED)?;
+                let ((r1, t1), (r2, t2)) = unix_pair();
+                let cport = alloc_loop_port();
+                let client_ip = [127, 0, 0, 1];
+                {
+                    let mut q = listener.q.lock();
+                    if q.len() >= listener.backlog { return Err(ECONNREFUSED); }
+                    q.push_back(LoopTcpConn { rx: r2, tx: t2, local: (ip, port), peer: (client_ip, cport) });
+                }
+                *s.st.lock() = St::LoopTcp { rx: Some(r1), tx: Some(t1), local: (client_ip, cport), peer: (ip, port) };
+                return Ok(0);
+            }
             let id = crate::tcp::connect(p.pid, addr, port, 15_000)?;
             *s.st.lock() = St::Tcp { owner: p.pid, id };
             crate::kprintln!("HKOS_LINUX_SOCKET pid={} tcp-connect port={}", p.pid, port); Ok(0)
         }
         (abi::AF_INET | abi::AF_INET6, SockAddr::V4(..) | SockAddr::V6(..)) => {
-            let mut g = s.st.lock(); let St::Udp { port: lp, peer } = &mut *g else { return Err(EINVAL) };
-            if *lp == 0 { *lp = crate::net::udp4_bind(0).ok_or(EADDRINUSE)?; }
+            let mut g = s.st.lock(); let St::Udp { port: lp, bind_ip, peer } = &mut *g else { return Err(EINVAL) };
+            if *lp == 0 {
+                let np = crate::net::udp4_bind(0).ok_or(EADDRINUSE)?;
+                *lp = np;
+                LOOP_UDP_QUEUES.lock().insert(np, (*bind_ip, VecDeque::new()));
+            }
             *peer = Some(udp_peer(&a)?); Ok(0)
         }
         _ => Err(EAFNOSUPPORT),
@@ -211,7 +326,27 @@ fn bind(p: &Process, fd: u64, ptr: u64, len: u64) -> Result<u64, i64> {
             *bound = Some(SockAddr::Unix(name)); Ok(0)
         }
         (St::New { bound }, SockAddr::V4(..) | SockAddr::V6(..)) => { *bound = Some(a.clone()); Ok(0) }
-        (St::Udp { port, .. }, SockAddr::V4(_, want) | SockAddr::V6(_, want)) => { if *port != 0 { return Err(EINVAL); } *port = crate::net::udp4_bind(*want).ok_or(EADDRINUSE)?; Ok(0) }
+        (St::Udp { port, bind_ip, .. }, SockAddr::V4(ip, want)) => {
+            if *port != 0 { return Err(EINVAL); }
+            let np = crate::net::udp4_bind(*want).ok_or(EADDRINUSE)?;
+            let bip = if *ip == [0, 0, 0, 0] { None } else { Some(*ip) };
+            *port = np;
+            *bind_ip = bip;
+            LOOP_UDP_QUEUES.lock().insert(np, (bip, VecDeque::new()));
+            Ok(0)
+        }
+        (St::Udp { port, bind_ip, .. }, SockAddr::V6(ip, want)) => {
+            if *port != 0 { return Err(EINVAL); }
+            let np = crate::net::udp4_bind(*want).ok_or(EADDRINUSE)?;
+            let bip = if ip[..10] == [0; 10] && ip[10..12] == [0xff, 0xff] {
+                let v4 = [ip[12], ip[13], ip[14], ip[15]];
+                if v4 == [0, 0, 0, 0] { None } else { Some(v4) }
+            } else { None };
+            *port = np;
+            *bind_ip = bip;
+            LOOP_UDP_QUEUES.lock().insert(np, (bip, VecDeque::new()));
+            Ok(0)
+        }
         _ => Err(EINVAL),
     }
 }
@@ -227,10 +362,43 @@ fn listen(p: &Process, fd: u64, backlog: u64) -> Result<u64, i64> {
         St::Listen { .. } => Ok(0),
         St::TcpListen { .. } => Ok(0),
         St::New { bound } if s.domain != abi::AF_UNIX && s.stype == 1 => {
-            let want = match bound { Some(SockAddr::V4(_, port) | SockAddr::V6(_, port)) => *port, _ => 0 };
-            let port = if want != 0 { want } else { (0..16384u16).map(|i| 32768 + (p.pid as u16).wrapping_mul(97).wrapping_add(i) % 16384).find(|&x| !crate::tcp::port_in_use(x)).ok_or(EADDRINUSE)? };
-            let lid = crate::tcp::listen(p.pid, port, s.domain == abi::AF_INET6, backlog as usize)?;
-            *g = St::TcpListen { owner: p.pid, lid, port };
+            let (bind_ip, want) = match bound {
+                Some(SockAddr::V4(ip, port)) => (if *ip == [0, 0, 0, 0] { None } else { Some(*ip) }, *port),
+                Some(SockAddr::V6(ip, port)) => {
+                    if *ip == [0; 16] { (None, *port) }
+                    else if ip[..10] == [0; 10] && ip[10..12] == [0xff, 0xff] {
+                        let v4 = [ip[12], ip[13], ip[14], ip[15]];
+                        (if v4 == [0, 0, 0, 0] { None } else { Some(v4) }, *port)
+                    } else { (None, *port) }
+                }
+                _ => (None, 0),
+            };
+            let is_loop_only = matches!(bind_ip, Some([127, ..]));
+            let is_wildcard = bind_ip.is_none();
+            let port = if want != 0 {
+                if (!is_loop_only && crate::tcp::port_in_use(want)) || ((is_loop_only || is_wildcard) && loop_tcp_port_conflict(bind_ip, want)) {
+                    return Err(EADDRINUSE);
+                }
+                want
+            } else {
+                (0..16384u16)
+                    .map(|i| 32768 + (p.pid as u16).wrapping_mul(97).wrapping_add(i) % 16384)
+                    .find(|&x| !crate::tcp::port_in_use(x) && !loop_tcp_port_conflict(bind_ip, x))
+                    .ok_or(EADDRINUSE)?
+            };
+            let lid = if is_loop_only { 0 } else { crate::tcp::listen(p.pid, port, s.domain == abi::AF_INET6, backlog as usize)? };
+            let loop_lid = if is_loop_only || is_wildcard {
+                let id = NEXT_LOOP_LID.fetch_add(1, Ordering::Relaxed);
+                let l = Arc::new(LoopTcpListener {
+                    bind_ip,
+                    port,
+                    q: SpinLock::new(VecDeque::new()),
+                    backlog: (backlog as usize).clamp(1, 128),
+                });
+                LOOP_TCP_LISTENERS.lock().insert(id, l);
+                id
+            } else { 0 };
+            *g = St::TcpListen { owner: p.pid, lid, loop_lid, port, bind_ip };
             crate::kprintln!("HKOS_LINUX_SOCKET pid={} tcp-listen port={}", p.pid, port); Ok(0)
         }
         _ => Err(EINVAL),
@@ -238,14 +406,27 @@ fn listen(p: &Process, fd: u64, backlog: u64) -> Result<u64, i64> {
 }
 fn accept(p: &Process, fd: u64, addr: u64, lenp: u64, flags: u64) -> Result<u64, i64> {
     let s = sock(p, fd)?;
-    let tl = match &*s.st.lock() { St::TcpListen { owner, lid, .. } => Some((*owner, *lid)), _ => None };
-    if let Some((owner, lid)) = tl {
+    let tl = match &*s.st.lock() { St::TcpListen { owner, lid, loop_lid, .. } => Some((*owner, *lid, *loop_lid)), _ => None };
+    if let Some((owner, lid, loop_lid)) = tl {
         loop {
-            if let Some(id) = crate::tcp::accept(owner, lid, p.pid) {
-                let peer = crate::tcp::endpoints(p.pid, id).map(|(_, (a, port))| abi::encode_sockaddr(&from_addr(a, port)));
-                let fd = install(p, new_sock(s.domain, 1, flags & SOCK_NONBLOCK != 0, St::Tcp { owner: p.pid, id }), flags)?;
-                if let Some(a) = peer { write_addr(p, addr, lenp, &a)?; }
-                crate::kprintln!("HKOS_LINUX_SOCKET pid={} tcp-accept", p.pid); return Ok(fd);
+            if lid != 0 {
+                if let Some(id) = crate::tcp::accept(owner, lid, p.pid) {
+                    let peer = crate::tcp::endpoints(p.pid, id).map(|(_, (a, port))| abi::encode_sockaddr(&from_addr(a, port)));
+                    let fd = install(p, new_sock(s.domain, 1, flags & SOCK_NONBLOCK != 0, St::Tcp { owner: p.pid, id }), flags)?;
+                    if let Some(a) = peer { write_addr(p, addr, lenp, &a)?; }
+                    crate::kprintln!("HKOS_LINUX_SOCKET pid={} tcp-accept", p.pid); return Ok(fd);
+                }
+            }
+            if loop_lid != 0 {
+                let conn = LOOP_TCP_LISTENERS.lock().get(&loop_lid).and_then(|l| l.q.lock().pop_front());
+                if let Some(c) = conn {
+                    let peer = abi::encode_sockaddr(&SockAddr::V4(c.peer.0, c.peer.1));
+                    let fd = install(p, new_sock(s.domain, 1, flags & SOCK_NONBLOCK != 0, St::LoopTcp {
+                        rx: Some(c.rx), tx: Some(c.tx), local: c.local, peer: c.peer,
+                    }), flags)?;
+                    write_addr(p, addr, lenp, &peer)?;
+                    return Ok(fd);
+                }
             }
             if s.nonblock.load(Ordering::Relaxed) { return Err(EAGAIN); }
             if linux::interrupted() { return Err(linux::EINTR); }
@@ -254,8 +435,8 @@ fn accept(p: &Process, fd: u64, addr: u64, lenp: u64, flags: u64) -> Result<u64,
     }
     let l = match &*s.st.lock() { St::Listen { l, .. } => l.clone(), _ => return Err(EINVAL) };
     loop {
-        if let Some((rx, tx)) = l.q.lock().pop_front() {
-            let fd = install(p, new_sock(abi::AF_UNIX, s.stype, flags & SOCK_NONBLOCK != 0, St::Unix { rx: Some(rx), tx: Some(tx), local: None }), flags)?;
+        if let Some((rx, tx, rx_cmsg, tx_cmsg)) = l.q.lock().pop_front() {
+            let fd = install(p, new_sock(abi::AF_UNIX, s.stype, flags & SOCK_NONBLOCK != 0, St::Unix { rx: Some(rx), tx: Some(tx), rx_cmsg, tx_cmsg, local: None }), flags)?;
             write_addr(p, addr, lenp, &unnamed())?; return Ok(fd);
         }
         if s.nonblock.load(Ordering::Relaxed) { return Err(EAGAIN); }
@@ -265,17 +446,28 @@ fn accept(p: &Process, fd: u64, addr: u64, lenp: u64, flags: u64) -> Result<u64,
 }
 fn send(p: &Process, s: &Socket, data: &[u8], dest: Option<SockAddr>, flags: u64) -> Result<u64, i64> {
     let nb = s.nonblock.load(Ordering::Relaxed) || flags & MSG_DONTWAIT != 0;
-    enum T { Unix(Arc<PipeEnd>), Tcp(u64, u64), Udp(u16, Addr, u16) }
+    enum T {
+        Unix(Arc<PipeEnd>),
+        UnixMsg(Arc<UnixMsgEnd>),
+        Tcp(u64, u64),
+        Udp(u16, Option<[u8; 4]>, Addr, u16),
+    }
     let t = {
         let mut g = s.st.lock();
         match &mut *g {
-            St::Unix { tx: Some(tx), .. } => T::Unix(tx.clone()),
-            St::Unix { tx: None, .. } => return Err(-32),
+            St::Unix { tx: Some(tx), .. } | St::LoopTcp { tx: Some(tx), .. } => T::Unix(tx.clone()),
+            St::Unix { tx: None, .. } | St::LoopTcp { tx: None, .. } => return Err(-32),
+            St::UnixMsg { tx: Some(tx), .. } => T::UnixMsg(tx.clone()),
+            St::UnixMsg { tx: None, .. } => return Err(-32),
             St::Tcp { owner, id } => T::Tcp(*owner, *id),
-            St::Udp { port, peer } => {
+            St::Udp { port, bind_ip, peer } => {
                 let (ip, dp) = match dest { Some(d) => udp_peer(&d)?, None => peer.ok_or(EDESTADDRREQ)? };
-                if *port == 0 { *port = crate::net::udp4_bind(0).ok_or(EADDRINUSE)?; }
-                T::Udp(*port, ip, dp)
+                if *port == 0 {
+                    let np = crate::net::udp4_bind(0).ok_or(EADDRINUSE)?;
+                    *port = np;
+                    LOOP_UDP_QUEUES.lock().insert(np, (*bind_ip, VecDeque::new()));
+                }
+                T::Udp(*port, *bind_ip, ip, dp)
             }
             _ => return Err(ENOTCONN),
         }
@@ -284,6 +476,26 @@ fn send(p: &Process, s: &Socket, data: &[u8], dest: Option<SockAddr>, flags: u64
         T::Unix(tx) => {
             if nb && !linux::pipe_poll(&tx).1 { return Err(EAGAIN); }
             linux::pipe_write(p, &tx, data)
+        }
+        T::UnixMsg(tx) => {
+            if data.len() > UNIX_MSG_MAX_BYTES { return Err(EMSGSIZE); }
+            loop {
+                {
+                    let mut q = tx.q.lock();
+                    if q.closed {
+                        let _ = sched::signal_process(p.pid, 13);
+                        return Err(-32);
+                    }
+                    if q.q.len() < UNIX_MSG_MAX_PACKETS && q.bytes + data.len() <= UNIX_MSG_MAX_BYTES {
+                        q.q.push_back(data.to_vec());
+                        q.bytes += data.len();
+                        return Ok(data.len() as u64);
+                    }
+                }
+                if nb { return Err(EAGAIN); }
+                if linux::interrupted() { return Err(linux::EINTR); }
+                sched::sleep_ms(5);
+            }
         }
         T::Tcp(owner, id) => {
             let mut done = 0;
@@ -294,7 +506,19 @@ fn send(p: &Process, s: &Socket, data: &[u8], dest: Option<SockAddr>, flags: u64
             if done == 0 && !data.is_empty() { return Err(if nb { EAGAIN } else { linux::EINTR }); }
             Ok(done as u64)
         }
-        T::Udp(sp, ip, dp) => {
+        T::Udp(sp, bind_ip, ip, dp) => {
+            if let Addr::V4(v4) = ip {
+                if v4[0] == 127 {
+                    if data.len() > 65507 { return Err(EMSGSIZE); }
+                    let src_ip = bind_ip.filter(|x| x[0] == 127).unwrap_or([127, 0, 0, 1]);
+                    if let Some((dst_bind, q)) = LOOP_UDP_QUEUES.lock().get_mut(&dp) {
+                        if (dst_bind.is_none() || *dst_bind == Some(v4)) && q.len() < 128 {
+                            q.push_back((Addr::V4(src_ip), sp, data.to_vec()));
+                        }
+                    }
+                    return Ok(data.len() as u64);
+                }
+            }
             let sent = match ip {
                 Addr::V4(v4) => { if data.len() > 1472 { return Err(EMSGSIZE); } crate::net::udp4_send(sp, v4, dp, data) }
                 Addr::V6(v6) => { if data.len() > 1452 { return Err(EMSGSIZE); } crate::net::udp6_send(sp, &v6, dp, data) }
@@ -307,12 +531,15 @@ fn send(p: &Process, s: &Socket, data: &[u8], dest: Option<SockAddr>, flags: u64
 enum RecvRestore {
     Tcp,
     Udp(Addr, u16, Vec<u8>),
+    UnixMsg(Arc<UnixMsgEnd>, Vec<u8>),
 }
 
 struct RecvChunk {
     data: Vec<u8>,
     from: Option<Vec<u8>>,
     restore: Option<RecvRestore>,
+    truncated: bool,
+    cmsg: Vec<Handle>,
 }
 
 /// Push unread TCP bytes back to the front of `tcp_peek` in original order.
@@ -322,8 +549,8 @@ fn push_tcp_front(pq: &mut VecDeque<u8>, bytes: &[u8]) {
     }
 }
 
-/// Restore consumed data to `tcp_peek` / `udp_peek` when `copy_out` fails.
-fn restore_unread(s: &Socket, restore: Option<RecvRestore>, unread_tcp: &[u8]) {
+/// Restore consumed data to `tcp_peek` / `udp_peek` / `UnixMsgEnd` when `copy_out` fails.
+fn restore_unread(s: &Socket, restore: Option<RecvRestore>, unread_tcp: &[u8], cmsg: Vec<Handle>) {
     match restore {
         Some(RecvRestore::Tcp) if !unread_tcp.is_empty() => {
             let mut pq = s.tcp_peek.lock();
@@ -332,29 +559,103 @@ fn restore_unread(s: &Socket, restore: Option<RecvRestore>, unread_tcp: &[u8]) {
         Some(RecvRestore::Udp(ip, sp, d)) => {
             s.udp_peek.lock().push_front((ip, sp, d));
         }
+        Some(RecvRestore::UnixMsg(rx, pkt)) => {
+            let mut q = rx.q.lock();
+            q.bytes += pkt.len();
+            q.q.push_front(pkt);
+        }
         _ => {}
     }
+    if !cmsg.is_empty() {
+        let rx_cmsg = match &*s.st.lock() {
+            St::Unix { rx_cmsg, .. } | St::UnixMsg { rx_cmsg, .. } => Some(rx_cmsg.clone()),
+            _ => None,
+        };
+        if let Some(q) = rx_cmsg {
+            q.lock().push_front(cmsg);
+        }
+    }
+}
+
+fn take_unix_cmsg(s: &Socket, peek: bool) -> Vec<Handle> {
+    let rx_cmsg = match &*s.st.lock() {
+        St::Unix { rx_cmsg, .. } | St::UnixMsg { rx_cmsg, .. } => Some(rx_cmsg.clone()),
+        _ => None,
+    };
+    let Some(q) = rx_cmsg else { return Vec::new() };
+    let mut g = q.lock();
+    if peek { g.front().cloned().unwrap_or_default() } else { g.pop_front().unwrap_or_default() }
 }
 
 fn recv_chunk(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<RecvChunk, i64> {
     let _ = p;
     let nb = s.nonblock.load(Ordering::Relaxed) || flags & MSG_DONTWAIT != 0;
     let peek = flags & MSG_PEEK != 0;
-    enum T { Unix(Arc<PipeEnd>), Tcp(u64, u64), Udp(u16), Eof }
+    enum T {
+        Unix(Arc<PipeEnd>),
+        UnixMsg(Arc<UnixMsgEnd>),
+        LoopTcp(Arc<PipeEnd>, ([u8; 4], u16)),
+        Tcp(u64, u64),
+        Udp(u16),
+        Eof,
+    }
     let t = match &*s.st.lock() {
-        St::Unix { rx: Some(rx), .. } => T::Unix(rx.clone()), St::Unix { rx: None, .. } => T::Eof,
-        St::Tcp { owner, id } => T::Tcp(*owner, *id), St::Udp { port, .. } => T::Udp(*port), _ => return Err(ENOTCONN),
+        St::Unix { rx: Some(rx), .. } => T::Unix(rx.clone()),
+        St::UnixMsg { rx: Some(rx), .. } => T::UnixMsg(rx.clone()),
+        St::LoopTcp { rx: Some(rx), peer, .. } => T::LoopTcp(rx.clone(), *peer),
+        St::Unix { rx: None, .. } | St::UnixMsg { rx: None, .. } | St::LoopTcp { rx: None, .. } => T::Eof,
+        St::Tcp { owner, id } => T::Tcp(*owner, *id),
+        St::Udp { port, .. } => T::Udp(*port),
+        _ => return Err(ENOTCONN),
     };
     match t {
-        T::Eof => Ok(RecvChunk { data: Vec::new(), from: None, restore: None }),
+        T::Eof => Ok(RecvChunk { data: Vec::new(), from: None, restore: None, truncated: false, cmsg: Vec::new() }),
         T::Unix(rx) => {
             if nb && !linux::pipe_poll(&rx).0 { return Err(EAGAIN); }
             let d = if peek { linux::pipe_peek(&rx, max)? } else { linux::pipe_read(&rx, max)? };
-            Ok(RecvChunk { data: d, from: Some(unnamed()), restore: None })
+            let cmsg = if !d.is_empty() || !take_unix_cmsg_empty(s) { take_unix_cmsg(s, peek) } else { Vec::new() };
+            Ok(RecvChunk { data: d, from: Some(unnamed()), restore: None, truncated: false, cmsg })
+        }
+        T::UnixMsg(rx) => {
+            loop {
+                {
+                    let mut q = rx.q.lock();
+                    if peek {
+                        if let Some(pkt) = q.q.front() {
+                            let n = max.min(pkt.len());
+                            let data = pkt[..n].to_vec();
+                            let truncated = pkt.len() > max;
+                            drop(q);
+                            let cmsg = take_unix_cmsg(s, true);
+                            return Ok(RecvChunk { data, from: Some(unnamed()), restore: None, truncated, cmsg });
+                        }
+                    } else if let Some(pkt) = q.q.pop_front() {
+                        q.bytes -= pkt.len();
+                        let n = max.min(pkt.len());
+                        let data = pkt[..n].to_vec();
+                        let truncated = pkt.len() > max;
+                        drop(q);
+                        let cmsg = take_unix_cmsg(s, false);
+                        return Ok(RecvChunk { data, from: Some(unnamed()), restore: Some(RecvRestore::UnixMsg(rx, pkt)), truncated, cmsg });
+                    }
+                    if q.closed {
+                        return Ok(RecvChunk { data: Vec::new(), from: None, restore: None, truncated: false, cmsg: Vec::new() });
+                    }
+                    if nb { return Err(EAGAIN); }
+                }
+                if linux::interrupted() { return Err(linux::EINTR); }
+                sched::sleep_ms(5);
+            }
+        }
+        T::LoopTcp(rx, peer) => {
+            if nb && !linux::pipe_poll(&rx).0 { return Err(EAGAIN); }
+            let d = if peek { linux::pipe_peek(&rx, max)? } else { linux::pipe_read(&rx, max)? };
+            let from = abi::encode_sockaddr(&SockAddr::V4(peer.0, peer.1));
+            Ok(RecvChunk { data: d, from: Some(from), restore: None, truncated: false, cmsg: Vec::new() })
         }
         T::Tcp(owner, id) => {
             let from = crate::tcp::endpoints(owner, id).map(|(_, (a, port))| abi::encode_sockaddr(&from_addr(a, port)));
-            if max == 0 { return Ok(RecvChunk { data: Vec::new(), from, restore: None }); }
+            if max == 0 { return Ok(RecvChunk { data: Vec::new(), from, restore: None, truncated: false, cmsg: Vec::new() }); }
             if peek {
                 let mut pq = s.tcp_peek.lock();
                 if pq.len() < max {
@@ -381,7 +682,7 @@ fn recv_chunk(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<RecvChu
                 }
                 let n = max.min(pq.len());
                 let out: Vec<u8> = pq.iter().take(n).copied().collect();
-                return Ok(RecvChunk { data: out, from, restore: None });
+                return Ok(RecvChunk { data: out, from, restore: None, truncated: false, cmsg: Vec::new() });
             }
             let mut out = {
                 let mut pq = s.tcp_peek.lock();
@@ -395,20 +696,20 @@ fn recv_chunk(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<RecvChu
                     if let Ok(n) = crate::tcp::recv(owner, id, &mut buf, 0) {
                         out.extend_from_slice(&buf[..n]);
                     }
-                    return Ok(RecvChunk { data: out, from, restore: Some(RecvRestore::Tcp) });
+                    return Ok(RecvChunk { data: out, from, restore: Some(RecvRestore::Tcp), truncated: false, cmsg: Vec::new() });
                 }
                 loop {
                     match crate::tcp::recv(owner, id, &mut buf, if nb { 0 } else { 100 }) {
                         Ok(n) => {
                             out.extend_from_slice(&buf[..n]);
-                            return Ok(RecvChunk { data: out, from, restore: Some(RecvRestore::Tcp) });
+                            return Ok(RecvChunk { data: out, from, restore: Some(RecvRestore::Tcp), truncated: false, cmsg: Vec::new() });
                         }
                         Err(-11) | Err(-110) => { if nb { return Err(EAGAIN); } if linux::interrupted() { return Err(linux::EINTR); } }
                         Err(e) => return Err(e),
                     }
                 }
             }
-            Ok(RecvChunk { data: out, from, restore: Some(RecvRestore::Tcp) })
+            Ok(RecvChunk { data: out, from, restore: Some(RecvRestore::Tcp), truncated: false, cmsg: Vec::new() })
         }
         T::Udp(port) => {
             let fmt_from = |ip: Addr, sp: u16| {
@@ -427,25 +728,27 @@ fn recv_chunk(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<RecvChu
                     if peek {
                         if let Some((ip, sp, d)) = pq.front() {
                             let n = max.min(d.len());
-                            return Ok(RecvChunk { data: d[..n].to_vec(), from: Some(fmt_from(*ip, *sp)), restore: None });
+                            return Ok(RecvChunk { data: d[..n].to_vec(), from: Some(fmt_from(*ip, *sp)), restore: None, truncated: d.len() > max, cmsg: Vec::new() });
                         }
                     } else if let Some((ip, sp, full_d)) = pq.pop_front() {
                         let n = max.min(full_d.len());
                         let data = full_d[..n].to_vec();
-                        return Ok(RecvChunk { data, from: Some(fmt_from(ip, sp)), restore: Some(RecvRestore::Udp(ip, sp, full_d)) });
+                        let truncated = full_d.len() > max;
+                        return Ok(RecvChunk { data, from: Some(fmt_from(ip, sp)), restore: Some(RecvRestore::Udp(ip, sp, full_d)), truncated, cmsg: Vec::new() });
                     }
                 }
                 if port != 0 {
-                    if let Some((ip, sp, full_d)) = crate::net::udp_take(port) {
+                    if let Some((ip, sp, full_d)) = loop_udp_take(port).or_else(|| crate::net::udp_take(port)) {
                         let n = max.min(full_d.len());
                         let data = full_d[..n].to_vec();
+                        let truncated = full_d.len() > max;
                         let restore = if peek {
                             s.udp_peek.lock().push_back((ip, sp, full_d));
                             None
                         } else {
                             Some(RecvRestore::Udp(ip, sp, full_d))
                         };
-                        return Ok(RecvChunk { data, from: Some(fmt_from(ip, sp)), restore });
+                        return Ok(RecvChunk { data, from: Some(fmt_from(ip, sp)), restore, truncated, cmsg: Vec::new() });
                     }
                 }
                 if nb { return Err(EAGAIN); }
@@ -455,29 +758,83 @@ fn recv_chunk(p: &Process, s: &Socket, max: usize, flags: u64) -> Result<RecvChu
         }
     }
 }
+fn take_unix_cmsg_empty(s: &Socket) -> bool {
+    match &*s.st.lock() {
+        St::Unix { rx_cmsg, .. } | St::UnixMsg { rx_cmsg, .. } => rx_cmsg.lock().is_empty(),
+        _ => true,
+    }
+}
 /// struct msghdr: name(8) namelen(4)+pad(4) iov(8) iovlen(8) control(8) controllen(8) flags(4).
 fn iovecs(p: &Process, iov: u64, n: u64) -> Result<Vec<(u64, u64)>, i64> {
     if n > 1024 { return Err(EINVAL); }
     let b = copy_in(p, iov, n * 16)?;
     Ok((0..n as usize).map(|i| (u64::from_le_bytes(b[i * 16..i * 16 + 8].try_into().unwrap()), u64::from_le_bytes(b[i * 16 + 8..i * 16 + 16].try_into().unwrap()))).collect())
 }
+fn parse_send_cmsg(p: &Process, s: &Socket, cptr: u64, clen: u64) -> Result<Vec<Handle>, i64> {
+    if clen == 0 { return Ok(Vec::new()); }
+    if s.domain != abi::AF_UNIX { return Err(EOPNOTSUPP); }
+    if clen > MAX_CMSG as u64 { return Err(EINVAL); }
+    if cptr == 0 { return Err(crate::syscall::EFAULT); }
+    let cbuf = copy_in(p, cptr, clen)?;
+    let mut handles = Vec::new();
+    let mut off = 0usize;
+    while off < cbuf.len() {
+        if cbuf.len() - off < 16 { return Err(EINVAL); }
+        let cmsg_len = u64::from_le_bytes(cbuf[off..off + 8].try_into().unwrap()) as usize;
+        let cmsg_level = i32::from_le_bytes(cbuf[off + 8..off + 12].try_into().unwrap());
+        let cmsg_type = i32::from_le_bytes(cbuf[off + 12..off + 16].try_into().unwrap());
+        if cmsg_len < 16 || cmsg_len > cbuf.len() - off { return Err(EINVAL); }
+        if cmsg_level != 1 || cmsg_type != 1 { return Err(EOPNOTSUPP); }
+        let plen = cmsg_len - 16;
+        if plen % 4 != 0 { return Err(EINVAL); }
+        let nfds = plen / 4;
+        if handles.len() + nfds > MAX_SCM_RIGHTS { return Err(EINVAL); }
+        for i in 0..nfds {
+            let fo = off + 16 + i * 4;
+            let rfd = i32::from_le_bytes(cbuf[fo..fo + 4].try_into().unwrap());
+            if rfd < 0 { return Err(EBADF); }
+            let h = p.handles.lock().get(rfd as u64, RIGHT_TRANSFER)?;
+            handles.push(h);
+        }
+        let step = (cmsg_len + 7) & !7;
+        off = off.saturating_add(step);
+    }
+    Ok(handles)
+}
+
 fn sendmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
     let s = sock(p, fd)?; let m = copy_in(p, msg, 56)?; let g = |o: usize| u64::from_le_bytes(m[o..o + 8].try_into().unwrap());
     let dest = if g(0) != 0 && (g(8) & 0xffff_ffff) != 0 { Some(read_addr(p, g(0), g(8) & 0xffff_ffff)?) } else { None };
+    let handles = parse_send_cmsg(p, &s, g(32), g(40))?;
     let mut data = Vec::new();
     for (b, l) in iovecs(p, g(16), g(24))? { if data.len() + l as usize > MAX_IO { return Err(EMSGSIZE); } data.extend(copy_in(p, b, l)?); }
-    send(p, &s, &data, dest, flags)
+    let tx_cmsg = if !handles.is_empty() {
+        let q = match &*s.st.lock() {
+            St::Unix { tx: Some(_), tx_cmsg, .. } | St::UnixMsg { tx: Some(_), tx_cmsg, .. } => tx_cmsg.clone(),
+            St::Unix { tx: None, .. } | St::UnixMsg { tx: None, .. } => return Err(-32),
+            _ => return Err(ENOTCONN),
+        };
+        if q.lock().len() >= CMSG_QUEUE_CAP { return Err(EAGAIN); }
+        Some(q)
+    } else { None };
+    let sent = send(p, &s, &data, dest, flags)?;
+    if let Some(q) = tx_cmsg {
+        q.lock().push_back(handles);
+    }
+    Ok(sent)
 }
+
 fn recvmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
     let s = sock(p, fd)?; let m = copy_in(p, msg, 56)?; let g = |o: usize| u64::from_le_bytes(m[o..o + 8].try_into().unwrap());
     let iov = iovecs(p, g(16), g(24))?; let total: u64 = iov.iter().map(|v| v.1).sum();
-    let chunk = recv_chunk(p, &s, (total as usize).min(MAX_IO), flags)?;
+    let mut chunk = recv_chunk(p, &s, (total as usize).min(MAX_IO), flags)?;
     let mut off = 0usize;
     for (b, l) in iov {
         if off >= chunk.data.len() { break; }
         let n = (l as usize).min(chunk.data.len() - off);
         if let Err(e) = copy_out(p, b, &chunk.data[off..off + n]) {
-            restore_unread(&s, chunk.restore, &chunk.data[off..]);
+            let cmsg = if flags & MSG_PEEK == 0 { core::mem::take(&mut chunk.cmsg) } else { Vec::new() };
+            restore_unread(&s, chunk.restore, &chunk.data[off..], cmsg);
             return Err(e);
         }
         off += n;
@@ -486,29 +843,95 @@ fn recvmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
         let cap = (g(8) & 0xffff_ffff) as usize;
         let f = chunk.from.unwrap_or_else(unnamed);
         if let Err(e) = copy_out(p, g(0), &f[..f.len().min(cap)]) {
-            restore_unread(&s, chunk.restore, &chunk.data[off..]);
+            let cmsg = if flags & MSG_PEEK == 0 { core::mem::take(&mut chunk.cmsg) } else { Vec::new() };
+            restore_unread(&s, chunk.restore, &chunk.data[off..], cmsg);
             return Err(e);
         }
         if let Err(e) = copy_out(p, msg + 8, &(f.len() as u32).to_le_bytes()) {
-            restore_unread(&s, chunk.restore, &chunk.data[off..]);
+            let cmsg = if flags & MSG_PEEK == 0 { core::mem::take(&mut chunk.cmsg) } else { Vec::new() };
+            restore_unread(&s, chunk.restore, &chunk.data[off..], cmsg);
             return Err(e);
         }
     }
-    if let Err(e) = copy_out(p, msg + 40, &0u64.to_le_bytes()) {
-        restore_unread(&s, chunk.restore, &chunk.data[off..]);
+    let mut msg_flags = if chunk.truncated { MSG_TRUNC } else { 0 };
+    let cptr = g(32);
+    let ccap = g(40) as usize;
+    let mut written_clen = 0u64;
+    let mut installed_fds: Vec<u64> = Vec::new();
+    if !chunk.cmsg.is_empty() {
+        if cptr == 0 || ccap < 16 {
+            msg_flags |= MSG_CTRUNC;
+        } else {
+            let max_fds = (ccap - 16) / 4;
+            let deliver = chunk.cmsg.len().min(max_fds);
+            if deliver < chunk.cmsg.len() { msg_flags |= MSG_CTRUNC; }
+            if deliver > 0 {
+                {
+                    let mut ht = p.handles.lock();
+                    for h in chunk.cmsg.iter().take(deliver) {
+                        match ht.insert(h.clone()) {
+                            Ok(nfd) => installed_fds.push(nfd),
+                            Err(e) => {
+                                for &prev in &installed_fds { let _ = ht.remove(prev); }
+                                drop(ht);
+                                let cmsg = if flags & MSG_PEEK == 0 { core::mem::take(&mut chunk.cmsg) } else { Vec::new() };
+                                restore_unread(&s, chunk.restore, &chunk.data[off..], cmsg);
+                                return Err(e);
+                            }
+                        }
+                    }
+                }
+                if flags & MSG_CMSG_CLOEXEC != 0 {
+                    for &nfd in &installed_fds { linux::set_cloexec(p, nfd, true); }
+                }
+                let raw_len = 16 + deliver * 4;
+                let aligned_len = (raw_len + 7) & !7;
+                let out_len = if ccap >= aligned_len { aligned_len } else { raw_len };
+                let mut cbuf = vec![0u8; out_len];
+                cbuf[0..8].copy_from_slice(&(raw_len as u64).to_le_bytes());
+                cbuf[8..12].copy_from_slice(&1i32.to_le_bytes());
+                cbuf[12..16].copy_from_slice(&1i32.to_le_bytes());
+                for (i, &nfd) in installed_fds.iter().enumerate() {
+                    cbuf[16 + i * 4..16 + (i + 1) * 4].copy_from_slice(&(nfd as i32).to_le_bytes());
+                }
+                if let Err(e) = copy_out(p, cptr, &cbuf) {
+                    let mut ht = p.handles.lock();
+                    for &nfd in &installed_fds { let _ = ht.remove(nfd); }
+                    drop(ht);
+                    let cmsg = if flags & MSG_PEEK == 0 { core::mem::take(&mut chunk.cmsg) } else { Vec::new() };
+                    restore_unread(&s, chunk.restore, &chunk.data[off..], cmsg);
+                    return Err(e);
+                }
+                written_clen = out_len as u64;
+            }
+        }
+    }
+    if let Err(e) = copy_out(p, msg + 40, &written_clen.to_le_bytes()) {
+        if !installed_fds.is_empty() {
+            let mut ht = p.handles.lock();
+            for &nfd in &installed_fds { let _ = ht.remove(nfd); }
+        }
+        let cmsg = if flags & MSG_PEEK == 0 { core::mem::take(&mut chunk.cmsg) } else { Vec::new() };
+        restore_unread(&s, chunk.restore, &chunk.data[off..], cmsg);
         return Err(e);
     }
-    if let Err(e) = copy_out(p, msg + 48, &0u32.to_le_bytes()) {
-        restore_unread(&s, chunk.restore, &chunk.data[off..]);
+    if let Err(e) = copy_out(p, msg + 48, &msg_flags.to_le_bytes()) {
+        if !installed_fds.is_empty() {
+            let mut ht = p.handles.lock();
+            for &nfd in &installed_fds { let _ = ht.remove(nfd); }
+        }
+        let cmsg = if flags & MSG_PEEK == 0 { core::mem::take(&mut chunk.cmsg) } else { Vec::new() };
+        restore_unread(&s, chunk.restore, &chunk.data[off..], cmsg);
         return Err(e);
-    } // no ancillary data
+    }
     Ok(chunk.data.len() as u64)
 }
 fn shutdown(p: &Process, fd: u64, how: u64) -> Result<u64, i64> {
     let s = sock(p, fd)?; if how > 2 { return Err(EINVAL); }
     let mut g = s.st.lock();
     match &mut *g {
-        St::Unix { rx, tx, .. } => { if how != 1 { *rx = None; } if how != 0 { *tx = None; } Ok(0) }
+        St::Unix { rx, tx, .. } | St::LoopTcp { rx, tx, .. } => { if how != 1 { *rx = None; } if how != 0 { *tx = None; } Ok(0) }
+        St::UnixMsg { rx, tx, .. } => { if how != 1 { *rx = None; } if how != 0 { *tx = None; } Ok(0) }
         St::Tcp { owner, id } => { if how != 0 { let _ = crate::tcp::close(*owner, *id); } Ok(0) }
         St::Udp { .. } => Ok(0),
         _ => Err(ENOTCONN),
@@ -518,11 +941,15 @@ fn names(p: &Process, fd: u64, addr: u64, lenp: u64, peer: bool) -> Result<u64, 
     let s = sock(p, fd)?;
     let a = match &*s.st.lock() {
         St::Tcp { owner, id } => { let (l, r) = crate::tcp::endpoints(*owner, *id).ok_or(ENOTCONN)?; let (a, port) = if peer { r } else { l }; abi::encode_sockaddr(&from_addr(a, port)) }
-        St::Udp { port, peer: pr } => if peer { let (ip, pp) = pr.ok_or(ENOTCONN)?; abi::encode_sockaddr(&from_addr(ip, pp)) } else if s.domain == abi::AF_INET6 { abi::encode_sockaddr(&SockAddr::V6([0; 16], *port)) } else { abi::encode_sockaddr(&SockAddr::V4(crate::net::local_ip().unwrap_or([0; 4]), *port)) },
-        St::TcpListen { port, .. } if !peer => abi::encode_sockaddr(&if s.domain == abi::AF_INET6 { SockAddr::V6([0; 16], *port) } else { SockAddr::V4([0; 4], *port) }),
+        St::LoopTcp { local, peer: pr, .. } => {
+            let (ip, port) = if peer { *pr } else { *local };
+            abi::encode_sockaddr(&SockAddr::V4(ip, port))
+        }
+        St::Udp { port, bind_ip, peer: pr } => if peer { let (ip, pp) = pr.ok_or(ENOTCONN)?; abi::encode_sockaddr(&from_addr(ip, pp)) } else if s.domain == abi::AF_INET6 { abi::encode_sockaddr(&SockAddr::V6([0; 16], *port)) } else { abi::encode_sockaddr(&SockAddr::V4(bind_ip.unwrap_or_else(|| crate::net::local_ip().unwrap_or([0; 4])), *port)) },
+        St::TcpListen { port, bind_ip, .. } if !peer => abi::encode_sockaddr(&if s.domain == abi::AF_INET6 { SockAddr::V6([0; 16], *port) } else { SockAddr::V4(bind_ip.unwrap_or([0; 4]), *port) }),
         St::Listen { name, .. } if !peer => abi::encode_sockaddr(&SockAddr::Unix(name.clone())),
         St::New { bound: Some(b) } if !peer => abi::encode_sockaddr(b),
-        St::Unix { local, .. } => match (peer, local) { (false, Some(n)) => abi::encode_sockaddr(&SockAddr::Unix(n.clone())), _ => unnamed() },
+        St::Unix { local, .. } | St::UnixMsg { local, .. } => match (peer, local) { (false, Some(n)) => abi::encode_sockaddr(&SockAddr::Unix(n.clone())), _ => unnamed() },
         _ if peer => return Err(ENOTCONN),
         _ => if s.domain == abi::AF_UNIX { unnamed() } else { abi::encode_sockaddr(&SockAddr::V4([0; 4], 0)) },
     };
@@ -550,10 +977,20 @@ pub fn ready(p: &Process, fd: u64) -> Option<(bool, bool, bool)> {
         Object::Socket(s) => match &*s.st.lock() {
             St::New { .. } => (false, false, false),
             St::Listen { l, .. } => (!l.q.lock().is_empty(), false, false),
-            St::Unix { rx, tx, .. } => { let r = rx.as_ref().map(|e| linux::pipe_poll(e)).unwrap_or((true, false, true)); let w = tx.as_ref().map(|e| linux::pipe_poll(e)).unwrap_or((false, false, true)); (r.0, w.1, r.2 || w.2) }
+            St::Unix { rx, tx, .. } | St::LoopTcp { rx, tx, .. } => { let r = rx.as_ref().map(|e| linux::pipe_poll(e)).unwrap_or((true, false, true)); let w = tx.as_ref().map(|e| linux::pipe_poll(e)).unwrap_or((false, false, true)); (r.0, w.1, r.2 || w.2) }
+            St::UnixMsg { rx, tx, .. } => {
+                let (r, rh) = rx.as_ref().map(|e| { let g = e.q.lock(); (!g.q.is_empty() || g.closed, g.closed) }).unwrap_or((true, true));
+                let (w, wh) = tx.as_ref().map(|e| { let g = e.q.lock(); (!g.closed && g.q.len() < UNIX_MSG_MAX_PACKETS && g.bytes < UNIX_MSG_MAX_BYTES, g.closed) }).unwrap_or((false, true));
+                (r, w, rh || wh)
+            }
             St::Tcp { owner, id } => { let (r, w, h) = crate::tcp::poll(*owner, *id); (r || !s.tcp_peek.lock().is_empty(), w, h) }
-            St::Udp { port, .. } => (!s.udp_peek.lock().is_empty() || (*port != 0 && crate::net::udp4_ready(*port)), true, false),
-            St::TcpListen { owner, lid, .. } => (crate::tcp::accept_ready(*owner, *lid), false, false),
+            St::Udp { port, .. } => (!s.udp_peek.lock().is_empty() || (*port != 0 && (loop_udp_ready(*port) || crate::net::udp4_ready(*port))), true, false),
+            St::TcpListen { owner, lid, loop_lid, .. } => (
+                (*lid != 0 && crate::tcp::accept_ready(*owner, *lid))
+                    || (*loop_lid != 0 && LOOP_TCP_LISTENERS.lock().get(loop_lid).is_some_and(|l| !l.q.lock().is_empty())),
+                false,
+                false,
+            ),
         },
     })
 }

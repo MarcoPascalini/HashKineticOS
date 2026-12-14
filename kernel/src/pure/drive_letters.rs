@@ -7,13 +7,30 @@
 //! partitions keep their reservation until letters run out.
 use alloc::{format, string::String, vec::Vec};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MediumKind {
+    #[default]
+    Fixed,
+    Removable,
+    Optical,
+    Network,
+    Unknown,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Volume { /// Stable identity ("gpt:<guid>", "mbr:<sig>:<lba>"); empty when none exists.
-    pub id: String, pub disk: usize, pub part: usize, pub fs: String, pub sectors: u64, pub path: Option<String>, pub writable: bool }
+    pub id: String, pub disk: usize, pub part: usize, pub fs: String, pub sectors: u64, pub path: Option<String>, pub writable: bool, pub medium: MediumKind }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Drive { pub letter: Option<char>, pub vol: Volume }
 /// Structural file-size ceiling, not a promise of available memory or space.
 impl Volume {
+    pub fn new(id: String, disk: usize, part: usize, fs: String, sectors: u64, path: Option<String>, writable: bool) -> Self {
+        Self { id, disk, part, fs, sectors, path, writable, medium: MediumKind::Fixed }
+    }
+    pub fn with_medium(mut self, medium: MediumKind) -> Self {
+        self.medium = medium;
+        self
+    }
     pub fn max_file_bytes(&self) -> Option<u64> {
         match self.fs.as_str() {
             "FAT12" | "FAT16" | "FAT32" => Some(u32::MAX as u64),
@@ -33,8 +50,8 @@ pub fn volume_for_path<'a>(volumes: &'a [Volume], path: &str) -> Option<&'a Volu
 mod capability_tests {
     use super::*;
     #[test] fn mount_boundaries_and_limits() {
-        let root = Volume { id: "".into(), disk: usize::MAX, part: 0, fs: "HKFS2".into(), sectors: 0, path: Some("/".into()), writable: true };
-        let fat = Volume { id: "fat".into(), disk: 0, part: 1, fs: "FAT32".into(), sectors: 0, path: Some("/mnt/fat".into()), writable: false };
+        let root = Volume::new("".into(), usize::MAX, 0, "HKFS2".into(), 0, Some("/".into()), true);
+        let fat = Volume::new("fat".into(), 0, 1, "FAT32".into(), 0, Some("/mnt/fat".into()), false);
         let vols = [root, fat];
         assert!(!volume_for_path(&vols, "/mnt/fat/a").unwrap().accepts_copy());
         assert!(volume_for_path(&vols, "/mnt/fat2/a").unwrap().accepts_copy());
@@ -52,7 +69,7 @@ pub fn drop_disks(vols: &mut Vec<Volume>, removed: &[usize]) -> Vec<Volume> {
 #[cfg(test)]
 mod reconcile_tests {
     use super::*;
-    fn v(id: &str, disk: usize, part: usize) -> Volume { Volume { id: id.into(), disk, part, fs: "FAT".into(), sectors: 1, path: None, writable: false } }
+    fn v(id: &str, disk: usize, part: usize) -> Volume { Volume::new(id.into(), disk, part, "FAT".into(), 1, None, false) }
     #[test] fn repeat_scan_is_detected() { let vs = alloc::vec![v("a", 1, 1)]; assert!(registered(&vs, 1, 1)); assert!(!registered(&vs, 1, 2)); assert!(!registered(&vs, 2, 1)); }
     #[test] fn unplug_drops_only_that_disk() { let mut vs = alloc::vec![v("a", 1, 1), v("b", 2, 1), v("c", 2, 2)]; let g = drop_disks(&mut vs, &[2]); assert_eq!(g.len(), 2); assert_eq!(vs, alloc::vec![v("a", 1, 1)]); }
     #[test] fn replug_keeps_letter() {
@@ -185,8 +202,8 @@ pub fn list_text(drives: &[Drive]) -> String {
         assert_eq!(super::space_text(1 << 30, 4 << 30), "3.0 GiB free of 4.0 GiB");
     }
     use super::*;
-    fn v(disk: usize, part: usize, fs: &str, path: Option<&str>) -> Volume { Volume { id: format!("gpt:{}{}", disk, part), disk, part, fs: fs.into(), sectors: 2048, path: path.map(String::from), writable: false } }
-    fn sys() -> Volume { Volume { id: String::new(), disk: usize::MAX, part: 0, fs: "HKFS2".into(), sectors: 0, path: Some("/".into()), writable: true } }
+    fn v(disk: usize, part: usize, fs: &str, path: Option<&str>) -> Volume { Volume::new(format!("gpt:{}{}", disk, part), disk, part, fs.into(), 2048, path.map(String::from), false) }
+    fn sys() -> Volume { Volume::new(String::new(), usize::MAX, 0, "HKFS2".into(), 0, Some("/".into()), true) }
     #[test] fn system_is_c_and_others_follow_disk_order_for_every_format() {
         let d = assign(sys(), alloc::vec![v(1, 2, "ext4", Some("/mnt/disk1p2")), v(0, 1, "NTFS", Some("/mnt/disk0p1")), v(1, 1, "Unknown", None), v(0, 3, "XFS", Some("/mnt/disk0p3"))]);
         let l: Vec<(Option<char>, &str)> = d.iter().map(|d| (d.letter, d.vol.fs.as_str())).collect();

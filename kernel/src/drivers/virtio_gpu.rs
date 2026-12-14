@@ -56,6 +56,11 @@ impl Gpu {
         if ok {self.force_upload=false;let mut s=STATS.lock();s.frames=s.frames.saturating_add(1);s.bytes=s.bytes.saturating_add((w*h*4) as u64);} ok
     }
 }
+fn reset_device(common:u64)->bool{
+    w8(common+20,0);
+    for _ in 0..10000{if r8(common+20)==0{return true;}core::hint::spin_loop();}
+    r8(common+20)==0
+}
 fn setup(d:pci::Device,w:usize,h:usize)->Option<Gpu>{
     let rd=|o|pci::read32(d.bus,d.dev,d.func,o);
     if rd(4)&0x0010_0000==0{return None;}
@@ -73,20 +78,31 @@ fn setup(d:pci::Device,w:usize,h:usize)->Option<Gpu>{
     if common==0||notify==0{return None;}
     // Write zero to the write-one-to-clear PCI status half.
     pci::write32(d.bus,d.dev,d.func,4,(rd(4)&0xffff)|0x406);
-    w8(common+20,0);for _ in 0..10000{if r8(common+20)==0{break;}core::hint::spin_loop();}if r8(common+20)!=0{return None;}
+    if !reset_device(common){return None;}
     w8(common+20,3);w32(common,1);if r32(common+4)&1==0{return None;}w32(common+8,0);w32(common+12,0);w32(common+8,1);w32(common+12,1);w8(common+20,11);if r8(common+20)&8==0{return None;}
     w16(common+22,0);if r16(common+24)<2{return None;}w16(common+24,2);w16(common+26,0xffff);w16(common+16,0xffff);
     let off=(r16(common+30) as u64).checked_mul(mult)?;if off.checked_add(2)?>notify_len{return None;}let notify=notify+off;
     let capacity_w=w.max(1920); let capacity_h=h.max(1080);
     let bytes=capacity_w.checked_mul(capacity_h)?.checked_mul(4)?;if bytes==0||bytes>32*1024*1024{return None;}
     let order=(usize::BITS-(bytes.div_ceil(4096)-1).leading_zeros()) as u8;
-    let ring=frame::alloc_order(1)?;let packet=frame::alloc()?;let pixels=frame::alloc_order(order)?;
+    let ring=frame::alloc_order(1)?;
+    let Some(packet)=frame::alloc() else {frame::free_order(ring,1);return None;};
+    let Some(pixels)=frame::alloc_order(order) else {frame::free(packet);frame::free_order(ring,1);return None;};
     unsafe {core::ptr::write_bytes(phys_to_virt(ring) as *mut u8,0,8192);core::ptr::write_bytes(phys_to_virt(pixels) as *mut u8,0,bytes);}
     w16(phys_to_virt(ring)+32,1); // suppress interrupts; polling only
     w64(common+32,ring);w64(common+40,ring+32);w64(common+48,ring+4096);w16(common+28,1);w8(common+20,15);
     let mut g=Gpu{common,notify,ring,packet,pixels,width:w,height:h,capacity_w,capacity_h,idx:0,force_upload:true,queue_failed:false};
     // B8G8R8X8_UNORM matches the Canvas's little-endian 0x00RRGGBB.
-    if !g.command(0x101,&[1,2,capacity_w as u32,capacity_h as u32]) || !g.command(0x106,&[1,1,pixels as u32,(pixels>>32) as u32,bytes as u32,0]) || !g.command(0x103,&[0,0,w as u32,h as u32,0,1]) {w8(common+20,0x80);return None;}
+    if !g.command(0x101,&[1,2,capacity_w as u32,capacity_h as u32]) || !g.command(0x106,&[1,1,pixels as u32,(pixels>>32) as u32,bytes as u32,0]) || !g.command(0x103,&[0,0,w as u32,h as u32,0,1]) {
+        if reset_device(common) {
+            frame::free_order(pixels,order);
+            frame::free(packet);
+            frame::free_order(ring,1);
+        } else {
+            w8(common+20,0x80);
+        }
+        return None;
+    }
     Some(g)
 }
 pub fn init(){let Some((w,h))=crate::ui::fb::size() else{return;};let d=pci::DEVICES.lock().iter().find(|d|d.vendor==0x1af4&&d.device==0x1050).copied();if let Some(d)=d{let g=setup(d,w,h);crate::kprintln!("HKOS_GPU virtio2d ready={}",g.is_some());*GPU.lock()=g;}}

@@ -8,11 +8,49 @@ pub struct Entry {
     pub id: String,          // file name without .desktop
     pub name: String,
     pub comment: String,
-    pub exec: Vec<String>,   // argv with field codes removed
+    pub exec: Vec<String>,   // argv preserving %f, %F, %u, %U, %% field codes
     pub icon: String,
     pub categories: Vec<String>,
     pub keywords: String,
     pub terminal: bool,
+}
+
+impl Entry {
+    /// Expands freedesktop field codes (`%f`, `%F`, `%u`, `%U`, `%%`) against `files`.
+    pub fn expand_exec(&self, files: &[&str]) -> Vec<String> {
+        let mut out = Vec::new();
+        for tok in &self.exec {
+            match tok.as_str() {
+                "%F" | "%U" => {
+                    for f in files { out.push(String::from(*f)); }
+                }
+                "%f" | "%u" => {
+                    if let Some(f) = files.first() { out.push(String::from(*f)); }
+                }
+                _ => {
+                    let mut s = String::new();
+                    let mut it = tok.chars();
+                    while let Some(c) = it.next() {
+                        if c != '%' { s.push(c); continue; }
+                        match it.next() {
+                            Some('%') => s.push('%'),
+                            Some('f' | 'u') => if let Some(f) = files.first() { s.push_str(f); },
+                            Some('F' | 'U') => {
+                                for (idx, f) in files.iter().enumerate() {
+                                    if idx > 0 { s.push(' '); }
+                                    s.push_str(f);
+                                }
+                            }
+                            Some(x) => { s.push('%'); s.push(x); }
+                            None => s.push('%'),
+                        }
+                    }
+                    out.push(s);
+                }
+            }
+        }
+        out
+    }
 }
 
 /// Parses the [Desktop Entry] group. Returns None for entries that must not appear in a menu:
@@ -53,8 +91,8 @@ fn unescape(v: &str) -> String {
     o
 }
 
-/// Exec value -> argv: honours double quotes and backslash escapes in quotes, drops field codes
-/// (%f %F %u %U %i %c %k ...) because the menu launches without files, keeps "%%" as "%".
+/// Exec value -> argv: honours double quotes and backslash escapes in quotes, preserves
+/// `%f`, `%F`, `%u`, `%U`, and `%%` for `Entry::expand_exec`, and drops other field codes.
 pub fn split_exec(s: &str) -> Option<Vec<String>> {
     let mut out = Vec::new(); let mut cur = String::new(); let (mut q, mut any) = (false, false);
     let mut it = s.chars().peekable();
@@ -63,7 +101,11 @@ pub fn split_exec(s: &str) -> Option<Vec<String>> {
             '"' => { q = !q; any = true; }
             '\\' if q => { cur.push(it.next()?); }
             c if c.is_whitespace() && !q => { if any || !cur.is_empty() { out.push(core::mem::take(&mut cur)); any = false; } }
-            '%' => match it.next()? { '%' => cur.push('%'), _ => {} },
+            '%' => match it.next()? {
+                '%' => cur.push_str("%%"),
+                f @ ('f' | 'F' | 'u' | 'U') => { cur.push('%'); cur.push(f); }
+                _ => {}
+            },
             c => cur.push(c),
         }
     }
@@ -107,7 +149,7 @@ pub fn tile_color(id: &str) -> u32 {
     const GEDIT: &str = "[Desktop Entry]\nName=Text Editor\nName[de]=Texteditor\nComment=Edit text files\nExec=gedit %U\nIcon=org.gnome.gedit\nTerminal=false\nType=Application\nCategories=GNOME;GTK;Utility;TextEditor;Development;\nKeywords=Text;Plaintext;Write;\n[Desktop Action new-window]\nName=New Window\nExec=gedit --new-window\n";
     #[test] fn parses_real_style_entry() {
         let e = parse("org.gnome.gedit", GEDIT).unwrap();
-        assert_eq!(e.name, "Text Editor"); assert_eq!(e.exec, ["gedit"]); assert_eq!(section(&e), 3);
+        assert_eq!(e.name, "Text Editor"); assert_eq!(e.exec, ["gedit", "%U"]); assert_eq!(e.expand_exec(&[]), ["gedit"]); assert!(!e.terminal); assert_eq!(section(&e), 3);
         assert!(matches(&e, "plaintext")); assert!(matches(&e, "TEXT edit")); assert!(!matches(&e, "browser"));
     }
     #[test] fn hidden_and_non_apps_are_skipped() {
@@ -117,9 +159,33 @@ pub fn tile_color(id: &str) -> u32 {
         assert!(parse("a", "[Desktop Entry]\nType=Application\nName=A\n").is_none());
     }
     #[test] fn exec_quoting_and_field_codes() {
-        assert_eq!(split_exec("\"/opt/My App/run\" --x %F 100%%").unwrap(), ["/opt/My App/run", "--x", "100%"]);
+        assert_eq!(split_exec("\"/opt/My App/run\" --x %F 100%%").unwrap(), ["/opt/My App/run", "--x", "%F", "100%%"]);
         assert_eq!(split_exec("sh -c \"echo \\\"hi\\\"\"").unwrap(), ["sh", "-c", "echo \"hi\""]);
         assert!(split_exec("\"unterminated").is_none());
+    }
+    #[test] fn expand_exec_handles_spaces_quotes_percent_and_multiple_files() {
+        let e = parse(
+            "app",
+            "[Desktop Entry]\nType=Application\nName=App\nExec=\"/opt/My App/run\" --msg \"it's ok\" %F 100%% %%f\nTerminal=true\n",
+        ).unwrap();
+        assert!(e.terminal);
+        assert_eq!(
+            e.expand_exec(&[]),
+            ["/opt/My App/run", "--msg", "it's ok", "100%", "%f"]
+        );
+        assert_eq!(
+            e.expand_exec(&["/tmp/a file.txt", "/tmp/bob's note.txt"]),
+            ["/opt/My App/run", "--msg", "it's ok", "/tmp/a file.txt", "/tmp/bob's note.txt", "100%", "%f"]
+        );
+        let single = parse(
+            "one",
+            "[Desktop Entry]\nType=Application\nName=One\nExec=viewer --open=%f %u\n",
+        ).unwrap();
+        assert!(!single.terminal);
+        assert_eq!(
+            single.expand_exec(&["/tmp/first file.txt", "/tmp/second.txt"]),
+            ["viewer", "--open=/tmp/first file.txt", "/tmp/first file.txt"]
+        );
     }
     #[test] fn icon_paths_refuse_traversal() {
         assert!(icon_candidates("../../etc/x").is_empty());

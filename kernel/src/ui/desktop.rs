@@ -95,6 +95,18 @@ enum Ov { Goal, Organize, Tile(usize), Name(usize), Win(usize, usize), Close }
 enum ContextAction { Open(String, bool), Run(String), Properties(String), Refresh(u32, String), Computer, Resolution, Settings, ChangeTheme, Terminal, ProcessManager, Icon(Icon), NewWindow(u32), Close(u32), DriveInfo(usize), DetachDrive(hkos_kernel::drive_letters::Volume), Copy(String), Paste(u32, String), NewFolder(u32, String), Delete(u32, String, String, bool), Minimize(u32), SystemInfo, Network, Duplicate(u32, String, String), MoveFile(u32, String), NetworkInfo, SelectParent(u32, String), Transfers, PauseTransfers, ResumeTransfers, CancelTransfers }
 struct ContextMenu { x: i32, y: i32, row_h: i32, selected: usize, items: Vec<(&'static str, ContextAction)> }
 fn session_uid() -> u32 { crate::process::SESSION_UID.load(Ordering::Relaxed) }
+fn session_home(uid: u32) -> String {
+    if uid == 0 { return String::from("/home/root"); }
+    if uid == hkos_kernel::login::FIRST_UID { return String::from("/home/user"); }
+    crate::fs::read_all(super::login::RECORD)
+        .ok()
+        .and_then(|b| hkos_kernel::login::parse_accounts(&String::from_utf8_lossy(&b)))
+        .and_then(|a| a.iter().find(|a| a.uid == uid).map(hkos_kernel::login::home))
+        .unwrap_or_else(|| String::from("/home/user"))
+}
+fn session_documents(uid: u32) -> String {
+    format!("{}/Documents", session_home(uid))
+}
 fn explorer_entries(path: &str) -> Result<Vec<(String, bool, usize)>, crate::fs::FsError> {
     let uid = session_uid(); let mut entries = crate::fs::list_as(path, uid, uid)?;
     entries.sort_by(|a,b| b.1.cmp(&a.1).then_with(|| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()))); Ok(entries)
@@ -384,9 +396,9 @@ impl Desktop {
     }
     fn open_start(&mut self) {
         self.start_open = true; self.start_at = crate::time::uptime_ms(); self.start_query.clear(); self.start_sel = 0; self.start_hover = None; self.start_cat = 0;
-        let docs = "/home/user/Documents";
+        let docs = session_documents(session_uid());
         super::linux_apps::refresh();
-        self.start_recent = explorer_entries(docs).unwrap_or_default().into_iter().filter(|e| !e.1).take(3).map(|e| format!("{}/{}", docs, e.0)).collect();
+        self.start_recent = explorer_entries(&docs).unwrap_or_default().into_iter().filter(|e| !e.1).take(3).map(|e| format!("{}/{}", docs, e.0)).collect();
     }
     /// Apps in the current Start view (search results, or the chosen section).
     fn start_apps(&self) -> Vec<App> {
@@ -432,9 +444,15 @@ impl Desktop {
         self.start_open = false;
         match a {
             StartAct::App(app) => self.launch(app),
-            StartAct::Linux(i) => match super::linux_apps::launch(i) {
-                Ok((name, pid)) => { super::widgets::notify("App started", &format!("{} is running (process {}).", name, pid)); }
-                Err(why) => { super::sound::play(Sound::Error); super::widgets::notify("Could not open app", &why); }
+            StartAct::Linux(i) => {
+                if super::linux_apps::with(|apps| apps.get(i).is_some_and(|a| a.entry.terminal)) {
+                    self.open(Kind::Terminal);
+                }
+                match super::linux_apps::launch(i) {
+                    Ok((name, 0)) => { super::widgets::notify("App started", &format!("{} started in Kinetic Terminal.", name)); }
+                    Ok((name, pid)) => { super::widgets::notify("App started", &format!("{} is running (process {}).", name, pid)); }
+                    Err(why) => { super::sound::play(Sound::Error); super::widgets::notify("Could not open app", &why); }
+                }
             },
             StartAct::Recent(p) => self.view_file(&p),
             StartAct::Lock => self.lock(),
@@ -457,9 +475,14 @@ impl Desktop {
     }
     fn launch_or_prompt_store(&mut self, bins: &[&str], store_query: &str, app_name: &str) {
         if let Some(bin) = bins.iter().copied().find(|p| crate::fs::lookup(p).is_ok()) {
-            self.open(Kind::Terminal);
-            let cmd = format!("{}\n", bin.rsplit('/').next().unwrap_or(bin));
-            crate::console::input_sequence(cmd.as_bytes());
+            let uid = session_uid();
+            match crate::fs::access(bin, uid, uid, 5).map_err(|e| e.errno()).and_then(|_| crate::process::spawn(bin, b"", 0)) {
+                Ok(pid) => super::widgets::notify("App started", &format!("{} is running (process {}).", app_name, pid)),
+                Err(e) => {
+                    super::sound::play(Sound::Error);
+                    super::widgets::notify(&format!("Could not start {}", app_name), &format!("{} (error {}).", bin, -e));
+                }
+            }
         } else {
             self.store_query = String::from(store_query);
             self.open(Kind::SoftwareHome);
@@ -477,7 +500,7 @@ impl Desktop {
                 self.open(Kind::Installer);
             }
             App::Terminal => self.open_new(Kind::Terminal),
-            App::Documents => self.open_files("/home/user/Documents"),
+            App::Documents => { let docs = session_documents(session_uid()); self.open_files(&docs); }
             App::Files => {
                 if let Ok(v) = explorer_entries("/") {
                     self.open_new(Kind::Files { path: "/".to_string(), entries: v, selected: 0 });
@@ -571,7 +594,7 @@ Chromium rendering is not available yet.".into()); },
             "app://software-home" => self.open(Kind::SoftwareHome),
             "app://youtube-player" => { self.media_player.restore_window(); self.open(Kind::MediaPlayer); }
             "app://support-us" => self.open(Kind::SupportUs),
-            "app://explorer" => self.open_files("/home/user"),
+            "app://explorer" => { let home = session_home(session_uid()); self.open_files(&home); }
             "app://browser" => self.launch(App::Browser),
             "app://ai-assistant" => self.open_text("AI Assistant", "Type ? <prompt> in Smart Hub (Super+Space).".into()),
             _ => self.open_text("Smart Hub", format!("Target: {}", target)),
@@ -587,7 +610,7 @@ Chromium rendering is not available yet.".into()); },
                 if low.contains("software") { self.open(Kind::SoftwareHome); }
                 else if low.contains("youtube") || low.contains("media") { self.media_player.restore_window(); self.open(Kind::MediaPlayer); }
                 else if low.contains("support") { self.open(Kind::SupportUs); }
-                else if low.contains("explorer") || low.contains("files") { self.open_files("/home/user"); }
+                else if low.contains("explorer") || low.contains("files") { let home = session_home(session_uid()); self.open_files(&home); }
                 else if low.contains("browser") { self.launch(App::Browser); }
                 else if low.contains("network") { self.open_network(); }
                 else if low.contains("terminal") { self.open(Kind::Terminal); }
@@ -644,7 +667,7 @@ Chromium rendering is not available yet.".into()); },
     fn open_icon(&mut self, i: Icon) {
         match i {
             Icon::Computer => self.open(Kind::ThisPc { selected: 0 }),
-            Icon::Documents => self.open_files("/home/user/Documents"),
+            Icon::Documents => { let docs = session_documents(session_uid()); self.open_files(&docs); }
             Icon::Network => self.open_network(),
             Icon::Terminal => self.open(Kind::Terminal),
             Icon::Install => self.launch(App::Install),
@@ -1016,11 +1039,11 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
     }
     fn init_desktop_folder(&mut self) {
         let uid = session_uid();
-        let home = if uid == hkos_kernel::login::FIRST_UID { Some("/home/user".to_string()) } else {
-            crate::fs::read_all(super::login::RECORD).ok().and_then(|b| hkos_kernel::login::parse_accounts(&String::from_utf8_lossy(&b))).and_then(|a| a.iter().find(|a| a.uid == uid).map(hkos_kernel::login::home))
-        };
+        let home = session_home(uid);
         self.desktop_folder.clear();
-        if let Some(home) = home {
+        if crate::fs::lookup(&home).is_ok() {
+            let docs = format!("{}/Documents", home);
+            if crate::fs::lookup(&docs).is_err() { let _ = crate::fs::mkdir_as_mode(&docs, uid, uid, 0o700); }
             let path = format!("{}/Desktop", home);
             if crate::fs::lookup(&path).is_err() { let _ = crate::fs::mkdir_as_mode(&path, uid, uid, 0o700); }
             if crate::fs::list_as(&path, uid, uid).is_ok() { self.desktop_folder = path; }
@@ -1120,7 +1143,9 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         let x0=x.max(0).min(self.w) as usize; let y0=y.max(0).min(self.h) as usize;
         let x1=x.saturating_add(w).max(0).min(self.w) as usize; let y1=y.saturating_add(h).max(0).min(self.h) as usize;
         if x1<=x0 || y1<=y0 { return; }
-        let path=format!("/home/user/Documents/Screenshot-{}.ppm",crate::time::uptime_ms());
+        let docs = session_documents(uid);
+        if crate::fs::lookup(&docs).is_err() { let _ = crate::fs::mkdir_as_mode(&docs, uid, uid, 0o700); }
+        let path=format!("{}/Screenshot-{}.ppm",docs,crate::time::uptime_ms());
         let result=crate::fs::open_as_mode(&path,crate::fs::O_WRITE|crate::fs::O_CREATE|crate::fs::O_EXCL,uid,uid,0o600);
         let Ok(file)=result else { super::widgets::notify("Screenshot failed","Cannot create screenshot in Documents."); return; };
         let header=format!("P6\n{} {}\n255\n",x1-x0,y1-y0);
@@ -1173,7 +1198,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             Key::Char(ch) if ev.super_key && desk_key(ch).is_some() => { let (i, shifted) = desk_key(ch).unwrap(); if shifted || ev.shift { self.move_focused_to(i); } else { self.switch_desk(i); } return; }
             Key::F(4) if ev.alt => { if let Some(id) = self.focused().map(|w| w.id) { self.close(id); } return; }
             Key::Char(b'd'|b'D') if ev.super_key || (ev.ctrl && ev.alt) => { for w in &mut self.windows { w.minimized = true; } self.dirty=true; return; }
-            Key::Char(b'e'|b'E') if ev.super_key => { self.open_files("/home/user"); return; }
+            Key::Char(b'e'|b'E') if ev.super_key => { let home = session_home(session_uid()); self.open_files(&home); return; }
             Key::Left | Key::Right | Key::Up if ev.super_key => {
                 let (sw, sh) = (self.w, self.h - TASKBAR_H);
                 if let Some(w) = self.windows.iter_mut().rev().find(|w| !w.minimized) {
@@ -2612,8 +2637,11 @@ pub fn start() { crate::sched::spawn_kernel("desktop", desktop_thread, 0, crate:
 /// Startup report for the Boot Log window; also saved for the session user to review later.
 fn boot_log_report() -> String {
     let text = super::boot::export();
-    let path = "/home/user/Documents/boot-log.txt";
-    let saved = crate::fs::open_as(path, crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_TRUNC, 1000, 1000).and_then(|f| f.write(text.as_bytes()));
+    let uid = session_uid();
+    let docs = session_documents(uid);
+    if crate::fs::lookup(&docs).is_err() { let _ = crate::fs::mkdir_as_mode(&docs, uid, uid, 0o700); }
+    let path = format!("{}/boot-log.txt", docs);
+    let saved = crate::fs::open_as(&path, crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_TRUNC, uid, uid).and_then(|f| f.write(text.as_bytes()));
     let head = match saved { Ok(_) => alloc::format!("Saved a copy to {} (open it in My Documents).\n\n", path), Err(e) => alloc::format!("Could not save a copy ({:?}); the report is shown below.\n\n", e) };
     crate::kprintln!("HKOS_BOOT_LOG_SAVED {} bytes={} first_message={}", saved.is_ok(), text.len(), text.split("== Messages ==\n").nth(1).and_then(|m| m.lines().next()).unwrap_or(""));
     head + &text
@@ -2673,7 +2701,7 @@ impl Desktop {
             self.desks.switch(&mut self.windows, s.desk);
             match s.kind.as_str() {
                 "terminal" => self.open(Kind::Terminal), "sysinfo" => self.open(Kind::SysInfo), "settings" => self.open(Kind::Settings { row: 0 }),
-                _ => { let p = if crate::fs::lookup(&s.arg).is_ok() { s.arg.clone() } else { "/home/user".to_string() }; self.open_files(&p); }
+                _ => { let p = if crate::fs::lookup(&s.arg).is_ok() { s.arg.clone() } else { session_home(session_uid()) }; self.open_files(&p); }
             }
             let (sw, sh) = (self.w, self.h - TASKBAR_H);
             if let Some(w) = self.windows.last_mut() { w.w = s.w.min(sw); w.h = s.h.min(sh); w.x = s.x.clamp(-w.w + 60, sw - 60); w.y = s.y.clamp(0, sh - TITLE_H); }

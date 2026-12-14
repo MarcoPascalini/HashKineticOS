@@ -10,6 +10,7 @@ use alloc::{format, string::String, sync::Arc, vec::Vec};
 use core::fmt::Write;
 
 const ENOENT: i64 = -2;
+const EACCES: i64 = -13;
 pub fn is_proc(path: &str) -> bool { path == "/proc" || path.starts_with("/proc/") }
 pub fn is_sys(path: &str) -> bool { path == "/sys" || path.starts_with("/sys/") }
 
@@ -22,19 +23,31 @@ fn link_stub() -> Arc<Node> { fs::memory_file(Vec::new(), fs::MODE_SYMLINK | 0o7
 
 fn pid_of(part: &str) -> Option<Arc<Process>> { part.parse::<u64>().ok().and_then(process::get) }
 
-/// Symbolic links inside /proc: Some(target) when `path` is one.
-pub fn link(me: &Process, path: &str) -> Option<String> {
-    if path == "/proc/self" { return Some(format!("/proc/{}", me.pid)); }
-    if path == "/proc/thread-self" { return Some(format!("/proc/{}/task/{}", me.pid, crate::sched::current_tid())); }
-    let rest = path.strip_prefix("/proc/")?;
+/// Symbolic links inside /proc: Ok(Some(target)) when `path` is one, Err(EACCES) on unauthorized PID access.
+pub fn link(me: &Process, path: &str) -> Result<Option<String>, i64> {
+    if path == "/proc/self" { return Ok(Some(format!("/proc/{}", me.pid))); }
+    if path == "/proc/thread-self" { return Ok(Some(format!("/proc/{}/task/{}", me.pid, crate::sched::current_tid()))); }
+    let Some(rest) = path.strip_prefix("/proc/") else { return Ok(None); };
     let mut it = rest.split('/');
-    let t = pid_of(it.next()?)?;
+    let Some(t) = it.next().and_then(pid_of) else { return Ok(None); };
     match (it.next(), it.next(), it.next()) {
-        (Some("exe"), None, _) => t.linux.lock().as_ref().map(|s| s.exe.clone()).or_else(|| Some(format!("/bin/{}", t.name))),
-        (Some("cwd"), None, _) => Some(t.linux.lock().as_ref().map(|s| s.cwd.clone()).unwrap_or_else(|| String::from("/"))),
-        (Some("root"), None, _) => Some(String::from("/")),
-        (Some("fd"), Some(n), None) => fd_target(&t, n.parse().ok()?),
-        _ => None,
+        (Some("exe"), None, _) => {
+            if me.uid != 0 && me.uid != t.uid { return Err(EACCES); }
+            Ok(t.linux.lock().as_ref().map(|s| s.exe.clone()).or_else(|| Some(format!("/bin/{}", t.name))))
+        }
+        (Some("cwd"), None, _) => {
+            if me.uid != 0 && me.uid != t.uid { return Err(EACCES); }
+            Ok(Some(t.linux.lock().as_ref().map(|s| s.cwd.clone()).unwrap_or_else(|| String::from("/"))))
+        }
+        (Some("root"), None, _) => {
+            if me.uid != 0 && me.uid != t.uid { return Err(EACCES); }
+            Ok(Some(String::from("/")))
+        }
+        (Some("fd"), Some(n), None) => {
+            if me.uid != 0 && me.uid != t.uid { return Err(EACCES); }
+            Ok(n.parse().ok().and_then(|fd| fd_target(&t, fd)))
+        }
+        _ => Ok(None),
     }
 }
 fn fd_target(t: &Process, fd: u64) -> Option<String> {
@@ -112,7 +125,7 @@ fn pid_node(me: &Process, t: &Arc<Process>, parts: &[&str]) -> Result<Arc<Node>,
         ["cgroup"] => file(String::from("0::/\n")),
         ["oom_score_adj"] => file(String::from("0\n")),
         ["fd"] => { if me.uid != 0 && me.uid != t.uid { return Err(-13); } dir(open_fds(t).into_iter().map(|f| (format!("{}", f), link_stub())).collect()) }
-        ["fd", n] => { let fd: u64 = n.parse().map_err(|_| ENOENT)?; if fd_target(t, fd).is_none() { return Err(ENOENT); } link_stub() }
+        ["fd", n] => { if me.uid != 0 && me.uid != t.uid { return Err(EACCES); } let fd: u64 = n.parse().map_err(|_| ENOENT)?; if fd_target(t, fd).is_none() { return Err(ENOENT); } link_stub() }
         ["task"] => dir(t.threads.lock().iter().map(|tid| (format!("{}", tid), stub(true))).collect()),
         ["task", tid] => { let id: u64 = tid.parse().map_err(|_| ENOENT)?; if !t.threads.lock().contains(&id) { return Err(ENOENT); } dir(["status", "stat", "comm"].iter().map(|n| (String::from(*n), stub(false))).collect()) }
         ["task", tid, "stat"] => file(pstat(t, tid.parse().map_err(|_| ENOENT)?)),

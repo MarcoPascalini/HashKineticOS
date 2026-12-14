@@ -13,7 +13,7 @@ use hkos_kernel::win_fmt;
 #[derive(Default)]
 pub struct Crt {
     iob: u64, files: BTreeMap<u64, u64>, fbuf: BTreeMap<u64, VecDeque<u8>>, eof: BTreeSet<u64>, atexit: Vec<u64>,
-    args: Option<(u64, u64, u64, u64)>, errno: u64, rand: u64, env_cache: BTreeMap<String, u64>, locale: u64, ints: u64,
+    args: Option<(u64, u64, u64, u64)>, errno: BTreeMap<u64, u64>, rand: u64, env_cache: BTreeMap<String, u64>, locale: u64, ints: u64,
 }
 const FILE_SIZE: u64 = 48;
 
@@ -65,7 +65,14 @@ fn read_byte(p: &Process, file: u64) -> Option<u8> {
     with(p, |s| { let q = s.crt.fbuf.entry(file).or_default(); q.extend(d); q.pop_front() })
 }
 fn set_errno(p: &Process, e: u32) { let a = errno_ptr(p).unwrap_or(0); let _ = put32(p, a, e); }
-fn errno_ptr(p: &Process) -> Result<u64, i64> { let e = with(p, |s| s.crt.errno); if e != 0 { return Ok(e); } let a = heap_alloc(p, 16, true)?; with(p, |s| s.crt.errno = a); Ok(a) }
+fn errno_ptr(p: &Process) -> Result<u64, i64> {
+    let tid = crate::sched::current_tid();
+    let e = with(p, |s| s.crt.errno.get(&tid).copied().unwrap_or(0));
+    if e != 0 { return Ok(e); }
+    let a = heap_alloc(p, 16, true)?;
+    with(p, |s| s.crt.errno.insert(tid, a));
+    Ok(a)
+}
 fn ints(p: &Process) -> Result<u64, i64> { let e = with(p, |s| s.crt.ints); if e != 0 { return Ok(e); } let a = heap_alloc(p, 64, true)?; with(p, |s| s.crt.ints = a); Ok(a) }
 fn mainargs(p: &Process) -> Result<(u64, u64, u64, u64), i64> {
     if let Some(a) = with(p, |s| s.crt.args) { return Ok(a); }

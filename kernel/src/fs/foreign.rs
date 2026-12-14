@@ -18,8 +18,15 @@ pub const LETTERS_FILE: &str = "/home/.hkos/drive-letters.conf";
 fn register(id: alloc::string::String, disk: usize, part: usize, fs: &str, sectors: u64, path: Option<alloc::string::String>) {
     register_mode(id, disk, part, fs, sectors, path, false);
 }
+fn disk_medium(disk: usize) -> hkos_kernel::drive_letters::MediumKind {
+    #[cfg(target_os = "none")]
+    { crate::drivers::block::disk_medium(disk) }
+    #[cfg(not(target_os = "none"))]
+    { let _ = disk; hkos_kernel::drive_letters::MediumKind::Fixed }
+}
 fn register_mode(id: alloc::string::String, disk: usize, part: usize, fs: &str, sectors: u64, path: Option<alloc::string::String>, writable: bool) {
-    VOLUMES.lock().push(hkos_kernel::drive_letters::Volume { id, disk, part, fs: fs.into(), sectors, path, writable });
+    let medium = disk_medium(disk);
+    VOLUMES.lock().push(hkos_kernel::drive_letters::Volume::new(id, disk, part, fs.into(), sectors, path, writable).with_medium(medium));
 }
 /// Load the remembered letters, assign, and save the table back when it changed (root-owned 0644).
 fn remember_letters() {
@@ -34,7 +41,7 @@ fn remember_letters() {
     *SAVED.lock() = table;
 }
 fn system_volume() -> hkos_kernel::drive_letters::Volume {
-    hkos_kernel::drive_letters::Volume { id: alloc::string::String::new(), disk: usize::MAX, part: 0, fs: if crate::fs::persist::mounted() { "HKFS2".into() } else { "RAM".into() }, sectors: crate::fs::persist::usage().map_or(0, |(_, total)| total.saturating_mul(8)), path: Some("/".into()), writable: true }
+    hkos_kernel::drive_letters::Volume::new(alloc::string::String::new(), usize::MAX, 0, if crate::fs::persist::mounted() { "HKFS2".into() } else { "RAM".into() }, crate::fs::persist::usage().map_or(0, |(_, total)| total.saturating_mul(8)), Some("/".into()), true)
 }
 /// Actual access mode, shared by desktop drive list and properties.
 pub fn access_label(v: &hkos_kernel::drive_letters::Volume) -> &'static str {
@@ -89,6 +96,29 @@ static USAGE: crate::sync::SpinLock<alloc::vec::Vec<(usize,usize,u64,u64)>> = cr
 /// Allocation snapshot captured at mount, never performs disk I/O during desktop rendering.
 pub fn usage(disk: usize, part: usize) -> Option<(u64,u64)> {
     USAGE.lock().iter().find(|x| x.0==disk && x.1==part).map(|x|(x.2,x.3))
+}
+/// Return `(total_bytes, used_bytes, free_bytes)` for a mounted `/drives/...` or `/mnt/...` foreign volume.
+pub fn volume_usage(path: &str) -> Option<(u64, u64, u64)> {
+    if let Some(rest) = path.strip_prefix("/drives/") {
+        let b = rest.as_bytes();
+        let letter = b.first().filter(|c| c.is_ascii_alphabetic() && (b.len() == 1 || b[1] == b'/'))
+            .map(|c| (*c as char).to_ascii_uppercase())?;
+        let d = drives().into_iter().find(|d| d.letter == Some(letter))?;
+        if d.vol.disk == usize::MAX || d.vol.path.is_none() { return None; }
+        let (used, total) = usage(d.vol.disk, d.vol.part)?;
+        return Some((total, used, total.saturating_sub(used)));
+    }
+    if path == "/mnt" || path.starts_with("/mnt/") {
+        let (disk, part) = {
+            let vols = VOLUMES.lock();
+            let v = hkos_kernel::drive_letters::volume_for_path(&vols, path)?;
+            if v.disk == usize::MAX { return None; }
+            (v.disk, v.part)
+        };
+        let (used, total) = usage(disk, part)?;
+        return Some((total, used, total.saturating_sub(used)));
+    }
+    None
 }
 // Partition bounds for live FAT32 preview; never grants write access.
 static LIVE_FAT: crate::sync::SpinLock<alloc::vec::Vec<(alloc::string::String,usize,u64,u64)>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());

@@ -681,13 +681,21 @@ pub fn execute(dev: &mut dyn SectorDev, d: &DiskIdentity, ex: &Existing, plan: &
         let mut back = vec![0u8; padded.len()]; if !dev.read(bp.first, &mut back) || back != padded { return Err(InstallError::Verify("bios readback")); }
         crcs.extend_from_slice(&crc32(&padded).to_le_bytes());
     }
-    // 2. Root HKFS2 (never reformat an already-completed, fsck-clean root when resuming).
+    // 2. Root HKFS2 (never reformat an already-completed, fsck-clean root when resuming,
+    //    and fail closed if an existing/resumed root fails mount or fsck).
     let blocks = root.sectors() * SECTOR / crate::hkfs2::BS as u64;
-    let root_already_valid = resuming && match crate::hkfs2::mount(Window { dev: &mut *dev, first: root.first, blocks }) {
-        Ok((mut fs, _)) => fs.fsck().ok(),
-        Err(_) => false,
-    };
-    if !root_already_valid {
+    let existing_root_matches = resuming
+        || (!plan.erase_whole_disk
+            && cur.as_ref().is_some_and(|t| {
+                t.iter().any(|p| p.first == root.first && p.last == root.last && p.type_guid == root.type_guid)
+            }));
+    if existing_root_matches {
+        let (mut fs, _) = crate::hkfs2::mount(Window { dev: &mut *dev, first: root.first, blocks })
+            .map_err(|_| InstallError::Verify("root mount"))?;
+        if !fs.fsck().ok() {
+            return Err(InstallError::Verify("root fsck"));
+        }
+    } else {
         progress(Stage::Root);
         drop(crate::hkfs2::format(Window { dev: &mut *dev, first: root.first, blocks }).map_err(|_| InstallError::Format)?);
         if !dev.flush() { return Err(InstallError::Io("root flush")); }
@@ -1090,6 +1098,28 @@ mod tests {
         // Sentinel file and its contents must still be intact.
         let (mut fs, _) = crate::hkfs2::mount(Window { dev: &mut m, first: root.first, blocks }).unwrap();
         assert_eq!(fs.read_path("/sentinel.txt").unwrap(), b"user-data-keep-me");
+    }
+
+    #[test] fn retrying_damaged_root_fails_closed_without_reformatting() {
+        let (d, p) = small();
+        let mut m = Mem { s: vec![0; (d.sectors * 512) as usize], budget: None };
+        execute(&mut m, &d, &Existing::Blank, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}).unwrap();
+        let root = p.parts.iter().find(|x| x.role == Role::Root).unwrap();
+        let blocks = root.sectors() * SECTOR / crate::hkfs2::BS as u64;
+        {
+            let (mut fs, _) = crate::hkfs2::mount(Window { dev: &mut m, first: root.first, blocks }).unwrap();
+            fs.write_file("/sentinel.txt", b"do-not-wipe-me", 42).unwrap();
+            fs.commit().unwrap();
+        }
+        // Corrupt the HKFS2 superblock header in the root partition.
+        let root_start = (root.first * 512) as usize;
+        let root_end = ((root.last + 1) * 512) as usize;
+        m.s[root_start..root_start + 8].fill(0xAA);
+        let root_before = m.s[root_start..root_end].to_vec();
+        // Retrying execute must fail closed without overwriting any bytes in the root partition.
+        let res = execute(&mut m, &d, &Existing::Blank, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {});
+        assert_eq!(res, Err(InstallError::Verify("root mount")));
+        assert_eq!(m.s[root_start..root_end], root_before);
     }
 
     #[test] fn non_destructive_install_preserves_disk_guid_and_kept_attributes() {
