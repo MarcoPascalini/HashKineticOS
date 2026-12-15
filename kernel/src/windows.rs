@@ -36,11 +36,11 @@ pub(crate) const ERROR_MOD_NOT_FOUND: u32 = 126; pub(crate) const ERROR_PROC_NOT
 pub(crate) const ERROR_ENVVAR_NOT_FOUND: u32 = 203; pub(crate) const ERROR_DIR_NOT_EMPTY: u32 = 145;
 
 /// Program state finished after a sequence of callbacks into the program.
-pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), Attach(u64), Exception { code: u32, buf: u64 } }
+pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64 } }
 pub(crate) struct Cont { pub ret_rsp: u64, pub steps: VecDeque<(u64, [u64; 4])>, pub finish: Finish, pub last: u64, pub stop_nonzero: bool }
 impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: Finish) -> Self { Cont { ret_rsp: f.rsp, steps, finish, last: 0, stop_nonzero: false } } }
 
-struct Library { entry: u64, base: u64, size: u64, path: String, exports: BTreeMap<String,u64>, ordinals: BTreeMap<u16,u64>, tls_callbacks: Vec<u64>, ref_count: u32, pinned: bool }
+struct Library { entry: u64, base: u64, size: u64, path: String, exports: BTreeMap<String,u64>, ordinals: BTreeMap<u16,u64>, tls_callbacks: Vec<u64>, ref_count: u32, pinned: bool, as_datafile: bool }
 enum WaitObject { Thread { tid: u64, code: Option<u32> }, Event { manual: bool, signaled: bool }, Semaphore { count: u32, max: u32 }, Mutex { owner: Option<u64>, depth: u32, abandoned: bool } }
 #[derive(Clone)]
 struct RegValue { ty: u32, data: Vec<u8> }
@@ -50,6 +50,7 @@ struct Fiber { data: u64, _entry: u64 }
 pub struct State {
     libraries: Vec<Library>,
     loader_busy: bool,
+    loader_owner: Option<(u64, u32)>,
     critical_sections: BTreeMap<u64, (u64, u32)>,
     cv_waiters: BTreeMap<(u64, u64), bool>,
     srw: BTreeMap<u64, (Option<u64>, BTreeMap<u64, u32>)>,
@@ -299,7 +300,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         ("TEMP".into(), "C:\\tmp".into()), ("TMP".into(), "C:\\tmp".into()), ("COMPUTERNAME".into(), "HKOS".into()), ("USERNAME".into(), "user".into()), ("OS".into(), "Windows_NT".into()),
         ("HKOS".into(), "1".into()), ("NUMBER_OF_PROCESSORS".into(), format!("{}", (crate::arch::percpu::ONLINE.load(core::sync::atomic::Ordering::Relaxed) as usize).max(1)))];
     let reg_keys = default_registry();
-    Ok((f, State { libraries: Vec::new(), loader_busy: false, critical_sections: BTreeMap::new(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, heap_next: 0, heap_end: 0,
+    Ok((f, State { libraries: Vec::new(), loader_busy: false, loader_owner: None, critical_sections: BTreeMap::new(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, heap_next: 0, heap_end: 0,
         heap_live: BTreeMap::new(), heap_free: Vec::new(), virt: BTreeMap::new(), cwd, tbase, cap, conts: BTreeMap::new(), argv, env, module_path,
         tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
@@ -329,6 +330,10 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
         for values in s.fls.iter_mut().flatten() { values.remove(&tid); }
         s.com_init.remove(&tid);
         if let Some(fh) = s.thread_fiber.remove(&tid) { s.fibers.remove(&fh); }
+        if s.loader_owner.is_some_and(|(t, _)| t == tid) {
+            s.loader_busy = false;
+            s.loader_owner = None;
+        }
     }
 }
 pub(crate) fn with<R>(p: &Process, f: impl FnOnce(&mut State) -> R) -> R { f(p.windows.lock().as_mut().expect("windows state")) }
@@ -524,7 +529,12 @@ fn finish(p: &Arc<Process>, f: &mut TrapFrame, c: Cont) -> Result<u64, i64> {
         Finish::Create(h) => crate::win_user::create_done(p, h, c.last),
         Finish::Destroy(list) => { crate::win_user::destroy_done(p, &list); 1 }
         Finish::Exit(code) => exit(p.clone(), code),
-        Finish::Attach(h) => { with(p, |s| s.loader_busy = false); sched::set_win_last_error(0); h },
+        Finish::Attach(h) => { release_loader(p); sched::set_win_last_error(0); h },
+        Finish::Detach(base, size) => {
+            if p.space.lock().unmap(base, size)? { crate::arch::smp::shootdown(); }
+            sched::set_win_last_error(0);
+            1
+        },
         Finish::Exception { code, buf } => {
             if buf != 0 { heap_free(p, buf); }
             if c.last as i32 == -1 { 0 }
@@ -601,17 +611,140 @@ fn forward_with_dependency(p: &Process, parent: &str, dll: &str, symbol: &Symbol
     }))
 }
 
-// Serialize runtime loads without holding a spinlock across filesystem or VM operations.
-// A competing caller receives ERROR_BUSY and may retry. Startup has no user threads.
+fn read_u16_guest(p: &Process, addr: u64) -> Option<u16> {
+    let b = copy_in(p, addr, 2).ok()?;
+    Some(u16::from_le_bytes([b[0], b[1]]))
+}
+fn read_u32_guest(p: &Process, addr: u64) -> Option<u32> {
+    let b = copy_in(p, addr, 4).ok()?;
+    Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+/// Resolve a procedure address, following PE32+ forwarded exports (`DLL.Symbol`) recursively.
+fn resolve_proc_address(p: &Process, hmod: u64, sym: &Symbol, depth: usize) -> Result<Option<u64>, u32> {
+    if depth >= 16 { return Ok(None); }
+    if let Some(g) = module_group(hmod) {
+        return match sym {
+            Symbol::Name(fname) if implemented(g, fname) => {
+                let t = bind_dynamic(p, g, fname);
+                if t == 0 { Err(ERROR_NOT_ENOUGH_MEMORY) } else { Ok(Some(t)) }
+            }
+            _ => Ok(None),
+        };
+    }
+    if let Some(addr) = with(p, |s| s.libraries.iter().find(|l| l.base == hmod).and_then(|l| match sym {
+        Symbol::Name(n) => l.exports.get(n).copied(),
+        Symbol::Ordinal(o) => l.ordinals.get(o).copied(),
+    })) {
+        return Ok(Some(addr));
+    }
+    let Some(dos) = copy_in(p, hmod, 64).ok() else { return Ok(None); };
+    if dos.len() < 64 || &dos[0..2] != b"MZ" { return Ok(None); }
+    let e_lfanew = u32::from_le_bytes([dos[60], dos[61], dos[62], dos[63]]) as u64;
+    let Some(pe_hdr) = hmod.checked_add(e_lfanew).and_then(|a| copy_in(p, a, 264).ok()) else { return Ok(None); };
+    if pe_hdr.len() < 264 || &pe_hdr[0..4] != b"PE\0\0" || u16::from_le_bytes([pe_hdr[24], pe_hdr[25]]) != 0x20b {
+        return Ok(None);
+    }
+    let num_dirs = u32::from_le_bytes(pe_hdr[24 + 108..24 + 112].try_into().unwrap_or([0; 4]));
+    if num_dirs == 0 { return Ok(None); }
+    let dir_rva = u32::from_le_bytes(pe_hdr[24 + 112..24 + 116].try_into().unwrap_or([0; 4]));
+    let dir_size = u32::from_le_bytes(pe_hdr[24 + 116..24 + 120].try_into().unwrap_or([0; 4]));
+    if dir_rva == 0 || dir_size < 40 { return Ok(None); }
+    let Some(ed) = hmod.checked_add(dir_rva as u64).and_then(|a| copy_in(p, a, 40).ok()) else { return Ok(None); };
+    if ed.len() < 40 { return Ok(None); }
+    let u32_at = |o: usize| u32::from_le_bytes([ed[o], ed[o + 1], ed[o + 2], ed[o + 3]]);
+    let ord_base = u32_at(16);
+    let num_funcs = u32_at(20);
+    let num_names = u32_at(24);
+    let funcs_rva = u32_at(28);
+    let names_rva = u32_at(32);
+    let ords_rva = u32_at(36);
+    if num_funcs > 65536 || num_names > 65536 { return Ok(None); }
+    let func_idx = match sym {
+        Symbol::Ordinal(o) => match (*o as u32).checked_sub(ord_base) { Some(i) => i, None => return Ok(None) },
+        Symbol::Name(target_name) => {
+            let mut found = None;
+            for i in 0..num_names as u64 {
+                let Some(nrva) = hmod.checked_add(names_rva as u64 + i * 4).and_then(|a| read_u32_guest(p, a)) else { break; };
+                let Ok(nstr) = hmod.checked_add(nrva as u64).map(|a| cstr_a(p, a)).unwrap_or(Ok(String::new())) else { continue; };
+                if &nstr == target_name {
+                    found = hmod.checked_add(ords_rva as u64 + i * 2).and_then(|a| read_u16_guest(p, a)).map(|v| v as u32);
+                    break;
+                }
+            }
+            match found { Some(i) => i, None => return Ok(None) }
+        }
+    };
+    if func_idx >= num_funcs { return Ok(None); }
+    let Some(target_rva) = hmod.checked_add(funcs_rva as u64 + func_idx as u64 * 4).and_then(|a| read_u32_guest(p, a)) else {
+        return Ok(None);
+    };
+    if target_rva == 0 { return Ok(None); }
+    let dir_end = dir_rva.saturating_add(dir_size);
+    if target_rva >= dir_rva && target_rva < dir_end {
+        let max_len = ((dir_end - target_rva) as u64).min(512);
+        let Some(raw) = hmod.checked_add(target_rva as u64).and_then(|a| copy_in(p, a, max_len).ok()) else {
+            return Ok(None);
+        };
+        let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
+        let Ok(fwd) = core::str::from_utf8(&raw[..len]) else { return Ok(None); };
+        let Some((dll, sym_str)) = fwd.rsplit_once('.') else { return Ok(None); };
+        if dll.is_empty() || sym_str.is_empty() || !dll.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')) {
+            return Ok(None);
+        }
+        let next_sym = if let Some(n) = sym_str.strip_prefix('#') {
+            let Ok(o) = n.parse::<u16>() else { return Ok(None); };
+            Symbol::Ordinal(o)
+        } else {
+            Symbol::Name(String::from(sym_str))
+        };
+        let Some(target_mod) = loaded_module(p, dll) else { return Ok(None); };
+        return resolve_proc_address(p, target_mod, &next_sym, depth + 1);
+    }
+    Ok(hmod.checked_add(target_rva as u64))
+}
+
+// Serialize runtime loads without holding a spinlock across filesystem, VM, or guest DllMain.
+fn acquire_loader(p: &Process) {
+    let tid = sched::current_tid();
+    loop {
+        let ok = with(p, |s| {
+            if !s.loader_busy {
+                s.loader_busy = true;
+                s.loader_owner = Some((tid, 1));
+                true
+            } else if let Some((owner, depth)) = s.loader_owner.as_mut() {
+                if *owner == tid {
+                    *depth = depth.saturating_add(1);
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        });
+        if ok { return; }
+        sched::yield_now();
+    }
+}
+fn release_loader(p: &Process) {
+    with(p, |s| {
+        if let Some((_, depth)) = s.loader_owner.as_mut() {
+            if *depth > 1 {
+                *depth -= 1;
+                return;
+            }
+        }
+        s.loader_busy = false;
+        s.loader_owner = None;
+    });
+}
 struct LoaderGuard<'a>(&'a Process);
 impl Drop for LoaderGuard<'_> {
-    fn drop(&mut self) { with(self.0, |s| s.loader_busy = false); }
+    fn drop(&mut self) { release_loader(self.0); }
 }
-fn load_library(p: &Arc<Process>, f: &mut TrapFrame, path: &str) -> Result<u64,i64> {
-    // Until loader lifecycle synchronization is complete, only a single-threaded
-    // process may initialize new modules. Existing handles remain queryable.
-    if p.threads.lock().len() != 1 { return Err(-16); }
-    if !with(p, |s| { if s.loader_busy { false } else { s.loader_busy = true; true } }) { return Err(-16); }
+fn load_library(p: &Arc<Process>, f: &mut TrapFrame, path: &str, as_datafile: bool) -> Result<u64,i64> {
+    acquire_loader(p);
     let guard = LoaderGuard(p);
     let before = with(p, |s| s.libraries.len());
     let h = match load_library_inner(p, path, &mut Vec::new(), true) {
@@ -623,6 +756,10 @@ fn load_library(p: &Arc<Process>, f: &mut TrapFrame, path: &str) -> Result<u64,i
         }
     };
     if with(p, |s| s.libraries[..before].iter_mut().find(|l| l.base == h).map(|l| l.ref_count = l.ref_count.saturating_add(1)).is_some()) {
+        return Ok(h);
+    }
+    if as_datafile {
+        with(p, |s| { for l in &mut s.libraries[before..] { l.as_datafile = true; } });
         return Ok(h);
     }
     let steps: VecDeque<_> = with(p, |s| {
@@ -756,7 +893,7 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
     for value in exports.values_mut() { *value+=base; }
     for value in ordinals.values_mut() { *value+=base; }
     exports.extend(forwarded_names); ordinals.extend(forwarded_ordinals);
-    with(p,|s| s.libraries.push(Library{entry: if img.entry_rva == 0 { 0 } else { base + img.entry_rva as u64 },base,size,path,exports,ordinals,tls_callbacks,ref_count: 1, pinned: false})); Ok(base)
+    with(p,|s| s.libraries.push(Library{entry: if img.entry_rva == 0 { 0 } else { base + img.entry_rva as u64 },base,size,path,exports,ordinals,tls_callbacks,ref_count: 1, pinned: false, as_datafile: false})); Ok(base)
 }
 
 // The initial user stack already contains the executable's return address.
@@ -1678,7 +1815,11 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             ok_clear(p, 1)
         }
         "LoadLibraryA" | "LoadLibraryW" | "LoadLibraryExA" | "LoadLibraryExW" => {
-            if name.starts_with("LoadLibraryEx") && (a[1] != 0 || a[2] != 0) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            const LOAD_LIBRARY_AS_DATAFILE: u64 = 0x2;
+            if name.starts_with("LoadLibraryEx") && (a[1] != 0 || (a[2] & !LOAD_LIBRARY_AS_DATAFILE) != 0) {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let as_datafile = name.starts_with("LoadLibraryEx") && (a[2] & LOAD_LIBRARY_AS_DATAFILE) != 0;
             if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let name_arg = cstr(p, a[0], w)?;
             if name_arg.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
@@ -1694,7 +1835,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 let leaf = if name_arg.contains('.') { name_arg } else { format!("{}.dll", name_arg) };
                 format!("{}/{}", parent, leaf)
             };
-            match load_library(p, f, &path) {
+            match load_library(p, f, &path, as_datafile) {
                 Err(-16) => fail(p, 170, 0),
                 Ok(h) => ok_clear(p, h), Err(-2) => fail(p, ERROR_MOD_NOT_FOUND, 0),
                 Err(ENOMEM) => fail(p, ERROR_NOT_ENOUGH_MEMORY, 0), Err(_) => fail(p, 193, 0),
@@ -1702,22 +1843,30 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "FreeLibrary" => {
             if module_group(a[0]).is_some() { return Ok(1); }
-            let unmap_range = with(p, |s| {
+            let action = with(p, |s| {
                 if s.image_base == a[0] { return Some(None); }
                 let idx = s.libraries.iter().position(|l| l.base == a[0])?;
                 if s.libraries[idx].pinned { return Some(None); }
                 s.libraries[idx].ref_count = s.libraries[idx].ref_count.saturating_sub(1);
                 if s.libraries[idx].ref_count == 0 {
                     let lib = s.libraries.remove(idx);
-                    Some(Some((lib.base, lib.size)))
+                    let entry = if lib.as_datafile { 0 } else { lib.entry };
+                    Some(Some((lib.base, lib.size, entry)))
                 } else {
                     Some(None)
                 }
             });
-            match unmap_range {
+            match action {
                 None => fail(p, ERROR_INVALID_HANDLE, 0),
                 Some(None) => Ok(1),
-                Some(Some((base, size))) => {
+                Some(Some((base, size, entry))) => {
+                    if entry != 0 {
+                        let mut steps = VecDeque::new();
+                        steps.push_back((entry, [base, 0, 0, 0]));
+                        let mut c = Cont::new(f, steps, Finish::Detach(base, size));
+                        c.last = 1;
+                        return run(p, f, c);
+                    }
                     if p.space.lock().unmap(base, size)? { crate::arch::smp::shootdown(); }
                     Ok(1)
                 }
@@ -1728,15 +1877,18 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 return fail(p, ERROR_INVALID_HANDLE, 0);
             }
             if a[1] == 0 { return fail(p, ERROR_PROC_NOT_FOUND, 0); }
-            if a[1] < 0x10000 {
-                if let Some(addr)=with(p,|s| s.libraries.iter().find(|l| l.base==a[0]).and_then(|l| l.ordinals.get(&(a[1] as u16)).copied())) { return ok_clear(p,addr); }
-                return fail(p, ERROR_PROC_NOT_FOUND, 0);
+            let sym = if a[1] < 0x10000 {
+                Symbol::Ordinal(a[1] as u16)
+            } else {
+                let fname = cstr_a(p, a[1])?;
+                if fname.is_empty() { return fail(p, ERROR_PROC_NOT_FOUND, 0); }
+                Symbol::Name(fname)
+            };
+            match resolve_proc_address(p, a[0], &sym, 0) {
+                Ok(Some(addr)) => ok_clear(p, addr),
+                Ok(None) => fail(p, ERROR_PROC_NOT_FOUND, 0),
+                Err(err) => fail(p, err, 0),
             }
-            let fname = cstr_a(p, a[1])?;
-            if fname.is_empty() { return fail(p, ERROR_PROC_NOT_FOUND, 0); }
-            if let Some(addr)=with(p,|s| s.libraries.iter().find(|l| l.base==a[0]).and_then(|l| l.exports.get(&fname).copied())) { return ok_clear(p,addr); }
-            let g = if a[0] == 0 || a[0] == with(p, |s| s.image_base) { None } else { module_group(a[0]) };
-            match g { Some(g) if implemented(g, &fname) => { let t = bind_dynamic(p, g, &fname); if t == 0 { fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) } else { ok_clear(p, t) } } _ => fail(p, ERROR_PROC_NOT_FOUND, 0) }
         }
         "GetModuleFileNameA" | "GetModuleFileNameW" => {
             if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }

@@ -57,16 +57,47 @@ extern "C" fn player(_: u64) {
 /// Clear pending effects when the desktop disables system sounds.
 pub fn clear_pending() { QUEUE.lock().clear(); }
 
-/// Report detected controllers without claiming a bound PCM driver.
+/// Report detected controllers and HDA probe state without claiming PCM playback.
 pub fn device_report() -> alloc::string::String {
     use core::fmt::Write;
-    let mut report = alloc::string::String::from("Output: PC speaker (system effects only)\nInput: unavailable\nPCM playback and recording: unavailable (amber taskbar indicator)\nSystem effects: controlled in Settings > System sounds\n\nDetected PCI audio controllers:\n");
+    let mut report = alloc::string::String::from("Output: PC speaker (system effects only)\nInput: unavailable\nPCM playback and recording: unavailable (amber taskbar indicator)\nSystem effects: controlled in Settings > System sounds\n\nIntel HDA probe:\n");
+    let hda = crate::drivers::hda::status();
+    if !hda.initialized {
+        report.push_str("Not initialized\n");
+    } else if hda.controllers.is_empty() {
+        report.push_str("No Intel HDA controllers detected\n");
+    } else {
+        for c in &hda.controllers {
+            let state = if c.reset_ok { "reset ok" } else { "reset failed" };
+            let _ = writeln!(
+                report,
+                "HDA {:04x}:{:04x} at {:02x}:{:02x}.{} ({}, v{}.{}, streams out={} in={} bi={}, 64bit={}, STATESTS={:#06x}, codecs={}, PCM playback unavailable)",
+                c.vendor,
+                c.device,
+                c.bus,
+                c.dev,
+                c.func,
+                state,
+                c.vmaj,
+                c.vmin,
+                c.output_streams(),
+                c.input_streams(),
+                c.bidir_streams(),
+                c.supports_64bit(),
+                c.statests,
+                c.codec_count()
+            );
+        }
+    }
+
+    report.push_str("\nDetected PCI audio controllers:\n");
     let devices = crate::drivers::pci::DEVICES.lock();
     let mut count = 0;
     for d in devices.iter().filter(|d| d.class == 4 && (d.subclass == 1 || d.subclass == 3)) {
         count += 1;
         let kind = if d.subclass == 3 { "HD Audio" } else { "Multimedia audio" };
-        let _ = writeln!(report, "{} {:04x}:{:04x} at {:02x}:{:02x}.{} (driver unavailable)", kind, d.vendor, d.device, d.bus, d.dev, d.func);
+        let detail = if d.subclass == 3 { "probed, PCM playback unavailable" } else { "driver unavailable" };
+        let _ = writeln!(report, "{} {:04x}:{:04x} at {:02x}:{:02x}.{} ({})", kind, d.vendor, d.device, d.bus, d.dev, d.func, detail);
     }
     if count == 0 { report.push_str("None detected\n"); }
     report

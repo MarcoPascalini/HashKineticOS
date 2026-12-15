@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-14T21:30:39Z",
+  "generated_at": "2026-12-15T07:57:44Z",
   "node_count": 19,
   "edge_count": 17,
   "nodes": [
@@ -63,9 +63,9 @@
     {
       "id": "linux32-syscalls",
       "inventory": "linux32-syscalls.json",
-      "total_records": 39,
+      "total_records": 54,
       "verified": 0,
-      "partial": 39,
+      "partial": 54,
       "readiness": "PARTIAL"
     },
     {
@@ -111,9 +111,9 @@
     {
       "id": "windows32-api",
       "inventory": "windows32-api.json",
-      "total_records": 115,
+      "total_records": 142,
       "verified": 0,
-      "partial": 115,
+      "partial": 142,
       "readiness": "PARTIAL"
     },
     {

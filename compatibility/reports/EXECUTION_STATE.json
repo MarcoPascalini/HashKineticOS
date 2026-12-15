@@ -1,20 +1,33 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.16",
-  "baseline_commit": "14125df",
-  "phase": "COMPATIBILITY_FRAMEWORK_AND_0_1_17_WAVE_ACTIVE",
+  "version": "0.1.19",
+  "baseline_commit": "f28e004",
+  "phase": "0_1_19_COMPATIBILITY_AND_INTEGRATION_VERIFIED_WITH_EXTERNAL_BLOCKERS",
   "verified_baseline_checks": {
-    "kernel_lib_tests": {"passed": 669, "failed": 0, "ignored": 2},
-    "kernel_regressions": {"passed": 18, "failed": 0, "ignored": 0},
-    "kernel_bare_metal_check": {"target": "x86_64-unknown-none", "exit_code": 0},
-    "release_iso_verified": true
+    "abi_tests": {"passed": 66, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
+    "conformance_tests": {"passed": 73, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
+    "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_run": 2, "suites_passed": 2},
+    "qemu_integration_tests": {"suites_run": 4, "suites_passed": 4, "suites_failed": 0, "suites_skipped": 0},
+    "inventory_summary": {
+      "inventory_files": 19,
+      "total_records": 1306,
+      "IMPLEMENTED_VERIFIED": 0,
+      "IMPLEMENTED_PARTIAL": 1116,
+      "PROTOTYPE_ONLY": 139,
+      "STUBBED": 11,
+      "BLOCKED_EXTERNAL": 13,
+      "UNIMPLEMENTED": 27
+    }
   },
   "compatibility_gates": {
-    "abi_tests": "PENDING_FIXTURE_EXECUTION",
-    "conformance_tests": "PENDING_FIXTURE_EXECUTION",
-    "application_matrix": "UNVERIFIED_EXTERNAL_APPS",
-    "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD",
-    "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED",
+    "abi_tests": "PASSED_HOST_UNIT (66/66)",
+    "conformance_tests": "PASSED_HOST_UNIT (73/73)",
+    "regression_tests": "PASSED_HOST_UNIT (27/27)",
+    "integration_tests": "PASSED_QEMU_TCG (4/4)",
+    "application_matrix": "UNVERIFIED_EXTERNAL_APPS (BLK-008)",
+    "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD (BLK-004)",
+    "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED (BLK-006, BLK-007)",
+    "dotnet_runtime": "BLOCKED_EXTERNAL_NO_CORECLR_PAL (BLK-005)",
     "performance_benchmarks": "UNMEASURED_FOR_FOREIGN_WORKLOADS"
   }
 }

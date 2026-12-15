@@ -16,6 +16,7 @@ pub mod display;
 pub mod rtl8139;
 pub mod nic;
 pub mod pcnet;
+pub mod hda;
 use crate::sync::SpinLock;
 
 static HANDLERS: SpinLock<[hkos_kernel::irq_registry::Line; 32]> = SpinLock::new([hkos_kernel::irq_registry::Line::new(); 32]);
@@ -200,6 +201,7 @@ fn serial_irq() { while let Some(b) = crate::serial::try_read() { crate::console
 pub fn init(bsp_apic: u32) {
     if let Some(g) = activate_isa(4, bsp_apic, serial_irq) { crate::serial::enable_rx_interrupt(); crate::rawprintln!("HKOS_IRQ_ACTIVE serial gsi={}", g); } else { crate::rawprintln!("HKOS_IRQ_UNAVAILABLE serial"); }
     ps2::init(bsp_apic);
+    hda::init();
 }
 
 /// Human-readable device inventory (PCI functions, disks, network).

@@ -17,6 +17,7 @@ use hkos_kernel::linux_abi::{self as abi, SockAddr};
 use hkos_kernel::net6::Addr;
 
 const ENOTSOCK: i64 = -88; const EAFNOSUPPORT: i64 = -97; const EPROTONOSUPPORT: i64 = -93; const EOPNOTSUPP: i64 = -95;
+const ENOPROTOOPT: i64 = -92;
 const EADDRINUSE: i64 = -98; const ENOTCONN: i64 = -107; const EISCONN: i64 = -106; const ECONNREFUSED: i64 = -111;
 const EDESTADDRREQ: i64 = -89; const ENETUNREACH: i64 = -101; const EMSGSIZE: i64 = -90;
 const MSG_PEEK: u64 = 2; const MSG_CTRUNC: u32 = 0x8; const MSG_TRUNC: u32 = 0x20;
@@ -91,14 +92,36 @@ fn loop_udp_take(port: u16) -> Option<(Addr, u16, Vec<u8>)> {
     LOOP_UDP_QUEUES.lock().get_mut(&port).and_then(|(_, q)| q.pop_front())
 }
 
-struct Listener { q: SpinLock<VecDeque<(Arc<PipeEnd>, Arc<PipeEnd>, CmsgQueue, CmsgQueue)>>, backlog: usize }
+#[derive(Clone, Copy)]
+struct PeerCred {
+    pid: i32,
+    uid: u32,
+    gid: u32,
+}
+impl PeerCred {
+    fn from_proc(p: &Process) -> Self {
+        Self { pid: p.pid as i32, uid: p.uid, gid: p.gid }
+    }
+    fn none() -> Self {
+        Self { pid: 0, uid: u32::MAX, gid: u32::MAX }
+    }
+    fn to_le_bytes(self) -> [u8; 12] {
+        let mut b = [0u8; 12];
+        b[0..4].copy_from_slice(&self.pid.to_le_bytes());
+        b[4..8].copy_from_slice(&self.uid.to_le_bytes());
+        b[8..12].copy_from_slice(&self.gid.to_le_bytes());
+        b
+    }
+}
+
+struct Listener { q: SpinLock<VecDeque<(Arc<PipeEnd>, Arc<PipeEnd>, CmsgQueue, CmsgQueue, PeerCred)>>, cred: PeerCred, backlog: usize }
 static NAMES: SpinLock<BTreeMap<String, Arc<Listener>>> = SpinLock::new(BTreeMap::new());
 
 enum St {
     New { bound: Option<SockAddr> },
     Listen { name: String, l: Arc<Listener> },
-    Unix { rx: Option<Arc<PipeEnd>>, tx: Option<Arc<PipeEnd>>, rx_cmsg: CmsgQueue, tx_cmsg: CmsgQueue, local: Option<String> },
-    UnixMsg { rx: Option<Arc<UnixMsgEnd>>, tx: Option<Arc<UnixMsgEnd>>, rx_cmsg: CmsgQueue, tx_cmsg: CmsgQueue, local: Option<String> },
+    Unix { rx: Option<Arc<PipeEnd>>, tx: Option<Arc<PipeEnd>>, rx_cmsg: CmsgQueue, tx_cmsg: CmsgQueue, local: Option<String>, peer_cred: PeerCred },
+    UnixMsg { rx: Option<Arc<UnixMsgEnd>>, tx: Option<Arc<UnixMsgEnd>>, rx_cmsg: CmsgQueue, tx_cmsg: CmsgQueue, local: Option<String>, peer_cred: PeerCred },
     Tcp { owner: u64, id: u64 },
     LoopTcp { rx: Option<Arc<PipeEnd>>, tx: Option<Arc<PipeEnd>>, local: ([u8; 4], u16), peer: ([u8; 4], u16) },
     TcpListen { owner: u64, lid: u64, loop_lid: u64, port: u16, bind_ip: Option<[u8; 4]> },
@@ -240,17 +263,18 @@ fn socketpair(p: &Process, domain: u64, ty: u64, sv: u64) -> Result<u64, i64> {
     let kind = (ty & 0xf) as u16; if !matches!(kind, 1 | 2 | 5) { return Err(EPROTONOSUPPORT); }
     let nb = ty & SOCK_NONBLOCK != 0;
     let (cmsg1, cmsg2) = cmsg_pair();
+    let cred = PeerCred::from_proc(p);
     let (sa, sb) = if kind == 1 {
         let ((r1, t1), (r2, t2)) = unix_pair();
         (
-            St::Unix { rx: Some(r1), tx: Some(t1), rx_cmsg: cmsg1.clone(), tx_cmsg: cmsg2.clone(), local: None },
-            St::Unix { rx: Some(r2), tx: Some(t2), rx_cmsg: cmsg2, tx_cmsg: cmsg1, local: None },
+            St::Unix { rx: Some(r1), tx: Some(t1), rx_cmsg: cmsg1.clone(), tx_cmsg: cmsg2.clone(), local: None, peer_cred: cred },
+            St::Unix { rx: Some(r2), tx: Some(t2), rx_cmsg: cmsg2, tx_cmsg: cmsg1, local: None, peer_cred: cred },
         )
     } else {
         let ((r1, t1), (r2, t2)) = unix_msg_pair();
         (
-            St::UnixMsg { rx: Some(r1), tx: Some(t1), rx_cmsg: cmsg1.clone(), tx_cmsg: cmsg2.clone(), local: None },
-            St::UnixMsg { rx: Some(r2), tx: Some(t2), rx_cmsg: cmsg2, tx_cmsg: cmsg1, local: None },
+            St::UnixMsg { rx: Some(r1), tx: Some(t1), rx_cmsg: cmsg1.clone(), tx_cmsg: cmsg2.clone(), local: None, peer_cred: cred },
+            St::UnixMsg { rx: Some(r2), tx: Some(t2), rx_cmsg: cmsg2, tx_cmsg: cmsg1, local: None, peer_cred: cred },
         )
     };
     let a = install(p, new_sock(abi::AF_UNIX as u16, kind, nb, sa), ty)?;
@@ -271,8 +295,8 @@ fn connect(p: &Process, fd: u64, ptr: u64, len: u64) -> Result<u64, i64> {
             let l = NAMES.lock().get(&name).cloned().ok_or(if name.starts_with('@') || crate::fs::lookup(&name).is_ok() { ECONNREFUSED } else { crate::syscall::ENOENT })?;
             let (mine, theirs) = unix_pair();
             let (cmsg1, cmsg2) = cmsg_pair();
-            { let mut q = l.q.lock(); if q.len() >= l.backlog { return Err(EAGAIN); } q.push_back((theirs.0, theirs.1, cmsg2.clone(), cmsg1.clone())); }
-            *s.st.lock() = St::Unix { rx: Some(mine.0), tx: Some(mine.1), rx_cmsg: cmsg1, tx_cmsg: cmsg2, local: None }; Ok(0)
+            { let mut q = l.q.lock(); if q.len() >= l.backlog { return Err(EAGAIN); } q.push_back((theirs.0, theirs.1, cmsg2.clone(), cmsg1.clone(), PeerCred::from_proc(p))); }
+            *s.st.lock() = St::Unix { rx: Some(mine.0), tx: Some(mine.1), rx_cmsg: cmsg1, tx_cmsg: cmsg2, local: None, peer_cred: l.cred }; Ok(0)
         }
         (abi::AF_INET | abi::AF_INET6, SockAddr::V4(..) | SockAddr::V6(..)) if s.stype == 1 => {
             if !matches!(&*s.st.lock(), St::New { .. }) { return Err(EISCONN); }
@@ -354,7 +378,7 @@ fn listen(p: &Process, fd: u64, backlog: u64) -> Result<u64, i64> {
     let s = sock(p, fd)?; let mut g = s.st.lock();
     match &*g {
         St::New { bound: Some(SockAddr::Unix(name)) } => {
-            let name = name.clone(); let l = Arc::new(Listener { q: SpinLock::new(VecDeque::new()), backlog: (backlog as usize).clamp(1, 128) });
+            let name = name.clone(); let l = Arc::new(Listener { q: SpinLock::new(VecDeque::new()), cred: PeerCred::from_proc(p), backlog: (backlog as usize).clamp(1, 128) });
             let mut names = NAMES.lock(); if names.contains_key(&name) { return Err(EADDRINUSE); }
             names.insert(name.clone(), l.clone()); drop(names);
             *g = St::Listen { name, l }; Ok(0)
@@ -435,8 +459,8 @@ fn accept(p: &Process, fd: u64, addr: u64, lenp: u64, flags: u64) -> Result<u64,
     }
     let l = match &*s.st.lock() { St::Listen { l, .. } => l.clone(), _ => return Err(EINVAL) };
     loop {
-        if let Some((rx, tx, rx_cmsg, tx_cmsg)) = l.q.lock().pop_front() {
-            let fd = install(p, new_sock(abi::AF_UNIX, s.stype, flags & SOCK_NONBLOCK != 0, St::Unix { rx: Some(rx), tx: Some(tx), rx_cmsg, tx_cmsg, local: None }), flags)?;
+        if let Some((rx, tx, rx_cmsg, tx_cmsg, peer_cred)) = l.q.lock().pop_front() {
+            let fd = install(p, new_sock(abi::AF_UNIX, s.stype, flags & SOCK_NONBLOCK != 0, St::Unix { rx: Some(rx), tx: Some(tx), rx_cmsg, tx_cmsg, local: None, peer_cred }), flags)?;
             write_addr(p, addr, lenp, &unnamed())?; return Ok(fd);
         }
         if s.nonblock.load(Ordering::Relaxed) { return Err(EAGAIN); }
@@ -764,50 +788,89 @@ fn take_unix_cmsg_empty(s: &Socket) -> bool {
         _ => true,
     }
 }
-/// struct msghdr: name(8) namelen(4)+pad(4) iov(8) iovlen(8) control(8) controllen(8) flags(4).
-fn iovecs(p: &Process, iov: u64, n: u64) -> Result<Vec<(u64, u64)>, i64> {
-    if n > 1024 { return Err(EINVAL); }
-    let b = copy_in(p, iov, n * 16)?;
-    Ok((0..n as usize).map(|i| (u64::from_le_bytes(b[i * 16..i * 16 + 8].try_into().unwrap()), u64::from_le_bytes(b[i * 16 + 8..i * 16 + 16].try_into().unwrap()))).collect())
+fn is_compat32(p: &Process) -> bool {
+    p.linux.lock().as_ref().is_some_and(|s| s.compat32)
 }
-fn parse_send_cmsg(p: &Process, s: &Socket, cptr: u64, clen: u64) -> Result<Vec<Handle>, i64> {
+struct MsgHdr {
+    name: u64,
+    namelen: u64,
+    iov: u64,
+    iovlen: u64,
+    control: u64,
+    controllen: u64,
+}
+fn read_msghdr(p: &Process, msg: u64, compat32: bool) -> Result<MsgHdr, i64> {
+    if compat32 {
+        let m = copy_in(p, msg, 28)?;
+        let g = |o: usize| u32::from_le_bytes(m[o..o + 4].try_into().unwrap()) as u64;
+        Ok(MsgHdr { name: g(0), namelen: g(4), iov: g(8), iovlen: g(12), control: g(16), controllen: g(20) })
+    } else {
+        let m = copy_in(p, msg, 56)?;
+        let g = |o: usize| u64::from_le_bytes(m[o..o + 8].try_into().unwrap());
+        Ok(MsgHdr { name: g(0), namelen: g(8) & 0xffff_ffff, iov: g(16), iovlen: g(24), control: g(32), controllen: g(40) })
+    }
+}
+/// struct msghdr: name(8) namelen(4)+pad(4) iov(8) iovlen(8) control(8) controllen(8) flags(4).
+fn iovecs(p: &Process, iov: u64, n: u64, compat32: bool) -> Result<Vec<(u64, u64)>, i64> {
+    if n > 1024 { return Err(EINVAL); }
+    if compat32 {
+        let b = copy_in(p, iov, n * 8)?;
+        Ok((0..n as usize).map(|i| (u32::from_le_bytes(b[i * 8..i * 8 + 4].try_into().unwrap()) as u64, u32::from_le_bytes(b[i * 8 + 4..i * 8 + 8].try_into().unwrap()) as u64)).collect())
+    } else {
+        let b = copy_in(p, iov, n * 16)?;
+        Ok((0..n as usize).map(|i| (u64::from_le_bytes(b[i * 16..i * 16 + 8].try_into().unwrap()), u64::from_le_bytes(b[i * 16 + 8..i * 16 + 16].try_into().unwrap()))).collect())
+    }
+}
+fn parse_send_cmsg(p: &Process, s: &Socket, cptr: u64, clen: u64, compat32: bool) -> Result<Vec<Handle>, i64> {
     if clen == 0 { return Ok(Vec::new()); }
     if s.domain != abi::AF_UNIX { return Err(EOPNOTSUPP); }
     if clen > MAX_CMSG as u64 { return Err(EINVAL); }
     if cptr == 0 { return Err(crate::syscall::EFAULT); }
     let cbuf = copy_in(p, cptr, clen)?;
+    let (hdr_len, align) = if compat32 { (12usize, 3usize) } else { (16usize, 7usize) };
     let mut handles = Vec::new();
     let mut off = 0usize;
     while off < cbuf.len() {
-        if cbuf.len() - off < 16 { return Err(EINVAL); }
-        let cmsg_len = u64::from_le_bytes(cbuf[off..off + 8].try_into().unwrap()) as usize;
-        let cmsg_level = i32::from_le_bytes(cbuf[off + 8..off + 12].try_into().unwrap());
-        let cmsg_type = i32::from_le_bytes(cbuf[off + 12..off + 16].try_into().unwrap());
-        if cmsg_len < 16 || cmsg_len > cbuf.len() - off { return Err(EINVAL); }
+        if cbuf.len() - off < hdr_len { return Err(EINVAL); }
+        let (cmsg_len, cmsg_level, cmsg_type) = if compat32 {
+            (
+                u32::from_le_bytes(cbuf[off..off + 4].try_into().unwrap()) as usize,
+                i32::from_le_bytes(cbuf[off + 4..off + 8].try_into().unwrap()),
+                i32::from_le_bytes(cbuf[off + 8..off + 12].try_into().unwrap()),
+            )
+        } else {
+            (
+                u64::from_le_bytes(cbuf[off..off + 8].try_into().unwrap()) as usize,
+                i32::from_le_bytes(cbuf[off + 8..off + 12].try_into().unwrap()),
+                i32::from_le_bytes(cbuf[off + 12..off + 16].try_into().unwrap()),
+            )
+        };
+        if cmsg_len < hdr_len || cmsg_len > cbuf.len() - off { return Err(EINVAL); }
         if cmsg_level != 1 || cmsg_type != 1 { return Err(EOPNOTSUPP); }
-        let plen = cmsg_len - 16;
+        let plen = cmsg_len - hdr_len;
         if plen % 4 != 0 { return Err(EINVAL); }
         let nfds = plen / 4;
         if handles.len() + nfds > MAX_SCM_RIGHTS { return Err(EINVAL); }
         for i in 0..nfds {
-            let fo = off + 16 + i * 4;
+            let fo = off + hdr_len + i * 4;
             let rfd = i32::from_le_bytes(cbuf[fo..fo + 4].try_into().unwrap());
             if rfd < 0 { return Err(EBADF); }
             let h = p.handles.lock().get(rfd as u64, RIGHT_TRANSFER)?;
             handles.push(h);
         }
-        let step = (cmsg_len + 7) & !7;
+        let step = (cmsg_len + align) & !align;
         off = off.saturating_add(step);
     }
     Ok(handles)
 }
 
 fn sendmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
-    let s = sock(p, fd)?; let m = copy_in(p, msg, 56)?; let g = |o: usize| u64::from_le_bytes(m[o..o + 8].try_into().unwrap());
-    let dest = if g(0) != 0 && (g(8) & 0xffff_ffff) != 0 { Some(read_addr(p, g(0), g(8) & 0xffff_ffff)?) } else { None };
-    let handles = parse_send_cmsg(p, &s, g(32), g(40))?;
+    let compat32 = is_compat32(p);
+    let s = sock(p, fd)?; let m = read_msghdr(p, msg, compat32)?;
+    let dest = if m.name != 0 && m.namelen != 0 { Some(read_addr(p, m.name, m.namelen)?) } else { None };
+    let handles = parse_send_cmsg(p, &s, m.control, m.controllen, compat32)?;
     let mut data = Vec::new();
-    for (b, l) in iovecs(p, g(16), g(24))? { if data.len() + l as usize > MAX_IO { return Err(EMSGSIZE); } data.extend(copy_in(p, b, l)?); }
+    for (b, l) in iovecs(p, m.iov, m.iovlen, compat32)? { if data.len() + l as usize > MAX_IO { return Err(EMSGSIZE); } data.extend(copy_in(p, b, l)?); }
     let tx_cmsg = if !handles.is_empty() {
         let q = match &*s.st.lock() {
             St::Unix { tx: Some(_), tx_cmsg, .. } | St::UnixMsg { tx: Some(_), tx_cmsg, .. } => tx_cmsg.clone(),
@@ -825,8 +888,9 @@ fn sendmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
 }
 
 fn recvmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
-    let s = sock(p, fd)?; let m = copy_in(p, msg, 56)?; let g = |o: usize| u64::from_le_bytes(m[o..o + 8].try_into().unwrap());
-    let iov = iovecs(p, g(16), g(24))?; let total: u64 = iov.iter().map(|v| v.1).sum();
+    let compat32 = is_compat32(p);
+    let s = sock(p, fd)?; let m = read_msghdr(p, msg, compat32)?;
+    let iov = iovecs(p, m.iov, m.iovlen, compat32)?; let total: u64 = iov.iter().map(|v| v.1).sum();
     let mut chunk = recv_chunk(p, &s, (total as usize).min(MAX_IO), flags)?;
     let mut off = 0usize;
     for (b, l) in iov {
@@ -839,30 +903,32 @@ fn recvmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
         }
         off += n;
     }
-    if g(0) != 0 {
-        let cap = (g(8) & 0xffff_ffff) as usize;
+    if m.name != 0 {
+        let cap = m.namelen as usize;
         let f = chunk.from.unwrap_or_else(unnamed);
-        if let Err(e) = copy_out(p, g(0), &f[..f.len().min(cap)]) {
+        if let Err(e) = copy_out(p, m.name, &f[..f.len().min(cap)]) {
             let cmsg = if flags & MSG_PEEK == 0 { core::mem::take(&mut chunk.cmsg) } else { Vec::new() };
             restore_unread(&s, chunk.restore, &chunk.data[off..], cmsg);
             return Err(e);
         }
-        if let Err(e) = copy_out(p, msg + 8, &(f.len() as u32).to_le_bytes()) {
+        let namelen_off = if compat32 { 4 } else { 8 };
+        if let Err(e) = copy_out(p, msg + namelen_off, &(f.len() as u32).to_le_bytes()) {
             let cmsg = if flags & MSG_PEEK == 0 { core::mem::take(&mut chunk.cmsg) } else { Vec::new() };
             restore_unread(&s, chunk.restore, &chunk.data[off..], cmsg);
             return Err(e);
         }
     }
     let mut msg_flags = if chunk.truncated { MSG_TRUNC } else { 0 };
-    let cptr = g(32);
-    let ccap = g(40) as usize;
+    let cptr = m.control;
+    let ccap = m.controllen as usize;
+    let (hdr_len, align) = if compat32 { (12usize, 3usize) } else { (16usize, 7usize) };
     let mut written_clen = 0u64;
     let mut installed_fds: Vec<u64> = Vec::new();
     if !chunk.cmsg.is_empty() {
-        if cptr == 0 || ccap < 16 {
+        if cptr == 0 || ccap < hdr_len {
             msg_flags |= MSG_CTRUNC;
         } else {
-            let max_fds = (ccap - 16) / 4;
+            let max_fds = (ccap - hdr_len) / 4;
             let deliver = chunk.cmsg.len().min(max_fds);
             if deliver < chunk.cmsg.len() { msg_flags |= MSG_CTRUNC; }
             if deliver > 0 {
@@ -884,15 +950,21 @@ fn recvmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
                 if flags & MSG_CMSG_CLOEXEC != 0 {
                     for &nfd in &installed_fds { linux::set_cloexec(p, nfd, true); }
                 }
-                let raw_len = 16 + deliver * 4;
-                let aligned_len = (raw_len + 7) & !7;
+                let raw_len = hdr_len + deliver * 4;
+                let aligned_len = (raw_len + align) & !align;
                 let out_len = if ccap >= aligned_len { aligned_len } else { raw_len };
                 let mut cbuf = vec![0u8; out_len];
-                cbuf[0..8].copy_from_slice(&(raw_len as u64).to_le_bytes());
-                cbuf[8..12].copy_from_slice(&1i32.to_le_bytes());
-                cbuf[12..16].copy_from_slice(&1i32.to_le_bytes());
+                if compat32 {
+                    cbuf[0..4].copy_from_slice(&(raw_len as u32).to_le_bytes());
+                    cbuf[4..8].copy_from_slice(&1i32.to_le_bytes());
+                    cbuf[8..12].copy_from_slice(&1i32.to_le_bytes());
+                } else {
+                    cbuf[0..8].copy_from_slice(&(raw_len as u64).to_le_bytes());
+                    cbuf[8..12].copy_from_slice(&1i32.to_le_bytes());
+                    cbuf[12..16].copy_from_slice(&1i32.to_le_bytes());
+                }
                 for (i, &nfd) in installed_fds.iter().enumerate() {
-                    cbuf[16 + i * 4..16 + (i + 1) * 4].copy_from_slice(&(nfd as i32).to_le_bytes());
+                    cbuf[hdr_len + i * 4..hdr_len + (i + 1) * 4].copy_from_slice(&(nfd as i32).to_le_bytes());
                 }
                 if let Err(e) = copy_out(p, cptr, &cbuf) {
                     let mut ht = p.handles.lock();
@@ -906,7 +978,12 @@ fn recvmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
             }
         }
     }
-    if let Err(e) = copy_out(p, msg + 40, &written_clen.to_le_bytes()) {
+    let clen_res = if compat32 {
+        copy_out(p, msg + 20, &(written_clen as u32).to_le_bytes())
+    } else {
+        copy_out(p, msg + 40, &written_clen.to_le_bytes())
+    };
+    if let Err(e) = clen_res {
         if !installed_fds.is_empty() {
             let mut ht = p.handles.lock();
             for &nfd in &installed_fds { let _ = ht.remove(nfd); }
@@ -915,7 +992,8 @@ fn recvmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
         restore_unread(&s, chunk.restore, &chunk.data[off..], cmsg);
         return Err(e);
     }
-    if let Err(e) = copy_out(p, msg + 48, &msg_flags.to_le_bytes()) {
+    let flags_off = if compat32 { 24 } else { 48 };
+    if let Err(e) = copy_out(p, msg + flags_off, &msg_flags.to_le_bytes()) {
         if !installed_fds.is_empty() {
             let mut ht = p.handles.lock();
             for &nfd in &installed_fds { let _ = ht.remove(nfd); }
@@ -957,6 +1035,15 @@ fn names(p: &Process, fd: u64, addr: u64, lenp: u64, peer: bool) -> Result<u64, 
 }
 fn getsockopt(p: &Process, fd: u64, level: u64, opt: u64, val: u64, lenp: u64) -> Result<u64, i64> {
     let s = sock(p, fd)?;
+    if level == 1 && opt == 17 {
+        if s.domain != abi::AF_UNIX { return Err(ENOPROTOOPT); }
+        let cred = match &*s.st.lock() {
+            St::Unix { peer_cred, .. } | St::UnixMsg { peer_cred, .. } => *peer_cred,
+            _ => PeerCred::none(),
+        };
+        write_addr(p, val, lenp, &cred.to_le_bytes())?;
+        return Ok(0);
+    }
     let v: u32 = match (level, opt) { (1, 3) => s.stype as u32, (1, 4) => 0, (1, 7) | (1, 8) => 65536, (1, 39) => s.domain as u32, _ => 0 };
     write_addr(p, val, lenp, &v.to_le_bytes())?; Ok(0)
 }

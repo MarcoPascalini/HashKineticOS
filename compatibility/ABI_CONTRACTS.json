@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.16",
-  "baseline_commit": "14125df",
+  "version": "0.1.19",
+  "baseline_commit": "f28e004",
   "contracts": [
     {
       "id": "ABI-BOOT-V2",
@@ -16,26 +16,29 @@
       "source_files": ["kernel/src/windows.rs", "kernel/src/windows_exports.rs", "kernel/src/win_crt.rs", "kernel/src/win_user.rs", "kernel/src/pure/pe.rs"],
       "calling_convention": "Microsoft x64 (RCX, RDX, R8, R9, 32-byte shadow space, GS:TEB64)",
       "status": "PARTIAL",
-      "export_count_at_14125df": 649,
-      "gaps": ["APC/alertable waits", "OVERLAPPED I/O", "VEH/RaiseException dispatch", "multithreaded DLL attach/detach"]
+      "export_count_at_f28e004": 677,
+      "notes": "Includes 677 exports in windows_exports.rs and 162 win32k GUI thunks (windows64-win32k.json); verified by host pe::/abi_verify:: tests.",
+      "gaps": ["Full APC/alertable wait semantics", "full OVERLAPPED async I/O", "VEH/RaiseException dispatch", "multithreaded DLL attach/detach"]
     },
     {
       "id": "ABI-WIN32-PE32",
-      "name": "Windows x86 PE32 / WOW64 Console ABI",
+      "name": "Windows x86 PE32 / WOW64 ABI",
       "source_files": ["kernel/src/windows32.rs", "kernel/src/pure/pe.rs"],
       "calling_convention": "stdcall (32-bit stack args, FS:TEB32, USER_CS32, int 0x80 stub)",
       "status": "PARTIAL",
-      "export_count_at_14125df": 57,
-      "gaps": ["TEB32 field completeness", "exit/collided SEH unwind", "User32/GDI32 32-bit thunking", "expanded kernel32/ntdll surface"]
+      "export_count_at_f28e004": 118,
+      "notes": "Expanded from 57 to 118 stdcall APIs in windows32.rs with TEB32/PEB32 initialization and loader notifications; Win64 GUI thunks exist in windows.rs while 32-bit win32k thunks remain unimplemented.",
+      "gaps": ["32-bit User32/GDI32 win32k thunking (10 tracked entries)", "collided SEH unwind", "expanded kernel32/ntdll surface"]
     },
     {
       "id": "ABI-LINUX-X86_64",
-      "name": "Linux x86_64 ELF64 Syscall ABI",
+      "name": "Linux x86_64 & x32 ELF64 Syscall ABI",
       "source_files": ["kernel/src/linux.rs", "kernel/src/linux_net.rs", "kernel/src/linux_proc.rs", "kernel/src/linux_tty.rs", "kernel/src/pure/linux_abi.rs"],
-      "calling_convention": "System V AMD64 syscall (RAX, RDI, RSI, RDX, R10, R8, R9)",
+      "calling_convention": "System V AMD64 syscall (RAX, RDI, RSI, RDX, R10, R8, R9) + x32 X32_SYSCALL_BIT translation",
       "status": "PARTIAL",
-      "syscall_arms_at_14125df": 153,
-      "gaps": ["DRM dumb buffers", "concurrent MSG_PEEK qualification", "openat2 resolve flags", "full glibc ld.so distro qualification"]
+      "syscall_arms_at_f28e004": 185,
+      "notes": "Supports 185+ x86_64 syscall arms, x32 syscall translation (translate_x32_syscall), and DRM_CAP_DUMB_BUFFER = 1.",
+      "gaps": ["Concurrent MSG_PEEK qualification", "openat2 resolve flags", "full glibc ld.so distro qualification"]
     },
     {
       "id": "ABI-LINUX-I386",
@@ -43,29 +46,38 @@
       "source_files": ["kernel/src/linux.rs", "kernel/src/pure/elf32.rs"],
       "calling_convention": "i386 int 0x80 (EAX, EBX, ECX, EDX, ESI, EDI, EBP)",
       "status": "PARTIAL",
-      "syscall_arms_at_14125df": 17,
-      "gaps": ["Full i386 syscall table & 32-bit stat/poll/futex/clock struct translation", "set_thread_area TLS"]
+      "syscall_arms_at_f28e004": 39,
+      "notes": "Supports static and dynamic ELF32 execution via PT_INTERP and PT_TLS setup in linux.rs and elf32.rs; verified by host elf32:: tests (4/4).",
+      "gaps": ["Expanded 32-bit syscall table & full 32-bit stat/poll/futex/clock struct translation"]
+    },
+    {
+      "id": "ABI-UNIVERSAL-INSTALLER",
+      "name": "Transactional Universal Installer (HKPKG / Foreign Formats)",
+      "source_files": ["kernel/src/pure/universal_installer.rs", "kernel/src/pure/hkpkg.rs"],
+      "status": "VERIFIED_HOST",
+      "notes": "Transactional universal package/app installer wired in kernel/src/lib.rs; validated by hkpkg::tests::universal."
     },
     {
       "id": "ABI-DOTNET-CLR",
       "name": "ECMA-335 CLR / CoreCLR PAL Contract",
       "source_files": ["kernel/src/pure/dotnet_compat.rs"],
       "status": "CONTRACTS_ONLY",
-      "gaps": ["No CoreCLR runtime/JIT/GC ported to HKOS user space"]
+      "gaps": ["No CoreCLR runtime/JIT/GC ported to HKOS user space (BLK-005)"]
     },
     {
       "id": "ABI-GRAPHICS-DX-VK",
       "name": "Direct3D 8-12 / DXGI / Vulkan 1.3 / OpenGL 4.6 Contract",
       "source_files": ["kernel/src/pure/dx_compat.rs", "kernel/src/pure/gpu_compute.rs", "kernel/src/pure/wayland.rs"],
       "status": "CONTRACTS_ONLY",
-      "gaps": ["No Vulkan 1.3 ICD", "No hardware 3D GPU driver", "DrmCard reports DRM_CAP_DUMB_BUFFER = 0"]
+      "notes": "DrmCard exposes DRM_CAP_DUMB_BUFFER = 1 for 2D dumb buffers; 3D acceleration remains unimplemented.",
+      "gaps": ["No Vulkan 1.3 ICD", "No hardware 3D GPU driver", "No Mesa/DXVK/vkd3d-proton stack (BLK-004)"]
     },
     {
       "id": "ABI-DRIVERS-WDM-KPI",
       "name": "Clean-Room WDM/KMDF & Linux KPI Contracts",
       "source_files": ["kernel/src/pure/drv_wdm.rs", "kernel/src/pure/drv_linux_kpi.rs", "kernel/src/pure/kmod.rs"],
       "status": "CONTRACTS_ONLY",
-      "gaps": ["No ring-0 foreign binary driver loading", "No isolated user-mode driver host with IOMMU DMA yet"]
+      "gaps": ["No ring-0 foreign binary driver loading", "No isolated user-mode driver host with IOMMU DMA yet (BLK-007)"]
     }
   ]
 }
