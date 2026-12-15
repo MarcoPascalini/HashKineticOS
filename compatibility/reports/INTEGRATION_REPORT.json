@@ -1,12 +1,12 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-15T20:43:07.3522777Z",
+  "generated_at": "2026-12-15T23:27:22.5661341Z",
   "status": "PASSED",
   "qemu_path": "C:\\Program Files\\qemu\\qemu-system-x86_64.exe",
   "firmware_path": "C:\\Program Files\\qemu\\share\\edk2-x86_64-code.fd",
   "totals": {
-    "suites_run": 6,
-    "suites_passed": 6,
+    "suites_run": 8,
+    "suites_passed": 8,
     "suites_failed": 0,
     "suites_skipped": 0
   },
@@ -16,7 +16,7 @@
       "script": "test-boot.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-boot.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 161454,
+      "duration_ms": 109541,
       "status": "PASSED"
     },
     {
@@ -24,7 +24,7 @@
       "script": "test-userspace.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-userspace.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 85575,
+      "duration_ms": 61106,
       "status": "PASSED"
     },
     {
@@ -32,7 +32,7 @@
       "script": "test-network.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-network.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 86507,
+      "duration_ms": 78811,
       "status": "PASSED"
     },
     {
@@ -40,7 +40,7 @@
       "script": "test-tcp.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-tcp.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 87790,
+      "duration_ms": 75644,
       "status": "PASSED"
     },
     {
@@ -48,7 +48,7 @@
       "script": "test-m102.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-m102.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 80964,
+      "duration_ms": 68276,
       "status": "PASSED"
     },
     {
@@ -56,7 +56,23 @@
       "script": "test-security.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-security.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 164584,
+      "duration_ms": 136604,
+      "status": "PASSED"
+    },
+    {
+      "name": "test-quota",
+      "script": "test-quota.ps1",
+      "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-quota.ps1 -NoBuild",
+      "exit_code": 0,
+      "duration_ms": 66495,
+      "status": "PASSED"
+    },
+    {
+      "name": "test-storage",
+      "script": "test-storage.ps1",
+      "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-storage.ps1 -NoBuild",
+      "exit_code": 0,
+      "duration_ms": 532624,
       "status": "PASSED"
     }
   ]

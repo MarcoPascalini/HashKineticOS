@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.21",
-  "generated_at": "2026-12-15T22:51:39.7488220Z",
+  "version": "0.1.22",
+  "generated_at": "2026-12-15T23:27:25.0036742Z",
   "status": "PASSED",
   "execute_qemu": false,
   "honesty_statement": "Records only real measured host cargo test wall-clock timing and real measured QEMU suite durations from compatibility/reports/INTEGRATION_REPORT.json. No third-party Windows/Linux application or 3D renderer benchmarks have been fabricated.",
@@ -14,52 +14,64 @@
       "passed": 11,
       "failed": 0,
       "ignored": 0,
-      "duration_ms": 391,
+      "duration_ms": 1062,
       "status": "PASSED"
     }
   ],
   "qemu_suite_durations": {
     "source_report": "compatibility/reports/INTEGRATION_REPORT.json",
-    "source_generated_at": "12/15/2026 20:43:07",
+    "source_generated_at": "12/15/2026 23:27:22",
     "source_status": "PASSED",
-    "suite_count": 6,
-    "total_duration_ms": 666874,
+    "suite_count": 8,
+    "total_duration_ms": 1129101,
     "suites": [
       {
         "name": "test-boot",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 161454
+        "duration_ms": 109541
       },
       {
         "name": "test-userspace",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 85575
+        "duration_ms": 61106
       },
       {
         "name": "test-network",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 86507
+        "duration_ms": 78811
       },
       {
         "name": "test-tcp",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 87790
+        "duration_ms": 75644
       },
       {
         "name": "test-m102",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 80964
+        "duration_ms": 68276
       },
       {
         "name": "test-security",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 164584
+        "duration_ms": 136604
+      },
+      {
+        "name": "test-quota",
+        "status": "PASSED",
+        "exit_code": 0,
+        "duration_ms": 66495
+      },
+      {
+        "name": "test-storage",
+        "status": "PASSED",
+        "exit_code": 0,
+        "duration_ms": 532624
       }
     ]
   },
