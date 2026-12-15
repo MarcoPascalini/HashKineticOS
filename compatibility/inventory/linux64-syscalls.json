@@ -3476,6 +3476,94 @@
     "real_world_verified": false
   },
   {
+    "id": "LINUX64_SYS_253",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "syscall_253",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(253)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_294",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "syscall_294",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(294)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_254",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "syscall_254",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(254)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_255",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "syscall_255",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(255)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "LINUX64_SYS_282",
     "platform": "linux",
     "architecture": "x86_64",

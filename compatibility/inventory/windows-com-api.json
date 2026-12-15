@@ -69,6 +69,29 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN_COM_COGETCLASSOBJECT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "CoGetClassObject",
+    "symbol_type": "com_api",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!CoGetClassObject"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN_COM_COINITIALIZE",
     "platform": "windows",
     "architecture": "x86_64",
@@ -106,6 +129,52 @@
     ],
     "implementation_symbols": [
       "IMPLEMENTED::kernel32!CoInitializeEx"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_COM_COREGISTERCLASSOBJECT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "CoRegisterClassObject",
+    "symbol_type": "com_api",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!CoRegisterClassObject"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_COM_COREVOKECLASSOBJECT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "CoRevokeClassObject",
+    "symbol_type": "com_api",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!CoRevokeClassObject"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -300,28 +369,6 @@
     "architecture": "x86_64",
     "module": "ole32",
     "symbol": "IPersistFile",
-    "symbol_type": "com_api",
-    "priority": "P2",
-    "status": "UNIMPLEMENTED",
-    "implementation_files": [
-      "kernel/src/windows.rs"
-    ],
-    "implementation_symbols": [
-      "windows::com_unimplemented"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
-    "id": "WIN_COM_CONTRACT_COREGISTERCLASSOBJECT",
-    "platform": "windows",
-    "architecture": "x86_64",
-    "module": "ole32",
-    "symbol": "CoRegisterClassObject",
     "symbol_type": "com_api",
     "priority": "P2",
     "status": "UNIMPLEMENTED",

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-15T07:57:43Z",
+  "generated_at": "2026-12-15T20:15:44Z",
   "ticket_count": 27,
   "tickets": [
     {
@@ -167,8 +167,8 @@
       "status": "OPEN",
       "total_gap_records": 51,
       "status_breakdown": {
-        "PROTOTYPE_ONLY": 36,
-        "IMPLEMENTED_PARTIAL": 15
+        "IMPLEMENTED_PARTIAL": 15,
+        "PROTOTYPE_ONLY": 36
       },
       "implementation_files": [
         "kernel/src/linux_proc.rs",
@@ -229,9 +229,9 @@
       "architecture": "x86",
       "priority": "P1",
       "status": "OPEN",
-      "total_gap_records": 54,
+      "total_gap_records": 64,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 54
+        "IMPLEMENTED_PARTIAL": 64
       },
       "implementation_files": [
         "kernel/src/linux.rs"
@@ -259,9 +259,9 @@
       "architecture": "x86_64",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 192,
+      "total_gap_records": 196,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 192
+        "IMPLEMENTED_PARTIAL": 196
       },
       "implementation_files": [
         "kernel/src/linux_net.rs",
@@ -290,10 +290,10 @@
       "architecture": "x86_64",
       "priority": "P1",
       "status": "OPEN",
-      "total_gap_records": 15,
+      "total_gap_records": 17,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 9,
-        "UNIMPLEMENTED": 6
+        "IMPLEMENTED_PARTIAL": 12,
+        "UNIMPLEMENTED": 5
       },
       "implementation_files": [
         "kernel/src/windows_exports.rs",
@@ -303,11 +303,11 @@
         "kernel32!CLSIDFromString [IMPLEMENTED_PARTIAL]",
         "kernel32!CoCreateGuid [IMPLEMENTED_PARTIAL]",
         "kernel32!CoCreateInstance [IMPLEMENTED_PARTIAL]",
+        "kernel32!CoGetClassObject [IMPLEMENTED_PARTIAL]",
         "kernel32!CoInitialize [IMPLEMENTED_PARTIAL]",
         "kernel32!CoInitializeEx [IMPLEMENTED_PARTIAL]",
-        "kernel32!CoTaskMemAlloc [IMPLEMENTED_PARTIAL]",
-        "kernel32!CoTaskMemFree [IMPLEMENTED_PARTIAL]",
-        "kernel32!CoTaskMemRealloc [IMPLEMENTED_PARTIAL]"
+        "kernel32!CoRegisterClassObject [IMPLEMENTED_PARTIAL]",
+        "kernel32!CoRevokeClassObject [IMPLEMENTED_PARTIAL]"
       ],
       "acceptance_criteria": [
         "Pass ABI and semantic behavior tests in QEMU (not host-only unit tests)",
@@ -350,23 +350,25 @@
       "inventory_file": "windows-winrt-api.json",
       "platform": "windows",
       "architecture": "x86_64",
-      "priority": "P3",
+      "priority": "P2",
       "status": "OPEN",
-      "total_gap_records": 7,
+      "total_gap_records": 8,
       "status_breakdown": {
-        "UNIMPLEMENTED": 7
+        "IMPLEMENTED_PARTIAL": 8
       },
       "implementation_files": [
+        "kernel/src/windows_exports.rs",
         "kernel/src/windows.rs"
       ],
       "sample_symbols": [
-        "combase!RoInitialize [UNIMPLEMENTED]",
-        "combase!RoUninitialize [UNIMPLEMENTED]",
-        "combase!RoGetActivationFactory [UNIMPLEMENTED]",
-        "combase!RoActivateInstance [UNIMPLEMENTED]",
-        "combase!WindowsCreateString [UNIMPLEMENTED]",
-        "combase!WindowsDeleteString [UNIMPLEMENTED]",
-        "combase!WindowsGetStringRawBuffer [UNIMPLEMENTED]"
+        "kernel32!RoActivateInstance [IMPLEMENTED_PARTIAL]",
+        "kernel32!RoGetActivationFactory [IMPLEMENTED_PARTIAL]",
+        "kernel32!RoInitialize [IMPLEMENTED_PARTIAL]",
+        "kernel32!RoUninitialize [IMPLEMENTED_PARTIAL]",
+        "kernel32!WindowsCreateString [IMPLEMENTED_PARTIAL]",
+        "kernel32!WindowsDeleteString [IMPLEMENTED_PARTIAL]",
+        "kernel32!WindowsGetStringLen [IMPLEMENTED_PARTIAL]",
+        "kernel32!WindowsGetStringRawBuffer [IMPLEMENTED_PARTIAL]"
       ],
       "acceptance_criteria": [
         "Pass ABI and semantic behavior tests in QEMU (not host-only unit tests)",
@@ -411,9 +413,9 @@
       "architecture": "x86",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 142,
+      "total_gap_records": 115,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 142
+        "IMPLEMENTED_PARTIAL": 115
       },
       "implementation_files": [
         "kernel/src/windows32.rs"
@@ -464,25 +466,25 @@
       "inventory_file": "windows32-win32k.json",
       "platform": "windows",
       "architecture": "x86",
-      "priority": "P2",
+      "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 10,
+      "total_gap_records": 27,
       "status_breakdown": {
-        "UNIMPLEMENTED": 10
+        "IMPLEMENTED_PARTIAL": 27
       },
       "implementation_files": [
         "kernel/src/win_user.rs",
         "kernel/src/windows32.rs"
       ],
       "sample_symbols": [
-        "user32!CreateWindowExW [UNIMPLEMENTED]",
-        "user32!RegisterClassExW [UNIMPLEMENTED]",
-        "user32!GetMessageW [UNIMPLEMENTED]",
-        "user32!DispatchMessageW [UNIMPLEMENTED]",
-        "user32!DefWindowProcW [UNIMPLEMENTED]",
-        "user32!BeginPaint [UNIMPLEMENTED]",
-        "user32!EndPaint [UNIMPLEMENTED]",
-        "user32!GetDC [UNIMPLEMENTED]"
+        "user32!MessageBoxA [IMPLEMENTED_PARTIAL]",
+        "user32!MessageBoxW [IMPLEMENTED_PARTIAL]",
+        "user32!RegisterClassExA [IMPLEMENTED_PARTIAL]",
+        "user32!RegisterClassExW [IMPLEMENTED_PARTIAL]",
+        "user32!CreateWindowExA [IMPLEMENTED_PARTIAL]",
+        "user32!CreateWindowExW [IMPLEMENTED_PARTIAL]",
+        "user32!ShowWindow [IMPLEMENTED_PARTIAL]",
+        "user32!UpdateWindow [IMPLEMENTED_PARTIAL]"
       ],
       "acceptance_criteria": [
         "Pass ABI and semantic behavior tests in QEMU (not host-only unit tests)",
@@ -532,22 +534,22 @@
       "status": "OPEN",
       "total_gap_records": 15,
       "status_breakdown": {
-        "STUBBED": 10,
-        "IMPLEMENTED_PARTIAL": 2,
-        "UNIMPLEMENTED": 3
+        "STUBBED": 1,
+        "IMPLEMENTED_PARTIAL": 14
       },
       "implementation_files": [
+        "kernel/src/windows_exports.rs",
         "kernel/src/windows.rs"
       ],
       "sample_symbols": [
-        "ntdll!NtClose [STUBBED]",
-        "ntdll!NtAllocateVirtualMemory [STUBBED]",
-        "ntdll!NtFreeVirtualMemory [STUBBED]",
-        "ntdll!NtProtectVirtualMemory [STUBBED]",
-        "ntdll!NtCreateFile [STUBBED]",
-        "ntdll!NtReadFile [STUBBED]",
-        "ntdll!NtWriteFile [STUBBED]",
-        "ntdll!NtCreateThreadEx [STUBBED]"
+        "kernel32!NtAllocateVirtualMemory [IMPLEMENTED_PARTIAL]",
+        "kernel32!NtClose [IMPLEMENTED_PARTIAL]",
+        "kernel32!NtCreateFile [IMPLEMENTED_PARTIAL]",
+        "kernel32!NtFreeVirtualMemory [IMPLEMENTED_PARTIAL]",
+        "kernel32!NtProtectVirtualMemory [IMPLEMENTED_PARTIAL]",
+        "kernel32!NtQueryInformationProcess [IMPLEMENTED_PARTIAL]",
+        "kernel32!NtQuerySystemInformation [IMPLEMENTED_PARTIAL]",
+        "kernel32!NtReadFile [IMPLEMENTED_PARTIAL]"
       ],
       "acceptance_criteria": [
         "Pass ABI and semantic behavior tests in QEMU (not host-only unit tests)",

@@ -1,15 +1,15 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-15T07:57:45Z",
+  "generated_at": "2026-12-15T20:15:45Z",
   "inventory_files": 19,
-  "total_records": 1348,
+  "total_records": 1355,
   "status_totals": {
     "IMPLEMENTED_VERIFIED": 0,
-    "IMPLEMENTED_PARTIAL": 1158,
+    "IMPLEMENTED_PARTIAL": 1195,
     "PROTOTYPE_ONLY": 139,
-    "STUBBED": 11,
+    "STUBBED": 2,
     "BLOCKED_EXTERNAL": 13,
-    "UNIMPLEMENTED": 27
+    "UNIMPLEMENTED": 6
   },
   "verification_dimensions": {
     "abi_verified": 0,

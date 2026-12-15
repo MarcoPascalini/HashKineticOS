@@ -114,23 +114,65 @@ function Write-InventoryFile {
     return $deduped.Count
 }
 
-# --- 1. Parse kernel/src/windows_exports.rs ---
+# --- 1. Parse kernel/src/windows_exports.rs and kernel/src/windows.rs ---
 $winExportsText = Read-SourceText 'kernel/src/windows_exports.rs'
 $winExportMatches = [regex]::Matches($winExportsText, '\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)')
+
+$winText = Read-SourceText 'kernel/src/windows.rs'
+$winArmSymbols = @{}
+foreach ($line in ($winText -split "`r?`n")) {
+    if ($line -match '^\s*((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*=>') {
+        foreach ($sm in [regex]::Matches($Matches[1], '"([A-Za-z0-9_]+)"')) {
+            $winArmSymbols[$sm.Groups[1].Value] = $true
+        }
+    }
+}
 
 $win64Api = New-Object System.Collections.Generic.List[object]
 $win64Win32k = New-Object System.Collections.Generic.List[object]
 $winComApi = New-Object System.Collections.Generic.List[object]
+$win64Nt = New-Object System.Collections.Generic.List[object]
+$winWinrt = New-Object System.Collections.Generic.List[object]
 
-$comNames = @('CoCreateGuid','CoCreateInstance','CoInitialize','CoInitializeEx','CoTaskMemAlloc','CoTaskMemFree','CoTaskMemRealloc','CoUninitialize','CLSIDFromString')
+$winExportsBySym = @{}
+$win32kModuleBySym = @{}
+$seenCom = @{}
+$seenWin64Nt = @{}
+$seenWinrt = @{}
+
+$comNames = @(
+    'CoCreateGuid','CoCreateInstance','CoInitialize','CoInitializeEx',
+    'CoTaskMemAlloc','CoTaskMemFree','CoTaskMemRealloc','CoUninitialize',
+    'CoRegisterClassObject','CoRevokeClassObject','CoGetClassObject','CLSIDFromString'
+)
 
 foreach ($m in $winExportMatches) {
     $dll = $m.Groups[1].Value
     $sym = $m.Groups[2].Value
-    if ($comNames -contains $sym) {
+    $winExportsBySym[$sym] = $dll
+    if ($dll -eq 'user32' -or $dll -eq 'gdi32') {
+        $win32kModuleBySym[$sym] = $dll
+    }
+
+    if ($dll -eq 'ole32' -or ($comNames -contains $sym)) {
+        $seenCom[$sym] = $true
         $winComApi.Add((New-ApiRecord `
             -Id "WIN_COM_$sym" -Platform 'windows' -Architecture 'x86_64' -Module $dll -Symbol $sym `
             -SymbolType 'com_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows_exports.rs', 'kernel/src/windows.rs') `
+            -ImplementationSymbols @("IMPLEMENTED::$dll!$sym")))
+    } elseif ($dll -eq 'combase' -or $sym -cmatch '^Ro[A-Z]' -or $sym -cmatch '^Windows.*String') {
+        $seenWinrt[$sym] = $true
+        $winWinrt.Add((New-ApiRecord `
+            -Id "WINRT_$sym" -Platform 'windows' -Architecture 'x86_64' -Module $dll -Symbol $sym `
+            -SymbolType 'winrt_api' -Priority 'P2' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows_exports.rs', 'kernel/src/windows.rs') `
+            -ImplementationSymbols @("IMPLEMENTED::$dll!$sym")))
+    } elseif ($dll -eq 'ntdll' -or $sym -cmatch '^Nt[A-Z]' -or $sym -eq 'RtlUnwindEx') {
+        $seenWin64Nt[$sym] = $true
+        $win64Nt.Add((New-ApiRecord `
+            -Id "WIN64_NT_$sym" -Platform 'windows' -Architecture 'x86_64' -Module $dll -Symbol $sym `
+            -SymbolType 'nt_syscall' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows_exports.rs', 'kernel/src/windows.rs') `
             -ImplementationSymbols @("IMPLEMENTED::$dll!$sym")))
     } elseif ($dll -eq 'user32' -or $dll -eq 'gdi32') {
@@ -154,8 +196,35 @@ foreach ($m in $winExportMatches) {
     }
 }
 
-# Add unimplemented core COM interface contracts honestly
+# Also scan kernel/src/windows.rs match arms for implemented COM / WinRT / NT symbols not yet in windows_exports.rs
+foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
+    if (($comNames -contains $sym) -and -not $seenCom.ContainsKey($sym)) {
+        $seenCom[$sym] = $true
+        $winComApi.Add((New-ApiRecord `
+            -Id "WIN_COM_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'ole32' -Symbol $sym `
+            -SymbolType 'com_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($sym -cmatch '^Ro[A-Z]' -or $sym -cmatch '^Windows.*String') -and -not $seenWinrt.ContainsKey($sym)) {
+        $seenWinrt[$sym] = $true
+        $winWinrt.Add((New-ApiRecord `
+            -Id "WINRT_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'combase' -Symbol $sym `
+            -SymbolType 'winrt_api' -Priority 'P2' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($sym -cmatch '^Nt[A-Z]' -or $sym -eq 'RtlUnwindEx') -and -not $seenWin64Nt.ContainsKey($sym)) {
+        $seenWin64Nt[$sym] = $true
+        $win64Nt.Add((New-ApiRecord `
+            -Id "WIN64_NT_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'ntdll' -Symbol $sym `
+            -SymbolType 'nt_syscall' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    }
+}
+
+# Add unimplemented core COM interface contracts honestly when not implemented in windows.rs / windows_exports.rs
 foreach ($comContract in @('IUnknown', 'IClassFactory', 'IDispatch', 'IStream', 'IPersistFile', 'CoRegisterClassObject')) {
+    if ($seenCom.ContainsKey($comContract)) { continue }
     $winComApi.Add((New-ApiRecord `
         -Id "WIN_COM_CONTRACT_$comContract" -Platform 'windows' -Architecture 'x86_64' -Module 'ole32' -Symbol $comContract `
         -SymbolType 'com_api' -Priority 'P2' -Status 'UNIMPLEMENTED' `
@@ -173,6 +242,7 @@ $win32ApiMatches = [regex]::Matches($apisMatch.Groups[1].Value, '\(\s*"([^"]+)"\
 
 $win32Api = New-Object System.Collections.Generic.List[object]
 $win32Nt = New-Object System.Collections.Generic.List[object]
+$win32Win32k = New-Object System.Collections.Generic.List[object]
 $winWow64 = New-Object System.Collections.Generic.List[object]
 
 foreach ($m in $win32ApiMatches) {
@@ -183,6 +253,12 @@ foreach ($m in $win32ApiMatches) {
             -Id "WIN32_NT_$sym" -Platform 'windows' -Architecture 'x86' -Module 'ntdll' -Symbol $sym `
             -SymbolType 'nt_syscall' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows32.rs') `
+            -ImplementationSymbols @("windows32::APIS($sym/$stackBytes)")))
+    } elseif ($win32kModuleBySym.ContainsKey($sym)) {
+        $win32Win32k.Add((New-ApiRecord `
+            -Id "WIN32_W32K_$sym" -Platform 'windows' -Architecture 'x86' -Module $win32kModuleBySym[$sym] -Symbol $sym `
+            -SymbolType 'win32k_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows32.rs', 'kernel/src/win_user.rs') `
             -ImplementationSymbols @("windows32::APIS($sym/$stackBytes)")))
     } else {
         $win32Api.Add((New-ApiRecord `
@@ -209,8 +285,7 @@ foreach ($wowSym in @(
         -ImplementationSymbols @($wowSym.fn)))
 }
 
-# --- 3. Windows64 NT Syscalls & Windows32 Win32k & WinRT ---
-$win64Nt = New-Object System.Collections.Generic.List[object]
+# --- 3. Remaining Windows64 NT Syscalls & WinRT contracts not yet in windows_exports.rs / windows.rs ---
 $ntContracts = @(
     @{ sym = 'NtClose'; status = 'STUBBED'; fn = 'windows::CloseHandle' },
     @{ sym = 'NtAllocateVirtualMemory'; status = 'STUBBED'; fn = 'windows::VirtualAlloc' },
@@ -229,6 +304,7 @@ $ntContracts = @(
     @{ sym = 'RtlUnwindEx'; status = 'UNIMPLEMENTED'; fn = 'windows::nt_unimplemented' }
 )
 foreach ($nt in $ntContracts) {
+    if ($seenWin64Nt.ContainsKey($nt.sym)) { continue }
     $win64Nt.Add((New-ApiRecord `
         -Id "WIN64_NT_$($nt.sym)" -Platform 'windows' -Architecture 'x86_64' -Module 'ntdll' -Symbol $nt.sym `
         -SymbolType 'nt_syscall' -Priority 'P1' -Status $nt.status `
@@ -236,17 +312,8 @@ foreach ($nt in $ntContracts) {
         -ImplementationSymbols @($nt.fn)))
 }
 
-$win32Win32k = New-Object System.Collections.Generic.List[object]
-foreach ($w32kSym in @('CreateWindowExW', 'RegisterClassExW', 'GetMessageW', 'DispatchMessageW', 'DefWindowProcW', 'BeginPaint', 'EndPaint', 'GetDC', 'ReleaseDC', 'MessageBoxW')) {
-    $win32Win32k.Add((New-ApiRecord `
-        -Id "WIN32_W32K_$w32kSym" -Platform 'windows' -Architecture 'x86' -Module 'user32' -Symbol $w32kSym `
-        -SymbolType 'win32k_api' -Priority 'P2' -Status 'UNIMPLEMENTED' `
-        -ImplementationFiles @('kernel/src/windows32.rs', 'kernel/src/win_user.rs') `
-        -ImplementationSymbols @('windows32::console_only_no_gui')))
-}
-
-$winWinrt = New-Object System.Collections.Generic.List[object]
-foreach ($rtSym in @('RoInitialize', 'RoUninitialize', 'RoGetActivationFactory', 'RoActivateInstance', 'WindowsCreateString', 'WindowsDeleteString', 'WindowsGetStringRawBuffer')) {
+foreach ($rtSym in @('RoInitialize', 'RoUninitialize', 'RoGetActivationFactory', 'RoActivateInstance', 'WindowsCreateString', 'WindowsDeleteString', 'WindowsGetStringRawBuffer', 'WindowsGetStringLen')) {
+    if ($seenWinrt.ContainsKey($rtSym)) { continue }
     $winWinrt.Add((New-ApiRecord `
         -Id "WINRT_$rtSym" -Platform 'windows' -Architecture 'x86_64' -Module 'combase' -Symbol $rtSym `
         -SymbolType 'winrt_api' -Priority 'P3' -Status 'UNIMPLEMENTED' `

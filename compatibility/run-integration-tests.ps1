@@ -2,7 +2,8 @@
 <#
 .SYNOPSIS
     Runs QEMU integration tests (test-boot.ps1 -NoBuild, test-userspace.ps1 -NoBuild,
-    test-network.ps1 -NoBuild, test-tcp.ps1 -NoBuild) when QEMU and build artifacts exist,
+    test-network.ps1 -NoBuild, test-tcp.ps1 -NoBuild, test-m102.ps1 -NoBuild,
+    test-security.ps1 -NoBuild) when QEMU and build artifacts exist,
     capturing real pass/fail/exit codes into compatibility/reports/INTEGRATION_REPORT.json.
 #>
 [CmdletBinding()]
@@ -24,7 +25,9 @@ $suiteSpecs = @(
     @{ name = 'test-boot';      script = 'test-boot.ps1' },
     @{ name = 'test-userspace'; script = 'test-userspace.ps1' },
     @{ name = 'test-network';   script = 'test-network.ps1' },
-    @{ name = 'test-tcp';       script = 'test-tcp.ps1' }
+    @{ name = 'test-tcp';       script = 'test-tcp.ps1' },
+    @{ name = 'test-m102';      script = 'test-m102.ps1' },
+    @{ name = 'test-security';  script = 'test-security.ps1' }
 )
 
 $missingScripts = @()

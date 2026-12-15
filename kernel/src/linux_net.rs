@@ -120,7 +120,7 @@ static NAMES: SpinLock<BTreeMap<String, Arc<Listener>>> = SpinLock::new(BTreeMap
 enum St {
     New { bound: Option<SockAddr> },
     Listen { name: String, l: Arc<Listener> },
-    Unix { rx: Option<Arc<PipeEnd>>, tx: Option<Arc<PipeEnd>>, rx_cmsg: CmsgQueue, tx_cmsg: CmsgQueue, local: Option<String>, peer_cred: PeerCred },
+    Unix { rx: Option<Arc<PipeEnd>>, tx: Option<Arc<PipeEnd>>, rx_cmsg: CmsgQueue, tx_cmsg: CmsgQueue, local: Option<String>, peer_cred: PeerCred, wayland: Option<Arc<crate::wayland_srv::WaylandConn>> },
     UnixMsg { rx: Option<Arc<UnixMsgEnd>>, tx: Option<Arc<UnixMsgEnd>>, rx_cmsg: CmsgQueue, tx_cmsg: CmsgQueue, local: Option<String>, peer_cred: PeerCred },
     Tcp { owner: u64, id: u64 },
     LoopTcp { rx: Option<Arc<PipeEnd>>, tx: Option<Arc<PipeEnd>>, local: ([u8; 4], u16), peer: ([u8; 4], u16) },
@@ -267,8 +267,8 @@ fn socketpair(p: &Process, domain: u64, ty: u64, sv: u64) -> Result<u64, i64> {
     let (sa, sb) = if kind == 1 {
         let ((r1, t1), (r2, t2)) = unix_pair();
         (
-            St::Unix { rx: Some(r1), tx: Some(t1), rx_cmsg: cmsg1.clone(), tx_cmsg: cmsg2.clone(), local: None, peer_cred: cred },
-            St::Unix { rx: Some(r2), tx: Some(t2), rx_cmsg: cmsg2, tx_cmsg: cmsg1, local: None, peer_cred: cred },
+            St::Unix { rx: Some(r1), tx: Some(t1), rx_cmsg: cmsg1.clone(), tx_cmsg: cmsg2.clone(), local: None, peer_cred: cred, wayland: None },
+            St::Unix { rx: Some(r2), tx: Some(t2), rx_cmsg: cmsg2, tx_cmsg: cmsg1, local: None, peer_cred: cred, wayland: None },
         )
     } else {
         let ((r1, t1), (r2, t2)) = unix_msg_pair();
@@ -292,11 +292,22 @@ fn connect(p: &Process, fd: u64, ptr: u64, len: u64) -> Result<u64, i64> {
         (abi::AF_UNIX, SockAddr::Unix(_)) => {
             if !matches!(&*s.st.lock(), St::New { .. }) { return Err(EISCONN); }
             let name = unix_name(p, &a)?;
-            let l = NAMES.lock().get(&name).cloned().ok_or(if name.starts_with('@') || crate::fs::lookup(&name).is_ok() { ECONNREFUSED } else { crate::syscall::ENOENT })?;
-            let (mine, theirs) = unix_pair();
-            let (cmsg1, cmsg2) = cmsg_pair();
-            { let mut q = l.q.lock(); if q.len() >= l.backlog { return Err(EAGAIN); } q.push_back((theirs.0, theirs.1, cmsg2.clone(), cmsg1.clone(), PeerCred::from_proc(p))); }
-            *s.st.lock() = St::Unix { rx: Some(mine.0), tx: Some(mine.1), rx_cmsg: cmsg1, tx_cmsg: cmsg2, local: None, peer_cred: l.cred }; Ok(0)
+            if let Some(l) = NAMES.lock().get(&name).cloned() {
+                let (mine, theirs) = unix_pair();
+                let (cmsg1, cmsg2) = cmsg_pair();
+                { let mut q = l.q.lock(); if q.len() >= l.backlog { return Err(EAGAIN); } q.push_back((theirs.0, theirs.1, cmsg2.clone(), cmsg1.clone(), PeerCred::from_proc(p))); }
+                *s.st.lock() = St::Unix { rx: Some(mine.0), tx: Some(mine.1), rx_cmsg: cmsg1, tx_cmsg: cmsg2, local: None, peer_cred: l.cred, wayland: None };
+                Ok(0)
+            } else if name == crate::wayland_srv::WAYLAND_SOCKET_PATH {
+                let (mine, theirs) = unix_pair();
+                let (cmsg1, cmsg2) = cmsg_pair();
+                let conn = crate::wayland_srv::WaylandConn::new(theirs.0, theirs.1, cmsg2.clone());
+                let cred = PeerCred { pid: 0, uid: 1000, gid: 1000 };
+                *s.st.lock() = St::Unix { rx: Some(mine.0), tx: Some(mine.1), rx_cmsg: cmsg1, tx_cmsg: cmsg2, local: None, peer_cred: cred, wayland: Some(conn) };
+                Ok(0)
+            } else {
+                Err(if name.starts_with('@') || crate::fs::lookup(&name).is_ok() { ECONNREFUSED } else { crate::syscall::ENOENT })
+            }
         }
         (abi::AF_INET | abi::AF_INET6, SockAddr::V4(..) | SockAddr::V6(..)) if s.stype == 1 => {
             if !matches!(&*s.st.lock(), St::New { .. }) { return Err(EISCONN); }
@@ -460,7 +471,7 @@ fn accept(p: &Process, fd: u64, addr: u64, lenp: u64, flags: u64) -> Result<u64,
     let l = match &*s.st.lock() { St::Listen { l, .. } => l.clone(), _ => return Err(EINVAL) };
     loop {
         if let Some((rx, tx, rx_cmsg, tx_cmsg, peer_cred)) = l.q.lock().pop_front() {
-            let fd = install(p, new_sock(abi::AF_UNIX, s.stype, flags & SOCK_NONBLOCK != 0, St::Unix { rx: Some(rx), tx: Some(tx), rx_cmsg, tx_cmsg, local: None, peer_cred }), flags)?;
+            let fd = install(p, new_sock(abi::AF_UNIX, s.stype, flags & SOCK_NONBLOCK != 0, St::Unix { rx: Some(rx), tx: Some(tx), rx_cmsg, tx_cmsg, local: None, peer_cred, wayland: None }), flags)?;
             write_addr(p, addr, lenp, &unnamed())?; return Ok(fd);
         }
         if s.nonblock.load(Ordering::Relaxed) { return Err(EAGAIN); }
@@ -469,9 +480,12 @@ fn accept(p: &Process, fd: u64, addr: u64, lenp: u64, flags: u64) -> Result<u64,
     }
 }
 fn send(p: &Process, s: &Socket, data: &[u8], dest: Option<SockAddr>, flags: u64) -> Result<u64, i64> {
+    send_inner(p, s, data, dest, flags, true)
+}
+fn send_inner(p: &Process, s: &Socket, data: &[u8], dest: Option<SockAddr>, flags: u64, pump_wl: bool) -> Result<u64, i64> {
     let nb = s.nonblock.load(Ordering::Relaxed) || flags & MSG_DONTWAIT != 0;
     enum T {
-        Unix(Arc<PipeEnd>),
+        Unix(Arc<PipeEnd>, Option<Arc<crate::wayland_srv::WaylandConn>>),
         UnixMsg(Arc<UnixMsgEnd>),
         Tcp(u64, u64),
         Udp(u16, Option<[u8; 4]>, Addr, u16),
@@ -479,7 +493,8 @@ fn send(p: &Process, s: &Socket, data: &[u8], dest: Option<SockAddr>, flags: u64
     let t = {
         let mut g = s.st.lock();
         match &mut *g {
-            St::Unix { tx: Some(tx), .. } | St::LoopTcp { tx: Some(tx), .. } => T::Unix(tx.clone()),
+            St::Unix { tx: Some(tx), wayland, .. } => T::Unix(tx.clone(), wayland.clone()),
+            St::LoopTcp { tx: Some(tx), .. } => T::Unix(tx.clone(), None),
             St::Unix { tx: None, .. } | St::LoopTcp { tx: None, .. } => return Err(-32),
             St::UnixMsg { tx: Some(tx), .. } => T::UnixMsg(tx.clone()),
             St::UnixMsg { tx: None, .. } => return Err(-32),
@@ -497,9 +512,13 @@ fn send(p: &Process, s: &Socket, data: &[u8], dest: Option<SockAddr>, flags: u64
         }
     };
     match t {
-        T::Unix(tx) => {
+        T::Unix(tx, wl) => {
             if nb && !linux::pipe_poll(&tx).1 { return Err(EAGAIN); }
-            linux::pipe_write(p, &tx, data)
+            let n = linux::pipe_write(p, &tx, data)?;
+            if pump_wl {
+                if let Some(conn) = wl { conn.pump(p); }
+            }
+            Ok(n)
         }
         T::UnixMsg(tx) => {
             if data.len() > UNIX_MSG_MAX_BYTES { return Err(EMSGSIZE); }
@@ -880,9 +899,16 @@ fn sendmsg(p: &Process, fd: u64, msg: u64, flags: u64) -> Result<u64, i64> {
         if q.lock().len() >= CMSG_QUEUE_CAP { return Err(EAGAIN); }
         Some(q)
     } else { None };
-    let sent = send(p, &s, &data, dest, flags)?;
+    let sent = send_inner(p, &s, &data, dest, flags, false)?;
     if let Some(q) = tx_cmsg {
         q.lock().push_back(handles);
+    }
+    let wl = match &*s.st.lock() {
+        St::Unix { wayland, .. } => wayland.clone(),
+        _ => None,
+    };
+    if let Some(conn) = wl {
+        conn.pump(p);
     }
     Ok(sent)
 }

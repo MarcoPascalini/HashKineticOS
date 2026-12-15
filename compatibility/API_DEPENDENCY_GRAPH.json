@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-15T07:57:44Z",
+  "generated_at": "2026-12-15T20:15:45Z",
   "node_count": 19,
   "edge_count": 17,
   "nodes": [
@@ -63,25 +63,25 @@
     {
       "id": "linux32-syscalls",
       "inventory": "linux32-syscalls.json",
-      "total_records": 54,
+      "total_records": 64,
       "verified": 0,
-      "partial": 54,
+      "partial": 64,
       "readiness": "PARTIAL"
     },
     {
       "id": "linux64-syscalls",
       "inventory": "linux64-syscalls.json",
-      "total_records": 192,
+      "total_records": 196,
       "verified": 0,
-      "partial": 192,
+      "partial": 196,
       "readiness": "PARTIAL"
     },
     {
       "id": "windows-com-api",
       "inventory": "windows-com-api.json",
-      "total_records": 15,
+      "total_records": 17,
       "verified": 0,
-      "partial": 9,
+      "partial": 12,
       "readiness": "PARTIAL"
     },
     {
@@ -95,10 +95,10 @@
     {
       "id": "windows-winrt-api",
       "inventory": "windows-winrt-api.json",
-      "total_records": 7,
+      "total_records": 8,
       "verified": 0,
-      "partial": 0,
-      "readiness": "UNVERIFIED"
+      "partial": 8,
+      "readiness": "PARTIAL"
     },
     {
       "id": "windows-wow64-api",
@@ -111,9 +111,9 @@
     {
       "id": "windows32-api",
       "inventory": "windows32-api.json",
-      "total_records": 142,
+      "total_records": 115,
       "verified": 0,
-      "partial": 142,
+      "partial": 115,
       "readiness": "PARTIAL"
     },
     {
@@ -127,10 +127,10 @@
     {
       "id": "windows32-win32k",
       "inventory": "windows32-win32k.json",
-      "total_records": 10,
+      "total_records": 27,
       "verified": 0,
-      "partial": 0,
-      "readiness": "UNVERIFIED"
+      "partial": 27,
+      "readiness": "PARTIAL"
     },
     {
       "id": "windows64-api",
@@ -145,7 +145,7 @@
       "inventory": "windows64-nt-syscalls.json",
       "total_records": 15,
       "verified": 0,
-      "partial": 2,
+      "partial": 14,
       "readiness": "PARTIAL"
     },
     {

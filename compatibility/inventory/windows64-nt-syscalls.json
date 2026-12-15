@@ -1,40 +1,19 @@
 [
   {
-    "id": "WIN64_NT_NTCLOSE",
-    "platform": "windows",
-    "architecture": "x86_64",
-    "module": "ntdll",
-    "symbol": "NtClose",
-    "symbol_type": "nt_syscall",
-    "priority": "P1",
-    "status": "STUBBED",
-    "implementation_files": [
-      "kernel/src/windows.rs"
-    ],
-    "implementation_symbols": [
-      "windows::CloseHandle"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
     "id": "WIN64_NT_NTALLOCATEVIRTUALMEMORY",
     "platform": "windows",
     "architecture": "x86_64",
-    "module": "ntdll",
+    "module": "kernel32",
     "symbol": "NtAllocateVirtualMemory",
     "symbol_type": "nt_syscall",
     "priority": "P1",
-    "status": "STUBBED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
+      "kernel/src/windows_exports.rs",
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::VirtualAlloc"
+      "IMPLEMENTED::kernel32!NtAllocateVirtualMemory"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -44,41 +23,20 @@
     "real_world_verified": false
   },
   {
-    "id": "WIN64_NT_NTFREEVIRTUALMEMORY",
+    "id": "WIN64_NT_NTCLOSE",
     "platform": "windows",
     "architecture": "x86_64",
-    "module": "ntdll",
-    "symbol": "NtFreeVirtualMemory",
+    "module": "kernel32",
+    "symbol": "NtClose",
     "symbol_type": "nt_syscall",
     "priority": "P1",
-    "status": "STUBBED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
+      "kernel/src/windows_exports.rs",
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::VirtualFree"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
-    "id": "WIN64_NT_NTPROTECTVIRTUALMEMORY",
-    "platform": "windows",
-    "architecture": "x86_64",
-    "module": "ntdll",
-    "symbol": "NtProtectVirtualMemory",
-    "symbol_type": "nt_syscall",
-    "priority": "P1",
-    "status": "STUBBED",
-    "implementation_files": [
-      "kernel/src/windows.rs"
-    ],
-    "implementation_symbols": [
-      "windows::VirtualProtect"
+      "IMPLEMENTED::kernel32!NtClose"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -91,16 +49,109 @@
     "id": "WIN64_NT_NTCREATEFILE",
     "platform": "windows",
     "architecture": "x86_64",
-    "module": "ntdll",
+    "module": "kernel32",
     "symbol": "NtCreateFile",
     "symbol_type": "nt_syscall",
     "priority": "P1",
-    "status": "STUBBED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
+      "kernel/src/windows_exports.rs",
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::CreateFileW"
+      "IMPLEMENTED::kernel32!NtCreateFile"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_NT_NTFREEVIRTUALMEMORY",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "NtFreeVirtualMemory",
+    "symbol_type": "nt_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!NtFreeVirtualMemory"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_NT_NTPROTECTVIRTUALMEMORY",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "NtProtectVirtualMemory",
+    "symbol_type": "nt_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!NtProtectVirtualMemory"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_NT_NTQUERYINFORMATIONPROCESS",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "NtQueryInformationProcess",
+    "symbol_type": "nt_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!NtQueryInformationProcess"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_NT_NTQUERYSYSTEMINFORMATION",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "NtQuerySystemInformation",
+    "symbol_type": "nt_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!NtQuerySystemInformation"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -113,16 +164,63 @@
     "id": "WIN64_NT_NTREADFILE",
     "platform": "windows",
     "architecture": "x86_64",
-    "module": "ntdll",
+    "module": "kernel32",
     "symbol": "NtReadFile",
     "symbol_type": "nt_syscall",
     "priority": "P1",
-    "status": "STUBBED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
+      "kernel/src/windows_exports.rs",
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::ReadFile"
+      "IMPLEMENTED::kernel32!NtReadFile"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_NT_NTTERMINATEPROCESS",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "NtTerminateProcess",
+    "symbol_type": "nt_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!NtTerminateProcess"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_NT_NTWAITFORSINGLEOBJECT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "NtWaitForSingleObject",
+    "symbol_type": "nt_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!NtWaitForSingleObject"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -135,16 +233,40 @@
     "id": "WIN64_NT_NTWRITEFILE",
     "platform": "windows",
     "architecture": "x86_64",
-    "module": "ntdll",
+    "module": "kernel32",
     "symbol": "NtWriteFile",
     "symbol_type": "nt_syscall",
     "priority": "P1",
-    "status": "STUBBED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
+      "kernel/src/windows_exports.rs",
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::WriteFile"
+      "IMPLEMENTED::kernel32!NtWriteFile"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_NT_RTLUNWINDEX",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "RtlUnwindEx",
+    "symbol_type": "nt_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!RtlUnwindEx"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -167,94 +289,6 @@
     ],
     "implementation_symbols": [
       "windows::CreateThread"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
-    "id": "WIN64_NT_NTTERMINATEPROCESS",
-    "platform": "windows",
-    "architecture": "x86_64",
-    "module": "ntdll",
-    "symbol": "NtTerminateProcess",
-    "symbol_type": "nt_syscall",
-    "priority": "P1",
-    "status": "STUBBED",
-    "implementation_files": [
-      "kernel/src/windows.rs"
-    ],
-    "implementation_symbols": [
-      "windows::ExitProcess"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
-    "id": "WIN64_NT_NTWAITFORSINGLEOBJECT",
-    "platform": "windows",
-    "architecture": "x86_64",
-    "module": "ntdll",
-    "symbol": "NtWaitForSingleObject",
-    "symbol_type": "nt_syscall",
-    "priority": "P1",
-    "status": "STUBBED",
-    "implementation_files": [
-      "kernel/src/windows.rs"
-    ],
-    "implementation_symbols": [
-      "windows::WaitForSingleObject"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
-    "id": "WIN64_NT_NTQUERYSYSTEMINFORMATION",
-    "platform": "windows",
-    "architecture": "x86_64",
-    "module": "ntdll",
-    "symbol": "NtQuerySystemInformation",
-    "symbol_type": "nt_syscall",
-    "priority": "P1",
-    "status": "UNIMPLEMENTED",
-    "implementation_files": [
-      "kernel/src/windows.rs"
-    ],
-    "implementation_symbols": [
-      "windows::nt_unimplemented"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
-    "id": "WIN64_NT_NTQUERYINFORMATIONPROCESS",
-    "platform": "windows",
-    "architecture": "x86_64",
-    "module": "ntdll",
-    "symbol": "NtQueryInformationProcess",
-    "symbol_type": "nt_syscall",
-    "priority": "P1",
-    "status": "UNIMPLEMENTED",
-    "implementation_files": [
-      "kernel/src/windows.rs"
-    ],
-    "implementation_symbols": [
-      "windows::nt_unimplemented"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -299,28 +333,6 @@
     ],
     "implementation_symbols": [
       "windows::RtlCaptureContext"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
-    "id": "WIN64_NT_RTLUNWINDEX",
-    "platform": "windows",
-    "architecture": "x86_64",
-    "module": "ntdll",
-    "symbol": "RtlUnwindEx",
-    "symbol_type": "nt_syscall",
-    "priority": "P1",
-    "status": "UNIMPLEMENTED",
-    "implementation_files": [
-      "kernel/src/windows.rs"
-    ],
-    "implementation_symbols": [
-      "windows::nt_unimplemented"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

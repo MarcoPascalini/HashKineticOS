@@ -17,6 +17,7 @@ mod process;
 mod syscall;
 mod linux;
 mod linux_net;
+mod wayland_srv;
 mod linux_proc;
 mod linux_tty;
 mod windows;

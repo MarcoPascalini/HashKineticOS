@@ -1,0 +1,705 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! Kernel Wayland wire-protocol server attached to `/run/user/1000/wayland-0`.
+//!
+//! Wires `hkos_kernel::wayland::WlServer` to AF_UNIX stream sockets in `linux_net.rs`,
+//! decoding client requests (including `SCM_RIGHTS` memfd handles for `wl_shm::create_pool`)
+//! and emitting Wayland wire-protocol event packets back to the client socket.
+
+use crate::fs::Kind;
+use crate::linux::{self, PipeEnd};
+use crate::process::{Handle, Object, Process};
+use crate::sync::SpinLock;
+use alloc::{
+    collections::{BTreeMap, VecDeque},
+    string::String,
+    sync::Arc,
+    vec::Vec,
+};
+use hkos_kernel::wayland::{
+    DamageRect, WlInterface, WlObjectId, WlServer, WlShmPool, WlSurface, XdgToplevel,
+};
+
+pub const WAYLAND_SOCKET_PATH: &str = "/run/user/1000/wayland-0";
+
+const GLOBAL_COMPOSITOR: u32 = 1;
+const GLOBAL_SHM: u32 = 2;
+const GLOBAL_XDG_WM_BASE: u32 = 3;
+
+const WL_SHM_FORMAT_ARGB8888: u32 = 0;
+const WL_SHM_FORMAT_XRGB8888: u32 = 1;
+
+const WL_DISPLAY_ID: u32 = 1;
+const WL_DISPLAY_ERR_INVALID_OBJECT: u32 = 0;
+const WL_DISPLAY_ERR_INVALID_METHOD: u32 = 1;
+const WL_DISPLAY_ERR_NO_MEMORY: u32 = 2;
+
+type CmsgQueue = Arc<SpinLock<VecDeque<Vec<Handle>>>>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WireObject {
+    Display,
+    Registry,
+    Compositor,
+    Shm,
+    ShmPool,
+    Buffer,
+    Surface,
+    Region,
+    XdgWmBase,
+    XdgPositioner,
+    XdgSurface { surface_id: WlObjectId },
+    XdgToplevel,
+    XdgPopup,
+}
+
+struct WaylandState {
+    server: WlServer,
+    wire_objs: BTreeMap<u32, WireObject>,
+    pool_fds: BTreeMap<WlObjectId, Handle>,
+    pending_fds: VecDeque<Handle>,
+    pending_frames: BTreeMap<WlObjectId, Vec<u32>>,
+    surface_xdg: BTreeMap<WlObjectId, u32>,
+    rx_buf: Vec<u8>,
+    next_serial: u32,
+    last_ping_serial: Option<u32>,
+    last_pong_serial: Option<u32>,
+}
+
+impl WaylandState {
+    fn new() -> Self {
+        let mut wire_objs = BTreeMap::new();
+        wire_objs.insert(WL_DISPLAY_ID, WireObject::Display);
+        Self {
+            server: WlServer::new(),
+            wire_objs,
+            pool_fds: BTreeMap::new(),
+            pending_fds: VecDeque::new(),
+            pending_frames: BTreeMap::new(),
+            surface_xdg: BTreeMap::new(),
+            rx_buf: Vec::new(),
+            next_serial: 1,
+            last_ping_serial: None,
+            last_pong_serial: None,
+        }
+    }
+
+    fn alloc_serial(&mut self) -> u32 {
+        let s = self.next_serial;
+        self.next_serial = self.next_serial.wrapping_add(1).max(1);
+        s
+    }
+
+    fn handle_packet(&mut self, obj_id: u32, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
+        let Some(kind) = self.wire_objs.get(&obj_id).copied() else {
+            emit_display_error(out, obj_id, WL_DISPLAY_ERR_INVALID_OBJECT, "unknown object");
+            return;
+        };
+
+        match kind {
+            WireObject::Display => self.handle_display(opcode, payload, out),
+            WireObject::Registry => self.handle_registry(opcode, payload, out),
+            WireObject::Compositor => self.handle_compositor(opcode, payload, out),
+            WireObject::Shm => self.handle_shm(opcode, payload, out),
+            WireObject::ShmPool => self.handle_shm_pool(obj_id, opcode, payload, out),
+            WireObject::Buffer => self.handle_buffer(obj_id, opcode, out),
+            WireObject::Surface => self.handle_surface(obj_id, opcode, payload, out),
+            WireObject::Region => self.handle_region(obj_id, opcode, out),
+            WireObject::XdgWmBase => self.handle_xdg_wm_base(obj_id, opcode, payload, out),
+            WireObject::XdgPositioner => self.handle_xdg_positioner(obj_id, opcode, out),
+            WireObject::XdgSurface { surface_id } => {
+                self.handle_xdg_surface(obj_id, surface_id, opcode, payload, out)
+            }
+            WireObject::XdgToplevel => self.handle_xdg_toplevel(obj_id, opcode, payload, out),
+            WireObject::XdgPopup => self.handle_xdg_popup(obj_id, opcode, out),
+        }
+    }
+
+    fn handle_display(&mut self, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
+        let mut off = 0;
+        match opcode {
+            0 => {
+                // wl_display::sync(callback: new_id)
+                let Some(cb_id) = read_u32(payload, &mut off) else {
+                    emit_display_error(out, WL_DISPLAY_ID, WL_DISPLAY_ERR_INVALID_METHOD, "bad sync");
+                    return;
+                };
+                let serial = self.alloc_serial();
+                emit_callback_done(out, cb_id, serial);
+                emit_delete_id(out, cb_id);
+            }
+            1 => {
+                // wl_display::get_registry(registry: new_id)
+                let Some(reg_id) = read_u32(payload, &mut off) else {
+                    emit_display_error(out, WL_DISPLAY_ID, WL_DISPLAY_ERR_INVALID_METHOD, "bad get_registry");
+                    return;
+                };
+                self.wire_objs.insert(reg_id, WireObject::Registry);
+                emit_registry_global(out, reg_id, GLOBAL_COMPOSITOR, "wl_compositor", 4);
+                emit_registry_global(out, reg_id, GLOBAL_SHM, "wl_shm", 1);
+                emit_registry_global(out, reg_id, GLOBAL_XDG_WM_BASE, "xdg_wm_base", 2);
+            }
+            _ => {
+                emit_display_error(out, WL_DISPLAY_ID, WL_DISPLAY_ERR_INVALID_METHOD, "unknown display opcode");
+            }
+        }
+    }
+
+    fn handle_registry(&mut self, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
+        if opcode != 0 {
+            emit_display_error(out, WL_DISPLAY_ID, WL_DISPLAY_ERR_INVALID_METHOD, "unknown registry opcode");
+            return;
+        }
+        // wl_registry::bind(name: uint, interface: string, version: uint, id: new_id)
+        let mut off = 0;
+        let Some(name) = read_u32(payload, &mut off) else { return; };
+        let Some(iface) = read_string(payload, &mut off) else { return; };
+        let Some(_version) = read_u32(payload, &mut off) else { return; };
+        let Some(new_id) = read_u32(payload, &mut off) else { return; };
+
+        match (name, iface.as_str()) {
+            (GLOBAL_COMPOSITOR, _) | (_, "wl_compositor") => {
+                self.wire_objs.insert(new_id, WireObject::Compositor);
+                self.server.objects.insert(WlObjectId(new_id), WlInterface::Compositor);
+            }
+            (GLOBAL_SHM, _) | (_, "wl_shm") => {
+                self.wire_objs.insert(new_id, WireObject::Shm);
+                self.server.objects.insert(WlObjectId(new_id), WlInterface::Shm);
+                emit_shm_format(out, new_id, WL_SHM_FORMAT_ARGB8888);
+                emit_shm_format(out, new_id, WL_SHM_FORMAT_XRGB8888);
+            }
+            (GLOBAL_XDG_WM_BASE, _) | (_, "xdg_wm_base") => {
+                self.wire_objs.insert(new_id, WireObject::XdgWmBase);
+                self.server.objects.insert(WlObjectId(new_id), WlInterface::XdgWmBase);
+                let serial = self.alloc_serial();
+                self.last_ping_serial = Some(serial);
+                emit_xdg_ping(out, new_id, serial);
+            }
+            _ => {
+                emit_display_error(out, new_id, WL_DISPLAY_ERR_INVALID_OBJECT, "unknown global");
+            }
+        }
+    }
+
+    fn handle_compositor(&mut self, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
+        let mut off = 0;
+        match opcode {
+            0 => {
+                // wl_compositor::create_surface(id: new_id)
+                let Some(id) = read_u32(payload, &mut off) else { return; };
+                let wl_id = WlObjectId(id);
+                self.wire_objs.insert(id, WireObject::Surface);
+                self.server.objects.insert(wl_id, WlInterface::Surface);
+                self.server.surfaces.insert(wl_id, WlSurface::new(wl_id));
+            }
+            1 => {
+                // wl_compositor::create_region(id: new_id)
+                let Some(id) = read_u32(payload, &mut off) else { return; };
+                self.wire_objs.insert(id, WireObject::Region);
+            }
+            _ => {
+                emit_display_error(out, WL_DISPLAY_ID, WL_DISPLAY_ERR_INVALID_METHOD, "unknown compositor opcode");
+            }
+        }
+    }
+
+    fn handle_shm(&mut self, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
+        let mut off = 0;
+        match opcode {
+            0 => {
+                // wl_shm::create_pool(id: new_id, fd: fd (SCM_RIGHTS), size: int)
+                let Some(id) = read_u32(payload, &mut off) else { return; };
+                let Some(size) = read_i32(payload, &mut off) else { return; };
+                let fd_handle = self.pending_fds.pop_front();
+                if size <= 0 || fd_handle.is_none() {
+                    emit_display_error(out, id, WL_DISPLAY_ERR_NO_MEMORY, "invalid shm pool");
+                    return;
+                }
+                let wl_id = WlObjectId(id);
+                self.wire_objs.insert(id, WireObject::ShmPool);
+                self.server.pools.insert(wl_id, WlShmPool::new(wl_id, size as usize));
+                if let Some(h) = fd_handle {
+                    self.pool_fds.insert(wl_id, h);
+                }
+            }
+            1 => {
+                // wl_shm::release()
+            }
+            _ => {
+                emit_display_error(out, WL_DISPLAY_ID, WL_DISPLAY_ERR_INVALID_METHOD, "unknown shm opcode");
+            }
+        }
+    }
+
+    fn handle_shm_pool(&mut self, obj_id: u32, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
+        let pool_id = WlObjectId(obj_id);
+        let mut off = 0;
+        match opcode {
+            0 => {
+                // wl_shm_pool::create_buffer(id, offset, width, height, stride, format)
+                let Some(id) = read_u32(payload, &mut off) else { return; };
+                let Some(offset) = read_i32(payload, &mut off) else { return; };
+                let Some(width) = read_i32(payload, &mut off) else { return; };
+                let Some(height) = read_i32(payload, &mut off) else { return; };
+                let Some(stride) = read_i32(payload, &mut off) else { return; };
+                let Some(format) = read_u32(payload, &mut off) else { return; };
+                if offset < 0 || width <= 0 || height <= 0 || stride <= 0 {
+                    emit_display_error(out, obj_id, WL_DISPLAY_ERR_INVALID_METHOD, "invalid buffer bounds");
+                    return;
+                }
+                let Some(pool) = self.server.pools.get(&pool_id) else {
+                    emit_display_error(out, obj_id, WL_DISPLAY_ERR_INVALID_OBJECT, "missing shm pool");
+                    return;
+                };
+                let wl_buf_id = WlObjectId(id);
+                match pool.create_buffer(
+                    wl_buf_id,
+                    offset as usize,
+                    width as u32,
+                    height as u32,
+                    stride as u32,
+                    format,
+                ) {
+                    Ok(buf) => {
+                        self.wire_objs.insert(id, WireObject::Buffer);
+                        self.server.objects.insert(wl_buf_id, WlInterface::Buffer);
+                        self.server.buffers.insert(wl_buf_id, buf);
+                    }
+                    Err(_) => {
+                        emit_display_error(out, obj_id, WL_DISPLAY_ERR_INVALID_METHOD, "buffer out of bounds");
+                    }
+                }
+            }
+            1 => {
+                // wl_shm_pool::destroy()
+                self.wire_objs.remove(&obj_id);
+                self.server.pools.remove(&pool_id);
+                self.pool_fds.remove(&pool_id);
+                emit_delete_id(out, obj_id);
+            }
+            2 => {
+                // wl_shm_pool::resize(size: int)
+                let Some(size) = read_i32(payload, &mut off) else { return; };
+                if size > 0 {
+                    if let Some(pool) = self.server.pools.get_mut(&pool_id) {
+                        if (size as usize) > pool.size {
+                            pool.size = size as usize;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_buffer(&mut self, obj_id: u32, opcode: u16, out: &mut Vec<u8>) {
+        if opcode == 0 {
+            // wl_buffer::destroy()
+            let wl_id = WlObjectId(obj_id);
+            self.wire_objs.remove(&obj_id);
+            self.server.objects.remove(&wl_id);
+            self.server.buffers.remove(&wl_id);
+            emit_delete_id(out, obj_id);
+        }
+    }
+
+    fn handle_surface(&mut self, obj_id: u32, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
+        let surf_id = WlObjectId(obj_id);
+        let mut off = 0;
+        match opcode {
+            0 => {
+                // wl_surface::destroy()
+                self.wire_objs.remove(&obj_id);
+                self.server.objects.remove(&surf_id);
+                self.server.surfaces.remove(&surf_id);
+                self.pending_frames.remove(&surf_id);
+                self.surface_xdg.remove(&surf_id);
+                emit_delete_id(out, obj_id);
+            }
+            1 => {
+                // wl_surface::attach(buffer: object, x: int, y: int)
+                let Some(buf_id) = read_u32(payload, &mut off) else { return; };
+                if let Some(surf) = self.server.surfaces.get_mut(&surf_id) {
+                    surf.attach(if buf_id == 0 { None } else { Some(WlObjectId(buf_id)) });
+                }
+            }
+            2 | 9 => {
+                // wl_surface::damage / wl_surface::damage_buffer(x, y, width, height)
+                let Some(x) = read_i32(payload, &mut off) else { return; };
+                let Some(y) = read_i32(payload, &mut off) else { return; };
+                let Some(w) = read_i32(payload, &mut off) else { return; };
+                let Some(h) = read_i32(payload, &mut off) else { return; };
+                if let Some(surf) = self.server.surfaces.get_mut(&surf_id) {
+                    surf.damage(DamageRect {
+                        x,
+                        y,
+                        width: w.max(0) as u32,
+                        height: h.max(0) as u32,
+                    });
+                }
+            }
+            3 => {
+                // wl_surface::frame(callback: new_id)
+                let Some(cb_id) = read_u32(payload, &mut off) else { return; };
+                self.pending_frames.entry(surf_id).or_default().push(cb_id);
+            }
+            6 => {
+                // wl_surface::commit()
+                let prev_buf = self
+                    .server
+                    .surfaces
+                    .get(&surf_id)
+                    .and_then(|s| s.committed_buffer);
+                let committed_buf = if let Some(surf) = self.server.surfaces.get_mut(&surf_id) {
+                    surf.commit();
+                    surf.committed_buffer
+                } else {
+                    None
+                };
+
+                // Touch the committed SHM buffer backing (memfd) if present.
+                if let Some(buf_id) = committed_buf {
+                    if let Some(buf) = self.server.buffers.get(&buf_id) {
+                        if let Some(handle) = self.pool_fds.get(&buf.pool_id) {
+                            let _ = memfd_len(handle);
+                        }
+                    }
+                    if let Some(prev) = prev_buf {
+                        if prev != buf_id && self.server.buffers.contains_key(&prev) {
+                            emit_buffer_release(out, prev.0);
+                        }
+                    }
+                }
+
+                if let Some(cbs) = self.pending_frames.remove(&surf_id) {
+                    let ts = crate::time::uptime_ms() as u32;
+                    for cb_id in cbs {
+                        emit_callback_done(out, cb_id, ts);
+                        emit_delete_id(out, cb_id);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_region(&mut self, obj_id: u32, opcode: u16, out: &mut Vec<u8>) {
+        if opcode == 0 {
+            self.wire_objs.remove(&obj_id);
+            emit_delete_id(out, obj_id);
+        }
+    }
+
+    fn handle_xdg_wm_base(&mut self, obj_id: u32, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
+        let mut off = 0;
+        match opcode {
+            0 => {
+                // xdg_wm_base::destroy()
+                self.wire_objs.remove(&obj_id);
+                self.server.objects.remove(&WlObjectId(obj_id));
+                emit_delete_id(out, obj_id);
+            }
+            1 => {
+                // xdg_wm_base::create_positioner(id: new_id)
+                let Some(id) = read_u32(payload, &mut off) else { return; };
+                self.wire_objs.insert(id, WireObject::XdgPositioner);
+            }
+            2 => {
+                // xdg_wm_base::get_xdg_surface(id: new_id, surface: object)
+                let Some(id) = read_u32(payload, &mut off) else { return; };
+                let Some(surface_id) = read_u32(payload, &mut off) else { return; };
+                let wl_surf = WlObjectId(surface_id);
+                self.wire_objs.insert(id, WireObject::XdgSurface { surface_id: wl_surf });
+                self.surface_xdg.insert(wl_surf, id);
+            }
+            3 => {
+                // xdg_wm_base::pong(serial: uint)
+                if let Some(serial) = read_u32(payload, &mut off) {
+                    self.last_pong_serial = Some(serial);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_xdg_positioner(&mut self, obj_id: u32, opcode: u16, out: &mut Vec<u8>) {
+        if opcode == 0 {
+            self.wire_objs.remove(&obj_id);
+            emit_delete_id(out, obj_id);
+        }
+    }
+
+    fn handle_xdg_surface(
+        &mut self,
+        obj_id: u32,
+        surface_id: WlObjectId,
+        opcode: u16,
+        payload: &[u8],
+        out: &mut Vec<u8>,
+    ) {
+        let mut off = 0;
+        match opcode {
+            0 => {
+                // xdg_surface::destroy()
+                self.wire_objs.remove(&obj_id);
+                self.surface_xdg.remove(&surface_id);
+                emit_delete_id(out, obj_id);
+            }
+            1 => {
+                // xdg_surface::get_toplevel(id: new_id)
+                let Some(tl_id) = read_u32(payload, &mut off) else { return; };
+                let wl_tl = WlObjectId(tl_id);
+                self.wire_objs.insert(tl_id, WireObject::XdgToplevel);
+                self.server.objects.insert(wl_tl, WlInterface::XdgToplevel);
+                let mut tl = XdgToplevel::new(wl_tl, surface_id);
+                let serial = tl.configure(0, 0).unwrap_or_else(|_| self.alloc_serial());
+                self.server.toplevels.insert(wl_tl, tl);
+                emit_xdg_toplevel_configure(out, tl_id, 0, 0, &[]);
+                emit_xdg_surface_configure(out, obj_id, serial);
+            }
+            2 => {
+                // xdg_surface::get_popup(id: new_id, ...)
+                let Some(pop_id) = read_u32(payload, &mut off) else { return; };
+                self.wire_objs.insert(pop_id, WireObject::XdgPopup);
+            }
+            4 => {
+                // xdg_surface::ack_configure(serial: uint)
+                if let Some(serial) = read_u32(payload, &mut off) {
+                    for tl in self.server.toplevels.values_mut() {
+                        if tl.surface_id == surface_id {
+                            let _ = tl.ack_configure(serial);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_xdg_toplevel(&mut self, obj_id: u32, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
+        let wl_id = WlObjectId(obj_id);
+        let mut off = 0;
+        match opcode {
+            0 => {
+                // xdg_toplevel::destroy()
+                self.wire_objs.remove(&obj_id);
+                self.server.objects.remove(&wl_id);
+                self.server.toplevels.remove(&wl_id);
+                emit_delete_id(out, obj_id);
+            }
+            2 => {
+                // xdg_toplevel::set_title(title: string)
+                if let Some(title) = read_string(payload, &mut off) {
+                    if let Some(tl) = self.server.toplevels.get_mut(&wl_id) {
+                        tl.set_title(title);
+                    }
+                }
+            }
+            3 => {
+                // xdg_toplevel::set_app_id(app_id: string)
+                if let Some(app_id) = read_string(payload, &mut off) {
+                    if let Some(tl) = self.server.toplevels.get_mut(&wl_id) {
+                        tl.set_app_id(app_id);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_xdg_popup(&mut self, obj_id: u32, opcode: u16, out: &mut Vec<u8>) {
+        if opcode == 0 {
+            self.wire_objs.remove(&obj_id);
+            emit_delete_id(out, obj_id);
+        }
+    }
+}
+
+/// Kernel-side Wayland connection state attached to an `AF_UNIX` client socket.
+pub struct WaylandConn {
+    rx: Arc<PipeEnd>,
+    tx: Arc<PipeEnd>,
+    rx_cmsg: CmsgQueue,
+    state: SpinLock<WaylandState>,
+}
+
+impl WaylandConn {
+    pub fn new(rx: Arc<PipeEnd>, tx: Arc<PipeEnd>, rx_cmsg: CmsgQueue) -> Arc<Self> {
+        Arc::new(Self {
+            rx,
+            tx,
+            rx_cmsg,
+            state: SpinLock::new(WaylandState::new()),
+        })
+    }
+
+    /// Drain incoming Wayland requests + `SCM_RIGHTS` handles from the socket and
+    /// write any resulting Wayland event packets back to the client.
+    pub fn pump(&self, p: &Process) {
+        let mut incoming = Vec::new();
+        while linux::pipe_poll(&self.rx).0 {
+            match linux::pipe_read(&self.rx, 4096) {
+                Ok(chunk) if !chunk.is_empty() => incoming.extend_from_slice(&chunk),
+                _ => break,
+            }
+        }
+
+        let mut cmsgs = Vec::new();
+        {
+            let mut q = self.rx_cmsg.lock();
+            while let Some(batch) = q.pop_front() {
+                cmsgs.extend(batch);
+            }
+        }
+
+        if incoming.is_empty() && cmsgs.is_empty() {
+            return;
+        }
+
+        let out = {
+            let mut st = self.state.lock();
+            st.pending_fds.extend(cmsgs);
+            st.rx_buf.extend_from_slice(&incoming);
+
+            let mut out = Vec::new();
+            let mut consumed = 0usize;
+            while st.rx_buf.len() - consumed >= 8 {
+                let hdr = &st.rx_buf[consumed..consumed + 8];
+                let obj_id = u32::from_le_bytes(hdr[0..4].try_into().unwrap());
+                let size_op = u32::from_le_bytes(hdr[4..8].try_into().unwrap());
+                let opcode = (size_op & 0xffff) as u16;
+                let size = (size_op >> 16) as usize;
+                if size < 8 || size % 4 != 0 {
+                    emit_display_error(&mut out, obj_id, WL_DISPLAY_ERR_INVALID_METHOD, "malformed header");
+                    consumed = st.rx_buf.len();
+                    break;
+                }
+                if st.rx_buf.len() - consumed < size {
+                    break;
+                }
+                let payload = st.rx_buf[consumed + 8..consumed + size].to_vec();
+                consumed += size;
+                st.handle_packet(obj_id, opcode, &payload, &mut out);
+            }
+            if consumed > 0 {
+                st.rx_buf.drain(..consumed);
+            }
+            out
+        };
+
+        if !out.is_empty() && !linux::pipe_poll(&self.tx).2 {
+            let _ = linux::pipe_write(p, &self.tx, &out);
+        }
+    }
+}
+
+fn memfd_len(h: &Handle) -> Option<usize> {
+    match &h.obj {
+        Object::File(f) => match &f.node.kind {
+            Kind::File(d) => Some(d.lock().bytes.len()),
+            Kind::Dir(_) => None,
+        },
+        _ => None,
+    }
+}
+
+fn read_u32(buf: &[u8], off: &mut usize) -> Option<u32> {
+    if buf.len().saturating_sub(*off) < 4 {
+        return None;
+    }
+    let v = u32::from_le_bytes(buf[*off..*off + 4].try_into().unwrap());
+    *off += 4;
+    Some(v)
+}
+
+fn read_i32(buf: &[u8], off: &mut usize) -> Option<i32> {
+    read_u32(buf, off).map(|v| v as i32)
+}
+
+fn read_string(buf: &[u8], off: &mut usize) -> Option<String> {
+    let len = read_u32(buf, off)? as usize;
+    if len == 0 {
+        return Some(String::new());
+    }
+    let aligned = (len + 3) & !3;
+    if buf.len().saturating_sub(*off) < aligned {
+        return None;
+    }
+    let raw = &buf[*off..*off + len - 1];
+    *off += aligned;
+    core::str::from_utf8(raw).ok().map(String::from)
+}
+
+fn push_wl_string(buf: &mut Vec<u8>, s: &str) {
+    let bytes = s.as_bytes();
+    let len_with_nul = bytes.len() + 1;
+    buf.extend_from_slice(&(len_with_nul as u32).to_le_bytes());
+    buf.extend_from_slice(bytes);
+    buf.push(0);
+    while buf.len() % 4 != 0 {
+        buf.push(0);
+    }
+}
+
+fn push_wl_array(buf: &mut Vec<u8>, data: &[u8]) {
+    buf.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    buf.extend_from_slice(data);
+    while buf.len() % 4 != 0 {
+        buf.push(0);
+    }
+}
+
+fn push_msg(out: &mut Vec<u8>, obj_id: u32, opcode: u16, payload: &[u8]) {
+    let total = 8 + payload.len();
+    let size_op = ((total as u32) << 16) | (opcode as u32);
+    out.extend_from_slice(&obj_id.to_le_bytes());
+    out.extend_from_slice(&size_op.to_le_bytes());
+    out.extend_from_slice(payload);
+}
+
+fn emit_display_error(out: &mut Vec<u8>, obj_id: u32, code: u32, msg: &str) {
+    let mut p = Vec::new();
+    p.extend_from_slice(&obj_id.to_le_bytes());
+    p.extend_from_slice(&code.to_le_bytes());
+    push_wl_string(&mut p, msg);
+    push_msg(out, WL_DISPLAY_ID, 0, &p);
+}
+
+fn emit_delete_id(out: &mut Vec<u8>, id: u32) {
+    push_msg(out, WL_DISPLAY_ID, 1, &id.to_le_bytes());
+}
+
+fn emit_callback_done(out: &mut Vec<u8>, cb_id: u32, callback_data: u32) {
+    push_msg(out, cb_id, 0, &callback_data.to_le_bytes());
+}
+
+fn emit_registry_global(out: &mut Vec<u8>, reg_id: u32, name: u32, iface: &str, version: u32) {
+    let mut p = Vec::new();
+    p.extend_from_slice(&name.to_le_bytes());
+    push_wl_string(&mut p, iface);
+    p.extend_from_slice(&version.to_le_bytes());
+    push_msg(out, reg_id, 0, &p);
+}
+
+fn emit_shm_format(out: &mut Vec<u8>, shm_id: u32, format: u32) {
+    push_msg(out, shm_id, 0, &format.to_le_bytes());
+}
+
+fn emit_buffer_release(out: &mut Vec<u8>, buf_id: u32) {
+    push_msg(out, buf_id, 0, &[]);
+}
+
+fn emit_xdg_ping(out: &mut Vec<u8>, wm_base_id: u32, serial: u32) {
+    push_msg(out, wm_base_id, 0, &serial.to_le_bytes());
+}
+
+fn emit_xdg_surface_configure(out: &mut Vec<u8>, xdg_surf_id: u32, serial: u32) {
+    push_msg(out, xdg_surf_id, 0, &serial.to_le_bytes());
+}
+
+fn emit_xdg_toplevel_configure(out: &mut Vec<u8>, tl_id: u32, width: i32, height: i32, states: &[u8]) {
+    let mut p = Vec::new();
+    p.extend_from_slice(&width.to_le_bytes());
+    p.extend_from_slice(&height.to_le_bytes());
+    push_wl_array(&mut p, states);
+    push_msg(out, tl_id, 0, &p);
+}

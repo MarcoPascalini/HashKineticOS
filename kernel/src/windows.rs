@@ -97,6 +97,13 @@ pub struct State {
     next_heap: u64,
     /// Winsock2 WSAStartup reference count.
     wsa_refs: u32,
+    /// WinRT HSTRING table: guest heap UTF-16 buffer pointer -> length in UTF-16 code units.
+    hstrings: BTreeMap<u64, u32>,
+    /// Cached 2-byte zeroed UTF-16 empty string in guest heap for WindowsGetStringRawBuffer(NULL).
+    empty_hstring_buf: u64,
+    /// Per-process COM class-factory registry: cookie -> (CLSID, factory pUnk, flags).
+    com_classes: BTreeMap<u64, ([u8; 16], u64, u32)>,
+    next_com_cookie: u32,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -308,7 +315,8 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         veh_handlers: Vec::new(), next_veh: 1, apcs: BTreeMap::new(), addr_waiters: BTreeMap::new(),
         tls_callbacks, next_tls_index: 1, com_init: BTreeMap::new(),
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
-        heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0 }))
+        heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
+        hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1 }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -1343,8 +1351,8 @@ fn ctx_reg_off(reg: u8) -> Option<usize> {
     })
 }
 
-/// Real x64 UNWIND_INFO walker for RtlVirtualUnwind.
-fn rtl_virtual_unwind(p: &Process, image_base: u64, control_pc: u64, fn_entry: u64, ctx_ptr: u64, handler_data_out: u64, est_frame_out: u64) -> Result<u64, i64> {
+/// Real x64 UNWIND_INFO walker for RtlVirtualUnwind / RtlUnwindEx.
+fn rtl_virtual_unwind_inner(p: &Process, image_base: u64, control_pc: u64, fn_entry: u64, ctx_ptr: u64) -> Result<(u64, u64, u64), i64> {
     if fn_entry == 0 || ctx_ptr == 0 { return Err(crate::syscall::EFAULT); }
     let rf = copy_in(p, fn_entry, 12)?;
     let begin_rva = u32::from_le_bytes(rf[0..4].try_into().unwrap());
@@ -1442,18 +1450,70 @@ fn rtl_virtual_unwind(p: &Process, image_base: u64, control_pc: u64, fn_entry: u
     }
     write_reg(&mut ctx, 0x98, rsp);
     copy_out(p, ctx_ptr, &ctx)?;
-    put64(p, est_frame_out, est_frame)?;
 
     let aligned_codes = (count_of_codes + 1) & !1;
     let trailer_addr = ui_addr + 4 + (aligned_codes as u64) * 2;
     if flags & 0x3 != 0 { // UNW_FLAG_EHANDLER (1) | UNW_FLAG_UHANDLER (2)
         let h_rva = u32::from_le_bytes(copy_in(p, trailer_addr, 4)?.try_into().unwrap_or([0; 4])) as u64;
-        put64(p, handler_data_out, trailer_addr + 4)?;
-        Ok(if h_rva != 0 { image_base.saturating_add(h_rva) } else { 0 })
+        let handler = if h_rva != 0 { image_base.saturating_add(h_rva) } else { 0 };
+        Ok((handler, trailer_addr + 4, est_frame))
     } else {
-        put64(p, handler_data_out, 0)?;
-        Ok(0)
+        Ok((0, 0, est_frame))
     }
+}
+
+fn rtl_virtual_unwind(p: &Process, image_base: u64, control_pc: u64, fn_entry: u64, ctx_ptr: u64, handler_data_out: u64, est_frame_out: u64) -> Result<u64, i64> {
+    let (handler, handler_data, est_frame) = rtl_virtual_unwind_inner(p, image_base, control_pc, fn_entry, ctx_ptr)?;
+    put64(p, est_frame_out, est_frame)?;
+    put64(p, handler_data_out, handler_data)?;
+    Ok(handler)
+}
+
+/// Unwind frames from the current trap frame to `target_frame` and resume at `target_ip` with `ret_val`.
+fn rtl_unwind_ex(p: &Process, f: &mut TrapFrame, target_frame: u64, target_ip: u64, ret_val: u64, ctx_ptr: u64) -> Result<u64, i64> {
+    if ctx_ptr == 0 { return Err(crate::syscall::EFAULT); }
+    rtl_capture_context(p, f, ctx_ptr)?;
+    for _ in 0..256 {
+        let ctx_hdr = copy_in(p, ctx_ptr, 0x100)?;
+        let control_pc = u64::from_le_bytes(ctx_hdr[0xF8..0x100].try_into().unwrap());
+        let cur_rsp = u64::from_le_bytes(ctx_hdr[0x98..0xA0].try_into().unwrap());
+        if control_pc == 0 { break; }
+        let (base, fn_entry) = rtl_lookup_function_entry(p, control_pc)?;
+        let est_frame = if fn_entry != 0 {
+            let (_handler, _hdata, est) = rtl_virtual_unwind_inner(p, base, control_pc, fn_entry, ctx_ptr)?;
+            est
+        } else {
+            let ret_rip = get64(p, cur_rsp)?;
+            let next_rsp = cur_rsp.saturating_add(8);
+            put64(p, ctx_ptr + 0xF8, ret_rip)?;
+            put64(p, ctx_ptr + 0x98, next_rsp)?;
+            cur_rsp
+        };
+        if target_frame != 0 && est_frame >= target_frame { break; }
+    }
+    let ctx = copy_in(p, ctx_ptr, 0x100)?;
+    let reg = |off: usize| u64::from_le_bytes(ctx[off..off + 8].try_into().unwrap());
+    let resume_ip = if target_ip != 0 { target_ip } else { reg(0xF8) };
+    put64(p, ctx_ptr + 0x78, ret_val)?;
+    put64(p, ctx_ptr + 0xF8, resume_ip)?;
+    f.rax = ret_val;
+    f.rcx = reg(0x80);
+    f.rdx = reg(0x88);
+    f.rbx = reg(0x90);
+    f.rsp = reg(0x98);
+    f.rbp = reg(0xA0);
+    f.rsi = reg(0xA8);
+    f.rdi = reg(0xB0);
+    f.r8  = reg(0xB8);
+    f.r9  = reg(0xC0);
+    f.r10 = reg(0xC8);
+    f.r11 = reg(0xD0);
+    f.r12 = reg(0xD8);
+    f.r13 = reg(0xE0);
+    f.r14 = reg(0xE8);
+    f.r15 = reg(0xF0);
+    f.rip = resume_ip;
+    Ok(ret_val)
 }
 
 fn errno_to_win32(e: i64) -> u32 {
@@ -1557,6 +1617,276 @@ fn raise_exception(p: &Arc<Process>, f: &mut TrapFrame, a: [u64; 4]) -> Result<u
     run(p, f, c)
 }
 
+const STATUS_SUCCESS: u32 = 0x0000_0000;
+const STATUS_TIMEOUT_NT: u32 = 0x0000_0102;
+const STATUS_NOT_IMPLEMENTED: u32 = 0xC000_0002;
+const STATUS_INFO_LENGTH_MISMATCH: u32 = 0xC000_0004;
+const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
+const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
+const STATUS_END_OF_FILE: u32 = 0xC000_0011;
+const STATUS_NO_MEMORY: u32 = 0xC000_0017;
+const STATUS_CONFLICTING_ADDRESSES: u32 = 0xC000_0018;
+const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
+const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
+const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
+const STATUS_OBJECT_NAME_COLLISION: u32 = 0xC000_0035;
+const STATUS_OBJECT_PATH_NOT_FOUND: u32 = 0xC000_003A;
+const STATUS_SHARING_VIOLATION: u32 = 0xC000_0043;
+const REGDB_E_CLASSNOTREG: u32 = 0x8004_0154;
+const E_POINTER: u32 = 0x8000_4003;
+const E_INVALIDARG: u32 = 0x8007_0057;
+const E_OUTOFMEMORY: u32 = 0x8007_000E;
+const CO_E_NOTINITIALIZED: u32 = 0x8004_01F0;
+
+fn win32_to_ntstatus(err: u32) -> u32 {
+    match err {
+        0 => STATUS_SUCCESS,
+        ERROR_FILE_NOT_FOUND => STATUS_OBJECT_NAME_NOT_FOUND,
+        ERROR_PATH_NOT_FOUND => STATUS_OBJECT_PATH_NOT_FOUND,
+        ERROR_ACCESS_DENIED => STATUS_ACCESS_DENIED,
+        ERROR_INVALID_HANDLE => STATUS_INVALID_HANDLE,
+        ERROR_NOT_ENOUGH_MEMORY => STATUS_NO_MEMORY,
+        ERROR_SHARING_VIOLATION => STATUS_SHARING_VIOLATION,
+        ERROR_NOT_SUPPORTED => STATUS_NOT_IMPLEMENTED,
+        ERROR_FILE_EXISTS | ERROR_ALREADY_EXISTS => STATUS_OBJECT_NAME_COLLISION,
+        ERROR_INVALID_PARAMETER => STATUS_INVALID_PARAMETER,
+        ERROR_BROKEN_PIPE => 0xC000_014B,
+        ERROR_DISK_FULL => 0xC000_007F,
+        ERROR_INSUFFICIENT_BUFFER => STATUS_BUFFER_TOO_SMALL,
+        _ => 0xC000_0001,
+    }
+}
+
+fn online_cpu_mask() -> (u64, u32) {
+    let mut mask = 0u64;
+    for i in 0..crate::arch::percpu::MAX_CPUS.min(64) {
+        if crate::arch::percpu::get(i).is_some_and(|c| c.online.load(core::sync::atomic::Ordering::Acquire)) {
+            mask |= 1u64 << i;
+        }
+    }
+    (mask, mask.count_ones())
+}
+
+fn close_handle_raw(p: &Process, h: u64) -> bool {
+    if with(p, |s| s.events.remove(&h).is_some() || s.finds.remove(&h).is_some()) {
+        return true;
+    }
+    let Some(fd) = h2fd(h) else { return h >= u64::MAX - 1; };
+    if fd < 3 { return true; }
+    if p.handles.lock().remove(fd).is_ok() {
+        release_file_share(p.pid, fd);
+        true
+    } else {
+        false
+    }
+}
+
+fn vm_prot_from_win32(prot: u32) -> Result<u8, u32> {
+    match prot {
+        1 => Ok(0),
+        2 => Ok(PROT_R),
+        4 => Ok(PROT_R | PROT_W),
+        0x10 | 0x20 => Ok(PROT_R | PROT_X),
+        0x40 | 0x80 => Err(ERROR_ACCESS_DENIED),
+        _ => Err(ERROR_INVALID_PARAMETER),
+    }
+}
+
+fn win32_prot_from_vm(prot: u8) -> Result<u32, u32> {
+    match prot {
+        0 => Ok(1),
+        PROT_R => Ok(2),
+        x if x == (PROT_R | PROT_W) => Ok(4),
+        x if x == (PROT_R | PROT_X) => Ok(0x20),
+        _ => Err(ERROR_INVALID_PARAMETER),
+    }
+}
+
+/// Shared virtual-memory allocator for VirtualAlloc and NtAllocateVirtualMemory.
+fn vm_alloc(p: &Process, base: u64, raw_size: u64, alloc_type: u32, protect: u32, align_base: bool) -> Result<(u64, u64), (u32, i64)> {
+    if alloc_type == 0 || (alloc_type & !(0x1000 | 0x2000)) != 0 {
+        return Err((ERROR_INVALID_PARAMETER, 0));
+    }
+    let prot = vm_prot_from_win32(protect).map_err(|e| (e, 0))?;
+    let effective_prot = if alloc_type & 0x1000 != 0 { prot } else { 0 };
+    if base != 0 {
+        let req = if align_base { base & !0xfff } else { base };
+        let span = if align_base { raw_size.checked_add(base & 0xfff) } else { Some(raw_size) };
+        let len = span.and_then(|v| v.checked_add(4095)).map(|v| v & !4095).ok_or((ERROR_INVALID_PARAMETER, 0))?;
+        if len == 0 || len > 1 << 34 { return Err((ERROR_INVALID_PARAMETER, 0)); }
+        if with(p, |s| s.virt.range(..=req).next_back().is_some_and(|(&b, &l)| req >= b && req.checked_add(len).is_some_and(|end| end <= b + l))) {
+            if alloc_type & 0x1000 == 0 { return Err((ERROR_INVALID_PARAMETER, 0)); }
+            p.space.lock().protect(req & !0xfff, len, prot).map_err(|e| (ERROR_INVALID_PARAMETER, e))?;
+            return Ok((req, len));
+        }
+        if req & 0xfff != 0 || !crate::mm::is_user_range(req, len) { return Err((ERROR_INVALID_PARAMETER, 0)); }
+        let mut sp = p.space.lock();
+        if sp.vmas.range(..req + len).next_back().is_some_and(|(_, v)| v.end > req) {
+            return Err((ERROR_ALREADY_EXISTS, 0));
+        }
+        sp.add_vma(req, len, effective_prot).map_err(|e| (ERROR_NOT_ENOUGH_MEMORY, e))?;
+        drop(sp);
+        with(p, |s| s.virt.insert(req, len));
+        return Ok((req, len));
+    }
+    let len = raw_size.checked_add(4095).map(|v| v & !4095).ok_or((ERROR_INVALID_PARAMETER, 0))?;
+    if len == 0 || len > 1 << 34 { return Err((ERROR_INVALID_PARAMETER, 0)); }
+    let mut sp = p.space.lock();
+    let Some(at) = sp.find_free(len) else { return Err((ERROR_NOT_ENOUGH_MEMORY, 0)); };
+    sp.add_vma(at, len, effective_prot).map_err(|e| (ERROR_NOT_ENOUGH_MEMORY, e))?;
+    drop(sp);
+    with(p, |s| s.virt.insert(at, len));
+    Ok((at, len))
+}
+
+/// Shared virtual-memory release/decommit for VirtualFree and NtFreeVirtualMemory.
+fn vm_free(p: &Process, base: u64, size: u64, free_type: u32) -> Result<u64, (u32, i64)> {
+    if free_type == 0x8000 {
+        let Some(len) = with(p, |s| s.virt.get(&base).copied()) else { return Err((ERROR_INVALID_PARAMETER, 0)); };
+        if size != 0 { return Err((ERROR_INVALID_PARAMETER, 0)); }
+        if p.space.lock().unmap(base, len).map_err(|e| (ERROR_INVALID_PARAMETER, e))? {
+            crate::arch::smp::shootdown();
+        }
+        with(p, |s| s.virt.remove(&base));
+        Ok(len)
+    } else if free_type == 0x4000 {
+        if base & 0xfff != 0 || size == 0 { return Err((ERROR_INVALID_PARAMETER, 0)); }
+        let len = size.checked_add(4095).map(|v| v & !4095).ok_or((ERROR_INVALID_PARAMETER, 0))?;
+        let in_virt = with(p, |s| s.virt.range(..=base).next_back().is_some_and(|(&b, &l)| base >= b && base.checked_add(len).is_some_and(|end| end <= b + l)));
+        if !in_virt { return Err((ERROR_INVALID_PARAMETER, 0)); }
+        p.space.lock().protect(base, len, 0).map_err(|e| (ERROR_INVALID_PARAMETER, e))?;
+        Ok(len)
+    } else {
+        Err((ERROR_INVALID_PARAMETER, 0))
+    }
+}
+
+/// Shared page-protection update for VirtualProtect and NtProtectVirtualMemory.
+fn vm_protect(p: &Process, base: u64, raw_size: u64, new_prot: u32) -> Result<(u64, u64, u32), (u32, i64)> {
+    let prot = vm_prot_from_win32(new_prot).map_err(|e| if e == ERROR_INVALID_PARAMETER { (ERROR_ACCESS_DENIED, 0) } else { (e, 0) })?;
+    if raw_size == 0 { return Err((ERROR_INVALID_PARAMETER, 0)); }
+    let aligned_base = base & !0xfff;
+    let len = raw_size.checked_add(base & 0xfff).and_then(|v| v.checked_add(4095)).map(|v| v & !4095).ok_or((ERROR_INVALID_PARAMETER, 0))?;
+    let old = {
+        let sp = p.space.lock();
+        let Some(v) = sp.find(base) else { return Err((ERROR_INVALID_PARAMETER, 0)); };
+        win32_prot_from_vm(v.prot).map_err(|e| (e, 0))?
+    };
+    p.space.lock().protect(aligned_base, len, prot).map_err(|e| (ERROR_INVALID_PARAMETER, e))?;
+    Ok((aligned_base, len, old))
+}
+
+/// Shared single-object wait for WaitForSingleObject(Ex) and NtWaitForSingleObject.
+fn wait_single_object(p: &Arc<Process>, f: &mut TrapFrame, handle: u64, ms: u32, alertable: bool) -> Result<Result<u64, u32>, i64> {
+    if (0x10000000..0x20000000).contains(&handle) {
+        let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
+        let tid = sched::current_tid();
+        loop {
+            let ready = with(p, |s| s.events.get(&handle).map(|e| {
+                let mut e = e.lock();
+                match &mut *e {
+                    WaitObject::Thread { code, .. } => code.map(|_| 0),
+                    WaitObject::Event { manual, signaled } => { if *signaled { if !*manual { *signaled = false; } Some(0) } else { None } },
+                    WaitObject::Semaphore { count, .. } => { if *count == 0 { None } else { *count -= 1; Some(0) } },
+                    WaitObject::Mutex { owner, depth, abandoned } => {
+                        if *owner == Some(tid) { if let Some(next) = depth.checked_add(1) { *depth = next; Some(0) } else { Some(0xffff_ffff) } }
+                        else if owner.is_none() { *owner = Some(tid); *depth = 1; let result = if *abandoned { 0x80 } else { 0 }; *abandoned = false; Some(result) }
+                        else { None }
+                    }
+                }
+            }));
+            match ready {
+                None => return Ok(Err(ERROR_INVALID_HANDLE)),
+                Some(Some(0xffff_ffff)) => return Ok(Err(ERROR_NOT_ENOUGH_MEMORY)),
+                Some(Some(result)) => return Ok(Ok(result)),
+                Some(None) => {}
+            }
+            if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(Ok(v)); } }
+            let remaining = deadline.saturating_sub(crate::time::uptime_ms());
+            if ms != u32::MAX && remaining == 0 { return Ok(Ok(0x102)); }
+            sched::sleep_ms(if ms == u32::MAX { 10 } else { remaining.min(10) });
+        }
+    }
+    if handle != u64::MAX - 1 && handle != u64::MAX {
+        return Ok(Err(ERROR_INVALID_HANDLE));
+    }
+    if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(Ok(v)); } }
+    if ms == 0 { return Ok(Ok(0x102)); }
+    if ms == u32::MAX {
+        if alertable {
+            loop {
+                if let Some(v) = drain_apcs(p, f)? { return Ok(Ok(v)); }
+                sched::sleep_ms(10);
+            }
+        }
+        return Ok(Err(120));
+    }
+    let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
+    loop {
+        if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(Ok(v)); } }
+        let remaining = deadline.saturating_sub(crate::time::uptime_ms());
+        if remaining == 0 { break; }
+        sched::sleep_ms(remaining.min(if alertable { 10 } else { 1000 }));
+    }
+    Ok(Ok(0x102))
+}
+
+fn com_init_thread(p: &Process, flags: u32) -> u32 {
+    let tid = sched::current_tid();
+    with(p, |s| {
+        if let Some((cnt, existing)) = s.com_init.get_mut(&tid) {
+            if (*existing & 0x2) != (flags & 0x2) { return 0x8001_0106; } // RPC_E_CHANGED_MODE
+            *cnt = cnt.saturating_add(1);
+            1 // S_FALSE
+        } else {
+            s.com_init.insert(tid, (1, flags));
+            0 // S_OK
+        }
+    })
+}
+
+fn com_uninit_thread(p: &Process) {
+    let tid = sched::current_tid();
+    with(p, |s| {
+        if let Some((cnt, _)) = s.com_init.get_mut(&tid) {
+            if *cnt <= 1 { s.com_init.remove(&tid); } else { *cnt -= 1; }
+        }
+    });
+}
+
+fn empty_hstring_ptr(p: &Process) -> Result<u64, i64> {
+    let cached = with(p, |s| s.empty_hstring_buf);
+    if cached != 0 { return Ok(cached); }
+    let ptr = heap_alloc(p, 2, true)?;
+    if ptr != 0 { with(p, |s| s.empty_hstring_buf = ptr); }
+    Ok(ptr)
+}
+
+fn nt_object_name(p: &Process, oa: u64) -> Result<Option<String>, i64> {
+    let root = get64(p, oa + 8)?;
+    let obj_name = get64(p, oa + 16)?;
+    if obj_name == 0 { return Ok(None); }
+    let byte_len = (get32(p, obj_name)? & 0xFFFF) as u64;
+    let buf = get64(p, obj_name + 8)?;
+    if buf == 0 || byte_len == 0 || byte_len > 65534 { return Ok(None); }
+    let raw = copy_in(p, buf, byte_len & !1)?;
+    let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let mut path = String::from_utf16_lossy(&units);
+    if path.len() >= 4 && path[..4].eq_ignore_ascii_case("\\??\\") {
+        path = String::from(&path[4..]);
+    } else if path.len() >= 12 && path[..12].eq_ignore_ascii_case("\\DosDevices\\") {
+        path = String::from(&path[12..]);
+    }
+    if root != 0 && root != INVALID_HANDLE {
+        if let Some(f) = file_of(p, root) {
+            let base = to_win(&f.path);
+            let rel = path.trim_start_matches(['\\', '/']);
+            path = format!("{}\\{}", base.trim_end_matches(['\\', '/']), rel);
+        }
+    }
+    Ok(Some(path))
+}
+
 // exports:kernel32
 fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     let w = name.ends_with('W');
@@ -1643,15 +1973,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             put32(p, a[2], transferred as u32)?;
             ok_clear(p, 1)
         }
-        "CloseHandle" => {
-            if with(p, |s| s.events.remove(&a[0]).is_some() || s.finds.remove(&a[0]).is_some()) { return Ok(1); }
-            let Some(fd) = h2fd(a[0]) else { return if a[0] >= u64::MAX - 1 { Ok(1) } else { fail(p, ERROR_INVALID_HANDLE, 0) } };
-            if fd < 3 { return Ok(1); }
-            match p.handles.lock().remove(fd) {
-                Ok(_) => { release_file_share(p.pid, fd); Ok(1) }
-                Err(_) => fail(p, ERROR_INVALID_HANDLE, 0),
-            }
-        }
+        "CloseHandle" => if close_handle_raw(p, a[0]) { Ok(1) } else { fail(p, ERROR_INVALID_HANDLE, 0) },
         "DuplicateHandle" => { // same-process duplicates of this process's own handles
             if a[0] != u64::MAX || a[2] != u64::MAX { return fail(p, ERROR_ACCESS_DENIED, 0); }
             // Only same-access, non-inheritable duplication is currently supported.
@@ -2375,52 +2697,20 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "LocalFree" | "GlobalFree" => if a[0] == 0 || heap_free(p, a[0]) { Ok(0) } else { fail(p, ERROR_INVALID_HANDLE, a[0]) },
         "LocalReAlloc" | "GlobalReAlloc" => { let n = heap_realloc(p, a[0], a[1], a[2] & 0x40 != 0)?; if n == 0 { fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) } else { Ok(n) } }
         "GlobalLock" | "LocalLock" => Ok(a[0]), "GlobalUnlock" | "LocalUnlock" => Ok(1),
-        "VirtualAlloc" => {
-            // MEM_COMMIT 0x1000 / MEM_RESERVE 0x2000; PAGE_NOACCESS 1, READONLY 2, READWRITE 4, EXECUTE_READ 0x20; RWX refused (W^X).
-            let alloc_type = a[2] as u32;
-            if alloc_type == 0 || (alloc_type & !(0x1000 | 0x2000)) != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let prot = match a[3] { 1 => 0, 2 => PROT_R, 4 => PROT_R | PROT_W, 0x10 | 0x20 => PROT_R | PROT_X, 0x40 | 0x80 => return fail(p, ERROR_ACCESS_DENIED, 0), _ => return fail(p, ERROR_INVALID_PARAMETER, 0) };
-            let Some(rounded) = a[1].checked_add(4095) else { return fail(p, ERROR_INVALID_PARAMETER, 0); }; let len = rounded & !4095; if len == 0 || len > 1 << 34 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let effective_prot = if alloc_type & 0x1000 != 0 { prot } else { 0 };
-            if a[0] != 0 {
-                if with(p, |s| s.virt.range(..=a[0]).next_back().is_some_and(|(&b, &l)| a[0] >= b && a[0].checked_add(len).is_some_and(|end| end <= b + l))) {
-                    if alloc_type & 0x1000 == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-                    p.space.lock().protect(a[0] & !0xfff, len, prot)?; return Ok(a[0]);
-                }
-                let req = a[0];
-                if req & 0xfff != 0 || !crate::mm::is_user_range(req, len) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-                let mut sp = p.space.lock();
-                if sp.vmas.range(..req + len).next_back().is_some_and(|(_, v)| v.end > req) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-                sp.add_vma(req, len, effective_prot)?; drop(sp); with(p, |s| s.virt.insert(req, len)); return Ok(req);
-            }
-            let mut sp = p.space.lock(); let Some(at) = sp.find_free(len) else { return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) };
-            sp.add_vma(at, len, effective_prot)?; drop(sp); with(p, |s| s.virt.insert(at, len)); Ok(at)
+        "VirtualAlloc" => match vm_alloc(p, a[0], a[1], a[2] as u32, a[3] as u32, false) {
+            Ok((at, _)) => Ok(at),
+            Err((werr, kerr)) => if kerr != 0 { Err(kerr) } else { fail(p, werr, 0) },
         }
-        "VirtualFree" => {
-            let free_type = a[2] as u32;
-            if free_type == 0x8000 { // MEM_RELEASE
-                let Some(len) = with(p, |s| s.virt.get(&a[0]).copied()) else { return fail(p, ERROR_INVALID_PARAMETER, 0) };
-                if a[1] != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-                if p.space.lock().unmap(a[0], len)? { crate::arch::smp::shootdown(); } with(p, |s| s.virt.remove(&a[0])); Ok(1)
-            } else if free_type == 0x4000 { // MEM_DECOMMIT
-                if a[0] & 0xfff != 0 || a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-                let Some(rounded) = a[1].checked_add(4095) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
-                let len = rounded & !4095;
-                let in_virt = with(p, |s| s.virt.range(..=a[0]).next_back().is_some_and(|(&b, &l)| a[0] >= b && a[0].checked_add(len).is_some_and(|end| end <= b + l)));
-                if !in_virt { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-                p.space.lock().protect(a[0], len, 0)?; Ok(1)
-            } else {
-                fail(p, ERROR_INVALID_PARAMETER, 0)
-            }
+        "VirtualFree" => match vm_free(p, a[0], a[1], a[2] as u32) {
+            Ok(_) => Ok(1),
+            Err((werr, kerr)) => if kerr != 0 { Err(kerr) } else { fail(p, werr, 0) },
         }
         "VirtualProtect" => {
-            let prot = match a[2] { 1 => 0, 2 => PROT_R, 4 => PROT_R | PROT_W, 0x10 | 0x20 => PROT_R | PROT_X, _ => return fail(p, ERROR_ACCESS_DENIED, 0) };
-            if a[1] == 0 || a[3] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let Some(len) = a[1].checked_add(a[0] & 0xfff).and_then(|v| v.checked_add(4095)).map(|v| v & !4095) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
-            let Some(v) = p.space.lock().find(a[0]) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
-            let old = match v.prot { 0 => 1, PROT_R => 2, x if x == (PROT_R | PROT_W) => 4, x if x == (PROT_R | PROT_X) => 0x20, _ => return fail(p, ERROR_INVALID_PARAMETER, 0) };
-            put32(p, a[3], old)?;
-            p.space.lock().protect(a[0] & !0xfff, len, prot)?; Ok(1)
+            if a[3] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            match vm_protect(p, a[0], a[1], a[2] as u32) {
+                Ok((_, _, old)) => { put32(p, a[3], old)?; Ok(1) }
+                Err((werr, kerr)) => if kerr != 0 { Err(kerr) } else { fail(p, werr, 0) },
+            }
         }
         "VirtualQuery" => {
             // Report the actual VMA or free interval, not a fabricated writable page.
@@ -2561,11 +2851,8 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "GetSystemInfo" | "GetNativeSystemInfo" => {
             let mut b = [0u8; 48]; b[0..2].copy_from_slice(&9u16.to_le_bytes()); b[4..8].copy_from_slice(&4096u32.to_le_bytes());
             b[8..16].copy_from_slice(&0x10000u64.to_le_bytes()); b[16..24].copy_from_slice(&(vmm::USER_STACK_TOP - 1).to_le_bytes());
-            let mut mask = 0u64;
-            for i in 0..crate::arch::percpu::MAX_CPUS.min(64) {
-                if crate::arch::percpu::get(i).is_some_and(|c| c.online.load(core::sync::atomic::Ordering::Acquire)) { mask |= 1u64 << i; }
-            }
-            let n = mask.count_ones(); b[24..32].copy_from_slice(&mask.to_le_bytes()); b[32..36].copy_from_slice(&n.to_le_bytes());
+            let (mask, n) = online_cpu_mask();
+            b[24..32].copy_from_slice(&mask.to_le_bytes()); b[32..36].copy_from_slice(&n.to_le_bytes());
             b[36..40].copy_from_slice(&8664u32.to_le_bytes()); b[40..44].copy_from_slice(&0x10000u32.to_le_bytes()); b[44..46].copy_from_slice(&6u16.to_le_bytes());
             copy_out(p, a[0], &b)?; Ok(0)
         }
@@ -2863,56 +3150,11 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "WaitForSingleObject" | "WaitForSingleObjectEx" => {
             let alertable = name == "WaitForSingleObjectEx" && a[2] as u32 != 0;
-            if (0x10000000..0x20000000).contains(&a[0]) {
-                let ms = a[1] as u32;
-                let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
-                let tid = sched::current_tid();
-                loop {
-                    let ready = with(p, |s| s.events.get(&a[0]).map(|e| {
-                        let mut e = e.lock();
-                        match &mut *e {
-                            WaitObject::Thread { code, .. } => code.map(|_| 0),
-                            WaitObject::Event { manual, signaled } => { if *signaled { if !*manual { *signaled = false; } Some(0) } else { None } },
-                            WaitObject::Semaphore { count, .. } => { if *count == 0 { None } else { *count -= 1; Some(0) } },
-                            WaitObject::Mutex { owner, depth, abandoned } => {
-                                if *owner == Some(tid) { if let Some(next) = depth.checked_add(1) { *depth = next; Some(0) } else { Some(0xffff_ffff) } }
-                                else if owner.is_none() { *owner = Some(tid); *depth = 1; let result = if *abandoned { 0x80 } else { 0 }; *abandoned = false; Some(result) }
-                                else { None }
-                            }
-                        }
-                    }));
-                    match ready { None => return fail(p, ERROR_INVALID_HANDLE, 0xffff_ffff), Some(Some(0xffff_ffff)) => return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0xffff_ffff), Some(Some(result)) => return Ok(result), Some(None) => {} }
-                    if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
-                    let remaining = deadline.saturating_sub(crate::time::uptime_ms());
-                    if ms != u32::MAX && remaining == 0 { return Ok(0x102); }
-                    sched::sleep_ms(if ms == u32::MAX { 10 } else { remaining.min(10) });
-                }
+            match wait_single_object(p, f, a[0], a[1] as u32, alertable)? {
+                Ok(v) => Ok(v),
+                Err(e) => fail(p, e, 0xffff_ffff),
             }
-
-            if a[0] != u64::MAX - 1 && a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0xffff_ffff); }
-            let ms = a[1] as u32;
-            if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
-            if ms == 0 { return Ok(0x102); }
-            // A live caller cannot observe its own termination. Finite non-alertable
-            // waits on its own pseudo-handles therefore expire, without busy polling.
-            if ms == u32::MAX {
-                if alertable {
-                    loop {
-                        if let Some(v) = drain_apcs(p, f)? { return Ok(v); }
-                        sched::sleep_ms(10);
-                    }
-                }
-                return fail(p, 120, 0xffff_ffff);
-            }
-            let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
-            loop {
-                if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
-                let remaining = deadline.saturating_sub(crate::time::uptime_ms());
-                if remaining == 0 { break; }
-                sched::sleep_ms(remaining.min(if alertable { 10 } else { 1000 }));
-            }
-            Ok(0x102)
-        }, // own process/thread: timeout; others: WAIT_FAILED
+        }
         "GetExitCodeThread" => {
             if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let code = if a[0] == u64::MAX - 1 { Some(259) } else { with(p, |s| s.events.get(&a[0]).and_then(|o| match &*o.lock() { WaitObject::Thread { code, .. } => Some(code.unwrap_or(259)), _ => None })) };
@@ -3275,28 +3517,12 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(0) // S_OK
         }
         "CoInitialize" | "CoInitializeEx" => {
-            if a[0] != 0 { return Ok(0x8007_0057u32 as u64); } // E_INVALIDARG
+            if a[0] != 0 { return Ok(E_INVALIDARG as u64); }
             let flags = if name == "CoInitialize" { 2u32 } else { a[1] as u32 }; // COINIT_APARTMENTTHREADED = 2
-            let tid = sched::current_tid();
-            let hr: u32 = with(p, |s| {
-                if let Some((cnt, existing)) = s.com_init.get_mut(&tid) {
-                    if (*existing & 0x2) != (flags & 0x2) { return 0x8001_0106; } // RPC_E_CHANGED_MODE
-                    *cnt = cnt.saturating_add(1);
-                    1 // S_FALSE
-                } else {
-                    s.com_init.insert(tid, (1, flags));
-                    0 // S_OK
-                }
-            });
-            Ok(hr as u64)
+            Ok(com_init_thread(p, flags) as u64)
         }
         "CoUninitialize" => {
-            let tid = sched::current_tid();
-            with(p, |s| {
-                if let Some((cnt, _)) = s.com_init.get_mut(&tid) {
-                    if *cnt <= 1 { s.com_init.remove(&tid); } else { *cnt -= 1; }
-                }
-            });
+            com_uninit_thread(p);
             Ok(0)
         }
         "CoTaskMemAlloc" => Ok(heap_alloc(p, a[0], false)?),
@@ -3322,14 +3548,388 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             copy_out(p, a[1], &out)?;
             Ok(39)
         }
-        "CoCreateInstance" => {
+        "CoRegisterClassObject" => {
+            let reg_out = arg(p, f, 4)?;
+            if a[0] == 0 || a[1] == 0 || reg_out == 0 { return Ok(E_INVALIDARG as u64); }
+            let raw = copy_in(p, a[0], 16)?;
+            let clsid: [u8; 16] = raw.try_into().unwrap();
+            let flags = a[3] as u32;
+            let cookie = with(p, |s| {
+                let mut c = s.next_com_cookie;
+                while c == 0 || s.com_classes.contains_key(&(c as u64)) { c = c.wrapping_add(1).max(1); }
+                s.next_com_cookie = c.wrapping_add(1).max(1);
+                s.com_classes.insert(c as u64, (clsid, a[1], flags));
+                c
+            });
+            put32(p, reg_out, cookie)?;
+            Ok(0) // S_OK
+        }
+        "CoRevokeClassObject" => {
+            let removed = with(p, |s| s.com_classes.remove(&(a[0] as u32 as u64)).is_some());
+            Ok(if removed { 0 } else { E_INVALIDARG as u64 })
+        }
+        "CoGetClassObject" => {
             let ppv = arg(p, f, 4)?;
-            if ppv == 0 || a[0] == 0 || a[3] == 0 { return Ok(0x8007_0057u32 as u64); } // E_INVALIDARG
+            if a[0] == 0 || a[3] == 0 || ppv == 0 { return Ok(E_INVALIDARG as u64); }
             put64(p, ppv, 0)?;
             let tid = sched::current_tid();
-            let inited = with(p, |s| s.com_init.contains_key(&tid));
-            if !inited { return Ok(0x8004_01F0u32 as u64); } // CO_E_NOTINITIALIZED
-            Ok(0x8004_0111u32 as u64) // CLASS_E_CLASSNOTAVAILABLE
+            if !with(p, |s| s.com_init.contains_key(&tid)) { return Ok(CO_E_NOTINITIALIZED as u64); }
+            let raw = copy_in(p, a[0], 16)?;
+            let clsid: [u8; 16] = raw.try_into().unwrap();
+            let Some(factory_ptr) = with(p, |s| s.com_classes.values().find(|(c, _, _)| *c == clsid).map(|&(_, ptr, _)| ptr)) else {
+                return Ok(REGDB_E_CLASSNOTREG as u64);
+            };
+            if let Ok(vt) = get64(p, factory_ptr) {
+                if let Ok(qi) = get64(p, vt) {
+                    if qi != 0 && p.space.lock().vmas.range(..=qi).next_back().is_some_and(|(_, v)| qi < v.end && v.prot & PROT_X != 0) {
+                        return run(p, f, Cont::new(f, VecDeque::from([(qi, [factory_ptr, a[3], ppv, 0])]), Finish::Last));
+                    }
+                }
+            }
+            put64(p, ppv, factory_ptr)?;
+            Ok(0)
+        }
+        "CoCreateInstance" => {
+            let ppv = arg(p, f, 4)?;
+            if ppv == 0 || a[0] == 0 || a[3] == 0 { return Ok(E_INVALIDARG as u64); }
+            put64(p, ppv, 0)?;
+            let tid = sched::current_tid();
+            if !with(p, |s| s.com_init.contains_key(&tid)) { return Ok(CO_E_NOTINITIALIZED as u64); }
+            let raw = copy_in(p, a[0], 16)?;
+            let clsid: [u8; 16] = raw.try_into().unwrap();
+            let Some(factory_ptr) = with(p, |s| s.com_classes.values().find(|(c, _, _)| *c == clsid).map(|&(_, ptr, _)| ptr)) else {
+                return Ok(REGDB_E_CLASSNOTREG as u64);
+            };
+            if let Ok(vt) = get64(p, factory_ptr) {
+                if let Ok(create_inst) = get64(p, vt + 24) {
+                    if create_inst != 0 && p.space.lock().vmas.range(..=create_inst).next_back().is_some_and(|(_, v)| create_inst < v.end && v.prot & PROT_X != 0) {
+                        return run(p, f, Cont::new(f, VecDeque::from([(create_inst, [factory_ptr, a[1], a[3], ppv])]), Finish::Last));
+                    }
+                }
+            }
+            Ok(0x8000_4002u32 as u64) // E_NOINTERFACE
+        }
+        // ---- WinRT HSTRING & activation (combase.dll) -------------------------------------------------
+        "RoInitialize" => {
+            let flags = match a[0] as u32 { 0 => 2u32, 1 => 0u32, _ => return Ok(E_INVALIDARG as u64) };
+            Ok(com_init_thread(p, flags) as u64)
+        }
+        "RoUninitialize" => {
+            com_uninit_thread(p);
+            Ok(0)
+        }
+        "WindowsCreateString" => {
+            if a[2] == 0 { return Ok(E_POINTER as u64); }
+            put64(p, a[2], 0)?;
+            let len = a[1] as u32;
+            if len == 0 { return Ok(0); }
+            if a[0] == 0 { return Ok(E_POINTER as u64); }
+            if len > (1 << 24) { return Ok(E_OUTOFMEMORY as u64); }
+            let byte_len = (len as u64) * 2;
+            let raw = copy_in(p, a[0], byte_len)?;
+            let ptr = heap_alloc(p, byte_len + 2, false)?;
+            if ptr == 0 { return Ok(E_OUTOFMEMORY as u64); }
+            if let Err(e) = copy_out(p, ptr, &raw).and_then(|_| copy_out(p, ptr + byte_len, &[0, 0])) {
+                heap_free(p, ptr);
+                return Err(e);
+            }
+            with(p, |s| s.hstrings.insert(ptr, len));
+            put64(p, a[2], ptr)?;
+            Ok(0)
+        }
+        "WindowsDeleteString" => {
+            if a[0] != 0 && with(p, |s| s.hstrings.remove(&a[0])).is_some() {
+                heap_free(p, a[0]);
+            }
+            Ok(0)
+        }
+        "WindowsGetStringRawBuffer" => {
+            if a[0] == 0 {
+                if a[1] != 0 { put32(p, a[1], 0)?; }
+                return Ok(empty_hstring_ptr(p)?);
+            }
+            if let Some(len) = with(p, |s| s.hstrings.get(&a[0]).copied()) {
+                if a[1] != 0 { put32(p, a[1], len)?; }
+                Ok(a[0])
+            } else {
+                if a[1] != 0 { put32(p, a[1], 0)?; }
+                Ok(empty_hstring_ptr(p)?)
+            }
+        }
+        "WindowsGetStringLen" => {
+            if a[0] == 0 { return Ok(0); }
+            Ok(with(p, |s| s.hstrings.get(&a[0]).copied().unwrap_or(0)) as u64)
+        }
+        "RoGetActivationFactory" => {
+            if a[1] == 0 || a[2] == 0 { return Ok(E_POINTER as u64); }
+            put64(p, a[2], 0)?;
+            let tid = sched::current_tid();
+            if !with(p, |s| s.com_init.contains_key(&tid)) { return Ok(CO_E_NOTINITIALIZED as u64); }
+            Ok(REGDB_E_CLASSNOTREG as u64)
+        }
+        "RoActivateInstance" => {
+            if a[1] == 0 { return Ok(E_POINTER as u64); }
+            put64(p, a[1], 0)?;
+            let tid = sched::current_tid();
+            if !with(p, |s| s.com_init.contains_key(&tid)) { return Ok(CO_E_NOTINITIALIZED as u64); }
+            Ok(REGDB_E_CLASSNOTREG as u64)
+        }
+        // ---- NT Native APIs (ntdll.dll) ---------------------------------------------------------------
+        "NtClose" => Ok(if close_handle_raw(p, a[0]) { STATUS_SUCCESS } else { STATUS_INVALID_HANDLE } as u64),
+        "NtTerminateProcess" => {
+            if a[0] == u64::MAX || a[0] == 0 { exit(p.clone(), (a[1] & 0xffff_ffff) as i64) }
+            else { Ok(STATUS_ACCESS_DENIED as u64) }
+        }
+        "NtAllocateVirtualMemory" => {
+            if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            if a[1] == 0 || a[3] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let base = get64(p, a[1])?;
+            let raw_size = get64(p, a[3])?;
+            let alloc_type = arg(p, f, 4)? as u32;
+            let protect = arg(p, f, 5)? as u32;
+            match vm_alloc(p, base, raw_size, alloc_type, protect, true) {
+                Ok((at, len)) => { put64(p, a[1], at)?; put64(p, a[3], len)?; Ok(STATUS_SUCCESS as u64) }
+                Err((ERROR_ALREADY_EXISTS, _)) => Ok(STATUS_CONFLICTING_ADDRESSES as u64),
+                Err((werr, _)) => Ok(win32_to_ntstatus(werr) as u64),
+            }
+        }
+        "NtFreeVirtualMemory" => {
+            if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            if a[1] == 0 || a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let base = get64(p, a[1])?;
+            let size = get64(p, a[2])?;
+            match vm_free(p, base, size, a[3] as u32) {
+                Ok(len) => { put64(p, a[2], len)?; Ok(STATUS_SUCCESS as u64) }
+                Err((werr, _)) => Ok(win32_to_ntstatus(werr) as u64),
+            }
+        }
+        "NtProtectVirtualMemory" => {
+            if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            let old_out = arg(p, f, 4)?;
+            if a[1] == 0 || a[2] == 0 || old_out == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let base = get64(p, a[1])?;
+            let raw_size = get64(p, a[2])?;
+            match vm_protect(p, base, raw_size, a[3] as u32) {
+                Ok((aligned, len, old)) => {
+                    put64(p, a[1], aligned)?; put64(p, a[2], len)?; put32(p, old_out, old)?;
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                Err((werr, _)) => Ok(win32_to_ntstatus(werr) as u64),
+            }
+        }
+        "NtCreateFile" => {
+            if a[0] == 0 || a[2] == 0 || a[3] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let share_access = arg(p, f, 6)? as u32 as u64;
+            let nt_disp = arg(p, f, 7)? as u32;
+            let win32_disp = match nt_disp {
+                0 | 5 => 2u64, // FILE_SUPERSEDE / FILE_OVERWRITE_IF -> CREATE_ALWAYS
+                1 => 3u64,     // FILE_OPEN -> OPEN_EXISTING
+                2 => 1u64,     // FILE_CREATE -> CREATE_NEW
+                3 => 4u64,     // FILE_OPEN_IF -> OPEN_ALWAYS
+                4 => 5u64,     // FILE_OVERWRITE -> TRUNCATE_EXISTING
+                _ => return Ok(STATUS_INVALID_PARAMETER as u64),
+            };
+            let Some(path) = nt_object_name(p, a[2])? else { return Ok(STATUS_OBJECT_NAME_NOT_FOUND as u64); };
+            let h = create_file(p, path, a[1] as u32 as u64, share_access, win32_disp)?;
+            if h == INVALID_HANDLE {
+                let st = win32_to_ntstatus(sched::win_last_error());
+                put64(p, a[3], st as u64)?; put64(p, a[3] + 8, 0)?;
+                return Ok(st as u64);
+            }
+            put64(p, a[0], h)?;
+            let info: u64 = match nt_disp {
+                2 => 2, // FILE_CREATED
+                1 => 1, // FILE_OPENED
+                4 | 5 => 3, // FILE_OVERWRITTEN
+                _ => if sched::win_last_error() == ERROR_ALREADY_EXISTS { 1 } else { 2 },
+            };
+            put64(p, a[3], 0)?; put64(p, a[3] + 8, info)?;
+            Ok(STATUS_SUCCESS as u64)
+        }
+        "NtReadFile" => {
+            let Some(fd) = h2fd(a[0]) else { return Ok(STATUS_INVALID_HANDLE as u64); };
+            let io_status = arg(p, f, 4)?;
+            let buf = arg(p, f, 5)?;
+            let len = arg(p, f, 6)? as u32;
+            let byte_off_ptr = arg(p, f, 7)?;
+            if io_status == 0 || (len > 0 && buf == 0) { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let max = (len as usize).min(1 << 20);
+            let off_val = if byte_off_ptr != 0 { get64(p, byte_off_ptr)? as i64 } else { -1 };
+            let res = if off_val >= 0 { pread_fd(p, fd, off_val as u64, max) } else { crate::linux::read_fd(p, fd, max) };
+            match res {
+                Ok(d) => {
+                    if d.is_empty() && max > 0 {
+                        put64(p, io_status, STATUS_END_OF_FILE as u64)?; put64(p, io_status + 8, 0)?;
+                        return Ok(STATUS_END_OF_FILE as u64);
+                    }
+                    copy_out(p, buf, &d)?;
+                    put64(p, io_status, 0)?; put64(p, io_status + 8, d.len() as u64)?;
+                    if a[1] != 0 { signal_overlapped_event(p, a[1]); }
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                Err(e) => {
+                    let st = win32_to_ntstatus(errno_to_win32(e));
+                    put64(p, io_status, st as u64)?; put64(p, io_status + 8, 0)?;
+                    Ok(st as u64)
+                }
+            }
+        }
+        "NtWriteFile" => {
+            let Some(fd) = h2fd(a[0]) else { return Ok(STATUS_INVALID_HANDLE as u64); };
+            let io_status = arg(p, f, 4)?;
+            let buf = arg(p, f, 5)?;
+            let len = arg(p, f, 6)? as u32;
+            let byte_off_ptr = arg(p, f, 7)?;
+            if io_status == 0 || (len > 0 && buf == 0) { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let data = copy_in(p, buf, (len as u64).min(1 << 20))?;
+            let off_val = if byte_off_ptr != 0 { get64(p, byte_off_ptr)? as i64 } else { -1 };
+            let res = if off_val >= 0 { pwrite_fd(p, fd, off_val as u64, &data) } else { crate::linux::write_fd(p, fd, &data) };
+            match res {
+                Ok(n) => {
+                    put64(p, io_status, 0)?; put64(p, io_status + 8, n)?;
+                    if a[1] != 0 { signal_overlapped_event(p, a[1]); }
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                Err(e) => {
+                    let st = win32_to_ntstatus(errno_to_win32(e));
+                    put64(p, io_status, st as u64)?; put64(p, io_status + 8, 0)?;
+                    Ok(st as u64)
+                }
+            }
+        }
+        "NtWaitForSingleObject" => {
+            let alertable = (a[1] & 0xFF) != 0;
+            let ms = if a[2] == 0 {
+                u32::MAX
+            } else {
+                let raw = get64(p, a[2])? as i64;
+                if raw == 0 { 0 }
+                else if raw < 0 {
+                    let rel_ms = ((-raw) as u64) / 10_000;
+                    if rel_ms == 0 { 1 } else { rel_ms.min((u32::MAX - 1) as u64) as u32 }
+                } else {
+                    let now_ft = (now_ms() + 11_644_473_600_000) * 10_000;
+                    let diff = (raw as u64).saturating_sub(now_ft) / 10_000;
+                    diff.min((u32::MAX - 1) as u64) as u32
+                }
+            };
+            match wait_single_object(p, f, a[0], ms, alertable)? {
+                Ok(v) => Ok(v),
+                Err(werr) => Ok(win32_to_ntstatus(werr) as u64),
+            }
+        }
+        "NtQuerySystemInformation" => {
+            let class = a[0] as u32;
+            let out_ptr = a[1];
+            let out_len = a[2] as u32;
+            let ret_len_ptr = a[3];
+            let (mask, ncpus) = online_cpu_mask();
+            match class {
+                0 => { // SystemBasicInformation (64 bytes)
+                    let need = 64u32;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, need)?; }
+                    if out_len < need { return Ok(STATUS_INFO_LENGTH_MISMATCH as u64); }
+                    if out_ptr == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    let pages = (crate::mm::frame::stats().total as u32).max(1024);
+                    let mut b = [0u8; 64];
+                    b[0x04..0x08].copy_from_slice(&156250u32.to_le_bytes());
+                    b[0x08..0x0C].copy_from_slice(&4096u32.to_le_bytes());
+                    b[0x0C..0x10].copy_from_slice(&pages.to_le_bytes());
+                    b[0x10..0x14].copy_from_slice(&1u32.to_le_bytes());
+                    b[0x14..0x18].copy_from_slice(&pages.to_le_bytes());
+                    b[0x18..0x1C].copy_from_slice(&65536u32.to_le_bytes());
+                    b[0x20..0x28].copy_from_slice(&0x10000u64.to_le_bytes());
+                    b[0x28..0x30].copy_from_slice(&(vmm::USER_STACK_TOP - 1).to_le_bytes());
+                    b[0x30..0x38].copy_from_slice(&mask.to_le_bytes());
+                    b[0x38] = ncpus.min(255) as u8;
+                    copy_out(p, out_ptr, &b)?;
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                1 => { // SystemProcessorInformation (12 bytes)
+                    let need = 12u32;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, need)?; }
+                    if out_len < need { return Ok(STATUS_INFO_LENGTH_MISMATCH as u64); }
+                    if out_ptr == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    let mut b = [0u8; 12];
+                    b[0..2].copy_from_slice(&9u16.to_le_bytes()); // PROCESSOR_ARCHITECTURE_AMD64
+                    b[2..4].copy_from_slice(&6u16.to_le_bytes());
+                    b[6..8].copy_from_slice(&(ncpus.min(u16::MAX as u32) as u16).to_le_bytes());
+                    copy_out(p, out_ptr, &b)?;
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                3 => { // SystemTimeOfDayInformation (48 bytes)
+                    let need = 48u32;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, need)?; }
+                    if out_len < need { return Ok(STATUS_INFO_LENGTH_MISMATCH as u64); }
+                    if out_ptr == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    let cur_ms = now_ms();
+                    let boot_ms = cur_ms.saturating_sub(crate::time::uptime_ms());
+                    let cur_ft = (cur_ms + 11_644_473_600_000) * 10_000;
+                    let boot_ft = (boot_ms + 11_644_473_600_000) * 10_000;
+                    let mut b = [0u8; 48];
+                    b[0x00..0x08].copy_from_slice(&boot_ft.to_le_bytes());
+                    b[0x08..0x10].copy_from_slice(&cur_ft.to_le_bytes());
+                    copy_out(p, out_ptr, &b)?;
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                _ => Ok(STATUS_NOT_IMPLEMENTED as u64),
+            }
+        }
+        "NtQueryInformationProcess" => {
+            if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            let class = a[1] as u32;
+            let out_ptr = a[2];
+            let out_len = a[3] as u32;
+            let ret_len_ptr = arg(p, f, 4)?;
+            match class {
+                0 => { // ProcessBasicInformation (48 bytes)
+                    let need = 48u32;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, need)?; }
+                    if out_len < need { return Ok(STATUS_INFO_LENGTH_MISMATCH as u64); }
+                    if out_ptr == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    let peb = with(p, |s| s.teb + 4096);
+                    let (mask, _) = online_cpu_mask();
+                    let mut b = [0u8; 48];
+                    b[0x00..0x04].copy_from_slice(&259u32.to_le_bytes()); // STILL_ACTIVE
+                    b[0x08..0x10].copy_from_slice(&peb.to_le_bytes());
+                    b[0x10..0x18].copy_from_slice(&mask.to_le_bytes());
+                    b[0x18..0x1C].copy_from_slice(&8i32.to_le_bytes());
+                    b[0x20..0x28].copy_from_slice(&(p.pid as u64).to_le_bytes());
+                    b[0x28..0x30].copy_from_slice(&(p.ppid as u64).to_le_bytes());
+                    copy_out(p, out_ptr, &b)?;
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                26 => { // ProcessWow64Information (8 bytes = 0 for native x64)
+                    let need = 8u32;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, need)?; }
+                    if out_len < need { return Ok(STATUS_INFO_LENGTH_MISMATCH as u64); }
+                    if out_ptr == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    put64(p, out_ptr, 0)?;
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                27 => { // ProcessImageFileName (UNICODE_STRING + UTF-16 path)
+                    let mpath = with(p, |s| s.module_path.clone());
+                    let mut utf16: Vec<u8> = mpath.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+                    let str_bytes = utf16.len();
+                    utf16.extend_from_slice(&[0, 0]);
+                    let need = (16 + utf16.len()) as u32;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, need)?; }
+                    if out_len < need { return Ok(STATUS_INFO_LENGTH_MISMATCH as u64); }
+                    if out_ptr == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    let mut hdr = [0u8; 16];
+                    hdr[0..2].copy_from_slice(&(str_bytes.min(u16::MAX as usize) as u16).to_le_bytes());
+                    hdr[2..4].copy_from_slice(&(utf16.len().min(u16::MAX as usize) as u16).to_le_bytes());
+                    hdr[8..16].copy_from_slice(&(out_ptr + 16).to_le_bytes());
+                    copy_out(p, out_ptr, &hdr)?;
+                    copy_out(p, out_ptr + 16, &utf16)?;
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                _ => Ok(STATUS_NOT_IMPLEMENTED as u64),
+            }
+        }
+        "RtlUnwindEx" => {
+            let ctx_ptr = arg(p, f, 4)?;
+            rtl_unwind_ex(p, f, a[0], a[1], a[3], ctx_ptr)
         }
         "GetLongPathNameW" | "GetLongPathNameA" => {
             let src = cstr(p, a[0], w)?;

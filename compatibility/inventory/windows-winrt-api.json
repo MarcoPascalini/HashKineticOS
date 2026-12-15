@@ -1,40 +1,19 @@
 [
   {
-    "id": "WINRT_ROINITIALIZE",
+    "id": "WINRT_ROACTIVATEINSTANCE",
     "platform": "windows",
     "architecture": "x86_64",
-    "module": "combase",
-    "symbol": "RoInitialize",
+    "module": "kernel32",
+    "symbol": "RoActivateInstance",
     "symbol_type": "winrt_api",
-    "priority": "P3",
-    "status": "UNIMPLEMENTED",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
+      "kernel/src/windows_exports.rs",
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::winrt_unimplemented"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
-    "id": "WINRT_ROUNINITIALIZE",
-    "platform": "windows",
-    "architecture": "x86_64",
-    "module": "combase",
-    "symbol": "RoUninitialize",
-    "symbol_type": "winrt_api",
-    "priority": "P3",
-    "status": "UNIMPLEMENTED",
-    "implementation_files": [
-      "kernel/src/windows.rs"
-    ],
-    "implementation_symbols": [
-      "windows::winrt_unimplemented"
+      "IMPLEMENTED::kernel32!RoActivateInstance"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -47,16 +26,17 @@
     "id": "WINRT_ROGETACTIVATIONFACTORY",
     "platform": "windows",
     "architecture": "x86_64",
-    "module": "combase",
+    "module": "kernel32",
     "symbol": "RoGetActivationFactory",
     "symbol_type": "winrt_api",
-    "priority": "P3",
-    "status": "UNIMPLEMENTED",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
+      "kernel/src/windows_exports.rs",
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::winrt_unimplemented"
+      "IMPLEMENTED::kernel32!RoGetActivationFactory"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -66,19 +46,43 @@
     "real_world_verified": false
   },
   {
-    "id": "WINRT_ROACTIVATEINSTANCE",
+    "id": "WINRT_ROINITIALIZE",
     "platform": "windows",
     "architecture": "x86_64",
-    "module": "combase",
-    "symbol": "RoActivateInstance",
+    "module": "kernel32",
+    "symbol": "RoInitialize",
     "symbol_type": "winrt_api",
-    "priority": "P3",
-    "status": "UNIMPLEMENTED",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
+      "kernel/src/windows_exports.rs",
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::winrt_unimplemented"
+      "IMPLEMENTED::kernel32!RoInitialize"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WINRT_ROUNINITIALIZE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "RoUninitialize",
+    "symbol_type": "winrt_api",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!RoUninitialize"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -91,16 +95,17 @@
     "id": "WINRT_WINDOWSCREATESTRING",
     "platform": "windows",
     "architecture": "x86_64",
-    "module": "combase",
+    "module": "kernel32",
     "symbol": "WindowsCreateString",
     "symbol_type": "winrt_api",
-    "priority": "P3",
-    "status": "UNIMPLEMENTED",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
+      "kernel/src/windows_exports.rs",
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::winrt_unimplemented"
+      "IMPLEMENTED::kernel32!WindowsCreateString"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -113,16 +118,40 @@
     "id": "WINRT_WINDOWSDELETESTRING",
     "platform": "windows",
     "architecture": "x86_64",
-    "module": "combase",
+    "module": "kernel32",
     "symbol": "WindowsDeleteString",
     "symbol_type": "winrt_api",
-    "priority": "P3",
-    "status": "UNIMPLEMENTED",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
+      "kernel/src/windows_exports.rs",
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::winrt_unimplemented"
+      "IMPLEMENTED::kernel32!WindowsDeleteString"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WINRT_WINDOWSGETSTRINGLEN",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "WindowsGetStringLen",
+    "symbol_type": "winrt_api",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!WindowsGetStringLen"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -135,16 +164,17 @@
     "id": "WINRT_WINDOWSGETSTRINGRAWBUFFER",
     "platform": "windows",
     "architecture": "x86_64",
-    "module": "combase",
+    "module": "kernel32",
     "symbol": "WindowsGetStringRawBuffer",
     "symbol_type": "winrt_api",
-    "priority": "P3",
-    "status": "UNIMPLEMENTED",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
+      "kernel/src/windows_exports.rs",
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::winrt_unimplemented"
+      "IMPLEMENTED::kernel32!WindowsGetStringRawBuffer"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

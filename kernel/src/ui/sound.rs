@@ -57,10 +57,15 @@ extern "C" fn player(_: u64) {
 /// Clear pending effects when the desktop disables system sounds.
 pub fn clear_pending() { QUEUE.lock().clear(); }
 
-/// Report detected controllers and HDA probe state without claiming PCM playback.
+/// Report detected controllers, HDA probe state, and PCM playback readiness.
 pub fn device_report() -> alloc::string::String {
     use core::fmt::Write;
-    let mut report = alloc::string::String::from("Output: PC speaker (system effects only)\nInput: unavailable\nPCM playback and recording: unavailable (amber taskbar indicator)\nSystem effects: controlled in Settings > System sounds\n\nIntel HDA probe:\n");
+    let pcm_ok = crate::drivers::hda::pcm_ready();
+    let mut report = if pcm_ok {
+        alloc::string::String::from("Output: Intel HDA (48 kHz 16-bit stereo PCM) + PC speaker (system effects)\nInput: unavailable\nPCM playback: available (Intel HDA 48 kHz 16-bit stereo); recording: unavailable\nSystem effects: controlled in Settings > System sounds\n\nIntel HDA probe:\n")
+    } else {
+        alloc::string::String::from("Output: PC speaker (system effects only)\nInput: unavailable\nPCM playback and recording: unavailable (amber taskbar indicator)\nSystem effects: controlled in Settings > System sounds\n\nIntel HDA probe:\n")
+    };
     let hda = crate::drivers::hda::status();
     if !hda.initialized {
         report.push_str("Not initialized\n");
@@ -69,9 +74,14 @@ pub fn device_report() -> alloc::string::String {
     } else {
         for c in &hda.controllers {
             let state = if c.reset_ok { "reset ok" } else { "reset failed" };
+            let pcm_state = if c.pcm_ready {
+                "PCM playback ready (48 kHz 16-bit stereo)"
+            } else {
+                "PCM playback unavailable"
+            };
             let _ = writeln!(
                 report,
-                "HDA {:04x}:{:04x} at {:02x}:{:02x}.{} ({}, v{}.{}, streams out={} in={} bi={}, 64bit={}, STATESTS={:#06x}, codecs={}, PCM playback unavailable)",
+                "HDA {:04x}:{:04x} at {:02x}:{:02x}.{} ({}, v{}.{}, streams out={} in={} bi={}, 64bit={}, STATESTS={:#06x}, codecs={}, {})",
                 c.vendor,
                 c.device,
                 c.bus,
@@ -85,7 +95,8 @@ pub fn device_report() -> alloc::string::String {
                 c.bidir_streams(),
                 c.supports_64bit(),
                 c.statests,
-                c.codec_count()
+                c.codec_count(),
+                pcm_state
             );
         }
     }
@@ -96,7 +107,11 @@ pub fn device_report() -> alloc::string::String {
     for d in devices.iter().filter(|d| d.class == 4 && (d.subclass == 1 || d.subclass == 3)) {
         count += 1;
         let kind = if d.subclass == 3 { "HD Audio" } else { "Multimedia audio" };
-        let detail = if d.subclass == 3 { "probed, PCM playback unavailable" } else { "driver unavailable" };
+        let detail = if d.subclass == 3 {
+            if pcm_ok { "probed, PCM playback ready" } else { "probed, PCM playback unavailable" }
+        } else {
+            "driver unavailable"
+        };
         let _ = writeln!(report, "{} {:04x}:{:04x} at {:02x}:{:02x}.{} ({})", kind, d.vendor, d.device, d.bus, d.dev, d.func, detail);
     }
     if count == 0 { report.push_str("None detected\n"); }

@@ -477,13 +477,34 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
             copy_out(&p, a1, &b)?;
             return Ok(0);
         }
+        325 => { // timerfd_settime (32-bit itimerspec)
+            if a1 & !(1 | 2) != 0 { return Err(EINVAL); }
+            let p = process::current().ok_or(-3)?;
+            let t = timerfd_of(&p, a0)?;
+            let b = copy_in(&p, a2, 16)?;
+            let int_ns = parse_timespec32_ns(&b[0..8])?;
+            let val_ns = parse_timespec32_ns(&b[8..16])?;
+            let (old_rem, old_int) = t.as_any().downcast_ref::<crate::linux_tty::TimerFd>().ok_or(EINVAL)?.settime(a1 & 1 != 0, val_ns, int_ns);
+            if a3 != 0 { copy_out(&p, a3, &encode_itimerspec32(old_int, old_rem))?; }
+            return Ok(0);
+        }
+        326 => { // timerfd_gettime (32-bit itimerspec)
+            let p = process::current().ok_or(-3)?;
+            let t = timerfd_of(&p, a0)?;
+            let (rem, int) = t.as_any().downcast_ref::<crate::linux_tty::TimerFd>().ok_or(EINVAL)?.gettime();
+            copy_out(&p, a1, &encode_itimerspec32(int, rem))?;
+            return Ok(0);
+        }
         _ => {}
     }
     let n = match f.rax as u32 {
         1 => 60, 3 => 0, 4 => 1, 6 => 3, 11 => 59, 20 => 39, 24 => 102, 41 => 32, 42 => 22,
         47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 158 => 24, 168 => 7,
         199 => 102, 200 => 104, 201 => 107, 202 => 108, 220 => 217, 221 => 72,
-        224 => 186, 252 => 231, 258 => 218, 295 => 257, 331 => 293, 355 => 318,
+        224 => 186, 252 => 231, 258 => 218,
+        291 => 253, 292 => 254, 293 => 255, 295 => 257,
+        322 => 283, 323 => 284, 327 => 289, 328 => 290, 331 => 293, 332 => 294,
+        355 => 318,
         359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50, 364 => 288,
         365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44, 370 => 46,
         371 => 45, 372 => 47, 373 => 48,
@@ -1737,6 +1758,33 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
                 sched::sleep_ms(5);
             }
         }
+        253 | 294 => { // inotify_init() / inotify_init1(flags): IN_NONBLOCK 0x800, IN_CLOEXEC 0x80000
+            let fl = if n == 294 { a0 } else { 0 };
+            if fl & !(0x800 | 0x80000) != 0 { return Err(EINVAL); }
+            let ino = Inotify::new(fl & 0x800 != 0);
+            let fd = p.handles.lock().insert(process::Handle { obj: Object::Special(ino), rights: RIGHT_READ | process::RIGHT_DUP | process::RIGHT_TRANSFER })?;
+            with(&p, |s| s.cloexec(fd, fl & 0x80000 != 0));
+            Ok(fd)
+        }
+        254 => { // inotify_add_watch(fd, pathname, mask)
+            let ino = inotify_of(&p, a0)?;
+            let mask = a2 as u32;
+            const IN_ALL_EVENTS: u32 = 0x0000_0fff;
+            const IN_ONLYDIR: u32 = 0x0100_0000;
+            const IN_DONT_FOLLOW: u32 = 0x0200_0000;
+            const IN_MASK_CREATE: u32 = 0x1000_0000;
+            const IN_MASK_ADD: u32 = 0x2000_0000;
+            if mask & IN_ALL_EVENTS == 0 { return Err(EINVAL); }
+            if mask & (IN_MASK_CREATE | IN_MASK_ADD) == (IN_MASK_CREATE | IN_MASK_ADD) { return Err(EINVAL); }
+            let path = if mask & IN_DONT_FOLLOW != 0 { path_at_nofollow(&p, AT_FDCWD as u64, a1)? } else { path_at(&p, AT_FDCWD as u64, a1)? };
+            let node = lookup_node(&p, &path)?;
+            if mask & IN_ONLYDIR != 0 && !node.is_dir() { return Err(ENOTDIR); }
+            ino.as_any().downcast_ref::<Inotify>().ok_or(EINVAL)?.add_watch(path, mask)
+        }
+        255 => { // inotify_rm_watch(fd, wd)
+            let ino = inotify_of(&p, a0)?;
+            ino.as_any().downcast_ref::<Inotify>().ok_or(EINVAL)?.rm_watch(a1 as i32)
+        }
         282 | 289 => { // signalfd(fd, mask*, sizemask) / signalfd4(fd, mask*, sizemask, flags): SFD_NONBLOCK 0x800, SFD_CLOEXEC 0x80000
             if a2 != 8 { return Err(EINVAL); }
             let fl = if n == 289 { a3 } else { 0 };
@@ -1836,9 +1884,18 @@ fn timerfd_of(p: &Process, fd: u64) -> Result<Arc<dyn crate::linux_tty::Special>
 fn signalfd_of(p: &Process, fd: u64) -> Result<Arc<dyn crate::linux_tty::Special>, i64> {
     match p.handles.lock().get(fd, 0).map_err(|_| EBADF)?.obj { Object::Special(s) if s.as_any().is::<crate::linux_tty::SignalFd>() => Ok(s), _ => Err(EINVAL) }
 }
+fn inotify_of(p: &Process, fd: u64) -> Result<Arc<dyn crate::linux_tty::Special>, i64> {
+    match p.handles.lock().get(fd, 0).map_err(|_| EBADF)?.obj { Object::Special(s) if s.as_any().is::<Inotify>() => Ok(s), _ => Err(EINVAL) }
+}
 fn parse_timespec_ns(b: &[u8]) -> Result<u64, i64> {
     let sec = i64::from_le_bytes(b[0..8].try_into().unwrap());
     let nsec = i64::from_le_bytes(b[8..16].try_into().unwrap());
+    if sec < 0 || !(0..1_000_000_000).contains(&nsec) { return Err(EINVAL); }
+    Ok((sec as u64).saturating_mul(1_000_000_000).saturating_add(nsec as u64))
+}
+fn parse_timespec32_ns(b: &[u8]) -> Result<u64, i64> {
+    let sec = i32::from_le_bytes(b[0..4].try_into().unwrap());
+    let nsec = i32::from_le_bytes(b[4..8].try_into().unwrap());
     if sec < 0 || !(0..1_000_000_000).contains(&nsec) { return Err(EINVAL); }
     Ok((sec as u64).saturating_mul(1_000_000_000).saturating_add(nsec as u64))
 }
@@ -1849,6 +1906,110 @@ fn encode_itimerspec(interval_ns: u64, value_ns: u64) -> [u8; 32] {
     b[16..24].copy_from_slice(&(value_ns / 1_000_000_000).to_le_bytes());
     b[24..32].copy_from_slice(&(value_ns % 1_000_000_000).to_le_bytes());
     b
+}
+fn encode_itimerspec32(interval_ns: u64, value_ns: u64) -> [u8; 16] {
+    let mut b = [0u8; 16];
+    b[0..4].copy_from_slice(&((interval_ns / 1_000_000_000) as u32).to_le_bytes());
+    b[4..8].copy_from_slice(&((interval_ns % 1_000_000_000) as u32).to_le_bytes());
+    b[8..12].copy_from_slice(&((value_ns / 1_000_000_000) as u32).to_le_bytes());
+    b[12..16].copy_from_slice(&((value_ns % 1_000_000_000) as u32).to_le_bytes());
+    b
+}
+
+struct InotifyWatch {
+    wd: i32,
+    path: String,
+    mask: u32,
+}
+
+struct InotifyState {
+    next_wd: i32,
+    watches: Vec<InotifyWatch>,
+    events: alloc::collections::VecDeque<Vec<u8>>,
+}
+
+/// Linux inotify instance (`anon_inode:inotify`).
+pub struct Inotify {
+    state: crate::sync::SpinLock<InotifyState>,
+    nonblock: AtomicBool,
+}
+
+impl Inotify {
+    pub fn new(nb: bool) -> Arc<Self> {
+        Arc::new(Self {
+            state: crate::sync::SpinLock::new(InotifyState {
+                next_wd: 1,
+                watches: Vec::new(),
+                events: alloc::collections::VecDeque::new(),
+            }),
+            nonblock: AtomicBool::new(nb),
+        })
+    }
+
+    pub fn add_watch(&self, path: String, mask: u32) -> Result<u64, i64> {
+        const IN_MASK_CREATE: u32 = 0x1000_0000;
+        const IN_MASK_ADD: u32 = 0x2000_0000;
+        let clean_mask = mask & !(IN_MASK_CREATE | IN_MASK_ADD);
+        let mut st = self.state.lock();
+        if let Some(w) = st.watches.iter_mut().find(|w| w.path == path) {
+            if mask & IN_MASK_CREATE != 0 { return Err(EEXIST); }
+            if mask & IN_MASK_ADD != 0 { w.mask |= clean_mask; } else { w.mask = clean_mask; }
+            return Ok(w.wd as u64);
+        }
+        let wd = st.next_wd;
+        st.next_wd = st.next_wd.checked_add(1).ok_or(ENOMEM)?;
+        st.watches.push(InotifyWatch { wd, path, mask: clean_mask });
+        Ok(wd as u64)
+    }
+
+    pub fn rm_watch(&self, wd: i32) -> Result<u64, i64> {
+        const IN_IGNORED: u32 = 0x0000_8000;
+        let mut st = self.state.lock();
+        let Some(pos) = st.watches.iter().position(|w| w.wd == wd) else { return Err(EINVAL); };
+        st.watches.swap_remove(pos);
+        let mut ev = vec![0u8; 16];
+        ev[0..4].copy_from_slice(&wd.to_le_bytes());
+        ev[4..8].copy_from_slice(&IN_IGNORED.to_le_bytes());
+        st.events.push_back(ev);
+        Ok(0)
+    }
+}
+
+impl crate::linux_tty::Special for Inotify {
+    fn read(&self, _p: &Process, max: usize) -> Result<Vec<u8>, i64> {
+        if max < 16 { return Err(EINVAL); }
+        loop {
+            {
+                let mut st = self.state.lock();
+                if let Some(front) = st.events.front() {
+                    if front.len() > max { return Err(EINVAL); }
+                    let mut out = Vec::new();
+                    while let Some(ev) = st.events.front() {
+                        if out.len() + ev.len() > max { break; }
+                        out.extend_from_slice(&st.events.pop_front().unwrap());
+                    }
+                    return Ok(out);
+                }
+            }
+            if self.nonblock.load(Ordering::Relaxed) { return Err(EAGAIN); }
+            if interrupted() { return Err(EINTR); }
+            sched::sleep_ms(5);
+        }
+    }
+    fn write(&self, _p: &Process, _data: &[u8]) -> Result<u64, i64> { Err(EINVAL) }
+    fn ready(&self, _p: &Process) -> (bool, bool, bool) { (!self.state.lock().events.is_empty(), false, false) }
+    fn nonblock(&self) -> &AtomicBool { &self.nonblock }
+    fn stat(&self) -> (u32, u64, u64) { (0o0600, 0, 0x494e_4f54) }
+    fn name(&self) -> String { String::from("anon_inode:inotify") }
+    fn ioctl(&self, p: &Process, req: u64, arg: u64) -> Result<u64, i64> {
+        if req == 0x541B { // FIONREAD
+            let bytes: usize = self.state.lock().events.iter().map(|e| e.len()).sum();
+            copy_out(p, arg, &(bytes as i32).to_le_bytes())?;
+            return Ok(0);
+        }
+        Err(ENOTTY)
+    }
+    fn as_any(&self) -> &dyn core::any::Any { self }
 }
 /// Per-fd owned DRM dumb buffer backed by an anonymous `fs::Node`.
 struct DrmDumbBuffer {
