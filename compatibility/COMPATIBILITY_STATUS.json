@@ -1,13 +1,13 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-15T20:15:45Z",
+  "generated_at": "2026-12-15T22:54:14Z",
   "inventory_files": 19,
-  "total_records": 1355,
+  "total_records": 1388,
   "status_totals": {
     "IMPLEMENTED_VERIFIED": 0,
-    "IMPLEMENTED_PARTIAL": 1195,
+    "IMPLEMENTED_PARTIAL": 1229,
     "PROTOTYPE_ONLY": 139,
-    "STUBBED": 2,
+    "STUBBED": 1,
     "BLOCKED_EXTERNAL": 13,
     "UNIMPLEMENTED": 6
   },

@@ -198,6 +198,50 @@
     "real_world_verified": false
   },
   {
+    "id": "LINUX_DEV_DEV_DSP",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_audio",
+    "symbol": "/dev/dsp",
+    "symbol_type": "userspace_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::AudioDev(/dev/dsp)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_DEV_DEV_SND_PCMC0D0P",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_audio",
+    "symbol": "/dev/snd/pcmC0D0p",
+    "symbol_type": "userspace_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::AudioDev(/dev/snd/pcmC0D0p)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "LINUX_WAYLAND_NEW",
     "platform": "linux",
     "architecture": "x86_64",

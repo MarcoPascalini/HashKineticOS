@@ -69,6 +69,29 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_NT_NTCREATETHREADEX",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "NtCreateThreadEx",
+    "symbol_type": "nt_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!NtCreateThreadEx"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_NT_NTFREEVIRTUALMEMORY",
     "platform": "windows",
     "architecture": "x86_64",
@@ -267,28 +290,6 @@
     ],
     "implementation_symbols": [
       "IMPLEMENTED::kernel32!RtlUnwindEx"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
-    "id": "WIN64_NT_NTCREATETHREADEX",
-    "platform": "windows",
-    "architecture": "x86_64",
-    "module": "ntdll",
-    "symbol": "NtCreateThreadEx",
-    "symbol_type": "nt_syscall",
-    "priority": "P1",
-    "status": "STUBBED",
-    "implementation_files": [
-      "kernel/src/windows.rs"
-    ],
-    "implementation_symbols": [
-      "windows::CreateThread"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

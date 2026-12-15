@@ -1,12 +1,12 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-15T20:15:45Z",
-  "total_records": 1355,
+  "generated_at": "2026-12-15T22:54:14Z",
+  "total_records": 1388,
   "status_totals": {
     "IMPLEMENTED_VERIFIED": 0,
-    "IMPLEMENTED_PARTIAL": 1195,
+    "IMPLEMENTED_PARTIAL": 1229,
     "PROTOTYPE_ONLY": 139,
-    "STUBBED": 2,
+    "STUBBED": 1,
     "BLOCKED_EXTERNAL": 13,
     "UNIMPLEMENTED": 6
   },
@@ -69,10 +69,10 @@
     },
     {
       "file": "linux-ioctl-api.json",
-      "total_records": 19,
+      "total_records": 22,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 19,
+        "IMPLEMENTED_PARTIAL": 22,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -81,10 +81,10 @@
     },
     {
       "file": "linux-userspace-api.json",
-      "total_records": 51,
+      "total_records": 53,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 15,
+        "IMPLEMENTED_PARTIAL": 17,
         "PROTOTYPE_ONLY": 36,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -177,10 +177,10 @@
     },
     {
       "file": "windows32-api.json",
-      "total_records": 115,
+      "total_records": 137,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 115,
+        "IMPLEMENTED_PARTIAL": 137,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -213,10 +213,10 @@
     },
     {
       "file": "windows64-api.json",
-      "total_records": 506,
+      "total_records": 512,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 506,
+        "IMPLEMENTED_PARTIAL": 512,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -228,9 +228,9 @@
       "total_records": 15,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 14,
+        "IMPLEMENTED_PARTIAL": 15,
         "PROTOTYPE_ONLY": 0,
-        "STUBBED": 1,
+        "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
         "UNIMPLEMENTED": 0
       }

@@ -1,11 +1,67 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.16",
-  "baseline_commit": "14125df",
-  "honesty_statement": "No third-party Windows/Linux application or 3D game performance benchmarks have been run at 0.1.16. Only native boot/storage/pointer latency tests in scripts/ exist.",
-  "measured_native_paths": {
-    "boot_autoformat_cap": "BOOT_AUTOFORMAT_MAX_SECTORS = 524_288 (256 MiB) avoids full-disk zero-scan stalls on large blank disks during boot",
-    "pointer_and_gfx_scripts": ["scripts/test-pointer-performance.ps1", "scripts/test-preview-acceleration.ps1"]
+  "version": "0.1.21",
+  "generated_at": "2026-12-15T22:51:39.7488220Z",
+  "status": "PASSED",
+  "execute_qemu": false,
+  "honesty_statement": "Records only real measured host cargo test wall-clock timing and real measured QEMU suite durations from compatibility/reports/INTEGRATION_REPORT.json. No third-party Windows/Linux application or 3D renderer benchmarks have been fabricated.",
+  "host_cargo_tests": [
+    {
+      "name": "dx_compat_frame_pacing",
+      "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/compat-perf -- dx_compat::",
+      "target_dir": "target/compat-perf",
+      "exit_code": 0,
+      "passed": 11,
+      "failed": 0,
+      "ignored": 0,
+      "duration_ms": 391,
+      "status": "PASSED"
+    }
+  ],
+  "qemu_suite_durations": {
+    "source_report": "compatibility/reports/INTEGRATION_REPORT.json",
+    "source_generated_at": "12/15/2026 20:43:07",
+    "source_status": "PASSED",
+    "suite_count": 6,
+    "total_duration_ms": 666874,
+    "suites": [
+      {
+        "name": "test-boot",
+        "status": "PASSED",
+        "exit_code": 0,
+        "duration_ms": 161454
+      },
+      {
+        "name": "test-userspace",
+        "status": "PASSED",
+        "exit_code": 0,
+        "duration_ms": 85575
+      },
+      {
+        "name": "test-network",
+        "status": "PASSED",
+        "exit_code": 0,
+        "duration_ms": 86507
+      },
+      {
+        "name": "test-tcp",
+        "status": "PASSED",
+        "exit_code": 0,
+        "duration_ms": 87790
+      },
+      {
+        "name": "test-m102",
+        "status": "PASSED",
+        "exit_code": 0,
+        "duration_ms": 80964
+      },
+      {
+        "name": "test-security",
+        "status": "PASSED",
+        "exit_code": 0,
+        "duration_ms": 164584
+      }
+    ]
   },
   "unmeasured_compatibility_paths": {
     "win32_win64_syscall_overhead": "NOT_MEASURED",

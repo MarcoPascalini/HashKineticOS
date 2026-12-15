@@ -121,7 +121,8 @@ $winExportMatches = [regex]::Matches($winExportsText, '\(\s*"([^"]+)"\s*,\s*"([^
 $winText = Read-SourceText 'kernel/src/windows.rs'
 $winArmSymbols = @{}
 foreach ($line in ($winText -split "`r?`n")) {
-    if ($line -match '^\s*((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*=>') {
+    if ($line -match '^\s*//') { continue }
+    if ($line -match '^\s*(?:\|\s*)?((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:=>|\|\s*$)') {
         foreach ($sm in [regex]::Matches($Matches[1], '"([A-Za-z0-9_]+)"')) {
             $winArmSymbols[$sm.Groups[1].Value] = $true
         }
@@ -136,6 +137,7 @@ $winWinrt = New-Object System.Collections.Generic.List[object]
 
 $winExportsBySym = @{}
 $win32kModuleBySym = @{}
+$seenWin64Api = @{}
 $seenCom = @{}
 $seenWin64Nt = @{}
 $seenWinrt = @{}
@@ -182,12 +184,14 @@ foreach ($m in $winExportMatches) {
             -ImplementationFiles @('kernel/src/windows_exports.rs', 'kernel/src/win_user.rs', 'kernel/src/pure/win32_gui.rs') `
             -ImplementationSymbols @("win_user::$dll($sym)")))
     } elseif ($dll -eq 'msvcrt') {
+        $seenWin64Api[$sym] = $true
         $win64Api.Add((New-ApiRecord `
             -Id "WIN64_CRT_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'msvcrt' -Symbol $sym `
             -SymbolType 'crt_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows_exports.rs', 'kernel/src/win_crt.rs', 'kernel/src/pure/win_fmt.rs') `
             -ImplementationSymbols @("win_crt::msvcrt($sym)")))
     } else {
+        $seenWin64Api[$sym] = $true
         $win64Api.Add((New-ApiRecord `
             -Id "WIN64_${dll}_$sym" -Platform 'windows' -Architecture 'x86_64' -Module $dll -Symbol $sym `
             -SymbolType 'win32_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
@@ -217,6 +221,13 @@ foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
         $win64Nt.Add((New-ApiRecord `
             -Id "WIN64_NT_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'ntdll' -Symbol $sym `
             -SymbolType 'nt_syscall' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($sym -in @('timeGetTime', 'waveOutOpen', 'waveOutPrepareHeader', 'waveOutWrite', 'waveOutUnprepareHeader', 'waveOutClose')) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_winmm_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'winmm' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows.rs') `
             -ImplementationSymbols @("windows::$sym")))
     }
@@ -261,9 +272,19 @@ foreach ($m in $win32ApiMatches) {
             -ImplementationFiles @('kernel/src/windows32.rs', 'kernel/src/win_user.rs') `
             -ImplementationSymbols @("windows32::APIS($sym/$stackBytes)")))
     } else {
+        $winmmSyms = @('timeGetTime', 'waveOutOpen', 'waveOutPrepareHeader', 'waveOutWrite', 'waveOutUnprepareHeader', 'waveOutClose')
+        $mod32 = if ($winmmSyms -contains $sym) {
+            'winmm'
+        } elseif ($winExportsBySym.ContainsKey($sym)) {
+            $winExportsBySym[$sym]
+        } else {
+            'kernel32'
+        }
+        $symType32 = if ($mod32 -in @('msvcrt', 'ucrtbase')) { 'crt_api' } else { 'win32_api' }
+        $id32 = if ($mod32 -eq 'kernel32') { "WIN32_K32_$sym" } else { "WIN32_${mod32}_$sym" }
         $win32Api.Add((New-ApiRecord `
-            -Id "WIN32_K32_$sym" -Platform 'windows' -Architecture 'x86' -Module 'kernel32' -Symbol $sym `
-            -SymbolType 'win32_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+            -Id $id32 -Platform 'windows' -Architecture 'x86' -Module $mod32 -Symbol $sym `
+            -SymbolType $symType32 -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows32.rs') `
             -ImplementationSymbols @("windows32::APIS($sym/$stackBytes)")))
     }
@@ -523,6 +544,32 @@ foreach ($drmMatch in $drmMatches) {
         -ImplementationFiles @('kernel/src/linux.rs') `
         -ImplementationSymbols @("linux::DrmCard::ioctl($drmName=$drmCode)")))
 }
+$seenDspIoctl = @{}
+$dspConstMatches = [regex]::Matches($linuxText, 'const\s+(SNDCTL_DSP_[A-Z0-9_]+)\s*:\s*(?:u64|u32|usize)\s*=\s*(0x[0-9a-fA-F_]+)')
+foreach ($dspMatch in $dspConstMatches) {
+    $dspName = $dspMatch.Groups[1].Value
+    $dspCode = $dspMatch.Groups[2].Value
+    $seenDspIoctl[$dspName] = $true
+    $isHandled = $linuxText -match ("$dspName\s*=>")
+    $dspStatus = if ($isHandled) { 'IMPLEMENTED_PARTIAL' } else { 'STUBBED' }
+    $linuxIoctl.Add((New-ApiRecord `
+        -Id "LINUX_IOCTL_$dspName" -Platform 'linux' -Architecture 'x86_64' -Module 'oss_dsp' -Symbol $dspName `
+        -SymbolType 'linux_ioctl' -Priority 'P1' -Status $dspStatus `
+        -ImplementationFiles @('kernel/src/linux.rs') `
+        -ImplementationSymbols @("linux::AudioDev::ioctl($dspName=$dspCode)")))
+}
+$dspArmMatches = [regex]::Matches($linuxText, '(0x[0-9a-fA-F_]+)\s*(?:if\s+[^=]+)?=>[^\n]*//[^\r\n]*(SNDCTL_DSP_[A-Z0-9_]+)')
+foreach ($dspArm in $dspArmMatches) {
+    $dspCode = $dspArm.Groups[1].Value.Trim()
+    $dspName = $dspArm.Groups[2].Value.Trim()
+    if ($seenDspIoctl.ContainsKey($dspName)) { continue }
+    $seenDspIoctl[$dspName] = $true
+    $linuxIoctl.Add((New-ApiRecord `
+        -Id "LINUX_IOCTL_$dspName" -Platform 'linux' -Architecture 'x86_64' -Module 'oss_dsp' -Symbol $dspName `
+        -SymbolType 'linux_ioctl' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/linux.rs') `
+        -ImplementationSymbols @("linux::AudioDev::ioctl($dspName=$dspCode)")))
+}
 
 # --- 9. Linux Driver KPI (drv_linux_kpi.rs, kmod.rs) ---
 $kpiText = Read-SourceText 'kernel/src/pure/drv_linux_kpi.rs'
@@ -569,6 +616,16 @@ foreach ($procEntry in @('/proc/self', '/proc/thread-self', '/proc/cpuinfo', '/p
             -SymbolType 'userspace_contract' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/linux_proc.rs') `
             -ImplementationSymbols @("linux_proc::$procEntry")))
+    }
+}
+foreach ($devNode in @('/dev/dsp', '/dev/snd/pcmC0D0p')) {
+    if ($linuxText -match [regex]::Escape($devNode)) {
+        $idPart = ($devNode -replace '[^A-Za-z0-9]+', '_').Trim('_')
+        $linuxUser.Add((New-ApiRecord `
+            -Id "LINUX_DEV_$idPart" -Platform 'linux' -Architecture 'x86_64' -Module 'linux_audio' -Symbol $devNode `
+            -SymbolType 'userspace_contract' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/linux.rs') `
+            -ImplementationSymbols @("linux::AudioDev($devNode)")))
     }
 }
 $waylandText = Read-SourceText 'kernel/src/pure/wayland.rs'

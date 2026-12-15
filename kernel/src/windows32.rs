@@ -14,14 +14,14 @@ struct RegValue { ty:u32, data:Vec<u8> }
 struct RegKey { values:BTreeMap<String,RegValue> }
 enum Finish32 { Last, Value(u32), Create { hwnd: u64, cs: u32 }, Destroy(Vec<u64>) }
 struct Cont32 { ret_rsp: u32, ret_rip: u32, steps: VecDeque<(u32, [u32; 4])>, finish: Finish32, last: u32 }
-pub struct State { initial_tid:Option<sched::Tid>, base:u32, exe_size:u32, exe_path:String, allocations:BTreeMap<u32,u32>, protections:BTreeMap<u32,(u32,u32)>, tls:Vec<bool>, fls:[bool;128], fls_callbacks:[u32;128], fls_high:u32, fls_busy:[bool;128], fls_release:BTreeMap<sched::Tid,(usize,u32,Vec<u32>)>, templates:Vec<Vec<u8>>, workers:BTreeMap<sched::Tid,(u32,u32)>, slots:[bool;64], handles:BTreeMap<u32,(u32,Option<u32>)>, events:BTreeMap<u32,(bool,bool)>, mutexes:BTreeMap<u32,(Option<sched::Tid>,u32)>, semaphores:BTreeMap<u32,(u32,u32)>, critical_sections:BTreeMap<u32,(sched::Tid,u32)>, next_handle:u32, reg_keys:BTreeMap<String,RegKey>, reg_handles:BTreeMap<u32,String>, next_reg_handle:u32, exiting:Vec<sched::Tid>, modules:Vec<Module>, static_modules:Vec<u32>, disabled:Vec<u32>, loader_owner:Option<sched::Tid>, loader_depth:u32, activation_frames:BTreeMap<sched::Tid,Vec<(u32,u32)>>, activation_cookie:u32, contexts:BTreeMap<u32,(u32,Vec<u8>)>, next_context:u32, seh:BTreeMap<sched::Tid,SehPending>, cwd:String, env:Vec<(String,String)>, gui:g::Session, conts:BTreeMap<sched::Tid,Vec<Cont32>> }
+pub struct State { initial_tid:Option<sched::Tid>, base:u32, exe_size:u32, exe_path:String, allocations:BTreeMap<u32,u32>, protections:BTreeMap<u32,(u32,u32)>, tls:Vec<bool>, fls:[bool;128], fls_callbacks:[u32;128], fls_high:u32, fls_busy:[bool;128], fls_release:BTreeMap<sched::Tid,(usize,u32,Vec<u32>)>, templates:Vec<Vec<u8>>, workers:BTreeMap<sched::Tid,(u32,u32)>, slots:[bool;64], handles:BTreeMap<u32,(u32,Option<u32>)>, events:BTreeMap<u32,(bool,bool)>, mutexes:BTreeMap<u32,(Option<sched::Tid>,u32)>, semaphores:BTreeMap<u32,(u32,u32)>, critical_sections:BTreeMap<u32,(sched::Tid,u32)>, next_handle:u32, reg_keys:BTreeMap<String,RegKey>, reg_handles:BTreeMap<u32,String>, next_reg_handle:u32, exiting:Vec<sched::Tid>, modules:Vec<Module>, static_modules:Vec<u32>, disabled:Vec<u32>, loader_owner:Option<sched::Tid>, loader_depth:u32, activation_frames:BTreeMap<sched::Tid,Vec<(u32,u32)>>, activation_cookie:u32, contexts:BTreeMap<u32,(u32,Vec<u8>)>, next_context:u32, seh:BTreeMap<sched::Tid,SehPending>, cwd:String, env:Vec<(String,String)>, gui:g::Session, conts:BTreeMap<sched::Tid,Vec<Cont32>>, wsa_refs:u32, wave_outs:BTreeMap<u32,(u16,u32,u16)> }
 fn h(b:&[u8],o:usize)->Result<u16,i64>{Ok(u16::from_le_bytes(b.get(o..o.checked_add(2).ok_or(BAD)?).ok_or(BAD)?.try_into().map_err(|_|BAD)?))}
 fn w(b:&[u8],o:usize)->Result<u32,i64>{Ok(u32::from_le_bytes(b.get(o..o.checked_add(4).ok_or(BAD)?).ok_or(BAD)?.try_into().map_err(|_|BAD)?))}
 fn put(b:&mut[u8],o:usize,v:u32)->Result<(),i64>{b.get_mut(o..o.checked_add(4).ok_or(BAD)?).ok_or(BAD)?.copy_from_slice(&v.to_le_bytes());Ok(())}
 fn name(b:&[u8],o:usize)->Result<&str,i64>{let s=b.get(o..).ok_or(BAD)?;let n=s.iter().take(256).position(|&x|x==0).ok_or(BAD)?;core::str::from_utf8(&s[..n]).map_err(|_|BAD)}
 pub fn is_pe32(b:&[u8])->bool{w(b,60).ok().is_some_and(|o|h(b,o as usize+24)==Ok(0x10b))}
-const APIS:[(&str,u16);145]=[("ExitProcess",4),("GetStdHandle",4),("WriteFile",20),("GetCurrentProcessId",0),("GetLastError",0),("SetLastError",4),("GetModuleHandleA",4),("Sleep",4),("GetCurrentThreadId",0),("GetCommandLineA",0),("VirtualAlloc",16),("VirtualFree",12),("GetProcessHeap",0),("HeapAlloc",12),("HeapFree",12),("HeapSize",12),("GetCurrentProcess",0),("GetCurrentThread",0),("TlsAlloc",0),("TlsFree",4),("TlsGetValue",4),("TlsSetValue",8),("HeapValidate",12),("GetProcessId",4),("VirtualProtect",16),("GetModuleHandleW",4),("CreateThread",24),("ExitThread",4),("WaitForSingleObject",8),("GetExitCodeThread",8),("CloseHandle",4),("GetThreadId",4),("FlsAlloc",4),("FlsFree",4),("FlsGetValue",4),("FlsSetValue",8),("DisableThreadLibraryCalls",4),("GetCommandLineW",0),("GetCurrentThreadStackLimits",8),("DuplicateHandle",28),("GetEnvironmentStringsW",0),("FreeEnvironmentStringsW",4),("GetStartupInfoW",4),("GetCurrentDirectoryW",8),("GetCurrentActCtx",4),("ActivateActCtx",8),("DeactivateActCtx",8),("CreateActCtxW",4),("AddRefActCtx",4),("ReleaseActCtx",4),("RaiseException",16),("RtlUnwind",16),("RtlGetLastNtStatus",0),("RtlSetLastWin32Error",4),("GetVersion",0),("GetVersionExW",4),("GetVersionExA",4),("IsWow64Process",8),("GetSystemInfo",4),("GetNativeSystemInfo",4),("GetModuleHandleExA",12),("GetModuleHandleExW",12),("GetFileAttributesA",4),("GetFileAttributesW",4),("GetFileAttributesExA",12),("GetFileAttributesExW",12),("GetDiskFreeSpaceExA",16),("GetDiskFreeSpaceExW",16),("GetDriveTypeA",4),("GetDriveTypeW",4),("FlushFileBuffers",4),("SetFilePointerEx",20),("GetTickCount64",0),("QueryPerformanceCounter",4),("QueryPerformanceFrequency",4),("GetEnvironmentVariableA",12),("GetEnvironmentVariableW",12),("GetTempPathA",8),("GetTempPathW",8),("CreateDirectoryA",8),("CreateDirectoryW",8),("DeleteFileA",4),("DeleteFileW",4),("MoveFileA",8),("MoveFileW",8),("InitializeCriticalSection",4),("EnterCriticalSection",4),("LeaveCriticalSection",4),("DeleteCriticalSection",4),("CreateEventA",16),("CreateEventW",16),("SetEvent",4),("ResetEvent",4),("RegOpenKeyExA",20),("RegOpenKeyExW",20),("RegQueryValueExA",24),("RegQueryValueExW",24),("RegSetValueExA",24),("RegSetValueExW",24),("RegCloseKey",4),("LoadLibraryA",4),("LoadLibraryW",4),("GetProcAddress",8),("FreeLibrary",4),("GetModuleFileNameA",12),("GetModuleFileNameW",12),("GetCurrentDirectoryA",8),("SetCurrentDirectoryA",4),("SetCurrentDirectoryW",4),("CreateMutexA",12),("CreateMutexW",12),("ReleaseMutex",4),("CreateSemaphoreA",16),("CreateSemaphoreW",16),("ReleaseSemaphore",12),("InterlockedIncrement",4),("InterlockedDecrement",4),("InterlockedExchange",8),("MessageBoxA",16),("MessageBoxW",16),("RegisterClassExA",4),("RegisterClassExW",4),("CreateWindowExA",48),("CreateWindowExW",48),("ShowWindow",8),("UpdateWindow",4),("DestroyWindow",4),("DefWindowProcA",16),("DefWindowProcW",16),("GetMessageA",16),("GetMessageW",16),("PeekMessageA",20),("PeekMessageW",20),("TranslateMessage",4),("DispatchMessageA",4),("DispatchMessageW",4),("PostQuitMessage",4),("BeginPaint",8),("EndPaint",8),("GetDC",4),("ReleaseDC",8),("FillRect",12),("TextOutA",20),("TextOutW",20),("GetSystemMetrics",4)];
-fn is_builtin_dll(lib:&str)->bool{lib.eq_ignore_ascii_case("kernel32.dll")||lib.eq_ignore_ascii_case("ntdll.dll")||lib.eq_ignore_ascii_case("advapi32.dll")||lib.eq_ignore_ascii_case("user32.dll")||lib.eq_ignore_ascii_case("gdi32.dll")}
+const APIS:[(&str,u16);167]=[("ExitProcess",4),("GetStdHandle",4),("WriteFile",20),("GetCurrentProcessId",0),("GetLastError",0),("SetLastError",4),("GetModuleHandleA",4),("Sleep",4),("GetCurrentThreadId",0),("GetCommandLineA",0),("VirtualAlloc",16),("VirtualFree",12),("GetProcessHeap",0),("HeapAlloc",12),("HeapFree",12),("HeapSize",12),("GetCurrentProcess",0),("GetCurrentThread",0),("TlsAlloc",0),("TlsFree",4),("TlsGetValue",4),("TlsSetValue",8),("HeapValidate",12),("GetProcessId",4),("VirtualProtect",16),("GetModuleHandleW",4),("CreateThread",24),("ExitThread",4),("WaitForSingleObject",8),("GetExitCodeThread",8),("CloseHandle",4),("GetThreadId",4),("FlsAlloc",4),("FlsFree",4),("FlsGetValue",4),("FlsSetValue",8),("DisableThreadLibraryCalls",4),("GetCommandLineW",0),("GetCurrentThreadStackLimits",8),("DuplicateHandle",28),("GetEnvironmentStringsW",0),("FreeEnvironmentStringsW",4),("GetStartupInfoW",4),("GetCurrentDirectoryW",8),("GetCurrentActCtx",4),("ActivateActCtx",8),("DeactivateActCtx",8),("CreateActCtxW",4),("AddRefActCtx",4),("ReleaseActCtx",4),("RaiseException",16),("RtlUnwind",16),("RtlGetLastNtStatus",0),("RtlSetLastWin32Error",4),("GetVersion",0),("GetVersionExW",4),("GetVersionExA",4),("IsWow64Process",8),("GetSystemInfo",4),("GetNativeSystemInfo",4),("GetModuleHandleExA",12),("GetModuleHandleExW",12),("GetFileAttributesA",4),("GetFileAttributesW",4),("GetFileAttributesExA",12),("GetFileAttributesExW",12),("GetDiskFreeSpaceExA",16),("GetDiskFreeSpaceExW",16),("GetDriveTypeA",4),("GetDriveTypeW",4),("FlushFileBuffers",4),("SetFilePointerEx",20),("GetTickCount64",0),("QueryPerformanceCounter",4),("QueryPerformanceFrequency",4),("GetEnvironmentVariableA",12),("GetEnvironmentVariableW",12),("GetTempPathA",8),("GetTempPathW",8),("CreateDirectoryA",8),("CreateDirectoryW",8),("DeleteFileA",4),("DeleteFileW",4),("MoveFileA",8),("MoveFileW",8),("InitializeCriticalSection",4),("EnterCriticalSection",4),("LeaveCriticalSection",4),("DeleteCriticalSection",4),("CreateEventA",16),("CreateEventW",16),("SetEvent",4),("ResetEvent",4),("RegOpenKeyExA",20),("RegOpenKeyExW",20),("RegQueryValueExA",24),("RegQueryValueExW",24),("RegSetValueExA",24),("RegSetValueExW",24),("RegCloseKey",4),("LoadLibraryA",4),("LoadLibraryW",4),("GetProcAddress",8),("FreeLibrary",4),("GetModuleFileNameA",12),("GetModuleFileNameW",12),("GetCurrentDirectoryA",8),("SetCurrentDirectoryA",4),("SetCurrentDirectoryW",4),("CreateMutexA",12),("CreateMutexW",12),("ReleaseMutex",4),("CreateSemaphoreA",16),("CreateSemaphoreW",16),("ReleaseSemaphore",12),("InterlockedIncrement",4),("InterlockedDecrement",4),("InterlockedExchange",8),("MessageBoxA",16),("MessageBoxW",16),("RegisterClassExA",4),("RegisterClassExW",4),("CreateWindowExA",48),("CreateWindowExW",48),("ShowWindow",8),("UpdateWindow",4),("DestroyWindow",4),("DefWindowProcA",16),("DefWindowProcW",16),("GetMessageA",16),("GetMessageW",16),("PeekMessageA",20),("PeekMessageW",20),("TranslateMessage",4),("DispatchMessageA",4),("DispatchMessageW",4),("PostQuitMessage",4),("BeginPaint",8),("EndPaint",8),("GetDC",4),("ReleaseDC",8),("FillRect",12),("TextOutA",20),("TextOutW",20),("GetSystemMetrics",4),("malloc",0),("free",0),("calloc",0),("realloc",0),("memcpy",0),("memset",0),("strlen",0),("strcmp",0),("puts",0),("exit",0),("WSAStartup",8),("WSACleanup",0),("WSAGetLastError",0),("socket",12),("closesocket",4),("connect",12),("send",16),("recv",16),("timeGetTime",0),("waveOutOpen",24),("waveOutWrite",12),("waveOutClose",4)];
+fn is_builtin_dll(lib:&str)->bool{lib.eq_ignore_ascii_case("kernel32.dll")||lib.eq_ignore_ascii_case("ntdll.dll")||lib.eq_ignore_ascii_case("advapi32.dll")||lib.eq_ignore_ascii_case("user32.dll")||lib.eq_ignore_ascii_case("gdi32.dll")||lib.eq_ignore_ascii_case("msvcrt.dll")||lib.eq_ignore_ascii_case("ucrtbase.dll")||lib.eq_ignore_ascii_case("ws2_32.dll")||lib.eq_ignore_ascii_case("winmm.dll")}
 const fn api_offset(i:usize)->usize{if i<47{i*16}else{0xf000+(i-47)*16}}
 fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Result<(u32,u32),i64>{
  let p=w(b,60)? as usize; if w(b,p)?!=0x4550 || h(b,p+4)?!=0x14c || (h(b,p+22)?&0x2000!=0)!=dll{return Err(BAD)}
@@ -139,7 +139,7 @@ fn build(s:&mut AddressSpace,b:&[u8],path:&str,args:&[u8],uid:u32,gid:u32)->Resu
   (String::from("NUMBER_OF_PROCESSORS"),alloc::format!("{}",(crate::arch::smp::AP_STARTED.load(core::sync::atomic::Ordering::Acquire) as usize).saturating_add(1))),
  ];
  let mut reg_keys=default_registry();reg_load_hives(&mut reg_keys);
- s.add_vma((STACK-0x100000) as u64,0x100000,PROT_R|PROT_W)?;let sp=STACK-16;if !s.copy_out(sp as u64,&(STUB+768).to_le_bytes()){return Err(OOM)}let mut f=sched::user_frame((STUB+1024) as u64,sp as u64,0,0);f.cs=crate::arch::gdt::USER_CS32 as u64;Ok((f,State{initial_tid:None,base,exe_size:ctx.ranges[0].1-base,exe_path:String::from(path),allocations:BTreeMap::new(),protections:BTreeMap::new(),tls:Vec::new(),fls:[false;128],fls_callbacks:[0;128],fls_high:0,fls_busy:[false;128],fls_release:BTreeMap::new(),templates:ctx.templates,workers:BTreeMap::new(),slots:[false;64],handles:BTreeMap::new(),events:BTreeMap::new(),mutexes:BTreeMap::new(),semaphores:BTreeMap::new(),critical_sections:BTreeMap::new(),next_handle:0x10000,reg_keys,reg_handles:BTreeMap::new(),next_reg_handle:0x5000_0000,exiting:Vec::new(),modules:ctx.modules,static_modules:ctx.static_modules,disabled:Vec::new(),loader_owner:None,loader_depth:0,activation_frames:BTreeMap::new(),activation_cookie:0,contexts:BTreeMap::new(),next_context:0x40000000,seh:BTreeMap::new(),cwd,env,gui:g::Session::new(),conts:BTreeMap::new()}))
+ s.add_vma((STACK-0x100000) as u64,0x100000,PROT_R|PROT_W)?;let sp=STACK-16;if !s.copy_out(sp as u64,&(STUB+768).to_le_bytes()){return Err(OOM)}let mut f=sched::user_frame((STUB+1024) as u64,sp as u64,0,0);f.cs=crate::arch::gdt::USER_CS32 as u64;Ok((f,State{initial_tid:None,base,exe_size:ctx.ranges[0].1-base,exe_path:String::from(path),allocations:BTreeMap::new(),protections:BTreeMap::new(),tls:Vec::new(),fls:[false;128],fls_callbacks:[0;128],fls_high:0,fls_busy:[false;128],fls_release:BTreeMap::new(),templates:ctx.templates,workers:BTreeMap::new(),slots:[false;64],handles:BTreeMap::new(),events:BTreeMap::new(),mutexes:BTreeMap::new(),semaphores:BTreeMap::new(),critical_sections:BTreeMap::new(),next_handle:0x10000,reg_keys,reg_handles:BTreeMap::new(),next_reg_handle:0x5000_0000,exiting:Vec::new(),modules:ctx.modules,static_modules:ctx.static_modules,disabled:Vec::new(),loader_owner:None,loader_depth:0,activation_frames:BTreeMap::new(),activation_cookie:0,contexts:BTreeMap::new(),next_context:0x40000000,seh:BTreeMap::new(),cwd,env,gui:g::Session::new(),conts:BTreeMap::new(),wsa_refs:0,wave_outs:BTreeMap::new()}))
 }
 // NT x86 ABI subset. Explicit padding keeps host pointer width irrelevant.
 #[repr(C)]
@@ -526,6 +526,28 @@ pub fn dispatch(f:&mut TrapFrame)->Result<u64,i64>{if f.cs!=crate::arch::gdt::US
 141=>gui_fill_rect(&p,arg(0)?,arg(1)?,arg(2)?),
 142|143=>gui_text_out(&p,arg(0)?,arg(1)? as i32,arg(2)? as i32,arg(3)?,arg(4)? as i32,id==143),
 144=>gui_get_system_metrics(arg(0)?),
+145=>allocate(&p,arg(0)?.max(1),PROT_R|PROT_W,true),
+146=>{let a=arg(0)?;if a!=0{release(&p,a,true);}0},
+147=>match arg(0)?.checked_mul(arg(1)?){Some(n)=>allocate(&p,n.max(1),PROT_R|PROT_W,true),None=>{sched::set_win_last_error(8);0}},
+148=>crt_realloc(&p,arg(0)?,arg(1)?),
+149=>crt_memcpy(&p,arg(0)?,arg(1)?,arg(2)?),
+150=>crt_memset(&p,arg(0)?,arg(1)? as u8,arg(2)?),
+151=>crt_strlen(&p,arg(0)?),
+152=>crt_strcmp(&p,arg(0)?,arg(1)?),
+153=>crt_puts(&p,arg(0)?),
+154=>{let code=arg(0)? as i32 as i64;crate::syscall::kill_siblings_and_exit(p,code)},
+155=>wsa_startup(&p,arg(0)?,arg(1)?),
+156=>wsa_cleanup(&p),
+157=>sched::win_last_error(),
+158=>wsa_socket(&p,arg(0)? as i32,arg(1)? as i32,arg(2)? as i32),
+159=>wsa_closesocket(&p,arg(0)?),
+160=>wsa_connect(&p,arg(0)?,arg(1)?,arg(2)? as i32),
+161=>wsa_send(&p,arg(0)?,arg(1)?,arg(2)? as i32,arg(3)? as i32),
+162=>wsa_recv(&p,arg(0)?,arg(1)?,arg(2)? as i32,arg(3)? as i32),
+163=>crate::time::uptime_ms() as u32,
+164=>winmm_wave_out_open(&p,arg(0)?,arg(1)?,arg(2)?,arg(5)?),
+165=>winmm_wave_out_write(&p,arg(0)?,arg(1)?,arg(2)?),
+166=>winmm_wave_out_close(&p,arg(0)?),
 _=>return Err(-38)};if !p.space.lock().copy_out(teb+0x34,&sched::win_last_error().to_le_bytes()){return Err(-14)}Ok(val as u64)}
 
 // OSVERSIONINFO(A/W) and OSVERSIONINFOEX(A/W), sharing the PEB target.
@@ -1970,4 +1992,256 @@ fn gui_text_out(p:&process::Process,hdc:u32,x:i32,y:i32,ptr:u32,len:i32,wide:boo
 fn gui_get_system_metrics(idx:u32)->u32 {
  let (sw,sh)=crate::ui::fb::size().unwrap_or((1024,768));
  match idx {0|16=>sw as u32,1=>sh as u32,17=>(sh as u32).saturating_sub(48),4=>34,5|6|32|33=>1,11|12=>32,49|50=>16,_=>0}
+}
+
+fn crt_realloc(p:&process::Process,ptr:u32,size:u32)->u32 {
+ if ptr==0{return allocate(p,size.max(1),PROT_R|PROT_W,true)}
+ if size==0{release(p,ptr,true);return 0}
+ let old_len=match p.windows32.lock().as_ref().and_then(|s|s.allocations.get(&ptr).copied()).filter(|n|n&1!=0) {
+  Some(n)=>n&!1,
+  None=>return 0,
+ };
+ if size<=old_len{return ptr}
+ let dst=allocate(p,size,PROT_R|PROT_W,true);
+ if dst==0{return 0}
+ let mut off=0u32;
+ let mut buf=[0u8;4096];
+ while off<old_len {
+  let chunk=(old_len-off).min(4096) as usize;
+  let mut sp=p.space.lock();
+  if !sp.copy_in((ptr+off) as u64,&mut buf[..chunk])||!sp.copy_out((dst+off) as u64,&buf[..chunk]){drop(sp);release(p,dst,true);return 0}
+  off+=chunk as u32;
+ }
+ release(p,ptr,true);
+ dst
+}
+
+fn crt_memcpy(p:&process::Process,dst:u32,src:u32,n:u32)->u32 {
+ if n==0||dst==src{return dst}
+ let mut off=0u32;
+ let mut buf=[0u8;4096];
+ let mut sp=p.space.lock();
+ while off<n {
+  let chunk=(n-off).min(4096) as usize;
+  let Some(s)=src.checked_add(off) else{break};
+  let Some(d)=dst.checked_add(off) else{break};
+  if !sp.copy_in(s as u64,&mut buf[..chunk])||!sp.copy_out(d as u64,&buf[..chunk]){break}
+  off+=chunk as u32;
+ }
+ dst
+}
+
+fn crt_memset(p:&process::Process,dst:u32,c:u8,n:u32)->u32 {
+ if n==0{return dst}
+ let buf=[c;4096];
+ let mut off=0u32;
+ let mut sp=p.space.lock();
+ while off<n {
+  let chunk=(n-off).min(4096) as usize;
+  let Some(d)=dst.checked_add(off) else{break};
+  if !sp.copy_out(d as u64,&buf[..chunk]){break}
+  off+=chunk as u32;
+ }
+ dst
+}
+
+fn crt_strlen(p:&process::Process,s:u32)->u32 {
+ if s==0{return 0}
+ let mut sp=p.space.lock();
+ let mut len=0u32;
+ let mut b=[0u8;1];
+ while len<16*1024*1024 {
+  let Some(addr)=s.checked_add(len) else{break};
+  if !sp.copy_in(addr as u64,&mut b)||b[0]==0{break}
+  len+=1;
+ }
+ len
+}
+
+fn crt_strcmp(p:&process::Process,a:u32,b:u32)->u32 {
+ if a==b{return 0}
+ let mut sp=p.space.lock();
+ let mut off=0u32;
+ let (mut ba,mut bb)=([0u8;1],[0u8;1]);
+ while off<16*1024*1024 {
+  let (Some(pa),Some(pb))=(a.checked_add(off),b.checked_add(off)) else{return 0};
+  if !sp.copy_in(pa as u64,&mut ba)||!sp.copy_in(pb as u64,&mut bb){return 0}
+  if ba[0]!=bb[0]{return if ba[0]<bb[0]{u32::MAX}else{1}}
+  if ba[0]==0{return 0}
+  off+=1;
+ }
+ 0
+}
+
+fn crt_puts(p:&process::Process,s:u32)->u32 {
+ let Some(text)=read_cstr(p,s,false) else{return u32::MAX};
+ crate::console::user_write(text.as_bytes());
+ crate::console::user_write(b"\n");
+ 0
+}
+
+const WSA_INVALID_SOCKET:u32=u32::MAX;
+const WSA_SOCKET_ERROR:u32=u32::MAX;
+
+fn wsa_errno(e:i64)->u32 {
+ use crate::syscall::*;
+ match e {
+  -4=>10004, EBADF=>10009, EPERM|-13=>10013, -14=>10014, EINVAL=>10022,
+  -24=>10024, -11=>10035, -115=>10036, -114=>10037, -88=>10038, -90=>10040,
+  -92=>10042, -93=>10043, -95=>10045, -97=>10047, -98=>10048, -99=>10049,
+  -101=>10051, -103=>10053, -104=>10054, ENOMEM=>10055, -106=>10056,
+  -107=>10057, -110=>10060, -111=>10061, -113=>10065, _=>10022,
+ }
+}
+
+fn wsa_sock_fd(p:&process::Process,s:u32)->Option<u64> {
+ if s==0||s%4!=0||s>4*4096{return None}
+ let fd=(s as u64)/4-1;
+ let tbl=p.handles.lock();
+ let h=tbl.get(fd,0).ok()?;
+ matches!(h.obj,crate::process::Object::Socket(_)).then_some(fd)
+}
+
+fn wsa_startup(p:&process::Process,ver_req:u32,out:u32)->u32 {
+ if out==0{sched::set_win_last_error(10014);return 10014}
+ let ver=if ver_req as u16==0{0x0202u16}else{ver_req as u16};
+ let mut data=[0u8;400];
+ data[0..2].copy_from_slice(&ver.to_le_bytes());
+ data[2..4].copy_from_slice(&0x0202u16.to_le_bytes());
+ data[4..15].copy_from_slice(b"WinSock 2.0");
+ data[261..268].copy_from_slice(b"Running");
+ if !p.space.lock().copy_out(out as u64,&data){sched::set_win_last_error(10014);return 10014}
+ if let Some(st)=p.windows32.lock().as_mut(){st.wsa_refs=st.wsa_refs.saturating_add(1);}
+ sched::set_win_last_error(0);
+ 0
+}
+
+fn wsa_cleanup(p:&process::Process)->u32 {
+ let ok=p.windows32.lock().as_mut().is_some_and(|st|if st.wsa_refs>0{st.wsa_refs-=1;true}else{false});
+ if ok{sched::set_win_last_error(0);0}else{sched::set_win_last_error(10093);WSA_SOCKET_ERROR}
+}
+
+fn wsa_socket(p:&alloc::sync::Arc<process::Process>,af:i32,ty:i32,proto:i32)->u32 {
+ let af=if af==23{10u64}else{af as u64};
+ match crate::linux_net::dispatch(p,41,[af,ty as u64,proto as u64,0,0,0]) {
+  Some(Ok(fd))=>{sched::set_win_last_error(0);((fd+1)*4) as u32}
+  Some(Err(e))=>{sched::set_win_last_error(wsa_errno(e));WSA_INVALID_SOCKET}
+  None=>{sched::set_win_last_error(10022);WSA_INVALID_SOCKET}
+ }
+}
+
+fn wsa_closesocket(p:&process::Process,s:u32)->u32 {
+ let Some(fd)=wsa_sock_fd(p,s) else{sched::set_win_last_error(10038);return WSA_SOCKET_ERROR};
+ match p.handles.lock().remove(fd) {
+  Ok(_)=>{sched::set_win_last_error(0);0}
+  Err(_)=>{sched::set_win_last_error(10038);WSA_SOCKET_ERROR}
+ }
+}
+
+fn wsa_connect(p:&alloc::sync::Arc<process::Process>,s:u32,name:u32,namelen:i32)->u32 {
+ let Some(fd)=wsa_sock_fd(p,s) else{sched::set_win_last_error(10038);return WSA_SOCKET_ERROR};
+ let len=namelen.max(0) as u64;
+ let mut tmp=0u32;
+ let addr=if name!=0&&len>=2 {
+  let mut fam=[0u8;2];
+  if p.space.lock().copy_in(name as u64,&mut fam)&&u16::from_le_bytes(fam)==23 {
+   let n=(len as usize).min(28);
+   let mut buf=[0u8;28];
+   if !p.space.lock().copy_in(name as u64,&mut buf[..n]){sched::set_win_last_error(10014);return WSA_SOCKET_ERROR}
+   buf[0..2].copy_from_slice(&10u16.to_le_bytes());
+   tmp=allocate(p,28,PROT_R|PROT_W,true);
+   if tmp==0{sched::set_win_last_error(10055);return WSA_SOCKET_ERROR}
+   if !p.space.lock().copy_out(tmp as u64,&buf[..n]){release(p,tmp,true);sched::set_win_last_error(10014);return WSA_SOCKET_ERROR}
+   tmp as u64
+  }else{name as u64}
+ }else{name as u64};
+ let res=crate::linux_net::dispatch(p,42,[fd,addr,len,0,0,0]);
+ if tmp!=0{release(p,tmp,true);}
+ match res {
+  Some(Ok(_))=>{sched::set_win_last_error(0);0}
+  Some(Err(e))=>{sched::set_win_last_error(wsa_errno(e));WSA_SOCKET_ERROR}
+  None=>{sched::set_win_last_error(10022);WSA_SOCKET_ERROR}
+ }
+}
+
+fn wsa_send(p:&alloc::sync::Arc<process::Process>,s:u32,buf:u32,len:i32,flags:i32)->u32 {
+ let Some(fd)=wsa_sock_fd(p,s) else{sched::set_win_last_error(10038);return WSA_SOCKET_ERROR};
+ match crate::linux_net::dispatch(p,44,[fd,buf as u64,len.max(0) as u64,flags as u64,0,0]) {
+  Some(Ok(n))=>{sched::set_win_last_error(0);n as u32}
+  Some(Err(e))=>{sched::set_win_last_error(wsa_errno(e));WSA_SOCKET_ERROR}
+  None=>{sched::set_win_last_error(10022);WSA_SOCKET_ERROR}
+ }
+}
+
+fn wsa_recv(p:&alloc::sync::Arc<process::Process>,s:u32,buf:u32,len:i32,flags:i32)->u32 {
+ let Some(fd)=wsa_sock_fd(p,s) else{sched::set_win_last_error(10038);return WSA_SOCKET_ERROR};
+ match crate::linux_net::dispatch(p,45,[fd,buf as u64,len.max(0) as u64,flags as u64,0,0]) {
+  Some(Ok(n))=>{sched::set_win_last_error(0);n as u32}
+  Some(Err(e))=>{sched::set_win_last_error(wsa_errno(e));WSA_SOCKET_ERROR}
+  None=>{sched::set_win_last_error(10022);WSA_SOCKET_ERROR}
+ }
+}
+
+fn winmm_wave_out_open(p:&process::Process,phwo:u32,dev_id:u32,pwfx:u32,flags:u32)->u32 {
+ if dev_id!=u32::MAX&&dev_id!=0{return 2} // MMSYSERR_BADDEVICEID
+ if pwfx==0||(phwo==0&&flags&1==0){return 11} // MMSYSERR_INVALPARAM
+ let mut wfx=[0u8;16];
+ if !p.space.lock().copy_in(pwfx as u64,&mut wfx){return 11}
+ let tag=u16::from_le_bytes([wfx[0],wfx[1]]);
+ let ch=u16::from_le_bytes([wfx[2],wfx[3]]);
+ let rate=u32::from_le_bytes([wfx[4],wfx[5],wfx[6],wfx[7]]);
+ let bits=u16::from_le_bytes([wfx[14],wfx[15]]);
+ if tag!=1||!matches!(ch,1|2)||!matches!(bits,8|16)||rate==0||rate>192_000{return 32} // WAVERR_BADFORMAT
+ if flags&1!=0{return 0} // WAVE_FORMAT_QUERY
+ let mut g=p.windows32.lock();
+ let Some(st)=g.as_mut() else{return 11};
+ if st.wave_outs.len()>=64{return 4} // MMSYSERR_ALLOCATED
+ let h=st.next_handle;
+ let Some(next)=h.checked_add(1) else{return 7}; // MMSYSERR_NOMEM
+ if !p.space.lock().copy_out(phwo as u64,&h.to_le_bytes()){return 11}
+ st.next_handle=next;
+ st.wave_outs.insert(h,(ch,rate,bits));
+ 0
+}
+
+fn winmm_wave_out_write(p:&process::Process,hwo:u32,pwh:u32,cbwh:u32)->u32 {
+ let Some((ch,rate,bits))=p.windows32.lock().as_ref().and_then(|st|st.wave_outs.get(&hwo).copied()) else{return 5}; // MMSYSERR_INVALHANDLE
+ if pwh==0||cbwh<32{return 11}
+ let mut hdr=[0u8;32];
+ if !p.space.lock().copy_in(pwh as u64,&mut hdr){return 11}
+ let data_ptr=u32::from_le_bytes([hdr[0],hdr[1],hdr[2],hdr[3]]);
+ let len=u32::from_le_bytes([hdr[4],hdr[5],hdr[6],hdr[7]]);
+ let flags=u32::from_le_bytes([hdr[16],hdr[17],hdr[18],hdr[19]]);
+ if len>16*1024*1024||(len>0&&data_ptr==0){return 11}
+ if len>0 {
+  let Ok(raw)=crate::syscall::copy_in(p,data_ptr as u64,len as u64) else{return 11};
+  let mut samples=Vec::new();
+  match (bits,ch) {
+   (16,2)=>{
+    samples.reserve(raw.len()/2);
+    for c in raw.chunks_exact(2){samples.push(i16::from_le_bytes([c[0],c[1]]));}
+   }
+   (16,1)=>{
+    samples.reserve(raw.len());
+    for c in raw.chunks_exact(2){let s=i16::from_le_bytes([c[0],c[1]]);samples.push(s);samples.push(s);}
+   }
+   (8,2)=>{
+    samples.reserve(raw.len());
+    for &b in &raw{samples.push(((b as i16)-128)<<8);}
+   }
+   (8,1)=>{
+    samples.reserve(raw.len()*2);
+    for &b in &raw{let s=((b as i16)-128)<<8;samples.push(s);samples.push(s);}
+   }
+   _=>return 32,
+  }
+  if samples.len()>=2{let _=crate::drivers::hda::play_pcm(&samples,rate);}
+ }
+ let done=(flags&!16)|1; // clear WHDR_INQUEUE, set WHDR_DONE
+ let _=p.space.lock().copy_out((pwh+16) as u64,&done.to_le_bytes());
+ 0
+}
+
+fn winmm_wave_out_close(p:&process::Process,hwo:u32)->u32 {
+ if p.windows32.lock().as_mut().and_then(|st|st.wave_outs.remove(&hwo)).is_some(){0}else{5}
 }

@@ -15,11 +15,90 @@ use alloc::{
     sync::Arc,
     vec::Vec,
 };
+use core::sync::atomic::{AtomicU64, Ordering};
 use hkos_kernel::wayland::{
     DamageRect, WlInterface, WlObjectId, WlServer, WlShmPool, WlSurface, XdgToplevel,
 };
 
 pub const WAYLAND_SOCKET_PATH: &str = "/run/user/1000/wayland-0";
+
+const MAX_SURFACE_DIM: u32 = 4096;
+const MAX_PENDING_CLOSES: usize = 64;
+
+/// Bumped whenever a Wayland surface is committed, retitled, closed, or disconnected.
+pub static GENERATION: AtomicU64 = AtomicU64::new(0);
+static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WaylandSurfaceInfo {
+    pub conn_id: u64,
+    pub surface_id: u32,
+    pub title: String,
+    pub app_id: String,
+    pub width: u32,
+    pub height: u32,
+    pub generation: u64,
+}
+
+pub struct WaylandSurfaceEntry {
+    pub title: String,
+    pub app_id: String,
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u32>,
+    pub generation: u64,
+}
+
+/// Shared registry of committed Wayland client surfaces keyed by `(conn_id, surface_id)`.
+pub static WAYLAND_SURFACES: SpinLock<BTreeMap<(u64, u32), WaylandSurfaceEntry>> =
+    SpinLock::new(BTreeMap::new());
+static PENDING_CLOSES: SpinLock<VecDeque<(u64, u32)>> = SpinLock::new(VecDeque::new());
+
+fn bump_generation() -> u64 {
+    GENERATION.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
+}
+
+/// Return a snapshot of all currently committed Wayland surfaces.
+pub fn snapshot_surfaces() -> Vec<WaylandSurfaceInfo> {
+    WAYLAND_SURFACES
+        .lock()
+        .iter()
+        .map(|(&(conn_id, surface_id), e)| WaylandSurfaceInfo {
+            conn_id,
+            surface_id,
+            title: e.title.clone(),
+            app_id: e.app_id.clone(),
+            width: e.width,
+            height: e.height,
+            generation: e.generation,
+        })
+        .collect()
+}
+
+/// Read the latest committed `ARGB8888`/`XRGB8888` pixels of a Wayland surface under the registry lock.
+pub fn surface_pixels<F: FnOnce(&[u32], u32, u32)>(conn_id: u64, surface_id: u32, f: F) -> bool {
+    let map = WAYLAND_SURFACES.lock();
+    let Some(entry) = map.get(&(conn_id, surface_id)) else {
+        return false;
+    };
+    let expected = (entry.width as usize).saturating_mul(entry.height as usize);
+    if entry.width == 0 || entry.height == 0 || entry.pixels.len() < expected {
+        return false;
+    }
+    f(&entry.pixels[..expected], entry.width, entry.height);
+    true
+}
+
+/// Request closing a Wayland surface from the desktop shell.
+pub fn close_surface(conn_id: u64, surface_id: u32) {
+    if WAYLAND_SURFACES.lock().remove(&(conn_id, surface_id)).is_some() {
+        bump_generation();
+    }
+    let mut q = PENDING_CLOSES.lock();
+    if q.len() < MAX_PENDING_CLOSES && !q.contains(&(conn_id, surface_id)) {
+        q.push_back((conn_id, surface_id));
+    }
+}
 
 const GLOBAL_COMPOSITOR: u32 = 1;
 const GLOBAL_SHM: u32 = 2;
@@ -53,6 +132,7 @@ enum WireObject {
 }
 
 struct WaylandState {
+    conn_id: u64,
     server: WlServer,
     wire_objs: BTreeMap<u32, WireObject>,
     pool_fds: BTreeMap<WlObjectId, Handle>,
@@ -66,10 +146,11 @@ struct WaylandState {
 }
 
 impl WaylandState {
-    fn new() -> Self {
+    fn new(conn_id: u64) -> Self {
         let mut wire_objs = BTreeMap::new();
         wire_objs.insert(WL_DISPLAY_ID, WireObject::Display);
         Self {
+            conn_id,
             server: WlServer::new(),
             wire_objs,
             pool_fds: BTreeMap::new(),
@@ -313,6 +394,9 @@ impl WaylandState {
                 self.server.surfaces.remove(&surf_id);
                 self.pending_frames.remove(&surf_id);
                 self.surface_xdg.remove(&surf_id);
+                if WAYLAND_SURFACES.lock().remove(&(self.conn_id, obj_id)).is_some() {
+                    bump_generation();
+                }
                 emit_delete_id(out, obj_id);
             }
             1 => {
@@ -356,11 +440,31 @@ impl WaylandState {
                     None
                 };
 
-                // Touch the committed SHM buffer backing (memfd) if present.
+                // Copy the committed SHM buffer backing (memfd) into WAYLAND_SURFACES if present.
                 if let Some(buf_id) = committed_buf {
                     if let Some(buf) = self.server.buffers.get(&buf_id) {
                         if let Some(handle) = self.pool_fds.get(&buf.pool_id) {
-                            let _ = memfd_len(handle);
+                            if let Some(pixels) = read_shm_pixels(handle, buf) {
+                                let (title, app_id) = self
+                                    .server
+                                    .toplevels
+                                    .values()
+                                    .find(|tl| tl.surface_id == surf_id)
+                                    .map(|tl| (tl.title.clone(), tl.app_id.clone()))
+                                    .unwrap_or_default();
+                                let gen = bump_generation();
+                                WAYLAND_SURFACES.lock().insert(
+                                    (self.conn_id, obj_id),
+                                    WaylandSurfaceEntry {
+                                        title,
+                                        app_id,
+                                        width: buf.width,
+                                        height: buf.height,
+                                        pixels,
+                                        generation: gen,
+                                    },
+                                );
+                            }
                         }
                     }
                     if let Some(prev) = prev_buf {
@@ -368,6 +472,8 @@ impl WaylandState {
                             emit_buffer_release(out, prev.0);
                         }
                     }
+                } else if WAYLAND_SURFACES.lock().remove(&(self.conn_id, obj_id)).is_some() {
+                    bump_generation();
                 }
 
                 if let Some(cbs) = self.pending_frames.remove(&surf_id) {
@@ -483,14 +589,27 @@ impl WaylandState {
                 // xdg_toplevel::destroy()
                 self.wire_objs.remove(&obj_id);
                 self.server.objects.remove(&wl_id);
-                self.server.toplevels.remove(&wl_id);
+                if let Some(tl) = self.server.toplevels.remove(&wl_id) {
+                    if WAYLAND_SURFACES
+                        .lock()
+                        .remove(&(self.conn_id, tl.surface_id.0))
+                        .is_some()
+                    {
+                        bump_generation();
+                    }
+                }
                 emit_delete_id(out, obj_id);
             }
             2 => {
                 // xdg_toplevel::set_title(title: string)
                 if let Some(title) = read_string(payload, &mut off) {
                     if let Some(tl) = self.server.toplevels.get_mut(&wl_id) {
-                        tl.set_title(title);
+                        tl.set_title(title.clone());
+                        let surf_id = tl.surface_id.0;
+                        if let Some(entry) = WAYLAND_SURFACES.lock().get_mut(&(self.conn_id, surf_id)) {
+                            entry.title = title;
+                            entry.generation = bump_generation();
+                        }
                     }
                 }
             }
@@ -498,7 +617,12 @@ impl WaylandState {
                 // xdg_toplevel::set_app_id(app_id: string)
                 if let Some(app_id) = read_string(payload, &mut off) {
                     if let Some(tl) = self.server.toplevels.get_mut(&wl_id) {
-                        tl.set_app_id(app_id);
+                        tl.set_app_id(app_id.clone());
+                        let surf_id = tl.surface_id.0;
+                        if let Some(entry) = WAYLAND_SURFACES.lock().get_mut(&(self.conn_id, surf_id)) {
+                            entry.app_id = app_id;
+                            entry.generation = bump_generation();
+                        }
                     }
                 }
             }
@@ -516,6 +640,7 @@ impl WaylandState {
 
 /// Kernel-side Wayland connection state attached to an `AF_UNIX` client socket.
 pub struct WaylandConn {
+    conn_id: u64,
     rx: Arc<PipeEnd>,
     tx: Arc<PipeEnd>,
     rx_cmsg: CmsgQueue,
@@ -524,11 +649,13 @@ pub struct WaylandConn {
 
 impl WaylandConn {
     pub fn new(rx: Arc<PipeEnd>, tx: Arc<PipeEnd>, rx_cmsg: CmsgQueue) -> Arc<Self> {
+        let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
         Arc::new(Self {
+            conn_id,
             rx,
             tx,
             rx_cmsg,
-            state: SpinLock::new(WaylandState::new()),
+            state: SpinLock::new(WaylandState::new(conn_id)),
         })
     }
 
@@ -551,7 +678,22 @@ impl WaylandConn {
             }
         }
 
-        if incoming.is_empty() && cmsgs.is_empty() {
+        let mut close_surfs = Vec::new();
+        {
+            let mut q = PENDING_CLOSES.lock();
+            let mut i = 0;
+            while i < q.len() {
+                if q[i].0 == self.conn_id {
+                    if let Some((_, sid)) = q.remove(i) {
+                        close_surfs.push(sid);
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+        }
+
+        if incoming.is_empty() && cmsgs.is_empty() && close_surfs.is_empty() {
             return;
         }
 
@@ -561,6 +703,13 @@ impl WaylandConn {
             st.rx_buf.extend_from_slice(&incoming);
 
             let mut out = Vec::new();
+            for sid in close_surfs {
+                for tl in st.server.toplevels.values() {
+                    if tl.surface_id.0 == sid {
+                        emit_xdg_toplevel_close(&mut out, tl.id.0);
+                    }
+                }
+            }
             let mut consumed = 0usize;
             while st.rx_buf.len() - consumed >= 8 {
                 let hdr = &st.rx_buf[consumed..consumed + 8];
@@ -592,14 +741,52 @@ impl WaylandConn {
     }
 }
 
-fn memfd_len(h: &Handle) -> Option<usize> {
-    match &h.obj {
-        Object::File(f) => match &f.node.kind {
-            Kind::File(d) => Some(d.lock().bytes.len()),
-            Kind::Dir(_) => None,
-        },
-        _ => None,
+impl Drop for WaylandConn {
+    fn drop(&mut self) {
+        let mut map = WAYLAND_SURFACES.lock();
+        let before = map.len();
+        map.retain(|&(cid, _), _| cid != self.conn_id);
+        if map.len() != before {
+            bump_generation();
+        }
     }
+}
+
+fn read_shm_pixels(h: &Handle, buf: &hkos_kernel::wayland::WlBuffer) -> Option<Vec<u32>> {
+    if buf.format != WL_SHM_FORMAT_ARGB8888 && buf.format != WL_SHM_FORMAT_XRGB8888 {
+        return None;
+    }
+    if buf.width == 0 || buf.height == 0 || buf.width > MAX_SURFACE_DIM || buf.height > MAX_SURFACE_DIM {
+        return None;
+    }
+    let w = buf.width as usize;
+    let h_px = buf.height as usize;
+    let stride = buf.stride as usize;
+    let row_bytes = w.checked_mul(4)?;
+    if stride < row_bytes {
+        return None;
+    }
+    let Object::File(f) = &h.obj else { return None; };
+    let Kind::File(d) = &f.node.kind else { return None; };
+    let data = d.lock();
+    let bytes = &data.bytes;
+    let total_px = w.checked_mul(h_px)?;
+    let mut pixels = Vec::new();
+    pixels.try_reserve_exact(total_px).ok()?;
+    let opaque = buf.format == WL_SHM_FORMAT_XRGB8888;
+    for y in 0..h_px {
+        let row_off = buf.offset.checked_add(y.checked_mul(stride)?)?;
+        let row_end = row_off.checked_add(row_bytes)?;
+        if row_end > bytes.len() {
+            return None;
+        }
+        let row = &bytes[row_off..row_end];
+        for chunk in row.chunks_exact(4) {
+            let raw = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            pixels.push(if opaque { 0xFF00_0000 | (raw & 0x00FF_FFFF) } else { raw });
+        }
+    }
+    Some(pixels)
 }
 
 fn read_u32(buf: &[u8], off: &mut usize) -> Option<u32> {
@@ -702,4 +889,8 @@ fn emit_xdg_toplevel_configure(out: &mut Vec<u8>, tl_id: u32, width: i32, height
     p.extend_from_slice(&height.to_le_bytes());
     push_wl_array(&mut p, states);
     push_msg(out, tl_id, 0, &p);
+}
+
+fn emit_xdg_toplevel_close(out: &mut Vec<u8>, tl_id: u32) {
+    push_msg(out, tl_id, 1, &[]);
 }

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-15T20:15:44Z",
+  "generated_at": "2026-12-15T22:54:12Z",
   "ticket_count": 27,
   "tickets": [
     {
@@ -12,8 +12,8 @@
       "status": "OPEN",
       "total_gap_records": 21,
       "status_breakdown": {
-        "BLOCKED_EXTERNAL": 8,
-        "PROTOTYPE_ONLY": 13
+        "PROTOTYPE_ONLY": 13,
+        "BLOCKED_EXTERNAL": 8
       },
       "implementation_files": [
         "kernel/src/pure/dx_compat.rs",
@@ -44,8 +44,8 @@
       "status": "OPEN",
       "total_gap_records": 66,
       "status_breakdown": {
-        "BLOCKED_EXTERNAL": 5,
-        "PROTOTYPE_ONLY": 61
+        "PROTOTYPE_ONLY": 61,
+        "BLOCKED_EXTERNAL": 5
       },
       "implementation_files": [
         "kernel/src/pure/dotnet_compat.rs"
@@ -134,9 +134,9 @@
       "architecture": "x86_64",
       "priority": "P1",
       "status": "OPEN",
-      "total_gap_records": 19,
+      "total_gap_records": 22,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 19
+        "IMPLEMENTED_PARTIAL": 22
       },
       "implementation_files": [
         "kernel/src/linux_tty.rs",
@@ -165,13 +165,14 @@
       "architecture": "x86_64",
       "priority": "P1",
       "status": "OPEN",
-      "total_gap_records": 51,
+      "total_gap_records": 53,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 15,
-        "PROTOTYPE_ONLY": 36
+        "PROTOTYPE_ONLY": 36,
+        "IMPLEMENTED_PARTIAL": 17
       },
       "implementation_files": [
         "kernel/src/linux_proc.rs",
+        "kernel/src/linux.rs",
         "kernel/src/pure/debpkg.rs",
         "kernel/src/pure/wayland.rs"
       ],
@@ -292,8 +293,8 @@
       "status": "OPEN",
       "total_gap_records": 17,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 12,
-        "UNIMPLEMENTED": 5
+        "UNIMPLEMENTED": 5,
+        "IMPLEMENTED_PARTIAL": 12
       },
       "implementation_files": [
         "kernel/src/windows_exports.rs",
@@ -413,9 +414,9 @@
       "architecture": "x86",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 115,
+      "total_gap_records": 137,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 115
+        "IMPLEMENTED_PARTIAL": 137
       },
       "implementation_files": [
         "kernel/src/windows32.rs"
@@ -499,9 +500,9 @@
       "architecture": "x86_64",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 506,
+      "total_gap_records": 512,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 506
+        "IMPLEMENTED_PARTIAL": 512
       },
       "implementation_files": [
         "kernel/src/pure/win_fmt.rs",
@@ -534,8 +535,7 @@
       "status": "OPEN",
       "total_gap_records": 15,
       "status_breakdown": {
-        "STUBBED": 1,
-        "IMPLEMENTED_PARTIAL": 14
+        "IMPLEMENTED_PARTIAL": 15
       },
       "implementation_files": [
         "kernel/src/windows_exports.rs",
@@ -545,11 +545,11 @@
         "kernel32!NtAllocateVirtualMemory [IMPLEMENTED_PARTIAL]",
         "kernel32!NtClose [IMPLEMENTED_PARTIAL]",
         "kernel32!NtCreateFile [IMPLEMENTED_PARTIAL]",
+        "kernel32!NtCreateThreadEx [IMPLEMENTED_PARTIAL]",
         "kernel32!NtFreeVirtualMemory [IMPLEMENTED_PARTIAL]",
         "kernel32!NtProtectVirtualMemory [IMPLEMENTED_PARTIAL]",
         "kernel32!NtQueryInformationProcess [IMPLEMENTED_PARTIAL]",
-        "kernel32!NtQuerySystemInformation [IMPLEMENTED_PARTIAL]",
-        "kernel32!NtReadFile [IMPLEMENTED_PARTIAL]"
+        "kernel32!NtQuerySystemInformation [IMPLEMENTED_PARTIAL]"
       ],
       "acceptance_criteria": [
         "Pass ABI and semantic behavior tests in QEMU (not host-only unit tests)",

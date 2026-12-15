@@ -416,5 +416,71 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_SNDCTL_DSP_SPEED",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "oss_dsp",
+    "symbol": "SNDCTL_DSP_SPEED",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::AudioDev::ioctl(SNDCTL_DSP_SPEED=0xC004_5002)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_SNDCTL_DSP_SETFMT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "oss_dsp",
+    "symbol": "SNDCTL_DSP_SETFMT",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::AudioDev::ioctl(SNDCTL_DSP_SETFMT=0xC004_5005)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_IOCTL_SNDCTL_DSP_CHANNELS",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "oss_dsp",
+    "symbol": "SNDCTL_DSP_CHANNELS",
+    "symbol_type": "linux_ioctl",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::AudioDev::ioctl(SNDCTL_DSP_CHANNELS=0xC004_5006)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]

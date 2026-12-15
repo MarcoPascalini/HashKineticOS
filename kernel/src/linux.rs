@@ -623,6 +623,7 @@ fn synthetic(path: &str) -> Option<Arc<fs::Node>> {
         "/etc/shells" => Some(fs::memory_file(b"/bin/sh\n".to_vec(), 0o444)),
         "/etc/hostname" => Some(fs::memory_file(b"hkos\n".to_vec(), 0o444)),
         "/dev/dri" => Some(fs::memory_dir(vec![(String::from("card0"), fs::memory_file(Vec::new(), 0o666))])),
+        "/dev/snd" => Some(fs::memory_dir(vec![(String::from("pcmC0D0p"), fs::memory_file(Vec::new(), 0o666))])),
         _ => None,
     }
 }
@@ -988,7 +989,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
                 return statx_fd(&p, a0 as u32 as u64, a4);
             }
             let path = if a2 & AT_SYMLINK_NOFOLLOW != 0 { path_at_nofollow(&p, a0, a1)? } else { path_at(&p, a0, a1)? };
-            let b = if path == "/dev/tty" || path == "/dev/console" { abi::statx_bytes(1, abi::S_IFCHR | 0o620, 0, 5, 0, 136 << 8, 0) } else if let Some(d) = dev_of(&path) { abi::statx_bytes(10 + d as u64, abi::S_IFCHR | 0o666, 0, 0, 0, dev_rdev(d), 0) } else if path == "/dev/dri/card0" { abi::statx_bytes(226, abi::S_IFCHR | 0o666, 0, 0, 0, 226 << 8, 0) } else if let Some((m, r, i)) = pty_path_stat(&path) { abi::statx_bytes(i, m, p.uid, 5, 0, r, 0) } else { statx_node(&lookup_node(&p, &path)?) };
+            let b = if path == "/dev/tty" || path == "/dev/console" { abi::statx_bytes(1, abi::S_IFCHR | 0o620, 0, 5, 0, 136 << 8, 0) } else if let Some(d) = dev_of(&path) { abi::statx_bytes(10 + d as u64, abi::S_IFCHR | 0o666, 0, 0, 0, dev_rdev(d), 0) } else if path == "/dev/dri/card0" { abi::statx_bytes(226, abi::S_IFCHR | 0o666, 0, 0, 0, 226 << 8, 0) } else if let Some((m, r, i)) = audio_path_stat(&path) { abi::statx_bytes(i, m, 0, 0, 0, r, 0) } else if let Some((m, r, i)) = pty_path_stat(&path) { abi::statx_bytes(i, m, p.uid, 5, 0, r, 0) } else { statx_node(&lookup_node(&p, &path)?) };
             copy_out(&p, a4, &b)?; Ok(0)
         }
         95 => Ok(with(&p, |s| { let old = s.umask; s.umask = (a0 as u16) & 0o777; old as u64 })),
@@ -2166,6 +2167,114 @@ impl crate::linux_tty::Special for DrmCard {
     fn as_any(&self) -> &dyn core::any::Any { self }
 }
 
+const SNDCTL_DSP_SPEED: u32 = 0xC004_5002;
+const SNDCTL_DSP_SETFMT: u32 = 0xC004_5005;
+const SNDCTL_DSP_CHANNELS: u32 = 0xC004_5006;
+const AFMT_S16_LE: u32 = 0x0000_0010;
+
+struct AudioState {
+    sample_rate: u32,
+    channels: u32,
+    format: u32,
+}
+
+/// Virtual Linux PCM audio device (`/dev/dsp` OSS and `/dev/snd/pcmC0D0p`).
+struct AudioDev {
+    nonblock: AtomicBool,
+    is_alsa: bool,
+    state: crate::sync::SpinLock<AudioState>,
+}
+
+impl AudioDev {
+    fn new(is_alsa: bool, nonblock: bool) -> Self {
+        Self {
+            nonblock: AtomicBool::new(nonblock),
+            is_alsa,
+            state: crate::sync::SpinLock::new(AudioState {
+                sample_rate: 48_000,
+                channels: 2,
+                format: AFMT_S16_LE,
+            }),
+        }
+    }
+}
+
+impl crate::linux_tty::Special for AudioDev {
+    fn read(&self, _p: &Process, _max: usize) -> Result<Vec<u8>, i64> { Err(EINVAL) }
+    fn write(&self, _p: &Process, data: &[u8]) -> Result<u64, i64> {
+        let (rate, channels) = {
+            let st = self.state.lock();
+            (st.sample_rate, st.channels)
+        };
+        let (samples, consumed) = if channels == 1 {
+            let frames = data.len() / 2;
+            if frames == 0 { return Ok(0); }
+            let mut out = Vec::with_capacity(frames * 2);
+            for chunk in data[..frames * 2].chunks_exact(2) {
+                let s = i16::from_le_bytes([chunk[0], chunk[1]]);
+                out.push(s);
+                out.push(s);
+            }
+            (out, (frames * 2) as u64)
+        } else {
+            let frames = data.len() / 4;
+            if frames == 0 { return Ok(0); }
+            let mut out = Vec::with_capacity(frames * 2);
+            for chunk in data[..frames * 4].chunks_exact(2) {
+                out.push(i16::from_le_bytes([chunk[0], chunk[1]]));
+            }
+            (out, (frames * 4) as u64)
+        };
+        if crate::drivers::hda::pcm_ready() && !crate::drivers::hda::play_pcm(&samples, rate) {
+            return Err(-5); // EIO
+        }
+        Ok(consumed)
+    }
+    fn ready(&self, _p: &Process) -> (bool, bool, bool) { (false, true, false) }
+    fn nonblock(&self) -> &AtomicBool { &self.nonblock }
+    fn stat(&self) -> (u32, u64, u64) {
+        if self.is_alsa { (abi::S_IFCHR | 0o666, (116 << 8) | 16, 1160) }
+        else { (abi::S_IFCHR | 0o666, (14 << 8) | 3, 143) }
+    }
+    fn name(&self) -> String {
+        String::from(if self.is_alsa { "/dev/snd/pcmC0D0p" } else { "/dev/dsp" })
+    }
+    fn ioctl(&self, p: &Process, req: u64, arg: u64) -> Result<u64, i64> {
+        let buf = copy_in(p, arg, 4)?;
+        let val = u32::from_le_bytes(buf[..4].try_into().unwrap());
+        let out = match req as u32 {
+            SNDCTL_DSP_SETFMT => {
+                let mut st = self.state.lock();
+                if val != 0 { st.format = AFMT_S16_LE; }
+                st.format
+            }
+            SNDCTL_DSP_SPEED => {
+                let mut st = self.state.lock();
+                if val > 0 { st.sample_rate = val.clamp(4_000, 192_000); }
+                st.sample_rate
+            }
+            SNDCTL_DSP_CHANNELS => {
+                let mut st = self.state.lock();
+                if val > 0 { st.channels = if val == 1 { 1 } else { 2 }; }
+                st.channels
+            }
+            _ => return Err(ENOTTY),
+        };
+        copy_out(p, arg, &out.to_le_bytes())?;
+        Ok(0)
+    }
+    fn as_any(&self) -> &dyn core::any::Any { self }
+}
+
+/// `/dev/dsp` (OSS) and `/dev/snd/pcmC0D0p` (ALSA): (mode, rdev, inode).
+fn audio_path_stat(path: &str) -> Option<(u32, u64, u64)> {
+    match path {
+        "/dev/dsp" => Some((abi::S_IFCHR | 0o666, (14 << 8) | 3, 143)),
+        "/dev/snd/pcmC0D0p" => Some((abi::S_IFCHR | 0o666, (116 << 8) | 16, 1160)),
+        _ => None,
+    }
+}
+
 /// /dev/ptmx, /dev/pts/N: (mode, rdev, inode).
 fn pty_path_stat(path: &str) -> Option<(u32, u64, u64)> {
     if path == "/dev/ptmx" || path == "/dev/pts/ptmx" { return Some((0o20666, (5 << 8) | 2, 30)); }
@@ -2204,6 +2313,7 @@ fn open(p: &Process, dirfd: u64, pathp: u64, flags: u64, mode: u64) -> Result<u6
     if path == "/dev/console" { return insert(Object::Console, tty_rights); }
     if let Some(d) = dev_of(&path) { return insert(Object::Dev(d), tty_rights); }
     if path == "/dev/dri/card0" { return insert(Object::Special(Arc::new(DrmCard::new(flags & 0x800 != 0))), tty_rights); }
+    if audio_path_stat(&path).is_some() { return insert(Object::Special(Arc::new(AudioDev::new(path == "/dev/snd/pcmC0D0p", flags & 0x800 != 0))), tty_rights); }
     if path == "/dev/ptmx" || path == "/dev/pts/ptmx" { let m = crate::linux_tty::open_master(flags & 0x800 != 0)?; crate::kprintln!("HKOS_LINUX_PTY pid={} open pts={}", p.pid, m.pty.index); return insert(Object::Special(m), RIGHT_READ | RIGHT_WRITE); }
     if let Some(i) = crate::linux_tty::pty_index(&path) { let s = crate::linux_tty::open_slave(p, i, flags & 0x100 != 0, flags & 0x800 != 0)?; return insert(Object::Special(s), tty_rights); }
     let write = flags & (WRONLY | RDWR) != 0;
@@ -2235,6 +2345,7 @@ fn stat_path_bytes(p: &Process, path: &str) -> Result<[u8; 144], i64> {
     if path == "/dev/tty" || path == "/dev/console" { return Ok(console_stat()); }
     if let Some(d) = dev_of(path) { return Ok(dev_stat(d)); }
     if path == "/dev/dri/card0" { return Ok(abi::stat_bytes(226, abi::S_IFCHR | 0o666, 0, 0, 0, 226 << 8, 0)); }
+    if let Some((m, r, i)) = audio_path_stat(path) { return Ok(abi::stat_bytes(i, m, 0, 0, 0, r, 0)); }
     if let Some((m, r, i)) = pty_path_stat(path) { return Ok(abi::stat_bytes(i, m, p.uid, 5, 0, r, 0)); }
     let n = lookup_node(p, path)?; Ok(file_stat(&n))
 }
@@ -2318,7 +2429,7 @@ fn statx_fd(p: &Process, fd: u64, out: u64) -> Result<u64, i64> {
 fn access(p: &Process, path: &str, mode: u64) -> Result<u64, i64> {
     let mode = mode as u32 as u64;
     if mode & !7 != 0 { return Err(EINVAL); }
-    if dev_of(path).is_some() || path == "/dev/tty" || path == "/dev/console" || path == "/dev/dri/card0" || pty_path_stat(path).is_some() { return if mode & 1 != 0 { Err(EACCES) } else { Ok(0) }; }
+    if dev_of(path).is_some() || path == "/dev/tty" || path == "/dev/console" || path == "/dev/dri/card0" || audio_path_stat(path).is_some() || pty_path_stat(path).is_some() { return if mode & 1 != 0 { Err(EACCES) } else { Ok(0) }; }
     if crate::linux_proc::is_proc(path) || crate::linux_proc::is_sys(path) || synthetic(path).is_some() { lookup_node(p, path)?; return if mode & 2 != 0 { Err(EACCES) } else { Ok(0) }; }
     if mode == 0 { fs::stat_as(path, p.uid, p.gid).map_err(|e| e.errno())?; return Ok(0); }
     fs::access(path, p.uid, p.gid, mode as u16).map_err(|e| if e.errno() == ENOENT { ENOENT } else { EACCES })?; Ok(0)

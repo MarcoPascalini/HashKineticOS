@@ -46,6 +46,8 @@ enum WaitObject { Thread { tid: u64, code: Option<u32> }, Event { manual: bool, 
 struct RegValue { ty: u32, data: Vec<u8> }
 struct RegKey { values: BTreeMap<String, RegValue> }
 struct Fiber { data: u64, _entry: u64 }
+#[derive(Clone, Copy)]
+struct WaveOutStream { channels: u16, sample_rate: u32, bits_per_sample: u16 }
 
 pub struct State {
     libraries: Vec<Library>,
@@ -104,6 +106,9 @@ pub struct State {
     /// Per-process COM class-factory registry: cookie -> (CLSID, factory pUnk, flags).
     com_classes: BTreeMap<u64, ([u8; 16], u64, u32)>,
     next_com_cookie: u32,
+    /// Open winmm waveOut handles.
+    wave_outs: BTreeMap<u64, WaveOutStream>,
+    next_wave_out: u64,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -316,7 +321,8 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         tls_callbacks, next_tls_index: 1, com_init: BTreeMap::new(),
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
-        hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1 }))
+        hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1,
+        wave_outs: BTreeMap::new(), next_wave_out: 0x6000_0000 }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -561,15 +567,38 @@ pub(crate) fn stop(p: Arc<Process>, why: &str) -> ! {
 // ---- Groups and dynamic binding ------------------------------------------------------------------
 
 include!("windows_exports.rs");
+fn resolve_apiset(d: &str) -> Option<&'static str> {
+    let rest = d.strip_prefix("api-ms-win-").or_else(|| d.strip_prefix("ext-ms-win-"))?;
+    Some(if rest.starts_with("crt-") {
+        "msvcrt"
+    } else if rest.starts_with("ntuser-") || rest.starts_with("rtcore-ntuser-") || rest.starts_with("ui-") || rest.starts_with("downlevel-user32-") {
+        "user32"
+    } else if rest.starts_with("gdi-") || rest.starts_with("downlevel-gdi32-") {
+        "gdi32"
+    } else if rest.starts_with("winsock-") {
+        "ws2_32"
+    } else if rest.starts_with("mm-") {
+        "winmm"
+    } else {
+        "kernel32"
+    })
+}
 pub(crate) fn group(dll: &str) -> Option<&'static str> {
-    let lower = dll.to_ascii_lowercase();
+    let lower = dll.rsplit(['\\', '/']).next().unwrap_or(dll).to_ascii_lowercase();
     let d = lower.trim_end_matches(".dll");
-    Some(match d { "kernel32" | "kernelbase" | "ntdll" | "advapi32" | "bcrypt" | "ole32" | "combase" => "kernel32", "user32" => "user32", "gdi32" => "gdi32", "ws2_32" | "wsock32" => "ws2_32", "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
-        _ if d.starts_with("api-ms-win-core-") || d.starts_with("api-ms-win-security-") => "kernel32", _ if d.starts_with("api-ms-win-crt-") => "msvcrt", _ => return None })
+    Some(match d {
+        "kernel32" | "kernelbase" | "ntdll" | "advapi32" | "bcrypt" | "ole32" | "combase" => "kernel32",
+        "user32" => "user32",
+        "gdi32" => "gdi32",
+        "ws2_32" | "wsock32" => "ws2_32",
+        "winmm" => "winmm",
+        "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
+        _ => return resolve_apiset(d),
+    })
 }
 pub(crate) fn implemented(group: &str, name: &str) -> bool { IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name) }
-fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, _ => 0x7FF4_0000_0000 }) }
-fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", _ => return None }) }
+fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, _ => 0x7FF4_0000_0000 }) }
+fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", _ => return None }) }
 fn dll_name(n: &str) -> String { let l = n.rsplit(['\\', '/']).next().unwrap_or(n).to_ascii_lowercase(); if l.contains('.') { l } else { format!("{}.dll", l) } }
 // Resolve already loaded modules without loading or searching the working directory.
 fn loaded_module(p: &Process, name: &str) -> Option<u64> {
@@ -1000,6 +1029,7 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("gdi32") => crate::win_user::gdi32(&p, f, &name, a),
         Some("msvcrt") => crate::win_crt::msvcrt(&p, f, &name, a),
         Some("ws2_32") => ws2_32(&p, f, &name, a),
+        Some("winmm") => winmm(&p, f, &name, a),
         _ => None,
     };
     match r { Some(r) => r, None => unimplemented(p, &dll, &name) }
@@ -3176,44 +3206,12 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "EncodePointer" | "DecodePointer" => Ok(a[0]),
         "InitializeSListHead" => { copy_out(p, a[0], &[0u8; 16])?; Ok(0) }
         "CreateThread" => {
-            if with(p, |s| s.loader_busy) { return fail(p, 170, 0); }
             let flags = arg(p, f, 4)? as u32; let out = arg(p, f, 5)?;
             if a[0] != 0 || flags != 0 { return fail(p, 120, 0); }
-            if a[1] > 16 * 1024 * 1024 || a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let size = (a[1].max(1024 * 1024) + 4095) & !4095;
-            // Reject invalid entry points before consuming a creation slot.
-            let executable = { let space = p.space.lock(); space.vmas.range(..=a[2]).next_back().is_some_and(|(_,v)| a[2] < v.end && v.prot & PROT_X != 0) };
-            if !executable { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let (peb, ret, handle) = match with(p, |s| {
-                if s.thread_creations >= 128 || s.events.len() + s.pending_threads >= 256 { return None; }
-                let h = s.next_event; s.next_event = h.checked_add(4).filter(|v| *v < 0x20000000)?;
-                s.thread_creations += 1; s.pending_threads += 1;
-                Some((s.teb + 4096, s.tbase + s.cap as u64 * 16, h))
-            }) { Some(v) => v, None => return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) };
-            // Reserve separate stack and TEB. Keep mappings until process teardown to avoid
-            // reclaiming a stack still in use by the scheduler on another CPU.
-            let allocation = (|| -> Result<(u64,u64), i64> {
-                let mut space = p.space.lock();
-                if !space.vmas.range(..=a[2]).next_back().is_some_and(|(_,v)| a[2] < v.end && v.prot & PROT_X != 0) { return Err(-22); }
-                let base = space.find_free(size + 8192).ok_or(ENOMEM)?;
-                let teb = base + size + 4096;
-                space.add_vma(base, size, PROT_R | PROT_W)?;
-                space.add_vma(teb, 4096, PROT_R | PROT_W)?;
-                let top = base + size; let rsp = top - 0x48;
-                let mut tib = [0u8; 0x68];
-                tib[..8].copy_from_slice(&u64::MAX.to_le_bytes());
-                tib[8..16].copy_from_slice(&top.to_le_bytes()); tib[16..24].copy_from_slice(&base.to_le_bytes());
-                tib[0x30..0x38].copy_from_slice(&teb.to_le_bytes()); tib[0x60..0x68].copy_from_slice(&peb.to_le_bytes());
-                if !space.copy_out(teb, &tib) || !space.copy_out(rsp, &ret.to_le_bytes()) { return Err(ENOMEM); }
-                Ok((teb,rsp))
-            })();
-            let (teb,rsp) = match allocation { Ok(v) => v, Err(e) => { with(p, |s| s.pending_threads -= 1); return fail(p, if e == -22 { ERROR_INVALID_PARAMETER } else { ERROR_NOT_ENOUGH_MEMORY }, 0); } };
-            let mut frame = sched::user_frame(a[2], rsp, 0, 0); frame.rcx = a[3];
-            match process::add_windows_thread_with(p, frame, teb, |tid| {
-                if out != 0 { put32(p, out, tid as u32)?; }
-                with(p, |s| { let object = Arc::new(crate::sync::SpinLock::new(WaitObject::Thread { tid, code: None })); s.pending_threads -= 1; s.events.insert(handle, object.clone()); s.worker_threads.insert(tid, object); });
-                Ok(())
-            }) { Ok(_) => Ok(handle), Err(_) => { with(p, |s| s.pending_threads -= 1); fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) } }
+            match create_win_thread(p, a[1], a[2], a[3], out, 0)? {
+                Ok(handle) => Ok(handle),
+                Err(werr) => fail(p, werr, 0),
+            }
         }
         "RtlCaptureContext" => { rtl_capture_context(p, f, a[0])?; Ok(0) }
         "RtlPcToFileHeader" => {
@@ -3679,6 +3677,22 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "NtTerminateProcess" => {
             if a[0] == u64::MAX || a[0] == 0 { exit(p.clone(), (a[1] & 0xffff_ffff) as i64) }
             else { Ok(STATUS_ACCESS_DENIED as u64) }
+        }
+        "NtCreateThreadEx" => {
+            if a[0] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            if a[3] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            let start = arg(p, f, 4)?;
+            let param = arg(p, f, 5)?;
+            let create_flags = arg(p, f, 6)? as u32;
+            let stack_commit = arg(p, f, 8)?;
+            let stack_reserve = arg(p, f, 9)?;
+            // Allow SKIP_THREAD_ATTACH (0x2) and HIDE_FROM_DEBUGGER (0x4); reject CREATE_SUSPENDED (0x1) and unknown flags.
+            if create_flags & !(0x2 | 0x4) != 0 { return Ok(STATUS_NOT_IMPLEMENTED as u64); }
+            let req_stack = if stack_commit > 0 { stack_commit } else { stack_reserve };
+            match create_win_thread(p, req_stack, start, param, 0, a[0])? {
+                Ok(_) => Ok(STATUS_SUCCESS as u64),
+                Err(werr) => Ok(win32_to_ntstatus(werr) as u64),
+            }
         }
         "NtAllocateVirtualMemory" => {
             if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
@@ -4381,6 +4395,147 @@ fn ws2_32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Optio
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
 // end exports
+
+// exports:winmm
+fn winmm(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    const MMSYSERR_NOERROR: u64 = 0;
+    const MMSYSERR_BADDEVICEID: u64 = 2;
+    const MMSYSERR_INVALHANDLE: u64 = 5;
+    const MMSYSERR_INVALPARAM: u64 = 11;
+    const WAVERR_BADFORMAT: u64 = 32;
+    const WAVERR_UNPREPARED: u64 = 34;
+    const WAVE_FORMAT_QUERY: u32 = 0x0001;
+    const WHDR_DONE: u32 = 0x0000_0001;
+    const WHDR_PREPARED: u32 = 0x0000_0002;
+    const WHDR_INQUEUE: u32 = 0x0000_0010;
+    Some((|| -> Result<u64, i64> { match name {
+        "timeGetTime" => Ok(crate::time::uptime_ms() & 0xffff_ffff),
+        "waveOutOpen" => {
+            let dev_id = a[1] as u32;
+            if dev_id != u32::MAX && dev_id != 0 { return Ok(MMSYSERR_BADDEVICEID); }
+            if a[2] == 0 { return Ok(MMSYSERR_INVALPARAM); }
+            let wfx = copy_in(p, a[2], 16)?;
+            let fmt_tag = u16::from_le_bytes([wfx[0], wfx[1]]);
+            let channels = u16::from_le_bytes([wfx[2], wfx[3]]);
+            let sample_rate = u32::from_le_bytes([wfx[4], wfx[5], wfx[6], wfx[7]]);
+            let bits_per_sample = u16::from_le_bytes([wfx[14], wfx[15]]);
+            if fmt_tag != 1 || !(1..=2).contains(&channels) || !(1000..=192_000).contains(&sample_rate) || !matches!(bits_per_sample, 8 | 16) {
+                return Ok(WAVERR_BADFORMAT);
+            }
+            let flags = arg(p, f, 5)? as u32;
+            if flags & WAVE_FORMAT_QUERY != 0 { return Ok(MMSYSERR_NOERROR); }
+            if a[0] == 0 { return Ok(MMSYSERR_INVALPARAM); }
+            let h = with(p, |s| {
+                let h = s.next_wave_out;
+                s.next_wave_out = h.wrapping_add(4);
+                s.wave_outs.insert(h, WaveOutStream { channels, sample_rate, bits_per_sample });
+                h
+            });
+            put64(p, a[0], h)?;
+            Ok(MMSYSERR_NOERROR)
+        }
+        "waveOutPrepareHeader" => {
+            if !with(p, |s| s.wave_outs.contains_key(&a[0])) { return Ok(MMSYSERR_INVALHANDLE); }
+            if a[1] == 0 || (a[2] as u32) < 48 { return Ok(MMSYSERR_INVALPARAM); }
+            let flags = get32(p, a[1] + 24)?;
+            put32(p, a[1] + 24, (flags | WHDR_PREPARED) & !WHDR_DONE)?;
+            Ok(MMSYSERR_NOERROR)
+        }
+        "waveOutWrite" => {
+            let Some(stream) = with(p, |s| s.wave_outs.get(&a[0]).copied()) else { return Ok(MMSYSERR_INVALHANDLE); };
+            if a[1] == 0 || (a[2] as u32) < 48 { return Ok(MMSYSERR_INVALPARAM); }
+            let hdr = copy_in(p, a[1], 48)?;
+            let data_ptr = u64::from_le_bytes(hdr[0..8].try_into().unwrap());
+            let buf_len = u32::from_le_bytes(hdr[8..12].try_into().unwrap()) as usize;
+            let flags = u32::from_le_bytes(hdr[24..28].try_into().unwrap());
+            if flags & WHDR_PREPARED == 0 { return Ok(WAVERR_UNPREPARED); }
+            if buf_len > 0 {
+                if data_ptr == 0 { return Ok(MMSYSERR_INVALPARAM); }
+                let len = buf_len.min(4 * 1024 * 1024);
+                let raw = copy_in(p, data_ptr, len as u64)?;
+                let samples: Vec<i16> = match (stream.channels, stream.bits_per_sample) {
+                    (2, 16) => raw.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect(),
+                    (1, 16) => raw.chunks_exact(2).flat_map(|c| { let v = i16::from_le_bytes([c[0], c[1]]); [v, v] }).collect(),
+                    (2, 8) => raw.iter().map(|&b| ((b as i16) - 128) << 8).collect(),
+                    (1, 8) => raw.iter().flat_map(|&b| { let v = ((b as i16) - 128) << 8; [v, v] }).collect(),
+                    _ => Vec::new(),
+                };
+                if samples.len() >= 2 {
+                    let _ = crate::drivers::hda::play_pcm(&samples, stream.sample_rate);
+                }
+            }
+            put32(p, a[1] + 24, (flags | WHDR_DONE) & !WHDR_INQUEUE)?;
+            Ok(MMSYSERR_NOERROR)
+        }
+        "waveOutUnprepareHeader" => {
+            if !with(p, |s| s.wave_outs.contains_key(&a[0])) { return Ok(MMSYSERR_INVALHANDLE); }
+            if a[1] == 0 || (a[2] as u32) < 48 { return Ok(MMSYSERR_INVALPARAM); }
+            let flags = get32(p, a[1] + 24)?;
+            put32(p, a[1] + 24, flags & !WHDR_PREPARED)?;
+            Ok(MMSYSERR_NOERROR)
+        }
+        "waveOutClose" => {
+            if with(p, |s| s.wave_outs.remove(&a[0]).is_some()) { Ok(MMSYSERR_NOERROR) }
+            else { Ok(MMSYSERR_INVALHANDLE) }
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+fn create_win_thread(p: &Arc<Process>, stack_size: u64, start: u64, param: u64, out_tid: u64, out_handle: u64) -> Result<Result<u64, u32>, i64> {
+    if with(p, |s| s.loader_busy) { return Ok(Err(170)); }
+    if stack_size > 16 * 1024 * 1024 || start == 0 { return Ok(Err(ERROR_INVALID_PARAMETER)); }
+    let size = (stack_size.max(1024 * 1024) + 4095) & !4095;
+    // Reject invalid entry points before consuming a creation slot.
+    let executable = { let space = p.space.lock(); space.vmas.range(..=start).next_back().is_some_and(|(_, v)| start < v.end && v.prot & PROT_X != 0) };
+    if !executable { return Ok(Err(ERROR_INVALID_PARAMETER)); }
+    let (peb, ret, handle) = match with(p, |s| {
+        if s.thread_creations >= 128 || s.events.len() + s.pending_threads >= 256 { return None; }
+        let h = s.next_event; s.next_event = h.checked_add(4).filter(|v| *v < 0x20000000)?;
+        s.thread_creations += 1; s.pending_threads += 1;
+        Some((s.teb + 4096, s.tbase + s.cap as u64 * 16, h))
+    }) { Some(v) => v, None => return Ok(Err(ERROR_NOT_ENOUGH_MEMORY)) };
+    // Reserve separate stack and TEB. Keep mappings until process teardown to avoid
+    // reclaiming a stack still in use by the scheduler on another CPU.
+    let allocation = (|| -> Result<(u64, u64), i64> {
+        let mut space = p.space.lock();
+        if !space.vmas.range(..=start).next_back().is_some_and(|(_, v)| start < v.end && v.prot & PROT_X != 0) { return Err(-22); }
+        let base = space.find_free(size + 8192).ok_or(ENOMEM)?;
+        let teb = base + size + 4096;
+        space.add_vma(base, size, PROT_R | PROT_W)?;
+        space.add_vma(teb, 4096, PROT_R | PROT_W)?;
+        let top = base + size; let rsp = top - 0x48;
+        let mut tib = [0u8; 0x68];
+        tib[..8].copy_from_slice(&u64::MAX.to_le_bytes());
+        tib[8..16].copy_from_slice(&top.to_le_bytes()); tib[16..24].copy_from_slice(&base.to_le_bytes());
+        tib[0x30..0x38].copy_from_slice(&teb.to_le_bytes()); tib[0x60..0x68].copy_from_slice(&peb.to_le_bytes());
+        if !space.copy_out(teb, &tib) || !space.copy_out(rsp, &ret.to_le_bytes()) { return Err(ENOMEM); }
+        Ok((teb, rsp))
+    })();
+    let (teb, rsp) = match allocation {
+        Ok(v) => v,
+        Err(e) => {
+            with(p, |s| s.pending_threads -= 1);
+            return Ok(Err(if e == -22 { ERROR_INVALID_PARAMETER } else { ERROR_NOT_ENOUGH_MEMORY }));
+        }
+    };
+    let mut frame = sched::user_frame(start, rsp, 0, 0); frame.rcx = param;
+    match process::add_windows_thread_with(p, frame, teb, |tid| {
+        if out_tid != 0 { put32(p, out_tid, tid as u32)?; }
+        if out_handle != 0 { put64(p, out_handle, handle)?; }
+        with(p, |s| {
+            let object = Arc::new(crate::sync::SpinLock::new(WaitObject::Thread { tid, code: None }));
+            s.pending_threads -= 1;
+            s.events.insert(handle, object.clone());
+            s.worker_threads.insert(tid, object);
+        });
+        Ok(())
+    }) {
+        Ok(_) => Ok(Ok(handle)),
+        Err(_) => { with(p, |s| s.pending_threads -= 1); Ok(Err(ERROR_NOT_ENOUGH_MEMORY)) }
+    }
+}
 
 fn unimplemented(p: Arc<Process>, dll: &str, name: &str) -> Result<u64, i64> {
     crate::kprintln!("HKOS_WIN_UNIMPLEMENTED pid={} {}!{}", p.pid, dll, name);
