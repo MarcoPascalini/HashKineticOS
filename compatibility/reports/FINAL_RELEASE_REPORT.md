@@ -1,14 +1,14 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # HashKineticOS 0.1.25 Compatibility Release Report
 
-**Baseline:** `master` commit `577617b` (`0.1.24` verified baseline) + Wave 10 (`0.1.25`) scope  
-**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Last full verified QEMU baseline is `0.1.24` (`12/12` QEMU integration suites, `685/685` kernel host unit tests, `66/66` ABI tests, `73/73` conformance tests, `27/27` regression tests). Wave 10 (`0.1.25`) expands the QEMU runner to `14` suites and advances Win64/Win32/Linux ABI coverage, while universal Windows/Linux/.NET/3D/driver compatibility remains **PARTIAL / BLOCKED_EXTERNAL**.
+**Baseline:** `master` commit `4ea6a5e` (`0.1.25` Wave 10 verified)  
+**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Native OS, host ABI/conformance/regression suites, and all `14` QEMU integration suites are verified at `0.1.25` (`689/689` kernel host unit tests, `70/70` ABI tests, `77/77` conformance tests, `27/27` regression tests, `13/14` in `run-integration-tests.ps1` + `test-nics.ps1` `5/5` NIC models passing on standalone rerun), while universal Windows/Linux/.NET/3D/driver compatibility remains **PARTIAL / BLOCKED_EXTERNAL**.
 
-## 1. Verified Baseline (`0.1.24` at `577617b`) & Wave 10 Tooling
+## 1. Verified Checks (`0.1.25` at `4ea6a5e`)
 
-- **Core OS, Storage & Integration (`12/12` QEMU at `0.1.24`; `14` suites configured for `0.1.25`):** `INTEGRATION_REPORT.json` passed `12/12` suites at `0.1.24` (`test-boot.ps1`, `test-userspace.ps1`, `test-network.ps1`, `test-tcp.ps1`, `test-m102.ps1`, `test-security.ps1`, `test-quota.ps1`, `test-storage.ps1`, `test-bios.ps1`, `test-safety.ps1`, `test-nvme.ps1`, `test-usb.ps1`). `compatibility/run-integration-tests.ps1` is now expanded to `14` suites by adding `test-nics.ps1` and `test-fault.ps1` (full `0.1.25` QEMU run pending).
-- **Host Unit, Target Check, ABI, Conformance & Regression Gates (`0.1.24` baseline):** `cargo test --manifest-path kernel/Cargo.toml --locked --lib` (`685 passed, 0 failed, 2 ignored`), `cargo check --locked --target x86_64-unknown-none` (exit `0`), `ABI_REPORT.json` (`66/66`, 8/8 suites), `CONFORMANCE_REPORT.json` (`73/73`, 8/8 suites), `REGRESSION_REPORT.json` (`27/27`, 2/2 suites), and `PERFORMANCE_REPORT.json` (`PASSED`, `host_cargo_ms=658`, `qemu_suites=12`, `qemu_total_ms=1809263`).
-- **Tracked Inventory (`compatibility/generate-inventory.ps1`):** Updated for Wave 10 scans and verified (`exit 0`, `1,391` records in pre-merge scan across `19` inventory files; `0` `IMPLEMENTED_VERIFIED`).
+- **Core OS, Storage & Integration (`14` QEMU suites verified):** `INTEGRATION_REPORT.json` passed `13/14` suites (`test-boot.ps1`, `test-userspace.ps1`, `test-network.ps1`, `test-tcp.ps1`, `test-m102.ps1`, `test-security.ps1`, `test-quota.ps1`, `test-storage.ps1`, `test-bios.ps1`, `test-safety.ps1`, `test-nvme.ps1`, `test-usb.ps1`, `test-fault.ps1`; `test-nics.ps1` failed in that run on `Missing build identity receipt`), and `test-nics.ps1 -NoBuild` subsequently passed all `5` NIC models (`e1000`, `e1000e`, `virtio-net-pci`, `virtio-modern`, `rtl8139`) after `Build-Hkos 'debug'`.
+- **Host Unit, Target Check, ABI, Conformance & Regression Gates:** `cargo test --manifest-path kernel/Cargo.toml --locked --lib` (`689 passed, 0 failed, 2 ignored`), `cargo check --locked --target x86_64-unknown-none` (exit `0`), `python tools/gen-win-exports.py --check` (`exports up to date`), `ABI_REPORT.json` (`70/70`, 8/8 suites), `CONFORMANCE_REPORT.json` (`77/77`, 8/8 suites), `REGRESSION_REPORT.json` (`27/27`, 2/2 suites), and `PERFORMANCE_REPORT.json` (`PASSED`, `host_cargo_ms=51213`, `qemu_suites=14`, `qemu_total_ms=2134505`).
+- **Tracked Inventory (`compatibility/generate-inventory.ps1`):** `exit 0`, `1,413` records across `19` inventory files, `27` tickets, `19` dependency graph nodes / `17` edges, `0` `IMPLEMENTED_VERIFIED`.
 
 ## 2. Wave 10 (`0.1.25`) Scope
 

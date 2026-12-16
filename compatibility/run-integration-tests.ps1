@@ -140,7 +140,6 @@ $overallExit = 0
 foreach ($spec in $suiteSpecs) {
     $scriptPath = Join-Path $RepoRoot $spec.script
     $useNoBuild = if ($spec.ContainsKey('no_build')) { [bool]$spec.no_build } else { $true }
-    $cmdArgs = if ($useNoBuild) { @('-NoBuild') } else { @() }
     $cmdLabel = if ($useNoBuild) {
         "pwsh -NoProfile -ExecutionPolicy Bypass -File $($spec.script) -NoBuild"
     } else {
@@ -148,7 +147,11 @@ foreach ($spec in $suiteSpecs) {
     }
     Write-Output "=== Running $($spec.script)$(if ($useNoBuild) { ' -NoBuild' }) ==="
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $output = & pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath @cmdArgs 2>&1
+    $output = if ($useNoBuild) {
+        & pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath -NoBuild 2>&1
+    } else {
+        & pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath 2>&1
+    }
     $exitCode = $LASTEXITCODE
     $sw.Stop()
     $output | ForEach-Object { Write-Output $_ }

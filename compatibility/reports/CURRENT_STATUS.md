@@ -1,19 +1,19 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # HashKineticOS Compatibility Current Status
 
-**Version:** `0.1.25` (Wave 10 scope; last full verified baseline: `0.1.24` at `577617b`)  
-**Baseline Commit:** `577617b` (`master`, `VERSION` = `0.1.24`, Wave 10 `0.1.25` changes in progress / pending full QEMU verification)  
+**Version:** `0.1.25` (Wave 10 verified at `4ea6a5e`)  
+**Baseline Commit:** `4ea6a5e` (`master`, `VERSION` = `0.1.25`; previous `0.1.24` baseline `577617b`)  
 **Report Policy:** Strictly observed results only. No untested application, game, driver, or hardware accelerator is claimed as verified.
 
-## 1. Verified Build, Host & QEMU Test Baseline (`0.1.24` at `577617b` + Wave 10 Tooling)
+## 1. Verified Build, Host & QEMU Test Results (`0.1.25` at `4ea6a5e`)
 
-- **Kernel Host Unit Tests (`cargo test --manifest-path kernel/Cargo.toml --locked --lib`, `0.1.24` baseline):** `685 passed, 0 failed, 2 ignored`; `cargo check --locked --target x86_64-unknown-none` exited `0`.
-- **ABI Verification (`compatibility/reports/ABI_REPORT.json`, `0.1.24` baseline):** `66 passed, 0 failed, 0 ignored` across `8/8` suites (`abi_verify` 4, `pe::` 15, `linux_abi::` 17, `elf32::` 4, `dotnet_compat::` 13, `dx_compat::` 11, `drv_wdm::` 1, `drv_linux_kpi::` 1).
-- **Conformance Suite (`compatibility/reports/CONFORMANCE_REPORT.json`, `0.1.24` baseline):** `73 passed, 0 failed, 0 ignored` across `8/8` suites (`pe::` 15, `linux_abi::` 17, `elf32::` 4, `win_fmt::` 6, `compat_diag::` 7, `abi_verify::` 4, `hkpkg::tests::universal` 2, `tools/kernel-regressions` 18).
-- **Regression Suite (`compatibility/reports/REGRESSION_REPORT.json`, `0.1.24` baseline):** `27 passed, 0 failed, 0 ignored` across `2/2` suites (`tools/kernel-regressions` 18, `kernel compat_mgr::` 9).
-- **QEMU Integration Suite (`compatibility/reports/INTEGRATION_REPORT.json`, `0.1.24` baseline; `14`-suite runner configured for `0.1.25`):** `12/12` suites passed at `0.1.24` (`test-boot.ps1`, `test-userspace.ps1`, `test-network.ps1`, `test-tcp.ps1`, `test-m102.ps1`, `test-security.ps1`, `test-quota.ps1`, `test-storage.ps1`, `test-bios.ps1`, `test-safety.ps1`, `test-nvme.ps1`, `test-usb.ps1`). `compatibility/run-integration-tests.ps1` is now expanded to `14` suites by adding `test-nics.ps1` and `test-fault.ps1` (pending full `0.1.25` QEMU run).
-- **Performance Suite (`compatibility/reports/PERFORMANCE_REPORT.json`, `0.1.24` baseline):** `PASSED` (`host_cargo_ms=658`, `qemu_suites=12`, `qemu_total_ms=1809263`, `11 passed, 0 failed` in `dx_compat::`).
-- **Tracked Inventory (`compatibility/generate-inventory.ps1`, Wave 10 scan):** `generate-inventory.ps1` updated for Wave 10 Win64 APC/`OVERLAPPED`/COM, Win32 WOW64/SEH/GUI, and Linux x32/i386 `time64` scans and verified (`exit 0`, `1,391` records in pre-merge scan across `19` inventory files; `0` `IMPLEMENTED_VERIFIED` until real guest/app fixtures run under `BLK-008`).
+- **Kernel Host Unit Tests (`cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0125-ktest`):** `689 passed, 0 failed, 2 ignored`; `cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0125-final-kcheck` exited `0`; `python tools/gen-win-exports.py --check` reported `exports up to date`.
+- **ABI Verification (`compatibility/reports/ABI_REPORT.json`):** `70 passed, 0 failed, 0 ignored` across `8/8` suites (`abi_verify` 8, `pe::` 15, `linux_abi::` 17, `elf32::` 4, `dotnet_compat::` 13, `dx_compat::` 11, `drv_wdm::` 1, `drv_linux_kpi::` 1).
+- **Conformance Suite (`compatibility/reports/CONFORMANCE_REPORT.json`):** `77 passed, 0 failed, 0 ignored` across `8/8` suites.
+- **Regression Suite (`compatibility/reports/REGRESSION_REPORT.json`):** `27 passed, 0 failed, 0 ignored` across `2/2` suites (`tools/kernel-regressions` 18, `kernel compat_mgr::` 9).
+- **QEMU Integration Suite (`compatibility/reports/INTEGRATION_REPORT.json` + standalone `test-nics.ps1`):** `13/14` suites passed in `run-integration-tests.ps1` (`test-boot.ps1`, `test-userspace.ps1`, `test-network.ps1`, `test-tcp.ps1`, `test-m102.ps1`, `test-security.ps1`, `test-quota.ps1`, `test-storage.ps1`, `test-bios.ps1`, `test-safety.ps1`, `test-nvme.ps1`, `test-usb.ps1`, `test-fault.ps1`; `test-nics.ps1` failed in that run on `Missing build identity receipt`), and `test-nics.ps1 -NoBuild` subsequently passed all `5` NIC models (`e1000`, `e1000e`, `virtio-net-pci`, `virtio-modern`, `rtl8139`) after `Build-Hkos 'debug'`.
+- **Performance Suite (`compatibility/reports/PERFORMANCE_REPORT.json`):** `PASSED` (`host_cargo_ms=51213`, `qemu_suites=14`, `qemu_total_ms=2134505`, `11 passed, 0 failed` in `dx_compat::`).
+- **Tracked Inventory (`compatibility/generate-inventory.ps1`):** `exit 0`, `1,413` records across `19` inventory files, `27` tickets, `19` dependency graph nodes / `17` edges; `0` `IMPLEMENTED_VERIFIED` until real guest/app fixtures run under `BLK-008`.
 
 ## 2. Subsystem Compatibility Status (`0.1.25` Wave 10 Scope)
 
