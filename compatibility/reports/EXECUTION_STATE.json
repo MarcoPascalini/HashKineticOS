@@ -1,19 +1,25 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.23",
-  "next_wave_version": "0.1.24",
-  "baseline_commit": "0b38c0f",
-  "phase": "0_1_23_VERIFIED_WAVE_9_0_1_24_IN_PROGRESS_WITH_EXTERNAL_BLOCKERS",
+  "version": "0.1.24",
+  "baseline_commit": "577617b",
+  "previous_version": "0.1.23",
+  "previous_commit": "0b38c0f",
+  "phase": "0_1_24_WAVE_9_VERIFIED_WITH_EXTERNAL_BLOCKERS",
   "verified_baseline_checks": {
+    "kernel_host_unit_tests": {"passed": 685, "failed": 0, "ignored": 2},
+    "kernel_target_check": {"target": "x86_64-unknown-none", "exit_code": 0},
     "abi_tests": {"passed": 66, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
     "conformance_tests": {"passed": 73, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
     "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_run": 2, "suites_passed": 2},
-    "qemu_integration_tests": {"suites_run": 10, "suites_passed": 10, "suites_failed": 0, "suites_skipped": 0, "wave9_configured_suites": 12},
+    "qemu_integration_tests": {"suites_run": 12, "suites_passed": 12, "suites_failed": 0, "suites_skipped": 0},
+    "performance_tests": {"status": "PASSED", "host_cargo_ms": 658, "qemu_suites": 12, "qemu_total_ms": 1809263},
     "inventory_summary": {
       "inventory_files": 19,
-      "total_records": 1421,
+      "total_records": 1389,
+      "release_blockers": 8,
+      "tickets": 27,
       "IMPLEMENTED_VERIFIED": 0,
-      "IMPLEMENTED_PARTIAL": 1262,
+      "IMPLEMENTED_PARTIAL": 1230,
       "PROTOTYPE_ONLY": 139,
       "STUBBED": 1,
       "BLOCKED_EXTERNAL": 13,
@@ -29,17 +35,17 @@
       "Win32 WOW64 exports expansion: ole32.dll, bcrypt.dll, opengl32.dll",
       "QEMU integration expansion to 12 suites (adding test-nvme.ps1 and test-usb.ps1)"
     ],
-    "verification_status": "PENDING_WAVE_9_RUN"
+    "verification_status": "VERIFIED_0_1_24"
   },
   "compatibility_gates": {
-    "abi_tests": "PASSED_HOST_UNIT (66/66 at 0.1.23)",
-    "conformance_tests": "PASSED_HOST_UNIT (73/73 at 0.1.23)",
-    "regression_tests": "PASSED_HOST_UNIT (27/27 at 0.1.23)",
-    "integration_tests": "PASSED_QEMU_TCG (10/10 at 0.1.23; 12-suite Wave 9 pending)",
+    "abi_tests": "PASSED_HOST_UNIT (66/66 at 0.1.24)",
+    "conformance_tests": "PASSED_HOST_UNIT (73/73 at 0.1.24)",
+    "regression_tests": "PASSED_HOST_UNIT (27/27 at 0.1.24)",
+    "integration_tests": "PASSED_QEMU_TCG (12/12 at 0.1.24)",
     "application_matrix": "UNVERIFIED_EXTERNAL_APPS (BLK-008)",
     "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD (BLK-004)",
     "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED (BLK-006, BLK-007)",
     "dotnet_runtime": "BLOCKED_EXTERNAL_NO_CORECLR_PAL (BLK-005)",
-    "performance_benchmarks": "UNMEASURED_FOR_FOREIGN_WORKLOADS"
+    "performance_benchmarks": "PASSED_HOST_AND_QEMU_TIMING (host_cargo_ms=658, qemu_total_ms=1809263); UNMEASURED_FOR_FOREIGN_WORKLOADS"
   }
 }
