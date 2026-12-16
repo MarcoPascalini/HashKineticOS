@@ -308,11 +308,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_437",
+    "id": "LINUX64_SYS_437_OPENAT2",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_437",
+    "symbol": "openat2",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -320,7 +320,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(437)"
+      "linux::dispatch64(437:openat2)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -330,11 +330,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_436",
+    "id": "LINUX64_SYS_436_CLOSE_RANGE",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_436",
+    "symbol": "close_range",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -342,7 +342,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(436)"
+      "linux::dispatch64(436:close_range)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -3344,11 +3344,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_200",
+    "id": "LINUX64_SYS_200_TKILL",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_200",
+    "symbol": "tkill",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -3356,7 +3356,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(200)"
+      "linux::dispatch64(200:tkill)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -3366,11 +3366,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_234",
+    "id": "LINUX64_SYS_234_TGKILL",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_234",
+    "symbol": "tgkill",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -3378,7 +3378,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(234)"
+      "linux::dispatch64(234:tgkill)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

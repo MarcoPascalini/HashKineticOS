@@ -13,7 +13,8 @@ use alloc::{string::String, sync::Arc, vec, vec::Vec};
 use core::sync::atomic::{AtomicBool, Ordering};
 use hkos_kernel::linux_abi::{self as abi, at};
 
-const EACCES: i64 = -13; const ENOTTY: i64 = -25; const ESPIPE: i64 = -29; const ERANGE: i64 = -34; const ENODEV: i64 = -19;
+const EACCES: i64 = -13; const EXDEV: i64 = -18; const ENOTTY: i64 = -25; const ESPIPE: i64 = -29; const ERANGE: i64 = -34; const ENODEV: i64 = -19;
+const RESOLVE_NO_SYMLINKS: u64 = 0x04; const RESOLVE_BENEATH: u64 = 0x08; const RESOLVE_IN_ROOT: u64 = 0x10;
 const AT_FDCWD: i64 = -100; const AT_EMPTY_PATH: u64 = 0x1000;
 const STACK_SIZE: u64 = 8 << 20;
 const MAX_IO: u64 = 1 << 20;
@@ -394,6 +395,24 @@ pub fn spawn32(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Resul
     Ok(p.pid)
 }
 
+/// Translate an i386 syscall number to its layout-independent x86-64 equivalent.
+fn translate_i386_syscall(nr: u32) -> Option<u64> {
+    Some(match nr {
+        1 => 60, 3 => 0, 4 => 1, 6 => 3, 11 => 59, 20 => 39, 24 => 102, 41 => 32, 42 => 22,
+        47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 158 => 24, 168 => 7,
+        199 => 102, 200 => 104, 201 => 107, 202 => 108, 220 => 217, 221 => 72,
+        224 => 186, 238 => 200, 252 => 231, 258 => 218, 270 => 234,
+        291 => 253, 292 => 254, 293 => 255, 295 => 257,
+        322 => 283, 323 => 284, 327 => 289, 328 => 290, 331 => 293, 332 => 294,
+        355 => 318,
+        359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50, 364 => 288,
+        365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44, 370 => 46,
+        371 => 45, 372 => 47, 373 => 48,
+        383 => 332, 403 => 228,
+        424 => 424, 434 => 434, 436 => 436, 437 => 437,
+        _ => return None,
+    })
+}
 /// Only layout-independent i386 calls forward to x64; struct-bearing calls are translated here.
 fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
     if f.cs != crate::arch::gdt::USER_CS32 as u64 { return Err(ENOSYS); }
@@ -497,21 +516,7 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
         }
         _ => {}
     }
-    let n = match f.rax as u32 {
-        1 => 60, 3 => 0, 4 => 1, 6 => 3, 11 => 59, 20 => 39, 24 => 102, 41 => 32, 42 => 22,
-        47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 158 => 24, 168 => 7,
-        199 => 102, 200 => 104, 201 => 107, 202 => 108, 220 => 217, 221 => 72,
-        224 => 186, 252 => 231, 258 => 218,
-        291 => 253, 292 => 254, 293 => 255, 295 => 257,
-        322 => 283, 323 => 284, 327 => 289, 328 => 290, 331 => 293, 332 => 294,
-        355 => 318,
-        359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50, 364 => 288,
-        365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44, 370 => 46,
-        371 => 45, 372 => 47, 373 => 48,
-        383 => 332, 403 => 228,
-        424 => 424, 434 => 434,
-        _ => return Err(ENOSYS),
-    };
+    let n = translate_i386_syscall(f.rax as u32).ok_or(ENOSYS)?;
     let mut translated = *f;
     translated.rax = n;
     translated.rdi = a0; translated.rsi = a1; translated.rdx = a2;
@@ -589,22 +594,65 @@ const SHM_DIR: &str = "/tmp/.hkos-shm";
 /// Follow symbolic links (HKFS2 links and /proc links) in an absolute path; the last component only
 /// when `follow`. More than 40 links in one lookup is ELOOP, as on Linux.
 pub(crate) fn resolve(p: Option<&Process>, path: &str, follow: bool) -> Result<String, i64> {
-    let mut todo: Vec<String> = path.split('/').rev().filter(|c| !c.is_empty()).map(String::from).collect();
-    let mut cur: Vec<String> = Vec::new(); let mut hops = 0;
-    while let Some(c) = todo.pop() {
-        match c.as_str() { "." => continue, ".." => { cur.pop(); continue; } _ => {} }
-        cur.push(c);
-        if todo.is_empty() && !follow { break; }
-        let full = alloc::format!("/{}", cur.join("/"));
-        let target = if crate::linux_proc::is_proc(&full) {
+    resolve_with_flags("/", path, follow, 0, |full| {
+        if crate::linux_proc::is_proc(full) {
             match p {
-                Some(p) => crate::linux_proc::link(p, &full)?.filter(|t| t.starts_with('/')),
-                None => None,
+                Some(p) => Ok(crate::linux_proc::link(p, full)?.filter(|t| t.starts_with('/'))),
+                None => Ok(None),
             }
-        } else { fs::lookup(&full).ok().and_then(|n| n.link_target()) };
-        if let Some(t) = target {
-            hops += 1; if hops > 40 { return Err(ELOOP); }
-            cur.pop(); if t.starts_with('/') { cur.clear(); }
+        } else {
+            Ok(fs::lookup(full).ok().and_then(|n| n.link_target()))
+        }
+    })
+}
+
+/// Resolve `raw` relative to `base` while enforcing `openat2` `RESOLVE_*` flags.
+fn resolve_with_flags(
+    base: &str,
+    raw: &str,
+    follow_last: bool,
+    resolve_flags: u64,
+    mut lookup_link: impl FnMut(&str) -> Result<Option<String>, i64>,
+) -> Result<String, i64> {
+    if raw.is_empty() { return Err(ENOENT); }
+    let no_symlinks = resolve_flags & RESOLVE_NO_SYMLINKS != 0;
+    let beneath = resolve_flags & RESOLVE_BENEATH != 0;
+    let in_root = resolve_flags & RESOLVE_IN_ROOT != 0;
+    let base_parts: Vec<String> = base.split('/').filter(|c| !c.is_empty()).map(String::from).collect();
+    let min_depth = if in_root || beneath { base_parts.len() } else { 0 };
+    let mut cur: Vec<String> = if raw.starts_with('/') {
+        if beneath && !in_root { return Err(EXDEV); }
+        if in_root { base_parts.clone() } else { Vec::new() }
+    } else {
+        base_parts.clone()
+    };
+    let mut todo: Vec<String> = raw.split('/').rev().filter(|c| !c.is_empty()).map(String::from).collect();
+    let mut hops = 0;
+    while let Some(c) = todo.pop() {
+        match c.as_str() {
+            "." => continue,
+            ".." => {
+                if cur.len() <= min_depth {
+                    if beneath { return Err(EXDEV); }
+                } else {
+                    cur.pop();
+                }
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(c);
+        if todo.is_empty() && !follow_last && !no_symlinks { break; }
+        let full = alloc::format!("/{}", cur.join("/"));
+        if let Some(t) = lookup_link(&full)? {
+            if no_symlinks { return Err(ELOOP); }
+            hops += 1;
+            if hops > 40 { return Err(ELOOP); }
+            cur.pop();
+            if t.starts_with('/') {
+                if beneath && !in_root { return Err(EXDEV); }
+                if in_root { cur = base_parts.clone(); } else { cur.clear(); }
+            }
             todo.extend(t.split('/').rev().filter(|c| !c.is_empty()).map(String::from));
         }
     }
@@ -923,10 +971,10 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let mode = u64::from_le_bytes(raw[8..16].try_into().unwrap());
             let resolve = u64::from_le_bytes(raw[16..24].try_into().unwrap());
             if resolve & !0x3f != 0 { return Err(EINVAL); }
-            if resolve != 0 { return Err(ENOSYS); }
+            if resolve & !(RESOLVE_NO_SYMLINKS | RESOLVE_BENEATH | RESOLVE_IN_ROOT) != 0 { return Err(ENOSYS); }
             if mode & !0o7777 != 0 { return Err(EINVAL); }
             if mode != 0 && flags & (0x40 | 0x410000) == 0 { return Err(EINVAL); }
-            open(&p, a0, a1, flags, mode)
+            open_with_resolve(&p, a0, a1, flags, mode, resolve)
         }
         436 => { // close_range: bounded descriptor table, optional CLOEXEC.
             let first = a0 as u32; let last = a1 as u32;
@@ -2360,14 +2408,49 @@ pub(crate) fn signal_group(pgid: u64, sig: u32) -> Result<(), i64> {
 
 fn now_ms() -> u64 { crate::drivers::rtc::unix_now().unwrap_or(0) * 1000 + crate::time::uptime_ms() % 1000 }
 
+fn dirfd_base(p: &Process, dirfd: u64) -> Result<String, i64> {
+    if dirfd as i32 as i64 == AT_FDCWD {
+        return Ok(with(p, |s| s.cwd.clone()));
+    }
+    match p.handles.lock().get(dirfd as u32 as u64, 0)?.obj {
+        Object::File(f) if f.node.is_dir() => Ok(f.path.clone()),
+        Object::File(_) => Err(ENOTDIR),
+        _ => Err(EBADF),
+    }
+}
+
 fn open(p: &Process, dirfd: u64, pathp: u64, flags: u64, mode: u64) -> Result<u64, i64> {
+    open_with_resolve(p, dirfd, pathp, flags, mode, 0)
+}
+
+fn open_with_resolve(p: &Process, dirfd: u64, pathp: u64, flags: u64, mode: u64, resolve_flags: u64) -> Result<u64, i64> {
     const WRONLY: u64 = 1; const RDWR: u64 = 2; const CREAT: u64 = 0x40; const EXCL: u64 = 0x80; const TRUNC: u64 = 0x200; const APPEND: u64 = 0x400; const DIRECTORY: u64 = 0x10000;
     const NOFOLLOW: u64 = 0x20000;
-    let raw = path_at_raw(p, dirfd, pathp)?;
-    if let Some(n) = fd_alias(p, &raw) { // reopen an open descriptor (bash process substitution, /dev/stdout)
-        let fd = { let mut t = p.handles.lock(); let h = t.get(n, 0).map_err(|_| ENOENT)?; t.insert(h)? }; with(p, |s| s.cloexec(fd, flags & 0x80000 != 0)); return Ok(fd);
+    let raw = user_cstr(p, pathp)?;
+    if raw.is_empty() { return Err(ENOENT); }
+    let base = if !raw.starts_with('/') || resolve_flags & (RESOLVE_BENEATH | RESOLVE_IN_ROOT) != 0 {
+        dirfd_base(p, dirfd)?
+    } else {
+        String::from("/")
+    };
+    if resolve_flags == 0 {
+        let joined = abi::join_path(&base, &raw).ok_or(ENOENT)?;
+        if let Some(n) = fd_alias(p, &joined) { // reopen an open descriptor (bash process substitution, /dev/stdout)
+            let fd = { let mut t = p.handles.lock(); let h = t.get(n, 0).map_err(|_| ENOENT)?; t.insert(h)? }; with(p, |s| s.cloexec(fd, flags & 0x80000 != 0)); return Ok(fd);
+        }
     }
-    let path = resolve(Some(p), &raw, flags & NOFOLLOW == 0 || flags & CREAT != 0 && flags & EXCL != 0)?;
+    let follow_last = flags & NOFOLLOW == 0 || flags & CREAT != 0 && flags & EXCL != 0;
+    let mut path = resolve_with_flags(&base, &raw, follow_last, resolve_flags, |full| {
+        if crate::linux_proc::is_proc(full) {
+            Ok(crate::linux_proc::link(p, full)?.filter(|t| t.starts_with('/')))
+        } else {
+            Ok(fs::lookup(full).ok().and_then(|n| n.link_target()))
+        }
+    })?;
+    if path == "/dev/shm" || path.starts_with("/dev/shm/") {
+        fs::mkdir_p_system(SHM_DIR, false);
+        path = alloc::format!("{}{}", SHM_DIR, &path[8..]);
+    }
     let insert = |obj: Object, rights: u32| -> Result<u64, i64> { let fd = p.handles.lock().insert(Handle { obj, rights: rights | RIGHT_DUP | RIGHT_TRANSFER })?; with(p, |s| s.cloexec(fd, flags & 0x80000 != 0)); Ok(fd) };
     let tty_rights = match flags & 3 { 0 => RIGHT_READ, 1 => RIGHT_WRITE, 2 => RIGHT_READ | RIGHT_WRITE, _ => return Err(EINVAL) };
     if path == "/dev/tty" {
@@ -3114,5 +3197,98 @@ pub(crate) fn fstat_selftest() -> bool {
     process::discard_unstarted(&proc);
     crate::kprintln!("{}", if ok { "HKOS_LINUX_FSTAT_OK" } else { "HKOS_LINUX_FSTAT_ERROR" });
     ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mock_links(full: &str) -> Result<Option<String>, i64> {
+        Ok(match full {
+            "/sandbox/sym_rel" => Some(String::from("sub/file")),
+            "/sandbox/dir_sym" => Some(String::from("sub")),
+            "/sandbox/sym_abs" => Some(String::from("/etc/passwd")),
+            "/sandbox/sym_abs_inside" => Some(String::from("/inside")),
+            "/sandbox/sym_esc" => Some(String::from("../../etc/passwd")),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn openat2_resolve_no_symlinks_rejects_links_with_eloop() {
+        assert_eq!(
+            resolve_with_flags("/sandbox", "dir_sym/file", true, RESOLVE_NO_SYMLINKS, mock_links),
+            Err(ELOOP)
+        );
+        assert_eq!(
+            resolve_with_flags("/sandbox", "sym_rel", false, RESOLVE_NO_SYMLINKS, mock_links),
+            Err(ELOOP)
+        );
+        assert_eq!(
+            resolve_with_flags("/sandbox", "sub/file", true, RESOLVE_NO_SYMLINKS, mock_links),
+            Ok(String::from("/sandbox/sub/file"))
+        );
+    }
+
+    #[test]
+    fn openat2_resolve_beneath_rejects_escapes_with_exdev() {
+        assert_eq!(
+            resolve_with_flags("/sandbox", "/etc/passwd", true, RESOLVE_BENEATH, mock_links),
+            Err(EXDEV)
+        );
+        assert_eq!(
+            resolve_with_flags("/sandbox", "../etc/passwd", true, RESOLVE_BENEATH, mock_links),
+            Err(EXDEV)
+        );
+        assert_eq!(
+            resolve_with_flags("/sandbox", "sub/../../etc", true, RESOLVE_BENEATH, mock_links),
+            Err(EXDEV)
+        );
+        assert_eq!(
+            resolve_with_flags("/sandbox", "sym_abs", true, RESOLVE_BENEATH, mock_links),
+            Err(EXDEV)
+        );
+        assert_eq!(
+            resolve_with_flags("/sandbox", "sym_esc", true, RESOLVE_BENEATH, mock_links),
+            Err(EXDEV)
+        );
+        assert_eq!(
+            resolve_with_flags("/sandbox", "sub/../file", true, RESOLVE_BENEATH, mock_links),
+            Ok(String::from("/sandbox/file"))
+        );
+        assert_eq!(
+            resolve_with_flags("/sandbox", "sym_rel", true, RESOLVE_BENEATH, mock_links),
+            Ok(String::from("/sandbox/sub/file"))
+        );
+    }
+
+    #[test]
+    fn openat2_resolve_in_root_reroots_and_clamps_dotdot() {
+        assert_eq!(
+            resolve_with_flags("/sandbox", "/etc/passwd", true, RESOLVE_IN_ROOT, mock_links),
+            Ok(String::from("/sandbox/etc/passwd"))
+        );
+        assert_eq!(
+            resolve_with_flags("/sandbox", "/../../etc/passwd", true, RESOLVE_IN_ROOT, mock_links),
+            Ok(String::from("/sandbox/etc/passwd"))
+        );
+        assert_eq!(
+            resolve_with_flags("/sandbox", "../etc", true, RESOLVE_IN_ROOT, mock_links),
+            Ok(String::from("/sandbox/etc"))
+        );
+        assert_eq!(
+            resolve_with_flags("/sandbox", "sym_abs_inside", true, RESOLVE_IN_ROOT, mock_links),
+            Ok(String::from("/sandbox/inside"))
+        );
+    }
+
+    #[test]
+    fn dispatch32_maps_thread_and_openat2_syscalls() {
+        assert_eq!(translate_i386_syscall(224), Some(186)); // gettid
+        assert_eq!(translate_i386_syscall(238), Some(200)); // tkill
+        assert_eq!(translate_i386_syscall(270), Some(234)); // tgkill
+        assert_eq!(translate_i386_syscall(436), Some(436)); // close_range
+        assert_eq!(translate_i386_syscall(437), Some(437)); // openat2
+    }
 }
 

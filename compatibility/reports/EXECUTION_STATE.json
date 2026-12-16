@@ -1,29 +1,41 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.19",
-  "baseline_commit": "f28e004",
-  "phase": "0_1_19_COMPATIBILITY_AND_INTEGRATION_VERIFIED_WITH_EXTERNAL_BLOCKERS",
+  "version": "0.1.23",
+  "next_wave_version": "0.1.24",
+  "baseline_commit": "0b38c0f",
+  "phase": "0_1_23_VERIFIED_WAVE_9_0_1_24_IN_PROGRESS_WITH_EXTERNAL_BLOCKERS",
   "verified_baseline_checks": {
     "abi_tests": {"passed": 66, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
     "conformance_tests": {"passed": 73, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
     "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_run": 2, "suites_passed": 2},
-    "qemu_integration_tests": {"suites_run": 4, "suites_passed": 4, "suites_failed": 0, "suites_skipped": 0},
+    "qemu_integration_tests": {"suites_run": 10, "suites_passed": 10, "suites_failed": 0, "suites_skipped": 0, "wave9_configured_suites": 12},
     "inventory_summary": {
       "inventory_files": 19,
-      "total_records": 1306,
+      "total_records": 1421,
       "IMPLEMENTED_VERIFIED": 0,
-      "IMPLEMENTED_PARTIAL": 1116,
+      "IMPLEMENTED_PARTIAL": 1262,
       "PROTOTYPE_ONLY": 139,
-      "STUBBED": 11,
+      "STUBBED": 1,
       "BLOCKED_EXTERNAL": 13,
-      "UNIMPLEMENTED": 27
+      "UNIMPLEMENTED": 6
     }
   },
+  "wave9_scope": {
+    "version": "0.1.24",
+    "items": [
+      "AUD-011: hybrid BIOS+UEFI ISO support in build-iso.ps1",
+      "AUD-013: Linux openat2 resolve flags (RESOLVE_NO_SYMLINKS, RESOLVE_BENEATH, RESOLVE_IN_ROOT) and i386 dispatch32 mappings (gettid, tkill, tgkill, close_range, openat2)",
+      "Win64 exports expansion: bcrypt.dll, version.dll, dxgi.dll, d3d11.dll",
+      "Win32 WOW64 exports expansion: ole32.dll, bcrypt.dll, opengl32.dll",
+      "QEMU integration expansion to 12 suites (adding test-nvme.ps1 and test-usb.ps1)"
+    ],
+    "verification_status": "PENDING_WAVE_9_RUN"
+  },
   "compatibility_gates": {
-    "abi_tests": "PASSED_HOST_UNIT (66/66)",
-    "conformance_tests": "PASSED_HOST_UNIT (73/73)",
-    "regression_tests": "PASSED_HOST_UNIT (27/27)",
-    "integration_tests": "PASSED_QEMU_TCG (4/4)",
+    "abi_tests": "PASSED_HOST_UNIT (66/66 at 0.1.23)",
+    "conformance_tests": "PASSED_HOST_UNIT (73/73 at 0.1.23)",
+    "regression_tests": "PASSED_HOST_UNIT (27/27 at 0.1.23)",
+    "integration_tests": "PASSED_QEMU_TCG (10/10 at 0.1.23; 12-suite Wave 9 pending)",
     "application_matrix": "UNVERIFIED_EXTERNAL_APPS (BLK-008)",
     "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD (BLK-004)",
     "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED (BLK-006, BLK-007)",

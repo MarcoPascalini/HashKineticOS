@@ -34,6 +34,7 @@ pub(crate) const ERROR_FILE_EXISTS: u32 = 80; pub(crate) const ERROR_INVALID_PAR
 const WAIT_IO_COMPLETION: u64 = 0xC0;
 pub(crate) const ERROR_MOD_NOT_FOUND: u32 = 126; pub(crate) const ERROR_PROC_NOT_FOUND: u32 = 127; pub(crate) const ERROR_ALREADY_EXISTS: u32 = 183;
 pub(crate) const ERROR_ENVVAR_NOT_FOUND: u32 = 203; pub(crate) const ERROR_DIR_NOT_EMPTY: u32 = 145;
+pub(crate) const ERROR_RESOURCE_DATA_NOT_FOUND: u32 = 1812;
 
 /// Program state finished after a sequence of callbacks into the program.
 pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64 } }
@@ -603,13 +604,16 @@ pub(crate) fn group(dll: &str) -> Option<&'static str> {
         "winmm" => "winmm",
         "xinput1_4" | "xinput1_3" | "xinput9_1_0" | "xinput" => "xinput",
         "opengl32" => "opengl32",
+        "version" => "version",
+        "dxgi" => "dxgi",
+        "d3d11" => "d3d11",
         "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
         _ => return resolve_apiset(d),
     })
 }
 pub(crate) fn implemented(group: &str, name: &str) -> bool { IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name) }
-fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, _ => 0x7FF4_0000_0000 }) }
-fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", _ => return None }) }
+fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, _ => 0x7FF4_0000_0000 }) }
+fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", _ => return None }) }
 fn dll_name(n: &str) -> String { let l = n.rsplit(['\\', '/']).next().unwrap_or(n).to_ascii_lowercase(); if l.contains('.') { l } else { format!("{}.dll", l) } }
 // Resolve already loaded modules without loading or searching the working directory.
 fn loaded_module(p: &Process, name: &str) -> Option<u64> {
@@ -1043,6 +1047,9 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("winmm") => winmm(&p, f, &name, a),
         Some("xinput") => xinput(&p, f, &name, a),
         Some("opengl32") => opengl32(&p, f, &name, a),
+        Some("version") => version(&p, f, &name, a),
+        Some("dxgi") => dxgi(&p, f, &name, a),
+        Some("d3d11") => d3d11(&p, f, &name, a),
         _ => None,
     };
     match r { Some(r) => r, None => unimplemented(p, &dll, &name) }
@@ -1125,6 +1132,21 @@ fn rtl_fill(p: &Process, dst: u64, len: u64, byte: u8) -> Result<(), i64> {
     let mut done = 0u64;
     while done < len { let n = (len - done).min(65536); copy_out(p, dst + done, &data[..n as usize])?; done += n; }
     Ok(())
+}
+
+fn fill_csprng_bytes(p: &Process, dst: u64, len: u64) -> Result<bool, i64> {
+    dst.checked_add(len).ok_or(crate::syscall::EFAULT)?;
+    let mut done = 0u64;
+    while done < len {
+        let n = (len - done).min(4096) as usize;
+        let mut buf = vec![0u8; n];
+        if crate::random::fill(&mut buf).is_err() {
+            return Ok(false);
+        }
+        copy_out(p, dst + done, &buf)?;
+        done += n as u64;
+    }
+    Ok(true)
 }
 
 fn fill_random_bytes(p: &Process, dst: u64, len: u64) -> Result<(), i64> {
@@ -3506,8 +3528,11 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(0)
         }
         "BCryptGenRandom" => {
-            if a[1] == 0 && a[2] > 0 { return Ok(0xC000_000Du32 as u64); } // STATUS_INVALID_PARAMETER
-            fill_random_bytes(p, a[1], (a[2] as u32) as u64)?;
+            let pb = a[1];
+            let cb = a[2] as u32 as u64;
+            if pb == 0 { return Ok(0xC000_000Du32 as u64); } // STATUS_INVALID_PARAMETER
+            if cb == 0 { return Ok(0); } // STATUS_SUCCESS
+            if !fill_csprng_bytes(p, pb, cb)? { return Ok(0xC000_0001u32 as u64); } // STATUS_UNSUCCESSFUL
             Ok(0) // STATUS_SUCCESS
         }
         "SystemFunction036" => {
@@ -4651,6 +4676,201 @@ fn opengl32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Op
 }
 // end exports
 
+fn u16_le(b: &[u8], off: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(b.get(off..off + 2)?.try_into().ok()?))
+}
+fn u32_le(b: &[u8], off: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(b.get(off..off + 4)?.try_into().ok()?))
+}
+
+/// Extract the first RT_VERSION (type 16) resource bytes from a PE32/PE32+ image, bounded to 64 KiB.
+fn extract_pe_version_resource(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (rsrc_rva, rsrc_size) = pe::directory(bytes, pe::DIR_RESOURCE)?;
+    if rsrc_rva == 0 || rsrc_size < 16 { return None; }
+    let img = pe::parse(bytes)
+        .or_else(|_| pe::parse_library(bytes))
+        .or_else(|_| pe::parse_pe32(bytes))
+        .or_else(|_| pe::parse_pe32_library(bytes))
+        .ok()?;
+    let rsrc_off = pe::rva_to_off(&img, rsrc_rva)?;
+
+    let find_dir_entry = |dir_rel: usize, want_id: Option<u32>| -> Option<u32> {
+        let dir_off = rsrc_off.checked_add(dir_rel)?;
+        let named = u16_le(bytes, dir_off.checked_add(12)?)? as usize;
+        let id_cnt = u16_le(bytes, dir_off.checked_add(14)?)? as usize;
+        let total = named.checked_add(id_cnt)?.min(1024);
+        let entries_off = dir_off.checked_add(16)?;
+        for i in 0..total {
+            let e_off = entries_off.checked_add(i * 8)?;
+            let name_or_id = u32_le(bytes, e_off)?;
+            let offset_to_data = u32_le(bytes, e_off + 4)?;
+            if let Some(id) = want_id {
+                if name_or_id == id { return Some(offset_to_data); }
+            } else {
+                return Some(offset_to_data);
+            }
+        }
+        None
+    };
+
+    let type_entry = find_dir_entry(0, Some(16))?;
+    if type_entry & 0x8000_0000 == 0 { return None; }
+    let name_entry = find_dir_entry((type_entry & 0x7FFF_FFFF) as usize, None)?;
+    if name_entry & 0x8000_0000 == 0 { return None; }
+    let lang_entry = find_dir_entry((name_entry & 0x7FFF_FFFF) as usize, None)?;
+    if lang_entry & 0x8000_0000 != 0 { return None; }
+
+    let data_entry_off = rsrc_off.checked_add(lang_entry as usize)?;
+    let data_rva = u32_le(bytes, data_entry_off)?;
+    let data_size = u32_le(bytes, data_entry_off.checked_add(4)?)? as usize;
+    if data_size == 0 || data_size > 65536 { return None; }
+    let data_off = pe::rva_to_off(&img, data_rva)?;
+    let end = data_off.checked_add(data_size)?;
+    Some(bytes.get(data_off..end)?.to_vec())
+}
+
+/// Locate `(offset, len)` of `VS_FIXEDFILEINFO` inside a `VS_VERSION_INFO` resource block.
+fn find_vs_fixed_file_info(block: &[u8]) -> Option<(usize, usize)> {
+    let w_length = u16_le(block, 0)? as usize;
+    let w_value_length = u16_le(block, 2)? as usize;
+    if w_length < 6 || w_length > block.len() || w_value_length < 52 { return None; }
+    let mut pos = 6usize;
+    let max_key_end = w_length.min(6 + 128);
+    let mut found_nul = false;
+    while pos + 2 <= max_key_end {
+        let ch = u16_le(block, pos)?;
+        pos += 2;
+        if ch == 0 { found_nul = true; break; }
+    }
+    if !found_nul { return None; }
+    let val_off = (pos + 3) & !3;
+    let val_end = val_off.checked_add(w_value_length)?;
+    if val_end > w_length { return None; }
+    if u32_le(block, val_off)? != 0xFEEF_04BD { return None; }
+    Some((val_off, w_value_length))
+}
+
+fn read_pe_version_info(p: &Process, path_ptr: u64, wide: bool) -> Result<Result<Vec<u8>, u32>, i64> {
+    let raw = cstr(p, path_ptr, wide)?;
+    let path = win_path(p, &raw);
+    if crate::fs::access(&path, p.uid, p.gid, 4).is_err() {
+        return Ok(Err(ERROR_FILE_NOT_FOUND));
+    }
+    let Ok(node) = crate::fs::lookup(&path) else {
+        return Ok(Err(ERROR_FILE_NOT_FOUND));
+    };
+    if node.is_dir() || node.size() > 16 * 1024 * 1024 {
+        return Ok(Err(ERROR_RESOURCE_DATA_NOT_FOUND));
+    }
+    let Ok(bytes) = crate::fs::read_all(&path) else {
+        return Ok(Err(ERROR_FILE_NOT_FOUND));
+    };
+    match extract_pe_version_resource(&bytes) {
+        Some(ver) => Ok(Ok(ver)),
+        None => Ok(Err(ERROR_RESOURCE_DATA_NOT_FOUND)),
+    }
+}
+
+// exports:version
+fn version(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "GetFileVersionInfoSizeA" | "GetFileVersionInfoSizeW" => {
+            if a[1] != 0 { put32(p, a[1], 0)?; }
+            if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let wide = name.ends_with('W');
+            match read_pe_version_info(p, a[0], wide)? {
+                Ok(ver) => ok_clear(p, ver.len() as u64),
+                Err(err) => fail(p, err, 0),
+            }
+        }
+        "GetFileVersionInfoA" | "GetFileVersionInfoW" => {
+            let len = a[2] as u32 as usize;
+            let dst = a[3];
+            if a[0] == 0 || dst == 0 || len == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let wide = name.ends_with('W');
+            match read_pe_version_info(p, a[0], wide)? {
+                Ok(ver) => {
+                    if len < ver.len() { return fail(p, ERROR_INSUFFICIENT_BUFFER, 0); }
+                    copy_out(p, dst, &ver)?;
+                    ok_clear(p, 1)
+                }
+                Err(err) => fail(p, err, 0),
+            }
+        }
+        "VerQueryValueA" | "VerQueryValueW" => {
+            let (block_ptr, sub_ptr, out_buf, out_len) = (a[0], a[1], a[2], a[3]);
+            if out_buf != 0 { put64(p, out_buf, 0)?; }
+            if out_len != 0 { put32(p, out_len, 0)?; }
+            if block_ptr == 0 || sub_ptr == 0 || out_buf == 0 || out_len == 0 {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let wide = name.ends_with('W');
+            let sub = cstr(p, sub_ptr, wide)?;
+            if sub != "\\" {
+                return fail(p, ERROR_RESOURCE_DATA_NOT_FOUND, 0);
+            }
+            let hdr = copy_in(p, block_ptr, 6)?;
+            let w_length = u16_le(&hdr, 0).unwrap_or(0) as usize;
+            if w_length < 6 || w_length > 65536 {
+                return fail(p, ERROR_RESOURCE_DATA_NOT_FOUND, 0);
+            }
+            let block = copy_in(p, block_ptr, w_length as u64)?;
+            let Some((val_off, val_len)) = find_vs_fixed_file_info(&block) else {
+                return fail(p, ERROR_RESOURCE_DATA_NOT_FOUND, 0);
+            };
+            put64(p, out_buf, block_ptr + val_off as u64)?;
+            put32(p, out_len, val_len as u32)?;
+            ok_clear(p, 1)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+const DXGI_ERROR_UNSUPPORTED: u32 = 0x887A_0004;
+
+// exports:dxgi
+fn dxgi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "CreateDXGIFactory" | "CreateDXGIFactory1" => {
+            if a[1] != 0 { put64(p, a[1], 0)?; }
+            if a[0] == 0 || a[1] == 0 { return Ok(E_INVALIDARG as u64); }
+            Ok(DXGI_ERROR_UNSUPPORTED as u64)
+        }
+        "CreateDXGIFactory2" => {
+            if a[2] != 0 { put64(p, a[2], 0)?; }
+            if a[1] == 0 || a[2] == 0 { return Ok(E_INVALIDARG as u64); }
+            Ok(DXGI_ERROR_UNSUPPORTED as u64)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:d3d11
+fn d3d11(p: &Arc<Process>, f: &mut TrapFrame, name: &str, _a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "D3D11CreateDevice" => {
+            let pp_device = arg(p, f, 7)?;
+            let pp_context = arg(p, f, 9)?;
+            if pp_device != 0 { put64(p, pp_device, 0)?; }
+            if pp_context != 0 { put64(p, pp_context, 0)?; }
+            Ok(DXGI_ERROR_UNSUPPORTED as u64)
+        }
+        "D3D11CreateDeviceAndSwapChain" => {
+            let pp_swap_chain = arg(p, f, 8)?;
+            let pp_device = arg(p, f, 9)?;
+            let pp_context = arg(p, f, 11)?;
+            if pp_swap_chain != 0 { put64(p, pp_swap_chain, 0)?; }
+            if pp_device != 0 { put64(p, pp_device, 0)?; }
+            if pp_context != 0 { put64(p, pp_context, 0)?; }
+            Ok(DXGI_ERROR_UNSUPPORTED as u64)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
 fn create_win_thread(p: &Arc<Process>, stack_size: u64, start: u64, param: u64, out_tid: u64, out_handle: u64) -> Result<Result<u64, u32>, i64> {
     if with(p, |s| s.loader_busy) { return Ok(Err(170)); }
     if stack_size > 16 * 1024 * 1024 || start == 0 { return Ok(Err(ERROR_INVALID_PARAMETER)); }
@@ -4711,4 +4931,48 @@ fn unimplemented(p: Arc<Process>, dll: &str, name: &str) -> Result<u64, i64> {
     let _ = crate::linux::write_fd(&p, 2, msg.as_bytes());
     crate::win_user::gone(p.pid);
     crate::syscall::kill_siblings_and_exit(p, 0xC000_0139u32 as i64) // STATUS_ENTRYPOINT_NOT_FOUND
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wave9_dll_groups_and_exports_registered() {
+        assert_eq!(group("bcrypt.dll"), Some("kernel32"));
+        assert_eq!(group("version.dll"), Some("version"));
+        assert_eq!(group("dxgi.dll"), Some("dxgi"));
+        assert_eq!(group("d3d11.dll"), Some("d3d11"));
+        assert!(implemented("kernel32", "BCryptGenRandom"));
+        for name in [
+            "GetFileVersionInfoSizeA", "GetFileVersionInfoSizeW",
+            "GetFileVersionInfoA", "GetFileVersionInfoW",
+            "VerQueryValueA", "VerQueryValueW",
+        ] {
+            assert!(implemented("version", name), "missing version!{name}");
+        }
+        for name in ["CreateDXGIFactory", "CreateDXGIFactory1", "CreateDXGIFactory2"] {
+            assert!(implemented("dxgi", name), "missing dxgi!{name}");
+        }
+        for name in ["D3D11CreateDevice", "D3D11CreateDeviceAndSwapChain"] {
+            assert!(implemented("d3d11", name), "missing d3d11!{name}");
+        }
+    }
+
+    #[test]
+    fn wave9_version_resource_and_fixed_file_info_parsing() {
+        assert_eq!(extract_pe_version_resource(&[]), None);
+        assert_eq!(extract_pe_version_resource(b"not a pe"), None);
+
+        let mut vs = vec![0u8; 92];
+        vs[0..2].copy_from_slice(&92u16.to_le_bytes()); // wLength
+        vs[2..4].copy_from_slice(&52u16.to_le_bytes()); // wValueLength
+        for (i, ch) in "VS_VERSION_INFO\0".encode_utf16().enumerate() {
+            vs[6 + i * 2..8 + i * 2].copy_from_slice(&ch.to_le_bytes());
+        }
+        vs[40..44].copy_from_slice(&0xFEEF_04BDu32.to_le_bytes());
+        assert_eq!(find_vs_fixed_file_info(&vs), Some((40, 52)));
+        vs[40..44].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(find_vs_fixed_file_info(&vs), None);
+    }
 }

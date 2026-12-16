@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-16T07:55:34Z",
+  "generated_at": "2026-12-16T18:18:53Z",
   "ticket_count": 27,
   "tickets": [
     {
@@ -167,8 +167,8 @@
       "status": "OPEN",
       "total_gap_records": 53,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 17,
-        "PROTOTYPE_ONLY": 36
+        "PROTOTYPE_ONLY": 36,
+        "IMPLEMENTED_PARTIAL": 17
       },
       "implementation_files": [
         "kernel/src/linux_proc.rs",
@@ -230,9 +230,9 @@
       "architecture": "x86",
       "priority": "P1",
       "status": "OPEN",
-      "total_gap_records": 66,
+      "total_gap_records": 11,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 66
+        "IMPLEMENTED_PARTIAL": 11
       },
       "implementation_files": [
         "kernel/src/linux.rs"
@@ -293,8 +293,8 @@
       "status": "OPEN",
       "total_gap_records": 17,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 12,
-        "UNIMPLEMENTED": 5
+        "UNIMPLEMENTED": 5,
+        "IMPLEMENTED_PARTIAL": 12
       },
       "implementation_files": [
         "kernel/src/windows_exports.rs",
@@ -414,9 +414,9 @@
       "architecture": "x86",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 153,
+      "total_gap_records": 165,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 153
+        "IMPLEMENTED_PARTIAL": 165
       },
       "implementation_files": [
         "kernel/src/windows32.rs"
@@ -500,9 +500,9 @@
       "architecture": "x86_64",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 525,
+      "total_gap_records": 536,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 525
+        "IMPLEMENTED_PARTIAL": 536
       },
       "implementation_files": [
         "kernel/src/pure/win_fmt.rs",
@@ -511,14 +511,14 @@
         "kernel/src/windows.rs"
       ],
       "sample_symbols": [
+        "d3d11!D3D11CreateDevice [IMPLEMENTED_PARTIAL]",
+        "d3d11!D3D11CreateDeviceAndSwapChain [IMPLEMENTED_PARTIAL]",
+        "dxgi!CreateDXGIFactory [IMPLEMENTED_PARTIAL]",
+        "dxgi!CreateDXGIFactory1 [IMPLEMENTED_PARTIAL]",
+        "dxgi!CreateDXGIFactory2 [IMPLEMENTED_PARTIAL]",
         "kernel32!AcquireSRWLockExclusive [IMPLEMENTED_PARTIAL]",
         "kernel32!AcquireSRWLockShared [IMPLEMENTED_PARTIAL]",
-        "kernel32!AddVectoredExceptionHandler [IMPLEMENTED_PARTIAL]",
-        "kernel32!AllocConsole [IMPLEMENTED_PARTIAL]",
-        "kernel32!AttachConsole [IMPLEMENTED_PARTIAL]",
-        "kernel32!BCryptGenRandom [IMPLEMENTED_PARTIAL]",
-        "kernel32!Beep [IMPLEMENTED_PARTIAL]",
-        "kernel32!CheckRemoteDebuggerPresent [IMPLEMENTED_PARTIAL]"
+        "kernel32!AddVectoredExceptionHandler [IMPLEMENTED_PARTIAL]"
       ],
       "acceptance_criteria": [
         "Pass ABI and semantic behavior tests in QEMU (not host-only unit tests)",

@@ -3364,5 +3364,269 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "WIN32_OLE32_COINITIALIZE",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ole32",
+    "symbol": "CoInitialize",
+    "symbol_type": "com_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(CoInitialize/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_OLE32_COINITIALIZEEX",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ole32",
+    "symbol": "CoInitializeEx",
+    "symbol_type": "com_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(CoInitializeEx/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_OLE32_COUNINITIALIZE",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ole32",
+    "symbol": "CoUninitialize",
+    "symbol_type": "com_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(CoUninitialize/0)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_OLE32_COTASKMEMALLOC",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ole32",
+    "symbol": "CoTaskMemAlloc",
+    "symbol_type": "com_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(CoTaskMemAlloc/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_OLE32_COTASKMEMFREE",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ole32",
+    "symbol": "CoTaskMemFree",
+    "symbol_type": "com_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(CoTaskMemFree/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_OLE32_COCREATEGUID",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ole32",
+    "symbol": "CoCreateGuid",
+    "symbol_type": "com_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(CoCreateGuid/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_BCRYPT_BCRYPTGENRANDOM",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "bcrypt",
+    "symbol": "BCryptGenRandom",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(BCryptGenRandom/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_OPENGL32_WGLCREATECONTEXT",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "opengl32",
+    "symbol": "wglCreateContext",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(wglCreateContext/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_OPENGL32_WGLMAKECURRENT",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "opengl32",
+    "symbol": "wglMakeCurrent",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(wglMakeCurrent/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_OPENGL32_WGLDELETECONTEXT",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "opengl32",
+    "symbol": "wglDeleteContext",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(wglDeleteContext/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_OPENGL32_GLGETSTRING",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "opengl32",
+    "symbol": "glGetString",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(glGetString/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_OPENGL32_GLGETERROR",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "opengl32",
+    "symbol": "glGetError",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(glGetError/0)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]

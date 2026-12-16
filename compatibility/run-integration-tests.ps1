@@ -1,10 +1,11 @@
 # Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
 <#
 .SYNOPSIS
-    Runs QEMU integration tests (test-boot.ps1 -NoBuild, test-userspace.ps1 -NoBuild,
+    Runs 12 QEMU integration tests (test-boot.ps1 -NoBuild, test-userspace.ps1 -NoBuild,
     test-network.ps1 -NoBuild, test-tcp.ps1 -NoBuild, test-m102.ps1 -NoBuild,
     test-security.ps1 -NoBuild, test-quota.ps1 -NoBuild, test-storage.ps1 -NoBuild,
-    test-bios.ps1 -NoBuild, test-safety.ps1 -NoBuild)
+    test-bios.ps1 -NoBuild, test-safety.ps1 -NoBuild, test-nvme.ps1 -NoBuild,
+    test-usb.ps1 -NoBuild)
     when QEMU and build artifacts exist, capturing real pass/fail/exit codes into
     compatibility/reports/INTEGRATION_REPORT.json.
 #>
@@ -33,7 +34,9 @@ $suiteSpecs = @(
     @{ name = 'test-quota';     script = 'test-quota.ps1' },
     @{ name = 'test-storage';   script = 'test-storage.ps1' },
     @{ name = 'test-bios';      script = 'test-bios.ps1' },
-    @{ name = 'test-safety';    script = 'test-safety.ps1' }
+    @{ name = 'test-safety';    script = 'test-safety.ps1' },
+    @{ name = 'test-nvme';      script = 'test-nvme.ps1' },
+    @{ name = 'test-usb';       script = 'test-usb.ps1' }
 )
 
 $missingScripts = @()

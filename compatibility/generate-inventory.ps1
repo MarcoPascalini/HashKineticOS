@@ -205,6 +205,10 @@ $xinputSyms = @('XInputGetState', 'XInputSetState', 'XInputGetCapabilities')
 $opengl32Syms = @('wglCreateContext', 'wglMakeCurrent', 'wglDeleteContext', 'wglGetProcAddress', 'glViewport', 'glClearColor', 'glClear', 'glFlush', 'glGetString', 'glGetError')
 $shell32Syms = @('SHGetFolderPathA', 'SHGetFolderPathW', 'ShellExecuteA', 'ShellExecuteW')
 $comdlg32Syms = @('GetOpenFileNameA', 'GetOpenFileNameW', 'GetSaveFileNameA', 'GetSaveFileNameW')
+$bcryptSyms = @('BCryptGenRandom', 'BCryptOpenAlgorithmProvider', 'BCryptCloseAlgorithmProvider', 'BCryptGetProperty', 'BCryptCreateHash', 'BCryptHashData', 'BCryptFinishHash', 'BCryptDestroyHash')
+$versionSyms = @('GetFileVersionInfoSizeA', 'GetFileVersionInfoSizeW', 'GetFileVersionInfoA', 'GetFileVersionInfoW', 'VerQueryValueA', 'VerQueryValueW')
+$dxgiSyms = @('CreateDXGIFactory', 'CreateDXGIFactory1', 'CreateDXGIFactory2')
+$d3d11Syms = @('D3D11CreateDevice', 'D3D11CreateDeviceAndSwapChain')
 
 # Also scan kernel/src/windows.rs match arms for implemented COM / WinRT / NT symbols not yet in windows_exports.rs
 foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
@@ -264,6 +268,34 @@ foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
             -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows.rs') `
             -ImplementationSymbols @("windows::$sym")))
+    } elseif (($bcryptSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_bcrypt_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'bcrypt' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($versionSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_version_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'version' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($dxgiSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_dxgi_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'dxgi' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($d3d11Syms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_d3d11_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'd3d11' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
     }
 }
 
@@ -306,7 +338,17 @@ foreach ($m in $win32ApiMatches) {
             -ImplementationFiles @('kernel/src/windows32.rs', 'kernel/src/win_user.rs') `
             -ImplementationSymbols @("windows32::APIS($sym/$stackBytes)")))
     } else {
-        $mod32 = if ($winmmSyms -contains $sym) {
+        $mod32 = if ($comNames -contains $sym) {
+            'ole32'
+        } elseif ($bcryptSyms -contains $sym) {
+            'bcrypt'
+        } elseif ($versionSyms -contains $sym) {
+            'version'
+        } elseif ($dxgiSyms -contains $sym) {
+            'dxgi'
+        } elseif ($d3d11Syms -contains $sym) {
+            'd3d11'
+        } elseif ($winmmSyms -contains $sym) {
             'winmm'
         } elseif ($xinputSyms -contains $sym) {
             'xinput1_4'
@@ -321,7 +363,7 @@ foreach ($m in $win32ApiMatches) {
         } else {
             'kernel32'
         }
-        $symType32 = if ($mod32 -in @('msvcrt', 'ucrtbase')) { 'crt_api' } else { 'win32_api' }
+        $symType32 = if ($mod32 -in @('msvcrt', 'ucrtbase')) { 'crt_api' } elseif ($mod32 -eq 'ole32') { 'com_api' } else { 'win32_api' }
         $id32 = if ($mod32 -eq 'kernel32') { "WIN32_K32_$sym" } else { "WIN32_${mod32}_$sym" }
         $win32Api.Add((New-ApiRecord `
             -Id $id32 -Platform 'windows' -Architecture 'x86' -Module $mod32 -Symbol $sym `
@@ -463,9 +505,23 @@ if ($d32Start -lt 0 -or $d32End -lt 0 -or $d64Start -lt 0 -or $d64End -lt 0) {
     throw "Failed to locate dispatch32/dispatch64 bounds in kernel/src/linux.rs"
 }
 
-$linuxNamedSyscalls = @{
+$linux32NamedSyscalls = @{
+    '224' = 'gettid'
+    '238' = 'tkill'
+    '270' = 'tgkill'
     '424' = 'pidfd_send_signal'
     '434' = 'pidfd_open'
+    '436' = 'close_range'
+    '437' = 'openat2'
+}
+$linux64NamedSyscalls = @{
+    '186' = 'gettid'
+    '200' = 'tkill'
+    '234' = 'tgkill'
+    '424' = 'pidfd_send_signal'
+    '434' = 'pidfd_open'
+    '436' = 'close_range'
+    '437' = 'openat2'
 }
 
 $linux32 = New-Object System.Collections.Generic.List[object]
@@ -479,8 +535,8 @@ for ($i = $d32Start; $i -lt $d32End; $i++) {
         foreach ($p in $pairs) {
             $nr32 = $p.Groups[1].Value
             $nr64 = $p.Groups[2].Value
-            $id32 = if ($linuxNamedSyscalls.ContainsKey($nr32)) { "LINUX32_SYS_${nr32}_$($linuxNamedSyscalls[$nr32])" } else { "LINUX32_SYS_$nr32" }
-            $sym32 = if ($linuxNamedSyscalls.ContainsKey($nr32)) { $linuxNamedSyscalls[$nr32] } else { "sys32_$nr32" }
+            $id32 = if ($linux32NamedSyscalls.ContainsKey($nr32)) { "LINUX32_SYS_${nr32}_$($linux32NamedSyscalls[$nr32])" } else { "LINUX32_SYS_$nr32" }
+            $sym32 = if ($linux32NamedSyscalls.ContainsKey($nr32)) { $linux32NamedSyscalls[$nr32] } else { "sys32_$nr32" }
             $linux32.Add((New-ApiRecord `
                 -Id $id32 -Platform 'linux' -Architecture 'x86' -Module 'linux_i386' -Symbol $sym32 `
                 -SymbolType 'linux_syscall' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
@@ -507,9 +563,9 @@ for ($i = $d64Start; $i -lt $d64End; $i++) {
         foreach ($nr in $nums) {
             if (-not $seen64.ContainsKey($nr)) {
                 $seen64[$nr] = $true
-                $id64 = if ($linuxNamedSyscalls.ContainsKey($nr)) { "LINUX64_SYS_${nr}_$($linuxNamedSyscalls[$nr])" } else { "LINUX64_SYS_$nr" }
-                $sym64 = if ($linuxNamedSyscalls.ContainsKey($nr)) { $linuxNamedSyscalls[$nr] } else { "syscall_$nr" }
-                $impl64 = if ($linuxNamedSyscalls.ContainsKey($nr)) { "linux::dispatch64(${nr}:$($linuxNamedSyscalls[$nr]))" } else { "linux::dispatch64($nr)" }
+                $id64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { "LINUX64_SYS_${nr}_$($linux64NamedSyscalls[$nr])" } else { "LINUX64_SYS_$nr" }
+                $sym64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { $linux64NamedSyscalls[$nr] } else { "syscall_$nr" }
+                $impl64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { "linux::dispatch64(${nr}:$($linux64NamedSyscalls[$nr]))" } else { "linux::dispatch64($nr)" }
                 $linux64.Add((New-ApiRecord `
                     -Id $id64 -Platform 'linux' -Architecture 'x86_64' -Module 'linux_x86_64' -Symbol $sym64 `
                     -SymbolType 'linux_syscall' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `

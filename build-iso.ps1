@@ -1,4 +1,4 @@
-param([ValidateSet('debug','release')][string]$Profile='release',[switch]$NoBuild,[string]$Version='')
+param([ValidateSet('debug','release')][string]$Profile='release',[switch]$NoBuild,[string]$Version='',[string]$BiosImage='')
 $ErrorActionPreference='Stop'
 if ([string]::IsNullOrWhiteSpace($Version)) {
     $vf = Join-Path $PSScriptRoot 'VERSION'
@@ -11,12 +11,28 @@ try {
     if (!$NoBuild) { Build-Hkos $Profile }
     $esp = New-HkosEsp 'esp-iso' $Profile
     $iso = Join-Path $PSScriptRoot "build\HashKineticOS-$Version-live.iso"
-    $biosCandidates = @(
-        (Join-Path $PSScriptRoot "build\hkos-bios-$Profile.img"),
-        (Join-Path $PSScriptRoot 'build\hkos-bios.img'),
-        (Join-Path $PSScriptRoot "dist\preview-$Version\hkos-bios.img")
-    )
-    $biosImg = $biosCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    $biosImg = $null
+    if (![string]::IsNullOrWhiteSpace($BiosImage)) {
+        if (!(Test-Path -LiteralPath $BiosImage -PathType Leaf)) {
+            throw "BIOS image not found: $BiosImage"
+        }
+        $biosItem = Get-Item -LiteralPath $BiosImage
+        if ($biosItem.Length -le 0) {
+            throw "BIOS image is empty: $BiosImage"
+        }
+        $biosImg = $biosItem.FullName
+    } else {
+        $biosCandidates = @(
+            (Join-Path (Split-Path -Parent $esp) 'hkos-bios.img'),
+            (Join-Path (Split-Path -Parent $iso) 'hkos-bios.img'),
+            (Join-Path $PSScriptRoot "build\hkos-bios-$Profile.img"),
+            (Join-Path $PSScriptRoot 'build\hkos-bios.img'),
+            (Join-Path $PSScriptRoot "dist\preview-$Version\hkos-bios.img")
+        ) | Select-Object -Unique
+        $biosImg = $biosCandidates | Where-Object {
+            (Test-Path -LiteralPath $_ -PathType Leaf) -and ((Get-Item -LiteralPath $_).Length -gt 0)
+        } | Select-Object -First 1
+    }
     $mkisoArgs = @('run', '--release', '--', '--esp', $esp, '--output', $iso, '--label', 'HASHKINETICOS', '--uefi')
     if ($biosImg) { $mkisoArgs += @('--bios', $biosImg) }
     $mkisoArgs += '--verify'

@@ -1,5 +1,120 @@
 [
   {
+    "id": "WIN64_D3D11_D3D11CREATEDEVICE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "d3d11",
+    "symbol": "D3D11CreateDevice",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::D3D11CreateDevice"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_D3D11_D3D11CREATEDEVICEANDSWAPCHAIN",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "d3d11",
+    "symbol": "D3D11CreateDeviceAndSwapChain",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::D3D11CreateDeviceAndSwapChain"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_DXGI_CREATEDXGIFACTORY",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "dxgi",
+    "symbol": "CreateDXGIFactory",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CreateDXGIFactory"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_DXGI_CREATEDXGIFACTORY1",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "dxgi",
+    "symbol": "CreateDXGIFactory1",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CreateDXGIFactory1"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_DXGI_CREATEDXGIFACTORY2",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "dxgi",
+    "symbol": "CreateDXGIFactory2",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CreateDXGIFactory2"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_KERNEL32_ACQUIRESRWLOCKEXCLUSIVE",
     "platform": "windows",
     "architecture": "x86_64",
@@ -11445,6 +11560,144 @@
     ],
     "implementation_symbols": [
       "windows::wglMakeCurrent"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_VERSION_GETFILEVERSIONINFOA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "version",
+    "symbol": "GetFileVersionInfoA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetFileVersionInfoA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_VERSION_GETFILEVERSIONINFOSIZEA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "version",
+    "symbol": "GetFileVersionInfoSizeA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetFileVersionInfoSizeA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_VERSION_GETFILEVERSIONINFOSIZEW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "version",
+    "symbol": "GetFileVersionInfoSizeW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetFileVersionInfoSizeW"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_VERSION_GETFILEVERSIONINFOW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "version",
+    "symbol": "GetFileVersionInfoW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetFileVersionInfoW"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_VERSION_VERQUERYVALUEA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "version",
+    "symbol": "VerQueryValueA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::VerQueryValueA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_VERSION_VERQUERYVALUEW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "version",
+    "symbol": "VerQueryValueW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::VerQueryValueW"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
