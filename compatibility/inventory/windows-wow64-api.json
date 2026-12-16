@@ -122,13 +122,13 @@
     "symbol": "Wow64Transition_32To64",
     "symbol_type": "wow64_thunk",
     "priority": "P1",
-    "status": "STUBBED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
       "kernel/src/windows32.rs",
       "kernel/src/pure/pe.rs"
     ],
     "implementation_symbols": [
-      "windows32::STUB"
+      "windows32::Wow64Transition_32To64"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

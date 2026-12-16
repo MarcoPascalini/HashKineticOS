@@ -1,10 +1,10 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "baseline_commit": "4ea6a5e",
-  "previous_version": "0.1.24",
-  "previous_commit": "577617b",
-  "phase": "0_1_25_WAVE_10_VERIFIED_WITH_EXTERNAL_BLOCKERS",
+  "previous_version": "0.1.25",
+  "previous_commit": "4ea6a5e",
+  "phase": "0_1_26_WAVE_11_IN_PROGRESS_WITH_EXTERNAL_BLOCKERS",
   "verified_baseline_checks": {
     "baseline_version": "0.1.25",
     "kernel_host_unit_tests": {"passed": 689, "failed": 0, "ignored": 2},
@@ -14,43 +14,43 @@
     "conformance_tests": {"passed": 77, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
     "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_run": 2, "suites_passed": 2},
     "qemu_integration_tests": {
-      "suites_configured": 14,
-      "suites_run": 14,
-      "suites_passed_in_runner": 13,
-      "suites_failed_in_runner": 1,
-      "standalone_rerun_passed": ["test-nics (5/5 NIC models after Build-Hkos debug)"]
+      "suites_configured": 16,
+      "baseline_0_1_25_suites_run": 14,
+      "baseline_0_1_25_suites_passed_in_runner": 13,
+      "baseline_0_1_25_suites_failed_in_runner": 1,
+      "baseline_0_1_25_standalone_rerun_passed": ["test-nics (5/5 NIC models after Build-Hkos debug)"],
+      "wave11_0_1_26_full_run_status": "PENDING_WAVE11_INTEGRATION"
     },
-    "performance_tests": {"status": "PASSED", "host_cargo_ms": 51213, "qemu_suites": 14, "qemu_total_ms": 2134505},
+    "performance_tests": {"status": "PASSED_AT_0_1_25", "host_cargo_ms": 51213, "qemu_suites": 14, "qemu_total_ms": 2134505},
     "inventory_summary": {
+      "version": "0.1.26",
       "inventory_files": 19,
-      "total_records": 1413,
+      "total_records": 1424,
       "release_blockers": 8,
       "tickets": 27,
       "generator_exit_code": 0,
       "IMPLEMENTED_VERIFIED": 0
     }
   },
-  "wave10_scope": {
-    "version": "0.1.25",
+  "wave11_scope": {
+    "version": "0.1.26",
     "items": [
-      "Win64 APC/alertable waits (QueueUserAPC, SleepEx, WaitForSingleObjectEx, WaitForMultipleObjectsEx, NtTestAlert), OVERLAPPED async I/O (GetOverlappedResult, GetOverlappedResultEx, CancelIo, CancelIoEx), and concrete COM vtables (IUnknown, IClassFactory, IDispatch, IStream, IPersistFile)",
-      "Win32 WOW64/SEH/GUI parity (RtlUnwind, RaiseException, IsWow64Process, Wow64*FsRedirection, GetSystemWow64Directory*, GetWindowRect, GetClientRect, InvalidateRect, BeginPaint/EndPaint, FillRect, DrawText*, GetDlgItem, SetDlgItemTextA, EndDialog)",
-      "Linux MSG_PEEK (0x02), expanded x32 syscall dispatcher (512..=547), and i386 dispatch32 time64 mappings (clock_gettime64, clock_nanosleep_time64, pselect6_time64, ppoll_time64, futex_time64)",
-      "ABI layout & contract tests in kernel/src/pure/abi_verify.rs and tools/kernel-regressions (OVERLAPPED, 32-bit SEH EXCEPTION_REGISTRATION_RECORD, COM vtables, Linux x32 iovec32/timespec64)",
-      "QEMU integration runner expanded to 14 suites (adding test-nics.ps1 and test-fault.ps1) and generate-inventory.ps1 updated for Wave 10 scans"
+      "QEMU integration runner expanded to 16 suites (adding test-page-fault.ps1 without -NoBuild and test-network-tools.ps1 -NoBuild) and test-nics.ps1 fixed to run without -NoBuild so it never fails on a missing debug build identity receipt",
+      "compatibility/generate-inventory.ps1 updated to dynamically evaluate the 5 ole32 COM contracts (IUnknown, IClassFactory, IDispatch, IStream, IPersistFile) against kernel/src/windows.rs and WOW64_WOW64TRANSITION_32TO64 against kernel/src/windows32.rs, plus scan Wave 11 IOCP/NamedPipe/SRWLock/memfd_create/copy_file_range/statx symbols",
+      "Win32 WOW64 & Pipe/Sync parity in kernel/src/windows32.rs (218 APIS entries: Wow64Transition, NtQuerySystemInformation, NtQueryInformationProcess, NtClose, NtAllocateVirtualMemory, NtFreeVirtualMemory, CreatePipe, PeekNamedPipe, InitializeSRWLock, AcquireSRWLockExclusive, ReleaseSRWLockExclusive) + ntdll.dll allowlist"
     ],
-    "verification_status": "VERIFIED_0_1_25_HOST_AND_QEMU"
+    "verification_status": "INVENTORY_VERIFIED_0_1_26_FULL_QEMU_PENDING"
   },
   "open_blockers": ["BLK-004", "BLK-005", "BLK-006", "BLK-007", "BLK-008"],
   "compatibility_gates": {
-    "abi_tests": "PASSED_HOST_UNIT (70/70 across 8/8 suites)",
-    "conformance_tests": "PASSED_HOST_UNIT (77/77 across 8/8 suites)",
-    "regression_tests": "PASSED_HOST_UNIT (27/27 across 2/2 suites)",
-    "integration_tests": "VERIFIED_QEMU_14_SUITES (13/14 in runner + test-nics 5/5 NIC models on standalone rerun)",
+    "abi_tests": "PASSED_HOST_UNIT_AT_0_1_25 (70/70 across 8/8 suites)",
+    "conformance_tests": "PASSED_HOST_UNIT_AT_0_1_25 (77/77 across 8/8 suites)",
+    "regression_tests": "PASSED_HOST_UNIT_AT_0_1_25 (27/27 across 2/2 suites)",
+    "integration_tests": "CONFIGURED_16_SUITES_0_1_26 (0.1.25 baseline: 13/14 in runner + test-nics 5/5 NIC models; 0.1.26 16-suite run pending)",
     "application_matrix": "UNVERIFIED_EXTERNAL_APPS (BLK-008)",
     "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD (BLK-004)",
     "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED (BLK-006, BLK-007)",
     "dotnet_runtime": "BLOCKED_EXTERNAL_NO_CORECLR_PAL (BLK-005)",
-    "performance_benchmarks": "PASSED_HOST_AND_QEMU_TIMING (0.1.25: host_cargo_ms=51213, qemu_suites=14, qemu_total_ms=2134505); UNMEASURED_FOR_FOREIGN_WORKLOADS"
+    "performance_benchmarks": "PASSED_AT_0_1_25 (host_cargo_ms=51213, qemu_suites=14, qemu_total_ms=2134505); UNMEASURED_FOR_FOREIGN_WORKLOADS"
   }
 }

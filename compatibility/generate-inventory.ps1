@@ -211,6 +211,16 @@ $versionSyms = @('GetFileVersionInfoSizeA', 'GetFileVersionInfoSizeW', 'GetFileV
 $dxgiSyms = @('CreateDXGIFactory', 'CreateDXGIFactory1', 'CreateDXGIFactory2')
 $d3d11Syms = @('D3D11CreateDevice', 'D3D11CreateDeviceAndSwapChain')
 $kernel32ApcIoSyms = @('QueueUserAPC', 'SleepEx', 'WaitForSingleObjectEx', 'WaitForMultipleObjectsEx', 'GetOverlappedResult', 'GetOverlappedResultEx', 'CancelIo', 'CancelIoEx')
+$kernel32Wave11Syms = @(
+    'CreateIoCompletionPort', 'GetQueuedCompletionStatus', 'GetQueuedCompletionStatusEx', 'PostQueuedCompletionStatus',
+    'CreateNamedPipeA', 'CreateNamedPipeW', 'ConnectNamedPipe', 'DisconnectNamedPipe',
+    'WaitNamedPipeA', 'WaitNamedPipeW', 'PeekNamedPipe', 'CallNamedPipeA', 'CallNamedPipeW',
+    'SetNamedPipeHandleState', 'GetNamedPipeInfo', 'GetNamedPipeHandleStateA', 'GetNamedPipeHandleStateW',
+    'InitializeSRWLock', 'AcquireSRWLockExclusive', 'AcquireSRWLockShared',
+    'TryAcquireSRWLockExclusive', 'TryAcquireSRWLockShared', 'ReleaseSRWLockExclusive', 'ReleaseSRWLockShared',
+    'InitializeConditionVariable', 'WakeConditionVariable', 'WakeAllConditionVariable',
+    'SleepConditionVariableCS', 'SleepConditionVariableSRW'
+)
 
 # Also scan kernel/src/windows.rs match arms for implemented COM / WinRT / NT symbols not yet in windows_exports.rs
 foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
@@ -298,7 +308,7 @@ foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
             -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows.rs') `
             -ImplementationSymbols @("windows::$sym")))
-    } elseif (($kernel32ApcIoSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+    } elseif ((($kernel32ApcIoSyms -contains $sym) -or ($kernel32Wave11Syms -contains $sym)) -and -not $seenWin64Api.ContainsKey($sym)) {
         $seenWin64Api[$sym] = $true
         $win64Api.Add((New-ApiRecord `
             -Id "WIN64_kernel32_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'kernel32' -Symbol $sym `
@@ -312,7 +322,11 @@ foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
 $winNonCommentText = (($winText -split "`r?`n") | Where-Object { $_ -notmatch '^\s*//' }) -join "`n"
 foreach ($comContract in @('IUnknown', 'IClassFactory', 'IDispatch', 'IStream', 'IPersistFile', 'CoRegisterClassObject')) {
     if ($seenCom.ContainsKey($comContract)) { continue }
-    $isComImpl = $winNonCommentText -match "\b$([regex]::Escape($comContract))\b"
+    $escapedCom = [regex]::Escape($comContract)
+    $iidConst = "IID_$($comContract.ToUpperInvariant())"
+    $isComImpl = ($winNonCommentText -match "\b$escapedCom\b") -or
+                 ($winNonCommentText -match "\b${escapedCom}_[A-Za-z0-9_]+\b") -or
+                 ($winNonCommentText -match "\b$([regex]::Escape($iidConst))\b")
     $comStatus = if ($isComImpl) { 'IMPLEMENTED_PARTIAL' } else { 'UNIMPLEMENTED' }
     $comImplSym = if ($isComImpl) { "windows::com::$comContract" } else { 'windows::com_unimplemented' }
     $winComApi.Add((New-ApiRecord `
@@ -392,13 +406,17 @@ foreach ($m in $win32ApiMatches) {
 }
 
 # WOW64 / PE32 thunks from windows32.rs
+$win32NonCommentText = (($win32Text -split "`r?`n") | Where-Object { $_ -notmatch '^\s*//' }) -join "`n"
+$hasWow64Transition = $win32NonCommentText -match '\bWow64Transition(?:_32To64)?\b'
+$wow64TransitionStatus = if ($hasWow64Transition) { 'IMPLEMENTED_PARTIAL' } else { 'UNIMPLEMENTED' }
+$wow64TransitionFn = if ($hasWow64Transition) { 'windows32::Wow64Transition_32To64' } else { 'windows32::wow64_unimplemented' }
 $wow64ThunkSpecs = @(
     @{ sym = 'IsWow64Process'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::APIS(IsWow64Process)' },
     @{ sym = 'USER_CS32_CompatDispatch'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::dispatch' },
     @{ sym = 'TEB32_ClientId_LastError'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::process_data' },
     @{ sym = 'PEB32_Ldr_ProcessParameters'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::process_data' },
     @{ sym = 'SEH32_RegistrationChain'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::SehPending' },
-    @{ sym = 'Wow64Transition_32To64'; status = 'STUBBED'; fn = 'windows32::STUB' }
+    @{ sym = 'Wow64Transition_32To64'; status = $wow64TransitionStatus; fn = $wow64TransitionFn }
 )
 foreach ($wowApi in @('Wow64DisableWow64FsRedirection', 'Wow64RevertWow64FsRedirection', 'GetSystemWow64DirectoryA', 'GetSystemWow64DirectoryW', 'RtlUnwind', 'RaiseException')) {
     if ($win32ApisSet.ContainsKey($wowApi)) {
@@ -533,6 +551,9 @@ $linux32NamedSyscalls = @{
     '224' = 'gettid'
     '238' = 'tkill'
     '270' = 'tgkill'
+    '356' = 'memfd_create'
+    '377' = 'copy_file_range'
+    '383' = 'statx'
     '403' = 'clock_gettime64'
     '407' = 'clock_nanosleep_time64'
     '413' = 'pselect6_time64'
@@ -547,6 +568,9 @@ $linux64NamedSyscalls = @{
     '186' = 'gettid'
     '200' = 'tkill'
     '234' = 'tgkill'
+    '319' = 'memfd_create'
+    '326' = 'copy_file_range'
+    '332' = 'statx'
     '424' = 'pidfd_send_signal'
     '434' = 'pidfd_open'
     '436' = 'close_range'

@@ -1,14 +1,14 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-16T21:14:48Z",
-  "total_records": 1413,
+  "generated_at": "2026-12-16T23:43:17Z",
+  "total_records": 1435,
   "status_totals": {
     "IMPLEMENTED_VERIFIED": 0,
-    "IMPLEMENTED_PARTIAL": 1254,
+    "IMPLEMENTED_PARTIAL": 1282,
     "PROTOTYPE_ONLY": 139,
-    "STUBBED": 1,
+    "STUBBED": 0,
     "BLOCKED_EXTERNAL": 13,
-    "UNIMPLEMENTED": 6
+    "UNIMPLEMENTED": 1
   },
   "verification_dimensions": {
     "abi_verified": 0,
@@ -132,11 +132,11 @@
       "total_records": 19,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 14,
+        "IMPLEMENTED_PARTIAL": 19,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
-        "UNIMPLEMENTED": 5
+        "UNIMPLEMENTED": 0
       }
     },
     {
@@ -168,19 +168,19 @@
       "total_records": 12,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 11,
+        "IMPLEMENTED_PARTIAL": 12,
         "PROTOTYPE_ONLY": 0,
-        "STUBBED": 1,
+        "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
         "UNIMPLEMENTED": 0
       }
     },
     {
       "file": "windows32-api.json",
-      "total_records": 169,
+      "total_records": 180,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 169,
+        "IMPLEMENTED_PARTIAL": 180,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -213,10 +213,10 @@
     },
     {
       "file": "windows64-api.json",
-      "total_records": 538,
+      "total_records": 549,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 538,
+        "IMPLEMENTED_PARTIAL": 549,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,

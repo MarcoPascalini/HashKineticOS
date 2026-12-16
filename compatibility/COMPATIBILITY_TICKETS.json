@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-16T21:14:46Z",
+  "generated_at": "2026-12-16T23:43:15Z",
   "ticket_count": 27,
   "tickets": [
     {
@@ -293,8 +293,7 @@
       "status": "OPEN",
       "total_gap_records": 19,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 14,
-        "UNIMPLEMENTED": 5
+        "IMPLEMENTED_PARTIAL": 19
       },
       "implementation_files": [
         "kernel/src/windows_exports.rs",
@@ -386,8 +385,7 @@
       "status": "OPEN",
       "total_gap_records": 12,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 11,
-        "STUBBED": 1
+        "IMPLEMENTED_PARTIAL": 12
       },
       "implementation_files": [
         "kernel/src/pure/pe.rs",
@@ -399,7 +397,7 @@
         "wow64!TEB32_ClientId_LastError [IMPLEMENTED_PARTIAL]",
         "wow64!PEB32_Ldr_ProcessParameters [IMPLEMENTED_PARTIAL]",
         "wow64!SEH32_RegistrationChain [IMPLEMENTED_PARTIAL]",
-        "wow64!Wow64Transition_32To64 [STUBBED]",
+        "wow64!Wow64Transition_32To64 [IMPLEMENTED_PARTIAL]",
         "wow64!Wow64DisableWow64FsRedirection [IMPLEMENTED_PARTIAL]",
         "wow64!Wow64RevertWow64FsRedirection [IMPLEMENTED_PARTIAL]"
       ],
@@ -416,9 +414,9 @@
       "architecture": "x86",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 169,
+      "total_gap_records": 180,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 169
+        "IMPLEMENTED_PARTIAL": 180
       },
       "implementation_files": [
         "kernel/src/windows32.rs"
@@ -502,9 +500,9 @@
       "architecture": "x86_64",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 538,
+      "total_gap_records": 549,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 538
+        "IMPLEMENTED_PARTIAL": 549
       },
       "implementation_files": [
         "kernel/src/pure/win_fmt.rs",

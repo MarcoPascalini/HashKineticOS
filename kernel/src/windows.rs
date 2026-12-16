@@ -31,6 +31,24 @@ pub(crate) const ERROR_INVALID_HANDLE: u32 = 6; pub(crate) const ERROR_NOT_ENOUG
 pub(crate) const ERROR_NOT_SUPPORTED: u32 = 50;
 pub(crate) const ERROR_SHARING_VIOLATION: u32 = 32;
 pub(crate) const ERROR_FILE_EXISTS: u32 = 80; pub(crate) const ERROR_INVALID_PARAMETER: u32 = 87; pub(crate) const ERROR_BROKEN_PIPE: u32 = 109; pub(crate) const ERROR_DISK_FULL: u32 = 112; pub(crate) const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+const ERROR_SEM_TIMEOUT: u32 = 121;
+const ERROR_INVALID_NAME: u32 = 123;
+const ERROR_BAD_PIPE: u32 = 230;
+const ERROR_PIPE_BUSY: u32 = 231;
+const ERROR_NO_DATA: u32 = 232;
+const ERROR_PIPE_NOT_CONNECTED: u32 = 233;
+const ERROR_MORE_DATA: u32 = 234;
+const ERROR_WAIT_TIMEOUT: u32 = 258;
+const ERROR_PIPE_CONNECTED: u32 = 535;
+const ERROR_PIPE_LISTENING: u32 = 536;
+const ERROR_IO_PENDING: u32 = 997;
+const PIPE_ACCESS_INBOUND: u32 = 1;
+const PIPE_ACCESS_OUTBOUND: u32 = 2;
+const PIPE_ACCESS_DUPLEX: u32 = 3;
+const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
+const PIPE_NOWAIT: u32 = 0x0000_0001;
+const PIPE_READMODE_MESSAGE: u32 = 0x0000_0002;
+const PIPE_TYPE_MESSAGE: u32 = 0x0000_0004;
 const WAIT_IO_COMPLETION: u64 = 0xC0;
 pub(crate) const ERROR_MOD_NOT_FOUND: u32 = 126; pub(crate) const ERROR_PROC_NOT_FOUND: u32 = 127; pub(crate) const ERROR_ALREADY_EXISTS: u32 = 183;
 pub(crate) const ERROR_ENVVAR_NOT_FOUND: u32 = 203; pub(crate) const ERROR_DIR_NOT_EMPTY: u32 = 145;
@@ -51,6 +69,32 @@ struct Fiber { data: u64, _entry: u64 }
 struct WaveOutStream { channels: u16, sample_rate: u32, bits_per_sample: u16 }
 #[derive(Clone, Copy)]
 struct GlContext { hdc: u64, viewport: (i32, i32, i32, i32), clear_color: [f32; 4], last_error: u32 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct IocpPacket { bytes: u32, key: u64, overlapped: u64 }
+struct IocpPort { _max_concurrency: u32, queue: VecDeque<IocpPacket> }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PipeRole { Server, Client }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PipeConnState { Listening, Connected, Closed }
+struct PipeInstance {
+    name: String,
+    open_mode: u32,
+    pipe_mode: u32,
+    max_instances: u32,
+    out_buf_size: usize,
+    in_buf_size: usize,
+    default_timeout: u32,
+    state: PipeConnState,
+    server_open: bool,
+    client_open: bool,
+    s2c: VecDeque<u8>,
+    c2s: VecDeque<u8>,
+    s2c_msgs: VecDeque<usize>,
+    c2s_msgs: VecDeque<usize>,
+    pending_connect_ov: Option<(u64, u64)>,
+}
+#[derive(Clone, Copy)]
+struct PipeHandleEntry { instance_id: u64, role: PipeRole }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ComVtableKind { Unknown = 0, ClassFactory = 1, Dispatch = 2, Stream = 3, PersistFile = 4 }
 enum ComObjectKind {
@@ -130,6 +174,15 @@ pub struct State {
     gl_current: BTreeMap<u64, u64>,
     next_gl_ctx: u64,
     gl_strings: BTreeMap<u32, u64>,
+    /// Per-process I/O Completion Ports (0x3000_0000..) and handle -> (port, key) associations.
+    iocps: BTreeMap<u64, IocpPort>,
+    iocp_assoc: BTreeMap<u64, (u64, u64)>,
+    next_iocp: u64,
+    /// Per-process Named Pipe instances and open server/client handles (0x4000_0000..).
+    pipe_instances: BTreeMap<u64, PipeInstance>,
+    pipe_handles: BTreeMap<u64, PipeHandleEntry>,
+    next_pipe_instance: u64,
+    next_pipe_handle: u64,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -345,7 +398,10 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1,
         com_objects: BTreeMap::new(), com_vtables: [0; 5],
         wave_outs: BTreeMap::new(), next_wave_out: 0x6000_0000,
-        gl_contexts: BTreeMap::new(), gl_current: BTreeMap::new(), next_gl_ctx: 0x7000_0000, gl_strings: BTreeMap::new() }))
+        gl_contexts: BTreeMap::new(), gl_current: BTreeMap::new(), next_gl_ctx: 0x7000_0000, gl_strings: BTreeMap::new(),
+        iocps: BTreeMap::new(), iocp_assoc: BTreeMap::new(), next_iocp: 0x3000_0000,
+        pipe_instances: BTreeMap::new(), pipe_handles: BTreeMap::new(),
+        next_pipe_instance: 1, next_pipe_handle: 0x4000_0000 }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -472,8 +528,130 @@ fn release_process_shares(pid: u64) {
         !entries.is_empty()
     });
 }
+fn normalize_pipe_name(raw: &str) -> Option<String> {
+    let norm = raw.replace('/', "\\");
+    let lower = norm.to_ascii_lowercase();
+    let rest = lower.strip_prefix("\\\\.\\pipe\\").or_else(|| lower.strip_prefix("\\\\?\\pipe\\"))?;
+    if rest.is_empty() { None } else { Some(String::from(rest)) }
+}
+
+fn iocp_push_packet(port: &mut IocpPort, pkt: IocpPacket) -> Result<(), u32> {
+    if port.queue.len() >= 65536 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
+    port.queue.push_back(pkt);
+    Ok(())
+}
+
+fn iocp_pop_packets(port: &mut IocpPort, max: usize) -> Vec<IocpPacket> {
+    let count = max.min(port.queue.len());
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        if let Some(pkt) = port.queue.pop_front() { out.push(pkt); }
+    }
+    out
+}
+
+fn is_associable_handle(p: &Process, h: u64) -> bool {
+    if with(p, |s| s.pipe_handles.contains_key(&h)) { return true; }
+    let Some(fd) = h2fd(h) else { return false; };
+    fd < 3 || p.handles.lock().get(fd, 0).is_ok()
+}
+
+fn post_iocp_if_associated(p: &Process, handle: u64, bytes: u32, ov: u64) {
+    if ov == 0 { return; }
+    if get64(p, ov + 24).unwrap_or(0) & 1 != 0 { return; }
+    with(p, |s| {
+        if let Some(&(port_h, key)) = s.iocp_assoc.get(&handle) {
+            if let Some(port) = s.iocps.get_mut(&port_h) {
+                let _ = iocp_push_packet(port, IocpPacket { bytes, key, overlapped: ov });
+            }
+        }
+    });
+}
+
+fn pipe_write_to_buf(buf: &mut VecDeque<u8>, msgs: &mut VecDeque<usize>, msg_mode: bool, data: &[u8]) {
+    buf.extend(data.iter().copied());
+    if msg_mode { msgs.push_back(data.len()); }
+}
+
+fn pipe_read_from_buf(buf: &mut VecDeque<u8>, msgs: &mut VecDeque<usize>, msg_mode: bool, max: usize) -> (Vec<u8>, bool) {
+    if buf.is_empty() { return (Vec::new(), false); }
+    if msg_mode {
+        if let Some(&msg_len) = msgs.front() {
+            let take = max.min(msg_len).min(buf.len());
+            let mut out = Vec::with_capacity(take);
+            for _ in 0..take { if let Some(b) = buf.pop_front() { out.push(b); } }
+            if take < msg_len {
+                if let Some(rem) = msgs.front_mut() { *rem -= take; }
+                return (out, true);
+            }
+            msgs.pop_front();
+            return (out, false);
+        }
+    }
+    let take = max.min(buf.len());
+    let mut out = Vec::with_capacity(take);
+    for _ in 0..take { if let Some(b) = buf.pop_front() { out.push(b); } }
+    (out, false)
+}
+
+fn pipe_peek_from_buf(buf: &VecDeque<u8>, msgs: &VecDeque<usize>, msg_mode: bool, max: usize) -> (Vec<u8>, u32, u32) {
+    let total = buf.len().min(u32::MAX as usize) as u32;
+    let take = max.min(buf.len());
+    let data: Vec<u8> = buf.iter().take(take).copied().collect();
+    let left_msg = if msg_mode {
+        msgs.front().map(|&m| m.saturating_sub(take).min(u32::MAX as usize) as u32).unwrap_or(0)
+    } else {
+        0
+    };
+    (data, total, left_msg)
+}
+
+fn open_named_pipe_client(p: &Process, pipe_name: &str, _access: u64) -> Result<u64, i64> {
+    let mut completed_ov: Option<(u64, u64)> = None;
+    let res = with(p, |s| {
+        if s.pipe_handles.len() >= 1024 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
+        let mut found_any = false;
+        let mut target_id = None;
+        for (&id, inst) in s.pipe_instances.iter() {
+            if inst.name == pipe_name {
+                found_any = true;
+                if inst.state == PipeConnState::Listening && inst.server_open && !inst.client_open {
+                    target_id = Some(id);
+                    break;
+                }
+            }
+        }
+        let Some(id) = target_id else {
+            return Err(if found_any { ERROR_PIPE_BUSY } else { ERROR_FILE_NOT_FOUND });
+        };
+        let h = s.next_pipe_handle;
+        s.next_pipe_handle = h.checked_add(4).filter(|v| *v < 0x5000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        let inst = s.pipe_instances.get_mut(&id).unwrap();
+        inst.state = PipeConnState::Connected;
+        inst.client_open = true;
+        completed_ov = inst.pending_connect_ov.take();
+        s.pipe_handles.insert(h, PipeHandleEntry { instance_id: id, role: PipeRole::Client });
+        Ok(h)
+    });
+    match res {
+        Ok(h) => {
+            if let Some((ov, srv_h)) = completed_ov {
+                let _ = put64(p, ov, 0);
+                let _ = put64(p, ov + 8, 0);
+                if let Ok(ev) = get64(p, ov + 24) { signal_overlapped_event(p, ev); }
+                post_iocp_if_associated(p, srv_h, 0, ov);
+            }
+            ok_clear(p, h)
+        }
+        Err(e) => fail(p, e, INVALID_HANDLE),
+    }
+}
+
 fn create_file(p: &Process, name: String, access: u64, share_mode: u64, disposition: u64) -> Result<u64, i64> {
     if name.is_empty() { return fail(p, ERROR_PATH_NOT_FOUND, INVALID_HANDLE); }
+    if let Some(pipe_name) = normalize_pipe_name(&name) {
+        return open_named_pipe_client(p, &pipe_name, access);
+    }
     let path = win_path(p, &name);
     let access_bits = share_access_bits(access);
     let share_bits = (share_mode as u8) & 0x7;
@@ -1765,12 +1943,39 @@ fn online_cpu_mask() -> (u64, u32) {
 }
 
 fn close_handle_raw(p: &Process, h: u64) -> bool {
-    if with(p, |s| s.events.remove(&h).is_some() || s.finds.remove(&h).is_some()) {
+    if with(p, |s| {
+        if s.iocps.remove(&h).is_some() {
+            s.iocp_assoc.retain(|_, &mut (port, _)| port != h);
+            return true;
+        }
+        if let Some(entry) = s.pipe_handles.remove(&h) {
+            s.iocp_assoc.remove(&h);
+            if let Some(inst) = s.pipe_instances.get_mut(&entry.instance_id) {
+                match entry.role {
+                    PipeRole::Server => {
+                        inst.server_open = false;
+                        inst.pending_connect_ov = None;
+                        if inst.state == PipeConnState::Connected { inst.state = PipeConnState::Closed; }
+                    }
+                    PipeRole::Client => {
+                        inst.client_open = false;
+                        if inst.state == PipeConnState::Connected { inst.state = PipeConnState::Closed; }
+                    }
+                }
+                if !inst.server_open && !inst.client_open {
+                    s.pipe_instances.remove(&entry.instance_id);
+                }
+            }
+            return true;
+        }
+        s.events.remove(&h).is_some() || s.finds.remove(&h).is_some()
+    }) {
         return true;
     }
     let Some(fd) = h2fd(h) else { return h >= u64::MAX - 1; };
     if fd < 3 { return true; }
     if p.handles.lock().remove(fd).is_ok() {
+        with(p, |s| { s.iocp_assoc.remove(&h); });
         release_file_share(p.pid, fd);
         true
     } else {
@@ -2438,8 +2643,39 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "WriteFile" | "WriteConsoleA" => {
             let ov = if name == "WriteFile" { arg(p, f, 4)? } else { 0 };
-            let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0) };
             let data = copy_in(p, a[1], (a[2] & 0xffff_ffff).min(1 << 20))?;
+            if name == "WriteFile" && with(p, |s| s.pipe_handles.contains_key(&a[0])) {
+                let res = with(p, |s| {
+                    let Some(entry) = s.pipe_handles.get(&a[0]).copied() else { return Err(ERROR_INVALID_HANDLE); };
+                    let Some(inst) = s.pipe_instances.get_mut(&entry.instance_id) else { return Err(ERROR_INVALID_HANDLE); };
+                    let mode = inst.open_mode & 0x3;
+                    if (entry.role == PipeRole::Server && mode == PIPE_ACCESS_INBOUND)
+                        || (entry.role == PipeRole::Client && mode == PIPE_ACCESS_OUTBOUND) {
+                        return Err(ERROR_ACCESS_DENIED);
+                    }
+                    if inst.state != PipeConnState::Connected { return Err(ERROR_BROKEN_PIPE); }
+                    let msg_mode = inst.pipe_mode & PIPE_TYPE_MESSAGE != 0;
+                    match entry.role {
+                        PipeRole::Server => pipe_write_to_buf(&mut inst.s2c, &mut inst.s2c_msgs, msg_mode, &data),
+                        PipeRole::Client => pipe_write_to_buf(&mut inst.c2s, &mut inst.c2s_msgs, msg_mode, &data),
+                    }
+                    Ok(data.len() as u64)
+                });
+                return match res {
+                    Ok(n) => {
+                        if ov != 0 {
+                            let h_event = get64(p, ov + 24)?;
+                            put64(p, ov, 0)?; put64(p, ov + 8, n)?;
+                            signal_overlapped_event(p, h_event);
+                            post_iocp_if_associated(p, a[0], n as u32, ov);
+                        }
+                        if a[3] != 0 { put32(p, a[3], n as u32)?; }
+                        ok_clear(p, 1)
+                    }
+                    Err(e) => fail(p, e, 0),
+                };
+            }
+            let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0) };
             if ov != 0 {
                 let off = (get32(p, ov + 16)? as u64) | ((get32(p, ov + 20)? as u64) << 32);
                 let h_event = get64(p, ov + 24)?;
@@ -2448,6 +2684,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                         put64(p, ov, 0)?; put64(p, ov + 8, n)?;
                         if a[3] != 0 { put32(p, a[3], n as u32)?; }
                         signal_overlapped_event(p, h_event);
+                        post_iocp_if_associated(p, a[0], n as u32, ov);
                         ok_clear(p, 1)
                     }
                     Err(e) => fail(p, errno_to_win32(e), 0),
@@ -2470,8 +2707,47 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "ReadFile" | "ReadConsoleA" => {
             let ov = if name == "ReadFile" { arg(p, f, 4)? } else { 0 };
-            let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0) };
             let max = (a[2] & 0xffff_ffff).min(1 << 20) as usize;
+            if name == "ReadFile" && with(p, |s| s.pipe_handles.contains_key(&a[0])) {
+                let (d, more) = loop {
+                    let step = with(p, |s| {
+                        let Some(entry) = s.pipe_handles.get(&a[0]).copied() else { return Err(ERROR_INVALID_HANDLE); };
+                        let Some(inst) = s.pipe_instances.get_mut(&entry.instance_id) else { return Err(ERROR_INVALID_HANDLE); };
+                        let mode = inst.open_mode & 0x3;
+                        if (entry.role == PipeRole::Server && mode == PIPE_ACCESS_OUTBOUND)
+                            || (entry.role == PipeRole::Client && mode == PIPE_ACCESS_INBOUND) {
+                            return Err(ERROR_ACCESS_DENIED);
+                        }
+                        let msg_mode = inst.pipe_mode & (PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE) != 0;
+                        let (data, more) = match entry.role {
+                            PipeRole::Server => pipe_read_from_buf(&mut inst.c2s, &mut inst.c2s_msgs, msg_mode, max),
+                            PipeRole::Client => pipe_read_from_buf(&mut inst.s2c, &mut inst.s2c_msgs, msg_mode, max),
+                        };
+                        if !data.is_empty() || max == 0 {
+                            return Ok(Some((data, more)));
+                        }
+                        if inst.state != PipeConnState::Connected { return Err(ERROR_BROKEN_PIPE); }
+                        if inst.pipe_mode & PIPE_NOWAIT != 0 { return Err(ERROR_NO_DATA); }
+                        Ok(None)
+                    });
+                    match step {
+                        Ok(Some(res)) => break res,
+                        Ok(None) => sched::sleep_ms(5),
+                        Err(e) => return fail(p, e, 0),
+                    }
+                };
+                copy_out(p, a[1], &d)?;
+                let n = d.len() as u64;
+                if ov != 0 {
+                    let h_event = get64(p, ov + 24)?;
+                    put64(p, ov, 0)?; put64(p, ov + 8, n)?;
+                    signal_overlapped_event(p, h_event);
+                    post_iocp_if_associated(p, a[0], n as u32, ov);
+                }
+                if a[3] != 0 { put32(p, a[3], n as u32)?; }
+                return if more { fail(p, ERROR_MORE_DATA, 0) } else { ok_clear(p, 1) };
+            }
+            let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0) };
             if ov != 0 {
                 let off = (get32(p, ov + 16)? as u64) | ((get32(p, ov + 20)? as u64) << 32);
                 let h_event = get64(p, ov + 24)?;
@@ -2482,6 +2758,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                         put64(p, ov, 0)?; put64(p, ov + 8, n)?;
                         if a[3] != 0 { put32(p, a[3], n as u32)?; }
                         signal_overlapped_event(p, h_event);
+                        post_iocp_if_associated(p, a[0], n as u32, ov);
                         ok_clear(p, 1)
                     }
                     Err(e) => fail(p, errno_to_win32(e), 0),
@@ -2500,7 +2777,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 copy_out(p, a[1], &u)?; if a[3] != 0 { put32(p, a[3], (u.len() / 2) as u32)?; } ok_clear(p, 1) } Err(e) => fail(p, errno_to_win32(e), 0) }
         }
         "GetOverlappedResult" | "GetOverlappedResultEx" => {
-            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if !is_associable_handle(p, a[0]) { return fail(p, ERROR_INVALID_HANDLE, 0); }
             if a[1] == 0 || a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let alertable = name == "GetOverlappedResultEx" && arg(p, f, 4)? as u32 != 0;
             let status = get64(p, a[1])? as u32;
@@ -2515,11 +2792,11 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             ok_clear(p, 1)
         }
         "CancelIo" => {
-            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if !is_associable_handle(p, a[0]) { return fail(p, ERROR_INVALID_HANDLE, 0); }
             ok_clear(p, 1)
         }
         "CancelIoEx" => {
-            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if !is_associable_handle(p, a[0]) { return fail(p, ERROR_INVALID_HANDLE, 0); }
             if a[1] != 0 {
                 let status = get64(p, a[1])? as u32;
                 if status == STATUS_PENDING {
@@ -2531,6 +2808,285 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 }
             }
             fail(p, ERROR_NOT_FOUND, 0)
+        }
+        "CreateIoCompletionPort" => {
+            let file_h = a[0];
+            let existing = a[1];
+            let key = a[2];
+            let concurrency = a[3] as u32;
+            if existing == 0 {
+                if file_h != INVALID_HANDLE && !is_associable_handle(p, file_h) {
+                    return fail(p, ERROR_INVALID_HANDLE, 0);
+                }
+                let res = with(p, |s| {
+                    if s.iocps.len() >= 256 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
+                    let h = s.next_iocp;
+                    s.next_iocp = h.checked_add(4).filter(|v| *v < 0x4000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                    s.iocps.insert(h, IocpPort { _max_concurrency: concurrency, queue: VecDeque::new() });
+                    if file_h != INVALID_HANDLE {
+                        s.iocp_assoc.insert(file_h, (h, key));
+                    }
+                    Ok(h)
+                });
+                match res { Ok(h) => ok_clear(p, h), Err(e) => fail(p, e, 0) }
+            } else {
+                if file_h == INVALID_HANDLE { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                if !is_associable_handle(p, file_h) { return fail(p, ERROR_INVALID_HANDLE, 0); }
+                let ok = with(p, |s| {
+                    if !s.iocps.contains_key(&existing) { return false; }
+                    s.iocp_assoc.insert(file_h, (existing, key));
+                    true
+                });
+                if ok { ok_clear(p, existing) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
+            }
+        }
+        "PostQueuedCompletionStatus" => {
+            let res = with(p, |s| {
+                let Some(port) = s.iocps.get_mut(&a[0]) else { return Err(ERROR_INVALID_HANDLE); };
+                iocp_push_packet(port, IocpPacket { bytes: a[1] as u32, key: a[2], overlapped: a[3] })
+            });
+            match res { Ok(()) => ok_clear(p, 1), Err(e) => fail(p, e, 0) }
+        }
+        "GetQueuedCompletionStatus" => {
+            if a[1] == 0 || a[2] == 0 || a[3] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let ms = arg(p, f, 4)? as u32;
+            let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
+            loop {
+                let pkt = with(p, |s| s.iocps.get_mut(&a[0]).map(|port| port.queue.pop_front()));
+                match pkt {
+                    None => { let _ = put64(p, a[3], 0); return fail(p, ERROR_INVALID_HANDLE, 0); }
+                    Some(Some(p0)) => {
+                        put32(p, a[1], p0.bytes)?;
+                        put64(p, a[2], p0.key)?;
+                        put64(p, a[3], p0.overlapped)?;
+                        return ok_clear(p, 1);
+                    }
+                    Some(None) => {}
+                }
+                let remaining = deadline.saturating_sub(crate::time::uptime_ms());
+                if ms != u32::MAX && remaining == 0 {
+                    put64(p, a[3], 0)?;
+                    return fail(p, ERROR_WAIT_TIMEOUT, 0);
+                }
+                sched::sleep_ms(if ms == u32::MAX { 10 } else { remaining.min(10) });
+            }
+        }
+        "GetQueuedCompletionStatusEx" => {
+            let entries_ptr = a[1];
+            let count = a[2] as u32;
+            let removed_ptr = a[3];
+            if entries_ptr == 0 || count == 0 || removed_ptr == 0 {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let ms = arg(p, f, 4)? as u32;
+            let alertable = arg(p, f, 5)? as u32 != 0;
+            let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
+            loop {
+                if alertable {
+                    if let Some(v) = drain_apcs(p, f)? { return Ok(v); }
+                }
+                let pkts = with(p, |s| {
+                    s.iocps.get_mut(&a[0]).map(|port| iocp_pop_packets(port, count as usize))
+                });
+                match pkts {
+                    None => { let _ = put32(p, removed_ptr, 0); return fail(p, ERROR_INVALID_HANDLE, 0); }
+                    Some(list) if !list.is_empty() => {
+                        for (i, pkt) in list.iter().enumerate() {
+                            let base = entries_ptr + (i as u64) * 32;
+                            put64(p, base, pkt.key)?;
+                            put64(p, base + 8, pkt.overlapped)?;
+                            put64(p, base + 16, 0)?;
+                            put64(p, base + 24, pkt.bytes as u64)?;
+                        }
+                        put32(p, removed_ptr, list.len() as u32)?;
+                        return ok_clear(p, 1);
+                    }
+                    Some(_) => {}
+                }
+                let remaining = deadline.saturating_sub(crate::time::uptime_ms());
+                if ms != u32::MAX && remaining == 0 {
+                    put32(p, removed_ptr, 0)?;
+                    return fail(p, ERROR_WAIT_TIMEOUT, 0);
+                }
+                sched::sleep_ms(if ms == u32::MAX { 10 } else { remaining.min(10) });
+            }
+        }
+        "CreateNamedPipeA" | "CreateNamedPipeW" => {
+            let Ok(raw_name) = cstr(p, a[0], w) else { return fail(p, ERROR_INVALID_PARAMETER, INVALID_HANDLE); };
+            let Some(pipe_name) = normalize_pipe_name(&raw_name) else {
+                return fail(p, ERROR_INVALID_NAME, INVALID_HANDLE);
+            };
+            let open_mode = a[1] as u32;
+            let pipe_mode = a[2] as u32;
+            let max_inst = a[3] as u32;
+            let out_sz = (arg(p, f, 4)? as usize).clamp(64, 1 << 20);
+            let in_sz = (arg(p, f, 5)? as usize).clamp(64, 1 << 20);
+            let def_to = arg(p, f, 6)? as u32;
+            if (open_mode & 0x3) == 0 || max_inst == 0 || max_inst > 255 {
+                return fail(p, ERROR_INVALID_PARAMETER, INVALID_HANDLE);
+            }
+            let res = with(p, |s| {
+                if s.pipe_handles.len() >= 1024 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
+                let mut existing_count = 0u32;
+                let mut limit = max_inst;
+                for inst in s.pipe_instances.values() {
+                    if inst.name == pipe_name {
+                        existing_count += 1;
+                        limit = limit.min(inst.max_instances);
+                    }
+                }
+                if limit != 255 && existing_count >= limit {
+                    return Err(ERROR_PIPE_BUSY);
+                }
+                let h = s.next_pipe_handle;
+                s.next_pipe_handle = h.checked_add(4).filter(|v| *v < 0x5000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                let id = s.next_pipe_instance;
+                s.next_pipe_instance += 1;
+                s.pipe_instances.insert(id, PipeInstance {
+                    name: pipe_name,
+                    open_mode,
+                    pipe_mode,
+                    max_instances: max_inst,
+                    out_buf_size: out_sz,
+                    in_buf_size: in_sz,
+                    default_timeout: if def_to == 0 { 50 } else { def_to },
+                    state: PipeConnState::Listening,
+                    server_open: true,
+                    client_open: false,
+                    s2c: VecDeque::new(),
+                    c2s: VecDeque::new(),
+                    s2c_msgs: VecDeque::new(),
+                    c2s_msgs: VecDeque::new(),
+                    pending_connect_ov: None,
+                });
+                s.pipe_handles.insert(h, PipeHandleEntry { instance_id: id, role: PipeRole::Server });
+                Ok(h)
+            });
+            match res { Ok(h) => ok_clear(p, h), Err(e) => fail(p, e, INVALID_HANDLE) }
+        }
+        "ConnectNamedPipe" => {
+            let ov = a[1];
+            loop {
+                let step = with(p, |s| {
+                    let Some(entry) = s.pipe_handles.get(&a[0]).copied() else { return Err(ERROR_INVALID_HANDLE); };
+                    if entry.role != PipeRole::Server { return Err(ERROR_ACCESS_DENIED); }
+                    let Some(inst) = s.pipe_instances.get_mut(&entry.instance_id) else { return Err(ERROR_INVALID_HANDLE); };
+                    match inst.state {
+                        PipeConnState::Connected => Err(ERROR_PIPE_CONNECTED),
+                        PipeConnState::Closed => Err(ERROR_NO_DATA),
+                        PipeConnState::Listening => {
+                            if ov != 0 && (inst.open_mode & FILE_FLAG_OVERLAPPED != 0) {
+                                inst.pending_connect_ov = Some((ov, a[0]));
+                                Ok(Some(true))
+                            } else if inst.pipe_mode & PIPE_NOWAIT != 0 {
+                                Err(ERROR_PIPE_LISTENING)
+                            } else {
+                                Ok(None)
+                            }
+                        }
+                    }
+                });
+                match step {
+                    Ok(Some(true)) => {
+                        put64(p, ov, STATUS_PENDING as u64)?;
+                        put64(p, ov + 8, 0)?;
+                        return fail(p, ERROR_IO_PENDING, 0);
+                    }
+                    Ok(Some(false)) => return ok_clear(p, 1),
+                    Ok(None) => sched::sleep_ms(5),
+                    Err(ERROR_PIPE_CONNECTED) => {
+                        if ov != 0 {
+                            let h_event = get64(p, ov + 24)?;
+                            put64(p, ov, 0)?; put64(p, ov + 8, 0)?;
+                            signal_overlapped_event(p, h_event);
+                            post_iocp_if_associated(p, a[0], 0, ov);
+                        }
+                        return fail(p, ERROR_PIPE_CONNECTED, 0);
+                    }
+                    Err(e) => return fail(p, e, 0),
+                }
+            }
+        }
+        "DisconnectNamedPipe" => {
+            let res = with(p, |s| {
+                let Some(entry) = s.pipe_handles.get(&a[0]).copied() else { return Err(ERROR_INVALID_HANDLE); };
+                if entry.role != PipeRole::Server { return Err(ERROR_ACCESS_DENIED); }
+                let Some(inst) = s.pipe_instances.get_mut(&entry.instance_id) else { return Err(ERROR_INVALID_HANDLE); };
+                inst.state = PipeConnState::Listening;
+                inst.client_open = false;
+                inst.s2c.clear();
+                inst.c2s.clear();
+                inst.s2c_msgs.clear();
+                inst.c2s_msgs.clear();
+                inst.pending_connect_ov = None;
+                Ok(())
+            });
+            match res { Ok(()) => ok_clear(p, 1), Err(e) => fail(p, e, 0) }
+        }
+        "WaitNamedPipeA" | "WaitNamedPipeW" => {
+            let Ok(raw_name) = cstr(p, a[0], w) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
+            let Some(pipe_name) = normalize_pipe_name(&raw_name) else {
+                return fail(p, ERROR_INVALID_NAME, 0);
+            };
+            let req_to = a[1] as u32;
+            let def_to = with(p, |s| s.pipe_instances.values().find(|i| i.name == pipe_name).map(|i| i.default_timeout));
+            let Some(def_ms) = def_to else { return fail(p, ERROR_FILE_NOT_FOUND, 0); };
+            let ms = if req_to == 0 { def_ms } else { req_to };
+            let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
+            loop {
+                let status = with(p, |s| {
+                    let mut any = false;
+                    for inst in s.pipe_instances.values() {
+                        if inst.name == pipe_name {
+                            any = true;
+                            if inst.state == PipeConnState::Listening && inst.server_open && !inst.client_open {
+                                return Ok(true);
+                            }
+                        }
+                    }
+                    if !any { Err(ERROR_FILE_NOT_FOUND) } else { Ok(false) }
+                });
+                match status {
+                    Ok(true) => return ok_clear(p, 1),
+                    Err(e) => return fail(p, e, 0),
+                    Ok(false) => {}
+                }
+                let remaining = deadline.saturating_sub(crate::time::uptime_ms());
+                if ms != u32::MAX && remaining == 0 {
+                    return fail(p, ERROR_SEM_TIMEOUT, 0);
+                }
+                sched::sleep_ms(if ms == u32::MAX { 10 } else { remaining.min(10) });
+            }
+        }
+        "PeekNamedPipe" => {
+            let buf_ptr = a[1];
+            let buf_sz = a[2] as u32 as usize;
+            let bytes_read_ptr = a[3];
+            let total_avail_ptr = arg(p, f, 4)?;
+            let left_msg_ptr = arg(p, f, 5)?;
+            let res = with(p, |s| {
+                let Some(entry) = s.pipe_handles.get(&a[0]).copied() else { return Err(ERROR_INVALID_HANDLE); };
+                let Some(inst) = s.pipe_instances.get(&entry.instance_id) else { return Err(ERROR_INVALID_HANDLE); };
+                let msg_mode = inst.pipe_mode & (PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE) != 0;
+                let (data, total, left_msg) = match entry.role {
+                    PipeRole::Server => pipe_peek_from_buf(&inst.c2s, &inst.c2s_msgs, msg_mode, if buf_ptr != 0 { buf_sz } else { 0 }),
+                    PipeRole::Client => pipe_peek_from_buf(&inst.s2c, &inst.s2c_msgs, msg_mode, if buf_ptr != 0 { buf_sz } else { 0 }),
+                };
+                if total == 0 && inst.state != PipeConnState::Connected {
+                    return Err(if inst.state == PipeConnState::Listening { ERROR_BAD_PIPE } else { ERROR_BROKEN_PIPE });
+                }
+                Ok((data, total, left_msg))
+            });
+            match res {
+                Ok((data, total, left_msg)) => {
+                    if buf_ptr != 0 && !data.is_empty() { copy_out(p, buf_ptr, &data)?; }
+                    put32(p, bytes_read_ptr, data.len() as u32)?;
+                    put32(p, total_avail_ptr, total)?;
+                    put32(p, left_msg_ptr, left_msg)?;
+                    ok_clear(p, 1)
+                }
+                Err(e) => fail(p, e, 0),
+            }
         }
         "CloseHandle" => if close_handle_raw(p, a[0]) { Ok(1) } else { fail(p, ERROR_INVALID_HANDLE, 0) },
         "DuplicateHandle" => { // same-process duplicates of this process's own handles
@@ -2651,7 +3207,11 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let sz = file.node.size() as u64; if put32(p, a[1], (sz >> 32) as u32).is_err() { return fail(p, 998, 0xffff_ffff); } ok_clear(p, sz & 0xffff_ffff)
         }
         "GetFileSizeEx" => { if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); } let Some(file) = file_of(p, a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0) }; if put64(p, a[1], file.node.size() as u64).is_err() { return fail(p, 998, 0); } Ok(1) }
-        "GetFileType" => { let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0) }; match p.handles.lock().get(fd, 0) { Ok(h) => Ok(match h.obj { Object::File(_) => 1, Object::Pipe(_) => 3, _ => 2 }), Err(_) => fail(p, ERROR_INVALID_HANDLE, 0) } }
+        "GetFileType" => {
+            if with(p, |s| s.pipe_handles.contains_key(&a[0])) { return Ok(3); }
+            let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0) };
+            match p.handles.lock().get(fd, 0) { Ok(h) => Ok(match h.obj { Object::File(_) => 1, Object::Pipe(_) => 3, _ => 2 }), Err(_) => fail(p, ERROR_INVALID_HANDLE, 0) }
+        }
         "SetFilePointer" | "SetFilePointerEx" => {
             let Some(file) = file_of(p, a[0]) else { return fail(p, ERROR_INVALID_HANDLE, if name.ends_with("Ex") { 0 } else { 0xffff_ffff }) };
             let ex = name.ends_with("Ex");
@@ -3342,6 +3902,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(1)
         }
         "FlushFileBuffers" => {
+            if with(p, |s| s.pipe_handles.contains_key(&a[0])) { return ok_clear(p, 1); }
             let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0); };
             let handle = p.handles.lock().get(fd, RIGHT_WRITE);
             match handle {
@@ -5552,5 +6113,78 @@ mod tests {
         assert_eq!(overlapped_status_to_win32(STATUS_PENDING), ERROR_IO_INCOMPLETE);
         assert_eq!(overlapped_status_to_win32(STATUS_CANCELLED), ERROR_OPERATION_ABORTED);
         assert_eq!(overlapped_status_to_win32(STATUS_END_OF_FILE), ERROR_HANDLE_EOF);
+    }
+
+    #[test]
+    fn wave11_exports_registered() {
+        for name in [
+            "CreateIoCompletionPort", "GetQueuedCompletionStatus", "GetQueuedCompletionStatusEx", "PostQueuedCompletionStatus",
+            "CreateNamedPipeA", "CreateNamedPipeW", "ConnectNamedPipe", "DisconnectNamedPipe",
+            "WaitNamedPipeA", "WaitNamedPipeW", "PeekNamedPipe",
+            "InitializeSRWLock", "AcquireSRWLockExclusive", "AcquireSRWLockShared",
+            "ReleaseSRWLockExclusive", "ReleaseSRWLockShared",
+            "InitializeConditionVariable", "SleepConditionVariableSRW",
+            "WakeConditionVariable", "WakeAllConditionVariable",
+        ] {
+            assert!(implemented("kernel32", name), "missing kernel32!{name}");
+        }
+    }
+
+    #[test]
+    fn wave11_iocp_queue_fifo_and_batch_pop() {
+        let mut port = IocpPort { _max_concurrency: 2, queue: VecDeque::new() };
+        assert_eq!(iocp_push_packet(&mut port, IocpPacket { bytes: 10, key: 1, overlapped: 0x1000 }), Ok(()));
+        assert_eq!(iocp_push_packet(&mut port, IocpPacket { bytes: 20, key: 2, overlapped: 0x2000 }), Ok(()));
+        assert_eq!(iocp_push_packet(&mut port, IocpPacket { bytes: 30, key: 3, overlapped: 0x3000 }), Ok(()));
+
+        let batch = iocp_pop_packets(&mut port, 2);
+        assert_eq!(batch, vec![
+            IocpPacket { bytes: 10, key: 1, overlapped: 0x1000 },
+            IocpPacket { bytes: 20, key: 2, overlapped: 0x2000 },
+        ]);
+        let rest = iocp_pop_packets(&mut port, 4);
+        assert_eq!(rest, vec![IocpPacket { bytes: 30, key: 3, overlapped: 0x3000 }]);
+        assert!(iocp_pop_packets(&mut port, 4).is_empty());
+    }
+
+    #[test]
+    fn wave11_named_pipe_name_and_buffer_semantics() {
+        assert_eq!(normalize_pipe_name(r"\\.\pipe\MyPipe"), Some(String::from("mypipe")));
+        assert_eq!(normalize_pipe_name(r"\\?\pipe\Sub\Pipe"), Some(String::from(r"sub\pipe")));
+        assert_eq!(normalize_pipe_name("//./pipe/ipc"), Some(String::from("ipc")));
+        assert_eq!(normalize_pipe_name(r"\\.\pipe\"), None);
+        assert_eq!(normalize_pipe_name(r"C:\tmp\file"), None);
+
+        // Byte mode
+        let mut buf = VecDeque::new();
+        let mut msgs = VecDeque::new();
+        pipe_write_to_buf(&mut buf, &mut msgs, false, b"hello ");
+        pipe_write_to_buf(&mut buf, &mut msgs, false, b"world");
+        let (peek, total, left) = pipe_peek_from_buf(&buf, &msgs, false, 5);
+        assert_eq!(peek, b"hello");
+        assert_eq!(total, 11);
+        assert_eq!(left, 0);
+        let (read, more) = pipe_read_from_buf(&mut buf, &mut msgs, false, 6);
+        assert_eq!(read, b"hello ");
+        assert!(!more);
+
+        // Message mode
+        let mut mbuf = VecDeque::new();
+        let mut mmsgs = VecDeque::new();
+        pipe_write_to_buf(&mut mbuf, &mut mmsgs, true, b"abcdef");
+        pipe_write_to_buf(&mut mbuf, &mut mmsgs, true, b"xy");
+        let (mpeek, mtotal, mleft) = pipe_peek_from_buf(&mbuf, &mmsgs, true, 2);
+        assert_eq!(mpeek, b"ab");
+        assert_eq!(mtotal, 8);
+        assert_eq!(mleft, 4);
+        let (mread1, mmore1) = pipe_read_from_buf(&mut mbuf, &mut mmsgs, true, 4);
+        assert_eq!(mread1, b"abcd");
+        assert!(mmore1);
+        let (mread2, mmore2) = pipe_read_from_buf(&mut mbuf, &mut mmsgs, true, 16);
+        assert_eq!(mread2, b"ef");
+        assert!(!mmore2);
+        let (mread3, mmore3) = pipe_read_from_buf(&mut mbuf, &mut mmsgs, true, 16);
+        assert_eq!(mread3, b"xy");
+        assert!(!mmore3);
     }
 }

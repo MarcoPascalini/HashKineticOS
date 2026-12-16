@@ -404,10 +404,10 @@ fn translate_i386_syscall(nr: u32) -> Option<u64> {
         224 => 186, 238 => 200, 252 => 231, 258 => 218, 270 => 234,
         291 => 253, 292 => 254, 293 => 255, 295 => 257,
         322 => 283, 323 => 284, 327 => 289, 328 => 290, 331 => 293, 332 => 294,
-        355 => 318,
+        355 => 318, 356 => 319,
         359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50, 364 => 288,
         365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44, 370 => 46,
-        371 => 45, 372 => 47, 373 => 48,
+        371 => 45, 372 => 47, 373 => 48, 377 => 326,
         383 => 332, 403 => 228, 407 => 230, 413 => 270, 414 => 271, 422 => 202,
         424 => 424, 434 => 434, 436 => 436, 437 => 437,
         _ => return None,
@@ -1029,7 +1029,9 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         }
         15 => sigreturn(&p, f),
         332 => { // statx
-            if a2 & AT_EMPTY_PATH != 0 && user_cstr(&p, a1)?.is_empty() {
+            let flags = a2 as u32 as u64;
+            if flags & !(AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW | 0x800 | 0x6000) != 0 || (flags & 0x6000) == 0x6000 { return Err(EINVAL); }
+            if flags & AT_EMPTY_PATH != 0 && user_cstr(&p, a1)?.is_empty() {
                 if a0 as i32 as i64 == AT_FDCWD {
                     let cwd = with(&p, |s| s.cwd.clone());
                     let b = statx_node(&lookup_node(&p, &cwd)?);
@@ -1117,7 +1119,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             Ok(0)
         }
         326 => { // copy_file_range(fd_in, off_in, fd_out, off_out, len, flags)
-            if a5 != 0 { return Err(EINVAL); }
+            if a5 as u32 != 0 { return Err(EINVAL); }
             let in_h = p.handles.lock().get(a0 as u32 as u64, RIGHT_READ).map_err(|_| EBADF)?;
             let out_h = p.handles.lock().get(a2 as u32 as u64, RIGHT_WRITE).map_err(|_| EBADF)?;
             let (Object::File(in_f), Object::File(out_f)) = (in_h.obj, out_h.obj) else { return Err(EINVAL); };
@@ -1139,11 +1141,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             if want == 0 { return Ok(0); }
             let in_pos = in_off.map(|v| v as u64).unwrap_or_else(|| *in_f.pos.lock() as u64);
             let out_pos = out_off.map(|v| v as u64).unwrap_or_else(|| *out_f.pos.lock() as u64);
-            if Arc::ptr_eq(&in_f.node, &out_f.node) {
-                let in_end = in_pos.saturating_add(want as u64);
-                let out_end = out_pos.saturating_add(want as u64);
-                if in_pos < out_end && out_pos < in_end { return Err(EINVAL); }
-            }
+            if copy_file_range_overlaps(Arc::ptr_eq(&in_f.node, &out_f.node), in_pos, out_pos, want) { return Err(EINVAL); }
             let data = pread(&in_f, in_pos, want)?;
             if data.is_empty() { return Ok(0); }
             let written = match out_off {
@@ -1914,14 +1912,15 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             copy_out(&p, a1, &b)?; Ok(got.len() as u64)
         }
         319 => { // memfd_create(name, flags): MFD_CLOEXEC 1, MFD_ALLOW_SEALING 2
-            if a1 & !(1 | 2 | 4) != 0 { return Err(EINVAL); }
+            let flags = a1 as u32;
+            if flags & !(1 | 2 | 4) != 0 { return Err(EINVAL); }
             let name = user_cstr(&p, a0)?; if name.len() > 249 { return Err(EINVAL); }
             let node = fs::anon_file();
             node.enable_sealing();
-            if a1 & 2 == 0 { let _ = node.add_seals(fs::F_SEAL_SEAL); }
+            if flags & 2 == 0 { let _ = node.add_seals(fs::F_SEAL_SEAL); }
             let file = Arc::new(fs::OpenFile { node, pos: crate::sync::SpinLock::new(0), writable: true, path: alloc::format!("/memfd:{} (deleted)", name), caller_uid: p.uid });
             let fd = p.handles.lock().insert(process::Handle { obj: Object::File(file), rights: RIGHT_READ | RIGHT_WRITE | process::RIGHT_DUP | process::RIGHT_TRANSFER })?;
-            with(&p, |s| s.cloexec(fd, a1 & 1 != 0)); Ok(fd)
+            with(&p, |s| s.cloexec(fd, flags & 1 != 0)); Ok(fd)
         }
         424 => { // pidfd_send_signal(pidfd, sig, info, flags)
             if a3 != 0 || a1 > 64 { return Err(EINVAL); }
@@ -2682,6 +2681,13 @@ fn getdents(p: &Process, fd: u64, buf: u64, cap: u64) -> Result<u64, i64> {
     Ok(out.len() as u64)
 }
 
+fn copy_file_range_overlaps(same_node: bool, in_pos: u64, out_pos: u64, len: usize) -> bool {
+    if !same_node || len == 0 { return false; }
+    let in_end = in_pos.saturating_add(len as u64);
+    let out_end = out_pos.saturating_add(len as u64);
+    in_pos < out_end && out_pos < in_end
+}
+
 fn statx_node(f: &Arc<fs::Node>) -> [u8; 256] {
     abi::statx_bytes(node_ino(f), node_mode(f), f.uid, f.gid, f.size() as u64, 0, f.mtime())
 }
@@ -3335,6 +3341,91 @@ mod tests {
         assert_eq!(pipe_peek(&r, 10), Err(EAGAIN));
         drop(w);
         assert_eq!(pipe_peek(&r, 10), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn dispatch32_maps_wave11_memfd_copy_file_range_statx() {
+        assert_eq!(translate_i386_syscall(356), Some(319)); // memfd_create
+        assert_eq!(translate_i386_syscall(377), Some(326)); // copy_file_range
+        assert_eq!(translate_i386_syscall(383), Some(332)); // statx
+    }
+
+    #[test]
+    fn memfd_create_node_supports_sealing_and_io() {
+        let node = fs::anon_file();
+        node.enable_sealing();
+        assert_eq!(node.get_seals(), Some(0));
+        let f = fs::OpenFile {
+            node: node.clone(),
+            pos: crate::sync::SpinLock::new(0),
+            writable: true,
+            path: String::from("/memfd:w11 (deleted)"),
+            caller_uid: 0,
+        };
+        assert_eq!(f.write(b"hello"), Ok(5));
+        assert_eq!(f.set_len(10), Ok(()));
+        assert_eq!(node.size(), 10);
+        f.seek(0);
+        let mut buf = [0u8; 10];
+        assert_eq!(f.read(&mut buf), Ok(10));
+        assert_eq!(&buf[..5], b"hello");
+        assert_eq!(&buf[5..], &[0u8; 5]);
+        assert_eq!(node.add_seals(fs::F_SEAL_WRITE), Ok(()));
+        assert_eq!(f.set_len(12), Err(fs::FsError::ReadOnly));
+    }
+
+    #[test]
+    fn copy_file_range_overlap_and_copy_work() {
+        assert!(copy_file_range_overlaps(true, 0, 4, 8));
+        assert!(copy_file_range_overlaps(true, 4, 0, 8));
+        assert!(!copy_file_range_overlaps(true, 0, 8, 8));
+        assert!(!copy_file_range_overlaps(false, 0, 4, 8));
+        assert!(!copy_file_range_overlaps(true, 0, 0, 0));
+
+        let src = fs::OpenFile {
+            node: fs::anon_file(),
+            pos: crate::sync::SpinLock::new(0),
+            writable: true,
+            path: String::from("/memfd:src (deleted)"),
+            caller_uid: 0,
+        };
+        let dst = fs::OpenFile {
+            node: fs::anon_file(),
+            pos: crate::sync::SpinLock::new(0),
+            writable: true,
+            path: String::from("/memfd:dst (deleted)"),
+            caller_uid: 0,
+        };
+        assert_eq!(src.write(b"abcdef"), Ok(6));
+        src.seek(2);
+        let data = pread(&src, 2, 3).unwrap();
+        assert_eq!(data, b"cde");
+        assert_eq!(dst.write(&data), Ok(3));
+        dst.seek(0);
+        let mut out = [0u8; 3];
+        assert_eq!(dst.read(&mut out), Ok(3));
+        assert_eq!(&out, b"cde");
+    }
+
+    #[test]
+    fn statx_fills_256_byte_layout() {
+        let node = fs::anon_file();
+        let f = fs::OpenFile {
+            node: node.clone(),
+            pos: crate::sync::SpinLock::new(0),
+            writable: true,
+            path: String::from("/memfd:sx (deleted)"),
+            caller_uid: 0,
+        };
+        assert_eq!(f.write(b"0123456789"), Ok(10));
+        node.set_mtime(1_700_000_000);
+        let sx = statx_node(&node);
+        assert_eq!(sx.len(), 256);
+        assert_eq!(u32::from_le_bytes(sx[0..4].try_into().unwrap()), 0x7ff);
+        assert_eq!(u32::from_le_bytes(sx[4..8].try_into().unwrap()), 4096);
+        assert_eq!(u64::from_le_bytes(sx[40..48].try_into().unwrap()), 10);
+        assert_eq!(u64::from_le_bytes(sx[48..56].try_into().unwrap()), 1);
+        assert_eq!(u64::from_le_bytes(sx[112..120].try_into().unwrap()), 1_700_000_000);
     }
 }
 

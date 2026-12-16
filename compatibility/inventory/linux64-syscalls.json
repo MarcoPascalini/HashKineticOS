@@ -462,11 +462,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_332",
+    "id": "LINUX64_SYS_332_STATX",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_332",
+    "symbol": "statx",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -474,7 +474,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(332)"
+      "linux::dispatch64(332:statx)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -880,11 +880,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_326",
+    "id": "LINUX64_SYS_326_COPY_FILE_RANGE",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_326",
+    "symbol": "copy_file_range",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -892,7 +892,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(326)"
+      "linux::dispatch64(326:copy_file_range)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -3850,11 +3850,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_319",
+    "id": "LINUX64_SYS_319_MEMFD_CREATE",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_319",
+    "symbol": "memfd_create",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -3862,7 +3862,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(319)"
+      "linux::dispatch64(319:memfd_create)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

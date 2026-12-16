@@ -334,6 +334,54 @@ pub struct Iovec32 {
     pub iov_len: u32,
 }
 
+/// Windows x64 `OVERLAPPED_ENTRY` (32 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OverlappedEntry64 {
+    pub lp_completion_key: u64,
+    pub lp_overlapped: u64,
+    pub internal: u64,
+    pub dw_number_of_bytes_transferred: u32,
+}
+
+/// Windows x86 (Win32) `OVERLAPPED_ENTRY` (16 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OverlappedEntry32 {
+    pub lp_completion_key: u32,
+    pub lp_overlapped: u32,
+    pub internal: u32,
+    pub dw_number_of_bytes_transferred: u32,
+}
+
+/// Windows x64 `SRWLOCK` (8 bytes, pointer-sized; zero-initialized).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Srwlock64 {
+    pub ptr: u64,
+}
+
+/// Windows x86 (Win32) `SRWLOCK` (4 bytes, pointer-sized; zero-initialized).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Srwlock32 {
+    pub ptr: u32,
+}
+
+/// Windows x64 `CONDITION_VARIABLE` (8 bytes, pointer-sized; zero-initialized).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ConditionVariable64 {
+    pub ptr: u64,
+}
+
+/// Windows x86 (Win32) `CONDITION_VARIABLE` (4 bytes, pointer-sized; zero-initialized).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ConditionVariable32 {
+    pub ptr: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,10 +473,13 @@ mod tests {
         assert_eq!(offset_of!(LinuxStatx, stx_blksize), 0x04);
         assert_eq!(offset_of!(LinuxStatx, stx_attributes), 0x08);
         assert_eq!(offset_of!(LinuxStatx, stx_nlink), 0x10);
+        assert_eq!(offset_of!(LinuxStatx, stx_uid), 0x14);
+        assert_eq!(offset_of!(LinuxStatx, stx_gid), 0x18);
         assert_eq!(offset_of!(LinuxStatx, stx_mode), 0x1c);
         assert_eq!(offset_of!(LinuxStatx, stx_ino), 0x20);
         assert_eq!(offset_of!(LinuxStatx, stx_size), 0x28);
         assert_eq!(offset_of!(LinuxStatx, stx_blocks), 0x30);
+        assert_eq!(offset_of!(LinuxStatx, stx_attributes_mask), 0x38);
         assert_eq!(offset_of!(LinuxStatx, stx_atime), 0x40);
         assert_eq!(offset_of!(LinuxStatx, stx_btime), 0x50);
         assert_eq!(offset_of!(LinuxStatx, stx_ctime), 0x60);
@@ -595,5 +646,91 @@ mod tests {
         assert_eq!(core::mem::align_of::<Timespec64>(), 8);
         assert_eq!(offset_of!(Timespec64, tv_sec), 0x00);
         assert_eq!(offset_of!(Timespec64, tv_nsec), 0x08);
+    }
+
+    #[test]
+    fn linux_statx_layout_and_contract() {
+        assert_eq!(size_of::<StatxTimestamp>(), 16);
+        assert_eq!(core::mem::align_of::<StatxTimestamp>(), 8);
+        assert_eq!(offset_of!(StatxTimestamp, tv_sec), 0x00);
+        assert_eq!(offset_of!(StatxTimestamp, tv_nsec), 0x08);
+        assert_eq!(offset_of!(StatxTimestamp, reserved), 0x0c);
+
+        assert_eq!(size_of::<LinuxStatx>(), 256);
+        assert_eq!(core::mem::align_of::<LinuxStatx>(), 8);
+        assert_eq!(offset_of!(LinuxStatx, stx_mask), 0x00);
+        assert_eq!(offset_of!(LinuxStatx, stx_blksize), 0x04);
+        assert_eq!(offset_of!(LinuxStatx, stx_nlink), 0x10);
+        assert_eq!(offset_of!(LinuxStatx, stx_uid), 0x14);
+        assert_eq!(offset_of!(LinuxStatx, stx_gid), 0x18);
+        assert_eq!(offset_of!(LinuxStatx, stx_mode), 0x1c);
+        assert_eq!(offset_of!(LinuxStatx, stx_ino), 0x20);
+        assert_eq!(offset_of!(LinuxStatx, stx_size), 0x28);
+        assert_eq!(offset_of!(LinuxStatx, stx_blocks), 0x30);
+        assert_eq!(offset_of!(LinuxStatx, stx_atime), 0x40);
+        assert_eq!(offset_of!(LinuxStatx, stx_btime), 0x50);
+        assert_eq!(offset_of!(LinuxStatx, stx_ctime), 0x60);
+        assert_eq!(offset_of!(LinuxStatx, stx_mtime), 0x70);
+
+        let stx = LinuxStatx {
+            stx_mask: 0x0000_07ff,
+            stx_blksize: 4096,
+            stx_nlink: 1,
+            stx_uid: 1000,
+            stx_gid: 1000,
+            stx_mode: 0o100644,
+            stx_ino: 42,
+            stx_size: 8192,
+            stx_blocks: 16,
+            stx_mtime: StatxTimestamp {
+                tv_sec: 1_700_000_000,
+                tv_nsec: 123_456_789,
+                reserved: 0,
+            },
+            ..Default::default()
+        };
+        assert_eq!(stx.stx_uid, 1000);
+        assert_eq!(stx.stx_gid, 1000);
+        assert_eq!(stx.stx_mtime.tv_nsec, 123_456_789);
+    }
+
+    #[test]
+    fn windows_overlapped_entry_layouts() {
+        assert_eq!(size_of::<OverlappedEntry32>(), 16);
+        assert_eq!(core::mem::align_of::<OverlappedEntry32>(), 4);
+        assert_eq!(offset_of!(OverlappedEntry32, lp_completion_key), 0x00);
+        assert_eq!(offset_of!(OverlappedEntry32, lp_overlapped), 0x04);
+        assert_eq!(offset_of!(OverlappedEntry32, internal), 0x08);
+        assert_eq!(offset_of!(OverlappedEntry32, dw_number_of_bytes_transferred), 0x0c);
+
+        assert_eq!(size_of::<OverlappedEntry64>(), 32);
+        assert_eq!(core::mem::align_of::<OverlappedEntry64>(), 8);
+        assert_eq!(offset_of!(OverlappedEntry64, lp_completion_key), 0x00);
+        assert_eq!(offset_of!(OverlappedEntry64, lp_overlapped), 0x08);
+        assert_eq!(offset_of!(OverlappedEntry64, internal), 0x10);
+        assert_eq!(offset_of!(OverlappedEntry64, dw_number_of_bytes_transferred), 0x18);
+    }
+
+    #[test]
+    fn windows_srwlock_and_condition_variable_layouts() {
+        assert_eq!(size_of::<Srwlock32>(), 4);
+        assert_eq!(core::mem::align_of::<Srwlock32>(), 4);
+        assert_eq!(offset_of!(Srwlock32, ptr), 0x00);
+        assert_eq!(Srwlock32::default().ptr, 0);
+
+        assert_eq!(size_of::<Srwlock64>(), 8);
+        assert_eq!(core::mem::align_of::<Srwlock64>(), 8);
+        assert_eq!(offset_of!(Srwlock64, ptr), 0x00);
+        assert_eq!(Srwlock64::default().ptr, 0);
+
+        assert_eq!(size_of::<ConditionVariable32>(), 4);
+        assert_eq!(core::mem::align_of::<ConditionVariable32>(), 4);
+        assert_eq!(offset_of!(ConditionVariable32, ptr), 0x00);
+        assert_eq!(ConditionVariable32::default().ptr, 0);
+
+        assert_eq!(size_of::<ConditionVariable64>(), 8);
+        assert_eq!(core::mem::align_of::<ConditionVariable64>(), 8);
+        assert_eq!(offset_of!(ConditionVariable64, ptr), 0x00);
+        assert_eq!(ConditionVariable64::default().ptr, 0);
     }
 }

@@ -329,12 +329,12 @@
     "symbol": "IUnknown",
     "symbol_type": "com_api",
     "priority": "P2",
-    "status": "UNIMPLEMENTED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::com_unimplemented"
+      "windows::com::IUnknown"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -351,12 +351,12 @@
     "symbol": "IClassFactory",
     "symbol_type": "com_api",
     "priority": "P2",
-    "status": "UNIMPLEMENTED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::com_unimplemented"
+      "windows::com::IClassFactory"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -373,12 +373,12 @@
     "symbol": "IDispatch",
     "symbol_type": "com_api",
     "priority": "P2",
-    "status": "UNIMPLEMENTED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::com_unimplemented"
+      "windows::com::IDispatch"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -395,12 +395,12 @@
     "symbol": "IStream",
     "symbol_type": "com_api",
     "priority": "P2",
-    "status": "UNIMPLEMENTED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::com_unimplemented"
+      "windows::com::IStream"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -417,12 +417,12 @@
     "symbol": "IPersistFile",
     "symbol_type": "com_api",
     "priority": "P2",
-    "status": "UNIMPLEMENTED",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
       "kernel/src/windows.rs"
     ],
     "implementation_symbols": [
-      "windows::com_unimplemented"
+      "windows::com::IPersistFile"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
