@@ -11224,6 +11224,236 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_OPENGL32_GLCLEAR",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "opengl32",
+    "symbol": "glClear",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::glClear"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_OPENGL32_GLCLEARCOLOR",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "opengl32",
+    "symbol": "glClearColor",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::glClearColor"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_OPENGL32_GLFLUSH",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "opengl32",
+    "symbol": "glFlush",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::glFlush"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_OPENGL32_GLGETERROR",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "opengl32",
+    "symbol": "glGetError",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::glGetError"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_OPENGL32_GLGETSTRING",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "opengl32",
+    "symbol": "glGetString",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::glGetString"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_OPENGL32_GLVIEWPORT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "opengl32",
+    "symbol": "glViewport",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::glViewport"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_OPENGL32_WGLCREATECONTEXT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "opengl32",
+    "symbol": "wglCreateContext",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::wglCreateContext"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_OPENGL32_WGLDELETECONTEXT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "opengl32",
+    "symbol": "wglDeleteContext",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::wglDeleteContext"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_OPENGL32_WGLGETPROCADDRESS",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "opengl32",
+    "symbol": "wglGetProcAddress",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::wglGetProcAddress"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_OPENGL32_WGLMAKECURRENT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "opengl32",
+    "symbol": "wglMakeCurrent",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::wglMakeCurrent"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_WINMM_TIMEGETTIME",
     "platform": "windows",
     "architecture": "x86_64",
@@ -11928,6 +12158,75 @@
     ],
     "implementation_symbols": [
       "windows::socket"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_XINPUT_XINPUTGETCAPABILITIES",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "xinput",
+    "symbol": "XInputGetCapabilities",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::XInputGetCapabilities"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_XINPUT_XINPUTGETSTATE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "xinput",
+    "symbol": "XInputGetState",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::XInputGetState"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_XINPUT_XINPUTSETSTATE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "xinput",
+    "symbol": "XInputSetState",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::XInputSetState"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

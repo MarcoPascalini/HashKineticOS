@@ -509,6 +509,7 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
         365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44, 370 => 46,
         371 => 45, 372 => 47, 373 => 48,
         383 => 332, 403 => 228,
+        424 => 424, 434 => 434,
         _ => return Err(ENOSYS),
     };
     let mut translated = *f;
@@ -1873,6 +1874,32 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let fd = p.handles.lock().insert(process::Handle { obj: Object::File(file), rights: RIGHT_READ | RIGHT_WRITE | process::RIGHT_DUP | process::RIGHT_TRANSFER })?;
             with(&p, |s| s.cloexec(fd, a1 & 1 != 0)); Ok(fd)
         }
+        424 => { // pidfd_send_signal(pidfd, sig, info, flags)
+            if a3 != 0 || a1 > 64 { return Err(EINVAL); }
+            let s = pidfd_of(&p, a0)?;
+            let pfd = s.as_any().downcast_ref::<PidFd>().ok_or(EBADF)?;
+            let Some(target) = pfd.target.upgrade() else { return Err(-3); };
+            if target.pid != p.pid { process::authorize_control(&p, target.pid)?; }
+            let info = if a2 != 0 {
+                let b = copy_in(&p, a2, abi::SIGINFO_SIZE as u64)?;
+                let code = i32::from_le_bytes(b[8..12].try_into().unwrap());
+                if target.pid != p.pid && (code >= 0 || code == -6) { return Err(EPERM); }
+                (code, p.pid as u32, p.uid, u64::from_le_bytes(b[24..32].try_into().unwrap()))
+            } else {
+                (0, p.pid as u32, p.uid, 0)
+            };
+            if a1 == 0 { return Ok(0); }
+            send_signal(target.pid, a1 as u32, info)
+        }
+        434 => { // pidfd_open(pid, flags): PIDFD_NONBLOCK 0x800
+            let pid = a0 as i32;
+            if pid <= 0 || a1 & !0x800 != 0 { return Err(EINVAL); }
+            let target = process::get(pid as u64).ok_or(-3i64)?;
+            let pfd = PidFd::new(&target, a1 & 0x800 != 0);
+            let fd = p.handles.lock().insert(process::Handle { obj: Object::Special(pfd), rights: RIGHT_READ | process::RIGHT_DUP | process::RIGHT_TRANSFER })?;
+            with(&p, |s| s.cloexec(fd, true));
+            Ok(fd)
+        }
         _ => unsupported(&p, n),
     }
 }
@@ -1887,6 +1914,9 @@ fn signalfd_of(p: &Process, fd: u64) -> Result<Arc<dyn crate::linux_tty::Special
 }
 fn inotify_of(p: &Process, fd: u64) -> Result<Arc<dyn crate::linux_tty::Special>, i64> {
     match p.handles.lock().get(fd, 0).map_err(|_| EBADF)?.obj { Object::Special(s) if s.as_any().is::<Inotify>() => Ok(s), _ => Err(EINVAL) }
+}
+fn pidfd_of(p: &Process, fd: u64) -> Result<Arc<dyn crate::linux_tty::Special>, i64> {
+    match p.handles.lock().get(fd, 0).map_err(|_| EBADF)?.obj { Object::Special(s) if s.as_any().is::<PidFd>() => Ok(s), _ => Err(EBADF) }
 }
 fn parse_timespec_ns(b: &[u8]) -> Result<u64, i64> {
     let sec = i64::from_le_bytes(b[0..8].try_into().unwrap());
@@ -2012,6 +2042,40 @@ impl crate::linux_tty::Special for Inotify {
     }
     fn as_any(&self) -> &dyn core::any::Any { self }
 }
+
+/// Linux process file descriptor (`anon_inode:[pidfd]`).
+pub struct PidFd {
+    target: alloc::sync::Weak<Process>,
+    nonblock: AtomicBool,
+}
+
+impl PidFd {
+    /// Create a new pidfd referencing `target`.
+    pub fn new(target: &Arc<Process>, nb: bool) -> Arc<Self> {
+        Arc::new(Self {
+            target: Arc::downgrade(target),
+            nonblock: AtomicBool::new(nb),
+        })
+    }
+
+    fn has_exited(&self) -> bool {
+        match self.target.upgrade() {
+            Some(proc) => !matches!(*proc.state.lock(), process::PState::Running),
+            None => true,
+        }
+    }
+}
+
+impl crate::linux_tty::Special for PidFd {
+    fn read(&self, _p: &Process, _max: usize) -> Result<Vec<u8>, i64> { Err(EINVAL) }
+    fn write(&self, _p: &Process, _data: &[u8]) -> Result<u64, i64> { Err(EINVAL) }
+    fn ready(&self, _p: &Process) -> (bool, bool, bool) { (self.has_exited(), false, false) }
+    fn nonblock(&self) -> &AtomicBool { &self.nonblock }
+    fn stat(&self) -> (u32, u64, u64) { (0o0600, 0, 0x5049_4446) }
+    fn name(&self) -> String { String::from("anon_inode:[pidfd]") }
+    fn as_any(&self) -> &dyn core::any::Any { self }
+}
+
 /// Per-fd owned DRM dumb buffer backed by an anonymous `fs::Node`.
 struct DrmDumbBuffer {
     handle: u32,

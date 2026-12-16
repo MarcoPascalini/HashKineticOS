@@ -48,6 +48,8 @@ struct RegKey { values: BTreeMap<String, RegValue> }
 struct Fiber { data: u64, _entry: u64 }
 #[derive(Clone, Copy)]
 struct WaveOutStream { channels: u16, sample_rate: u32, bits_per_sample: u16 }
+#[derive(Clone, Copy)]
+struct GlContext { hdc: u64, viewport: (i32, i32, i32, i32), clear_color: [f32; 4], last_error: u32 }
 
 pub struct State {
     libraries: Vec<Library>,
@@ -109,6 +111,11 @@ pub struct State {
     /// Open winmm waveOut handles.
     wave_outs: BTreeMap<u64, WaveOutStream>,
     next_wave_out: u64,
+    /// Software OpenGL contexts (HGLRC -> GlContext), per-thread current HGLRC, and cached glGetString pointers.
+    gl_contexts: BTreeMap<u64, GlContext>,
+    gl_current: BTreeMap<u64, u64>,
+    next_gl_ctx: u64,
+    gl_strings: BTreeMap<u32, u64>,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -322,7 +329,8 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
         hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1,
-        wave_outs: BTreeMap::new(), next_wave_out: 0x6000_0000 }))
+        wave_outs: BTreeMap::new(), next_wave_out: 0x6000_0000,
+        gl_contexts: BTreeMap::new(), gl_current: BTreeMap::new(), next_gl_ctx: 0x7000_0000, gl_strings: BTreeMap::new() }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -343,6 +351,7 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
         for values in s.tls.iter_mut().flatten() { values.remove(&tid); }
         for values in s.fls.iter_mut().flatten() { values.remove(&tid); }
         s.com_init.remove(&tid);
+        s.gl_current.remove(&tid);
         if let Some(fh) = s.thread_fiber.remove(&tid) { s.fibers.remove(&fh); }
         if s.loader_owner.is_some_and(|(t, _)| t == tid) {
             s.loader_busy = false;
@@ -592,13 +601,15 @@ pub(crate) fn group(dll: &str) -> Option<&'static str> {
         "gdi32" => "gdi32",
         "ws2_32" | "wsock32" => "ws2_32",
         "winmm" => "winmm",
+        "xinput1_4" | "xinput1_3" | "xinput9_1_0" | "xinput" => "xinput",
+        "opengl32" => "opengl32",
         "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
         _ => return resolve_apiset(d),
     })
 }
 pub(crate) fn implemented(group: &str, name: &str) -> bool { IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name) }
-fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, _ => 0x7FF4_0000_0000 }) }
-fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", _ => return None }) }
+fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, _ => 0x7FF4_0000_0000 }) }
+fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", _ => return None }) }
 fn dll_name(n: &str) -> String { let l = n.rsplit(['\\', '/']).next().unwrap_or(n).to_ascii_lowercase(); if l.contains('.') { l } else { format!("{}.dll", l) } }
 // Resolve already loaded modules without loading or searching the working directory.
 fn loaded_module(p: &Process, name: &str) -> Option<u64> {
@@ -1030,6 +1041,8 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("msvcrt") => crate::win_crt::msvcrt(&p, f, &name, a),
         Some("ws2_32") => ws2_32(&p, f, &name, a),
         Some("winmm") => winmm(&p, f, &name, a),
+        Some("xinput") => xinput(&p, f, &name, a),
+        Some("opengl32") => opengl32(&p, f, &name, a),
         _ => None,
     };
     match r { Some(r) => r, None => unimplemented(p, &dll, &name) }
@@ -4477,6 +4490,161 @@ fn winmm(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option
         "waveOutClose" => {
             if with(p, |s| s.wave_outs.remove(&a[0]).is_some()) { Ok(MMSYSERR_NOERROR) }
             else { Ok(MMSYSERR_INVALHANDLE) }
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:xinput
+fn xinput(_p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    const ERROR_DEVICE_NOT_CONNECTED: u64 = 1167;
+    Some(Ok(match name {
+        "XInputGetState" | "XInputSetState" => {
+            if (a[0] as u32) < 4 && a[1] == 0 { ERROR_INVALID_PARAMETER as u64 }
+            else { ERROR_DEVICE_NOT_CONNECTED }
+        }
+        "XInputGetCapabilities" => {
+            if (a[0] as u32) < 4 && a[2] == 0 { ERROR_INVALID_PARAMETER as u64 }
+            else { ERROR_DEVICE_NOT_CONNECTED }
+        }
+        _ => return None,
+    }))
+}
+// end exports
+
+// exports:opengl32
+fn opengl32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    const GL_NO_ERROR: u32 = 0;
+    const GL_INVALID_ENUM: u32 = 0x0500;
+    const GL_INVALID_VALUE: u32 = 0x0501;
+    const GL_VENDOR: u32 = 0x1F00;
+    const GL_RENDERER: u32 = 0x1F01;
+    const GL_VERSION: u32 = 0x1F02;
+    const GL_EXTENSIONS: u32 = 0x1F03;
+    const GL_DEPTH_BUFFER_BIT: u32 = 0x0000_0100;
+    const GL_STENCIL_BUFFER_BIT: u32 = 0x0000_0400;
+    const GL_COLOR_BUFFER_BIT: u32 = 0x0000_4000;
+    let tid = sched::current_tid();
+    Some((|| -> Result<u64, i64> { match name {
+        "wglCreateContext" => {
+            if a[0] == 0 { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            let h = with(p, |s| {
+                let h = s.next_gl_ctx;
+                s.next_gl_ctx = h.wrapping_add(4);
+                s.gl_contexts.insert(h, GlContext { hdc: a[0], viewport: (0, 0, 0, 0), clear_color: [0.0; 4], last_error: GL_NO_ERROR });
+                h
+            });
+            ok_clear(p, h)
+        }
+        "wglMakeCurrent" => {
+            let hdc = a[0];
+            let hglrc = a[1];
+            if hglrc == 0 {
+                with(p, |s| { s.gl_current.remove(&tid); });
+                return ok_clear(p, 1);
+            }
+            if hdc == 0 { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            let ok = with(p, |s| {
+                let Some(ctx) = s.gl_contexts.get_mut(&hglrc) else { return false; };
+                ctx.hdc = hdc;
+                s.gl_current.insert(tid, hglrc);
+                true
+            });
+            if ok { ok_clear(p, 1) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
+        }
+        "wglDeleteContext" => {
+            let ok = with(p, |s| {
+                let removed = s.gl_contexts.remove(&a[0]).is_some();
+                if removed { s.gl_current.retain(|_, v| *v != a[0]); }
+                removed
+            });
+            if ok { ok_clear(p, 1) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
+        }
+        "wglGetProcAddress" => {
+            if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let sym = cstr_a(p, a[0])?;
+            if implemented("opengl32", &sym) {
+                let addr = bind_dynamic(p, "opengl32", &sym);
+                if addr != 0 { return ok_clear(p, addr); }
+            }
+            fail(p, ERROR_PROC_NOT_FOUND, 0)
+        }
+        "glViewport" => {
+            let (x, y, w, h) = (a[0] as i32, a[1] as i32, a[2] as i32, a[3] as i32);
+            with(p, |s| {
+                if let Some(ctx) = s.gl_current.get(&tid).copied().and_then(|id| s.gl_contexts.get_mut(&id)) {
+                    if w < 0 || h < 0 { ctx.last_error = GL_INVALID_VALUE; }
+                    else { ctx.viewport = (x, y, w, h); }
+                }
+            });
+            Ok(0)
+        }
+        "glClearColor" => {
+            let mut fx = crate::arch::cpu::FpuState::new();
+            unsafe { fx.save(); }
+            let b = fx.bytes();
+            let xmm_f32 = |idx: usize| -> f32 {
+                let off = 160 + idx * 16;
+                let v = f32::from_bits(u32::from_le_bytes(b[off..off + 4].try_into().unwrap()));
+                if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) }
+            };
+            let color = [xmm_f32(0), xmm_f32(1), xmm_f32(2), xmm_f32(3)];
+            with(p, |s| {
+                if let Some(ctx) = s.gl_current.get(&tid).copied().and_then(|id| s.gl_contexts.get_mut(&id)) {
+                    ctx.clear_color = color;
+                }
+            });
+            Ok(0)
+        }
+        "glClear" => {
+            let mask = a[0] as u32;
+            with(p, |s| {
+                if let Some(ctx) = s.gl_current.get(&tid).copied().and_then(|id| s.gl_contexts.get_mut(&id)) {
+                    if mask & !(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT | GL_COLOR_BUFFER_BIT) != 0 {
+                        ctx.last_error = GL_INVALID_VALUE;
+                    }
+                }
+            });
+            Ok(0)
+        }
+        "glFlush" => Ok(0),
+        "glGetString" => {
+            let key = a[0] as u32;
+            let has_ctx = with(p, |s| s.gl_current.get(&tid).copied().is_some_and(|id| s.gl_contexts.contains_key(&id)));
+            if !has_ctx { return Ok(0); }
+            let text = match key {
+                GL_VENDOR => "HashKineticOS",
+                GL_RENDERER => "HKOS Software Renderer",
+                GL_VERSION => "1.1",
+                GL_EXTENSIONS => "",
+                _ => {
+                    with(p, |s| {
+                        if let Some(ctx) = s.gl_current.get(&tid).copied().and_then(|id| s.gl_contexts.get_mut(&id)) {
+                            ctx.last_error = GL_INVALID_ENUM;
+                        }
+                    });
+                    return Ok(0);
+                }
+            };
+            if let Some(ptr) = with(p, |s| s.gl_strings.get(&key).copied()) {
+                return Ok(ptr);
+            }
+            let ptr = heap_bytes(p, text.as_bytes())?;
+            if ptr != 0 { with(p, |s| { s.gl_strings.insert(key, ptr); }); }
+            Ok(ptr)
+        }
+        "glGetError" => {
+            let err = with(p, |s| {
+                if let Some(ctx) = s.gl_current.get(&tid).copied().and_then(|id| s.gl_contexts.get_mut(&id)) {
+                    let e = ctx.last_error;
+                    ctx.last_error = GL_NO_ERROR;
+                    e
+                } else {
+                    GL_NO_ERROR
+                }
+            });
+            Ok(err as u64)
         }
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })

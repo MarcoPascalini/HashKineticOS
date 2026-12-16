@@ -1406,5 +1406,49 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "LINUX32_SYS_424_PIDFD_SEND_SIGNAL",
+    "platform": "linux",
+    "architecture": "x86",
+    "module": "linux_i386",
+    "symbol": "pidfd_send_signal",
+    "symbol_type": "linux_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch32(424->x64:424)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX32_SYS_434_PIDFD_OPEN",
+    "platform": "linux",
+    "architecture": "x86",
+    "module": "linux_i386",
+    "symbol": "pidfd_open",
+    "symbol_type": "linux_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch32(434->x64:434)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]

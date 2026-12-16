@@ -952,6 +952,11 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 self.dirty = true; return;
             }
             if let Kind::Win32 { pid, hwnd } = w.kind { crate::win_user::click(pid, hwnd, rx - 2, ry - TITLE_H); return; }
+            if let Kind::Wayland { conn_id, surface_id } = w.kind {
+                crate::wayland_srv::send_pointer_motion(conn_id, surface_id, rx - 2, ry - TITLE_H);
+                crate::wayland_srv::send_pointer_button(conn_id, surface_id, 0x110, true);
+                return;
+            }
             if let Kind::Network { form } = &mut w.kind {
                 use hkos_kernel::netcfg::{is_text, FIELDS, F_SAVE};
                 for i in 0..FIELDS {
@@ -1348,7 +1353,19 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if ev.pressed && ev.super_key && ev.key == Key::Char(b'l') { if self.can_lock { self.lock(); } return; }
         if ev.key == Key::Super && !ev.ctrl { if ev.pressed { self.super_alone = true; } else if core::mem::take(&mut self.super_alone) { if self.start_open { self.start_open = false; } else { self.open_start(); } } return; }
         if ev.pressed { self.super_alone = false; }
-        if !ev.pressed { return; }
+        if !ev.pressed {
+            if !self.start_open && self.context.is_none() && !self.smart_hub_open && self.overview.is_none() {
+                if let Some((conn_id, surface_id)) = self.focused().and_then(|w| match w.kind {
+                    Kind::Wayland { conn_id, surface_id } => Some((conn_id, surface_id)),
+                    _ => None,
+                }) {
+                    if let Some(sc) = wayland_evdev_key(ev.key) {
+                        crate::wayland_srv::send_key(conn_id, surface_id, sc, false);
+                    }
+                }
+            }
+            return;
+        }
         *TERM_SELECTION.lock() = None;
         if let Some(mut menu) = self.context.take() {
             self.dirty = true;
@@ -1435,6 +1452,12 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let (vk, ch): (u32, u32) = match ev.key { Key::Char(c) => (hkos_kernel::win32_gui::vk_for_char(c), c as u32), Key::Enter => (0x0D, 13), Key::Escape => (0x1B, 27), Key::Backspace => (0x08, 8), Key::Tab => (0x09, 9),
                 Key::Home => (0x24, 0), Key::End => (0x23, 0), Key::Delete => (0x2E, 0), Key::PageUp => (0x21, 0), Key::PageDown => (0x22, 0), Key::Left => (0x25, 0), Key::Up => (0x26, 0), Key::Right => (0x27, 0), Key::Down => (0x28, 0), Key::F(n) => (0x6F + n as u32, 0), _ => (0, 0) };
             if vk != 0 { crate::win_user::key(pid, hwnd, vk, ch); }
+            return;
+        }
+        if let Kind::Wayland { conn_id, surface_id } = self.windows[top].kind {
+            if let Some(sc) = wayland_evdev_key(ev.key) {
+                crate::wayland_srv::send_key(conn_id, surface_id, sc, true);
+            }
             return;
         }
         if matches!(self.windows[top].kind, Kind::Programs) { super::programs::key(ev, self.windows[top].h - TITLE_H - 2); return; }
@@ -1649,6 +1672,18 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         }
         if self.context.is_some() && (dx != 0 || dy != 0) { self.dirty = true; }
         if right {
+            if let Some(i) = self.window_at(self.mx, self.my) {
+                if let Kind::Wayland { conn_id, surface_id } = self.windows[i].kind {
+                    let (rx, ry) = (self.mx - self.windows[i].x, self.my - self.windows[i].y);
+                    if ry >= TITLE_H {
+                        let id = self.windows[i].id;
+                        self.focus(id);
+                        crate::wayland_srv::send_pointer_motion(conn_id, surface_id, rx - 2, ry - TITLE_H);
+                        crate::wayland_srv::send_pointer_button(conn_id, surface_id, 0x111, true);
+                        return;
+                    }
+                }
+            }
             if self.window_at(self.mx,self.my).is_some_and(|i| matches!(self.windows[i].kind, Kind::Terminal)) {
                 let mut sel = TERM_SELECTION.lock();
                 if let Some(t) = sel.take() { if self.window_at(self.mx,self.my).is_some_and(|i| self.windows[i].id == t.id) && t.gen == crate::console::GENERATION.load(Ordering::Relaxed) { let text = t.text(); if !text.is_empty() { *TERM_CLIPBOARD.lock() = text; } } }
@@ -1687,6 +1722,32 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             self.dirty = true;
         } }
         if released { self.marquee = None; if let Some(t)=TERM_SELECTION.lock().as_mut() { t.dragging=false; } }
+        let right_released = b & 2 == 0 && old_buttons & 2 != 0;
+        if (released || right_released) && self.drag.is_none() && !self.start_open && self.context.is_none() {
+            if let Some((conn_id, surface_id)) = self.focused().and_then(|w| match w.kind {
+                Kind::Wayland { conn_id, surface_id } => Some((conn_id, surface_id)),
+                _ => None,
+            }) {
+                if released {
+                    crate::wayland_srv::send_pointer_button(conn_id, surface_id, 0x110, false);
+                }
+                if right_released {
+                    crate::wayland_srv::send_pointer_button(conn_id, surface_id, 0x111, false);
+                }
+            }
+        }
+        if (dx != 0 || dy != 0) && !self.start_open && self.context.is_none() && self.drag.is_none() {
+            if let Some(w) = self.focused() {
+                if let Kind::Wayland { conn_id, surface_id } = w.kind {
+                    if self.window_at(self.mx, self.my).is_some_and(|i| self.windows[i].id == w.id) {
+                        let (rx, ry) = (self.mx - w.x, self.my - w.y);
+                        if rx >= 2 && rx < w.w - 2 && ry >= TITLE_H && ry < w.h - 2 {
+                            crate::wayland_srv::send_pointer_motion(conn_id, surface_id, rx - 2, ry - TITLE_H);
+                        }
+                    }
+                }
+            }
+        }
         if released && self.drag.take().is_some() { self.save_layout(); }
         if let Some((id, ox, oy)) = self.drag {
             let (sw, sh) = (self.w, self.h);
@@ -3455,4 +3516,77 @@ impl TermSelection {
     fn point(&self,x:i32,y:i32)->(usize,usize){let r=((y-self.y).max(0)/self.lh) as usize; let r=r.min(self.lines.len().saturating_sub(1)); let c=((x-self.x).max(0)/self.cw) as usize; (r,c.min(self.lines.get(r).map_or(0,|l|l.len())))}
     fn range(&self,r:usize)->(usize,usize){let a=self.anchor.min(self.end);let b=self.anchor.max(self.end);let n=self.lines.get(r).map_or(0,|l|l.len());if r<a.0||r>b.0{return(0,0)};(if r==a.0{a.1.min(n)}else{0},if r==b.0{b.1.min(n)}else{n})}
     fn text(&self)->Vec<u8>{let a=self.anchor.min(self.end);let b=self.anchor.max(self.end);let mut out=Vec::new();for r in a.0..=b.0 {if let Some(l)=self.lines.get(r){if r>a.0{out.push(b'\n');}let (x,y)=self.range(r);for cell in &l[x..y] { let mut buf=[0u8;4]; out.extend_from_slice(cell.ch.encode_utf8(&mut buf).as_bytes()); }}}out}
+}
+
+/// Map a desktop `Key` to a Linux evdev keycode (`KEY_*`) for `wl_keyboard::key`.
+fn wayland_evdev_key(key: Key) -> Option<u32> {
+    Some(match key {
+        Key::Escape => 1,
+        Key::Char(b'1' | b'!') => 2,
+        Key::Char(b'2' | b'@') => 3,
+        Key::Char(b'3' | b'#') => 4,
+        Key::Char(b'4' | b'$') => 5,
+        Key::Char(b'5' | b'%') => 6,
+        Key::Char(b'6' | b'^') => 7,
+        Key::Char(b'7' | b'&') => 8,
+        Key::Char(b'8' | b'*') => 9,
+        Key::Char(b'9' | b'(') => 10,
+        Key::Char(b'0' | b')') => 11,
+        Key::Char(b'-' | b'_') => 12,
+        Key::Char(b'=' | b'+') => 13,
+        Key::Backspace => 14,
+        Key::Tab => 15,
+        Key::Char(b'q' | b'Q') => 16,
+        Key::Char(b'w' | b'W') => 17,
+        Key::Char(b'e' | b'E') => 18,
+        Key::Char(b'r' | b'R') => 19,
+        Key::Char(b't' | b'T') => 20,
+        Key::Char(b'y' | b'Y') => 21,
+        Key::Char(b'u' | b'U') => 22,
+        Key::Char(b'i' | b'I') => 23,
+        Key::Char(b'o' | b'O') => 24,
+        Key::Char(b'p' | b'P') => 25,
+        Key::Char(b'[' | b'{') => 26,
+        Key::Char(b']' | b'}') => 27,
+        Key::Enter => 28,
+        Key::Char(b'a' | b'A') => 30,
+        Key::Char(b's' | b'S') => 31,
+        Key::Char(b'd' | b'D') => 32,
+        Key::Char(b'f' | b'F') => 33,
+        Key::Char(b'g' | b'G') => 34,
+        Key::Char(b'h' | b'H') => 35,
+        Key::Char(b'j' | b'J') => 36,
+        Key::Char(b'k' | b'K') => 37,
+        Key::Char(b'l' | b'L') => 38,
+        Key::Char(b';' | b':') => 39,
+        Key::Char(b'\'' | b'"') => 40,
+        Key::Char(b'`' | b'~') => 41,
+        Key::Char(b'\\' | b'|') => 43,
+        Key::Char(b'z' | b'Z') => 44,
+        Key::Char(b'x' | b'X') => 45,
+        Key::Char(b'c' | b'C') => 46,
+        Key::Char(b'v' | b'V') => 47,
+        Key::Char(b'b' | b'B') => 48,
+        Key::Char(b'n' | b'N') => 49,
+        Key::Char(b'm' | b'M') => 50,
+        Key::Char(b',' | b'<') => 51,
+        Key::Char(b'.' | b'>') => 52,
+        Key::Char(b'/' | b'?') => 53,
+        Key::Char(b' ') => 57,
+        Key::F(n @ 1..=10) => 58 + n as u32,
+        Key::F(11) => 87,
+        Key::F(12) => 88,
+        Key::PrintScreen => 99,
+        Key::Home => 102,
+        Key::Up => 103,
+        Key::PageUp => 104,
+        Key::Left => 105,
+        Key::Right => 106,
+        Key::End => 107,
+        Key::Down => 108,
+        Key::PageDown => 109,
+        Key::Delete => 111,
+        Key::Super => 125,
+        _ => return None,
+    })
 }

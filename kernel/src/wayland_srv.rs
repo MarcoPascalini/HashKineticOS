@@ -12,7 +12,7 @@ use crate::sync::SpinLock;
 use alloc::{
     collections::{BTreeMap, VecDeque},
     string::String,
-    sync::Arc,
+    sync::{Arc, Weak},
     vec::Vec,
 };
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -24,6 +24,7 @@ pub const WAYLAND_SOCKET_PATH: &str = "/run/user/1000/wayland-0";
 
 const MAX_SURFACE_DIM: u32 = 4096;
 const MAX_PENDING_CLOSES: usize = 64;
+const MAX_PENDING_INPUT: usize = 256;
 
 /// Bumped whenever a Wayland surface is committed, retitled, closed, or disconnected.
 pub static GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -53,6 +54,22 @@ pub struct WaylandSurfaceEntry {
 pub static WAYLAND_SURFACES: SpinLock<BTreeMap<(u64, u32), WaylandSurfaceEntry>> =
     SpinLock::new(BTreeMap::new());
 static PENDING_CLOSES: SpinLock<VecDeque<(u64, u32)>> = SpinLock::new(VecDeque::new());
+static PENDING_INPUT: SpinLock<VecDeque<PendingInput>> = SpinLock::new(VecDeque::new());
+static CONNECTIONS: SpinLock<BTreeMap<u64, Weak<WaylandConn>>> = SpinLock::new(BTreeMap::new());
+
+#[derive(Clone, Copy, Debug)]
+enum InputEventKind {
+    PointerMotion { x: i32, y: i32 },
+    PointerButton { button: u32, pressed: bool },
+    Key { scancode: u32, pressed: bool },
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PendingInput {
+    conn_id: u64,
+    surface_id: u32,
+    kind: InputEventKind,
+}
 
 fn bump_generation() -> u64 {
     GENERATION.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
@@ -100,9 +117,57 @@ pub fn close_surface(conn_id: u64, surface_id: u32) {
     }
 }
 
+fn enqueue_input(conn_id: u64, surface_id: u32, kind: InputEventKind) {
+    {
+        let mut q = PENDING_INPUT.lock();
+        if q.len() >= MAX_PENDING_INPUT {
+            q.pop_front();
+        }
+        q.push_back(PendingInput {
+            conn_id,
+            surface_id,
+            kind,
+        });
+    }
+    if let Some(p) = crate::process::current() {
+        if let Some(conn) = CONNECTIONS.lock().get(&conn_id).and_then(Weak::upgrade) {
+            if !linux::pipe_poll(&conn.tx).2 && linux::pipe_poll(&conn.tx).1 {
+                conn.flush_pending_input(&p);
+            }
+        }
+    }
+}
+
+/// Forward a pointer motion event to a Wayland client surface (surface-local coordinates).
+pub fn send_pointer_motion(conn_id: u64, surface_id: u32, x: i32, y: i32) {
+    enqueue_input(conn_id, surface_id, InputEventKind::PointerMotion { x, y });
+}
+
+/// Forward a pointer button press/release event to a Wayland client surface.
+pub fn send_pointer_button(conn_id: u64, surface_id: u32, button: u32, pressed: bool) {
+    enqueue_input(
+        conn_id,
+        surface_id,
+        InputEventKind::PointerButton { button, pressed },
+    );
+}
+
+/// Forward a keyboard key press/release event (Linux evdev scancode) to a Wayland client surface.
+pub fn send_key(conn_id: u64, surface_id: u32, scancode: u32, pressed: bool) {
+    enqueue_input(
+        conn_id,
+        surface_id,
+        InputEventKind::Key { scancode, pressed },
+    );
+}
+
 const GLOBAL_COMPOSITOR: u32 = 1;
 const GLOBAL_SHM: u32 = 2;
 const GLOBAL_XDG_WM_BASE: u32 = 3;
+const GLOBAL_SEAT: u32 = 4;
+
+const WL_SEAT_CAP_POINTER: u32 = 1;
+const WL_SEAT_CAP_KEYBOARD: u32 = 2;
 
 const WL_SHM_FORMAT_ARGB8888: u32 = 0;
 const WL_SHM_FORMAT_XRGB8888: u32 = 1;
@@ -129,6 +194,9 @@ enum WireObject {
     XdgSurface { surface_id: WlObjectId },
     XdgToplevel,
     XdgPopup,
+    Seat,
+    Pointer,
+    Keyboard,
 }
 
 struct WaylandState {
@@ -139,6 +207,10 @@ struct WaylandState {
     pending_fds: VecDeque<Handle>,
     pending_frames: BTreeMap<WlObjectId, Vec<u32>>,
     surface_xdg: BTreeMap<WlObjectId, u32>,
+    pointer_ids: Vec<u32>,
+    keyboard_ids: Vec<u32>,
+    pointer_focus: Option<u32>,
+    keyboard_focus: Option<u32>,
     rx_buf: Vec<u8>,
     next_serial: u32,
     last_ping_serial: Option<u32>,
@@ -157,6 +229,10 @@ impl WaylandState {
             pending_fds: VecDeque::new(),
             pending_frames: BTreeMap::new(),
             surface_xdg: BTreeMap::new(),
+            pointer_ids: Vec::new(),
+            keyboard_ids: Vec::new(),
+            pointer_focus: None,
+            keyboard_focus: None,
             rx_buf: Vec::new(),
             next_serial: 1,
             last_ping_serial: None,
@@ -192,6 +268,9 @@ impl WaylandState {
             }
             WireObject::XdgToplevel => self.handle_xdg_toplevel(obj_id, opcode, payload, out),
             WireObject::XdgPopup => self.handle_xdg_popup(obj_id, opcode, out),
+            WireObject::Seat => self.handle_seat(obj_id, opcode, payload, out),
+            WireObject::Pointer => self.handle_pointer(obj_id, opcode, out),
+            WireObject::Keyboard => self.handle_keyboard(obj_id, opcode, out),
         }
     }
 
@@ -218,6 +297,7 @@ impl WaylandState {
                 emit_registry_global(out, reg_id, GLOBAL_COMPOSITOR, "wl_compositor", 4);
                 emit_registry_global(out, reg_id, GLOBAL_SHM, "wl_shm", 1);
                 emit_registry_global(out, reg_id, GLOBAL_XDG_WM_BASE, "xdg_wm_base", 2);
+                emit_registry_global(out, reg_id, GLOBAL_SEAT, "wl_seat", 5);
             }
             _ => {
                 emit_display_error(out, WL_DISPLAY_ID, WL_DISPLAY_ERR_INVALID_METHOD, "unknown display opcode");
@@ -254,6 +334,12 @@ impl WaylandState {
                 let serial = self.alloc_serial();
                 self.last_ping_serial = Some(serial);
                 emit_xdg_ping(out, new_id, serial);
+            }
+            (GLOBAL_SEAT, _) | (_, "wl_seat") => {
+                self.wire_objs.insert(new_id, WireObject::Seat);
+                self.server.objects.insert(WlObjectId(new_id), WlInterface::Seat);
+                emit_seat_capabilities(out, new_id, WL_SEAT_CAP_POINTER | WL_SEAT_CAP_KEYBOARD);
+                emit_seat_name(out, new_id, "seat0");
             }
             _ => {
                 emit_display_error(out, new_id, WL_DISPLAY_ERR_INVALID_OBJECT, "unknown global");
@@ -636,6 +722,114 @@ impl WaylandState {
             emit_delete_id(out, obj_id);
         }
     }
+
+    fn handle_seat(&mut self, obj_id: u32, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
+        let mut off = 0;
+        match opcode {
+            0 => {
+                // wl_seat::get_pointer(id: new_id)
+                let Some(id) = read_u32(payload, &mut off) else { return; };
+                self.wire_objs.insert(id, WireObject::Pointer);
+                if !self.pointer_ids.contains(&id) {
+                    self.pointer_ids.push(id);
+                }
+            }
+            1 => {
+                // wl_seat::get_keyboard(id: new_id)
+                let Some(id) = read_u32(payload, &mut off) else { return; };
+                self.wire_objs.insert(id, WireObject::Keyboard);
+                if !self.keyboard_ids.contains(&id) {
+                    self.keyboard_ids.push(id);
+                }
+            }
+            3 => {
+                // wl_seat::release()
+                self.wire_objs.remove(&obj_id);
+                self.server.objects.remove(&WlObjectId(obj_id));
+                emit_delete_id(out, obj_id);
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_pointer(&mut self, obj_id: u32, opcode: u16, out: &mut Vec<u8>) {
+        if opcode == 1 {
+            // wl_pointer::release()
+            self.wire_objs.remove(&obj_id);
+            self.pointer_ids.retain(|&id| id != obj_id);
+            emit_delete_id(out, obj_id);
+        }
+    }
+
+    fn handle_keyboard(&mut self, obj_id: u32, opcode: u16, out: &mut Vec<u8>) {
+        if opcode == 0 {
+            // wl_keyboard::release()
+            self.wire_objs.remove(&obj_id);
+            self.keyboard_ids.retain(|&id| id != obj_id);
+            emit_delete_id(out, obj_id);
+        }
+    }
+
+    fn emit_input(&mut self, ev: PendingInput, out: &mut Vec<u8>) {
+        let time_ms = crate::time::uptime_ms() as u32;
+        match ev.kind {
+            InputEventKind::PointerMotion { x, y } => {
+                for i in 0..self.pointer_ids.len() {
+                    let ptr_id = self.pointer_ids[i];
+                    if self.pointer_focus != Some(ev.surface_id) {
+                        if let Some(old_surf) = self.pointer_focus {
+                            let serial = self.alloc_serial();
+                            emit_pointer_leave(out, ptr_id, serial, old_surf);
+                        }
+                        let serial = self.alloc_serial();
+                        emit_pointer_enter(out, ptr_id, serial, ev.surface_id, x, y);
+                    }
+                    emit_pointer_motion(out, ptr_id, time_ms, x, y);
+                    emit_pointer_frame(out, ptr_id);
+                }
+                if !self.pointer_ids.is_empty() {
+                    self.pointer_focus = Some(ev.surface_id);
+                }
+            }
+            InputEventKind::PointerButton { button, pressed } => {
+                for i in 0..self.pointer_ids.len() {
+                    let ptr_id = self.pointer_ids[i];
+                    if self.pointer_focus != Some(ev.surface_id) {
+                        if let Some(old_surf) = self.pointer_focus {
+                            let serial = self.alloc_serial();
+                            emit_pointer_leave(out, ptr_id, serial, old_surf);
+                        }
+                        let enter_serial = self.alloc_serial();
+                        emit_pointer_enter(out, ptr_id, enter_serial, ev.surface_id, 0, 0);
+                    }
+                    let serial = self.alloc_serial();
+                    emit_pointer_button(out, ptr_id, serial, time_ms, button, u32::from(pressed));
+                    emit_pointer_frame(out, ptr_id);
+                }
+                if !self.pointer_ids.is_empty() {
+                    self.pointer_focus = Some(ev.surface_id);
+                }
+            }
+            InputEventKind::Key { scancode, pressed } => {
+                for i in 0..self.keyboard_ids.len() {
+                    let kbd_id = self.keyboard_ids[i];
+                    if self.keyboard_focus != Some(ev.surface_id) {
+                        if let Some(old_surf) = self.keyboard_focus {
+                            let serial = self.alloc_serial();
+                            emit_keyboard_leave(out, kbd_id, serial, old_surf);
+                        }
+                        let enter_serial = self.alloc_serial();
+                        emit_keyboard_enter(out, kbd_id, enter_serial, ev.surface_id, &[]);
+                    }
+                    let serial = self.alloc_serial();
+                    emit_keyboard_key(out, kbd_id, serial, time_ms, scancode, u32::from(pressed));
+                }
+                if !self.keyboard_ids.is_empty() {
+                    self.keyboard_focus = Some(ev.surface_id);
+                }
+            }
+        }
+    }
 }
 
 /// Kernel-side Wayland connection state attached to an `AF_UNIX` client socket.
@@ -650,13 +844,49 @@ pub struct WaylandConn {
 impl WaylandConn {
     pub fn new(rx: Arc<PipeEnd>, tx: Arc<PipeEnd>, rx_cmsg: CmsgQueue) -> Arc<Self> {
         let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
-        Arc::new(Self {
+        let conn = Arc::new(Self {
             conn_id,
             rx,
             tx,
             rx_cmsg,
             state: SpinLock::new(WaylandState::new(conn_id)),
-        })
+        });
+        CONNECTIONS.lock().insert(conn_id, Arc::downgrade(&conn));
+        conn
+    }
+
+    fn take_pending_input(&self) -> Vec<PendingInput> {
+        let mut events = Vec::new();
+        let mut q = PENDING_INPUT.lock();
+        let mut i = 0;
+        while i < q.len() {
+            if q[i].conn_id == self.conn_id {
+                if let Some(ev) = q.remove(i) {
+                    events.push(ev);
+                }
+            } else {
+                i += 1;
+            }
+        }
+        events
+    }
+
+    fn flush_pending_input(&self, p: &Process) {
+        let events = self.take_pending_input();
+        if events.is_empty() {
+            return;
+        }
+        let out = {
+            let mut st = self.state.lock();
+            let mut out = Vec::new();
+            for ev in events {
+                st.emit_input(ev, &mut out);
+            }
+            out
+        };
+        if !out.is_empty() && !linux::pipe_poll(&self.tx).2 {
+            let _ = linux::pipe_write(p, &self.tx, &out);
+        }
     }
 
     /// Drain incoming Wayland requests + `SCM_RIGHTS` handles from the socket and
@@ -693,7 +923,9 @@ impl WaylandConn {
             }
         }
 
-        if incoming.is_empty() && cmsgs.is_empty() && close_surfs.is_empty() {
+        let pending_input = self.take_pending_input();
+
+        if incoming.is_empty() && cmsgs.is_empty() && close_surfs.is_empty() && pending_input.is_empty() {
             return;
         }
 
@@ -709,6 +941,9 @@ impl WaylandConn {
                         emit_xdg_toplevel_close(&mut out, tl.id.0);
                     }
                 }
+            }
+            for ev in pending_input {
+                st.emit_input(ev, &mut out);
             }
             let mut consumed = 0usize;
             while st.rx_buf.len() - consumed >= 8 {
@@ -743,6 +978,8 @@ impl WaylandConn {
 
 impl Drop for WaylandConn {
     fn drop(&mut self) {
+        CONNECTIONS.lock().remove(&self.conn_id);
+        PENDING_INPUT.lock().retain(|ev| ev.conn_id != self.conn_id);
         let mut map = WAYLAND_SURFACES.lock();
         let before = map.len();
         map.retain(|&(cid, _), _| cid != self.conn_id);
@@ -893,4 +1130,75 @@ fn emit_xdg_toplevel_configure(out: &mut Vec<u8>, tl_id: u32, width: i32, height
 
 fn emit_xdg_toplevel_close(out: &mut Vec<u8>, tl_id: u32) {
     push_msg(out, tl_id, 1, &[]);
+}
+
+fn emit_seat_capabilities(out: &mut Vec<u8>, seat_id: u32, caps: u32) {
+    push_msg(out, seat_id, 0, &caps.to_le_bytes());
+}
+
+fn emit_seat_name(out: &mut Vec<u8>, seat_id: u32, name: &str) {
+    let mut p = Vec::new();
+    push_wl_string(&mut p, name);
+    push_msg(out, seat_id, 1, &p);
+}
+
+fn emit_pointer_enter(out: &mut Vec<u8>, ptr_id: u32, serial: u32, surface_id: u32, x: i32, y: i32) {
+    let mut p = Vec::new();
+    p.extend_from_slice(&serial.to_le_bytes());
+    p.extend_from_slice(&surface_id.to_le_bytes());
+    p.extend_from_slice(&(x << 8).to_le_bytes());
+    p.extend_from_slice(&(y << 8).to_le_bytes());
+    push_msg(out, ptr_id, 0, &p);
+}
+
+fn emit_pointer_leave(out: &mut Vec<u8>, ptr_id: u32, serial: u32, surface_id: u32) {
+    let mut p = Vec::new();
+    p.extend_from_slice(&serial.to_le_bytes());
+    p.extend_from_slice(&surface_id.to_le_bytes());
+    push_msg(out, ptr_id, 1, &p);
+}
+
+fn emit_pointer_motion(out: &mut Vec<u8>, ptr_id: u32, time: u32, x: i32, y: i32) {
+    let mut p = Vec::new();
+    p.extend_from_slice(&time.to_le_bytes());
+    p.extend_from_slice(&(x << 8).to_le_bytes());
+    p.extend_from_slice(&(y << 8).to_le_bytes());
+    push_msg(out, ptr_id, 2, &p);
+}
+
+fn emit_pointer_button(out: &mut Vec<u8>, ptr_id: u32, serial: u32, time: u32, button: u32, state: u32) {
+    let mut p = Vec::new();
+    p.extend_from_slice(&serial.to_le_bytes());
+    p.extend_from_slice(&time.to_le_bytes());
+    p.extend_from_slice(&button.to_le_bytes());
+    p.extend_from_slice(&state.to_le_bytes());
+    push_msg(out, ptr_id, 3, &p);
+}
+
+fn emit_pointer_frame(out: &mut Vec<u8>, ptr_id: u32) {
+    push_msg(out, ptr_id, 5, &[]);
+}
+
+fn emit_keyboard_enter(out: &mut Vec<u8>, kbd_id: u32, serial: u32, surface_id: u32, keys: &[u8]) {
+    let mut p = Vec::new();
+    p.extend_from_slice(&serial.to_le_bytes());
+    p.extend_from_slice(&surface_id.to_le_bytes());
+    push_wl_array(&mut p, keys);
+    push_msg(out, kbd_id, 1, &p);
+}
+
+fn emit_keyboard_leave(out: &mut Vec<u8>, kbd_id: u32, serial: u32, surface_id: u32) {
+    let mut p = Vec::new();
+    p.extend_from_slice(&serial.to_le_bytes());
+    p.extend_from_slice(&surface_id.to_le_bytes());
+    push_msg(out, kbd_id, 2, &p);
+}
+
+fn emit_keyboard_key(out: &mut Vec<u8>, kbd_id: u32, serial: u32, time: u32, key: u32, state: u32) {
+    let mut p = Vec::new();
+    p.extend_from_slice(&serial.to_le_bytes());
+    p.extend_from_slice(&time.to_le_bytes());
+    p.extend_from_slice(&key.to_le_bytes());
+    p.extend_from_slice(&state.to_le_bytes());
+    push_msg(out, kbd_id, 3, &p);
 }
