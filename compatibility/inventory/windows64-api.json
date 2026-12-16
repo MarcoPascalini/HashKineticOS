@@ -276,6 +276,52 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_KERNEL32_CANCELIO",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "CancelIo",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CancelIo"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_KERNEL32_CANCELIOEX",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "CancelIoEx",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CancelIoEx"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_KERNEL32_CHECKREMOTEDEBUGGERPRESENT",
     "platform": "windows",
     "architecture": "x86_64",

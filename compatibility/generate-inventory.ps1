@@ -145,7 +145,8 @@ $seenWinrt = @{}
 $comNames = @(
     'CoCreateGuid','CoCreateInstance','CoInitialize','CoInitializeEx',
     'CoTaskMemAlloc','CoTaskMemFree','CoTaskMemRealloc','CoUninitialize',
-    'CoRegisterClassObject','CoRevokeClassObject','CoGetClassObject','CLSIDFromString'
+    'CoRegisterClassObject','CoRevokeClassObject','CoGetClassObject','CLSIDFromString',
+    'CreateStreamOnHGlobal','GetHGlobalFromStream'
 )
 
 foreach ($m in $winExportMatches) {
@@ -209,6 +210,7 @@ $bcryptSyms = @('BCryptGenRandom', 'BCryptOpenAlgorithmProvider', 'BCryptCloseAl
 $versionSyms = @('GetFileVersionInfoSizeA', 'GetFileVersionInfoSizeW', 'GetFileVersionInfoA', 'GetFileVersionInfoW', 'VerQueryValueA', 'VerQueryValueW')
 $dxgiSyms = @('CreateDXGIFactory', 'CreateDXGIFactory1', 'CreateDXGIFactory2')
 $d3d11Syms = @('D3D11CreateDevice', 'D3D11CreateDeviceAndSwapChain')
+$kernel32ApcIoSyms = @('QueueUserAPC', 'SleepEx', 'WaitForSingleObjectEx', 'WaitForMultipleObjectsEx', 'GetOverlappedResult', 'GetOverlappedResultEx', 'CancelIo', 'CancelIoEx')
 
 # Also scan kernel/src/windows.rs match arms for implemented COM / WinRT / NT symbols not yet in windows_exports.rs
 foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
@@ -296,17 +298,28 @@ foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
             -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows.rs') `
             -ImplementationSymbols @("windows::$sym")))
+    } elseif (($kernel32ApcIoSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_kernel32_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'kernel32' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
     }
 }
 
-# Add unimplemented core COM interface contracts honestly when not implemented in windows.rs / windows_exports.rs
+# Scan core COM interface contracts honestly from windows.rs / windows_exports.rs
+$winNonCommentText = (($winText -split "`r?`n") | Where-Object { $_ -notmatch '^\s*//' }) -join "`n"
 foreach ($comContract in @('IUnknown', 'IClassFactory', 'IDispatch', 'IStream', 'IPersistFile', 'CoRegisterClassObject')) {
     if ($seenCom.ContainsKey($comContract)) { continue }
+    $isComImpl = $winNonCommentText -match "\b$([regex]::Escape($comContract))\b"
+    $comStatus = if ($isComImpl) { 'IMPLEMENTED_PARTIAL' } else { 'UNIMPLEMENTED' }
+    $comImplSym = if ($isComImpl) { "windows::com::$comContract" } else { 'windows::com_unimplemented' }
     $winComApi.Add((New-ApiRecord `
         -Id "WIN_COM_CONTRACT_$comContract" -Platform 'windows' -Architecture 'x86_64' -Module 'ole32' -Symbol $comContract `
-        -SymbolType 'com_api' -Priority 'P2' -Status 'UNIMPLEMENTED' `
+        -SymbolType 'com_api' -Priority 'P2' -Status $comStatus `
         -ImplementationFiles @('kernel/src/windows.rs') `
-        -ImplementationSymbols @('windows::com_unimplemented')))
+        -ImplementationSymbols @($comImplSym)))
 }
 
 # --- 2. Parse kernel/src/windows32.rs ---
@@ -321,19 +334,24 @@ $win32Api = New-Object System.Collections.Generic.List[object]
 $win32Nt = New-Object System.Collections.Generic.List[object]
 $win32Win32k = New-Object System.Collections.Generic.List[object]
 $winWow64 = New-Object System.Collections.Generic.List[object]
+$win32ApisSet = @{}
+$win32User32Fallback = @('MessageBoxA','MessageBoxW','RegisterClassExA','RegisterClassExW','CreateWindowExA','CreateWindowExW','ShowWindow','UpdateWindow','DestroyWindow','DefWindowProcA','DefWindowProcW','GetMessageA','GetMessageW','PeekMessageA','PeekMessageW','TranslateMessage','DispatchMessageA','DispatchMessageW','PostQuitMessage','BeginPaint','EndPaint','GetDC','ReleaseDC','GetSystemMetrics','GetWindowRect','GetClientRect','InvalidateRect','DrawTextA','DrawTextW','GetDlgItem','SetDlgItemTextA','EndDialog')
+$win32Gdi32Fallback = @('FillRect','TextOutA','TextOutW')
 
 foreach ($m in $win32ApiMatches) {
     $sym = $m.Groups[1].Value
     $stackBytes = $m.Groups[2].Value
+    $win32ApisSet[$sym] = $stackBytes
     if ($sym -like 'Rtl*') {
         $win32Nt.Add((New-ApiRecord `
             -Id "WIN32_NT_$sym" -Platform 'windows' -Architecture 'x86' -Module 'ntdll' -Symbol $sym `
             -SymbolType 'nt_syscall' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows32.rs') `
             -ImplementationSymbols @("windows32::APIS($sym/$stackBytes)")))
-    } elseif ($win32kModuleBySym.ContainsKey($sym)) {
+    } elseif ($win32kModuleBySym.ContainsKey($sym) -or ($win32User32Fallback -contains $sym) -or ($win32Gdi32Fallback -contains $sym)) {
+        $w32kMod = if ($win32kModuleBySym.ContainsKey($sym)) { $win32kModuleBySym[$sym] } elseif ($win32Gdi32Fallback -contains $sym) { 'gdi32' } else { 'user32' }
         $win32Win32k.Add((New-ApiRecord `
-            -Id "WIN32_W32K_$sym" -Platform 'windows' -Architecture 'x86' -Module $win32kModuleBySym[$sym] -Symbol $sym `
+            -Id "WIN32_W32K_$sym" -Platform 'windows' -Architecture 'x86' -Module $w32kMod -Symbol $sym `
             -SymbolType 'win32k_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows32.rs', 'kernel/src/win_user.rs') `
             -ImplementationSymbols @("windows32::APIS($sym/$stackBytes)")))
@@ -374,14 +392,20 @@ foreach ($m in $win32ApiMatches) {
 }
 
 # WOW64 / PE32 thunks from windows32.rs
-foreach ($wowSym in @(
+$wow64ThunkSpecs = @(
     @{ sym = 'IsWow64Process'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::APIS(IsWow64Process)' },
     @{ sym = 'USER_CS32_CompatDispatch'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::dispatch' },
     @{ sym = 'TEB32_ClientId_LastError'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::process_data' },
     @{ sym = 'PEB32_Ldr_ProcessParameters'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::process_data' },
     @{ sym = 'SEH32_RegistrationChain'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::SehPending' },
     @{ sym = 'Wow64Transition_32To64'; status = 'STUBBED'; fn = 'windows32::STUB' }
-)) {
+)
+foreach ($wowApi in @('Wow64DisableWow64FsRedirection', 'Wow64RevertWow64FsRedirection', 'GetSystemWow64DirectoryA', 'GetSystemWow64DirectoryW', 'RtlUnwind', 'RaiseException')) {
+    if ($win32ApisSet.ContainsKey($wowApi)) {
+        $wow64ThunkSpecs += @{ sym = $wowApi; status = 'IMPLEMENTED_PARTIAL'; fn = "windows32::APIS($wowApi/$($win32ApisSet[$wowApi]))" }
+    }
+}
+foreach ($wowSym in $wow64ThunkSpecs) {
     $winWow64.Add((New-ApiRecord `
         -Id "WOW64_$($wowSym.sym)" -Platform 'windows' -Architecture 'wow64' -Module 'wow64' -Symbol $wowSym.sym `
         -SymbolType 'wow64_thunk' -Priority 'P1' -Status $wowSym.status `
@@ -509,6 +533,11 @@ $linux32NamedSyscalls = @{
     '224' = 'gettid'
     '238' = 'tkill'
     '270' = 'tgkill'
+    '403' = 'clock_gettime64'
+    '407' = 'clock_nanosleep_time64'
+    '413' = 'pselect6_time64'
+    '414' = 'ppoll_time64'
+    '422' = 'futex_time64'
     '424' = 'pidfd_send_signal'
     '434' = 'pidfd_open'
     '436' = 'close_range'

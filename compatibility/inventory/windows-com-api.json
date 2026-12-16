@@ -276,6 +276,52 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN_COM_CREATESTREAMONHGLOBAL",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "CreateStreamOnHGlobal",
+    "symbol_type": "com_api",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!CreateStreamOnHGlobal"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_COM_GETHGLOBALFROMSTREAM",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "GetHGlobalFromStream",
+    "symbol_type": "com_api",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!GetHGlobalFromStream"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN_COM_CONTRACT_IUNKNOWN",
     "platform": "windows",
     "architecture": "x86_64",

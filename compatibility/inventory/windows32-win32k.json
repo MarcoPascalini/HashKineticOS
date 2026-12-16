@@ -619,5 +619,189 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_GETWINDOWRECT",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "GetWindowRect",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(GetWindowRect/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_GETCLIENTRECT",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "GetClientRect",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(GetClientRect/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_INVALIDATERECT",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "InvalidateRect",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(InvalidateRect/12)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_DRAWTEXTA",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "DrawTextA",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(DrawTextA/20)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_DRAWTEXTW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "DrawTextW",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(DrawTextW/20)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_GETDLGITEM",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "GetDlgItem",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(GetDlgItem/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_SETDLGITEMTEXTA",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "SetDlgItemTextA",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SetDlgItemTextA/12)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_ENDDIALOG",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "EndDialog",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(EndDialog/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]

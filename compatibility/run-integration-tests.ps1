@@ -1,11 +1,11 @@
 # Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
 <#
 .SYNOPSIS
-    Runs 12 QEMU integration tests (test-boot.ps1 -NoBuild, test-userspace.ps1 -NoBuild,
+    Runs 14 QEMU integration tests (test-boot.ps1 -NoBuild, test-userspace.ps1 -NoBuild,
     test-network.ps1 -NoBuild, test-tcp.ps1 -NoBuild, test-m102.ps1 -NoBuild,
     test-security.ps1 -NoBuild, test-quota.ps1 -NoBuild, test-storage.ps1 -NoBuild,
     test-bios.ps1 -NoBuild, test-safety.ps1 -NoBuild, test-nvme.ps1 -NoBuild,
-    test-usb.ps1 -NoBuild)
+    test-usb.ps1 -NoBuild, test-nics.ps1 -NoBuild, test-fault.ps1)
     when QEMU and build artifacts exist, capturing real pass/fail/exit codes into
     compatibility/reports/INTEGRATION_REPORT.json.
 #>
@@ -36,7 +36,9 @@ $suiteSpecs = @(
     @{ name = 'test-bios';      script = 'test-bios.ps1' },
     @{ name = 'test-safety';    script = 'test-safety.ps1' },
     @{ name = 'test-nvme';      script = 'test-nvme.ps1' },
-    @{ name = 'test-usb';       script = 'test-usb.ps1' }
+    @{ name = 'test-usb';       script = 'test-usb.ps1' },
+    @{ name = 'test-nics';      script = 'test-nics.ps1' },
+    @{ name = 'test-fault';     script = 'test-fault.ps1'; no_build = $false }
 )
 
 $missingScripts = @()
@@ -94,10 +96,16 @@ if ($blockReasons.Count -gt 0) {
     $reason = $blockReasons -join '; '
     $skippedSuites = @()
     foreach ($spec in $suiteSpecs) {
+        $useNoBuild = if ($spec.ContainsKey('no_build')) { [bool]$spec.no_build } else { $true }
+        $cmdLabel = if ($useNoBuild) {
+            "pwsh -NoProfile -ExecutionPolicy Bypass -File $($spec.script) -NoBuild"
+        } else {
+            "pwsh -NoProfile -ExecutionPolicy Bypass -File $($spec.script)"
+        }
         $skippedSuites += [ordered]@{
             name        = $spec.name
             script      = $spec.script
-            command     = "pwsh -NoProfile -ExecutionPolicy Bypass -File $($spec.script) -NoBuild"
+            command     = $cmdLabel
             exit_code   = $null
             duration_ms = 0
             status      = 'BLOCKED_EXTERNAL'
@@ -131,10 +139,16 @@ $overallExit = 0
 
 foreach ($spec in $suiteSpecs) {
     $scriptPath = Join-Path $RepoRoot $spec.script
-    $cmdLabel = "pwsh -NoProfile -ExecutionPolicy Bypass -File $($spec.script) -NoBuild"
-    Write-Output "=== Running $($spec.script) -NoBuild ==="
+    $useNoBuild = if ($spec.ContainsKey('no_build')) { [bool]$spec.no_build } else { $true }
+    $cmdArgs = if ($useNoBuild) { @('-NoBuild') } else { @() }
+    $cmdLabel = if ($useNoBuild) {
+        "pwsh -NoProfile -ExecutionPolicy Bypass -File $($spec.script) -NoBuild"
+    } else {
+        "pwsh -NoProfile -ExecutionPolicy Bypass -File $($spec.script)"
+    }
+    Write-Output "=== Running $($spec.script)$(if ($useNoBuild) { ' -NoBuild' }) ==="
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $output = & pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath -NoBuild 2>&1
+    $output = & pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath @cmdArgs 2>&1
     $exitCode = $LASTEXITCODE
     $sw.Stop()
     $output | ForEach-Object { Write-Output $_ }

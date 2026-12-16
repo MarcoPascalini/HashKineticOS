@@ -408,7 +408,7 @@ fn translate_i386_syscall(nr: u32) -> Option<u64> {
         359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50, 364 => 288,
         365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44, 370 => 46,
         371 => 45, 372 => 47, 373 => 48,
-        383 => 332, 403 => 228,
+        383 => 332, 403 => 228, 407 => 230, 413 => 270, 414 => 271, 422 => 202,
         424 => 424, 434 => 434, 436 => 436, 437 => 437,
         _ => return None,
     })
@@ -869,8 +869,9 @@ fn translate_x32_syscall(raw: u64) -> Option<u64> {
         518 => 46,  // sendmsg
         519 => 47,  // recvmsg
         520 => 59,  // execve
-        528 => 295, // preadv
-        529 => 296, // pwritev
+        529 => 247, // waitid
+        534 => 295, // preadv
+        535 => 296, // pwritev
         541 => 54,  // setsockopt
         542 => 55,  // getsockopt
         547 => 247, // waitid
@@ -3289,6 +3290,51 @@ mod tests {
         assert_eq!(translate_i386_syscall(270), Some(234)); // tgkill
         assert_eq!(translate_i386_syscall(436), Some(436)); // close_range
         assert_eq!(translate_i386_syscall(437), Some(437)); // openat2
+    }
+
+    #[test]
+    fn dispatch32_maps_time64_syscalls() {
+        assert_eq!(translate_i386_syscall(403), Some(228)); // clock_gettime64
+        assert_eq!(translate_i386_syscall(407), Some(230)); // clock_nanosleep_time64
+        assert_eq!(translate_i386_syscall(413), Some(270)); // pselect6_time64
+        assert_eq!(translate_i386_syscall(414), Some(271)); // ppoll_time64
+        assert_eq!(translate_i386_syscall(422), Some(202)); // futex_time64
+    }
+
+    #[test]
+    fn x32_syscall_translation_maps_512_to_547() {
+        assert_eq!(translate_x32_syscall(0), Some(0));
+        assert_eq!(translate_x32_syscall(511), Some(511));
+        assert_eq!(translate_x32_syscall(512), Some(13));  // rt_sigaction
+        assert_eq!(translate_x32_syscall(513), Some(15));  // rt_sigreturn
+        assert_eq!(translate_x32_syscall(514), Some(16));  // ioctl
+        assert_eq!(translate_x32_syscall(515), Some(19));  // readv
+        assert_eq!(translate_x32_syscall(516), Some(20));  // writev
+        assert_eq!(translate_x32_syscall(517), Some(45));  // recvfrom
+        assert_eq!(translate_x32_syscall(518), Some(46));  // sendmsg
+        assert_eq!(translate_x32_syscall(519), Some(47));  // recvmsg
+        assert_eq!(translate_x32_syscall(520), Some(59));  // execve
+        assert_eq!(translate_x32_syscall(529), Some(247)); // waitid
+        assert_eq!(translate_x32_syscall(534), Some(295)); // preadv
+        assert_eq!(translate_x32_syscall(535), Some(296)); // pwritev
+        assert_eq!(translate_x32_syscall(541), Some(54));  // setsockopt
+        assert_eq!(translate_x32_syscall(542), Some(55));  // getsockopt
+        assert_eq!(translate_x32_syscall(548), None);
+    }
+
+    #[test]
+    fn msg_peek_pipe_peek_is_non_destructive() {
+        let (r, w) = pipe_pair(true);
+        w.pipe.buf.lock().extend(b"hello");
+        assert_eq!(pipe_peek(&r, 3), Ok(b"hel".to_vec()));
+        assert_eq!(pipe_peek(&r, 10), Ok(b"hello".to_vec()));
+        assert_eq!(r.pipe.buf.lock().len(), 5);
+        assert_eq!(pipe_read(&r, 2), Ok(b"he".to_vec()));
+        assert_eq!(pipe_peek(&r, 10), Ok(b"llo".to_vec()));
+        assert_eq!(pipe_read(&r, 10), Ok(b"llo".to_vec()));
+        assert_eq!(pipe_peek(&r, 10), Err(EAGAIN));
+        drop(w);
+        assert_eq!(pipe_peek(&r, 10), Ok(Vec::new()));
     }
 }
 

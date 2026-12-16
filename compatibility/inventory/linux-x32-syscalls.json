@@ -220,7 +220,29 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUXX32_SYS_528_PREADV",
+    "id": "LINUXX32_SYS_529_WAITID",
+    "platform": "linux",
+    "architecture": "x32",
+    "module": "linux_x32",
+    "symbol": "x32_waitid",
+    "symbol_type": "linux_syscall",
+    "priority": "P2",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::translate_x32_syscall(529->x64:247)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUXX32_SYS_534_PREADV",
     "platform": "linux",
     "architecture": "x32",
     "module": "linux_x32",
@@ -232,7 +254,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::translate_x32_syscall(528->x64:295)"
+      "linux::translate_x32_syscall(534->x64:295)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -242,7 +264,7 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUXX32_SYS_529_PWRITEV",
+    "id": "LINUXX32_SYS_535_PWRITEV",
     "platform": "linux",
     "architecture": "x32",
     "module": "linux_x32",
@@ -254,7 +276,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::translate_x32_syscall(529->x64:296)"
+      "linux::translate_x32_syscall(535->x64:296)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

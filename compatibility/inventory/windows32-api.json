@@ -3628,5 +3628,93 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "WIN32_K32_WOW64DISABLEWOW64FSREDIRECTION",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "kernel32",
+    "symbol": "Wow64DisableWow64FsRedirection",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(Wow64DisableWow64FsRedirection/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_K32_WOW64REVERTWOW64FSREDIRECTION",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "kernel32",
+    "symbol": "Wow64RevertWow64FsRedirection",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(Wow64RevertWow64FsRedirection/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_K32_GETSYSTEMWOW64DIRECTORYA",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "kernel32",
+    "symbol": "GetSystemWow64DirectoryA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(GetSystemWow64DirectoryA/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_K32_GETSYSTEMWOW64DIRECTORYW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "kernel32",
+    "symbol": "GetSystemWow64DirectoryW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(GetSystemWow64DirectoryW/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]

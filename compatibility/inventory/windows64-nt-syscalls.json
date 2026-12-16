@@ -230,6 +230,29 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_NT_NTTESTALERT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "NtTestAlert",
+    "symbol_type": "nt_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "IMPLEMENTED::kernel32!NtTestAlert"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_NT_NTWAITFORSINGLEOBJECT",
     "platform": "windows",
     "architecture": "x86_64",

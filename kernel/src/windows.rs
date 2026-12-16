@@ -51,6 +51,16 @@ struct Fiber { data: u64, _entry: u64 }
 struct WaveOutStream { channels: u16, sample_rate: u32, bits_per_sample: u16 }
 #[derive(Clone, Copy)]
 struct GlContext { hdc: u64, viewport: (i32, i32, i32, i32), clear_color: [f32; 4], last_error: u32 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ComVtableKind { Unknown = 0, ClassFactory = 1, Dispatch = 2, Stream = 3, PersistFile = 4 }
+enum ComObjectKind {
+    Unknown { clsid: [u8; 16] },
+    ClassFactory { target_clsid: [u8; 16], lock_count: u32 },
+    Dispatch { clsid: [u8; 16], dispids: BTreeMap<String, i32> },
+    Stream { data: Vec<u8>, pos: usize, hglobal: u64, delete_on_release: bool },
+    PersistFile { clsid: [u8; 16], cur_file: Option<String>, dirty: bool },
+}
+struct ComObject { ref_count: u32, kind: ComObjectKind }
 
 pub struct State {
     libraries: Vec<Library>,
@@ -109,6 +119,9 @@ pub struct State {
     /// Per-process COM class-factory registry: cookie -> (CLSID, factory pUnk, flags).
     com_classes: BTreeMap<u64, ([u8; 16], u64, u32)>,
     next_com_cookie: u32,
+    /// Concrete kernel-backed COM objects (guest object ptr -> ComObject) and cached vtable pointers.
+    com_objects: BTreeMap<u64, ComObject>,
+    com_vtables: [u64; 5],
     /// Open winmm waveOut handles.
     wave_outs: BTreeMap<u64, WaveOutStream>,
     next_wave_out: u64,
@@ -330,6 +343,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
         hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1,
+        com_objects: BTreeMap::new(), com_vtables: [0; 5],
         wave_outs: BTreeMap::new(), next_wave_out: 0x6000_0000,
         gl_contexts: BTreeMap::new(), gl_current: BTreeMap::new(), next_gl_ctx: 0x7000_0000, gl_strings: BTreeMap::new() }))
 }
@@ -1037,6 +1051,7 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         c.last = a[0]; return run(&p, f, c);
     }
     let Some((dll, name)) = with(&p, |s| s.imports.get(slot as usize).cloned()) else { return Err(-22) };
+    if dll == "__com" { return com_vtable_dispatch(&p, f, &name, a); }
     if group(&dll) == Some("kernel32") && name == "ExitThread" { drop(p); sched::exit_current(a[0] as u32 as i64); }
     let r = match group(&dll) {
         Some("kernel32") => kernel32(&p, f, &name, a),
@@ -1627,9 +1642,10 @@ fn pwrite_fd(p: &Process, fd: u64, off: u64, data: &[u8]) -> Result<u64, i64> {
 }
 
 fn signal_overlapped_event(p: &Process, h_event: u64) {
-    if h_event == 0 { return; }
+    let h = h_event & !1;
+    if h == 0 { return; }
     with(p, |s| {
-        if let Some(e) = s.events.get(&h_event) {
+        if let Some(e) = s.events.get(&h) {
             if let WaitObject::Event { signaled, .. } = &mut *e.lock() { *signaled = true; }
         }
     });
@@ -1684,6 +1700,7 @@ fn raise_exception(p: &Arc<Process>, f: &mut TrapFrame, a: [u64; 4]) -> Result<u
 
 const STATUS_SUCCESS: u32 = 0x0000_0000;
 const STATUS_TIMEOUT_NT: u32 = 0x0000_0102;
+const STATUS_PENDING: u32 = 0x0000_0103;
 const STATUS_NOT_IMPLEMENTED: u32 = 0xC000_0002;
 const STATUS_INFO_LENGTH_MISMATCH: u32 = 0xC000_0004;
 const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
@@ -1697,11 +1714,26 @@ const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
 const STATUS_OBJECT_NAME_COLLISION: u32 = 0xC000_0035;
 const STATUS_OBJECT_PATH_NOT_FOUND: u32 = 0xC000_003A;
 const STATUS_SHARING_VIOLATION: u32 = 0xC000_0043;
+const STATUS_CANCELLED: u32 = 0xC000_0120;
+const ERROR_HANDLE_EOF: u32 = 38;
+const ERROR_OPERATION_ABORTED: u32 = 995;
+const ERROR_IO_INCOMPLETE: u32 = 996;
+const ERROR_NOT_FOUND: u32 = 1168;
 const REGDB_E_CLASSNOTREG: u32 = 0x8004_0154;
+const E_NOTIMPL: u32 = 0x8000_4001;
+const E_NOINTERFACE: u32 = 0x8000_4002;
 const E_POINTER: u32 = 0x8000_4003;
+const E_FAIL: u32 = 0x8000_4005;
 const E_INVALIDARG: u32 = 0x8007_0057;
 const E_OUTOFMEMORY: u32 = 0x8007_000E;
 const CO_E_NOTINITIALIZED: u32 = 0x8004_01F0;
+const CLASS_E_NOAGGREGATION: u32 = 0x8004_0110;
+const DISP_E_MEMBERNOTFOUND: u32 = 0x8002_0003;
+const DISP_E_UNKNOWNNAME: u32 = 0x8002_0006;
+const TYPE_E_ELEMENTNOTFOUND: u32 = 0x8002_802B;
+const STG_E_INVALIDFUNCTION: u32 = 0x8003_0001;
+const STG_E_INVALIDPOINTER: u32 = 0x8003_0009;
+const STG_E_MEDIUMFULL: u32 = 0x8003_0070;
 
 fn win32_to_ntstatus(err: u32) -> u32 {
     match err {
@@ -1919,6 +1951,442 @@ fn com_uninit_thread(p: &Process) {
     });
 }
 
+const IID_IUNKNOWN: [u8; 16] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
+const IID_ICLASSFACTORY: [u8; 16] = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
+const IID_IDISPATCH: [u8; 16] = [0x00, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
+const IID_ISEQUENTIALSTREAM: [u8; 16] = [0x30, 0x3A, 0x73, 0x0C, 0x1C, 0x2A, 0xCE, 0x11, 0xAD, 0xE5, 0x00, 0xAA, 0x00, 0x44, 0x77, 0x3D];
+const IID_ISTREAM: [u8; 16] = [0x0C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
+const IID_IPERSIST: [u8; 16] = [0x0C, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
+const IID_IPERSISTFILE: [u8; 16] = [0x0B, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
+
+fn com_supports_iid(kind: ComVtableKind, iid: &[u8; 16]) -> bool {
+    if *iid == IID_IUNKNOWN { return true; }
+    match kind {
+        ComVtableKind::Unknown => false,
+        ComVtableKind::ClassFactory => *iid == IID_ICLASSFACTORY,
+        ComVtableKind::Dispatch => *iid == IID_IDISPATCH,
+        ComVtableKind::Stream => *iid == IID_ISTREAM || *iid == IID_ISEQUENTIALSTREAM,
+        ComVtableKind::PersistFile => *iid == IID_IPERSISTFILE || *iid == IID_IPERSIST,
+    }
+}
+
+fn stream_seek_pos(cur_pos: usize, len: usize, move_off: i64, origin: u32) -> Option<usize> {
+    let base: i128 = match origin {
+        0 => 0,
+        1 => cur_pos as i128,
+        2 => len as i128,
+        _ => return None,
+    };
+    let next = base + (move_off as i128);
+    if next < 0 || next > usize::MAX as i128 { None } else { Some(next as usize) }
+}
+
+fn overlapped_status_to_win32(status: u32) -> u32 {
+    match status {
+        0 => 0,
+        STATUS_PENDING => ERROR_IO_INCOMPLETE,
+        STATUS_CANCELLED => ERROR_OPERATION_ABORTED,
+        STATUS_END_OF_FILE => ERROR_HANDLE_EOF,
+        STATUS_INVALID_HANDLE => ERROR_INVALID_HANDLE,
+        STATUS_INVALID_PARAMETER => ERROR_INVALID_PARAMETER,
+        STATUS_ACCESS_DENIED => ERROR_ACCESS_DENIED,
+        _ => ERROR_INVALID_PARAMETER,
+    }
+}
+
+fn alloc_com_thunk(p: &Process, method: &str) -> Result<u64, i64> {
+    with(p, |s| {
+        let slot = if let Some(idx) = s.imports.iter().position(|(d, n)| d == "__com" && n == method) {
+            idx
+        } else if s.imports.len() < s.cap {
+            s.imports.push((String::from("__com"), String::from(method)));
+            s.imports.len() - 1
+        } else {
+            return Err(ENOMEM);
+        };
+        Ok(s.tbase + (slot as u64) * 16)
+    })
+}
+
+fn ensure_com_vtable(p: &Process, kind: ComVtableKind) -> Result<u64, i64> {
+    let cached = with(p, |s| s.com_vtables[kind as usize]);
+    if cached != 0 { return Ok(cached); }
+    let methods: &[&str] = match kind {
+        ComVtableKind::Unknown => &["IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release"],
+        ComVtableKind::ClassFactory => &[
+            "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
+            "IClassFactory_CreateInstance", "IClassFactory_LockServer",
+        ],
+        ComVtableKind::Dispatch => &[
+            "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
+            "IDispatch_GetTypeInfoCount", "IDispatch_GetTypeInfo", "IDispatch_GetIDsOfNames", "IDispatch_Invoke",
+        ],
+        ComVtableKind::Stream => &[
+            "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
+            "IStream_Read", "IStream_Write", "IStream_Seek", "IStream_SetSize",
+            "IStream_CopyTo", "IStream_Commit", "IStream_Revert",
+            "IStream_LockRegion", "IStream_UnlockRegion", "IStream_Stat", "IStream_Clone",
+        ],
+        ComVtableKind::PersistFile => &[
+            "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
+            "IPersist_GetClassID", "IPersistFile_IsDirty", "IPersistFile_Load",
+            "IPersistFile_Save", "IPersistFile_SaveCompleted", "IPersistFile_GetCurFile",
+        ],
+    };
+    let mut raw = Vec::with_capacity(methods.len() * 8);
+    for m in methods {
+        raw.extend_from_slice(&alloc_com_thunk(p, m)?.to_le_bytes());
+    }
+    let vtbl = heap_alloc(p, raw.len() as u64, false)?;
+    if vtbl == 0 { return Err(ENOMEM); }
+    if let Err(e) = copy_out(p, vtbl, &raw) {
+        heap_free(p, vtbl);
+        return Err(e);
+    }
+    with(p, |s| s.com_vtables[kind as usize] = vtbl);
+    Ok(vtbl)
+}
+
+fn alloc_com_object(p: &Process, kind: ComObjectKind) -> Result<u64, i64> {
+    let vt_kind = match &kind {
+        ComObjectKind::Unknown { .. } => ComVtableKind::Unknown,
+        ComObjectKind::ClassFactory { .. } => ComVtableKind::ClassFactory,
+        ComObjectKind::Dispatch { .. } => ComVtableKind::Dispatch,
+        ComObjectKind::Stream { .. } => ComVtableKind::Stream,
+        ComObjectKind::PersistFile { .. } => ComVtableKind::PersistFile,
+    };
+    let vtbl = ensure_com_vtable(p, vt_kind)?;
+    let obj_ptr = heap_alloc(p, 8, false)?;
+    if obj_ptr == 0 { return Err(ENOMEM); }
+    if let Err(e) = put64(p, obj_ptr, vtbl) {
+        heap_free(p, obj_ptr);
+        return Err(e);
+    }
+    with(p, |s| s.com_objects.insert(obj_ptr, ComObject { ref_count: 1, kind }));
+    Ok(obj_ptr)
+}
+
+fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4]) -> Result<u64, i64> {
+    let this = a[0];
+    match name {
+        "IUnknown_QueryInterface" => {
+            if a[2] == 0 { return Ok(E_POINTER as u64); }
+            put64(p, a[2], 0)?;
+            if a[1] == 0 { return Ok(E_INVALIDARG as u64); }
+            let raw = copy_in(p, a[1], 16)?;
+            let iid: [u8; 16] = raw.try_into().unwrap();
+            let ok = with(p, |s| {
+                let Some(obj) = s.com_objects.get_mut(&this) else { return false; };
+                let vt_kind = match &obj.kind {
+                    ComObjectKind::Unknown { .. } => ComVtableKind::Unknown,
+                    ComObjectKind::ClassFactory { .. } => ComVtableKind::ClassFactory,
+                    ComObjectKind::Dispatch { .. } => ComVtableKind::Dispatch,
+                    ComObjectKind::Stream { .. } => ComVtableKind::Stream,
+                    ComObjectKind::PersistFile { .. } => ComVtableKind::PersistFile,
+                };
+                if com_supports_iid(vt_kind, &iid) {
+                    obj.ref_count = obj.ref_count.saturating_add(1);
+                    true
+                } else {
+                    false
+                }
+            });
+            if ok { put64(p, a[2], this)?; Ok(0) } else { Ok(E_NOINTERFACE as u64) }
+        }
+        "IUnknown_AddRef" => {
+            let rc = with(p, |s| s.com_objects.get_mut(&this).map(|o| { o.ref_count = o.ref_count.saturating_add(1); o.ref_count }).unwrap_or(0));
+            Ok(rc as u64)
+        }
+        "IUnknown_Release" => {
+            let (rc, free_hg) = with(p, |s| {
+                let Some(obj) = s.com_objects.get_mut(&this) else { return (0, 0); };
+                obj.ref_count = obj.ref_count.saturating_sub(1);
+                if obj.ref_count == 0 {
+                    let removed = s.com_objects.remove(&this);
+                    let hg = match removed.map(|o| o.kind) {
+                        Some(ComObjectKind::Stream { hglobal, delete_on_release: true, .. }) => hglobal,
+                        _ => 0,
+                    };
+                    (0, hg)
+                } else {
+                    (obj.ref_count, 0)
+                }
+            });
+            if rc == 0 {
+                heap_free(p, this);
+                if free_hg != 0 { heap_free(p, free_hg); }
+            }
+            Ok(rc as u64)
+        }
+        "IClassFactory_CreateInstance" => {
+            if a[3] == 0 { return Ok(E_POINTER as u64); }
+            put64(p, a[3], 0)?;
+            if a[1] != 0 { return Ok(CLASS_E_NOAGGREGATION as u64); }
+            if a[2] == 0 { return Ok(E_INVALIDARG as u64); }
+            let Some(target_clsid) = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
+                Some(ComObjectKind::ClassFactory { target_clsid, .. }) => Some(*target_clsid),
+                _ => None,
+            }) else { return Ok(E_FAIL as u64); };
+            let raw = copy_in(p, a[2], 16)?;
+            let iid: [u8; 16] = raw.try_into().unwrap();
+            let kind = if iid == IID_IUNKNOWN {
+                ComObjectKind::Unknown { clsid: target_clsid }
+            } else if iid == IID_IDISPATCH {
+                ComObjectKind::Dispatch { clsid: target_clsid, dispids: BTreeMap::new() }
+            } else if iid == IID_ISTREAM || iid == IID_ISEQUENTIALSTREAM {
+                ComObjectKind::Stream { data: Vec::new(), pos: 0, hglobal: 0, delete_on_release: false }
+            } else if iid == IID_IPERSISTFILE || iid == IID_IPERSIST {
+                ComObjectKind::PersistFile { clsid: target_clsid, cur_file: None, dirty: false }
+            } else if iid == IID_ICLASSFACTORY {
+                ComObjectKind::ClassFactory { target_clsid, lock_count: 0 }
+            } else {
+                return Ok(E_NOINTERFACE as u64);
+            };
+            let obj = match alloc_com_object(p, kind) { Ok(o) => o, Err(_) => return Ok(E_OUTOFMEMORY as u64) };
+            put64(p, a[3], obj)?;
+            Ok(0)
+        }
+        "IClassFactory_LockServer" => {
+            let lock = a[1] as u32 != 0;
+            let ok = with(p, |s| {
+                if let Some(ComObject { kind: ComObjectKind::ClassFactory { lock_count, .. }, .. }) = s.com_objects.get_mut(&this) {
+                    if lock { *lock_count = lock_count.saturating_add(1); } else { *lock_count = lock_count.saturating_sub(1); }
+                    true
+                } else { false }
+            });
+            Ok(if ok { 0 } else { E_FAIL as u64 })
+        }
+        "IDispatch_GetTypeInfoCount" => {
+            if a[1] == 0 { return Ok(E_POINTER as u64); }
+            put32(p, a[1], 0)?;
+            Ok(0)
+        }
+        "IDispatch_GetTypeInfo" => {
+            if a[3] != 0 { put64(p, a[3], 0)?; }
+            Ok(TYPE_E_ELEMENTNOTFOUND as u64)
+        }
+        "IDispatch_GetIDsOfNames" => {
+            let rgsz_names = a[2];
+            let c_names = a[3] as u32;
+            let rg_dispid = arg(p, f, 5)?;
+            if rgsz_names == 0 || rg_dispid == 0 { return Ok(E_POINTER as u64); }
+            if c_names == 0 { return Ok(0); }
+            let mut all_found = true;
+            for i in 0..(c_names.min(64) as u64) {
+                let np = get64(p, rgsz_names + i * 8)?;
+                let dispid = if np == 0 { None } else {
+                    let sname = cstr(p, np, true)?;
+                    with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
+                        Some(ComObjectKind::Dispatch { dispids, .. }) => dispids.get(&sname).copied(),
+                        _ => None,
+                    })
+                };
+                if let Some(id) = dispid {
+                    put32(p, rg_dispid + i * 4, id as u32)?;
+                } else {
+                    put32(p, rg_dispid + i * 4, (-1i32) as u32)?;
+                    all_found = false;
+                }
+            }
+            Ok(if all_found { 0 } else { DISP_E_UNKNOWNNAME as u64 })
+        }
+        "IDispatch_Invoke" => Ok(DISP_E_MEMBERNOTFOUND as u64),
+        "IStream_Read" => {
+            let (pv, cb, pcb_read) = (a[1], a[2] as u32 as usize, a[3]);
+            if cb > 0 && pv == 0 { return Ok(STG_E_INVALIDPOINTER as u64); }
+            let chunk = with(p, |s| {
+                let Some(ComObject { kind: ComObjectKind::Stream { data, pos, .. }, .. }) = s.com_objects.get_mut(&this) else { return None; };
+                let avail = data.len().saturating_sub(*pos);
+                let n = cb.min(avail);
+                let out = data[*pos..*pos + n].to_vec();
+                *pos += n;
+                Some(out)
+            });
+            let Some(chunk) = chunk else { return Ok(E_FAIL as u64); };
+            if !chunk.is_empty() { copy_out(p, pv, &chunk)?; }
+            if pcb_read != 0 { put32(p, pcb_read, chunk.len() as u32)?; }
+            Ok(if chunk.len() == cb { 0 } else { 1 }) // S_OK or S_FALSE
+        }
+        "IStream_Write" => {
+            let (pv, cb, pcb_written) = (a[1], a[2] as u32 as usize, a[3]);
+            if cb > 0 && pv == 0 { return Ok(STG_E_INVALIDPOINTER as u64); }
+            if cb > (64 << 20) { return Ok(STG_E_MEDIUMFULL as u64); }
+            let bytes = if cb > 0 { copy_in(p, pv, cb as u64)? } else { Vec::new() };
+            let ok = with(p, |s| {
+                let Some(ComObject { kind: ComObjectKind::Stream { data, pos, .. }, .. }) = s.com_objects.get_mut(&this) else { return false; };
+                let end = pos.saturating_add(bytes.len());
+                if end > data.len() { data.resize(end, 0); }
+                data[*pos..end].copy_from_slice(&bytes);
+                *pos = end;
+                true
+            });
+            if !ok { return Ok(E_FAIL as u64); }
+            if pcb_written != 0 { put32(p, pcb_written, bytes.len() as u32)?; }
+            Ok(0)
+        }
+        "IStream_Seek" => {
+            let (move_off, origin, plib_new) = (a[1] as i64, a[2] as u32, a[3]);
+            let res = with(p, |s| {
+                let Some(ComObject { kind: ComObjectKind::Stream { data, pos, .. }, .. }) = s.com_objects.get_mut(&this) else { return Err(E_FAIL); };
+                let Some(next) = stream_seek_pos(*pos, data.len(), move_off, origin) else { return Err(STG_E_INVALIDFUNCTION); };
+                *pos = next;
+                Ok(next as u64)
+            });
+            match res {
+                Ok(new_pos) => { if plib_new != 0 { put64(p, plib_new, new_pos)?; } Ok(0) }
+                Err(hr) => Ok(hr as u64),
+            }
+        }
+        "IStream_SetSize" => {
+            let new_size = a[1];
+            if new_size > (64 << 20) { return Ok(STG_E_MEDIUMFULL as u64); }
+            let ok = with(p, |s| {
+                let Some(ComObject { kind: ComObjectKind::Stream { data, .. }, .. }) = s.com_objects.get_mut(&this) else { return false; };
+                data.resize(new_size as usize, 0);
+                true
+            });
+            Ok(if ok { 0 } else { E_FAIL as u64 })
+        }
+        "IStream_CopyTo" => {
+            let (pstm, cb, pcb_read, pcb_written) = (a[1], a[2] as usize, a[3], arg(p, f, 4)?);
+            if pstm == 0 { return Ok(STG_E_INVALIDPOINTER as u64); }
+            let copied = with(p, |s| {
+                let chunk = {
+                    let Some(ComObject { kind: ComObjectKind::Stream { data, pos, .. }, .. }) = s.com_objects.get_mut(&this) else { return Err(E_FAIL); };
+                    let avail = data.len().saturating_sub(*pos);
+                    let n = cb.min(avail);
+                    let out = data[*pos..*pos + n].to_vec();
+                    *pos += n;
+                    out
+                };
+                if let Some(ComObject { kind: ComObjectKind::Stream { data, pos, .. }, .. }) = s.com_objects.get_mut(&pstm) {
+                    let end = pos.saturating_add(chunk.len());
+                    if end > data.len() { data.resize(end, 0); }
+                    data[*pos..end].copy_from_slice(&chunk);
+                    *pos = end;
+                    Ok(chunk.len() as u64)
+                } else {
+                    Err(E_NOTIMPL)
+                }
+            });
+            match copied {
+                Ok(n) => {
+                    if pcb_read != 0 { put64(p, pcb_read, n)?; }
+                    if pcb_written != 0 { put64(p, pcb_written, n)?; }
+                    Ok(0)
+                }
+                Err(hr) => Ok(hr as u64),
+            }
+        }
+        "IStream_Commit" | "IStream_Revert" => Ok(0),
+        "IStream_LockRegion" | "IStream_UnlockRegion" => Ok(STG_E_INVALIDFUNCTION as u64),
+        "IStream_Stat" => {
+            if a[1] == 0 { return Ok(STG_E_INVALIDPOINTER as u64); }
+            let Some(len) = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
+                Some(ComObjectKind::Stream { data, .. }) => Some(data.len() as u64),
+                _ => None,
+            }) else { return Ok(E_FAIL as u64); };
+            let mut stat = [0u8; 80];
+            if a[2] as u32 & 1 == 0 {
+                let name_u16: Vec<u8> = "HGlobalStream".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+                let name_ptr = heap_bytes(p, &name_u16)?;
+                stat[0..8].copy_from_slice(&name_ptr.to_le_bytes());
+            }
+            stat[8..12].copy_from_slice(&2u32.to_le_bytes()); // STGTY_STREAM
+            stat[16..24].copy_from_slice(&len.to_le_bytes());
+            copy_out(p, a[1], &stat)?;
+            Ok(0)
+        }
+        "IStream_Clone" => {
+            if a[1] == 0 { return Ok(STG_E_INVALIDPOINTER as u64); }
+            put64(p, a[1], 0)?;
+            let cloned = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
+                Some(ComObjectKind::Stream { data, pos, .. }) => Some(ComObjectKind::Stream {
+                    data: data.clone(), pos: *pos, hglobal: 0, delete_on_release: false,
+                }),
+                _ => None,
+            });
+            let Some(kind) = cloned else { return Ok(E_FAIL as u64); };
+            let obj = match alloc_com_object(p, kind) { Ok(o) => o, Err(_) => return Ok(E_OUTOFMEMORY as u64) };
+            put64(p, a[1], obj)?;
+            Ok(0)
+        }
+        "IPersist_GetClassID" => {
+            if a[1] == 0 { return Ok(E_POINTER as u64); }
+            let clsid = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
+                Some(ComObjectKind::PersistFile { clsid, .. })
+                | Some(ComObjectKind::Unknown { clsid })
+                | Some(ComObjectKind::Dispatch { clsid, .. }) => Some(*clsid),
+                Some(ComObjectKind::ClassFactory { target_clsid, .. }) => Some(*target_clsid),
+                _ => None,
+            });
+            let Some(clsid) = clsid else { return Ok(E_FAIL as u64); };
+            copy_out(p, a[1], &clsid)?;
+            Ok(0)
+        }
+        "IPersistFile_IsDirty" => {
+            let dirty = with(p, |s| matches!(s.com_objects.get(&this).map(|o| &o.kind), Some(ComObjectKind::PersistFile { dirty: true, .. })));
+            Ok(if dirty { 0 } else { 1 }) // S_OK if dirty, S_FALSE if clean
+        }
+        "IPersistFile_Load" => {
+            if a[1] == 0 { return Ok(E_INVALIDARG as u64); }
+            let path = cstr(p, a[1], true)?;
+            let ok = with(p, |s| {
+                if let Some(ComObject { kind: ComObjectKind::PersistFile { cur_file, dirty, .. }, .. }) = s.com_objects.get_mut(&this) {
+                    *cur_file = Some(path);
+                    *dirty = false;
+                    true
+                } else { false }
+            });
+            Ok(if ok { 0 } else { E_FAIL as u64 })
+        }
+        "IPersistFile_Save" => {
+            let new_path = if a[1] != 0 { Some(cstr(p, a[1], true)?) } else { None };
+            let remember = a[2] as u32 != 0;
+            let hr = with(p, |s| {
+                let Some(ComObject { kind: ComObjectKind::PersistFile { cur_file, dirty, .. }, .. }) = s.com_objects.get_mut(&this) else { return E_FAIL; };
+                if let Some(np) = new_path {
+                    if remember { *cur_file = Some(np); *dirty = false; }
+                    0
+                } else if cur_file.is_some() {
+                    *dirty = false;
+                    0
+                } else {
+                    E_FAIL
+                }
+            });
+            Ok(hr as u64)
+        }
+        "IPersistFile_SaveCompleted" => {
+            let new_path = if a[1] != 0 { Some(cstr(p, a[1], true)?) } else { None };
+            let ok = with(p, |s| {
+                if let Some(ComObject { kind: ComObjectKind::PersistFile { cur_file, dirty, .. }, .. }) = s.com_objects.get_mut(&this) {
+                    if let Some(np) = new_path { *cur_file = Some(np); }
+                    *dirty = false;
+                    true
+                } else { false }
+            });
+            Ok(if ok { 0 } else { E_FAIL as u64 })
+        }
+        "IPersistFile_GetCurFile" => {
+            if a[1] == 0 { return Ok(E_POINTER as u64); }
+            put64(p, a[1], 0)?;
+            let cur = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
+                Some(ComObjectKind::PersistFile { cur_file, .. }) => Some(cur_file.clone()),
+                _ => None,
+            });
+            let Some(cur) = cur else { return Ok(E_FAIL as u64); };
+            let Some(path) = cur else { return Ok(1); }; // S_FALSE
+            let raw: Vec<u8> = path.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+            let ptr = heap_bytes(p, &raw)?;
+            if ptr == 0 { return Ok(E_OUTOFMEMORY as u64); }
+            put64(p, a[1], ptr)?;
+            Ok(0)
+        }
+        _ => Ok(E_NOTIMPL as u64),
+    }
+}
+
 fn empty_hstring_ptr(p: &Process) -> Result<u64, i64> {
     let cached = with(p, |s| s.empty_hstring_buf);
     if cached != 0 { return Ok(cached); }
@@ -2034,9 +2502,35 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "GetOverlappedResult" | "GetOverlappedResultEx" => {
             if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
             if a[1] == 0 || a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let alertable = name == "GetOverlappedResultEx" && arg(p, f, 4)? as u32 != 0;
+            let status = get64(p, a[1])? as u32;
+            if status == STATUS_PENDING && alertable {
+                if let Some(v) = drain_apcs(p, f)? { return Ok(v); }
+            }
+            if status != 0 {
+                return fail(p, overlapped_status_to_win32(status), 0);
+            }
             let transferred = get64(p, a[1] + 8)?;
             put32(p, a[2], transferred as u32)?;
             ok_clear(p, 1)
+        }
+        "CancelIo" => {
+            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            ok_clear(p, 1)
+        }
+        "CancelIoEx" => {
+            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if a[1] != 0 {
+                let status = get64(p, a[1])? as u32;
+                if status == STATUS_PENDING {
+                    put64(p, a[1], STATUS_CANCELLED as u64)?;
+                    put64(p, a[1] + 8, 0)?;
+                    let h_event = get64(p, a[1] + 24)?;
+                    signal_overlapped_event(p, h_event);
+                    return ok_clear(p, 1);
+                }
+            }
+            fail(p, ERROR_NOT_FOUND, 0)
         }
         "CloseHandle" => if close_handle_raw(p, a[0]) { Ok(1) } else { fail(p, ERROR_INVALID_HANDLE, 0) },
         "DuplicateHandle" => { // same-process duplicates of this process's own handles
@@ -3645,6 +4139,50 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             }
             Ok(0x8000_4002u32 as u64) // E_NOINTERFACE
         }
+        "CreateStreamOnHGlobal" => {
+            let (mut hg, del_on_rel, ppstm) = (a[0], a[1] as u32 != 0, a[2]);
+            if ppstm == 0 { return Ok(E_POINTER as u64); }
+            put64(p, ppstm, 0)?;
+            let data = if hg == 0 {
+                hg = heap_alloc(p, 1, true)?;
+                if hg == 0 { return Ok(E_OUTOFMEMORY as u64); }
+                Vec::new()
+            } else {
+                let Some(sz) = with(p, |s| s.heap_live.get(&hg).copied()) else {
+                    return Ok(E_INVALIDARG as u64);
+                };
+                copy_in(p, hg, sz.min(64 << 20))?
+            };
+            let obj = match alloc_com_object(p, ComObjectKind::Stream {
+                data, pos: 0, hglobal: hg, delete_on_release: del_on_rel,
+            }) {
+                Ok(o) => o,
+                Err(_) => return Ok(E_OUTOFMEMORY as u64),
+            };
+            put64(p, ppstm, obj)?;
+            Ok(0)
+        }
+        "GetHGlobalFromStream" => {
+            let (pstm, phg) = (a[0], a[1]);
+            if pstm == 0 || phg == 0 { return Ok(E_INVALIDARG as u64); }
+            put64(p, phg, 0)?;
+            let snap = with(p, |s| match s.com_objects.get(&pstm).map(|o| &o.kind) {
+                Some(ComObjectKind::Stream { data, hglobal, .. }) => Some((*hglobal, data.clone())),
+                _ => None,
+            });
+            let Some((old_hg, data)) = snap else { return Ok(E_INVALIDARG as u64); };
+            let need = (data.len() as u64).max(1);
+            let new_hg = if old_hg == 0 { heap_alloc(p, need, true)? } else { heap_realloc(p, old_hg, need, true)? };
+            if new_hg == 0 { return Ok(E_OUTOFMEMORY as u64); }
+            if !data.is_empty() { copy_out(p, new_hg, &data)?; }
+            with(p, |s| {
+                if let Some(ComObject { kind: ComObjectKind::Stream { hglobal, .. }, .. }) = s.com_objects.get_mut(&pstm) {
+                    *hglobal = new_hg;
+                }
+            });
+            put64(p, phg, new_hg)?;
+            Ok(0)
+        }
         // ---- WinRT HSTRING & activation (combase.dll) -------------------------------------------------
         "RoInitialize" => {
             let flags = match a[0] as u32 { 0 => 2u32, 1 => 0u32, _ => return Ok(E_INVALIDARG as u64) };
@@ -3869,6 +4407,10 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 Ok(v) => Ok(v),
                 Err(werr) => Ok(win32_to_ntstatus(werr) as u64),
             }
+        }
+        "NtTestAlert" => {
+            if let Some(v) = drain_apcs(p, f)? { return Ok(v); }
+            Ok(STATUS_SUCCESS as u64)
         }
         "NtQuerySystemInformation" => {
             let class = a[0] as u32;
@@ -4974,5 +5516,41 @@ mod tests {
         assert_eq!(find_vs_fixed_file_info(&vs), Some((40, 52)));
         vs[40..44].copy_from_slice(&0u32.to_le_bytes());
         assert_eq!(find_vs_fixed_file_info(&vs), None);
+    }
+
+    #[test]
+    fn wave10_exports_registered() {
+        for name in [
+            "QueueUserAPC", "SleepEx", "WaitForSingleObjectEx", "WaitForMultipleObjectsEx", "NtTestAlert",
+            "GetOverlappedResult", "GetOverlappedResultEx", "CancelIo", "CancelIoEx",
+            "CreateStreamOnHGlobal", "GetHGlobalFromStream",
+        ] {
+            assert!(implemented("kernel32", name), "missing kernel32!{name}");
+        }
+        assert!(group("ole32.dll") == Some("kernel32"));
+        assert!(group("ntdll.dll") == Some("kernel32"));
+    }
+
+    #[test]
+    fn wave10_com_iid_and_stream_seek_and_overlapped_helpers() {
+        assert!(com_supports_iid(ComVtableKind::Unknown, &IID_IUNKNOWN));
+        assert!(!com_supports_iid(ComVtableKind::Unknown, &IID_ISTREAM));
+        assert!(com_supports_iid(ComVtableKind::ClassFactory, &IID_ICLASSFACTORY));
+        assert!(com_supports_iid(ComVtableKind::Dispatch, &IID_IDISPATCH));
+        assert!(com_supports_iid(ComVtableKind::Stream, &IID_ISTREAM));
+        assert!(com_supports_iid(ComVtableKind::Stream, &IID_ISEQUENTIALSTREAM));
+        assert!(com_supports_iid(ComVtableKind::PersistFile, &IID_IPERSISTFILE));
+        assert!(com_supports_iid(ComVtableKind::PersistFile, &IID_IPERSIST));
+
+        assert_eq!(stream_seek_pos(5, 10, 3, 0), Some(3));
+        assert_eq!(stream_seek_pos(5, 10, 2, 1), Some(7));
+        assert_eq!(stream_seek_pos(5, 10, -3, 2), Some(7));
+        assert_eq!(stream_seek_pos(5, 10, -1, 0), None);
+        assert_eq!(stream_seek_pos(5, 10, 0, 99), None);
+
+        assert_eq!(overlapped_status_to_win32(0), 0);
+        assert_eq!(overlapped_status_to_win32(STATUS_PENDING), ERROR_IO_INCOMPLETE);
+        assert_eq!(overlapped_status_to_win32(STATUS_CANCELLED), ERROR_OPERATION_ABORTED);
+        assert_eq!(overlapped_status_to_win32(STATUS_END_OF_FILE), ERROR_HANDLE_EOF);
     }
 }

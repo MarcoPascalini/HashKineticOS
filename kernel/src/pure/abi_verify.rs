@@ -231,6 +231,109 @@ pub struct Timespec32 {
     pub tv_nsec: i32,
 }
 
+/// Sentinel value terminating a Win32 SEH `EXCEPTION_REGISTRATION_RECORD` chain.
+pub const EXCEPTION_CHAIN_END_32: u32 = 0xFFFF_FFFF;
+
+/// Windows x86 (Win32) SEH `EXCEPTION_REGISTRATION_RECORD` (8 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ExceptionRegistrationRecord32 {
+    pub next: u32,
+    pub handler: u32,
+}
+
+/// COM `IUnknown` vtable for Win64 (3 slots, 24 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IUnknownVtbl64 {
+    pub query_interface: u64,
+    pub add_ref: u64,
+    pub release: u64,
+}
+
+/// COM `IUnknown` vtable for Win32 (3 slots, 12 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IUnknownVtbl32 {
+    pub query_interface: u32,
+    pub add_ref: u32,
+    pub release: u32,
+}
+
+/// COM `IStream` vtable for Win64 (14 slots, 112 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IStreamVtbl64 {
+    pub query_interface: u64,
+    pub add_ref: u64,
+    pub release: u64,
+    pub read: u64,
+    pub write: u64,
+    pub seek: u64,
+    pub set_size: u64,
+    pub copy_to: u64,
+    pub commit: u64,
+    pub revert: u64,
+    pub lock_region: u64,
+    pub unlock_region: u64,
+    pub stat: u64,
+    pub clone: u64,
+}
+
+/// COM `IStream` vtable for Win32 (14 slots, 56 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IStreamVtbl32 {
+    pub query_interface: u32,
+    pub add_ref: u32,
+    pub release: u32,
+    pub read: u32,
+    pub write: u32,
+    pub seek: u32,
+    pub set_size: u32,
+    pub copy_to: u32,
+    pub commit: u32,
+    pub revert: u32,
+    pub lock_region: u32,
+    pub unlock_region: u32,
+    pub stat: u32,
+    pub clone: u32,
+}
+
+/// COM `IDispatch` vtable for Win64 (7 slots, 56 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IDispatchVtbl64 {
+    pub query_interface: u64,
+    pub add_ref: u64,
+    pub release: u64,
+    pub get_type_info_count: u64,
+    pub get_type_info: u64,
+    pub get_ids_of_names: u64,
+    pub invoke: u64,
+}
+
+/// COM `IDispatch` vtable for Win32 (7 slots, 28 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IDispatchVtbl32 {
+    pub query_interface: u32,
+    pub add_ref: u32,
+    pub release: u32,
+    pub get_type_info_count: u32,
+    pub get_type_info: u32,
+    pub get_ids_of_names: u32,
+    pub invoke: u32,
+}
+
+/// Linux x32 / compat `struct iovec` (`iovec32`, 8 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Iovec32 {
+    pub iov_base: u32,
+    pub iov_len: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,5 +474,126 @@ mod tests {
         assert_eq!(size_of::<Timespec32>(), 8);
         assert_eq!(offset_of!(Timespec32, tv_sec), 0x00);
         assert_eq!(offset_of!(Timespec32, tv_nsec), 0x04);
+    }
+
+    #[test]
+    fn overlapped_layouts_and_contract() {
+        assert_eq!(size_of::<Overlapped32>(), 20);
+        assert_eq!(core::mem::align_of::<Overlapped32>(), 4);
+        assert_eq!(offset_of!(Overlapped32, internal), 0x00);
+        assert_eq!(offset_of!(Overlapped32, internal_high), 0x04);
+        assert_eq!(offset_of!(Overlapped32, offset), 0x08);
+        assert_eq!(offset_of!(Overlapped32, offset_high), 0x0c);
+        assert_eq!(offset_of!(Overlapped32, h_event), 0x10);
+
+        assert_eq!(size_of::<Overlapped64>(), 32);
+        assert_eq!(core::mem::align_of::<Overlapped64>(), 8);
+        assert_eq!(offset_of!(Overlapped64, internal), 0x00);
+        assert_eq!(offset_of!(Overlapped64, internal_high), 0x08);
+        assert_eq!(offset_of!(Overlapped64, offset), 0x10);
+        assert_eq!(offset_of!(Overlapped64, offset_high), 0x14);
+        assert_eq!(offset_of!(Overlapped64, h_event), 0x18);
+
+        let full_offset: u64 = 0x0000_0003_8000_1234;
+        let ov32 = Overlapped32 {
+            offset: full_offset as u32,
+            offset_high: (full_offset >> 32) as u32,
+            ..Default::default()
+        };
+        let ov64 = Overlapped64 {
+            offset: full_offset as u32,
+            offset_high: (full_offset >> 32) as u32,
+            ..Default::default()
+        };
+        assert_eq!(((ov32.offset_high as u64) << 32) | (ov32.offset as u64), full_offset);
+        assert_eq!(((ov64.offset_high as u64) << 32) | (ov64.offset as u64), full_offset);
+    }
+
+    #[test]
+    fn win32_seh_registration_record_layout() {
+        assert_eq!(size_of::<ExceptionRegistrationRecord32>(), 8);
+        assert_eq!(core::mem::align_of::<ExceptionRegistrationRecord32>(), 4);
+        assert_eq!(offset_of!(ExceptionRegistrationRecord32, next), 0x00);
+        assert_eq!(offset_of!(ExceptionRegistrationRecord32, handler), 0x04);
+        assert_eq!(EXCEPTION_CHAIN_END_32, 0xFFFF_FFFF);
+    }
+
+    #[test]
+    fn com_vtable_layouts() {
+        // IUnknown: 3 slots (24B on Win64, 12B on Win32)
+        assert_eq!(size_of::<IUnknownVtbl64>(), 24);
+        assert_eq!(offset_of!(IUnknownVtbl64, query_interface), 0 * 8);
+        assert_eq!(offset_of!(IUnknownVtbl64, add_ref), 1 * 8);
+        assert_eq!(offset_of!(IUnknownVtbl64, release), 2 * 8);
+
+        assert_eq!(size_of::<IUnknownVtbl32>(), 12);
+        assert_eq!(offset_of!(IUnknownVtbl32, query_interface), 0 * 4);
+        assert_eq!(offset_of!(IUnknownVtbl32, add_ref), 1 * 4);
+        assert_eq!(offset_of!(IUnknownVtbl32, release), 2 * 4);
+
+        // IStream: 14 slots (112B on Win64, 56B on Win32)
+        assert_eq!(size_of::<IStreamVtbl64>(), 112);
+        assert_eq!(offset_of!(IStreamVtbl64, query_interface), 0 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, add_ref), 1 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, release), 2 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, read), 3 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, write), 4 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, seek), 5 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, set_size), 6 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, copy_to), 7 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, commit), 8 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, revert), 9 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, lock_region), 10 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, unlock_region), 11 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, stat), 12 * 8);
+        assert_eq!(offset_of!(IStreamVtbl64, clone), 13 * 8);
+
+        assert_eq!(size_of::<IStreamVtbl32>(), 56);
+        assert_eq!(offset_of!(IStreamVtbl32, query_interface), 0 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, add_ref), 1 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, release), 2 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, read), 3 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, write), 4 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, seek), 5 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, set_size), 6 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, copy_to), 7 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, commit), 8 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, revert), 9 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, lock_region), 10 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, unlock_region), 11 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, stat), 12 * 4);
+        assert_eq!(offset_of!(IStreamVtbl32, clone), 13 * 4);
+
+        // IDispatch: 7 slots (56B on Win64, 28B on Win32)
+        assert_eq!(size_of::<IDispatchVtbl64>(), 56);
+        assert_eq!(offset_of!(IDispatchVtbl64, query_interface), 0 * 8);
+        assert_eq!(offset_of!(IDispatchVtbl64, add_ref), 1 * 8);
+        assert_eq!(offset_of!(IDispatchVtbl64, release), 2 * 8);
+        assert_eq!(offset_of!(IDispatchVtbl64, get_type_info_count), 3 * 8);
+        assert_eq!(offset_of!(IDispatchVtbl64, get_type_info), 4 * 8);
+        assert_eq!(offset_of!(IDispatchVtbl64, get_ids_of_names), 5 * 8);
+        assert_eq!(offset_of!(IDispatchVtbl64, invoke), 6 * 8);
+
+        assert_eq!(size_of::<IDispatchVtbl32>(), 28);
+        assert_eq!(offset_of!(IDispatchVtbl32, query_interface), 0 * 4);
+        assert_eq!(offset_of!(IDispatchVtbl32, add_ref), 1 * 4);
+        assert_eq!(offset_of!(IDispatchVtbl32, release), 2 * 4);
+        assert_eq!(offset_of!(IDispatchVtbl32, get_type_info_count), 3 * 4);
+        assert_eq!(offset_of!(IDispatchVtbl32, get_type_info), 4 * 4);
+        assert_eq!(offset_of!(IDispatchVtbl32, get_ids_of_names), 5 * 4);
+        assert_eq!(offset_of!(IDispatchVtbl32, invoke), 6 * 4);
+    }
+
+    #[test]
+    fn linux_x32_layouts() {
+        assert_eq!(size_of::<Iovec32>(), 8);
+        assert_eq!(core::mem::align_of::<Iovec32>(), 4);
+        assert_eq!(offset_of!(Iovec32, iov_base), 0x00);
+        assert_eq!(offset_of!(Iovec32, iov_len), 0x04);
+
+        assert_eq!(size_of::<Timespec64>(), 16);
+        assert_eq!(core::mem::align_of::<Timespec64>(), 8);
+        assert_eq!(offset_of!(Timespec64, tv_sec), 0x00);
+        assert_eq!(offset_of!(Timespec64, tv_nsec), 0x08);
     }
 }

@@ -136,5 +136,143 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "WOW64_WOW64DISABLEWOW64FSREDIRECTION",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "Wow64DisableWow64FsRedirection",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(Wow64DisableWow64FsRedirection/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_WOW64REVERTWOW64FSREDIRECTION",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "Wow64RevertWow64FsRedirection",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(Wow64RevertWow64FsRedirection/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_GETSYSTEMWOW64DIRECTORYA",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "GetSystemWow64DirectoryA",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(GetSystemWow64DirectoryA/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_GETSYSTEMWOW64DIRECTORYW",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "GetSystemWow64DirectoryW",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(GetSystemWow64DirectoryW/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_RTLUNWIND",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "RtlUnwind",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(RtlUnwind/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_RAISEEXCEPTION",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "RaiseException",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(RaiseException/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]
