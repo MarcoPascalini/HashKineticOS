@@ -671,6 +671,147 @@ pub struct Nlmsghdr {
     pub nlmsg_pid: u32,
 }
 
+/// Windows `SYMBOL_INFO` (DbgHelp, 88 bytes on both Win32 and Win64).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SymbolInfo {
+    pub size_of_struct: u32,
+    pub type_index: u32,
+    pub reserved: [u64; 2],
+    pub index: u32,
+    pub size: u32,
+    pub mod_base: u64,
+    pub flags: u32,
+    pub value: u64,
+    pub address: u64,
+    pub register: u32,
+    pub scope: u32,
+    pub tag: u32,
+    pub name_len: u32,
+    pub max_name_len: u32,
+    pub name: [u8; 1],
+}
+
+/// Windows x86 (Win32) `DNS_RECORDW` (40 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DnsRecordW32 {
+    pub p_next: u32,
+    pub p_name: u32,
+    pub w_type: u16,
+    pub w_data_length: u16,
+    pub flags: u32,
+    pub dw_ttl: u32,
+    pub dw_reserved: u32,
+    pub data: [u32; 4],
+}
+
+/// Windows x64 `DNS_RECORDW` (56 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DnsRecordW64 {
+    pub p_next: u64,
+    pub p_name: u64,
+    pub w_type: u16,
+    pub w_data_length: u16,
+    pub flags: u32,
+    pub dw_ttl: u32,
+    pub dw_reserved: u32,
+    pub data: [u64; 3],
+}
+
+/// Windows `MARGINS` (DWM / UxTheme, 16 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Margins {
+    pub cx_left_width: i32,
+    pub cx_right_width: i32,
+    pub cy_top_height: i32,
+    pub cy_bottom_height: i32,
+}
+
+/// Linux x86-64 `struct timeval` (16 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LinuxTimeval64 {
+    pub tv_sec: i64,
+    pub tv_usec: i64,
+}
+
+/// Linux i386 `struct timeval` (8 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LinuxTimeval32 {
+    pub tv_sec: i32,
+    pub tv_usec: i32,
+}
+
+/// Linux x86-64 `struct rusage` (144 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LinuxRusage64 {
+    pub ru_utime: LinuxTimeval64,
+    pub ru_stime: LinuxTimeval64,
+    pub ru_maxrss: i64,
+    pub ru_ixrss: i64,
+    pub ru_idrss: i64,
+    pub ru_isrss: i64,
+    pub ru_minflt: i64,
+    pub ru_majflt: i64,
+    pub ru_nswap: i64,
+    pub ru_inblock: i64,
+    pub ru_oublock: i64,
+    pub ru_msgsnd: i64,
+    pub ru_msgrcv: i64,
+    pub ru_nsignals: i64,
+    pub ru_nvcsw: i64,
+    pub ru_nivcsw: i64,
+}
+
+/// Linux i386 `struct rusage` (72 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LinuxRusage32 {
+    pub ru_utime: LinuxTimeval32,
+    pub ru_stime: LinuxTimeval32,
+    pub ru_maxrss: i32,
+    pub ru_ixrss: i32,
+    pub ru_idrss: i32,
+    pub ru_isrss: i32,
+    pub ru_minflt: i32,
+    pub ru_majflt: i32,
+    pub ru_nswap: i32,
+    pub ru_inblock: i32,
+    pub ru_oublock: i32,
+    pub ru_msgsnd: i32,
+    pub ru_msgrcv: i32,
+    pub ru_nsignals: i32,
+    pub ru_nvcsw: i32,
+    pub ru_nivcsw: i32,
+}
+
+/// Linux `struct rlimit64` (16 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LinuxRlimit64 {
+    pub rlim_cur: u64,
+    pub rlim_max: u64,
+}
+
+/// Linux x86-64 `cpu_set_t` (128 bytes, 1024 CPUs).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CpuSet64 {
+    pub bits: [u64; 16],
+}
+
+/// Linux i386 `cpu_set_t` (128 bytes, 1024 CPUs).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CpuSet32 {
+    pub bits: [u32; 32],
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1325,5 +1466,173 @@ mod tests {
         assert_eq!(nlh.nlmsg_len, 16);
         assert_eq!(nlh.nlmsg_type, 2);
         assert_eq!(nlh.nlmsg_seq, 100);
+    }
+
+    #[test]
+    fn windows_symbol_info_dns_recordw_and_margins_layouts_and_contract() {
+        assert_eq!(size_of::<SymbolInfo>(), 88);
+        assert_eq!(core::mem::align_of::<SymbolInfo>(), 8);
+        assert_eq!(offset_of!(SymbolInfo, size_of_struct), 0x00);
+        assert_eq!(offset_of!(SymbolInfo, type_index), 0x04);
+        assert_eq!(offset_of!(SymbolInfo, reserved), 0x08);
+        assert_eq!(offset_of!(SymbolInfo, index), 0x18);
+        assert_eq!(offset_of!(SymbolInfo, size), 0x1c);
+        assert_eq!(offset_of!(SymbolInfo, mod_base), 0x20);
+        assert_eq!(offset_of!(SymbolInfo, flags), 0x28);
+        assert_eq!(offset_of!(SymbolInfo, value), 0x30);
+        assert_eq!(offset_of!(SymbolInfo, address), 0x38);
+        assert_eq!(offset_of!(SymbolInfo, register), 0x40);
+        assert_eq!(offset_of!(SymbolInfo, scope), 0x44);
+        assert_eq!(offset_of!(SymbolInfo, tag), 0x48);
+        assert_eq!(offset_of!(SymbolInfo, name_len), 0x4c);
+        assert_eq!(offset_of!(SymbolInfo, max_name_len), 0x50);
+        assert_eq!(offset_of!(SymbolInfo, name), 0x54);
+
+        let sym = SymbolInfo {
+            size_of_struct: size_of::<SymbolInfo>() as u32,
+            mod_base: 0x0000_7ff6_0000_0000,
+            address: 0x0000_7ff6_0001_2340,
+            max_name_len: 256,
+            ..Default::default()
+        };
+        assert_eq!(sym.size_of_struct, 88);
+        assert_eq!(sym.max_name_len, 256);
+
+        assert_eq!(size_of::<DnsRecordW32>(), 40);
+        assert_eq!(core::mem::align_of::<DnsRecordW32>(), 4);
+        assert_eq!(offset_of!(DnsRecordW32, p_next), 0x00);
+        assert_eq!(offset_of!(DnsRecordW32, p_name), 0x04);
+        assert_eq!(offset_of!(DnsRecordW32, w_type), 0x08);
+        assert_eq!(offset_of!(DnsRecordW32, w_data_length), 0x0a);
+        assert_eq!(offset_of!(DnsRecordW32, flags), 0x0c);
+        assert_eq!(offset_of!(DnsRecordW32, dw_ttl), 0x10);
+        assert_eq!(offset_of!(DnsRecordW32, dw_reserved), 0x14);
+        assert_eq!(offset_of!(DnsRecordW32, data), 0x18);
+
+        assert_eq!(size_of::<DnsRecordW64>(), 56);
+        assert_eq!(core::mem::align_of::<DnsRecordW64>(), 8);
+        assert_eq!(offset_of!(DnsRecordW64, p_next), 0x00);
+        assert_eq!(offset_of!(DnsRecordW64, p_name), 0x08);
+        assert_eq!(offset_of!(DnsRecordW64, w_type), 0x10);
+        assert_eq!(offset_of!(DnsRecordW64, w_data_length), 0x12);
+        assert_eq!(offset_of!(DnsRecordW64, flags), 0x14);
+        assert_eq!(offset_of!(DnsRecordW64, dw_ttl), 0x18);
+        assert_eq!(offset_of!(DnsRecordW64, dw_reserved), 0x1c);
+        assert_eq!(offset_of!(DnsRecordW64, data), 0x20);
+
+        let rec = DnsRecordW64 {
+            w_type: 1, // DNS_TYPE_A
+            w_data_length: 4,
+            dw_ttl: 300,
+            data: [0x0100_007f, 0, 0],
+            ..Default::default()
+        };
+        assert_eq!(rec.w_type, 1);
+        assert_eq!(rec.w_data_length, 4);
+        assert_eq!(rec.dw_ttl, 300);
+
+        assert_eq!(size_of::<Margins>(), 16);
+        assert_eq!(core::mem::align_of::<Margins>(), 4);
+        assert_eq!(offset_of!(Margins, cx_left_width), 0x00);
+        assert_eq!(offset_of!(Margins, cx_right_width), 0x04);
+        assert_eq!(offset_of!(Margins, cy_top_height), 0x08);
+        assert_eq!(offset_of!(Margins, cy_bottom_height), 0x0c);
+
+        let margins = Margins {
+            cx_left_width: -1,
+            cx_right_width: -1,
+            cy_top_height: -1,
+            cy_bottom_height: -1,
+        };
+        assert_eq!(margins.cx_left_width, -1);
+        assert_eq!(margins.cy_bottom_height, -1);
+    }
+
+    #[test]
+    fn linux_rusage_rlimit64_and_cpuset_layouts_and_contract() {
+        assert_eq!(size_of::<LinuxTimeval64>(), 16);
+        assert_eq!(core::mem::align_of::<LinuxTimeval64>(), 8);
+        assert_eq!(offset_of!(LinuxTimeval64, tv_sec), 0x00);
+        assert_eq!(offset_of!(LinuxTimeval64, tv_usec), 0x08);
+
+        assert_eq!(size_of::<LinuxTimeval32>(), 8);
+        assert_eq!(core::mem::align_of::<LinuxTimeval32>(), 4);
+        assert_eq!(offset_of!(LinuxTimeval32, tv_sec), 0x00);
+        assert_eq!(offset_of!(LinuxTimeval32, tv_usec), 0x04);
+
+        assert_eq!(size_of::<LinuxRusage64>(), 144);
+        assert_eq!(core::mem::align_of::<LinuxRusage64>(), 8);
+        assert_eq!(offset_of!(LinuxRusage64, ru_utime), 0x00);
+        assert_eq!(offset_of!(LinuxRusage64, ru_stime), 0x10);
+        assert_eq!(offset_of!(LinuxRusage64, ru_maxrss), 0x20);
+        assert_eq!(offset_of!(LinuxRusage64, ru_ixrss), 0x28);
+        assert_eq!(offset_of!(LinuxRusage64, ru_idrss), 0x30);
+        assert_eq!(offset_of!(LinuxRusage64, ru_isrss), 0x38);
+        assert_eq!(offset_of!(LinuxRusage64, ru_minflt), 0x40);
+        assert_eq!(offset_of!(LinuxRusage64, ru_majflt), 0x48);
+        assert_eq!(offset_of!(LinuxRusage64, ru_nswap), 0x50);
+        assert_eq!(offset_of!(LinuxRusage64, ru_inblock), 0x58);
+        assert_eq!(offset_of!(LinuxRusage64, ru_oublock), 0x60);
+        assert_eq!(offset_of!(LinuxRusage64, ru_msgsnd), 0x68);
+        assert_eq!(offset_of!(LinuxRusage64, ru_msgrcv), 0x70);
+        assert_eq!(offset_of!(LinuxRusage64, ru_nsignals), 0x78);
+        assert_eq!(offset_of!(LinuxRusage64, ru_nvcsw), 0x80);
+        assert_eq!(offset_of!(LinuxRusage64, ru_nivcsw), 0x88);
+
+        assert_eq!(size_of::<LinuxRusage32>(), 72);
+        assert_eq!(core::mem::align_of::<LinuxRusage32>(), 4);
+        assert_eq!(offset_of!(LinuxRusage32, ru_utime), 0x00);
+        assert_eq!(offset_of!(LinuxRusage32, ru_stime), 0x08);
+        assert_eq!(offset_of!(LinuxRusage32, ru_maxrss), 0x10);
+        assert_eq!(offset_of!(LinuxRusage32, ru_ixrss), 0x14);
+        assert_eq!(offset_of!(LinuxRusage32, ru_idrss), 0x18);
+        assert_eq!(offset_of!(LinuxRusage32, ru_isrss), 0x1c);
+        assert_eq!(offset_of!(LinuxRusage32, ru_minflt), 0x20);
+        assert_eq!(offset_of!(LinuxRusage32, ru_majflt), 0x24);
+        assert_eq!(offset_of!(LinuxRusage32, ru_nswap), 0x28);
+        assert_eq!(offset_of!(LinuxRusage32, ru_inblock), 0x2c);
+        assert_eq!(offset_of!(LinuxRusage32, ru_oublock), 0x30);
+        assert_eq!(offset_of!(LinuxRusage32, ru_msgsnd), 0x34);
+        assert_eq!(offset_of!(LinuxRusage32, ru_msgrcv), 0x38);
+        assert_eq!(offset_of!(LinuxRusage32, ru_nsignals), 0x3c);
+        assert_eq!(offset_of!(LinuxRusage32, ru_nvcsw), 0x40);
+        assert_eq!(offset_of!(LinuxRusage32, ru_nivcsw), 0x44);
+
+        let ru = LinuxRusage64 {
+            ru_utime: LinuxTimeval64 {
+                tv_sec: 1,
+                tv_usec: 500_000,
+            },
+            ru_maxrss: 4096,
+            ..Default::default()
+        };
+        assert_eq!(ru.ru_utime.tv_sec, 1);
+        assert_eq!(ru.ru_maxrss, 4096);
+
+        assert_eq!(size_of::<LinuxRlimit64>(), 16);
+        assert_eq!(core::mem::align_of::<LinuxRlimit64>(), 8);
+        assert_eq!(offset_of!(LinuxRlimit64, rlim_cur), 0x00);
+        assert_eq!(offset_of!(LinuxRlimit64, rlim_max), 0x08);
+
+        let lim = LinuxRlimit64 {
+            rlim_cur: 1024,
+            rlim_max: u64::MAX, // RLIM_INFINITY
+        };
+        assert_eq!(lim.rlim_cur, 1024);
+        assert_eq!(lim.rlim_max, u64::MAX);
+
+        assert_eq!(size_of::<CpuSet64>(), 128);
+        assert_eq!(core::mem::align_of::<CpuSet64>(), 8);
+        assert_eq!(offset_of!(CpuSet64, bits), 0x00);
+
+        assert_eq!(size_of::<CpuSet32>(), 128);
+        assert_eq!(core::mem::align_of::<CpuSet32>(), 4);
+        assert_eq!(offset_of!(CpuSet32, bits), 0x00);
+
+        let mut cpus = CpuSet64::default();
+        cpus.bits[0] |= 1u64 << 0;
+        cpus.bits[65 / 64] |= 1u64 << (65 % 64);
+        assert_ne!(cpus.bits[0] & 1, 0);
+        assert_ne!(cpus.bits[1] & (1u64 << 1), 0);
     }
 }

@@ -1,5 +1,27 @@
 [
   {
+    "id": "LINUX32_SYS_77_GETRUSAGE",
+    "platform": "linux",
+    "architecture": "x86",
+    "module": "linux_i386",
+    "symbol": "getrusage",
+    "symbol_type": "linux_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch32(77)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "LINUX32_SYS_122_UNAME",
     "platform": "linux",
     "architecture": "x86",

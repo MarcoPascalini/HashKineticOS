@@ -56,6 +56,12 @@ pub(crate) const ERROR_NO_TOKEN: u32 = 1008;
 pub(crate) const ERROR_INVALID_SID: u32 = 1337;
 pub(crate) const ERROR_RESOURCE_DATA_NOT_FOUND: u32 = 1812;
 pub(crate) const ERROR_NOT_ENOUGH_QUOTA: u32 = 1816;
+const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
+const DNS_ERROR_RCODE_NAME_ERROR: u32 = 9003;
+const DNS_TYPE_A: u16 = 1;
+const DNS_TYPE_AAAA: u16 = 28;
+const S_OK: u64 = 0;
+const E_HANDLE: u64 = 0x8007_0006;
 
 /// Program state finished after a sequence of callbacks into the program.
 pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64 } }
@@ -231,6 +237,14 @@ pub struct State {
     /// Per-process Certificate Store handles (0xA000_0000..).
     cert_stores: BTreeMap<u64, String>,
     next_cert_store: u64,
+    /// Per-process dbghelp symbol handler state.
+    sym_initialized: bool,
+    sym_options: u32,
+    /// Per-window DWM attributes set via DwmSetWindowAttribute.
+    dwm_attrs: BTreeMap<(u64, u32), Vec<u8>>,
+    /// Per-process uxtheme HTHEME handles (0xB000_0000..).
+    themes: BTreeMap<u64, String>,
+    next_theme: u64,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -453,7 +467,10 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         jobs: BTreeMap::new(), job_names: BTreeMap::new(), next_job: 0x8000_0000,
         timer_names: BTreeMap::new(),
         tokens: BTreeMap::new(), next_token: 0x9000_0000,
-        cert_stores: BTreeMap::new(), next_cert_store: 0xA000_0000 }))
+        cert_stores: BTreeMap::new(), next_cert_store: 0xA000_0000,
+        sym_initialized: false, sym_options: 0,
+        dwm_attrs: BTreeMap::new(),
+        themes: BTreeMap::new(), next_theme: 0xB000_0000 }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -1164,13 +1181,18 @@ pub(crate) fn group(dll: &str) -> Option<&'static str> {
         "userenv" => "userenv",
         "psapi" => "psapi",
         "crypt32" => "crypt32",
+        "dbghelp" => "dbghelp",
+        "secur32" => "secur32",
+        "dnsapi" => "dnsapi",
+        "dwmapi" => "dwmapi",
+        "uxtheme" => "uxtheme",
         "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
         _ => return resolve_apiset(d),
     })
 }
 pub(crate) fn implemented(group: &str, name: &str) -> bool { IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name) }
-fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, "iphlpapi" => 0x7FFC_0000_0000, "userenv" => 0x7FFD_0000_0000, "psapi" => 0x7FFE_0000_0000, "crypt32" => 0x7FFF_0000_0000, _ => 0x7FF4_0000_0000 }) }
-fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", 0x7FFC_0000_0000 => "iphlpapi", 0x7FFD_0000_0000 => "userenv", 0x7FFE_0000_0000 => "psapi", 0x7FFF_0000_0000 => "crypt32", _ => return None }) }
+fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, "iphlpapi" => 0x7FFC_0000_0000, "userenv" => 0x7FFD_0000_0000, "psapi" => 0x7FFE_0000_0000, "crypt32" => 0x7FFF_0000_0000, "dbghelp" => 0x7FE0_0000_0000, "secur32" => 0x7FE1_0000_0000, "dnsapi" => 0x7FE2_0000_0000, "dwmapi" => 0x7FE3_0000_0000, "uxtheme" => 0x7FE4_0000_0000, _ => 0x7FF4_0000_0000 }) }
+fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", 0x7FFC_0000_0000 => "iphlpapi", 0x7FFD_0000_0000 => "userenv", 0x7FFE_0000_0000 => "psapi", 0x7FFF_0000_0000 => "crypt32", 0x7FE0_0000_0000 => "dbghelp", 0x7FE1_0000_0000 => "secur32", 0x7FE2_0000_0000 => "dnsapi", 0x7FE3_0000_0000 => "dwmapi", 0x7FE4_0000_0000 => "uxtheme", _ => return None }) }
 fn dll_name(n: &str) -> String { let l = n.rsplit(['\\', '/']).next().unwrap_or(n).to_ascii_lowercase(); if l.contains('.') { l } else { format!("{}.dll", l) } }
 // Resolve already loaded modules without loading or searching the working directory.
 fn loaded_module(p: &Process, name: &str) -> Option<u64> {
@@ -1612,6 +1634,11 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("userenv") => userenv(&p, f, &name, a),
         Some("psapi") => psapi(&p, f, &name, a),
         Some("crypt32") => crypt32(&p, f, &name, a),
+        Some("dbghelp") => dbghelp(&p, f, &name, a),
+        Some("secur32") => secur32(&p, f, &name, a),
+        Some("dnsapi") => dnsapi(&p, f, &name, a),
+        Some("dwmapi") => dwmapi(&p, f, &name, a),
+        Some("uxtheme") => uxtheme(&p, f, &name, a),
         _ => None,
     };
     match r { Some(r) => r, None => unimplemented(p, &dll, &name) }
@@ -7401,6 +7428,271 @@ fn crypt32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opti
 }
 // end exports
 
+// ---- Wave 14: dbghelp, secur32, dnsapi, dwmapi, uxtheme --------------------
+
+// exports:dbghelp
+fn dbghelp(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "SymInitialize" => {
+            if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            with(p, |s| s.sym_initialized = true);
+            ok_clear(p, 1)
+        }
+        "SymCleanup" => {
+            if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            if with(p, |s| core::mem::replace(&mut s.sym_initialized, false)) {
+                ok_clear(p, 1)
+            } else {
+                fail(p, ERROR_INVALID_HANDLE, 0)
+            }
+        }
+        "SymSetOptions" => {
+            let opts = a[0] as u32;
+            with(p, |s| s.sym_options = opts);
+            ok_clear(p, opts as u64)
+        }
+        "SymGetOptions" => {
+            let opts = with(p, |s| s.sym_options);
+            ok_clear(p, opts as u64)
+        }
+        "SymFromAddr" => {
+            if a[0] == 0 || a[3] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            fail(p, ERROR_CALL_NOT_IMPLEMENTED, 0)
+        }
+        "MiniDumpWriteDump" => fail(p, ERROR_CALL_NOT_IMPLEMENTED, 0),
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+fn format_extended_user_name(uid: u32, fmt: u32) -> Option<String> {
+    let user = if uid == 0 { "root" } else { "user" };
+    Some(match fmt {
+        1 => format!("CN={user},CN=Users,DC=hkos,DC=local"), // NameFullyQualifiedDN
+        2 => format!("HKOS\\{user}"),                         // NameSamCompatible
+        3 => String::from(user),                              // NameDisplay
+        7 => format!("hkos.local/Users/{user}"),              // NameCanonical
+        8 => format!("{user}@hkos.local"),                    // NameUserPrincipal
+        9 => format!("hkos.local/Users\n{user}"),             // NameCanonicalEx
+        12 => format!("hkos.local\\{user}"),                  // NameDnsDomain
+        _ => return None,
+    })
+}
+
+// exports:secur32
+fn secur32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "GetUserNameExA" | "GetUserNameExW" => {
+            let wide = name.ends_with('W');
+            if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let Some(formatted) = format_extended_user_name(p.uid, a[0] as u32) else {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            };
+            let cap = get32(p, a[2])? as u64;
+            if a[1] == 0 {
+                if cap != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                let need = if wide { formatted.encode_utf16().count() + 1 } else { formatted.len() + 1 };
+                put32(p, a[2], need as u32)?;
+                return fail(p, ERROR_MORE_DATA, 0);
+            }
+            match put_str(p, a[1], cap, &formatted, wide)? {
+                Ok(n) => { put32(p, a[2], n as u32)?; ok_clear(p, 1) }
+                Err(need) => { put32(p, a[2], need as u32)?; fail(p, ERROR_MORE_DATA, 0) }
+            }
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+fn build_dns_record_buf(name: &str, wide: bool, rtype: u16, data: &[u8], base_ptr: u64) -> Vec<u8> {
+    let hdr_sz = 64usize;
+    let name_bytes: Vec<u8> = if wide {
+        let mut v: Vec<u8> = name.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        v.extend_from_slice(&[0, 0]);
+        v
+    } else {
+        let mut v = name.as_bytes().to_vec();
+        v.push(0);
+        v
+    };
+    let mut buf = vec![0u8; hdr_sz + name_bytes.len()];
+    let flags: u32 = 1 | if wide { 0x08 } else { 0x10 }; // DnsSectionAnswer | CharSet
+    buf[8..16].copy_from_slice(&(base_ptr + hdr_sz as u64).to_le_bytes()); // pName
+    buf[16..18].copy_from_slice(&rtype.to_le_bytes()); // wType
+    buf[18..20].copy_from_slice(&(data.len() as u16).to_le_bytes()); // wDataLength
+    buf[20..24].copy_from_slice(&flags.to_le_bytes()); // Flags.DW
+    buf[24..28].copy_from_slice(&60u32.to_le_bytes()); // dwTtl
+    let copy_len = data.len().min(32);
+    buf[32..32 + copy_len].copy_from_slice(&data[..copy_len]);
+    buf[hdr_sz..].copy_from_slice(&name_bytes);
+    buf
+}
+
+// exports:dnsapi
+fn dnsapi(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "DnsQuery_A" | "DnsQuery_W" => {
+            let wide = name.ends_with('W');
+            let pp_res = arg(p, f, 4)?;
+            if a[0] == 0 || pp_res == 0 { return fail(p, ERROR_INVALID_PARAMETER, ERROR_INVALID_PARAMETER as u64); }
+            put64(p, pp_res, 0)?;
+            let qname = cstr(p, a[0], wide)?;
+            if qname.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, ERROR_INVALID_PARAMETER as u64); }
+            let rtype = a[1] as u16;
+            let rdata: Vec<u8> = match rtype {
+                DNS_TYPE_A => {
+                    if qname.eq_ignore_ascii_case("localhost") {
+                        vec![127, 0, 0, 1]
+                    } else if let Some(ip4) = wsa_parse_ipv4(&qname) {
+                        ip4.to_vec()
+                    } else {
+                        match crate::net::resolve(&qname) {
+                            Ok(ip4) => ip4.to_vec(),
+                            Err(_) => return fail(p, DNS_ERROR_RCODE_NAME_ERROR, DNS_ERROR_RCODE_NAME_ERROR as u64),
+                        }
+                    }
+                }
+                DNS_TYPE_AAAA => {
+                    if qname.eq_ignore_ascii_case("localhost") {
+                        vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+                    } else {
+                        match crate::net::resolve6(&qname) {
+                            Ok(ip6) => ip6.to_vec(),
+                            Err(_) => return fail(p, DNS_ERROR_RCODE_NAME_ERROR, DNS_ERROR_RCODE_NAME_ERROR as u64),
+                        }
+                    }
+                }
+                _ => return fail(p, DNS_ERROR_RCODE_NAME_ERROR, DNS_ERROR_RCODE_NAME_ERROR as u64),
+            };
+            let total_len = 64 + if wide { (qname.encode_utf16().count() + 1) * 2 } else { qname.len() + 1 };
+            let ptr = heap_alloc(p, total_len as u64, true)?;
+            let buf = build_dns_record_buf(&qname, wide, rtype, &rdata, ptr);
+            if let Err(e) = copy_out(p, ptr, &buf) {
+                heap_free(p, ptr);
+                return Err(e);
+            }
+            put64(p, pp_res, ptr)?;
+            ok_clear(p, 0)
+        }
+        "DnsRecordListFree" => {
+            let mut cur = a[0];
+            for _ in 0..64 {
+                if cur == 0 { break; }
+                let next = get64(p, cur)?;
+                heap_free(p, cur);
+                cur = next;
+            }
+            ok_clear(p, 0)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+fn dwm_default_attr(attr: u32) -> Option<[u8; 4]> {
+    match attr {
+        1 => Some(1u32.to_le_bytes()),       // DWMWA_NCRENDERING_ENABLED
+        14 => Some(0u32.to_le_bytes()),      // DWMWA_CLOAKED
+        19 | 20 => Some(0u32.to_le_bytes()), // DWMWA_USE_IMMERSIVE_DARK_MODE
+        33 => Some(0u32.to_le_bytes()),      // DWMWA_WINDOW_CORNER_PREFERENCE
+        _ => None,
+    }
+}
+
+// exports:dwmapi
+fn dwmapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "DwmIsCompositionEnabled" => {
+            if a[0] == 0 { return Ok(E_INVALIDARG as u64); }
+            put32(p, a[0], 1)?;
+            ok_clear(p, S_OK)
+        }
+        "DwmGetWindowAttribute" => {
+            let hwnd = a[0];
+            let attr = a[1] as u32;
+            let pv = a[2];
+            let cb = a[3] as u32 as usize;
+            if hwnd == 0 || pv == 0 || cb == 0 { return Ok(E_INVALIDARG as u64); }
+            if let Some(val) = with(p, |s| s.dwm_attrs.get(&(hwnd, attr)).cloned()) {
+                if cb < val.len() { return Ok(E_INVALIDARG as u64); }
+                copy_out(p, pv, &val)?;
+                return ok_clear(p, S_OK);
+            }
+            if attr == 9 { // DWMWA_EXTENDED_FRAME_BOUNDS (RECT)
+                if cb < 16 { return Ok(E_INVALIDARG as u64); }
+                let rect = with(p, |s| s.gui.wins.get(&hwnd).map(|w| [w.x, w.y, w.x + w.w, w.y + w.h]).unwrap_or([0, 0, 0, 0]));
+                let mut b = [0u8; 16];
+                for (i, v) in rect.iter().enumerate() { b[i * 4..(i + 1) * 4].copy_from_slice(&v.to_le_bytes()); }
+                copy_out(p, pv, &b)?;
+                return ok_clear(p, S_OK);
+            }
+            if let Some(def) = dwm_default_attr(attr) {
+                if cb < 4 { return Ok(E_INVALIDARG as u64); }
+                copy_out(p, pv, &def)?;
+                return ok_clear(p, S_OK);
+            }
+            Ok(E_NOTIMPL as u64)
+        }
+        "DwmSetWindowAttribute" => {
+            let hwnd = a[0];
+            let attr = a[1] as u32;
+            let pv = a[2];
+            let cb = a[3] as u32 as usize;
+            if hwnd == 0 || pv == 0 || cb == 0 || cb > 64 { return Ok(E_INVALIDARG as u64); }
+            let val = copy_in(p, pv, cb as u64)?;
+            let stored = with(p, |s| {
+                if !s.dwm_attrs.contains_key(&(hwnd, attr)) && s.dwm_attrs.len() >= 256 { return false; }
+                s.dwm_attrs.insert((hwnd, attr), val);
+                true
+            });
+            if !stored { return Ok(E_INVALIDARG as u64); }
+            ok_clear(p, S_OK)
+        }
+        "DwmFlush" => ok_clear(p, S_OK),
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:uxtheme
+fn uxtheme(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "IsThemeActive" | "IsAppThemed" => ok_clear(p, 1),
+        "OpenThemeData" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let cls = cstr_w(p, a[1])?;
+            if cls.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let handle = with(p, |s| {
+                if s.themes.len() >= 256 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
+                let h = s.next_theme;
+                s.next_theme = h.checked_add(4).filter(|v| *v < 0xC000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                s.themes.insert(h, cls);
+                Ok(h)
+            });
+            match handle {
+                Ok(h) => ok_clear(p, h),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "CloseThemeData" => {
+            if a[0] != 0 && with(p, |s| s.themes.remove(&a[0]).is_some()) {
+                ok_clear(p, S_OK)
+            } else {
+                Ok(E_HANDLE)
+            }
+        }
+        "SetWindowTheme" => {
+            if a[0] == 0 { return Ok(E_HANDLE); }
+            if a[1] != 0 { let _ = cstr_w(p, a[1])?; }
+            if a[2] != 0 { let _ = cstr_w(p, a[2])?; }
+            ok_clear(p, S_OK)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
 fn create_win_thread(p: &Arc<Process>, stack_size: u64, start: u64, param: u64, out_tid: u64, out_handle: u64) -> Result<Result<u64, u32>, i64> {
     if with(p, |s| s.loader_busy) { return Ok(Err(170)); }
     if stack_size > 16 * 1024 * 1024 || start == 0 { return Ok(Err(ERROR_INVALID_PARAMETER)); }
@@ -7826,5 +8118,58 @@ mod tests {
         let mach_key = dpapi_derive_key(CRYPTPROTECT_LOCAL_MACHINE, 1000, b"");
         let mach_sealed = dpapi_seal(&mach_key, CRYPTPROTECT_LOCAL_MACHINE, 1000, &nonce, b"mach");
         assert_eq!(dpapi_unseal(&mach_key, 1001, &mach_sealed).unwrap(), b"mach");
+    }
+
+    #[test]
+    fn wave14_dll_groups_and_exports_registered() {
+        for dll in ["dbghelp", "secur32", "dnsapi", "dwmapi", "uxtheme"] {
+            let with_ext = format!("{dll}.dll");
+            assert_eq!(group(&with_ext), Some(dll));
+            assert_eq!(module_group(module_handle(&with_ext).unwrap()), Some(dll));
+        }
+
+        for name in ["SymInitialize", "SymCleanup", "SymSetOptions", "SymGetOptions", "SymFromAddr", "MiniDumpWriteDump"] {
+            assert!(implemented("dbghelp", name), "missing dbghelp!{name}");
+        }
+        for name in ["GetUserNameExA", "GetUserNameExW"] {
+            assert!(implemented("secur32", name), "missing secur32!{name}");
+        }
+        for name in ["DnsQuery_A", "DnsQuery_W", "DnsRecordListFree"] {
+            assert!(implemented("dnsapi", name), "missing dnsapi!{name}");
+        }
+        for name in ["DwmIsCompositionEnabled", "DwmGetWindowAttribute", "DwmSetWindowAttribute", "DwmFlush"] {
+            assert!(implemented("dwmapi", name), "missing dwmapi!{name}");
+        }
+        for name in ["IsThemeActive", "IsAppThemed", "OpenThemeData", "CloseThemeData", "SetWindowTheme"] {
+            assert!(implemented("uxtheme", name), "missing uxtheme!{name}");
+        }
+    }
+
+    #[test]
+    fn wave14_secur32_dnsapi_dwm_helpers() {
+        assert_eq!(format_extended_user_name(0, 2).as_deref(), Some("HKOS\\root"));
+        assert_eq!(format_extended_user_name(1000, 2).as_deref(), Some("HKOS\\user"));
+        assert_eq!(format_extended_user_name(1000, 3).as_deref(), Some("user"));
+        assert_eq!(format_extended_user_name(1000, 8).as_deref(), Some("user@hkos.local"));
+        assert_eq!(format_extended_user_name(1000, 0), None);
+
+        let rec_a = build_dns_record_buf("example.com", false, DNS_TYPE_A, &[93, 184, 216, 34], 0x2000_0000);
+        assert_eq!(u64::from_le_bytes(rec_a[0..8].try_into().unwrap()), 0);
+        assert_eq!(u64::from_le_bytes(rec_a[8..16].try_into().unwrap()), 0x2000_0040);
+        assert_eq!(u16::from_le_bytes(rec_a[16..18].try_into().unwrap()), DNS_TYPE_A);
+        assert_eq!(u16::from_le_bytes(rec_a[18..20].try_into().unwrap()), 4);
+        assert_eq!(&rec_a[32..36], &[93, 184, 216, 34]);
+        assert_eq!(&rec_a[64..], b"example.com\0");
+
+        let rec_w = build_dns_record_buf("localhost", true, DNS_TYPE_AAAA, &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 0x3000_0000);
+        assert_eq!(u16::from_le_bytes(rec_w[16..18].try_into().unwrap()), DNS_TYPE_AAAA);
+        assert_eq!(u16::from_le_bytes(rec_w[18..20].try_into().unwrap()), 16);
+        assert_eq!(rec_w[47], 1);
+        assert_eq!(rec_w.len(), 64 + 10 * 2);
+
+        assert_eq!(dwm_default_attr(1), Some(1u32.to_le_bytes()));
+        assert_eq!(dwm_default_attr(14), Some(0u32.to_le_bytes()));
+        assert_eq!(dwm_default_attr(20), Some(0u32.to_le_bytes()));
+        assert_eq!(dwm_default_attr(999), None);
     }
 }

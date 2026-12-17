@@ -2574,11 +2574,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_302",
+    "id": "LINUX64_SYS_160",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_302",
+    "symbol": "syscall_160",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -2586,7 +2586,29 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(302)"
+      "linux::dispatch64(160)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_302_PRLIMIT64",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "prlimit64",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(302:prlimit64)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -2816,11 +2838,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_204",
+    "id": "LINUX64_SYS_204_SCHED_GETAFFINITY",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_204",
+    "symbol": "sched_getaffinity",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -2828,7 +2850,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(204)"
+      "linux::dispatch64(204:sched_getaffinity)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -2838,11 +2860,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_203",
+    "id": "LINUX64_SYS_203_SCHED_SETAFFINITY",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_203",
+    "symbol": "sched_setaffinity",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -2850,7 +2872,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(203)"
+      "linux::dispatch64(203:sched_setaffinity)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -3146,11 +3168,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_98",
+    "id": "LINUX64_SYS_98_GETRUSAGE",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_98",
+    "symbol": "getrusage",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -3158,7 +3180,29 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(98)"
+      "linux::dispatch64(98:getrusage)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_275_SPLICE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "splice",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(275:splice)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

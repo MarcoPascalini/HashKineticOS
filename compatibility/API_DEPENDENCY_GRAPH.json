@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-17T03:28:11Z",
+  "generated_at": "2026-12-17T12:46:18Z",
   "node_count": 19,
   "edge_count": 17,
   "nodes": [
@@ -63,17 +63,17 @@
     {
       "id": "linux32-syscalls",
       "inventory": "linux32-syscalls.json",
-      "total_records": 14,
+      "total_records": 15,
       "verified": 0,
-      "partial": 14,
+      "partial": 15,
       "readiness": "PARTIAL"
     },
     {
       "id": "linux64-syscalls",
       "inventory": "linux64-syscalls.json",
-      "total_records": 214,
+      "total_records": 216,
       "verified": 0,
-      "partial": 214,
+      "partial": 216,
       "readiness": "PARTIAL"
     },
     {
@@ -111,9 +111,9 @@
     {
       "id": "windows32-api",
       "inventory": "windows32-api.json",
-      "total_records": 210,
+      "total_records": 225,
       "verified": 0,
-      "partial": 210,
+      "partial": 225,
       "readiness": "PARTIAL"
     },
     {
@@ -135,9 +135,9 @@
     {
       "id": "windows64-api",
       "inventory": "windows64-api.json",
-      "total_records": 592,
+      "total_records": 612,
       "verified": 0,
-      "partial": 592,
+      "partial": 612,
       "readiness": "PARTIAL"
     },
     {

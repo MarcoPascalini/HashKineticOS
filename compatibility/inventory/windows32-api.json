@@ -4618,5 +4618,335 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "WIN32_DWMAPI_DWMISCOMPOSITIONENABLED",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "dwmapi",
+    "symbol": "DwmIsCompositionEnabled",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(DwmIsCompositionEnabled/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_DWMAPI_DWMGETWINDOWATTRIBUTE",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "dwmapi",
+    "symbol": "DwmGetWindowAttribute",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(DwmGetWindowAttribute/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_DWMAPI_DWMSETWINDOWATTRIBUTE",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "dwmapi",
+    "symbol": "DwmSetWindowAttribute",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(DwmSetWindowAttribute/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_DWMAPI_DWMFLUSH",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "dwmapi",
+    "symbol": "DwmFlush",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(DwmFlush/0)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_UXTHEME_ISTHEMEACTIVE",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "uxtheme",
+    "symbol": "IsThemeActive",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(IsThemeActive/0)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_UXTHEME_ISAPPTHEMED",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "uxtheme",
+    "symbol": "IsAppThemed",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(IsAppThemed/0)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_UXTHEME_OPENTHEMEDATA",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "uxtheme",
+    "symbol": "OpenThemeData",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(OpenThemeData/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_UXTHEME_CLOSETHEMEDATA",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "uxtheme",
+    "symbol": "CloseThemeData",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(CloseThemeData/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_UXTHEME_SETWINDOWTHEME",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "uxtheme",
+    "symbol": "SetWindowTheme",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SetWindowTheme/12)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_SECUR32_GETUSERNAMEEXA",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "secur32",
+    "symbol": "GetUserNameExA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(GetUserNameExA/12)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_SECUR32_GETUSERNAMEEXW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "secur32",
+    "symbol": "GetUserNameExW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(GetUserNameExW/12)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_DBGHELP_SYMINITIALIZE",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "dbghelp",
+    "symbol": "SymInitialize",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SymInitialize/12)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_DBGHELP_SYMCLEANUP",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "dbghelp",
+    "symbol": "SymCleanup",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SymCleanup/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_DBGHELP_SYMSETOPTIONS",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "dbghelp",
+    "symbol": "SymSetOptions",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SymSetOptions/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_DBGHELP_SYMGETOPTIONS",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "dbghelp",
+    "symbol": "SymGetOptions",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SymGetOptions/0)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]

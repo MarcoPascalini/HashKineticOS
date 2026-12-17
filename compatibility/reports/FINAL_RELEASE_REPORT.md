@@ -1,26 +1,26 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
-# HashKineticOS 0.1.28 Compatibility Release Report (Wave 13)
+# HashKineticOS 0.1.29 Compatibility Release Report (Wave 14)
 
-**Baseline:** `0.1.28` Wave 13 at `5e64b46` (previous verified baseline `0.1.27` Wave 12 at `b295f3d` / `292ab6f`)  
-**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — `0.1.28` Wave 13 passed all host unit, ABI, conformance, regression, `20/20` QEMU integration, and performance suites, while `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
+**Baseline:** `0.1.29` Wave 14 (last fully verified baseline `0.1.28` Wave 13 at `5e64b46`)  
+**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — `0.1.28` Wave 13 passed all host unit, ABI, conformance, regression, `20/20` QEMU integration, and performance suites; Wave 14 (`0.1.29`) expands the QEMU runner to `22` suites and inventory scanning, while `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
 
 ## 1. Observed Checks
 
-- **Tracked Inventory (`compatibility/generate-inventory.ps1` at `0.1.28`):** `exit 0`, `1,527` records across `19` inventory files (`windows32-api.json` `210`, `windows64-api.json` `592`, `linux64-syscalls.json` `214`; `0` `IMPLEMENTED_VERIFIED`).
-- **Rust Host & Kernel Checks (`0.1.28` at `5e64b46`):** `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0128-ktest` (`697 passed, 0 failed, 2 ignored`), `cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0128-final-kcheck` (exit `0`), `python tools/gen-win-exports.py --check` (`exports up to date`).
-- **Compatibility Test Suites (`0.1.28`):** `ABI_REPORT.json` (`78/78`, `8/8` suites), `CONFORMANCE_REPORT.json` (`85/85`, `8/8` suites), `REGRESSION_REPORT.json` (`27/27`, `2/2` suites).
-- **QEMU Integration (`INTEGRATION_REPORT.json` at `0.1.28`):** `PASSED` (`20/20` suites passed, `0` failed, `0` skipped — including `test-panic.ps1` and `test-kernel-fault.ps1`).
-- **Performance Suite (`PERFORMANCE_REPORT.json` at `0.1.28`):** `PASSED` (`host_cargo_ms=53149`, `dx_compat::` `11/11`, `qemu_suites=20`, `qemu_total_ms=3801204`).
+- **Tracked Inventory (`compatibility/generate-inventory.ps1` for Wave 14):** `exit 0`, `1,527` records across `19` inventory files on current `0.1.28` kernel sources (`windows32-api.json` `210`, `windows64-api.json` `592`, `linux64-syscalls.json` `214`; `0` `IMPLEMENTED_VERIFIED`).
+- **Last Verified Rust Host & Kernel Checks (`0.1.28` at `5e64b46`):** `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0128-ktest` (`697 passed, 0 failed, 2 ignored`), `cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0128-final-kcheck` (exit `0`), `python tools/gen-win-exports.py --check` (`exports up to date`).
+- **Last Verified Compatibility Test Suites (`0.1.28`):** `ABI_REPORT.json` (`78/78`, `8/8` suites), `CONFORMANCE_REPORT.json` (`85/85`, `8/8` suites), `REGRESSION_REPORT.json` (`27/27`, `2/2` suites).
+- **QEMU Integration (`compatibility/run-integration-tests.ps1`):** Expanded from `20` to `22` deterministic QEMU suites (`test-kernel-panic.ps1` and `test-native-ext4-gate.ps1` added); last full run at `0.1.28` `PASSED` (`20/20` suites passed, `0` failed, `0` skipped).
+- **Last Verified Performance Suite (`PERFORMANCE_REPORT.json` at `0.1.28`):** `PASSED` (`host_cargo_ms=53149`, `dx_compat::` `11/11`, `qemu_suites=20`, `qemu_total_ms=3801204`).
 
-## 2. Wave 13 (`0.1.28`) Scope
+## 2. Wave 14 (`0.1.29`) Scope
 
-- **20-Suite QEMU Integration (`compatibility/run-integration-tests.ps1`):** Expanded from `18` to `20` suites by adding `test-panic.ps1` and `test-kernel-fault.ps1` (both with `no_build = $false`, matching their `param([int]$TimeoutSeconds = 60)` signatures); all `20/20` passed.
-- **Wave 13 Inventory Scanning (`compatibility/generate-inventory.ps1`):** Added scanning/module classification for Wave 13 Win64 `iphlpapi`/`userenv`/`psapi`/`crypt32` exports, Win32 `psapi`/`iphlpapi`/`userenv`/`version` thunks, and Linux `xattr` (`188..=199`/`226..237`), `flock` (`73`/`143`), `fadvise64` (`221`/`250`), and `fallocate` (`285`/`324`) syscalls (including inclusive range arm parsing in `dispatch64`).
-- **Wave 13 Kernel & ABI Scope (`0.1.28`):**
-  - **Win64 (`windows.rs` / `windows_exports.rs`):** `iphlpapi` (`GetAdaptersAddresses`, `GetAdaptersInfo`, `GetBestInterface`, `GetNetworkParams`), `userenv` (`GetUserProfileDirectoryA/W`, `CreateEnvironmentBlock`, `DestroyEnvironmentBlock`), `psapi` (`GetProcessMemoryInfo`, `EnumProcesses`, `EnumProcessModules`, `GetModuleFileNameExA/W`, `GetModuleBaseNameA/W`), and `crypt32` (`CryptProtectData`, `CryptUnprotectData`, `CertOpenSystemStoreA/W`, `CertCloseStore`).
-  - **Win32 / WOW64 (`windows32.rs`):** `psapi`, `iphlpapi`, `userenv`, and `version` thunks (`is_builtin_dll` updated).
-  - **Linux ABI (`linux.rs`):** `xattr` (`188..=199` / `226..237`), `flock` (`73`/`143`), `fallocate` (`285`/`324`), and `fadvise64` (`221`/`250`).
-  - **ABI Layout Tests (`pure/abi_verify.rs`):** `PROCESS_MEMORY_COUNTERS`, `PROCESS_MEMORY_COUNTERS_EX`, `DATA_BLOB`, `VS_FIXEDFILEINFO`, `struct flock`, `struct flock64`, and `struct nlmsghdr`.
+- **22-Suite QEMU Integration (`compatibility/run-integration-tests.ps1`):** Expanded from `20` to `22` suites by adding `test-kernel-panic.ps1` (`param([int]$TimeoutSeconds = 60)`) and `test-native-ext4-gate.ps1` (`param([int]$TimeoutSeconds = 120, [ValidatePattern(...)] [string]$ImageName = 'native-ext4-gate.img')`), both with `no_build = $false`.
+- **Wave 14 Inventory Scanning (`compatibility/generate-inventory.ps1`):** Added scanning/module classification for Wave 14 Win64 `dbghelp`/`secur32`/`dnsapi`/`dwmapi`/`uxtheme` exports, Win32 `dwmapi`/`uxtheme`/`secur32`/`dbghelp` thunks, and Linux `sched_getaffinity` (`204`/`242`), `sched_setaffinity` (`203`/`241`), `prlimit64` (`302`/`340`), `getrusage` (`98`/`77`), and `splice` (`275`/`313`) syscalls.
+- **Wave 14 Kernel & ABI Target Scope (`0.1.29`):**
+  - **Win64 (`windows.rs` / `windows_exports.rs`):** `dbghelp` (`SymInitialize`, `SymCleanup`, `SymSetOptions`, `SymGetOptions`, `SymFromAddr`, `MiniDumpWriteDump`), `secur32` (`GetUserNameExA/W`), `dnsapi` (`DnsQuery_A/W`, `DnsRecordListFree`), `dwmapi` (`DwmIsCompositionEnabled`, `DwmGetWindowAttribute`, `DwmSetWindowAttribute`, `DwmFlush`), and `uxtheme` (`IsThemeActive`, `IsAppThemed`, `OpenThemeData`, `CloseThemeData`, `SetWindowTheme`).
+  - **Win32 / WOW64 (`windows32.rs`):** `dwmapi`, `uxtheme`, `secur32`, and `dbghelp` thunks (`is_builtin_dll` updated).
+  - **Linux ABI (`linux.rs`):** `sched_getaffinity` (`204`/`242`), `sched_setaffinity` (`203`/`241`), `prlimit64` (`302`/`340`), `getrusage` (`98`/`77`), and `splice` (`275`/`313`).
+  - **ABI Layout Tests (`pure/abi_verify.rs`):** `SYMBOL_INFO`, `DNS_RECORDW`, `MARGINS`, `struct rusage`, `struct rlimit64`, and `cpu_set_t`.
 
 ## 3. What Is NOT Verified (Genuine External & Architectural Blockers)
 
@@ -32,5 +32,6 @@
 
 ## 4. Next Steps
 
-1. Build and execute real guest ABI and unmodified third-party app fixtures in QEMU (`BLK-008`) to move tracked inventory items from `IMPLEMENTED_PARTIAL` to `IMPLEMENTED_VERIFIED`.
-2. Keep `BLK-004`–`BLK-007` explicitly gated until CoreCLR PAL, Vulkan/3D ICD, IOMMU driver host, and bare-metal hardware qualification are implemented and tested.
+1. Run full Wave 14 (`0.1.29`) host unit, ABI, conformance, regression, `22/22` QEMU integration, and inventory re-generation checks after all Wave 14 kernel/ABI changes land.
+2. Build and execute real guest ABI and unmodified third-party app fixtures in QEMU (`BLK-008`) to move tracked inventory items from `IMPLEMENTED_PARTIAL` to `IMPLEMENTED_VERIFIED`.
+3. Keep `BLK-004`–`BLK-007` explicitly gated until CoreCLR PAL, Vulkan/3D ICD, IOMMU driver host, and bare-metal hardware qualification are implemented and tested.

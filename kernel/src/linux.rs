@@ -52,7 +52,123 @@ pub struct State { pub compat32: bool, pub tls_base: u64, pub brk_start: u64, pu
     pub pdeathsig: u32,
     pub dumpable: u8,
     pub timer_slack_ns: u64,
-    pub seccomp_mode: u8 }
+    pub seccomp_mode: u8,
+    pub cpu_affinity: u64,
+    pub rlimits: [(u64, u64); 16] }
+const SPLICE_F_MOVE: u32 = 1;
+const SPLICE_F_NONBLOCK: u32 = 2;
+const SPLICE_F_MORE: u32 = 4;
+const SPLICE_F_GIFT: u32 = 8;
+const SPLICE_F_ALL: u32 = SPLICE_F_MOVE | SPLICE_F_NONBLOCK | SPLICE_F_MORE | SPLICE_F_GIFT;
+
+const fn default_rlimits() -> [(u64, u64); 16] {
+    let inf = u64::MAX;
+    let mut r = [(inf, inf); 16];
+    r[3] = (STACK_SIZE, inf);
+    r[7] = (process::MAX_HANDLES as u64, process::MAX_HANDLES as u64);
+    r
+}
+
+fn online_cpu_mask() -> u64 {
+    let mut m = 0u64;
+    for i in 0..crate::arch::percpu::MAX_CPUS.min(64) {
+        if i == 0 || crate::arch::percpu::get(i).is_some_and(|c| c.online.load(Ordering::Relaxed)) {
+            m |= 1u64 << i;
+        }
+    }
+    m.max(1)
+}
+
+fn affinity_get_mask(state_mask: u64, online_mask: u64) -> u64 {
+    let bounded = state_mask & online_mask;
+    if bounded == 0 { online_mask.max(1) } else { bounded }
+}
+
+fn affinity_set_mask(state_mask: &mut u64, requested: u64, online_mask: u64) -> Result<u64, i64> {
+    let bounded = requested & online_mask;
+    if bounded == 0 { return Err(EINVAL); }
+    *state_mask = bounded;
+    Ok(bounded)
+}
+
+fn prlimit_update(
+    limits: &mut [(u64, u64); 16],
+    res: u32,
+    new: Option<(u64, u64)>,
+    is_root: bool,
+) -> Result<(u64, u64), i64> {
+    if res >= 16 { return Err(EINVAL); }
+    let idx = res as usize;
+    let old = limits[idx];
+    if let Some((cur, max)) = new {
+        if cur > max { return Err(EINVAL); }
+        if !is_root && max > old.1 { return Err(EPERM); }
+        limits[idx] = (cur, max);
+    }
+    Ok(old)
+}
+
+fn encode_rusage(compat32: bool, utime_us: u64, stime_us: u64, maxrss_kb: u64, minflt: u64) -> Vec<u8> {
+    let (usec_s, usec_u) = (utime_us / 1_000_000, utime_us % 1_000_000);
+    let (ssec_s, ssec_u) = (stime_us / 1_000_000, stime_us % 1_000_000);
+    if compat32 {
+        let mut b = vec![0u8; 72];
+        b[0..4].copy_from_slice(&(usec_s as i32).to_le_bytes());
+        b[4..8].copy_from_slice(&(usec_u as i32).to_le_bytes());
+        b[8..12].copy_from_slice(&(ssec_s as i32).to_le_bytes());
+        b[12..16].copy_from_slice(&(ssec_u as i32).to_le_bytes());
+        b[16..20].copy_from_slice(&(maxrss_kb.min(i32::MAX as u64) as i32).to_le_bytes());
+        b[32..36].copy_from_slice(&(minflt.min(i32::MAX as u64) as i32).to_le_bytes());
+        b
+    } else {
+        let mut b = vec![0u8; 144];
+        b[0..8].copy_from_slice(&(usec_s as i64).to_le_bytes());
+        b[8..16].copy_from_slice(&(usec_u as i64).to_le_bytes());
+        b[16..24].copy_from_slice(&(ssec_s as i64).to_le_bytes());
+        b[24..32].copy_from_slice(&(ssec_u as i64).to_le_bytes());
+        b[32..40].copy_from_slice(&(maxrss_kb.min(i64::MAX as u64) as i64).to_le_bytes());
+        b[64..72].copy_from_slice(&(minflt.min(i64::MAX as u64) as i64).to_le_bytes());
+        b
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpliceEndpoint {
+    PipeRead,
+    PipeWrite,
+    File { writable: bool, is_dir: bool },
+    Other,
+}
+
+fn splice_validate(
+    in_ep: SpliceEndpoint,
+    off_in: Option<i64>,
+    out_ep: SpliceEndpoint,
+    off_out: Option<i64>,
+    flags: u32,
+) -> Result<(), i64> {
+    if flags & !SPLICE_F_ALL != 0 { return Err(EINVAL); }
+    let in_pipe = match in_ep {
+        SpliceEndpoint::PipeRead => true,
+        SpliceEndpoint::PipeWrite => return Err(EBADF),
+        SpliceEndpoint::File { is_dir: true, .. } | SpliceEndpoint::Other => return Err(EINVAL),
+        SpliceEndpoint::File { is_dir: false, .. } => false,
+    };
+    let out_pipe = match out_ep {
+        SpliceEndpoint::PipeWrite => true,
+        SpliceEndpoint::PipeRead => return Err(EBADF),
+        SpliceEndpoint::File { writable: false, .. } => return Err(EBADF),
+        SpliceEndpoint::File { is_dir: true, .. } | SpliceEndpoint::Other => return Err(EINVAL),
+        SpliceEndpoint::File { writable: true, is_dir: false } => false,
+    };
+    if !in_pipe && !out_pipe { return Err(EINVAL); }
+    if in_pipe && off_in.is_some() { return Err(ESPIPE); }
+    if out_pipe && off_out.is_some() { return Err(ESPIPE); }
+    if let Some(o) = off_in { if o < 0 { return Err(EINVAL); } }
+    if let Some(o) = off_out { if o < 0 { return Err(EINVAL); } }
+    Ok(())
+}
+
 const CAP_LAST_CAP: u64 = 40;
 const DEFAULT_CAP_BSET: u64 = (1u64 << (CAP_LAST_CAP + 1)) - 1;
 const DEFAULT_TIMER_SLACK_NS: u64 = 50_000;
@@ -469,6 +585,7 @@ fn build32(space: &mut AddressSpace, path: &str, image: &[u8], argv: &[String], 
         cmdline: z(argv), environ: z(envp), pgid: 0, sid: 0, stopped: 0, report: None,
         no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
         timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0,
+        cpu_affinity: u64::MAX, rlimits: default_rlimits(),
     };
     Ok((f, st, tls_base, img.interp))
 }
@@ -499,10 +616,10 @@ fn translate_i386_syscall(nr: u32) -> Option<u64> {
         47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 143 => 73, 158 => 24, 168 => 7,
         172 => 157,
         199 => 102, 200 => 104, 201 => 107, 202 => 108, 220 => 217, 221 => 72,
-        224 => 186, 226..=237 => (nr - 38) as u64, 238 => 200, 252 => 231, 258 => 218, 270 => 234,
-        291 => 253, 292 => 254, 293 => 255, 295 => 257,
+        224 => 186, 226..=237 => (nr - 38) as u64, 238 => 200, 241 => 203, 242 => 204, 252 => 231, 258 => 218, 270 => 234,
+        291 => 253, 292 => 254, 293 => 255, 295 => 257, 313 => 275,
         322 => 283, 323 => 284, 327 => 289, 328 => 290, 331 => 293, 332 => 294,
-        337 => 299, 345 => 307,
+        337 => 299, 340 => 302, 345 => 307,
         354 => 317, 355 => 318, 356 => 319,
         359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50, 364 => 288,
         365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44, 370 => 46,
@@ -520,6 +637,10 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
         f.rsi as u32 as u64, f.rdi as u32 as u64, f.rbp as u32 as u64,
     );
     match f.rax as u32 {
+        77 => { // getrusage(who, usage) - 72B i386 struct rusage
+            let p = process::current().ok_or(-3)?;
+            return getrusage_impl(&p, a0 as i32, a1, true);
+        }
         122 => { // uname
             let p = process::current().ok_or(-3)?;
             let mut u = abi::utsname("hkos", "6.1.0-hkos", "#1 HKOS Linux personality");
@@ -680,7 +801,8 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &abi::Image, a
     Ok((f, State { compat32: false, tls_base: 0, brk_start: brk, brk, cwd: String::from("/"), exe: String::from(path), reported: Vec::new(), umask: 0o022, thread_names: Vec::new(), clear_tids: Vec::new(), robust_lists: Vec::new(), suspend_masks: Vec::new(), alt_stacks: Vec::new(), cloexec: [0; 4], acts: [SigAct::default(); 65],
         rtq: Vec::new(), cmdline: z(&argv), environ: z(&envp), pgid: 0, sid: 0, stopped: 0, report: None,
         no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
-        timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0 }))
+        timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0,
+        cpu_affinity: u64::MAX, rlimits: default_rlimits() }))
 }
 
 fn with<R>(p: &Process, f: impl FnOnce(&mut State) -> R) -> R { f(p.linux.lock().as_mut().expect("linux state")) }
@@ -1598,12 +1720,39 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             };
             if a1 != 0 { let mut b = [0u8; 16]; b[8..].copy_from_slice(&ns.to_le_bytes()); copy_out(&p, a1, &b)?; } Ok(0)
         }
-        97 | 302 => { // getrlimit / prlimit64 (read-only limits)
-            let (res, newp, oldp) = if n == 97 { (a0, 0, a1) } else { if a0 as i32 != 0 && a0 as i32 as i64 != p.pid as i64 { return Err(EPERM); } (a1, a2, a3) };
-            if newp != 0 { return Err(EPERM); }
-            if n == 97 && oldp == 0 { return Err(EFAULT); }
-            let inf = u64::MAX; let (cur, max) = match res as u32 { 3 => (STACK_SIZE, inf), 7 => (process::MAX_HANDLES as u64, process::MAX_HANDLES as u64), 0..=15 => (inf, inf), _ => return Err(EINVAL) };
-            if oldp != 0 { let mut b = [0u8; 16]; b[..8].copy_from_slice(&cur.to_le_bytes()); b[8..].copy_from_slice(&max.to_le_bytes()); copy_out(&p, oldp, &b)?; } Ok(0)
+        97 | 160 | 302 => { // getrlimit / setrlimit / prlimit64
+            let (target, res, newp, oldp) = if n == 97 {
+                (p.clone(), a0, 0, a1)
+            } else if n == 160 {
+                (p.clone(), a0, a1, 0)
+            } else {
+                let pid = a0 as i32;
+                if pid < 0 { return Err(EINVAL); }
+                let tp = if pid == 0 || pid as u64 == p.pid {
+                    p.clone()
+                } else {
+                    let tp = process::get(pid as u32 as u64).ok_or(-3i64)?;
+                    if p.uid != 0 && p.uid != tp.uid { return Err(EPERM); }
+                    if tp.linux.lock().is_none() { return Err(EPERM); }
+                    tp
+                };
+                (tp, a1, a2, a3)
+            };
+            if (n == 97 && oldp == 0) || (n == 160 && newp == 0) { return Err(EFAULT); }
+            let new_lim = if newp != 0 {
+                let b = copy_in(&p, newp, 16)?;
+                Some((u64::from_le_bytes(b[..8].try_into().unwrap()), u64::from_le_bytes(b[8..].try_into().unwrap())))
+            } else {
+                None
+            };
+            let (cur, max) = with(&target, |s| prlimit_update(&mut s.rlimits, res as u32, new_lim, p.uid == 0))?;
+            if oldp != 0 {
+                let mut b = [0u8; 16];
+                b[..8].copy_from_slice(&cur.to_le_bytes());
+                b[8..].copy_from_slice(&max.to_le_bytes());
+                copy_out(&p, oldp, &b)?;
+            }
+            Ok(0)
         }
         158 => match a0 {
             0x1001 => sched::set_user_gs_base(a1), // ARCH_SET_GS
@@ -1660,16 +1809,23 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             };
             if n == 143 { if a1 == 0 { return Err(EFAULT); } copy_out(&p, a1, &param.to_le_bytes())?; Ok(0) } else { Ok(kind) }
         }
-        204 => { // sched_getaffinity: per-thread CPU affinity mask.
+        204 => { // sched_getaffinity: per-process/thread CPU affinity mask bounded by online CPUs.
             if (a0 as i32) < 0 { return Err(EINVAL); }
             let tid = if a0 as u32 == 0 { sched::current_tid() } else { a0 as u32 as u64 };
             match sched::live_thread_owner(tid) { None => return Err(-3), Some(pid) if pid != p.pid => return Err(EPERM), _ => {} }
-            if a1 < 8 || a1 % 8 != 0 { return Err(EINVAL); }
+            let compat = with(&p, |s| s.compat32);
+            let align = if compat { 4 } else { 8 };
+            if a1 < align || a1 % align != 0 { return Err(EINVAL); }
             if a2 == 0 { return Err(EFAULT); }
-            let mask = sched::get_affinity(tid).ok_or(-3i64)?;
-            copy_out(&p, a2, &mask.to_le_bytes())?; Ok(8)
+            let online = online_cpu_mask();
+            let proc_mask = with(&p, |s| affinity_get_mask(s.cpu_affinity, online));
+            let mask = sched::get_affinity(tid).ok_or(-3i64)? & proc_mask;
+            let mask = if mask == 0 { proc_mask } else { mask };
+            let out_len = if compat && a1 == 4 { 4 } else { 8 };
+            copy_out(&p, a2, &mask.to_le_bytes()[..out_len])?;
+            Ok(out_len as u64)
         }
-        203 => { // sched_setaffinity: real per-thread CPU affinity mask.
+        203 => { // sched_setaffinity: per-process/thread CPU affinity mask bounded by online CPUs.
             if (a0 as i32) < 0 { return Err(EINVAL); }
             let tid = if a0 as u32 == 0 { sched::current_tid() } else { a0 as u32 as u64 };
             match sched::live_thread_owner(tid) { None => return Err(-3), Some(pid) if pid != p.pid => return Err(EPERM), _ => {} }
@@ -1679,7 +1835,9 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let mut raw = [0u8; 8];
             raw[..bytes.len()].copy_from_slice(&bytes);
             let requested = u64::from_le_bytes(raw);
-            sched::set_affinity(tid, requested)?;
+            let online = online_cpu_mask();
+            let bounded = with(&p, |s| affinity_set_mask(&mut s.cpu_affinity, requested, online))?;
+            sched::set_affinity(tid, bounded)?;
             Ok(0)
         }
         148 => { // sched_rr_get_interval: report the normal scheduler quantum.
@@ -1740,11 +1898,8 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let node = lookup_node(&p, &path)?;
             chown_node(&p, &node, a2 as u32, a3 as u32)
         }
-        98 => { // getrusage(who, usage)
-            if !matches!(a0 as i32, 0 | -1 | 1) { return Err(EINVAL); }
-            copy_out(&p, a1, &[0u8; 144])?;
-            Ok(0)
-        }
+        98 => getrusage_impl(&p, a0 as i32, a1, false), // getrusage(who, usage) - 144B x86_64
+        275 => splice_impl(&p, a0, a1, a2, a3, a4, a5 as u32), // splice(fd_in, off_in, fd_out, off_out, len, flags)
         100 => { // times(buf)
             if a0 != 0 { copy_out(&p, a0, &[0u8; 32])?; }
             Ok(crate::time::uptime_ms() / 10)
@@ -2900,6 +3055,127 @@ fn fallocate_impl(p: &Process, fd: u64, mode: u64, offset: u64, len: u64) -> Res
     Ok(0)
 }
 
+fn getrusage_impl(p: &Process, who: i32, usage_ptr: u64, compat32: bool) -> Result<u64, i64> {
+    if !matches!(who, 0 | -1 | 1) { return Err(EINVAL); }
+    if usage_ptr == 0 { return Err(EFAULT); }
+    let hz = crate::time::HZ.max(1);
+    let (ticks, maxrss_kb, minflt) = match who {
+        0 => (
+            p.cpu_ticks.load(Ordering::Relaxed),
+            (p.space.lock().resident as u64).saturating_mul(4),
+            p.fault_count.load(Ordering::Relaxed),
+        ),
+        1 => {
+            let tid = sched::current_tid();
+            let t = sched::list().into_iter().find(|t| t.tid == tid).map(|t| t.ticks).unwrap_or(0);
+            (t, (p.space.lock().resident as u64).saturating_mul(4), p.fault_count.load(Ordering::Relaxed))
+        }
+        _ => (0, 0, 0),
+    };
+    let utime_us = ticks.saturating_mul(1_000_000) / hz;
+    let buf = encode_rusage(compat32, utime_us, 0, maxrss_kb, minflt);
+    copy_out(p, usage_ptr, &buf)?;
+    Ok(0)
+}
+
+fn splice_endpoint(obj: &Object) -> SpliceEndpoint {
+    match obj {
+        Object::Pipe(e) if !e.write => SpliceEndpoint::PipeRead,
+        Object::Pipe(_e) => SpliceEndpoint::PipeWrite,
+        Object::File(f) => SpliceEndpoint::File { writable: f.writable, is_dir: f.node.is_dir() },
+        _ => SpliceEndpoint::Other,
+    }
+}
+
+fn splice_impl(p: &Process, fd_in: u64, off_in_ptr: u64, fd_out: u64, off_out_ptr: u64, len: u64, flags: u32) -> Result<u64, i64> {
+    let (h_in, h_out) = {
+        let h = p.handles.lock();
+        (h.get(fd_in as u32 as u64, RIGHT_READ).map_err(|_| EBADF)?,
+         h.get(fd_out as u32 as u64, RIGHT_WRITE).map_err(|_| EBADF)?)
+    };
+    let in_ep = splice_endpoint(&h_in.obj);
+    let out_ep = splice_endpoint(&h_out.obj);
+    let read_off = |ep: SpliceEndpoint, ptr: u64| -> Result<Option<i64>, i64> {
+        if ptr == 0 { return Ok(None); }
+        if matches!(ep, SpliceEndpoint::PipeRead | SpliceEndpoint::PipeWrite) { return Ok(Some(0)); }
+        let b = copy_in(p, ptr, 8)?;
+        Ok(Some(i64::from_le_bytes(b[..8].try_into().unwrap())))
+    };
+    let off_in = read_off(in_ep, off_in_ptr)?;
+    let off_out = read_off(out_ep, off_out_ptr)?;
+    splice_validate(in_ep, off_in, out_ep, off_out, flags)?;
+    if let (Object::Pipe(e_in), Object::Pipe(e_out)) = (&h_in.obj, &h_out.obj) {
+        if Arc::ptr_eq(&e_in.pipe, &e_out.pipe) { return Err(EINVAL); }
+    }
+    if len == 0 { return Ok(0); }
+    let max = len.min(MAX_IO) as usize;
+    let nonblock = flags & SPLICE_F_NONBLOCK != 0;
+
+    let data = match &h_in.obj {
+        Object::Pipe(e) => {
+            if nonblock && !e.nonblock.load(Ordering::Relaxed) {
+                let empty = e.pipe.buf.lock().is_empty();
+                if empty && !e.pipe.wclosed.load(Ordering::Acquire) { return Err(EAGAIN); }
+            }
+            pipe_read(e, max)?
+        }
+        Object::File(f) => {
+            let chunk = max.min(PIPE_CAP);
+            if let Some(off) = off_in {
+                let positional = OpenFile {
+                    node: f.node.clone(),
+                    pos: crate::sync::SpinLock::new(off as usize),
+                    writable: false,
+                    path: f.path.clone(),
+                    caller_uid: f.caller_uid,
+                };
+                positional.read(chunk).map_err(|e| e.errno())?
+            } else {
+                f.read(chunk).map_err(|e| e.errno())?
+            }
+        }
+        _ => return Err(EINVAL),
+    };
+    if data.is_empty() { return Ok(0); }
+
+    let written = match &h_out.obj {
+        Object::Pipe(e) => {
+            if nonblock && !e.nonblock.load(Ordering::Relaxed) {
+                let full = e.pipe.buf.lock().len() >= PIPE_CAP;
+                if full && !e.pipe.rclosed.load(Ordering::Acquire) { return Err(EAGAIN); }
+            }
+            pipe_write(p, e, &data)? as usize
+        }
+        Object::File(f) => {
+            if let Some(off) = off_out {
+                let positional = OpenFile {
+                    node: f.node.clone(),
+                    pos: crate::sync::SpinLock::new(off as usize),
+                    writable: true,
+                    path: f.path.clone(),
+                    caller_uid: f.caller_uid,
+                };
+                positional.write(&data).map_err(|e| e.errno())?
+            } else {
+                f.write(&data).map_err(|e| e.errno())?
+            }
+        }
+        _ => return Err(EINVAL),
+    };
+
+    if written > 0 {
+        if let Some(off) = off_in {
+            let new_off = off.saturating_add(written as i64);
+            copy_out(p, off_in_ptr, &new_off.to_le_bytes())?;
+        }
+        if let Some(off) = off_out {
+            let new_off = off.saturating_add(written as i64);
+            copy_out(p, off_out_ptr, &new_off.to_le_bytes())?;
+        }
+    }
+    Ok(written as u64)
+}
+
 fn xattr_node_path(p: &Process, path_ptr: u64, follow: bool) -> Result<Arc<fs::Node>, i64> {
     let path = if follow { path_at(p, AT_FDCWD as u64, path_ptr)? } else { path_at_nofollow(p, AT_FDCWD as u64, path_ptr)? };
     lookup_node(p, &path)
@@ -3890,6 +4166,7 @@ mod tests {
             pgid: 0, sid: 0, stopped: 0, report: None,
             no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
             timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0,
+            cpu_affinity: u64::MAX, rlimits: default_rlimits(),
         }
     }
 
@@ -4074,6 +4351,95 @@ mod tests {
         assert_eq!(fadvise64_validate(0, 4096, 6), Err(EINVAL));
         assert_eq!(fadvise64_validate(u64::MAX, 4096, 0), Err(EINVAL));
         assert_eq!(fadvise64_validate(0, u64::MAX, 0), Err(EINVAL));
+    }
+
+    #[test]
+    fn dispatch32_maps_wave14_sched_prlimit_splice() {
+        assert_eq!(translate_i386_syscall(241), Some(203)); // sched_setaffinity
+        assert_eq!(translate_i386_syscall(242), Some(204)); // sched_getaffinity
+        assert_eq!(translate_i386_syscall(340), Some(302)); // prlimit64
+        assert_eq!(translate_i386_syscall(313), Some(275)); // splice
+    }
+
+    #[test]
+    fn sched_affinity_bounded_by_online_cpus() {
+        let mut st = test_state();
+        // Online mask: CPUs 0 and 1 (0b11).
+        let online = 0b11u64;
+        assert_eq!(affinity_get_mask(st.cpu_affinity, online), 0b11);
+        assert_eq!(affinity_set_mask(&mut st.cpu_affinity, 0b1110, online), Ok(0b10));
+        assert_eq!(affinity_get_mask(st.cpu_affinity, online), 0b10);
+        // Mask with no online CPUs fails with EINVAL and preserves prior mask.
+        assert_eq!(affinity_set_mask(&mut st.cpu_affinity, 0b1100, online), Err(EINVAL));
+        assert_eq!(st.cpu_affinity, 0b10);
+    }
+
+    #[test]
+    fn prlimit64_soft_hard_validation_and_eperm() {
+        let mut st = test_state();
+        // Defaults: RLIMIT_STACK(3) = (STACK_SIZE, INF), RLIMIT_NOFILE(7) = (MAX_HANDLES, MAX_HANDLES)
+        assert_eq!(prlimit_update(&mut st.rlimits, 3, None, false), Ok((STACK_SIZE, u64::MAX)));
+        assert_eq!(prlimit_update(&mut st.rlimits, 16, None, true), Err(EINVAL));
+
+        // soft > hard -> EINVAL
+        assert_eq!(prlimit_update(&mut st.rlimits, 7, Some((200, 100)), true), Err(EINVAL));
+
+        // Lowering soft/hard as unprivileged user succeeds and returns old limit.
+        let max_h = process::MAX_HANDLES as u64;
+        assert_eq!(prlimit_update(&mut st.rlimits, 7, Some((16, 64)), false), Ok((max_h, max_h)));
+        assert_eq!(st.rlimits[7], (16, 64));
+
+        // Raising hard limit as unprivileged user -> EPERM.
+        assert_eq!(prlimit_update(&mut st.rlimits, 7, Some((16, 128)), false), Err(EPERM));
+        assert_eq!(st.rlimits[7], (16, 64));
+
+        // Raising hard limit as root succeeds.
+        assert_eq!(prlimit_update(&mut st.rlimits, 7, Some((32, 128)), true), Ok((16, 64)));
+        assert_eq!(st.rlimits[7], (32, 128));
+    }
+
+    #[test]
+    fn getrusage_layouts_64_and_32() {
+        let r64 = encode_rusage(false, 2_500_000, 1_000_250, 512, 9);
+        assert_eq!(r64.len(), 144);
+        assert_eq!(i64::from_le_bytes(r64[0..8].try_into().unwrap()), 2);
+        assert_eq!(i64::from_le_bytes(r64[8..16].try_into().unwrap()), 500_000);
+        assert_eq!(i64::from_le_bytes(r64[16..24].try_into().unwrap()), 1);
+        assert_eq!(i64::from_le_bytes(r64[24..32].try_into().unwrap()), 250);
+        assert_eq!(i64::from_le_bytes(r64[32..40].try_into().unwrap()), 512);
+        assert_eq!(i64::from_le_bytes(r64[64..72].try_into().unwrap()), 9);
+
+        let r32 = encode_rusage(true, 2_500_000, 1_000_250, 512, 9);
+        assert_eq!(r32.len(), 72);
+        assert_eq!(i32::from_le_bytes(r32[0..4].try_into().unwrap()), 2);
+        assert_eq!(i32::from_le_bytes(r32[4..8].try_into().unwrap()), 500_000);
+        assert_eq!(i32::from_le_bytes(r32[8..12].try_into().unwrap()), 1);
+        assert_eq!(i32::from_le_bytes(r32[12..16].try_into().unwrap()), 250);
+        assert_eq!(i32::from_le_bytes(r32[16..20].try_into().unwrap()), 512);
+        assert_eq!(i32::from_le_bytes(r32[32..36].try_into().unwrap()), 9);
+    }
+
+    #[test]
+    fn splice_requires_pipe_and_validates_offsets() {
+        let file_ro = SpliceEndpoint::File { writable: false, is_dir: false };
+        let file_rw = SpliceEndpoint::File { writable: true, is_dir: false };
+        let dir = SpliceEndpoint::File { writable: false, is_dir: true };
+
+        // Neither fd is a pipe -> EINVAL
+        assert_eq!(splice_validate(file_ro, None, file_rw, None, 0), Err(EINVAL));
+        // Pipe -> Pipe, Pipe -> File, File -> Pipe are valid
+        assert_eq!(splice_validate(SpliceEndpoint::PipeRead, None, SpliceEndpoint::PipeWrite, None, 0), Ok(()));
+        assert_eq!(splice_validate(SpliceEndpoint::PipeRead, None, file_rw, Some(128), SPLICE_F_NONBLOCK), Ok(()));
+        assert_eq!(splice_validate(file_ro, Some(0), SpliceEndpoint::PipeWrite, None, SPLICE_F_MOVE), Ok(()));
+        // Pipe with offset -> ESPIPE
+        assert_eq!(splice_validate(SpliceEndpoint::PipeRead, Some(0), file_rw, None, 0), Err(ESPIPE));
+        assert_eq!(splice_validate(file_ro, None, SpliceEndpoint::PipeWrite, Some(0), 0), Err(ESPIPE));
+        // Negative file offset, directory, wrong pipe direction, or bad flags
+        assert_eq!(splice_validate(file_ro, Some(-1), SpliceEndpoint::PipeWrite, None, 0), Err(EINVAL));
+        assert_eq!(splice_validate(dir, None, SpliceEndpoint::PipeWrite, None, 0), Err(EINVAL));
+        assert_eq!(splice_validate(SpliceEndpoint::PipeWrite, None, file_rw, None, 0), Err(EBADF));
+        assert_eq!(splice_validate(SpliceEndpoint::PipeRead, None, file_ro, None, 0), Err(EBADF));
+        assert_eq!(splice_validate(SpliceEndpoint::PipeRead, None, SpliceEndpoint::PipeWrite, None, 0x100), Err(EINVAL));
     }
 }
 

@@ -237,6 +237,11 @@ $iphlpapiSyms = @('GetAdaptersAddresses', 'GetAdaptersInfo', 'GetBestInterface',
 $userenvSyms = @('GetUserProfileDirectoryA', 'GetUserProfileDirectoryW', 'CreateEnvironmentBlock', 'DestroyEnvironmentBlock')
 $psapiSyms = @('GetProcessMemoryInfo', 'EnumProcesses', 'EnumProcessModules', 'GetModuleFileNameExA', 'GetModuleFileNameExW', 'GetModuleBaseNameA', 'GetModuleBaseNameW')
 $crypt32Syms = @('CryptProtectData', 'CryptUnprotectData', 'CertOpenSystemStoreA', 'CertOpenSystemStoreW', 'CertCloseStore')
+$dbghelpSyms = @('SymInitialize', 'SymCleanup', 'SymSetOptions', 'SymGetOptions', 'SymFromAddr', 'MiniDumpWriteDump')
+$secur32Syms = @('GetUserNameExA', 'GetUserNameExW')
+$dnsapiSyms = @('DnsQuery_A', 'DnsQuery_W', 'DnsRecordListFree')
+$dwmapiSyms = @('DwmIsCompositionEnabled', 'DwmGetWindowAttribute', 'DwmSetWindowAttribute', 'DwmFlush')
+$uxthemeSyms = @('IsThemeActive', 'IsAppThemed', 'OpenThemeData', 'CloseThemeData', 'SetWindowTheme')
 
 # Also scan kernel/src/windows.rs match arms for implemented COM / WinRT / NT symbols not yet in windows_exports.rs
 foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
@@ -373,6 +378,41 @@ foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
             -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows.rs') `
             -ImplementationSymbols @("windows::$sym")))
+    } elseif (($dbghelpSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_dbghelp_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'dbghelp' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($secur32Syms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_secur32_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'secur32' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($dnsapiSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_dnsapi_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'dnsapi' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($dwmapiSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_dwmapi_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'dwmapi' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($uxthemeSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_uxtheme_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'uxtheme' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
     }
 }
 
@@ -458,6 +498,16 @@ foreach ($m in $win32ApiMatches) {
             'userenv'
         } elseif ($crypt32Syms -contains $sym) {
             'crypt32'
+        } elseif ($dbghelpSyms -contains $sym) {
+            'dbghelp'
+        } elseif ($secur32Syms -contains $sym) {
+            'secur32'
+        } elseif ($dnsapiSyms -contains $sym) {
+            'dnsapi'
+        } elseif ($dwmapiSyms -contains $sym) {
+            'dwmapi'
+        } elseif ($uxthemeSyms -contains $sym) {
+            'uxtheme'
         } elseif ($comdlg32Syms -contains $sym) {
             'comdlg32'
         } elseif ($winExportsBySym.ContainsKey($sym)) {
@@ -618,6 +668,7 @@ if ($d32Start -lt 0 -or $d32End -lt 0 -or $d64Start -lt 0 -or $d64End -lt 0) {
 }
 
 $linux32NamedSyscalls = @{
+    '77'  = 'getrusage'
     '143' = 'flock'
     '172' = 'prctl'
     '224' = 'gettid'
@@ -634,10 +685,14 @@ $linux32NamedSyscalls = @{
     '236' = 'lremovexattr'
     '237' = 'fremovexattr'
     '238' = 'tkill'
+    '241' = 'sched_setaffinity'
+    '242' = 'sched_getaffinity'
     '250' = 'fadvise64'
     '270' = 'tgkill'
+    '313' = 'splice'
     '324' = 'fallocate'
     '337' = 'recvmmsg'
+    '340' = 'prlimit64'
     '345' = 'sendmmsg'
     '354' = 'seccomp'
     '356' = 'memfd_create'
@@ -655,6 +710,7 @@ $linux32NamedSyscalls = @{
 }
 $linux64NamedSyscalls = @{
     '73'  = 'flock'
+    '98'  = 'getrusage'
     '157' = 'prctl'
     '186' = 'gettid'
     '188' = 'setxattr'
@@ -670,10 +726,14 @@ $linux64NamedSyscalls = @{
     '198' = 'lremovexattr'
     '199' = 'fremovexattr'
     '200' = 'tkill'
+    '203' = 'sched_setaffinity'
+    '204' = 'sched_getaffinity'
     '221' = 'fadvise64'
     '234' = 'tgkill'
+    '275' = 'splice'
     '285' = 'fallocate'
     '299' = 'recvmmsg'
+    '302' = 'prlimit64'
     '307' = 'sendmmsg'
     '317' = 'seccomp'
     '319' = 'memfd_create'

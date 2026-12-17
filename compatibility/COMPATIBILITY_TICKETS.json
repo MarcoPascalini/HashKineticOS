@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-17T03:28:10Z",
+  "generated_at": "2026-12-17T12:46:17Z",
   "ticket_count": 27,
   "tickets": [
     {
@@ -12,8 +12,8 @@
       "status": "OPEN",
       "total_gap_records": 21,
       "status_breakdown": {
-        "PROTOTYPE_ONLY": 13,
-        "BLOCKED_EXTERNAL": 8
+        "BLOCKED_EXTERNAL": 8,
+        "PROTOTYPE_ONLY": 13
       },
       "implementation_files": [
         "kernel/src/pure/dx_compat.rs",
@@ -44,8 +44,8 @@
       "status": "OPEN",
       "total_gap_records": 66,
       "status_breakdown": {
-        "PROTOTYPE_ONLY": 61,
-        "BLOCKED_EXTERNAL": 5
+        "BLOCKED_EXTERNAL": 5,
+        "PROTOTYPE_ONLY": 61
       },
       "implementation_files": [
         "kernel/src/pure/dotnet_compat.rs"
@@ -167,8 +167,8 @@
       "status": "OPEN",
       "total_gap_records": 53,
       "status_breakdown": {
-        "PROTOTYPE_ONLY": 36,
-        "IMPLEMENTED_PARTIAL": 17
+        "IMPLEMENTED_PARTIAL": 17,
+        "PROTOTYPE_ONLY": 36
       },
       "implementation_files": [
         "kernel/src/linux_proc.rs",
@@ -230,22 +230,22 @@
       "architecture": "x86",
       "priority": "P1",
       "status": "OPEN",
-      "total_gap_records": 14,
+      "total_gap_records": 15,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 14
+        "IMPLEMENTED_PARTIAL": 15
       },
       "implementation_files": [
         "kernel/src/linux.rs"
       ],
       "sample_symbols": [
+        "linux_i386!getrusage [IMPLEMENTED_PARTIAL]",
         "linux_i386!uname [IMPLEMENTED_PARTIAL]",
         "linux_i386!_llseek [IMPLEMENTED_PARTIAL]",
         "linux_i386!mmap2 [IMPLEMENTED_PARTIAL]",
         "linux_i386!stat64 [IMPLEMENTED_PARTIAL]",
         "linux_i386!lstat64 [IMPLEMENTED_PARTIAL]",
         "linux_i386!fstat64 [IMPLEMENTED_PARTIAL]",
-        "linux_i386!futex [IMPLEMENTED_PARTIAL]",
-        "linux_i386!fadvise64 [IMPLEMENTED_PARTIAL]"
+        "linux_i386!futex [IMPLEMENTED_PARTIAL]"
       ],
       "acceptance_criteria": [
         "Pass ABI and semantic behavior tests in QEMU (not host-only unit tests)",
@@ -260,9 +260,9 @@
       "architecture": "x86_64",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 214,
+      "total_gap_records": 216,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 214
+        "IMPLEMENTED_PARTIAL": 216
       },
       "implementation_files": [
         "kernel/src/linux_net.rs",
@@ -414,9 +414,9 @@
       "architecture": "x86",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 210,
+      "total_gap_records": 225,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 210
+        "IMPLEMENTED_PARTIAL": 225
       },
       "implementation_files": [
         "kernel/src/windows32.rs"
@@ -500,9 +500,9 @@
       "architecture": "x86_64",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 592,
+      "total_gap_records": 612,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 592
+        "IMPLEMENTED_PARTIAL": 612
       },
       "implementation_files": [
         "kernel/src/pure/win_fmt.rs",
@@ -518,7 +518,7 @@
         "crypt32!CryptUnprotectData [IMPLEMENTED_PARTIAL]",
         "d3d11!D3D11CreateDevice [IMPLEMENTED_PARTIAL]",
         "d3d11!D3D11CreateDeviceAndSwapChain [IMPLEMENTED_PARTIAL]",
-        "dxgi!CreateDXGIFactory [IMPLEMENTED_PARTIAL]"
+        "dbghelp!MiniDumpWriteDump [IMPLEMENTED_PARTIAL]"
       ],
       "acceptance_criteria": [
         "Pass ABI and semantic behavior tests in QEMU (not host-only unit tests)",
