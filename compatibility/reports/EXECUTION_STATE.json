@@ -1,34 +1,35 @@
 {
   "schema_version": "1.0",
   "version": "0.1.29",
-  "baseline_commit": "5e64b46",
+  "baseline_commit": "e54e794",
   "previous_version": "0.1.28",
   "previous_commit": "5e64b46",
-  "phase": "0_1_29_WAVE_14_IN_PROGRESS_WITH_EXTERNAL_BLOCKERS",
+  "phase": "0_1_29_WAVE_14_VERIFIED_WITH_2_QEMU_FAILURES_AND_EXTERNAL_BLOCKERS",
   "verified_baseline_checks": {
-    "baseline_version": "0.1.28",
-    "kernel_host_unit_tests": {"passed": 697, "failed": 0, "ignored": 2},
+    "baseline_version": "0.1.29",
+    "kernel_host_unit_tests": {"passed": 699, "failed": 0, "ignored": 2},
     "kernel_target_check": {"target": "x86_64-unknown-none", "exit_code": 0},
     "win_exports_check": {"status": "exports up to date", "exit_code": 0},
-    "abi_tests": {"passed": 78, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
-    "conformance_tests": {"passed": 85, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
+    "abi_tests": {"passed": 80, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
+    "conformance_tests": {"passed": 87, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
     "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_run": 2, "suites_passed": 2},
     "qemu_integration_tests": {
       "suites_configured": 22,
-      "suites_run": 20,
+      "suites_run": 22,
       "suites_passed": 20,
-      "suites_failed": 0,
+      "suites_failed": 2,
       "suites_skipped": 0,
+      "failed_suites": ["test-userspace", "test-native-ext4-gate"],
       "wave11_0_1_26_full_run_status": "PASSED_16_OF_16",
       "wave12_0_1_27_status": "PASSED_18_OF_18",
       "wave13_0_1_28_status": "PASSED_20_OF_20",
-      "wave14_0_1_29_status": "CONFIGURED_22_SUITES_PENDING_FULL_RUN"
+      "wave14_0_1_29_status": "FAILED_20_OF_22"
     },
-    "performance_tests": {"status": "PASSED_AT_0_1_28", "host_cargo_ms": 53149, "qemu_suites": 20, "qemu_total_ms": 3801204},
+    "performance_tests": {"status": "PASSED_AT_0_1_29", "host_cargo_ms": 56639, "qemu_suites": 22, "qemu_total_ms": 5498806},
     "inventory_summary": {
       "version": "0.1.29",
       "inventory_files": 19,
-      "total_records": 1527,
+      "total_records": 1565,
       "release_blockers": 8,
       "tickets": 27,
       "generator_exit_code": 0,
@@ -39,21 +40,21 @@
     "version": "0.1.29",
     "items": [
       "QEMU integration runner (compatibility/run-integration-tests.ps1) expanded from 20 to 22 suites by adding test-kernel-panic.ps1 and test-native-ext4-gate.ps1 (both with no_build = $false)",
-      "compatibility/generate-inventory.ps1 updated to scan Wave 14 Win64 dbghelp/secur32/dnsapi/dwmapi/uxtheme exports, Win32 dwmapi/uxtheme/secur32/dbghelp thunks, and Linux sched_getaffinity (204/242), sched_setaffinity (203/241), prlimit64 (302/340), getrusage (98/77), and splice (275/313) syscalls (exits 0)",
-      "Wave 14 kernel/ABI target scope: Win64 dbghelp/secur32/dnsapi/dwmapi/uxtheme (kernel/src/windows.rs, kernel/src/windows_exports.rs); Win32 dwmapi/uxtheme/secur32/dbghelp thunks (kernel/src/windows32.rs); Linux sched_getaffinity, sched_setaffinity, prlimit64, getrusage, and splice (kernel/src/linux.rs); Wave 14 ABI layout tests (kernel/src/pure/abi_verify.rs)"
+      "compatibility/generate-inventory.ps1 updated to scan Wave 14 Win64 dbghelp/secur32/dnsapi/dwmapi/uxtheme exports, Win32 dwmapi/uxtheme/secur32/dbghelp thunks, and Linux sched_getaffinity (204/242), sched_setaffinity (203/241), prlimit64 (302/340), getrusage (98/77), and splice (275/313) syscalls (exits 0, 1565 records)",
+      "Wave 14 kernel/ABI implementation: Win64 dbghelp/secur32/dnsapi/dwmapi/uxtheme (kernel/src/windows.rs, kernel/src/windows_exports.rs); Win32 dwmapi/uxtheme/secur32/dbghelp thunks (kernel/src/windows32.rs); Linux sched_getaffinity, sched_setaffinity, prlimit64, getrusage, and splice (kernel/src/linux.rs); Wave 14 ABI layout tests (kernel/src/pure/abi_verify.rs)"
     ],
-    "verification_status": "RUNNER_AND_INVENTORY_UPDATED_PENDING_WAVE_14_FULL_RUN"
+    "verification_status": "VERIFIED_HOST_80_ABI_87_CONFORMANCE_27_REGRESSION_699_KTEST_QEMU_20_OF_22"
   },
   "open_blockers": ["BLK-004", "BLK-005", "BLK-006", "BLK-007", "BLK-008"],
   "compatibility_gates": {
-    "abi_tests": "PASSED_HOST_UNIT_AT_0_1_28 (78/78 across 8/8 suites)",
-    "conformance_tests": "PASSED_HOST_UNIT_AT_0_1_28 (85/85 across 8/8 suites)",
-    "regression_tests": "PASSED_HOST_UNIT_AT_0_1_28 (27/27 across 2/2 suites)",
-    "integration_tests": "PASSED_20_OF_20_QEMU_SUITES_AT_0_1_28 (22_SUITES_CONFIGURED_FOR_0_1_29)",
+    "abi_tests": "PASSED_HOST_UNIT_AT_0_1_29 (80/80 across 8/8 suites)",
+    "conformance_tests": "PASSED_HOST_UNIT_AT_0_1_29 (87/87 across 8/8 suites)",
+    "regression_tests": "PASSED_HOST_UNIT_AT_0_1_29 (27/27 across 2/2 suites)",
+    "integration_tests": "FAILED_20_OF_22_QEMU_SUITES_AT_0_1_29 (test-userspace memtest 2043/2053; test-native-ext4-gate missing HKOS_MKE2FS)",
     "application_matrix": "UNVERIFIED_EXTERNAL_APPS (BLK-008)",
     "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD (BLK-004)",
     "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED (BLK-006, BLK-007)",
     "dotnet_runtime": "BLOCKED_EXTERNAL_NO_CORECLR_PAL (BLK-005)",
-    "performance_benchmarks": "PASSED_AT_0_1_28 (host_cargo_ms=53149, qemu_suites=20, qemu_total_ms=3801204); UNMEASURED_FOR_FOREIGN_WORKLOADS"
+    "performance_benchmarks": "PASSED_AT_0_1_29 (host_cargo_ms=56639, qemu_suites=22, qemu_total_ms=5498806); UNMEASURED_FOR_FOREIGN_WORKLOADS"
   }
 }
