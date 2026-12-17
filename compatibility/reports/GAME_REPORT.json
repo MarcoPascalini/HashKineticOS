@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-17T23:54:00Z",
+  "version": "0.1.32",
+  "commit": "f6c1c95",
+  "status": "PARTIAL_CLEANROOM_AND_QEMU_DEMO_VERIFIED_COMMERCIAL_OPEN",
+  "observed_checks": {
+    "qemu_real_dx11_demo": {
+      "app": "RealDx11Demo.exe",
+      "harness": "test-real-apps.ps1 -NoBuild",
+      "status": "PASS"
+    },
+    "dx_compat_host_tests": {
+      "passed": 11,
+      "failed": 0,
+      "ignored": 0
+    },
+    "vulkan_icd_host_tests": {
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    "directx_inventory_records": 79
+  },
+  "remaining_gaps": [
+    "Physical 3D GPU hardware acceleration (GTX 965M 10DE:1427/10DE:13D9) awaiting bare-metal boot (BLK-004, BLK-006)",
+    "Unmodified third-party commercial 3D games remain unverified (BLK-004)"
+  ],
+  "open_blockers": ["BLK-004", "BLK-006"]
+}

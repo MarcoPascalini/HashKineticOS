@@ -1,36 +1,25 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.31",
-  "baseline_commit": "f6f6e48",
-  "previous_version": "0.1.30",
-  "previous_commit": "b813505",
-  "phase": "0_1_31_WAVE_16_VERIFIED",
+  "version": "0.1.32",
+  "baseline_commit": "f6c1c95",
+  "previous_version": "0.1.31",
+  "previous_commit": "f6f6e48",
+  "phase": "0_1_32_WAVE_17_VERIFIED",
   "verified_baseline_checks": {
-    "baseline_version": "0.1.31",
-    "kernel_host_unit_tests": {"passed": 717, "failed": 0, "ignored": 2},
+    "baseline_version": "0.1.32",
+    "kernel_host_unit_tests": {"passed": 718, "failed": 0, "ignored": 2},
     "kernel_target_check": {"target": "x86_64-unknown-none", "exit_code": 0},
     "win_exports_check": {"exit_code": 0, "status": "exports up to date"},
-    "wave16_module_unit_tests": {
-      "hw_drivers_rs": {"passed": 5, "failed": 0},
-      "iommu_rs": {"passed": 4, "failed": 0},
-      "vulkan_icd_rs": {"passed": 4, "failed": 0},
-      "clr_runtime_rs": {"passed": 3, "failed": 0}
-    },
-    "abi_tests": {"passed": 82, "failed": 0, "ignored": 0, "suites_passed": 8, "suites_run": 8},
-    "conformance_tests": {"passed": 89, "failed": 0, "ignored": 0, "suites_passed": 8, "suites_run": 8},
+    "abi_tests": {"passed": 83, "failed": 0, "ignored": 0, "suites_passed": 8, "suites_run": 8},
+    "conformance_tests": {"passed": 90, "failed": 0, "ignored": 0, "suites_passed": 8, "suites_run": 8},
     "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_passed": 2, "suites_run": 2},
     "performance_tests": {
       "status": "PASSED",
       "dx_compat_passed": 11,
       "dx_compat_failed": 0,
-      "host_cargo_ms": 98948,
+      "host_cargo_ms": 44858,
       "qemu_suites": 23,
-      "qemu_total_ms": 4917521
-    },
-    "compat_e2e_qemu_test": {
-      "script": "test-compat-e2e.ps1",
-      "exit_code": 0,
-      "markers": ["HKOS_COMPAT_E2E_WIN64_OK", "HKOS_COMPAT_E2E_WIN32_OK", "HKOS_COMPAT_E2E_LIN64_OK"]
+      "qemu_total_ms": 4122592
     },
     "qemu_integration_tests": {
       "suites_configured": 23,
@@ -38,13 +27,31 @@
       "suites_failed": 0,
       "status": "PASSED"
     },
+    "real_apps_qemu_tests": {
+      "script": "test-real-apps.ps1 -NoBuild",
+      "passed": 5,
+      "failed": 5,
+      "total": 10,
+      "passing_apps": ["busybox", "hello.elf", "RealDotNetApp.exe", "RealDx11Demo.exe", "winrar-installer"],
+      "failing_apps": {
+        "UnRAR.exe": "HKOS_USER_FAULT pid=8 #PF addr=0x8 rip=0x14004f811 err=0x4 (NoVma), exit -11",
+        "Rar.exe": "HKOS_USER_FAULT pid=9 #PF addr=0x8 rip=0x14008ab41 err=0x4 (NoVma), exit -11",
+        "WinRAR.exe": "HKOS_WIN_UNIMPLEMENTED pid=10 user32.dll!SetUserObjectInformationW, exit 3221225785",
+        "TOTALCMD64.EXE": "HKOS_WIN_UNIMPLEMENTED pid=13 user32.dll!OemToCharA, exit 3221225785",
+        "tcmd-installer": "HKOS_WIN_MSGBOX pid=14 Error loading cabinet.dll to unpack cab files!"
+      },
+      "harness_note": "Test real-apps incomplete: phase=commands/markers loginAttempts=1 commands=59/61; markers missing: HKOS_REAL_APPS_SUITE_END"
+    },
     "inventory_summary": {
-      "version": "0.1.31",
+      "version": "0.1.32",
       "inventory_files": 19,
-      "total_records": 2201,
+      "total_records": 2264,
       "tickets": 27,
       "depgraph_nodes": 19,
       "depgraph_edges": 17,
+      "windows32_api": 247,
+      "windows64_api": 700,
+      "windows64_win32k": 165,
       "windows_driver_api": 39,
       "directx_api": 79,
       "dotnet_api": 102,
@@ -54,25 +61,12 @@
       "IMPLEMENTED_VERIFIED": 0
     }
   },
-  "wave16_scope": {
-    "version": "0.1.31",
-    "items": [
-      "Wired hw_drivers, iommu, vulkan_icd, clr_runtime into kernel/src/lib.rs (717 host tests passed, bare-metal x86_64-unknown-none check exit 0)",
-      "Built-in open-source Linux-compatible hardware & peripheral drivers with non-blocking fallback (kernel/src/pure/hw_drivers.rs 5/5, kernel/src/drivers/{gpu_hw,wireless,peripherals,mod}.rs)",
-      "ACPI DMAR parser, Intel VT-d / AMD-Vi IOMMU DMA remapping & IOVA page-table enforcement, and isolated .sys/.ko ForeignDriverHost/ForeignDriverSandbox contract (kernel/src/pure/iommu.rs 4/4)",
-      "Clean-room Vulkan 1.3 ICD, VirGL 3D command encoder, software triangle rasterizer, and DXGI/D3D11/D3D12 adapter (kernel/src/pure/vulkan_icd.rs 4/4)",
-      "Clean-room CoreCLR PAL and ECMA-335 CIL bytecode interpreter (kernel/src/pure/clr_runtime.rs 3/3)",
-      "Live QEMU E2E execution of Win64 PE32+, Win32 PE32 WOW64, and Linux ELF64 binaries (test-compat-e2e.ps1 PASS, 23/23 QEMU integration suites PASSED)",
-      "compatibility/generate-inventory.ps1 (2201 records across 19 files), ABI (82/82), Conformance (89/89), Regression (27/27), Performance (PASSED)"
-    ],
-    "verification_status": "WAVE16_FULL_QEMU_AND_HOST_VERIFIED_BAREMETAL_OPEN"
-  },
   "open_blockers": ["BLK-004", "BLK-005", "BLK-006", "BLK-007", "BLK-008"],
   "compatibility_gates": {
     "compat_e2e_qemu": "PASSED (test-compat-e2e.ps1: WIN64/WIN32/LIN64 code=0)",
-    "application_matrix": "PARTIALLY_MITIGATED_MINIMAL_E2E_COMMERCIAL_APPS_OPEN (BLK-008)",
-    "game_matrix": "PARTIALLY_MITIGATED_CLEANROOM_VK13_ICD_PHYSICAL_GPU_OPEN (BLK-004)",
+    "application_matrix": "PARTIAL_5_OF_10_REAL_APPS_PASSED_COMMERCIAL_GAPS_OPEN (BLK-008)",
+    "game_matrix": "PARTIAL_REAL_DX11_DEMO_PASSED_PHYSICAL_GPU_AND_COMMERCIAL_GAMES_OPEN (BLK-004)",
     "driver_matrix": "PARTIALLY_MITIGATED_BUILTIN_AND_IOMMU_UNIT_TESTED_PHYSICAL_BAREMETAL_OPEN (BLK-006, BLK-007)",
-    "dotnet_runtime": "PARTIALLY_MITIGATED_CLEANROOM_PAL_CIL_FULL_CORECLR_OPEN (BLK-005)"
+    "dotnet_runtime": "PARTIAL_REAL_DOTNET_APP_PASSED_FULL_CORECLR_OPEN (BLK-005)"
   }
 }
