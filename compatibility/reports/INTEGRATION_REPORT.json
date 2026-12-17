@@ -1,13 +1,13 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-17T17:09:17.9566525Z",
-  "status": "FAILED",
+  "generated_at": "2026-12-17T20:16:28.6374944Z",
+  "status": "PASSED",
   "qemu_path": "C:\\Program Files\\qemu\\qemu-system-x86_64.exe",
   "firmware_path": "C:\\Program Files\\qemu\\share\\edk2-x86_64-code.fd",
   "totals": {
-    "suites_run": 22,
-    "suites_passed": 21,
-    "suites_failed": 1,
+    "suites_run": 23,
+    "suites_passed": 23,
+    "suites_failed": 0,
     "suites_skipped": 0
   },
   "suites": [
@@ -16,7 +16,7 @@
       "script": "test-boot.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-boot.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 164075,
+      "duration_ms": 122457,
       "status": "PASSED"
     },
     {
@@ -24,7 +24,7 @@
       "script": "test-userspace.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-userspace.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 81040,
+      "duration_ms": 68035,
       "status": "PASSED"
     },
     {
@@ -32,7 +32,7 @@
       "script": "test-network.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-network.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 79222,
+      "duration_ms": 65422,
       "status": "PASSED"
     },
     {
@@ -40,7 +40,7 @@
       "script": "test-tcp.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-tcp.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 82723,
+      "duration_ms": 68131,
       "status": "PASSED"
     },
     {
@@ -48,7 +48,7 @@
       "script": "test-m102.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-m102.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 77211,
+      "duration_ms": 64549,
       "status": "PASSED"
     },
     {
@@ -56,7 +56,7 @@
       "script": "test-security.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-security.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 196445,
+      "duration_ms": 130215,
       "status": "PASSED"
     },
     {
@@ -64,23 +64,23 @@
       "script": "test-quota.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-quota.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 67234,
+      "duration_ms": 67829,
       "status": "PASSED"
     },
     {
       "name": "test-storage",
       "script": "test-storage.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-storage.ps1 -NoBuild",
-      "exit_code": 1,
-      "duration_ms": 295884,
-      "status": "FAILED"
+      "exit_code": 0,
+      "duration_ms": 498654,
+      "status": "PASSED"
     },
     {
       "name": "test-bios",
       "script": "test-bios.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-bios.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 253096,
+      "duration_ms": 260338,
       "status": "PASSED"
     },
     {
@@ -88,7 +88,7 @@
       "script": "test-safety.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-safety.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 61562,
+      "duration_ms": 64004,
       "status": "PASSED"
     },
     {
@@ -96,7 +96,7 @@
       "script": "test-nvme.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-nvme.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 131761,
+      "duration_ms": 164313,
       "status": "PASSED"
     },
     {
@@ -104,7 +104,7 @@
       "script": "test-usb.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-usb.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 54430,
+      "duration_ms": 67490,
       "status": "PASSED"
     },
     {
@@ -112,7 +112,7 @@
       "script": "test-nics.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-nics.ps1",
       "exit_code": 0,
-      "duration_ms": 524860,
+      "duration_ms": 465335,
       "status": "PASSED"
     },
     {
@@ -120,7 +120,7 @@
       "script": "test-fault.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-fault.ps1",
       "exit_code": 0,
-      "duration_ms": 313770,
+      "duration_ms": 379514,
       "status": "PASSED"
     },
     {
@@ -128,7 +128,7 @@
       "script": "test-page-fault.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-page-fault.ps1",
       "exit_code": 0,
-      "duration_ms": 342531,
+      "duration_ms": 440331,
       "status": "PASSED"
     },
     {
@@ -136,7 +136,7 @@
       "script": "test-network-tools.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-network-tools.ps1 -NoBuild",
       "exit_code": 0,
-      "duration_ms": 86570,
+      "duration_ms": 93115,
       "status": "PASSED"
     },
     {
@@ -144,7 +144,7 @@
       "script": "test-double-fault.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-double-fault.ps1",
       "exit_code": 0,
-      "duration_ms": 430242,
+      "duration_ms": 469661,
       "status": "PASSED"
     },
     {
@@ -152,7 +152,7 @@
       "script": "test-bad-boot-info.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-bad-boot-info.ps1",
       "exit_code": 0,
-      "duration_ms": 426128,
+      "duration_ms": 341046,
       "status": "PASSED"
     },
     {
@@ -160,7 +160,7 @@
       "script": "test-panic.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-panic.ps1",
       "exit_code": 0,
-      "duration_ms": 419922,
+      "duration_ms": 239280,
       "status": "PASSED"
     },
     {
@@ -168,7 +168,7 @@
       "script": "test-kernel-fault.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-kernel-fault.ps1",
       "exit_code": 0,
-      "duration_ms": 423345,
+      "duration_ms": 334503,
       "status": "PASSED"
     },
     {
@@ -176,7 +176,15 @@
       "script": "test-kernel-panic.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-kernel-panic.ps1",
       "exit_code": 0,
-      "duration_ms": 459131,
+      "duration_ms": 348932,
+      "status": "PASSED"
+    },
+    {
+      "name": "test-compat-e2e",
+      "script": "test-compat-e2e.ps1",
+      "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-compat-e2e.ps1 -NoBuild",
+      "exit_code": 0,
+      "duration_ms": 66187,
       "status": "PASSED"
     },
     {
@@ -184,7 +192,7 @@
       "script": "test-live-usb.ps1",
       "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File test-live-usb.ps1",
       "exit_code": 0,
-      "duration_ms": 133128,
+      "duration_ms": 98180,
       "status": "PASSED"
     }
   ]

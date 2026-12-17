@@ -1,19 +1,31 @@
 {
   "schema_version": "1.0",
   "version": "0.1.31",
-  "baseline_commit": "b813505+wave16",
+  "baseline_commit": "f6f6e48",
   "previous_version": "0.1.30",
   "previous_commit": "b813505",
-  "phase": "0_1_31_WAVE_16_IN_PROGRESS",
+  "phase": "0_1_31_WAVE_16_VERIFIED",
   "verified_baseline_checks": {
     "baseline_version": "0.1.31",
-    "kernel_host_unit_tests": {"passed": 701, "failed": 0, "ignored": 2},
+    "kernel_host_unit_tests": {"passed": 717, "failed": 0, "ignored": 2},
     "kernel_target_check": {"target": "x86_64-unknown-none", "exit_code": 0},
-    "wave16_standalone_unit_tests": {
+    "win_exports_check": {"exit_code": 0, "status": "exports up to date"},
+    "wave16_module_unit_tests": {
       "hw_drivers_rs": {"passed": 5, "failed": 0},
       "iommu_rs": {"passed": 4, "failed": 0},
       "vulkan_icd_rs": {"passed": 4, "failed": 0},
       "clr_runtime_rs": {"passed": 3, "failed": 0}
+    },
+    "abi_tests": {"passed": 82, "failed": 0, "ignored": 0, "suites_passed": 8, "suites_run": 8},
+    "conformance_tests": {"passed": 89, "failed": 0, "ignored": 0, "suites_passed": 8, "suites_run": 8},
+    "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_passed": 2, "suites_run": 2},
+    "performance_tests": {
+      "status": "PASSED",
+      "dx_compat_passed": 11,
+      "dx_compat_failed": 0,
+      "host_cargo_ms": 98948,
+      "qemu_suites": 23,
+      "qemu_total_ms": 4917521
     },
     "compat_e2e_qemu_test": {
       "script": "test-compat-e2e.ps1",
@@ -22,13 +34,17 @@
     },
     "qemu_integration_tests": {
       "suites_configured": 23,
-      "wave15_0_1_30_status": "21_OF_22_IN_SUITE_PLUS_TEST_STORAGE_8_OF_8_RERUN",
-      "wave16_0_1_31_notes": "test-compat-e2e.ps1 added (23rd suite) and verified independently in QEMU (exit 0); full 23-suite release run pending verifier-0131"
+      "suites_passed": 23,
+      "suites_failed": 0,
+      "status": "PASSED"
     },
     "inventory_summary": {
       "version": "0.1.31",
       "inventory_files": 19,
-      "total_records": 1734,
+      "total_records": 2201,
+      "tickets": 27,
+      "depgraph_nodes": 19,
+      "depgraph_edges": 17,
       "windows_driver_api": 39,
       "directx_api": 79,
       "dotnet_api": 102,
@@ -41,14 +57,15 @@
   "wave16_scope": {
     "version": "0.1.31",
     "items": [
+      "Wired hw_drivers, iommu, vulkan_icd, clr_runtime into kernel/src/lib.rs (717 host tests passed, bare-metal x86_64-unknown-none check exit 0)",
       "Built-in open-source Linux-compatible hardware & peripheral drivers with non-blocking fallback (kernel/src/pure/hw_drivers.rs 5/5, kernel/src/drivers/{gpu_hw,wireless,peripherals,mod}.rs)",
       "ACPI DMAR parser, Intel VT-d / AMD-Vi IOMMU DMA remapping & IOVA page-table enforcement, and isolated .sys/.ko ForeignDriverHost/ForeignDriverSandbox contract (kernel/src/pure/iommu.rs 4/4)",
       "Clean-room Vulkan 1.3 ICD, VirGL 3D command encoder, software triangle rasterizer, and DXGI/D3D11/D3D12 adapter (kernel/src/pure/vulkan_icd.rs 4/4)",
       "Clean-room CoreCLR PAL and ECMA-335 CIL bytecode interpreter (kernel/src/pure/clr_runtime.rs 3/3)",
-      "Live QEMU E2E execution of Win64 PE32+, Win32 PE32 WOW64, and Linux ELF64 binaries (test-compat-e2e.ps1 PASS, added as 23rd suite in compatibility/run-integration-tests.ps1)",
-      "compatibility/generate-inventory.ps1 updated for Wave 16 modules (exit 0, 1734 records across 19 files)"
+      "Live QEMU E2E execution of Win64 PE32+, Win32 PE32 WOW64, and Linux ELF64 binaries (test-compat-e2e.ps1 PASS, 23/23 QEMU integration suites PASSED)",
+      "compatibility/generate-inventory.ps1 (2201 records across 19 files), ABI (82/82), Conformance (89/89), Regression (27/27), Performance (PASSED)"
     ],
-    "verification_status": "WAVE16_UNIT_AND_COMPAT_E2E_VERIFIED_AWAITING_FULL_23_SUITE_AND_BAREMETAL"
+    "verification_status": "WAVE16_FULL_QEMU_AND_HOST_VERIFIED_BAREMETAL_OPEN"
   },
   "open_blockers": ["BLK-004", "BLK-005", "BLK-006", "BLK-007", "BLK-008"],
   "compatibility_gates": {

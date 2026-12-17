@@ -1,23 +1,25 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # HashKineticOS 0.1.31 Compatibility Release Report (Wave 16)
 
-**Target:** `0.1.31` Wave 16 (previous verified baseline `0.1.30` Wave 15 at `b813505`)  
-**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY COMMERCIAL APP / PHYSICAL HARDWARE CLAIMS** — Wave 16 adds built-in open-source driver matching/descriptors (`hw_drivers.rs`), ACPI DMAR + IOMMU/ForeignDriverHost (`iommu.rs`), clean-room Vulkan 1.3 ICD + software/VirGL rasterizer (`vulkan_icd.rs`), clean-room CoreCLR PAL + CIL interpreter (`clr_runtime.rs`), and live QEMU E2E Win64/Win32/Linux64 binary execution (`test-compat-e2e.ps1`). Physical bare-metal boot (`GTX 965M` / `Intel 7265` / `Realtek 8168`), Apple Silicon, physical QPU, and human usability sessions remain **OPEN / EXTERNAL**.
+**Target:** `0.1.31` Wave 16 (commit `f6f6e48` on `master`; previous verified baseline `0.1.30` Wave 15 at `b813505`)  
+**Verdict:** **VERIFIED IN HOST + 23/23 QEMU SUITES; NOT READY FOR UNIVERSAL THIRD-PARTY COMMERCIAL APP / PHYSICAL HARDWARE CLAIMS** — Wave 16 wires and verifies built-in open-source driver matching/descriptors (`hw_drivers.rs`), ACPI DMAR + IOMMU/ForeignDriverHost (`iommu.rs`), clean-room Vulkan 1.3 ICD + software/VirGL rasterizer (`vulkan_icd.rs`), clean-room CoreCLR PAL + CIL interpreter (`clr_runtime.rs`), and live QEMU E2E Win64/Win32/Linux64 binary execution (`test-compat-e2e.ps1`). Physical bare-metal boot (`GTX 965M` / `Intel 7265` / `Realtek 8168`), Apple Silicon, physical QPU, and human usability sessions remain **OPEN / EXTERNAL**.
 
 ## 1. Observed Checks (`0.1.31` Wave 16)
 
-- **Wave 16 Tracked Inventory (`compatibility/generate-inventory.ps1`):** `exit 0`, `1,734` records across `19` inventory files (`windows-driver-api.json` `39`, `directx-api.json` `79`, `dotnet-api.json` `102`, `linux-driver-api.json` `33`; `0` `IMPLEMENTED_VERIFIED`).
-- **Built-in Drivers & Kernel Checks:**
-  - `rustc --edition 2021 --test kernel/src/pure/hw_drivers.rs`: `5 passed, 0 failed`.
-  - `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/w16-drv`: `701 passed, 0 failed, 2 ignored`.
-  - `cargo check --manifest-path kernel/Cargo.toml --locked --bins --target x86_64-unknown-none --target-dir target/w16-drv`: exited `0`.
-- **IOMMU & Foreign Driver Host (`kernel/src/pure/iommu.rs`):**
-  - `rustc --test --edition 2021 kernel/src/pure/iommu.rs`: `4 passed, 0 failed` (ACPI DMAR DRHD/RMRR parser, Intel VT-d/AMD-Vi IOVA domain enforcement, `ForeignDriverHost`/`ForeignDriverSandbox` MMIO/IRQ/DMA isolation).
-- **Clean-Room Vulkan 1.3 ICD & CoreCLR PAL/CIL (`kernel/src/pure/vulkan_icd.rs`, `kernel/src/pure/clr_runtime.rs`):**
-  - `#![no_std]` `-D warnings` + `rustc --test`: `7 passed, 0 failed` (`vulkan_icd::tests` `4/4`, `clr_runtime::tests` `3/3`).
-- **Live QEMU E2E Compatibility (`test-compat-e2e.ps1`):**
-  - `pwsh -NoProfile -ExecutionPolicy Bypass -File test-compat-e2e.ps1`: exited `0` (`PASS: compat-e2e`), executing minimal valid `WIN64.EXE` (`HKOS_COMPAT_E2E_WIN64_OK`, `code=0`), `WIN32.EXE` (`HKOS_COMPAT_E2E_WIN32_OK`, `code=0`), and `LIN64.ELF` (`HKOS_COMPAT_E2E_LIN64_OK`, `code=0`) inside the live kernel.
-  - Added as the `23`rd suite in `compatibility/run-integration-tests.ps1` (`PARSE_OK`).
+- **Wave 16 Tracked Inventory & Reports (`0.1.31`):**
+  - `compatibility/generate-inventory.ps1`: `exit 0`, `2,201` records across `19` inventory files (`windows-driver-api.json` `39`, `directx-api.json` `79`, `dotnet-api.json` `102`, `linux-driver-api.json` `33`; `0` `IMPLEMENTED_VERIFIED`).
+  - `compatibility/generate-tickets.ps1`: `27` tickets; `compatibility/generate-dependency-graph.ps1`: `19` nodes, `17` edges; `compatibility/generate-report.ps1`: `total_records=2201`.
+- **Kernel Host & Bare-Metal Checks (`kernel/src/lib.rs` wiring all 4 Wave 16 pure modules):**
+  - `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0131-ktest`: `717 passed, 0 failed, 2 ignored` (includes `hw_drivers` `5/5`, `iommu` `4/4`, `vulkan_icd` `4/4`, `clr_runtime` `3/3`).
+  - `cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0131-final-kcheck`: exited `0`.
+  - `python tools/gen-win-exports.py --check`: `exports up to date` (exit `0`).
+- **Compatibility Host Test Suites:**
+  - `compatibility/run-abi-tests.ps1`: `82 passed, 0 failed, 0 ignored` (`8/8` suites).
+  - `compatibility/run-conformance-tests.ps1`: `89 passed, 0 failed, 0 ignored` (`8/8` suites).
+  - `compatibility/run-regression-tests.ps1`: `27 passed, 0 failed, 0 ignored` (`2/2` suites: `18` `tools/kernel-regressions` + `9` `compat_mgr`).
+  - `compatibility/run-performance-tests.ps1`: `PASSED` (`dx_compat::` `11 passed, 0 failed, 0 ignored`, `host_cargo_ms=98948`, `qemu_suites=23`, `qemu_total_ms=4917521`).
+- **Live QEMU Integration Suites (`compatibility/run-integration-tests.ps1`):**
+  - `INTEGRATION_TESTS: PASSED (passed=23/23)`, including `test-compat-e2e.ps1 -NoBuild` (`PASS: compat-e2e`, executing `WIN64.EXE` `HKOS_COMPAT_E2E_WIN64_OK`, `WIN32.EXE` `HKOS_COMPAT_E2E_WIN32_OK`, `LIN64.ELF` `HKOS_COMPAT_E2E_LIN64_OK` with `code=0`), `test-storage.ps1` (`8/8`), `test-bios.ps1` (`4/4`), `test-nics.ps1` (`5/5`), and `test-live-usb.ps1`.
 
 ## 2. What Remains Open / External (100% Honest Qualification Boundary)
 
