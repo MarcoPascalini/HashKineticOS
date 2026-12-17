@@ -301,6 +301,93 @@ impl AddressSpace {
         let data = unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(e & paging::ADDR), PAGE as usize) };
         crate::mm::page_cache::write(file.id, page, data).map_err(|e| e.errno())
     }
+/// Reclaim empty user-half L1/L2/L3 page-table frames covered by `[start, end)`.
+/// Returns the physical addresses of emptied table pages after unlinking them;
+/// the caller must flush TLBs before calling `frame::free`.
+fn prune_empty_user_tables(root: u64, start: u64, end: u64) -> Vec<u64> {
+    #[inline]
+    fn table(phys: u64) -> &'static mut [u64; 512] {
+        unsafe { &mut *phys_ptr::<[u64; 512]>(phys) }
+    }
+    #[inline]
+    fn is_empty(phys: u64) -> bool {
+        table(phys).iter().all(|e| *e & paging::P == 0)
+    }
+
+    let mut freed = Vec::new();
+    let end = end.min(USER_END);
+    if start >= end { return freed; }
+
+    const GIB: u64 = 1 << 30;
+    const SLOT_512G: u64 = 1 << 39;
+
+    // 1. Prune empty L1 PT pages (2 MiB aligned).
+    let mut va = super::align_down(start, paging::HUGE_2M);
+    let end2 = super::align_up(end, paging::HUGE_2M).min(USER_END);
+    while va < end2 {
+        let i4 = ((va >> 39) & 511) as usize;
+        let pml4_e = table(root)[i4];
+        if pml4_e & paging::P != 0 && pml4_e & paging::PS == 0 {
+            let pdpt = pml4_e & paging::ADDR;
+            let pdpt_e = table(pdpt)[((va >> 30) & 511) as usize];
+            if pdpt_e & paging::P != 0 && pdpt_e & paging::PS == 0 {
+                let pd = pdpt_e & paging::ADDR;
+                let i2 = ((va >> 21) & 511) as usize;
+                let pd_e = table(pd)[i2];
+                if pd_e & paging::P != 0 && pd_e & paging::PS == 0 {
+                    let pt = pd_e & paging::ADDR;
+                    if is_empty(pt) {
+                        table(pd)[i2] = 0;
+                        freed.push(pt);
+                    }
+                }
+            }
+        }
+        va = va.saturating_add(paging::HUGE_2M);
+    }
+
+    // 2. Prune empty L2 PD pages (1 GiB aligned).
+    let mut va = super::align_down(start, GIB);
+    let end3 = super::align_up(end, GIB).min(USER_END);
+    while va < end3 {
+        let i4 = ((va >> 39) & 511) as usize;
+        let pml4_e = table(root)[i4];
+        if pml4_e & paging::P != 0 && pml4_e & paging::PS == 0 {
+            let pdpt = pml4_e & paging::ADDR;
+            let i3 = ((va >> 30) & 511) as usize;
+            let pdpt_e = table(pdpt)[i3];
+            if pdpt_e & paging::P != 0 && pdpt_e & paging::PS == 0 {
+                let pd = pdpt_e & paging::ADDR;
+                if is_empty(pd) {
+                    table(pdpt)[i3] = 0;
+                    freed.push(pd);
+                }
+            }
+        }
+        va = va.saturating_add(GIB);
+    }
+
+    // 3. Prune empty L3 PDPT pages (512 GiB aligned, user half only).
+    let mut va = super::align_down(start, SLOT_512G);
+    let end4 = super::align_up(end, SLOT_512G).min(USER_END);
+    while va < end4 {
+        let i4 = ((va >> 39) & 511) as usize;
+        if i4 < 256 {
+            let pml4_e = table(root)[i4];
+            if pml4_e & paging::P != 0 && pml4_e & paging::PS == 0 {
+                let pdpt = pml4_e & paging::ADDR;
+                if is_empty(pdpt) {
+                    table(root)[i4] = 0;
+                    freed.push(pdpt);
+                }
+            }
+        }
+        va = va.saturating_add(SLOT_512G);
+    }
+
+    freed
+}
+
     /// Remove mappings in [start, start+len), writing back writable file pages.
     pub fn unmap(&mut self, start: u64, len: u64) -> Result<bool, i64> {
         if start % PAGE != 0 || len == 0 || !is_user_range(start, len) { return Err(crate::syscall::EINVAL); }
@@ -331,6 +418,11 @@ impl AddressSpace {
                 }
                 va += PAGE;
             }
+        }
+        let pruned = Self::prune_empty_user_tables(self.root, start, end);
+        if any || !pruned.is_empty() {
+            crate::arch::smp::shootdown();
+            for pt in pruned { frame::free(pt); }
         }
         crate::mm::pressure::update(); Ok(any)
     }

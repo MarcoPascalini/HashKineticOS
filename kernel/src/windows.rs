@@ -63,8 +63,11 @@ const DNS_TYPE_AAAA: u16 = 28;
 const S_OK: u64 = 0;
 const E_HANDLE: u64 = 0x8007_0006;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExceptionPhase { Veh, Unhandled, Vch }
+
 /// Program state finished after a sequence of callbacks into the program.
-pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64 } }
+pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64, phase: ExceptionPhase }, LookupFnEntry { out_image_base: u64, base_addr: u64 } }
 pub(crate) struct Cont { pub ret_rsp: u64, pub steps: VecDeque<(u64, [u64; 4])>, pub finish: Finish, pub last: u64, pub stop_nonzero: bool }
 impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: Finish) -> Self { Cont { ret_rsp: f.rsp, steps, finish, last: 0, stop_nonzero: false } } }
 
@@ -149,6 +152,22 @@ enum ComObjectKind {
 }
 struct ComObject { ref_count: u32, kind: ComObjectKind }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DynFunctionTable {
+    table_ptr: u64,
+    entry_count: u32,
+    base_addr: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DynFunctionCallback {
+    table_id: u64,
+    base_addr: u64,
+    length: u64,
+    callback: u64,
+    context: u64,
+}
+
 pub struct State {
     libraries: Vec<Library>,
     loader_busy: bool,
@@ -176,6 +195,12 @@ pub struct State {
     /// Vectored exception handlers: (handle, callback_addr).
     veh_handlers: Vec<(u64, u64)>,
     next_veh: u64,
+    /// Vectored continue handlers: (handle, callback_addr).
+    vch_handlers: Vec<(u64, u64)>,
+    next_vch: u64,
+    /// Dynamic x64 RUNTIME_FUNCTION tables registered via RtlAddFunctionTable / RtlInstallFunctionTableCallback.
+    dyn_func_tables: Vec<DynFunctionTable>,
+    dyn_func_callbacks: Vec<DynFunctionCallback>,
     /// Per-thread queued user APCs: tid -> deque of (func, arg).
     apcs: BTreeMap<u64, VecDeque<(u64, u64)>>,
     /// WaitOnAddress waiters: (address, tid) -> woken.
@@ -453,7 +478,9 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
         reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000, reg_loaded: false,
-        veh_handlers: Vec::new(), next_veh: 1, apcs: BTreeMap::new(), addr_waiters: BTreeMap::new(),
+        veh_handlers: Vec::new(), next_veh: 1, vch_handlers: Vec::new(), next_vch: 1,
+        dyn_func_tables: Vec::new(), dyn_func_callbacks: Vec::new(),
+        apcs: BTreeMap::new(), addr_waiters: BTreeMap::new(),
         tls_callbacks, next_tls_index: 1, com_init: BTreeMap::new(),
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
@@ -1129,10 +1156,54 @@ fn finish(p: &Arc<Process>, f: &mut TrapFrame, c: Cont) -> Result<u64, i64> {
             sched::set_win_last_error(0);
             1
         },
-        Finish::Exception { code, buf } => {
-            if buf != 0 { heap_free(p, buf); }
-            if c.last as i32 == -1 { 0 }
-            else { stop(p.clone(), &format!("it raised Windows exception {:#x} (structured exceptions are not supported yet)", code)) }
+        Finish::Exception { code, buf, phase } => {
+            let ptrs_ptr = if buf != 0 { buf + 0x580 } else { 0 };
+            match phase {
+                ExceptionPhase::Veh => {
+                    if c.last as i32 == -1 {
+                        let vch: Vec<u64> = with(p, |s| s.vch_handlers.iter().map(|&(_, addr)| addr).collect());
+                        if !vch.is_empty() && ptrs_ptr != 0 {
+                            let steps = vch.into_iter().map(|h| (h, [ptrs_ptr, 0, 0, 0])).collect();
+                            return run(p, f, Cont { ret_rsp: c.ret_rsp, steps, finish: Finish::Exception { code, buf, phase: ExceptionPhase::Vch }, last: 0, stop_nonzero: false });
+                        }
+                        if buf != 0 { heap_free(p, buf); }
+                        0
+                    } else {
+                        let uf = with(p, |s| s.unhandled_filter);
+                        if uf != 0 && ptrs_ptr != 0 {
+                            let steps = VecDeque::from([(uf, [ptrs_ptr, 0, 0, 0])]);
+                            return run(p, f, Cont { ret_rsp: c.ret_rsp, steps, finish: Finish::Exception { code, buf, phase: ExceptionPhase::Unhandled }, last: 0, stop_nonzero: false });
+                        }
+                        if buf != 0 { heap_free(p, buf); }
+                        stop(p.clone(), &format!("it raised Windows exception {:#x} (structured exceptions are not supported yet)", code))
+                    }
+                }
+                ExceptionPhase::Unhandled => {
+                    if c.last as i32 == -1 {
+                        let vch: Vec<u64> = with(p, |s| s.vch_handlers.iter().map(|&(_, addr)| addr).collect());
+                        if !vch.is_empty() && ptrs_ptr != 0 {
+                            let steps = vch.into_iter().map(|h| (h, [ptrs_ptr, 0, 0, 0])).collect();
+                            return run(p, f, Cont { ret_rsp: c.ret_rsp, steps, finish: Finish::Exception { code, buf, phase: ExceptionPhase::Vch }, last: 0, stop_nonzero: false });
+                        }
+                        if buf != 0 { heap_free(p, buf); }
+                        0
+                    } else if c.last as i32 == 1 {
+                        if buf != 0 { heap_free(p, buf); }
+                        exit(p.clone(), code as i64)
+                    } else {
+                        if buf != 0 { heap_free(p, buf); }
+                        stop(p.clone(), &format!("it raised Windows exception {:#x} (unhandled exception)", code))
+                    }
+                }
+                ExceptionPhase::Vch => {
+                    if buf != 0 { heap_free(p, buf); }
+                    0
+                }
+            }
+        }
+        Finish::LookupFnEntry { out_image_base, base_addr } => {
+            put64(p, out_image_base, if c.last != 0 { base_addr } else { 0 })?;
+            c.last
         }
     };
     let ra = get64(p, c.ret_rsp)?; f.rip = ra; f.rsp = c.ret_rsp + 8; Ok(v)
@@ -1944,57 +2015,199 @@ fn rtl_pc_to_module(p: &Process, pc: u64) -> Option<(u64, u64)> {
     })
 }
 
+fn vectored_add(list: &mut Vec<(u64, u64)>, next_id: &mut u64, first: bool, handler: u64) -> u64 {
+    if handler == 0 { return 0; }
+    let id = *next_id;
+    *next_id = id.wrapping_add(1).max(1);
+    if first { list.insert(0, (id, handler)); } else { list.push((id, handler)); }
+    id
+}
+
+fn vectored_remove(list: &mut Vec<(u64, u64)>, handle: u64) -> bool {
+    let before = list.len();
+    list.retain(|(id, _)| *id != handle);
+    list.len() != before
+}
+
+fn dyn_table_add(tables: &mut Vec<DynFunctionTable>, table_ptr: u64, entry_count: u32, base_addr: u64) -> bool {
+    if table_ptr == 0 || entry_count == 0 || tables.len() >= 1024 { return false; }
+    if let Some(existing) = tables.iter_mut().find(|t| t.table_ptr == table_ptr) {
+        existing.entry_count = entry_count;
+        existing.base_addr = base_addr;
+    } else {
+        tables.push(DynFunctionTable { table_ptr, entry_count, base_addr });
+    }
+    true
+}
+
+fn dyn_table_delete(tables: &mut Vec<DynFunctionTable>, callbacks: &mut Vec<DynFunctionCallback>, id_or_ptr: u64) -> bool {
+    let tb = tables.len();
+    tables.retain(|t| t.table_ptr != id_or_ptr);
+    let cb = callbacks.len();
+    callbacks.retain(|c| c.table_id != id_or_ptr);
+    tables.len() != tb || callbacks.len() != cb
+}
+
+fn dyn_callback_install(
+    callbacks: &mut Vec<DynFunctionCallback>,
+    table_id: u64,
+    base_addr: u64,
+    length: u64,
+    callback: u64,
+    context: u64,
+) -> bool {
+    if callback == 0 || length == 0 || callbacks.len() >= 1024 { return false; }
+    if let Some(existing) = callbacks.iter_mut().find(|c| c.table_id == table_id) {
+        existing.base_addr = base_addr;
+        existing.length = length;
+        existing.callback = callback;
+        existing.context = context;
+    } else {
+        callbacks.push(DynFunctionCallback { table_id, base_addr, length, callback, context });
+    }
+    true
+}
+
+/// Binary-search a raw `RUNTIME_FUNCTION` table slice (12 bytes per entry) for `pc`.
+fn runtime_function_lookup_slice(entries: &[u8], base_addr: u64, table_ptr: u64, pc: u64) -> Option<u64> {
+    if pc < base_addr { return None; }
+    let rva = u32::try_from(pc - base_addr).ok()?;
+    let count = entries.len() / 12;
+    let (mut lo, mut hi) = (0usize, count);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let off = mid * 12;
+        let begin = u32::from_le_bytes(entries[off..off + 4].try_into().ok()?);
+        let end = u32::from_le_bytes(entries[off + 4..off + 8].try_into().ok()?);
+        if rva < begin { hi = mid; }
+        else if rva >= end { lo = mid + 1; }
+        else { return table_ptr.checked_add(off as u64); }
+    }
+    None
+}
+
+/// Build a 0x4D0-byte x64 CONTEXT buffer from GP registers (`[rax..r15]`), `rip`, `rflags`, `cs`, `ss`.
+fn build_captured_context(regs: &[u64; 16], rip: u64, rflags: u32, cs: u16, ss: u16) -> Vec<u8> {
+    let mut ctx = vec![0u8; 0x4D0];
+    // ContextFlags = CONTEXT_AMD64 (0x100000) | CONTEXT_CONTROL (0x1) | CONTEXT_INTEGER (0x2) | CONTEXT_SEGMENTS (0x8)
+    ctx[0x30..0x34].copy_from_slice(&0x0010_000Bu32.to_le_bytes());
+    ctx[0x34..0x38].copy_from_slice(&0x1F80u32.to_le_bytes()); // MxCsr
+    ctx[0x38..0x3A].copy_from_slice(&cs.to_le_bytes());
+    ctx[0x3A..0x3C].copy_from_slice(&ss.to_le_bytes());
+    ctx[0x3C..0x3E].copy_from_slice(&ss.to_le_bytes());
+    ctx[0x42..0x44].copy_from_slice(&ss.to_le_bytes());
+    ctx[0x44..0x48].copy_from_slice(&rflags.to_le_bytes());
+    for (i, val) in regs.iter().enumerate() {
+        let off = 0x78 + i * 8;
+        ctx[off..off + 8].copy_from_slice(&val.to_le_bytes());
+    }
+    ctx[0xF8..0x100].copy_from_slice(&rip.to_le_bytes());
+    ctx[0x100..0x102].copy_from_slice(&0x027Fu16.to_le_bytes()); // XMM_SAVE_AREA32.ControlWord
+    ctx[0x118..0x11C].copy_from_slice(&0x1F80u32.to_le_bytes()); // XMM_SAVE_AREA32.MxCsr
+    ctx
+}
+
+/// Read GP registers (`[rax..r15]`), `rip`, and `eflags` from an x64 CONTEXT buffer.
+fn context_read_regs(ctx: &[u8]) -> Option<([u64; 16], u64, u32)> {
+    if ctx.len() < 0x100 { return None; }
+    let mut regs = [0u64; 16];
+    for (i, slot) in regs.iter_mut().enumerate() {
+        let off = 0x78 + i * 8;
+        *slot = u64::from_le_bytes(ctx[off..off + 8].try_into().ok()?);
+    }
+    let rip = u64::from_le_bytes(ctx[0xF8..0x100].try_into().ok()?);
+    let eflags = u32::from_le_bytes(ctx[0x44..0x48].try_into().ok()?);
+    Some((regs, rip, eflags))
+}
+
+fn apply_context_to_frame(f: &mut TrapFrame, regs: &[u64; 16], rip: u64, eflags: u32) {
+    f.rax = regs[0];  f.rcx = regs[1];  f.rdx = regs[2];  f.rbx = regs[3];
+    f.rsp = regs[4];  f.rbp = regs[5];  f.rsi = regs[6];  f.rdi = regs[7];
+    f.r8  = regs[8];  f.r9  = regs[9];  f.r10 = regs[10]; f.r11 = regs[11];
+    f.r12 = regs[12]; f.r13 = regs[13]; f.r14 = regs[14]; f.r15 = regs[15];
+    f.rip = rip;
+    if eflags != 0 {
+        f.rflags = (f.rflags & !0xCD5) | (eflags as u64 & 0xCD5);
+    }
+}
+
 /// Capture x64 CONTEXT (0x4D0 bytes) from the current TrapFrame and caller stack.
 fn rtl_capture_context(p: &Process, f: &TrapFrame, ctx_ptr: u64) -> Result<(), i64> {
     if ctx_ptr == 0 { return Err(crate::syscall::EFAULT); }
     let caller_rip = get64(p, f.rsp)?;
     let caller_rsp = f.rsp.saturating_add(8);
-    let mut ctx = vec![0u8; 0x4D0];
-    // ContextFlags = CONTEXT_AMD64 (0x100000) | CONTEXT_CONTROL (0x1) | CONTEXT_INTEGER (0x2) | CONTEXT_SEGMENTS (0x8)
-    ctx[0x30..0x34].copy_from_slice(&0x0010_000Bu32.to_le_bytes());
-    ctx[0x34..0x38].copy_from_slice(&0x1F80u32.to_le_bytes()); // MxCsr
-    ctx[0x38..0x3A].copy_from_slice(&(f.cs as u16).to_le_bytes());
-    ctx[0x3A..0x3C].copy_from_slice(&(f.ss as u16).to_le_bytes());
-    ctx[0x3C..0x3E].copy_from_slice(&(f.ss as u16).to_le_bytes());
-    ctx[0x42..0x44].copy_from_slice(&(f.ss as u16).to_le_bytes());
-    ctx[0x44..0x48].copy_from_slice(&(f.rflags as u32).to_le_bytes());
-    let regs: [(usize, u64); 17] = [
-        (0x78, 0), (0x80, f.r10), (0x88, f.rdx), (0x90, f.rbx),
-        (0x98, caller_rsp), (0xA0, f.rbp), (0xA8, f.rsi), (0xB0, f.rdi),
-        (0xB8, f.r8), (0xC0, f.r9), (0xC8, f.r10), (0xD0, f.r11),
-        (0xD8, f.r12), (0xE0, f.r13), (0xE8, f.r14), (0xF0, f.r15),
-        (0xF8, caller_rip),
+    let regs = [
+        0, f.r10, f.rdx, f.rbx, caller_rsp, f.rbp, f.rsi, f.rdi,
+        f.r8, f.r9, f.r10, f.r11, f.r12, f.r13, f.r14, f.r15,
     ];
-    for (off, val) in regs { ctx[off..off + 8].copy_from_slice(&val.to_le_bytes()); }
-    ctx[0x100..0x102].copy_from_slice(&0x027Fu16.to_le_bytes()); // XMM_SAVE_AREA32.ControlWord
-    ctx[0x118..0x11C].copy_from_slice(&0x1F80u32.to_le_bytes()); // XMM_SAVE_AREA32.MxCsr
+    let ctx = build_captured_context(&regs, caller_rip, f.rflags as u32, f.cs as u16, f.ss as u16);
     copy_out(p, ctx_ptr, &ctx)
 }
 
-/// Binary-search the PE32+ Exception Directory (.pdata RUNTIME_FUNCTION table) for `pc`.
+/// Restore x64 CONTEXT into the current TrapFrame so execution resumes at `ContextRecord->Rip`.
+fn rtl_restore_context(p: &Process, f: &mut TrapFrame, ctx_ptr: u64, _exc_rec: u64) -> Result<u64, i64> {
+    if ctx_ptr == 0 { return Err(crate::syscall::EFAULT); }
+    let ctx = copy_in(p, ctx_ptr, 0x100)?;
+    let (regs, rip, eflags) = context_read_regs(&ctx).ok_or(crate::syscall::EFAULT)?;
+    apply_context_to_frame(f, &regs, rip, eflags);
+    Ok(f.rax)
+}
+
+/// Binary-search PE32+ .pdata or dynamic RtlAddFunctionTable tables for `pc`.
 fn rtl_lookup_function_entry(p: &Process, pc: u64) -> Result<(u64, u64), i64> {
-    let Some((base, size)) = rtl_pc_to_module(p, pc) else { return Ok((0, 0)); };
-    let rva = (pc - base) as u32;
-    let e_lfanew = u32::from_le_bytes(copy_in(p, base + 0x3C, 4)?.try_into().unwrap_or([0; 4])) as u64;
-    if e_lfanew + 0xA8 > size { return Ok((base, 0)); }
-    // PE32+ OptionalHeader starts at e_lfanew + 24; DataDirectory[3] (Exception) is at +112 + 3*8 = +136 => e_lfanew + 160 (0xA0).
-    let dd = copy_in(p, base + e_lfanew + 0xA0, 8)?;
-    let exc_rva = u32::from_le_bytes(dd[0..4].try_into().unwrap()) as u64;
-    let exc_size = u32::from_le_bytes(dd[4..8].try_into().unwrap()) as u64;
-    if exc_rva == 0 || exc_size < 12 || exc_rva + exc_size > size { return Ok((base, 0)); }
-    let count = (exc_size / 12) as usize;
-    let (mut lo, mut hi) = (0usize, count);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let entry_addr = base + exc_rva + (mid as u64) * 12;
-        let e = copy_in(p, entry_addr, 12)?;
-        let begin = u32::from_le_bytes(e[0..4].try_into().unwrap());
-        let end = u32::from_le_bytes(e[4..8].try_into().unwrap());
-        if rva < begin { hi = mid; }
-        else if rva >= end { lo = mid + 1; }
-        else { return Ok((base, entry_addr)); }
+    if let Some((base, size)) = rtl_pc_to_module(p, pc) {
+        let rva = (pc - base) as u32;
+        let e_lfanew = u32::from_le_bytes(copy_in(p, base + 0x3C, 4)?.try_into().unwrap_or([0; 4])) as u64;
+        if e_lfanew + 0xA8 <= size {
+            // PE32+ OptionalHeader starts at e_lfanew + 24; DataDirectory[3] (Exception) is at +112 + 3*8 = +136 => e_lfanew + 160 (0xA0).
+            let dd = copy_in(p, base + e_lfanew + 0xA0, 8)?;
+            let exc_rva = u32::from_le_bytes(dd[0..4].try_into().unwrap()) as u64;
+            let exc_size = u32::from_le_bytes(dd[4..8].try_into().unwrap()) as u64;
+            if exc_rva != 0 && exc_size >= 12 && exc_rva + exc_size <= size {
+                let count = (exc_size / 12) as usize;
+                let (mut lo, mut hi) = (0usize, count);
+                while lo < hi {
+                    let mid = lo + (hi - lo) / 2;
+                    let entry_addr = base + exc_rva + (mid as u64) * 12;
+                    let e = copy_in(p, entry_addr, 12)?;
+                    let begin = u32::from_le_bytes(e[0..4].try_into().unwrap());
+                    let end = u32::from_le_bytes(e[4..8].try_into().unwrap());
+                    if rva < begin { hi = mid; }
+                    else if rva >= end { lo = mid + 1; }
+                    else { return Ok((base, entry_addr)); }
+                }
+            }
+        }
+        return Ok((base, 0));
     }
-    Ok((base, 0))
+    let dyn_tables = with(p, |s| s.dyn_func_tables.clone());
+    for tbl in dyn_tables {
+        if pc < tbl.base_addr { continue; }
+        let byte_len = (tbl.entry_count as u64).min(65536) * 12;
+        if let Ok(raw) = copy_in(p, tbl.table_ptr, byte_len) {
+            if let Some(entry_addr) = runtime_function_lookup_slice(&raw, tbl.base_addr, tbl.table_ptr, pc) {
+                return Ok((tbl.base_addr, entry_addr));
+            }
+        }
+    }
+    Ok((0, 0))
+}
+
+fn rtl_lookup_function_entry_dispatch(p: &Arc<Process>, f: &mut TrapFrame, pc: u64, out_image_base: u64) -> Result<u64, i64> {
+    let (base, entry) = rtl_lookup_function_entry(p, pc)?;
+    if entry != 0 {
+        put64(p, out_image_base, base)?;
+        return Ok(entry);
+    }
+    let cb = with(p, |s| {
+        s.dyn_func_callbacks.iter().find(|c| pc >= c.base_addr && pc < c.base_addr.saturating_add(c.length)).copied()
+    });
+    if let Some(c) = cb {
+        let steps = VecDeque::from([(c.callback, [pc, c.context, 0, 0])]);
+        return run(p, f, Cont::new(f, steps, Finish::LookupFnEntry { out_image_base, base_addr: c.base_addr }));
+    }
+    put64(p, out_image_base, 0)?;
+    Ok(0)
 }
 
 fn ctx_reg_off(reg: u8) -> Option<usize> {
@@ -2006,118 +2219,138 @@ fn ctx_reg_off(reg: u8) -> Option<usize> {
 }
 
 /// Real x64 UNWIND_INFO walker for RtlVirtualUnwind / RtlUnwindEx.
-fn rtl_virtual_unwind_inner(p: &Process, image_base: u64, control_pc: u64, fn_entry: u64, ctx_ptr: u64) -> Result<(u64, u64, u64), i64> {
+fn rtl_virtual_unwind_inner(p: &Process, handler_type: u64, image_base: u64, control_pc: u64, fn_entry: u64, ctx_ptr: u64) -> Result<(u64, u64, u64), i64> {
     if fn_entry == 0 || ctx_ptr == 0 { return Err(crate::syscall::EFAULT); }
-    let rf = copy_in(p, fn_entry, 12)?;
-    let begin_rva = u32::from_le_bytes(rf[0..4].try_into().unwrap());
-    let unwind_rva = u32::from_le_bytes(rf[8..12].try_into().unwrap()) as u64;
-    let ui_addr = image_base.checked_add(unwind_rva).ok_or(crate::syscall::EFAULT)?;
-    let hdr = copy_in(p, ui_addr, 4)?;
-    let flags = hdr[0] >> 3;
-    let count_of_codes = hdr[2] as usize;
-    let frame_reg = hdr[3] & 0xF;
-    let frame_off = ((hdr[3] >> 4) as u64) * 16;
-    let prolog_off = control_pc.saturating_sub(image_base + begin_rva as u64);
-
     let mut ctx = copy_in(p, ctx_ptr, 0x300)?;
     let read_reg = |c: &[u8], off: usize| u64::from_le_bytes(c[off..off + 8].try_into().unwrap());
     let write_reg = |c: &mut [u8], off: usize, v: u64| c[off..off + 8].copy_from_slice(&v.to_le_bytes());
 
-    let mut rsp = read_reg(&ctx, 0x98);
-    let est_frame = if frame_reg != 0 {
-        if let Some(off) = ctx_reg_off(frame_reg) { read_reg(&ctx, off).saturating_sub(frame_off) } else { rsp }
-    } else { rsp };
-
-    let codes_bytes = copy_in(p, ui_addr + 4, (count_of_codes * 2) as u64)?;
-    let mut i = 0usize;
+    let mut cur_entry = fn_entry;
+    let mut est_frame = read_reg(&ctx, 0x98);
     let mut mach_frame = false;
-    while i < count_of_codes {
-        let code_off = codes_bytes[i * 2] as u64;
-        let op = codes_bytes[i * 2 + 1] & 0xF;
-        let info = codes_bytes[i * 2 + 1] >> 4;
-        let active = prolog_off >= code_off;
-        match op {
-            0 => { // UWOP_PUSH_NONVOL
-                if active {
-                    let v = get64(p, rsp)?;
-                    if let Some(off) = ctx_reg_off(info) { write_reg(&mut ctx, off, v); }
-                    rsp = rsp.saturating_add(8);
+    let mut top_flags = 0u8;
+    let mut top_trailer = 0u64;
+
+    for chain_depth in 0..16 {
+        let rf = copy_in(p, cur_entry, 12)?;
+        let begin_rva = u32::from_le_bytes(rf[0..4].try_into().unwrap());
+        let unwind_rva = u32::from_le_bytes(rf[8..12].try_into().unwrap()) as u64;
+        let ui_addr = image_base.checked_add(unwind_rva).ok_or(crate::syscall::EFAULT)?;
+        let hdr = copy_in(p, ui_addr, 4)?;
+        let flags = hdr[0] >> 3;
+        let count_of_codes = hdr[2] as usize;
+        let frame_reg = hdr[3] & 0xF;
+        let frame_off = ((hdr[3] >> 4) as u64) * 16;
+        let prolog_off = control_pc.saturating_sub(image_base + begin_rva as u64);
+
+        let mut rsp = read_reg(&ctx, 0x98);
+        let frame_base = if frame_reg != 0 {
+            if let Some(off) = ctx_reg_off(frame_reg) { read_reg(&ctx, off).saturating_sub(frame_off) } else { rsp }
+        } else { rsp };
+        if chain_depth == 0 { est_frame = frame_base; }
+
+        let codes_bytes = copy_in(p, ui_addr + 4, (count_of_codes * 2) as u64)?;
+        let mut i = 0usize;
+        while i < count_of_codes {
+            let code_off = codes_bytes[i * 2] as u64;
+            let op = codes_bytes[i * 2 + 1] & 0xF;
+            let info = codes_bytes[i * 2 + 1] >> 4;
+            let active = chain_depth > 0 || prolog_off >= code_off;
+            match op {
+                0 => { // UWOP_PUSH_NONVOL
+                    if active {
+                        let v = get64(p, rsp)?;
+                        if let Some(off) = ctx_reg_off(info) { write_reg(&mut ctx, off, v); }
+                        rsp = rsp.saturating_add(8);
+                    }
+                    i += 1;
                 }
-                i += 1;
-            }
-            1 => { // UWOP_ALLOC_LARGE
-                let alloc = if info == 0 {
-                    let s = if i + 1 < count_of_codes { u16::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1]]) as u64 * 8 } else { 0 };
-                    i += 2; s
-                } else {
-                    let s = if i + 2 < count_of_codes { u32::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1], codes_bytes[(i + 2) * 2], codes_bytes[(i + 2) * 2 + 1]]) as u64 } else { 0 };
-                    i += 3; s
-                };
-                if active { rsp = rsp.saturating_add(alloc); }
-            }
-            2 => { // UWOP_ALLOC_SMALL
-                if active { rsp = rsp.saturating_add((info as u64) * 8 + 8); }
-                i += 1;
-            }
-            3 => { // UWOP_SET_FPREG
-                if active && frame_reg != 0 {
-                    if let Some(off) = ctx_reg_off(frame_reg) { rsp = read_reg(&ctx, off).saturating_sub(frame_off); }
+                1 => { // UWOP_ALLOC_LARGE
+                    let alloc = if info == 0 {
+                        let s = if i + 1 < count_of_codes { u16::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1]]) as u64 * 8 } else { 0 };
+                        i += 2; s
+                    } else {
+                        let s = if i + 2 < count_of_codes { u32::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1], codes_bytes[(i + 2) * 2], codes_bytes[(i + 2) * 2 + 1]]) as u64 } else { 0 };
+                        i += 3; s
+                    };
+                    if active { rsp = rsp.saturating_add(alloc); }
                 }
-                i += 1;
-            }
-            4 => { // UWOP_SAVE_NONVOL
-                if active && i + 1 < count_of_codes {
-                    let off_slots = u16::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1]]) as u64 * 8;
-                    let v = get64(p, est_frame.saturating_add(off_slots))?;
-                    if let Some(off) = ctx_reg_off(info) { write_reg(&mut ctx, off, v); }
+                2 => { // UWOP_ALLOC_SMALL
+                    if active { rsp = rsp.saturating_add((info as u64) * 8 + 8); }
+                    i += 1;
                 }
-                i += 2;
-            }
-            5 => { // UWOP_SAVE_NONVOL_FAR
-                if active && i + 2 < count_of_codes {
-                    let off_bytes = u32::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1], codes_bytes[(i + 2) * 2], codes_bytes[(i + 2) * 2 + 1]]) as u64;
-                    let v = get64(p, est_frame.saturating_add(off_bytes))?;
-                    if let Some(off) = ctx_reg_off(info) { write_reg(&mut ctx, off, v); }
+                3 => { // UWOP_SET_FPREG
+                    if active && frame_reg != 0 {
+                        if let Some(off) = ctx_reg_off(frame_reg) { rsp = read_reg(&ctx, off).saturating_sub(frame_off); }
+                    }
+                    i += 1;
                 }
-                i += 3;
-            }
-            8 => { i += 2; } // UWOP_SAVE_XMM128
-            9 => { i += 3; } // UWOP_SAVE_XMM128_FAR
-            10 => { // UWOP_PUSH_MACHFRAME
-                if active {
-                    if info != 0 { rsp = rsp.saturating_add(8); }
-                    let rip = get64(p, rsp)?;
-                    let new_rsp = get64(p, rsp.saturating_add(24))?;
-                    write_reg(&mut ctx, 0xF8, rip);
-                    rsp = new_rsp;
-                    mach_frame = true;
+                4 => { // UWOP_SAVE_NONVOL
+                    if active && i + 1 < count_of_codes {
+                        let off_slots = u16::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1]]) as u64 * 8;
+                        let v = get64(p, frame_base.saturating_add(off_slots))?;
+                        if let Some(off) = ctx_reg_off(info) { write_reg(&mut ctx, off, v); }
+                    }
+                    i += 2;
                 }
-                i += 1;
+                5 => { // UWOP_SAVE_NONVOL_FAR
+                    if active && i + 2 < count_of_codes {
+                        let off_bytes = u32::from_le_bytes([codes_bytes[(i + 1) * 2], codes_bytes[(i + 1) * 2 + 1], codes_bytes[(i + 2) * 2], codes_bytes[(i + 2) * 2 + 1]]) as u64;
+                        let v = get64(p, frame_base.saturating_add(off_bytes))?;
+                        if let Some(off) = ctx_reg_off(info) { write_reg(&mut ctx, off, v); }
+                    }
+                    i += 3;
+                }
+                8 => { i += 2; } // UWOP_SAVE_XMM128
+                9 => { i += 3; } // UWOP_SAVE_XMM128_FAR
+                10 => { // UWOP_PUSH_MACHFRAME
+                    if active {
+                        if info != 0 { rsp = rsp.saturating_add(8); }
+                        let rip = get64(p, rsp)?;
+                        let new_rsp = get64(p, rsp.saturating_add(24))?;
+                        write_reg(&mut ctx, 0xF8, rip);
+                        rsp = new_rsp;
+                        mach_frame = true;
+                    }
+                    i += 1;
+                }
+                _ => { i += 1; }
             }
-            _ => { i += 1; }
         }
+        write_reg(&mut ctx, 0x98, rsp);
+
+        let aligned_codes = (count_of_codes + 1) & !1;
+        let trailer_addr = ui_addr + 4 + (aligned_codes as u64) * 2;
+        if chain_depth == 0 {
+            top_flags = flags;
+            top_trailer = trailer_addr;
+        }
+        if flags & 0x4 != 0 { // UNW_FLAG_CHAININFO
+            cur_entry = trailer_addr;
+            continue;
+        }
+        break;
     }
+
     if !mach_frame {
+        let rsp = read_reg(&ctx, 0x98);
         let ret_rip = get64(p, rsp)?;
         write_reg(&mut ctx, 0xF8, ret_rip);
-        rsp = rsp.saturating_add(8);
+        write_reg(&mut ctx, 0x98, rsp.saturating_add(8));
     }
-    write_reg(&mut ctx, 0x98, rsp);
     copy_out(p, ctx_ptr, &ctx)?;
 
-    let aligned_codes = (count_of_codes + 1) & !1;
-    let trailer_addr = ui_addr + 4 + (aligned_codes as u64) * 2;
-    if flags & 0x3 != 0 { // UNW_FLAG_EHANDLER (1) | UNW_FLAG_UHANDLER (2)
-        let h_rva = u32::from_le_bytes(copy_in(p, trailer_addr, 4)?.try_into().unwrap_or([0; 4])) as u64;
+    if handler_type != 0 && (top_flags as u64 & handler_type & 0x3) != 0 { // UNW_FLAG_EHANDLER (1) | UNW_FLAG_UHANDLER (2)
+        let h_rva = u32::from_le_bytes(copy_in(p, top_trailer, 4)?.try_into().unwrap_or([0; 4])) as u64;
         let handler = if h_rva != 0 { image_base.saturating_add(h_rva) } else { 0 };
-        Ok((handler, trailer_addr + 4, est_frame))
+        Ok((handler, top_trailer + 4, est_frame))
     } else {
         Ok((0, 0, est_frame))
     }
 }
 
-fn rtl_virtual_unwind(p: &Process, image_base: u64, control_pc: u64, fn_entry: u64, ctx_ptr: u64, handler_data_out: u64, est_frame_out: u64) -> Result<u64, i64> {
-    let (handler, handler_data, est_frame) = rtl_virtual_unwind_inner(p, image_base, control_pc, fn_entry, ctx_ptr)?;
+fn rtl_virtual_unwind(p: &Process, handler_type: u64, image_base: u64, control_pc: u64, fn_entry: u64, ctx_ptr: u64, handler_data_out: u64, est_frame_out: u64) -> Result<u64, i64> {
+    let (handler, handler_data, est_frame) = rtl_virtual_unwind_inner(p, handler_type, image_base, control_pc, fn_entry, ctx_ptr)?;
     put64(p, est_frame_out, est_frame)?;
     put64(p, handler_data_out, handler_data)?;
     Ok(handler)
@@ -2134,7 +2367,7 @@ fn rtl_unwind_ex(p: &Process, f: &mut TrapFrame, target_frame: u64, target_ip: u
         if control_pc == 0 { break; }
         let (base, fn_entry) = rtl_lookup_function_entry(p, control_pc)?;
         let est_frame = if fn_entry != 0 {
-            let (_handler, _hdata, est) = rtl_virtual_unwind_inner(p, base, control_pc, fn_entry, ctx_ptr)?;
+            let (_handler, _hdata, est) = rtl_virtual_unwind_inner(p, 0, base, control_pc, fn_entry, ctx_ptr)?;
             est
         } else {
             let ret_rip = get64(p, cur_rsp)?;
@@ -2146,27 +2379,12 @@ fn rtl_unwind_ex(p: &Process, f: &mut TrapFrame, target_frame: u64, target_ip: u
         if target_frame != 0 && est_frame >= target_frame { break; }
     }
     let ctx = copy_in(p, ctx_ptr, 0x100)?;
-    let reg = |off: usize| u64::from_le_bytes(ctx[off..off + 8].try_into().unwrap());
-    let resume_ip = if target_ip != 0 { target_ip } else { reg(0xF8) };
+    let (mut regs, rip, eflags) = context_read_regs(&ctx).ok_or(crate::syscall::EFAULT)?;
+    let resume_ip = if target_ip != 0 { target_ip } else { rip };
+    regs[0] = ret_val;
     put64(p, ctx_ptr + 0x78, ret_val)?;
     put64(p, ctx_ptr + 0xF8, resume_ip)?;
-    f.rax = ret_val;
-    f.rcx = reg(0x80);
-    f.rdx = reg(0x88);
-    f.rbx = reg(0x90);
-    f.rsp = reg(0x98);
-    f.rbp = reg(0xA0);
-    f.rsi = reg(0xA8);
-    f.rdi = reg(0xB0);
-    f.r8  = reg(0xB8);
-    f.r9  = reg(0xC0);
-    f.r10 = reg(0xC8);
-    f.r11 = reg(0xD0);
-    f.r12 = reg(0xD8);
-    f.r13 = reg(0xE0);
-    f.r14 = reg(0xE8);
-    f.r15 = reg(0xF0);
-    f.rip = resume_ip;
+    apply_context_to_frame(f, &regs, resume_ip, eflags);
     Ok(ret_val)
 }
 
@@ -2235,8 +2453,11 @@ fn drain_apcs(p: &Arc<Process>, f: &mut TrapFrame) -> Result<Option<u64>, i64> {
 
 fn raise_exception(p: &Arc<Process>, f: &mut TrapFrame, a: [u64; 4]) -> Result<u64, i64> {
     let code = a[0] as u32;
-    let handlers: Vec<u64> = with(p, |s| s.veh_handlers.iter().map(|&(_, addr)| addr).collect());
-    if handlers.is_empty() {
+    let (handlers, uf) = with(p, |s| (
+        s.veh_handlers.iter().map(|&(_, addr)| addr).collect::<Vec<u64>>(),
+        s.unhandled_filter,
+    ));
+    if handlers.is_empty() && uf == 0 {
         stop(p.clone(), &format!("it raised Windows exception {:#x} (structured exceptions are not supported yet)", code));
     }
     let buf = heap_alloc(p, 0x600, true)?;
@@ -2266,10 +2487,15 @@ fn raise_exception(p: &Arc<Process>, f: &mut TrapFrame, a: [u64; 4]) -> Result<u
     ptrs[0..8].copy_from_slice(&rec_ptr.to_le_bytes());
     ptrs[8..16].copy_from_slice(&ctx_ptr.to_le_bytes());
     copy_out(p, ptrs_ptr, &ptrs)?;
-    let steps: VecDeque<(u64, [u64; 4])> = handlers.into_iter().map(|h| (h, [ptrs_ptr, 0, 0, 0])).collect();
-    let mut c = Cont::new(f, steps, Finish::Exception { code, buf });
-    c.stop_nonzero = true;
-    run(p, f, c)
+    if !handlers.is_empty() {
+        let steps: VecDeque<(u64, [u64; 4])> = handlers.into_iter().map(|h| (h, [ptrs_ptr, 0, 0, 0])).collect();
+        let mut c = Cont::new(f, steps, Finish::Exception { code, buf, phase: ExceptionPhase::Veh });
+        c.stop_nonzero = true;
+        run(p, f, c)
+    } else {
+        let steps = VecDeque::from([(uf, [ptrs_ptr, 0, 0, 0])]);
+        run(p, f, Cont::new(f, steps, Finish::Exception { code, buf, phase: ExceptionPhase::Unhandled }))
+    }
 }
 
 const STATUS_SUCCESS: u32 = 0x0000_0000;
@@ -4560,7 +4786,12 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "TlsGetValue" | "FlsGetValue" => { let tid = sched::current_tid(); let v = with(p, |s| { let slots = if name == "TlsGetValue" { &s.tls } else { &s.fls }; slots.get(a[0] as u32 as usize).and_then(|slot| slot.as_ref()).map(|values| values.get(&tid).copied().unwrap_or(0)) }); match v { Some(v) => ok_clear(p, v), None => fail(p, ERROR_INVALID_PARAMETER, 0) } }
         "TlsSetValue" | "FlsSetValue" => { let tid = sched::current_tid(); let valid = with(p, |s| { let slots = if name == "TlsSetValue" { &mut s.tls } else { &mut s.fls }; match slots.get_mut(a[0] as u32 as usize) { Some(Some(values)) => { if a[1] == 0 { values.remove(&tid); } else { values.insert(tid, a[1]); } true } _ => false } }); if valid { Ok(1) } else { fail(p, ERROR_INVALID_PARAMETER, 0) } }
         "SetUnhandledExceptionFilter" => Ok(with(p, |s| core::mem::replace(&mut s.unhandled_filter, a[0]))),
-        "UnhandledExceptionFilter" => Ok(0),
+        "UnhandledExceptionFilter" => {
+            let uf = with(p, |s| s.unhandled_filter);
+            if uf == 0 { return Ok(0); }
+            let steps = VecDeque::from([(uf, [a[0], 0, 0, 0])]);
+            run(p, f, Cont::new(f, steps, Finish::Last))
+        }
         "RaiseException" => raise_exception(p, f, a),
         "SetErrorMode" | "GetErrorMode" => Ok(0),
         "SetThreadErrorMode" => { put32(p, a[1], 0)?; Ok(1) }
@@ -4730,38 +4961,43 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             }
         }
         "RtlCaptureContext" => { rtl_capture_context(p, f, a[0])?; Ok(0) }
+        "RtlRestoreContext" => rtl_restore_context(p, f, a[0], a[1]),
         "RtlPcToFileHeader" => {
             let base = rtl_pc_to_module(p, a[0]).map(|(b, _)| b).unwrap_or(0);
             put64(p, a[1], base)?;
             Ok(base)
         }
-        "RtlLookupFunctionEntry" => {
-            let (base, entry) = rtl_lookup_function_entry(p, a[0])?;
-            put64(p, a[1], base)?;
-            Ok(entry)
-        }
+        "RtlLookupFunctionEntry" => rtl_lookup_function_entry_dispatch(p, f, a[0], a[1]),
         "RtlVirtualUnwind" => {
             let ctx_ptr = arg(p, f, 4)?;
             let handler_data = arg(p, f, 5)?;
             let est_frame = arg(p, f, 6)?;
-            rtl_virtual_unwind(p, a[1], a[2], a[3], ctx_ptr, handler_data, est_frame)
+            rtl_virtual_unwind(p, a[0], a[1], a[2], a[3], ctx_ptr, handler_data, est_frame)
+        }
+        "RtlAddFunctionTable" => {
+            let ok = with(p, |s| dyn_table_add(&mut s.dyn_func_tables, a[0], a[1] as u32, a[2]));
+            Ok(if ok { 1 } else { 0 })
+        }
+        "RtlDeleteFunctionTable" => {
+            let ok = with(p, |s| dyn_table_delete(&mut s.dyn_func_tables, &mut s.dyn_func_callbacks, a[0]));
+            Ok(if ok { 1 } else { 0 })
+        }
+        "RtlInstallFunctionTableCallback" => {
+            let context = arg(p, f, 4)?;
+            let ok = with(p, |s| dyn_callback_install(&mut s.dyn_func_callbacks, a[0], a[1], a[2] as u32 as u64, a[3], context));
+            Ok(if ok { 1 } else { 0 })
         }
         "AddVectoredExceptionHandler" => {
-            if a[1] == 0 { return Ok(0); }
-            let h = with(p, |s| {
-                let id = s.next_veh; s.next_veh = id.wrapping_add(1).max(1);
-                if a[0] != 0 { s.veh_handlers.insert(0, (id, a[1])); } else { s.veh_handlers.push((id, a[1])); }
-                id
-            });
-            Ok(h)
+            Ok(with(p, |s| vectored_add(&mut s.veh_handlers, &mut s.next_veh, a[0] != 0, a[1])))
         }
         "RemoveVectoredExceptionHandler" => {
-            let removed = with(p, |s| {
-                let before = s.veh_handlers.len();
-                s.veh_handlers.retain(|(id, _)| *id != a[0]);
-                s.veh_handlers.len() != before
-            });
-            Ok(if removed { 1 } else { 0 })
+            Ok(if with(p, |s| vectored_remove(&mut s.veh_handlers, a[0])) { 1 } else { 0 })
+        }
+        "AddVectoredContinueHandler" => {
+            Ok(with(p, |s| vectored_add(&mut s.vch_handlers, &mut s.next_vch, a[0] != 0, a[1])))
+        }
+        "RemoveVectoredContinueHandler" => {
+            Ok(if with(p, |s| vectored_remove(&mut s.vch_handlers, a[0])) { 1 } else { 0 })
         }
         "RegOpenKeyExW" | "RegOpenKeyExA" => {
             reg_ensure_loaded(p);
@@ -8171,5 +8407,78 @@ mod tests {
         assert_eq!(dwm_default_attr(14), Some(0u32.to_le_bytes()));
         assert_eq!(dwm_default_attr(20), Some(0u32.to_le_bytes()));
         assert_eq!(dwm_default_attr(999), None);
+    }
+
+    #[test]
+    fn wave15_veh_vch_and_unwind_exports_registered() {
+        for name in [
+            "AddVectoredExceptionHandler",
+            "RemoveVectoredExceptionHandler",
+            "AddVectoredContinueHandler",
+            "RemoveVectoredContinueHandler",
+            "RtlCaptureContext",
+            "RtlRestoreContext",
+            "RtlLookupFunctionEntry",
+            "RtlVirtualUnwind",
+            "RtlAddFunctionTable",
+            "RtlDeleteFunctionTable",
+            "RtlInstallFunctionTableCallback",
+            "SetUnhandledExceptionFilter",
+            "UnhandledExceptionFilter",
+        ] {
+            assert!(implemented("kernel32", name), "missing kernel32!{name}");
+        }
+    }
+
+    #[test]
+    fn wave15_vectored_handler_lists_and_dyn_function_tables() {
+        let mut veh = Vec::new();
+        let mut next = 1u64;
+        assert_eq!(vectored_add(&mut veh, &mut next, false, 0), 0);
+        let h1 = vectored_add(&mut veh, &mut next, false, 0x1000);
+        let h2 = vectored_add(&mut veh, &mut next, false, 0x2000);
+        let h3 = vectored_add(&mut veh, &mut next, true, 0x3000);
+        assert_eq!(veh, vec![(h3, 0x3000), (h1, 0x1000), (h2, 0x2000)]);
+        assert!(vectored_remove(&mut veh, h1));
+        assert!(!vectored_remove(&mut veh, h1));
+        assert_eq!(veh, vec![(h3, 0x3000), (h2, 0x2000)]);
+
+        let mut tables = Vec::new();
+        let mut cbs = Vec::new();
+        assert!(!dyn_table_add(&mut tables, 0, 1, 0x4000_0000));
+        assert!(!dyn_table_add(&mut tables, 0x5000, 0, 0x4000_0000));
+        assert!(dyn_table_add(&mut tables, 0x5000, 2, 0x4000_0000));
+        assert!(dyn_callback_install(&mut cbs, 0x6003, 0x7000_0000, 0x1000, 0x8000, 0x9000));
+        assert!(!dyn_callback_install(&mut cbs, 0x6007, 0x7000_0000, 0, 0x8000, 0));
+        assert!(dyn_table_delete(&mut tables, &mut cbs, 0x5000));
+        assert!(tables.is_empty());
+        assert!(dyn_table_delete(&mut tables, &mut cbs, 0x6003));
+        assert!(cbs.is_empty());
+        assert!(!dyn_table_delete(&mut tables, &mut cbs, 0x6003));
+    }
+
+    #[test]
+    fn wave15_context_capture_restore_and_runtime_function_lookup() {
+        let mut regs = [0u64; 16];
+        for (i, slot) in regs.iter_mut().enumerate() {
+            *slot = 0x1000 + i as u64;
+        }
+        let ctx = build_captured_context(&regs, 0x14000_1234, 0x246, 0x33, 0x2B);
+        assert_eq!(ctx.len(), 0x4D0);
+        let (out_regs, rip, eflags) = context_read_regs(&ctx).unwrap();
+        assert_eq!(out_regs, regs);
+        assert_eq!(rip, 0x14000_1234);
+        assert_eq!(eflags, 0x246);
+
+        let mut raw = Vec::new();
+        for (b, e, u) in [(0x100u32, 0x180u32, 0x1000u32), (0x200, 0x240, 0x1040)] {
+            raw.extend_from_slice(&b.to_le_bytes());
+            raw.extend_from_slice(&e.to_le_bytes());
+            raw.extend_from_slice(&u.to_le_bytes());
+        }
+        assert_eq!(runtime_function_lookup_slice(&raw, 0x14000_0000, 0x2000_0000, 0x14000_0100), Some(0x2000_0000));
+        assert_eq!(runtime_function_lookup_slice(&raw, 0x14000_0000, 0x2000_0000, 0x14000_0220), Some(0x2000_000C));
+        assert_eq!(runtime_function_lookup_slice(&raw, 0x14000_0000, 0x2000_0000, 0x14000_0180), None);
+        assert_eq!(runtime_function_lookup_slice(&raw, 0x14000_0000, 0x2000_0000, 0x13FF0_0000), None);
     }
 }

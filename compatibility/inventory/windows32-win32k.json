@@ -803,5 +803,350 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_MOVEWINDOW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "MoveWindow",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(MoveWindow/24)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_SETWINDOWPOS",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "SetWindowPos",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SetWindowPos/28)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_POSTMESSAGEA",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "PostMessageA",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(PostMessageA/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_POSTMESSAGEW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "PostMessageW",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(PostMessageW/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_SENDMESSAGEA",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "SendMessageA",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SendMessageA/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_SENDMESSAGEW",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "user32",
+    "symbol": "SendMessageW",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SendMessageW/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_CREATECOMPATIBLEDC",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "gdi32",
+    "symbol": "CreateCompatibleDC",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(CreateCompatibleDC/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_CREATECOMPATIBLEBITMAP",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "gdi32",
+    "symbol": "CreateCompatibleBitmap",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(CreateCompatibleBitmap/12)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_SELECTOBJECT",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "gdi32",
+    "symbol": "SelectObject",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SelectObject/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_BITBLT",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "gdi32",
+    "symbol": "BitBlt",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(BitBlt/36)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_DELETEDC",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "gdi32",
+    "symbol": "DeleteDC",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(DeleteDC/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_DELETEOBJECT",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "gdi32",
+    "symbol": "DeleteObject",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(DeleteObject/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_CREATESOLIDBRUSH",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "gdi32",
+    "symbol": "CreateSolidBrush",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(CreateSolidBrush/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_SETTEXTCOLOR",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "gdi32",
+    "symbol": "SetTextColor",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SetTextColor/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_W32K_SETBKMODE",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "gdi32",
+    "symbol": "SetBkMode",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/win_user.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SetBkMode/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]

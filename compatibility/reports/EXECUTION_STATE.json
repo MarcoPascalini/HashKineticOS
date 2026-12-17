@@ -1,10 +1,10 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.29",
-  "baseline_commit": "e54e794",
-  "previous_version": "0.1.28",
-  "previous_commit": "5e64b46",
-  "phase": "0_1_29_WAVE_14_VERIFIED_WITH_2_QEMU_FAILURES_AND_EXTERNAL_BLOCKERS",
+  "version": "0.1.30",
+  "baseline_commit": "PENDING_WAVE_15_COMMIT",
+  "previous_version": "0.1.29",
+  "previous_commit": "e54e794",
+  "phase": "0_1_30_WAVE_15_IN_PROGRESS_PENDING_FULL_SUITE_VERIFICATION",
   "verified_baseline_checks": {
     "baseline_version": "0.1.29",
     "kernel_host_unit_tests": {"passed": 699, "failed": 0, "ignored": 2},
@@ -27,34 +27,38 @@
     },
     "performance_tests": {"status": "PASSED_AT_0_1_29", "host_cargo_ms": 56639, "qemu_suites": 22, "qemu_total_ms": 5498806},
     "inventory_summary": {
-      "version": "0.1.29",
+      "version": "0.1.30",
       "inventory_files": 19,
-      "total_records": 1565,
+      "total_records": 1566,
       "release_blockers": 8,
       "tickets": 27,
       "generator_exit_code": 0,
       "IMPLEMENTED_VERIFIED": 0
     }
   },
-  "wave14_scope": {
-    "version": "0.1.29",
+  "wave15_scope": {
+    "version": "0.1.30",
     "items": [
-      "QEMU integration runner (compatibility/run-integration-tests.ps1) expanded from 20 to 22 suites by adding test-kernel-panic.ps1 and test-native-ext4-gate.ps1 (both with no_build = $false)",
-      "compatibility/generate-inventory.ps1 updated to scan Wave 14 Win64 dbghelp/secur32/dnsapi/dwmapi/uxtheme exports, Win32 dwmapi/uxtheme/secur32/dbghelp thunks, and Linux sched_getaffinity (204/242), sched_setaffinity (203/241), prlimit64 (302/340), getrusage (98/77), and splice (275/313) syscalls (exits 0, 1565 records)",
-      "Wave 14 kernel/ABI implementation: Win64 dbghelp/secur32/dnsapi/dwmapi/uxtheme (kernel/src/windows.rs, kernel/src/windows_exports.rs); Win32 dwmapi/uxtheme/secur32/dbghelp thunks (kernel/src/windows32.rs); Linux sched_getaffinity, sched_setaffinity, prlimit64, getrusage, and splice (kernel/src/linux.rs); Wave 14 ABI layout tests (kernel/src/pure/abi_verify.rs)"
+      "QEMU regression fixes: test-userspace memtest 10-page recovery fix (kernel/src/mm/vmm.rs, user/src/bin/memtest.rs) and self-contained 22-suite gating in compatibility/run-integration-tests.ps1",
+      "Wave 15 Win64 VEH/VCH & x64 unwind support (kernel/src/windows.rs, kernel/src/windows_exports.rs): Add/RemoveVectoredExceptionHandler, Add/RemoveVectoredContinueHandler, RtlCaptureContext, RtlRestoreContext, RtlLookupFunctionEntry, RtlVirtualUnwind, RtlAdd/DeleteFunctionTable, RtlInstallFunctionTableCallback, SetUnhandledExceptionFilter, UnhandledExceptionFilter",
+      "Wave 15 Win32 (WOW64) collided SEH unwind & win32k GUI parity (kernel/src/windows32.rs)",
+      "Wave 15 Linux glibc ld.so startup syscalls (kernel/src/linux.rs): rseq, pread64/pwrite64, mprotect, arch_prctl, set_tid_address, set_robust_list, get_robust_list, clone3, faccessat2",
+      "Wave 15 ABI layout tests (kernel/src/pure/abi_verify.rs): RUNTIME_FUNCTION (12B), UNWIND_INFO (4B), EXCEPTION_RECORD32 (80B) / EXCEPTION_RECORD64 (152B), EXCEPTION_POINTERS32 (8B) / EXCEPTION_POINTERS64 (16B), struct clone_args (88B), struct robust_list_head (24B/12B), struct rseq (32B, align 32) — verified 20/20 passed",
+      "compatibility/generate-inventory.ps1 updated for Wave 15 Win64 VEH/unwind exports, Win32 win32k/SEH thunks, and Linux ld.so syscalls (exits 0, 1566 records)"
     ],
-    "verification_status": "VERIFIED_HOST_80_ABI_87_CONFORMANCE_27_REGRESSION_699_KTEST_QEMU_20_OF_22"
+    "abi_verify_unit_tests": {"passed": 20, "failed": 0, "ignored": 0},
+    "verification_status": "ABI_VERIFY_20_OF_20_INVENTORY_1566_RECORDS_FULL_SUITE_PENDING"
   },
   "open_blockers": ["BLK-004", "BLK-005", "BLK-006", "BLK-007", "BLK-008"],
   "compatibility_gates": {
-    "abi_tests": "PASSED_HOST_UNIT_AT_0_1_29 (80/80 across 8/8 suites)",
-    "conformance_tests": "PASSED_HOST_UNIT_AT_0_1_29 (87/87 across 8/8 suites)",
-    "regression_tests": "PASSED_HOST_UNIT_AT_0_1_29 (27/27 across 2/2 suites)",
-    "integration_tests": "FAILED_20_OF_22_QEMU_SUITES_AT_0_1_29 (test-userspace memtest 2043/2053; test-native-ext4-gate missing HKOS_MKE2FS)",
+    "abi_tests": "WAVE_15_ABI_VERIFY_20_OF_20 (full 8-suite re-run pending at 0.1.30; 0.1.29 baseline 80/80)",
+    "conformance_tests": "PENDING_0_1_30_RERUN (0.1.29 baseline 87/87 across 8/8 suites)",
+    "regression_tests": "PENDING_0_1_30_RERUN (0.1.29 baseline 27/27 across 2/2 suites)",
+    "integration_tests": "PENDING_0_1_30_RERUN (0.1.29 baseline 20/22 QEMU suites)",
     "application_matrix": "UNVERIFIED_EXTERNAL_APPS (BLK-008)",
     "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD (BLK-004)",
     "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED (BLK-006, BLK-007)",
     "dotnet_runtime": "BLOCKED_EXTERNAL_NO_CORECLR_PAL (BLK-005)",
-    "performance_benchmarks": "PASSED_AT_0_1_29 (host_cargo_ms=56639, qemu_suites=22, qemu_total_ms=5498806); UNMEASURED_FOR_FOREIGN_WORKLOADS"
+    "performance_benchmarks": "PENDING_0_1_30_RERUN (0.1.29 baseline PASSED host_cargo_ms=56639, qemu_total_ms=5498806); UNMEASURED_FOR_FOREIGN_WORKLOADS"
   }
 }

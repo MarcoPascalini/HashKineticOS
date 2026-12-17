@@ -115,6 +115,29 @@
     "real_world_verified": false
   },
   {
+    "id": "WOW64_SEH32_COLLIDEDUNWIND",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "SEH32_CollidedUnwind",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::SehCollidedUnwind"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WOW64_WOW64TRANSITION_32TO64",
     "platform": "windows",
     "architecture": "wow64",
@@ -267,6 +290,75 @@
     ],
     "implementation_symbols": [
       "windows32::APIS(RaiseException/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_SETUNHANDLEDEXCEPTIONFILTER",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "SetUnhandledExceptionFilter",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(SetUnhandledExceptionFilter/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_ADDVECTOREDEXCEPTIONHANDLER",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "AddVectoredExceptionHandler",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(AddVectoredExceptionHandler/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WOW64_REMOVEVECTOREDEXCEPTIONHANDLER",
+    "platform": "windows",
+    "architecture": "wow64",
+    "module": "wow64",
+    "symbol": "RemoveVectoredExceptionHandler",
+    "symbol_type": "wow64_thunk",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs",
+      "kernel/src/pure/pe.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(RemoveVectoredExceptionHandler/4)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

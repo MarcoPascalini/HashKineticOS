@@ -1,26 +1,24 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
-# HashKineticOS 0.1.29 Compatibility Release Report (Wave 14)
+# HashKineticOS 0.1.30 Compatibility Release Report (Wave 15)
 
-**Baseline:** `0.1.29` Wave 14 (`e54e794`, `master`; previous baseline `0.1.28` Wave 13 at `5e64b46`)  
-**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Wave 14 (`0.1.29`) passed all host unit, ABI, conformance, regression, and performance checks, and `20/22` QEMU integration suites (`test-userspace` failed at `memtest` 2043/2053 page recovery; `test-native-ext4-gate` failed on missing `HKOS_MKE2FS` env var), while `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
+**Target:** `0.1.30` Wave 15 (in-progress integration; previous verified full-suite baseline `0.1.29` Wave 14 at `e54e794`)  
+**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Wave 15 (`0.1.30`) ABI layout verification (`abi_verify` `20/20`) and inventory generation (`1,566` records, exit `0`) passed; full-suite host, conformance, regression, and QEMU integration re-verification for `0.1.30` is pending, while `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
 
-## 1. Observed Checks (`0.1.29` at `e54e794`)
+## 1. Observed Checks
 
-- **Tracked Inventory (`compatibility/generate-inventory.ps1`):** `exit 0`, `1,565` records across `19` inventory files (`windows32-api.json` `225`, `windows64-api.json` `612`, `linux32-syscalls.json` `15`, `linux64-syscalls.json` `216`; `0` `IMPLEMENTED_VERIFIED`).
-- **Rust Host & Kernel Checks:** `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0129-ktest` (`699 passed, 0 failed, 2 ignored`), `cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0129-final-kcheck` (exit `0`), `python tools/gen-win-exports.py --check` (`exports up to date`).
-- **Compatibility Test Suites:** `ABI_REPORT.json` (`80/80`, `8/8` suites), `CONFORMANCE_REPORT.json` (`87/87`, `8/8` suites), `REGRESSION_REPORT.json` (`27/27`, `2/2` suites).
-- **QEMU Integration (`compatibility/run-integration-tests.ps1`):** `22` suites run: `20` passed, `2` failed, `0` skipped (`INTEGRATION_REPORT.json` `FAILED`, exit `1`). `test-kernel-panic.ps1` passed; `test-userspace.ps1` failed in `memtest` (`2043` of `2053` pages recovered after `munmap` -> `HKOS_USER_MEMORY_ERROR`); `test-native-ext4-gate.ps1` failed in fixture generation (`KeyError: 'HKOS_MKE2FS'`).
-- **Performance Suite (`PERFORMANCE_REPORT.json`):** `PASSED` (`host_cargo_ms=56639`, `dx_compat::` `11/11`, `qemu_suites=22`, `qemu_total_ms=5498806`, `source_status=FAILED`).
+- **Wave 15 Tracked Inventory (`compatibility/generate-inventory.ps1` at `0.1.30`):** `exit 0`, `1,566` records across `19` inventory files (`windows32-api.json` `225`, `windows64-api.json` `612`, `windows32-win32k.json` `35`, `windows64-win32k.json` `162`, `windows-wow64-api.json` `13`, `linux32-syscalls.json` `15`, `linux64-syscalls.json` `216`; `0` `IMPLEMENTED_VERIFIED`).
+- **Wave 15 ABI Layout Unit Tests (`0.1.30`):** `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/w15-abi abi_verify` (`20 passed, 0 failed, 0 ignored`).
+- **Previous Full-Suite Baseline (`0.1.29` at `e54e794`):** `699` kernel host unit tests passed, `cargo check --target x86_64-unknown-none` exited `0`, `ABI_REPORT.json` `80/80`, `CONFORMANCE_REPORT.json` `87/87`, `REGRESSION_REPORT.json` `27/27`, `run-integration-tests.ps1` `20/22` (`test-userspace` `memtest` 2043/2053; `test-native-ext4-gate` missing `HKOS_MKE2FS`).
 
-## 2. Wave 14 (`0.1.29`) Scope
+## 2. Wave 15 (`0.1.30`) Scope
 
-- **22-Suite QEMU Integration (`compatibility/run-integration-tests.ps1`):** Expanded from `20` to `22` suites by adding `test-kernel-panic.ps1` and `test-native-ext4-gate.ps1`.
-- **Wave 14 Inventory Scanning (`compatibility/generate-inventory.ps1`):** Added scanning/module classification for Wave 14 Win64 `dbghelp`/`secur32`/`dnsapi`/`dwmapi`/`uxtheme` exports, Win32 `dwmapi`/`uxtheme`/`secur32`/`dbghelp` thunks, and Linux `sched_getaffinity` (`204`/`242`), `sched_setaffinity` (`203`/`241`), `prlimit64` (`302`/`340`), `getrusage` (`98`/`77`), and `splice` (`275`/`313`) syscalls.
-- **Wave 14 Kernel & ABI Implementation (`0.1.29`):**
-  - **Win64 (`windows.rs` / `windows_exports.rs`):** `dbghelp` (`SymInitialize`, `SymCleanup`, `SymSetOptions`, `SymGetOptions`, `SymFromAddr`, `MiniDumpWriteDump`), `secur32` (`GetUserNameExA/W`), `dnsapi` (`DnsQuery_A/W`, `DnsRecordListFree`), `dwmapi` (`DwmIsCompositionEnabled`, `DwmGetWindowAttribute`, `DwmSetWindowAttribute`, `DwmFlush`), and `uxtheme` (`IsThemeActive`, `IsAppThemed`, `OpenThemeData`, `CloseThemeData`, `SetWindowTheme`).
-  - **Win32 / WOW64 (`windows32.rs`):** `dwmapi`, `uxtheme`, `secur32`, and `dbghelp` thunks (`is_builtin_dll` updated).
-  - **Linux ABI (`linux.rs`):** `sched_getaffinity` (`204`/`242`), `sched_setaffinity` (`203`/`241`), `prlimit64` (`302`/`340`), `getrusage` (`98`/`77`), and `splice` (`275`/`313`).
-  - **ABI Layout Tests (`pure/abi_verify.rs`):** `SYMBOL_INFO`, `DNS_RECORDW`, `MARGINS`, `struct rusage`, `struct rlimit64`, and `cpu_set_t`.
+- **QEMU Regression & Self-Contained Suite Fixes:** `test-userspace` `memtest` 10-page recovery fix (`kernel/src/mm/vmm.rs`, `user/src/bin/memtest.rs`) and self-contained 22-suite gating in `compatibility/run-integration-tests.ps1` (gating `test-native-ext4-gate.ps1` on `HKOS_MKE2FS`).
+- **Wave 15 Inventory Scanning (`compatibility/generate-inventory.ps1`):** Added scanning/module classification for Wave 15 Win64 VEH/unwind exports, Win32 `win32k`/SEH thunks, and Linux `ld.so` syscalls (`rseq`, `clone3`, `set_robust_list`, `get_robust_list`, `faccessat2`, `arch_prctl`, `set_tid_address`, `pread64`/`pwrite64`, `mprotect`).
+- **Wave 15 Kernel & ABI Implementation (`0.1.30`):**
+  - **Win64 (`windows.rs` / `windows_exports.rs`):** VEH/VCH (`AddVectoredExceptionHandler`, `RemoveVectoredExceptionHandler`, `AddVectoredContinueHandler`, `RemoveVectoredContinueHandler`), x64 unwind (`RtlCaptureContext`, `RtlRestoreContext`, `RtlLookupFunctionEntry`, `RtlVirtualUnwind`, `RtlAddFunctionTable`, `RtlDeleteFunctionTable`, `RtlInstallFunctionTableCallback`, `RtlUnwindEx`), and `SetUnhandledExceptionFilter` / `UnhandledExceptionFilter`.
+  - **Win32 / WOW64 (`windows32.rs`):** 32-bit collided SEH unwind (`EH_COLLIDED_UNWIND` / `EH_UNWINDING`), 32-bit VEH/SEH thunks, and expanded `user32`/`gdi32` GUI parity.
+  - **Linux ABI (`linux.rs`):** `glibc ld.so` startup syscalls (`rseq` `334`/`386`, `clone3` `435`, `set_robust_list` `273`/`311`, `get_robust_list` `274`/`312`, `faccessat2` `439`, `arch_prctl` `158`, `set_tid_address` `218`/`258`, `pread64`/`pwrite64`, `mprotect`).
+  - **ABI Layout Tests (`pure/abi_verify.rs`):** `RUNTIME_FUNCTION` (`12B`), `UNWIND_INFO` (`4B`), `EXCEPTION_RECORD32` (`80B`) / `EXCEPTION_RECORD64` (`152B`), `EXCEPTION_POINTERS32` (`8B`) / `EXCEPTION_POINTERS64` (`16B`), `struct clone_args` (`88B`), `struct robust_list_head` (`24B`/`12B`), and `struct rseq` (`32B`, align `32`).
 
 ## 3. What Is NOT Verified (Genuine External & Architectural Blockers)
 
@@ -32,6 +30,6 @@
 
 ## 4. Next Steps
 
-1. Investigate `test-userspace.ps1` `memtest` page recovery (`2043` of `2053` recovered after `munmap` with `HKOS_HUGE_2M_PROMOTED`) and run `test-native-ext4-gate.ps1` with `HKOS_MKE2FS`/`HKOS_DEBUGFS`/`HKOS_E2FSCK` configured.
+1. Complete Wave 15 (`0.1.30`) full-suite host, ABI, conformance, regression, and `22/22` QEMU integration verification (including `test-userspace` `memtest`).
 2. Build and execute real guest ABI and unmodified third-party app fixtures in QEMU (`BLK-008`) to move tracked inventory items from `IMPLEMENTED_PARTIAL` to `IMPLEMENTED_VERIFIED`.
 3. Keep `BLK-004`–`BLK-007` explicitly gated until CoreCLR PAL, Vulkan/3D ICD, IOMMU driver host, and bare-metal hardware qualification are implemented and tested.

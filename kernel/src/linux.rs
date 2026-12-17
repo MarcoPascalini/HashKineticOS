@@ -15,7 +15,8 @@ use hkos_kernel::linux_abi::{self as abi, at};
 
 const E2BIG: i64 = -7; const EACCES: i64 = -13; const EXDEV: i64 = -18; const ENODEV: i64 = -19; const ENOTTY: i64 = -25; const ESPIPE: i64 = -29; const ERANGE: i64 = -34; const ENODATA: i64 = -61;
 const RESOLVE_NO_SYMLINKS: u64 = 0x04; const RESOLVE_BENEATH: u64 = 0x08; const RESOLVE_IN_ROOT: u64 = 0x10;
-const AT_FDCWD: i64 = -100; const AT_EMPTY_PATH: u64 = 0x1000;
+const AT_FDCWD: i64 = -100; const AT_EMPTY_PATH: u64 = 0x1000; const AT_EACCESS: u64 = 0x200;
+const ARCH_SET_GS: u64 = 0x1001; const ARCH_SET_FS: u64 = 0x1002; const ARCH_GET_FS: u64 = 0x1003; const ARCH_GET_GS: u64 = 0x1004; const ARCH_CET_STATUS: u64 = 0x3001;
 const STACK_SIZE: u64 = 8 << 20;
 const MAX_IO: u64 = 1 << 20;
 
@@ -613,19 +614,19 @@ pub fn spawn32(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Resul
 fn translate_i386_syscall(nr: u32) -> Option<u64> {
     Some(match nr {
         1 => 60, 3 => 0, 4 => 1, 6 => 3, 11 => 59, 20 => 39, 24 => 102, 41 => 32, 42 => 22,
-        47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 143 => 73, 158 => 24, 168 => 7,
+        47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 125 => 10, 143 => 73, 158 => 24, 168 => 7,
         172 => 157,
         199 => 102, 200 => 104, 201 => 107, 202 => 108, 220 => 217, 221 => 72,
         224 => 186, 226..=237 => (nr - 38) as u64, 238 => 200, 241 => 203, 242 => 204, 252 => 231, 258 => 218, 270 => 234,
-        291 => 253, 292 => 254, 293 => 255, 295 => 257, 313 => 275,
+        291 => 253, 292 => 254, 293 => 255, 295 => 257, 305 => 267, 313 => 275,
         322 => 283, 323 => 284, 327 => 289, 328 => 290, 331 => 293, 332 => 294,
         337 => 299, 340 => 302, 345 => 307,
         354 => 317, 355 => 318, 356 => 319,
         359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50, 364 => 288,
         365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44, 370 => 46,
         371 => 45, 372 => 47, 373 => 48, 377 => 326,
-        383 => 332, 403 => 228, 407 => 230, 413 => 270, 414 => 271, 422 => 202,
-        424 => 424, 434 => 434, 436 => 436, 437 => 437,
+        383 => 332, 386 => 334, 403 => 228, 407 => 230, 413 => 270, 414 => 271, 422 => 202,
+        424 => 424, 434 => 434, 435 => 435, 436 => 436, 437 => 437, 439 => 439,
         _ => return None,
     })
 }
@@ -661,6 +662,14 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
             copy_out(&p, a3, &(np as u64).to_le_bytes())?;
             *pos = np as usize;
             return Ok(0);
+        }
+        180 => { // pread64(fd, buf, count, pos_lo, pos_hi)
+            let p = process::current().ok_or(-3)?;
+            return pread64_impl(&p, a0, a1, a2, (a4 << 32) | a3);
+        }
+        181 => { // pwrite64(fd, buf, count, pos_lo, pos_hi)
+            let p = process::current().ok_or(-3)?;
+            return pwrite64_impl(&p, a0, a1, a2, (a4 << 32) | a3);
         }
         192 => { // mmap2(addr, len, prot, flags, fd, pgoff)
             let p = process::current().ok_or(-3)?;
@@ -698,6 +707,14 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
         272 => { // fadvise64_64(fd, offset_lo, offset_hi, len_lo, len_hi, advice)
             let p = process::current().ok_or(-3)?;
             return fadvise64_impl(&p, a0, (a2 << 32) | a1, (a4 << 32) | a3, a5);
+        }
+        311 => { // set_robust_list(head, len) - 12B i386 struct robust_list_head
+            let p = process::current().ok_or(-3)?;
+            return set_robust_list_impl(&p, a0, a1, true);
+        }
+        312 => { // get_robust_list(pid, head_ptr, len_ptr) - 32-bit pointers/size
+            let p = process::current().ok_or(-3)?;
+            return get_robust_list_impl(&p, a0, a1, a2, true);
         }
         243 => { // set_thread_area(struct user_desc *u_info)
             let p = process::current().ok_or(-3)?;
@@ -991,6 +1008,74 @@ fn console_stat() -> [u8; 144] { abi::object_stat(abi::ObjectStatKind::Console) 
 fn pread(file: &OpenFile, off: u64, len: usize) -> Result<Vec<u8>, i64> {
     file.node.ensure_loaded().map_err(|e| e.errno())?;
     match &file.node.kind { Kind::File(d) => { let d = d.lock(); let s = (off as usize).min(d.len()); let e = s.saturating_add(len).min(d.len()); Ok(d[s..e].to_vec()) }, Kind::Dir(_) => Err(-21) }
+}
+fn pread64_impl(p: &Process, fd: u64, buf: u64, count: u64, off: u64) -> Result<u64, i64> {
+    if off > i64::MAX as u64 { return Err(EINVAL); }
+    let h = p.handles.lock().get(fd, RIGHT_READ).map_err(|_| EBADF)?;
+    let Object::File(file) = h.obj else { return Err(ESPIPE); };
+    let d = pread(&file, off, count.min(MAX_IO) as usize)?;
+    copy_out(p, buf, &d)?;
+    Ok(d.len() as u64)
+}
+fn pwrite64_impl(p: &Process, fd: u64, buf: u64, count: u64, off: u64) -> Result<u64, i64> {
+    if off > i64::MAX as u64 { return Err(EINVAL); }
+    let h = p.handles.lock().get(fd, RIGHT_WRITE).map_err(|_| EBADF)?;
+    let Object::File(file) = h.obj else { return Err(ESPIPE); };
+    if !file.writable { return Err(EBADF); }
+    let len = count.min(MAX_IO);
+    if len == 0 { return Ok(0); }
+    off.checked_add(len).filter(|v| *v <= (1u64 << 34)).ok_or(-27i64)?;
+    let data = copy_in(p, buf, len)?;
+    // A private open-file cursor shares the node, quota and page-cache machinery.
+    let positional = OpenFile { node: file.node.clone(), pos: crate::sync::SpinLock::new(off as usize), writable: true, path: file.path.clone(), caller_uid: file.caller_uid };
+    positional.write(&data).map(|n| n as u64).map_err(|e| e.errno())
+}
+fn mprotect_validate(addr: u64, len: u64, prot: u64) -> Result<Option<(u64, u8)>, i64> {
+    if prot & !7 != 0 { return Err(EINVAL); }
+    let pr = prot as u8;
+    if pr & PROT_W != 0 && pr & PROT_X != 0 { return Err(EACCES); }
+    if addr % 4096 != 0 { return Err(EINVAL); }
+    if len == 0 { return Ok(None); }
+    let aligned = len.checked_add(4095).ok_or(EINVAL)? & !4095;
+    Ok(Some((aligned, pr)))
+}
+fn arch_prctl_validate(code: u64, arg: u64) -> Result<(), i64> {
+    match code {
+        ARCH_SET_GS | ARCH_SET_FS => Ok(()),
+        ARCH_GET_FS | ARCH_GET_GS => if arg == 0 { Err(EFAULT) } else { Ok(()) },
+        ARCH_CET_STATUS => Err(EINVAL),
+        _ => Err(EINVAL),
+    }
+}
+fn set_robust_list_state(state: &mut State, tid: u64, head: u64, len: u64, compat32: bool) -> Result<u64, i64> {
+    let expected = if compat32 { 12 } else { 24 };
+    if len != expected { return Err(EINVAL); }
+    state.robust_lists.retain(|e| e.0 != tid);
+    if head != 0 { state.robust_lists.push((tid, head)); }
+    Ok(0)
+}
+fn get_robust_list_head(state: &State, tid: u64) -> u64 {
+    state.robust_lists.iter().find(|e| e.0 == tid).map_or(0, |e| e.1)
+}
+fn set_robust_list_impl(p: &Process, head: u64, len: u64, compat32: bool) -> Result<u64, i64> {
+    let tid = sched::current_tid();
+    with(p, |s| set_robust_list_state(s, tid, head, len, compat32))
+}
+fn get_robust_list_impl(p: &Process, pid_arg: u64, head_ptr: u64, len_ptr: u64, compat32: bool) -> Result<u64, i64> {
+    let requested = pid_arg as i32; // Linux pid_t is signed 32-bit.
+    if requested < 0 { return Err(-3); }
+    let tid = if requested == 0 { sched::current_tid() } else { requested as u64 };
+    if sched::live_thread_owner(tid) != Some(p.pid) { return Err(-3); }
+    let head = with(p, |s| get_robust_list_head(s, tid));
+    if len_ptr == 0 || head_ptr == 0 { return Err(EFAULT); }
+    if compat32 {
+        copy_out(p, len_ptr, &12u32.to_le_bytes())?;
+        copy_out(p, head_ptr, &(head as u32).to_le_bytes())?;
+    } else {
+        copy_out(p, len_ptr, &24u64.to_le_bytes())?;
+        copy_out(p, head_ptr, &head.to_le_bytes())?;
+    }
+    Ok(0)
 }
 pub(crate) fn timespec_ms(p: &Process, ptr: u64) -> Result<u64, i64> {
     let b = copy_in(p, ptr, 16)?; let s = u64::from_le_bytes(b[..8].try_into().unwrap()); let ns = u64::from_le_bytes(b[8..].try_into().unwrap());
@@ -1420,7 +1505,12 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let np = base.checked_add(a1 as i64).filter(|v| *v >= 0).ok_or(EINVAL)?; *pos = np as usize; Ok(np as u64)
         }
         9 => mmap(&p, a0, a1, a2, a3, a4, a5),
-        10 => { if a2 & !7 != 0 { return Err(EINVAL); } let pr = a2 as u8; if pr & PROT_W != 0 && pr & PROT_X != 0 { return Err(EACCES); } if a0 % 4096 != 0 { return Err(EINVAL); } if a1 == 0 { return Ok(0); } p.space.lock().protect(a0, a1.checked_add(4095).ok_or(EINVAL)? & !4095, pr)?; Ok(0) }
+        10 => {
+            if let Some((len, pr)) = mprotect_validate(a0, a1, a2)? {
+                p.space.lock().protect(a0, len, pr)?;
+            }
+            Ok(0)
+        }
         11 => { if a0 % 4096 != 0 || a1 == 0 { return Err(EINVAL); } if p.space.lock().unmap(a0, a1.checked_add(4095).ok_or(EINVAL)? & !4095)? { crate::arch::smp::shootdown(); } Ok(0) }
         12 => { // brk
             let (start, cur) = with(&p, |s| (s.brk_start, s.brk));
@@ -1494,21 +1584,8 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             Ok(0)
         }
         16 => ioctl(&p, a0 as u32 as u64, a1 as u32 as u64, a2),
-        17 => { if a3 > i64::MAX as u64 { return Err(EINVAL); } let h = p.handles.lock().get(a0, RIGHT_READ).map_err(|_| EBADF)?; let Object::File(file) = h.obj else { return Err(ESPIPE) }; let d = pread(&file, a3, a2.min(MAX_IO) as usize)?; copy_out(&p, a1, &d)?; Ok(d.len() as u64) }
-        18 => { // pwrite64: positional write without changing the shared file offset.
-            if a3 > i64::MAX as u64 { return Err(EINVAL); }
-            let h = p.handles.lock().get(a0, RIGHT_WRITE).map_err(|_| EBADF)?;
-            let Object::File(file) = h.obj else { return Err(ESPIPE) };
-            if !file.writable { return Err(EBADF); }
-            let len = a2.min(MAX_IO);
-            if len == 0 { return Ok(0); }
-            a3.checked_add(len).filter(|v| *v <= (1u64 << 34)).ok_or(-27i64)?;
-
-            let data = copy_in(&p, a1, len)?;
-            // A private open-file cursor shares the node, quota and page-cache machinery.
-            let positional = OpenFile { node: file.node.clone(), pos: crate::sync::SpinLock::new(a3 as usize), writable: true, path: file.path.clone(), caller_uid: file.caller_uid };
-            positional.write(&data).map(|n| n as u64).map_err(|e| e.errno())
-        }
+        17 => pread64_impl(&p, a0 as u32 as u64, a1, a2, a3),
+        18 => pwrite64_impl(&p, a0 as u32 as u64, a1, a2, a3),
         19 | 20 => { // readv / writev
             if a2 > 1024 { return Err(EINVAL); }
             let right = if n == 20 { RIGHT_WRITE } else { RIGHT_READ };
@@ -1531,9 +1608,21 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             Ok(total)
         }
         21 => { let path = path_at(&p, AT_FDCWD as u64, a0)?; access(&p, &path, a1) }
-        269 | 439 => { // faccessat / faccessat2(AT_SYMLINK_NOFOLLOW | AT_EACCESS)
-            if n == 439 && a3 & !(AT_SYMLINK_NOFOLLOW | 0x200) != 0 { return Err(EINVAL); }
-            let path = if n == 439 && a3 & AT_SYMLINK_NOFOLLOW != 0 { path_at_nofollow(&p, a0, a1)? } else { path_at(&p, a0, a1)? };
+        269 | 439 => { // faccessat / faccessat2(AT_SYMLINK_NOFOLLOW | AT_EACCESS | AT_EMPTY_PATH)
+            if n == 439 && a3 & !(AT_SYMLINK_NOFOLLOW | AT_EACCESS | AT_EMPTY_PATH) != 0 { return Err(EINVAL); }
+            let path = if n == 439 && a3 & AT_EMPTY_PATH != 0 && user_cstr(&p, a1)?.is_empty() {
+                if a0 as i32 as i64 == AT_FDCWD { with(&p, |s| s.cwd.clone()) }
+                else {
+                    match p.handles.lock().get(a0 as u32 as u64, 0)?.obj {
+                        Object::File(f) => f.path.clone(),
+                        _ => return Err(EBADF),
+                    }
+                }
+            } else if n == 439 && a3 & AT_SYMLINK_NOFOLLOW != 0 {
+                path_at_nofollow(&p, a0, a1)?
+            } else {
+                path_at(&p, a0, a1)?
+            };
             access(&p, &path, a2)
         }
         24 => { sched::yield_now(); Ok(0) }
@@ -1679,7 +1768,16 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         79 => { let c = with(&p, |s| s.cwd.clone()); if (c.len() + 1) as u64 > a1 { return Err(ERANGE); } let mut b = c.into_bytes(); b.push(0); copy_out(&p, a0, &b)?; Ok(b.len() as u64) }
         80 => { let path = path_at(&p, AT_FDCWD as u64, a0)?; let n = lookup_node(&p, &path)?; if !n.is_dir() { return Err(ENOTDIR); } fs::access(&path, p.uid, p.gid, 1).map_err(|e| e.errno())?; with(&p, |s| s.cwd = path); Ok(0) }
         89 | 267 => { // readlink(at)
-            let path = if n == 89 { path_at_nofollow(&p, AT_FDCWD as u64, a0)? } else { path_at_nofollow(&p, a0, a1)? };
+            let path = if n == 89 {
+                path_at_nofollow(&p, AT_FDCWD as u64, a0)?
+            } else if user_cstr(&p, a1)?.is_empty() && a0 as i32 as i64 != AT_FDCWD {
+                match p.handles.lock().get(a0 as u32 as u64, 0)?.obj {
+                    Object::File(f) => f.path.clone(),
+                    _ => return Err(EBADF),
+                }
+            } else {
+                path_at_nofollow(&p, a0, a1)?
+            };
             let (buf, sz) = if n == 89 { (a1, a2) } else { (a2, a3) };
             if sz == 0 || sz > i32::MAX as u64 { return Err(EINVAL); }
             let t = if crate::linux_proc::is_proc(&path) { crate::linux_proc::link(&p, &path)? } else { lookup_node(&p, &path)?.link_target() };
@@ -1754,15 +1852,23 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             }
             Ok(0)
         }
-        158 => match a0 {
-            0x1001 => sched::set_user_gs_base(a1), // ARCH_SET_GS
-            0x1002 => sched::set_fs_base(a1), // ARCH_SET_FS
-            0x1003 | 0x1004 => { // ARCH_GET_FS / ARCH_GET_GS
-                if a1 == 0 { return Err(EFAULT); }
-                let reg = if a0 == 0x1003 { crate::arch::cpu::MSR_FS_BASE } else { crate::arch::cpu::MSR_KERNEL_GS_BASE };
-                let v = unsafe { crate::arch::cpu::rdmsr(reg) };
-                copy_out(&p, a1, &v.to_le_bytes())?; Ok(0)
-            }, _ => Err(EINVAL)
+        158 => {
+            arch_prctl_validate(a0, a1)?;
+            match a0 {
+                ARCH_SET_GS => sched::set_user_gs_base(a1),
+                ARCH_SET_FS => {
+                    let r = sched::set_fs_base(a1)?;
+                    with(&p, |s| s.tls_base = a1);
+                    Ok(r)
+                }
+                ARCH_GET_FS | ARCH_GET_GS => {
+                    let reg = if a0 == ARCH_GET_FS { crate::arch::cpu::MSR_FS_BASE } else { crate::arch::cpu::MSR_KERNEL_GS_BASE };
+                    let v = unsafe { crate::arch::cpu::rdmsr(reg) };
+                    copy_out(&p, a1, &v.to_le_bytes())?;
+                    Ok(0)
+                }
+                _ => Err(EINVAL),
+            }
         },
         202 => futex_impl(&p, a0, a1, a2, a3, a4, a5, false),
         140 | 141 => { // getpriority / setpriority: current thread, normal nice value only.
@@ -1860,20 +1966,8 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         }
         217 => getdents(&p, a0 as u32 as u64, a1, a2 as u32 as u64),
         218 => { let t = sched::current_tid(); with(&p, |s| { s.clear_tids.retain(|e| e.0 != t); if a0 != 0 { s.clear_tids.push((t, a0)); } }); Ok(t) }
-        273 => { // set_robust_list: x86-64 head is 24 bytes.
-            if a1 != 24 { return Err(EINVAL); }
-            let tid = sched::current_tid();
-            with(&p, |s| { s.robust_lists.retain(|e| e.0 != tid); if a0 != 0 { s.robust_lists.push((tid, a0)); } }); Ok(0)
-        }
-        274 => { // get_robust_list: restricted to threads in this process.
-            let requested = a0 as i32; // Linux pid_t is signed 32-bit.
-            if requested < 0 { return Err(-3); }
-            let tid = if requested == 0 { sched::current_tid() } else { requested as u64 };
-            if sched::live_thread_owner(tid) != Some(p.pid) { return Err(-3); }
-            let head = with(&p, |s| s.robust_lists.iter().find(|e| e.0 == tid).map_or(0, |e| e.1));
-            if a2 == 0 { return Err(EFAULT); }
-            copy_out(&p, a2, &24u64.to_le_bytes())?; if a1 == 0 { return Err(EFAULT); } copy_out(&p, a1, &head.to_le_bytes())?; Ok(0)
-        }
+        273 => set_robust_list_impl(&p, a0, a1, false),
+        274 => get_robust_list_impl(&p, a0, a1, a2, false),
         318 => { // getrandom (same entropy policy as native GETRANDOM)
             if a2 & !3 != 0 { return Err(EINVAL); }
             if a1 == 0 { return Ok(0); }
@@ -4440,6 +4534,62 @@ mod tests {
         assert_eq!(splice_validate(SpliceEndpoint::PipeWrite, None, file_rw, None, 0), Err(EBADF));
         assert_eq!(splice_validate(SpliceEndpoint::PipeRead, None, file_ro, None, 0), Err(EBADF));
         assert_eq!(splice_validate(SpliceEndpoint::PipeRead, None, SpliceEndpoint::PipeWrite, None, 0x100), Err(EINVAL));
+    }
+
+    #[test]
+    fn dispatch32_maps_wave15_ldso_syscalls() {
+        assert_eq!(translate_i386_syscall(125), Some(10));  // mprotect
+        assert_eq!(translate_i386_syscall(258), Some(218)); // set_tid_address
+        assert_eq!(translate_i386_syscall(305), Some(267)); // readlinkat
+        assert_eq!(translate_i386_syscall(386), Some(334)); // rseq
+        assert_eq!(translate_i386_syscall(435), Some(435)); // clone3
+        assert_eq!(translate_i386_syscall(439), Some(439)); // faccessat2
+    }
+
+    #[test]
+    fn mprotect_validates_relro_and_rx_transitions() {
+        // RELRO (PROT_R) and RX (PROT_R | PROT_X) and PROT_NONE
+        assert_eq!(mprotect_validate(0x10000, 1, PROT_R as u64), Ok(Some((4096, PROT_R))));
+        assert_eq!(mprotect_validate(0x10000, 4097, (PROT_R | PROT_X) as u64), Ok(Some((8192, PROT_R | PROT_X))));
+        assert_eq!(mprotect_validate(0x10000, 4096, 0), Ok(Some((4096, 0))));
+        assert_eq!(mprotect_validate(0x10000, 0, PROT_R as u64), Ok(None));
+        // W^X, unaligned address, invalid prot bits, and length overflow
+        assert_eq!(mprotect_validate(0x10000, 4096, (PROT_W | PROT_X) as u64), Err(EACCES));
+        assert_eq!(mprotect_validate(0x10001, 4096, PROT_R as u64), Err(EINVAL));
+        assert_eq!(mprotect_validate(0x10000, 4096, 0x8), Err(EINVAL));
+        assert_eq!(mprotect_validate(0x10000, u64::MAX, PROT_R as u64), Err(EINVAL));
+    }
+
+    #[test]
+    fn arch_prctl_validates_fs_gs_and_rejects_cet() {
+        assert_eq!(arch_prctl_validate(ARCH_SET_FS, 0x7000_0000), Ok(()));
+        assert_eq!(arch_prctl_validate(ARCH_SET_GS, 0x7000_1000), Ok(()));
+        assert_eq!(arch_prctl_validate(ARCH_GET_FS, 0x7000_2000), Ok(()));
+        assert_eq!(arch_prctl_validate(ARCH_GET_GS, 0x7000_2000), Ok(()));
+        assert_eq!(arch_prctl_validate(ARCH_GET_FS, 0), Err(EFAULT));
+        assert_eq!(arch_prctl_validate(ARCH_GET_GS, 0), Err(EFAULT));
+        assert_eq!(arch_prctl_validate(ARCH_CET_STATUS, 0x7000_2000), Err(EINVAL));
+        assert_eq!(arch_prctl_validate(0x9999, 0), Err(EINVAL));
+    }
+
+    #[test]
+    fn robust_list_per_thread_storage_64_and_32() {
+        let mut st = test_state();
+        assert_eq!(set_robust_list_state(&mut st, 10, 0x1000, 12, false), Err(EINVAL));
+        assert_eq!(set_robust_list_state(&mut st, 10, 0x1000, 24, true), Err(EINVAL));
+
+        assert_eq!(set_robust_list_state(&mut st, 10, 0x1000, 24, false), Ok(0));
+        assert_eq!(set_robust_list_state(&mut st, 11, 0x2000, 12, true), Ok(0));
+        assert_eq!(get_robust_list_head(&st, 10), 0x1000);
+        assert_eq!(get_robust_list_head(&st, 11), 0x2000);
+        assert_eq!(get_robust_list_head(&st, 12), 0);
+
+        // Replacing and clearing one thread leaves the other intact.
+        assert_eq!(set_robust_list_state(&mut st, 10, 0x3000, 24, false), Ok(0));
+        assert_eq!(get_robust_list_head(&st, 10), 0x3000);
+        assert_eq!(set_robust_list_state(&mut st, 10, 0, 24, false), Ok(0));
+        assert_eq!(get_robust_list_head(&st, 10), 0);
+        assert_eq!(get_robust_list_head(&st, 11), 0x2000);
     }
 }
 

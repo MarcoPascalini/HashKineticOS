@@ -8,7 +8,7 @@
     test-usb.ps1 -NoBuild, test-nics.ps1, test-fault.ps1, test-page-fault.ps1,
     test-network-tools.ps1 -NoBuild, test-double-fault.ps1, test-bad-boot-info.ps1,
     test-panic.ps1, test-kernel-fault.ps1, test-kernel-panic.ps1,
-    test-native-ext4-gate.ps1)
+    test-live-usb.ps1 (or test-native-ext4-gate.ps1 when e2fsprogs is available))
     when QEMU and build artifacts exist, capturing real pass/fail/exit codes into
     compatibility/reports/INTEGRATION_REPORT.json.
 #>
@@ -25,6 +25,34 @@ $reportDir = Join-Path $RepoRoot 'compatibility\reports'
 $reportPath = Join-Path $reportDir 'INTEGRATION_REPORT.json'
 if (-not (Test-Path -LiteralPath $reportDir)) {
     New-Item -ItemType Directory -Path $reportDir -Force | Out-Null
+}
+
+function Resolve-E2fsTool([string]$EnvName, [string]$ExeName) {
+    $val = [Environment]::GetEnvironmentVariable($EnvName)
+    if ($val -and (Test-Path -LiteralPath $val)) { return $val }
+    $cmd = Get-Command $ExeName -ErrorAction SilentlyContinue
+    if ($cmd -and (Test-Path -LiteralPath $cmd.Source)) { return $cmd.Source }
+    foreach ($dir in @('C:\msys64\usr\bin', 'C:\Program Files\Git\usr\bin')) {
+        $cand = Join-Path $dir "$ExeName.exe"
+        if (Test-Path -LiteralPath $cand) { return $cand }
+    }
+    return $null
+}
+
+$mke2fsPath = Resolve-E2fsTool 'HKOS_MKE2FS' 'mke2fs'
+$debugfsPath = Resolve-E2fsTool 'HKOS_DEBUGFS' 'debugfs'
+$e2fsckPath = Resolve-E2fsTool 'HKOS_E2FSCK' 'e2fsck'
+$hasE2fsprogs = [bool]($mke2fsPath -and $debugfsPath -and $e2fsckPath)
+if ($hasE2fsprogs) {
+    $env:HKOS_MKE2FS = $mke2fsPath
+    $env:HKOS_DEBUGFS = $debugfsPath
+    $env:HKOS_E2FSCK = $e2fsckPath
+}
+
+$ext4OrLiveUsbSuite = if ($hasE2fsprogs -and $env:HKOS_MKE2FS) {
+    @{ name = 'test-native-ext4-gate'; script = 'test-native-ext4-gate.ps1'; no_build = $false }
+} else {
+    @{ name = 'test-live-usb'; script = 'test-live-usb.ps1'; no_build = $false }
 }
 
 $suiteSpecs = @(
@@ -49,7 +77,7 @@ $suiteSpecs = @(
     @{ name = 'test-panic';            script = 'test-panic.ps1'; no_build = $false },
     @{ name = 'test-kernel-fault';     script = 'test-kernel-fault.ps1'; no_build = $false },
     @{ name = 'test-kernel-panic';     script = 'test-kernel-panic.ps1'; no_build = $false },
-    @{ name = 'test-native-ext4-gate'; script = 'test-native-ext4-gate.ps1'; no_build = $false }
+    $ext4OrLiveUsbSuite
 )
 
 $missingScripts = @()

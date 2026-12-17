@@ -812,6 +812,100 @@ pub struct CpuSet32 {
     pub bits: [u32; 32],
 }
 
+/// Windows x64 `RUNTIME_FUNCTION` (`.pdata` entry, 12 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RuntimeFunction64 {
+    pub begin_address: u32,
+    pub end_address: u32,
+    pub unwind_info_address: u32,
+}
+
+/// Windows x64 `UNWIND_INFO` fixed header (4 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct UnwindInfoHeader {
+    pub version_and_flags: u8,
+    pub size_of_prolog: u8,
+    pub count_of_codes: u8,
+    pub frame_register_and_offset: u8,
+}
+
+/// Windows x86 (Win32) `EXCEPTION_RECORD32` (80 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ExceptionRecord32 {
+    pub exception_code: u32,
+    pub exception_flags: u32,
+    pub exception_record: u32,
+    pub exception_address: u32,
+    pub number_parameters: u32,
+    pub exception_information: [u32; 15],
+}
+
+/// Windows x86 (Win32) `EXCEPTION_POINTERS` (8 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ExceptionPointers32 {
+    pub exception_record: u32,
+    pub context_record: u32,
+}
+
+/// Windows x64 `EXCEPTION_POINTERS` (16 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ExceptionPointers64 {
+    pub exception_record: u64,
+    pub context_record: u64,
+}
+
+/// Linux `struct clone_args` (`clone3` syscall, 88 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LinuxCloneArgs {
+    pub flags: u64,
+    pub pidfd: u64,
+    pub child_tid: u64,
+    pub parent_tid: u64,
+    pub exit_signal: u64,
+    pub stack: u64,
+    pub stack_size: u64,
+    pub tls: u64,
+    pub set_tid: u64,
+    pub set_tid_size: u64,
+    pub cgroup: u64,
+}
+
+/// Linux x86-64 `struct robust_list_head` (24 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RobustListHead64 {
+    pub list_next: u64,
+    pub futex_offset: i64,
+    pub list_op_pending: u64,
+}
+
+/// Linux i386 `struct robust_list_head` (12 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RobustListHead32 {
+    pub list_next: u32,
+    pub futex_offset: i32,
+    pub list_op_pending: u32,
+}
+
+/// Linux `struct rseq` (32 bytes, 32-byte aligned).
+#[repr(C, align(32))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LinuxRseq {
+    pub cpu_id_start: u32,
+    pub cpu_id: u32,
+    pub rseq_cs: u64,
+    pub flags: u32,
+    pub node_id: u32,
+    pub mm_cid: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1634,5 +1728,111 @@ mod tests {
         cpus.bits[65 / 64] |= 1u64 << (65 % 64);
         assert_ne!(cpus.bits[0] & 1, 0);
         assert_ne!(cpus.bits[1] & (1u64 << 1), 0);
+    }
+
+    #[test]
+    fn windows_unwind_and_exception_layouts_and_contract() {
+        assert_eq!(size_of::<RuntimeFunction64>(), 12);
+        assert_eq!(core::mem::align_of::<RuntimeFunction64>(), 4);
+        assert_eq!(offset_of!(RuntimeFunction64, begin_address), 0x00);
+        assert_eq!(offset_of!(RuntimeFunction64, end_address), 0x04);
+        assert_eq!(offset_of!(RuntimeFunction64, unwind_info_address), 0x08);
+
+        assert_eq!(size_of::<UnwindInfoHeader>(), 4);
+        assert_eq!(core::mem::align_of::<UnwindInfoHeader>(), 1);
+        assert_eq!(offset_of!(UnwindInfoHeader, version_and_flags), 0x00);
+        assert_eq!(offset_of!(UnwindInfoHeader, size_of_prolog), 0x01);
+        assert_eq!(offset_of!(UnwindInfoHeader, count_of_codes), 0x02);
+        assert_eq!(offset_of!(UnwindInfoHeader, frame_register_and_offset), 0x03);
+
+        let rf = RuntimeFunction64 {
+            begin_address: 0x1000,
+            end_address: 0x1080,
+            unwind_info_address: 0x4000,
+        };
+        assert_eq!(rf.end_address - rf.begin_address, 0x80);
+
+        let ui = UnwindInfoHeader {
+            version_and_flags: (1 << 3) | 1, // Version 1, UNW_FLAG_EHANDLER
+            size_of_prolog: 12,
+            count_of_codes: 4,
+            frame_register_and_offset: 0,
+        };
+        assert_eq!(ui.version_and_flags & 0x7, 1);
+        assert_eq!(ui.version_and_flags >> 3, 1);
+
+        assert_eq!(size_of::<ExceptionRecord32>(), 80);
+        assert_eq!(core::mem::align_of::<ExceptionRecord32>(), 4);
+        assert_eq!(offset_of!(ExceptionRecord32, exception_code), 0x00);
+        assert_eq!(offset_of!(ExceptionRecord32, exception_flags), 0x04);
+        assert_eq!(offset_of!(ExceptionRecord32, exception_record), 0x08);
+        assert_eq!(offset_of!(ExceptionRecord32, exception_address), 0x0c);
+        assert_eq!(offset_of!(ExceptionRecord32, number_parameters), 0x10);
+        assert_eq!(offset_of!(ExceptionRecord32, exception_information), 0x14);
+
+        assert_eq!(size_of::<ExceptionRecord64>(), 152);
+        assert_eq!(core::mem::align_of::<ExceptionRecord64>(), 8);
+        assert_eq!(offset_of!(ExceptionRecord64, exception_code), 0x00);
+        assert_eq!(offset_of!(ExceptionRecord64, exception_flags), 0x04);
+        assert_eq!(offset_of!(ExceptionRecord64, exception_record), 0x08);
+        assert_eq!(offset_of!(ExceptionRecord64, exception_address), 0x10);
+        assert_eq!(offset_of!(ExceptionRecord64, number_parameters), 0x18);
+        assert_eq!(offset_of!(ExceptionRecord64, unused_alignment), 0x1c);
+        assert_eq!(offset_of!(ExceptionRecord64, exception_information), 0x20);
+
+        assert_eq!(size_of::<ExceptionPointers32>(), 8);
+        assert_eq!(core::mem::align_of::<ExceptionPointers32>(), 4);
+        assert_eq!(offset_of!(ExceptionPointers32, exception_record), 0x00);
+        assert_eq!(offset_of!(ExceptionPointers32, context_record), 0x04);
+
+        assert_eq!(size_of::<ExceptionPointers64>(), 16);
+        assert_eq!(core::mem::align_of::<ExceptionPointers64>(), 8);
+        assert_eq!(offset_of!(ExceptionPointers64, exception_record), 0x00);
+        assert_eq!(offset_of!(ExceptionPointers64, context_record), 0x08);
+    }
+
+    #[test]
+    fn linux_clone_args_robust_list_and_rseq_layouts_and_contract() {
+        assert_eq!(size_of::<LinuxCloneArgs>(), 88);
+        assert_eq!(core::mem::align_of::<LinuxCloneArgs>(), 8);
+        assert_eq!(offset_of!(LinuxCloneArgs, flags), 0x00);
+        assert_eq!(offset_of!(LinuxCloneArgs, pidfd), 0x08);
+        assert_eq!(offset_of!(LinuxCloneArgs, child_tid), 0x10);
+        assert_eq!(offset_of!(LinuxCloneArgs, parent_tid), 0x18);
+        assert_eq!(offset_of!(LinuxCloneArgs, exit_signal), 0x20);
+        assert_eq!(offset_of!(LinuxCloneArgs, stack), 0x28);
+        assert_eq!(offset_of!(LinuxCloneArgs, stack_size), 0x30);
+        assert_eq!(offset_of!(LinuxCloneArgs, tls), 0x38);
+        assert_eq!(offset_of!(LinuxCloneArgs, set_tid), 0x40);
+        assert_eq!(offset_of!(LinuxCloneArgs, set_tid_size), 0x48);
+        assert_eq!(offset_of!(LinuxCloneArgs, cgroup), 0x50);
+
+        assert_eq!(size_of::<RobustListHead64>(), 24);
+        assert_eq!(core::mem::align_of::<RobustListHead64>(), 8);
+        assert_eq!(offset_of!(RobustListHead64, list_next), 0x00);
+        assert_eq!(offset_of!(RobustListHead64, futex_offset), 0x08);
+        assert_eq!(offset_of!(RobustListHead64, list_op_pending), 0x10);
+
+        assert_eq!(size_of::<RobustListHead32>(), 12);
+        assert_eq!(core::mem::align_of::<RobustListHead32>(), 4);
+        assert_eq!(offset_of!(RobustListHead32, list_next), 0x00);
+        assert_eq!(offset_of!(RobustListHead32, futex_offset), 0x04);
+        assert_eq!(offset_of!(RobustListHead32, list_op_pending), 0x08);
+
+        assert_eq!(size_of::<LinuxRseq>(), 32);
+        assert_eq!(core::mem::align_of::<LinuxRseq>(), 32);
+        assert_eq!(offset_of!(LinuxRseq, cpu_id_start), 0x00);
+        assert_eq!(offset_of!(LinuxRseq, cpu_id), 0x04);
+        assert_eq!(offset_of!(LinuxRseq, rseq_cs), 0x08);
+        assert_eq!(offset_of!(LinuxRseq, flags), 0x10);
+        assert_eq!(offset_of!(LinuxRseq, node_id), 0x14);
+        assert_eq!(offset_of!(LinuxRseq, mm_cid), 0x18);
+
+        let rseq = LinuxRseq {
+            cpu_id_start: 0,
+            cpu_id: u32::MAX, // RSEQ_CPU_ID_UNINITIALIZED
+            ..Default::default()
+        };
+        assert_eq!(rseq.cpu_id, u32::MAX);
     }
 }

@@ -242,6 +242,13 @@ $secur32Syms = @('GetUserNameExA', 'GetUserNameExW')
 $dnsapiSyms = @('DnsQuery_A', 'DnsQuery_W', 'DnsRecordListFree')
 $dwmapiSyms = @('DwmIsCompositionEnabled', 'DwmGetWindowAttribute', 'DwmSetWindowAttribute', 'DwmFlush')
 $uxthemeSyms = @('IsThemeActive', 'IsAppThemed', 'OpenThemeData', 'CloseThemeData', 'SetWindowTheme')
+$kernel32Wave15VehSyms = @(
+    'AddVectoredExceptionHandler', 'RemoveVectoredExceptionHandler',
+    'AddVectoredContinueHandler', 'RemoveVectoredContinueHandler',
+    'RtlCaptureContext', 'RtlRestoreContext', 'RtlLookupFunctionEntry', 'RtlVirtualUnwind',
+    'RtlAddFunctionTable', 'RtlDeleteFunctionTable', 'RtlInstallFunctionTableCallback',
+    'SetUnhandledExceptionFilter', 'UnhandledExceptionFilter'
+)
 
 # Also scan kernel/src/windows.rs match arms for implemented COM / WinRT / NT symbols not yet in windows_exports.rs
 foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
@@ -413,6 +420,13 @@ foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
             -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows.rs') `
             -ImplementationSymbols @("windows::$sym")))
+    } elseif (($kernel32Wave15VehSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym) -and -not $seenWin64Nt.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_kernel32_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'kernel32' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
     }
 }
 
@@ -447,8 +461,8 @@ $win32Nt = New-Object System.Collections.Generic.List[object]
 $win32Win32k = New-Object System.Collections.Generic.List[object]
 $winWow64 = New-Object System.Collections.Generic.List[object]
 $win32ApisSet = @{}
-$win32User32Fallback = @('MessageBoxA','MessageBoxW','RegisterClassExA','RegisterClassExW','CreateWindowExA','CreateWindowExW','ShowWindow','UpdateWindow','DestroyWindow','DefWindowProcA','DefWindowProcW','GetMessageA','GetMessageW','PeekMessageA','PeekMessageW','TranslateMessage','DispatchMessageA','DispatchMessageW','PostQuitMessage','BeginPaint','EndPaint','GetDC','ReleaseDC','GetSystemMetrics','GetWindowRect','GetClientRect','InvalidateRect','DrawTextA','DrawTextW','GetDlgItem','SetDlgItemTextA','EndDialog')
-$win32Gdi32Fallback = @('FillRect','TextOutA','TextOutW')
+$win32User32Fallback = @('MessageBoxA','MessageBoxW','RegisterClassExA','RegisterClassExW','CreateWindowExA','CreateWindowExW','ShowWindow','UpdateWindow','DestroyWindow','MoveWindow','SetWindowPos','DefWindowProcA','DefWindowProcW','GetMessageA','GetMessageW','PeekMessageA','PeekMessageW','TranslateMessage','DispatchMessageA','DispatchMessageW','PostQuitMessage','PostMessageA','PostMessageW','SendMessageA','SendMessageW','BeginPaint','EndPaint','GetDC','ReleaseDC','GetSystemMetrics','GetWindowRect','GetClientRect','InvalidateRect','DrawTextA','DrawTextW','GetDlgItem','SetDlgItemTextA','EndDialog')
+$win32Gdi32Fallback = @('FillRect','TextOutA','TextOutW','CreateCompatibleDC','CreateCompatibleBitmap','SelectObject','BitBlt','DeleteDC','DeleteObject','CreateSolidBrush','SetTextColor','SetBkMode')
 
 foreach ($m in $win32ApiMatches) {
     $sym = $m.Groups[1].Value
@@ -530,15 +544,19 @@ $win32NonCommentText = (($win32Text -split "`r?`n") | Where-Object { $_ -notmatc
 $hasWow64Transition = $win32NonCommentText -match '\bWow64Transition(?:_32To64)?\b'
 $wow64TransitionStatus = if ($hasWow64Transition) { 'IMPLEMENTED_PARTIAL' } else { 'UNIMPLEMENTED' }
 $wow64TransitionFn = if ($hasWow64Transition) { 'windows32::Wow64Transition_32To64' } else { 'windows32::wow64_unimplemented' }
+$hasCollidedSeh32 = ($win32NonCommentText -match '\bEH_COLLIDED_UNWIND\b') -or ($win32NonCommentText -match '\bEH_UNWINDING\b')
+$collidedSehStatus = if ($hasCollidedSeh32) { 'IMPLEMENTED_PARTIAL' } else { 'UNIMPLEMENTED' }
+$collidedSehFn = if ($hasCollidedSeh32) { 'windows32::SehCollidedUnwind' } else { 'windows32::seh_unimplemented' }
 $wow64ThunkSpecs = @(
     @{ sym = 'IsWow64Process'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::APIS(IsWow64Process)' },
     @{ sym = 'USER_CS32_CompatDispatch'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::dispatch' },
     @{ sym = 'TEB32_ClientId_LastError'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::process_data' },
     @{ sym = 'PEB32_Ldr_ProcessParameters'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::process_data' },
     @{ sym = 'SEH32_RegistrationChain'; status = 'IMPLEMENTED_PARTIAL'; fn = 'windows32::SehPending' },
+    @{ sym = 'SEH32_CollidedUnwind'; status = $collidedSehStatus; fn = $collidedSehFn },
     @{ sym = 'Wow64Transition_32To64'; status = $wow64TransitionStatus; fn = $wow64TransitionFn }
 )
-foreach ($wowApi in @('Wow64DisableWow64FsRedirection', 'Wow64RevertWow64FsRedirection', 'GetSystemWow64DirectoryA', 'GetSystemWow64DirectoryW', 'RtlUnwind', 'RaiseException')) {
+foreach ($wowApi in @('Wow64DisableWow64FsRedirection', 'Wow64RevertWow64FsRedirection', 'GetSystemWow64DirectoryA', 'GetSystemWow64DirectoryW', 'RtlUnwind', 'RaiseException', 'SetUnhandledExceptionFilter', 'AddVectoredExceptionHandler', 'RemoveVectoredExceptionHandler')) {
     if ($win32ApisSet.ContainsKey($wowApi)) {
         $wow64ThunkSpecs += @{ sym = $wowApi; status = 'IMPLEMENTED_PARTIAL'; fn = "windows32::APIS($wowApi/$($win32ApisSet[$wowApi]))" }
     }
@@ -669,8 +687,11 @@ if ($d32Start -lt 0 -or $d32End -lt 0 -or $d64Start -lt 0 -or $d64End -lt 0) {
 
 $linux32NamedSyscalls = @{
     '77'  = 'getrusage'
+    '125' = 'mprotect'
     '143' = 'flock'
     '172' = 'prctl'
+    '180' = 'pread64'
+    '181' = 'pwrite64'
     '224' = 'gettid'
     '226' = 'setxattr'
     '227' = 'lsetxattr'
@@ -688,7 +709,10 @@ $linux32NamedSyscalls = @{
     '241' = 'sched_setaffinity'
     '242' = 'sched_getaffinity'
     '250' = 'fadvise64'
+    '258' = 'set_tid_address'
     '270' = 'tgkill'
+    '311' = 'set_robust_list'
+    '312' = 'get_robust_list'
     '313' = 'splice'
     '324' = 'fallocate'
     '337' = 'recvmmsg'
@@ -698,6 +722,7 @@ $linux32NamedSyscalls = @{
     '356' = 'memfd_create'
     '377' = 'copy_file_range'
     '383' = 'statx'
+    '386' = 'rseq'
     '403' = 'clock_gettime64'
     '407' = 'clock_nanosleep_time64'
     '413' = 'pselect6_time64'
@@ -705,13 +730,19 @@ $linux32NamedSyscalls = @{
     '422' = 'futex_time64'
     '424' = 'pidfd_send_signal'
     '434' = 'pidfd_open'
+    '435' = 'clone3'
     '436' = 'close_range'
     '437' = 'openat2'
+    '439' = 'faccessat2'
 }
 $linux64NamedSyscalls = @{
+    '10'  = 'mprotect'
+    '17'  = 'pread64'
+    '18'  = 'pwrite64'
     '73'  = 'flock'
     '98'  = 'getrusage'
     '157' = 'prctl'
+    '158' = 'arch_prctl'
     '186' = 'gettid'
     '188' = 'setxattr'
     '189' = 'lsetxattr'
@@ -728,8 +759,11 @@ $linux64NamedSyscalls = @{
     '200' = 'tkill'
     '203' = 'sched_setaffinity'
     '204' = 'sched_getaffinity'
+    '218' = 'set_tid_address'
     '221' = 'fadvise64'
     '234' = 'tgkill'
+    '273' = 'set_robust_list'
+    '274' = 'get_robust_list'
     '275' = 'splice'
     '285' = 'fallocate'
     '299' = 'recvmmsg'
@@ -739,10 +773,13 @@ $linux64NamedSyscalls = @{
     '319' = 'memfd_create'
     '326' = 'copy_file_range'
     '332' = 'statx'
+    '334' = 'rseq'
     '424' = 'pidfd_send_signal'
     '434' = 'pidfd_open'
+    '435' = 'clone3'
     '436' = 'close_range'
     '437' = 'openat2'
+    '439' = 'faccessat2'
 }
 
 $linux32 = New-Object System.Collections.Generic.List[object]

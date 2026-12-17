@@ -667,6 +667,29 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_KERNEL32_ADDVECTOREDCONTINUEHANDLER",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "AddVectoredContinueHandler",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::AddVectoredContinueHandler"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_KERNEL32_ADDVECTOREDEXCEPTIONHANDLER",
     "platform": "windows",
     "architecture": "x86_64",
@@ -6785,6 +6808,29 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_KERNEL32_REMOVEVECTOREDCONTINUEHANDLER",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "RemoveVectoredContinueHandler",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::RemoveVectoredContinueHandler"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_KERNEL32_REMOVEVECTOREDEXCEPTIONHANDLER",
     "platform": "windows",
     "architecture": "x86_64",
@@ -6822,6 +6868,29 @@
     ],
     "implementation_symbols": [
       "windows::ResetEvent"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_KERNEL32_RTLADDFUNCTIONTABLE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "RtlAddFunctionTable",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::RtlAddFunctionTable"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -6877,6 +6946,29 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_KERNEL32_RTLDELETEFUNCTIONTABLE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "RtlDeleteFunctionTable",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::RtlDeleteFunctionTable"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_KERNEL32_RTLFILLMEMORY",
     "platform": "windows",
     "architecture": "x86_64",
@@ -6914,6 +7006,29 @@
     ],
     "implementation_symbols": [
       "windows::RtlGetVersion"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_KERNEL32_RTLINSTALLFUNCTIONTABLECALLBACK",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "RtlInstallFunctionTableCallback",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::RtlInstallFunctionTableCallback"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -6983,6 +7098,29 @@
     ],
     "implementation_symbols": [
       "windows::RtlPcToFileHeader"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_KERNEL32_RTLRESTORECONTEXT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "kernel32",
+    "symbol": "RtlRestoreContext",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::RtlRestoreContext"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
