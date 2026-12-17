@@ -1,31 +1,31 @@
 {
   "schema_version": "1.0",
   "version": "0.1.26",
-  "baseline_commit": "4ea6a5e",
+  "baseline_commit": "96e21e0",
   "previous_version": "0.1.25",
   "previous_commit": "4ea6a5e",
-  "phase": "0_1_26_WAVE_11_IN_PROGRESS_WITH_EXTERNAL_BLOCKERS",
+  "phase": "0_1_26_WAVE_11_VERIFIED_WITH_EXTERNAL_BLOCKERS",
   "verified_baseline_checks": {
-    "baseline_version": "0.1.25",
-    "kernel_host_unit_tests": {"passed": 689, "failed": 0, "ignored": 2},
+    "baseline_version": "0.1.26",
+    "kernel_host_unit_tests": {"passed": 692, "failed": 0, "ignored": 2},
     "kernel_target_check": {"target": "x86_64-unknown-none", "exit_code": 0},
     "win_exports_check": {"status": "exports up to date", "exit_code": 0},
-    "abi_tests": {"passed": 70, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
-    "conformance_tests": {"passed": 77, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
+    "abi_tests": {"passed": 73, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
+    "conformance_tests": {"passed": 80, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
     "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_run": 2, "suites_passed": 2},
     "qemu_integration_tests": {
       "suites_configured": 16,
-      "baseline_0_1_25_suites_run": 14,
-      "baseline_0_1_25_suites_passed_in_runner": 13,
-      "baseline_0_1_25_suites_failed_in_runner": 1,
-      "baseline_0_1_25_standalone_rerun_passed": ["test-nics (5/5 NIC models after Build-Hkos debug)"],
-      "wave11_0_1_26_full_run_status": "PENDING_WAVE11_INTEGRATION"
+      "suites_run": 16,
+      "suites_passed": 16,
+      "suites_failed": 0,
+      "suites_skipped": 0,
+      "wave11_0_1_26_full_run_status": "PASSED_16_OF_16"
     },
-    "performance_tests": {"status": "PASSED_AT_0_1_25", "host_cargo_ms": 51213, "qemu_suites": 14, "qemu_total_ms": 2134505},
+    "performance_tests": {"status": "PASSED", "host_cargo_ms": 79237, "qemu_suites": 16, "qemu_total_ms": 2950436},
     "inventory_summary": {
       "version": "0.1.26",
       "inventory_files": 19,
-      "total_records": 1424,
+      "total_records": 1435,
       "release_blockers": 8,
       "tickets": 27,
       "generator_exit_code": 0,
@@ -39,18 +39,18 @@
       "compatibility/generate-inventory.ps1 updated to dynamically evaluate the 5 ole32 COM contracts (IUnknown, IClassFactory, IDispatch, IStream, IPersistFile) against kernel/src/windows.rs and WOW64_WOW64TRANSITION_32TO64 against kernel/src/windows32.rs, plus scan Wave 11 IOCP/NamedPipe/SRWLock/memfd_create/copy_file_range/statx symbols",
       "Win32 WOW64 & Pipe/Sync parity in kernel/src/windows32.rs (218 APIS entries: Wow64Transition, NtQuerySystemInformation, NtQueryInformationProcess, NtClose, NtAllocateVirtualMemory, NtFreeVirtualMemory, CreatePipe, PeekNamedPipe, InitializeSRWLock, AcquireSRWLockExclusive, ReleaseSRWLockExclusive) + ntdll.dll allowlist"
     ],
-    "verification_status": "INVENTORY_VERIFIED_0_1_26_FULL_QEMU_PENDING"
+    "verification_status": "VERIFIED_0_1_26_FULL_16_SUITE_QEMU_AND_PERF_PASSED"
   },
   "open_blockers": ["BLK-004", "BLK-005", "BLK-006", "BLK-007", "BLK-008"],
   "compatibility_gates": {
-    "abi_tests": "PASSED_HOST_UNIT_AT_0_1_25 (70/70 across 8/8 suites)",
-    "conformance_tests": "PASSED_HOST_UNIT_AT_0_1_25 (77/77 across 8/8 suites)",
-    "regression_tests": "PASSED_HOST_UNIT_AT_0_1_25 (27/27 across 2/2 suites)",
-    "integration_tests": "CONFIGURED_16_SUITES_0_1_26 (0.1.25 baseline: 13/14 in runner + test-nics 5/5 NIC models; 0.1.26 16-suite run pending)",
+    "abi_tests": "PASSED_HOST_UNIT_AT_0_1_26 (73/73 across 8/8 suites)",
+    "conformance_tests": "PASSED_HOST_UNIT_AT_0_1_26 (80/80 across 8/8 suites)",
+    "regression_tests": "PASSED_HOST_UNIT_AT_0_1_26 (27/27 across 2/2 suites)",
+    "integration_tests": "PASSED_16_OF_16_QEMU_SUITES_AT_0_1_26",
     "application_matrix": "UNVERIFIED_EXTERNAL_APPS (BLK-008)",
     "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD (BLK-004)",
     "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED (BLK-006, BLK-007)",
     "dotnet_runtime": "BLOCKED_EXTERNAL_NO_CORECLR_PAL (BLK-005)",
-    "performance_benchmarks": "PASSED_AT_0_1_25 (host_cargo_ms=51213, qemu_suites=14, qemu_total_ms=2134505); UNMEASURED_FOR_FOREIGN_WORKLOADS"
+    "performance_benchmarks": "PASSED_AT_0_1_26 (host_cargo_ms=79237, qemu_suites=16, qemu_total_ms=2950436); UNMEASURED_FOR_FOREIGN_WORKLOADS"
   }
 }

@@ -1,14 +1,16 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # HashKineticOS 0.1.26 Compatibility Release Report
 
-**Baseline:** `0.1.26` Wave 11 (previous full verified baseline `0.1.25` at `4ea6a5e`)  
-**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Wave 11 (`0.1.26`) expands the QEMU integration runner to `16` suites, updates `generate-inventory.ps1` (`exit 0`, `1,424` records) to dynamically evaluate the `5` `ole32` COM contracts and `WOW64_WOW64TRANSITION_32TO64` plus Wave 11 IOCP/NamedPipe/SRWLock/`memfd_create`/`copy_file_range`/`statx` symbols, and expands Win32 WOW64 & Pipe/Sync parity in `windows32.rs`, while `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
+**Baseline:** `0.1.26` Wave 11 at `96e21e0` (previous verified baseline `0.1.25` at `4ea6a5e`)  
+**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Wave 11 (`0.1.26`) passes all host unit, ABI, conformance, regression, `16/16` QEMU integration, and performance suites, while `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
 
-## 1. Observed Checks (`0.1.26` Inventory + `0.1.25` Baseline at `4ea6a5e`)
+## 1. Observed Checks (`0.1.26` at `96e21e0`)
 
-- **Tracked Inventory (`compatibility/generate-inventory.ps1` at `0.1.26`):** `exit 0`, `1,424` records across `19` inventory files (`windows32-api.json` `180`, `windows64-api.json` `538`, `linux64-syscalls.json` `198`), `0` `IMPLEMENTED_VERIFIED`.
-- **QEMU Integration Runner (`compatibility/run-integration-tests.ps1` at `0.1.26`):** Configured for `16` QEMU suites (`+test-page-fault.ps1`, `+test-network-tools.ps1 -NoBuild`, and `test-nics.ps1` without `-NoBuild` to prevent missing debug build identity receipt failures). Full `0.1.26` `16`-suite QEMU execution is pending final Wave 11 verification.
-- **Last Completed Full Baseline (`0.1.25` at `4ea6a5e`):** `cargo test --manifest-path kernel/Cargo.toml --locked --lib` (`689 passed, 0 failed, 2 ignored`), `cargo check --locked --target x86_64-unknown-none` (exit `0`), `python tools/gen-win-exports.py --check` (`exports up to date`), `ABI_REPORT.json` (`70/70`, 8/8 suites), `CONFORMANCE_REPORT.json` (`77/77`, 8/8 suites), `REGRESSION_REPORT.json` (`27/27`, 2/2 suites), `INTEGRATION_REPORT.json` (`13/14` in runner + `test-nics.ps1 -NoBuild` `5/5` NIC models passing on standalone rerun), and `PERFORMANCE_REPORT.json` (`PASSED`, `host_cargo_ms=51213`, `qemu_suites=14`, `qemu_total_ms=2134505`).
+- **Tracked Inventory (`compatibility/generate-inventory.ps1` at `0.1.26`):** `exit 0`, `1,435` records across `19` inventory files (`windows32-api.json` `180`, `windows64-api.json` `549`, `linux64-syscalls.json` `198`), `0` `IMPLEMENTED_VERIFIED`.
+- **Rust Host & Kernel Checks:** `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0126-ktest` (`692 passed, 0 failed, 2 ignored`), `cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0126-final-kcheck` (exit `0`), `python tools/gen-win-exports.py --check` (`exports up to date`).
+- **Compatibility Test Suites:** `ABI_REPORT.json` (`73/73`, `8/8` suites), `CONFORMANCE_REPORT.json` (`80/80`, `8/8` suites), `REGRESSION_REPORT.json` (`27/27`, `2/2` suites).
+- **QEMU Integration (`INTEGRATION_REPORT.json` at `0.1.26`):** `PASSED` (`16/16` suites passed, `0` failed, `0` skipped, including `test-nics.ps1` `5/5` NIC models, `test-page-fault.ps1`, and `test-network-tools.ps1`).
+- **Performance Suite (`PERFORMANCE_REPORT.json` at `0.1.26`):** `PASSED` (`host_cargo_ms=79237`, `dx_compat::` `11/11`, `qemu_suites=16`, `qemu_total_ms=2950436`).
 
 ## 2. Wave 11 (`0.1.26`) Scope
 
@@ -26,6 +28,5 @@
 
 ## 4. Next Steps
 
-1. Run full `0.1.26` host unit, ABI, conformance, regression, and `16`-suite QEMU integration verification once all Wave 11 kernel/test changes land.
-2. Build and execute real guest ABI and unmodified third-party app fixtures in QEMU (`BLK-008`) to move tracked inventory items from `IMPLEMENTED_PARTIAL` to `IMPLEMENTED_VERIFIED`.
-3. Keep `BLK-004`–`BLK-007` explicitly gated until CoreCLR PAL, Vulkan/3D ICD, IOMMU driver host, and bare-metal hardware qualification are implemented and tested.
+1. Build and execute real guest ABI and unmodified third-party app fixtures in QEMU (`BLK-008`) to move tracked inventory items from `IMPLEMENTED_PARTIAL` to `IMPLEMENTED_VERIFIED`.
+2. Keep `BLK-004`–`BLK-007` explicitly gated until CoreCLR PAL, Vulkan/3D ICD, IOMMU driver host, and bare-metal hardware qualification are implemented and tested.
