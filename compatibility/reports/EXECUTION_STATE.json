@@ -1,65 +1,61 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.30",
-  "baseline_commit": "b813505",
-  "previous_version": "0.1.29",
-  "previous_commit": "e54e794",
-  "phase": "0_1_30_WAVE_15_VERIFIED",
+  "version": "0.1.31",
+  "baseline_commit": "b813505+wave16",
+  "previous_version": "0.1.30",
+  "previous_commit": "b813505",
+  "phase": "0_1_31_WAVE_16_IN_PROGRESS",
   "verified_baseline_checks": {
-    "baseline_version": "0.1.30",
+    "baseline_version": "0.1.31",
     "kernel_host_unit_tests": {"passed": 701, "failed": 0, "ignored": 2},
     "kernel_target_check": {"target": "x86_64-unknown-none", "exit_code": 0},
-    "win_exports_check": {"status": "exports up to date", "exit_code": 0},
-    "abi_tests": {"passed": 82, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
-    "conformance_tests": {"passed": 89, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
-    "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_run": 2, "suites_passed": 2},
-    "qemu_integration_tests": {
-      "suites_configured": 22,
-      "suites_run": 22,
-      "suites_passed": 21,
-      "suites_failed": 1,
-      "suites_skipped": 0,
-      "failed_suites": ["test-storage (storage-3 mode=600 timing; 8/8 passed on isolated re-run)"],
-      "wave11_0_1_26_full_run_status": "PASSED_16_OF_16",
-      "wave12_0_1_27_status": "PASSED_18_OF_18",
-      "wave13_0_1_28_status": "PASSED_20_OF_20",
-      "wave14_0_1_29_status": "FAILED_20_OF_22",
-      "wave15_0_1_30_status": "21_OF_22_IN_SUITE_PLUS_TEST_STORAGE_8_OF_8_RERUN"
+    "wave16_standalone_unit_tests": {
+      "hw_drivers_rs": {"passed": 5, "failed": 0},
+      "iommu_rs": {"passed": 4, "failed": 0},
+      "vulkan_icd_rs": {"passed": 4, "failed": 0},
+      "clr_runtime_rs": {"passed": 3, "failed": 0}
     },
-    "performance_tests": {"status": "PASSED_AT_0_1_30", "host_cargo_ms": 60532, "qemu_suites": 22, "qemu_total_ms": 5104310},
+    "compat_e2e_qemu_test": {
+      "script": "test-compat-e2e.ps1",
+      "exit_code": 0,
+      "markers": ["HKOS_COMPAT_E2E_WIN64_OK", "HKOS_COMPAT_E2E_WIN32_OK", "HKOS_COMPAT_E2E_LIN64_OK"]
+    },
+    "qemu_integration_tests": {
+      "suites_configured": 23,
+      "wave15_0_1_30_status": "21_OF_22_IN_SUITE_PLUS_TEST_STORAGE_8_OF_8_RERUN",
+      "wave16_0_1_31_notes": "test-compat-e2e.ps1 added (23rd suite) and verified independently in QEMU (exit 0); full 23-suite release run pending verifier-0131"
+    },
     "inventory_summary": {
-      "version": "0.1.30",
+      "version": "0.1.31",
       "inventory_files": 19,
-      "total_records": 1597,
+      "total_records": 1734,
+      "windows_driver_api": 39,
+      "directx_api": 79,
+      "dotnet_api": 102,
+      "linux_driver_api": 33,
       "release_blockers": 8,
-      "tickets": 27,
       "generator_exit_code": 0,
       "IMPLEMENTED_VERIFIED": 0
     }
   },
-  "wave15_scope": {
-    "version": "0.1.30",
+  "wave16_scope": {
+    "version": "0.1.31",
     "items": [
-      "QEMU regression fixes: test-userspace memtest 10-page recovery fix (kernel/src/mm/vmm.rs, user/src/bin/memtest.rs) and self-contained 22-suite gating in compatibility/run-integration-tests.ps1",
-      "Wave 15 Win64 VEH/VCH & x64 unwind support (kernel/src/windows.rs, kernel/src/windows_exports.rs): Add/RemoveVectoredExceptionHandler, Add/RemoveVectoredContinueHandler, RtlCaptureContext, RtlRestoreContext, RtlLookupFunctionEntry, RtlVirtualUnwind, RtlAdd/DeleteFunctionTable, RtlInstallFunctionTableCallback, SetUnhandledExceptionFilter, UnhandledExceptionFilter",
-      "Wave 15 Win32 (WOW64) collided SEH unwind & win32k GUI parity (kernel/src/windows32.rs)",
-      "Wave 15 Linux glibc ld.so startup syscalls (kernel/src/linux.rs): rseq, pread64/pwrite64, mprotect, arch_prctl, set_tid_address, set_robust_list, get_robust_list, clone3, faccessat2",
-      "Wave 15 ABI layout tests (kernel/src/pure/abi_verify.rs): RUNTIME_FUNCTION (12B), UNWIND_INFO (4B), EXCEPTION_RECORD32 (80B) / EXCEPTION_RECORD64 (152B), EXCEPTION_POINTERS32 (8B) / EXCEPTION_POINTERS64 (16B), struct clone_args (88B), struct robust_list_head (24B/12B), struct rseq (32B, align 32) — verified 20/20 passed",
-      "compatibility/generate-inventory.ps1 updated for Wave 15 Win64 VEH/unwind exports, Win32 win32k/SEH thunks, and Linux ld.so syscalls (exits 0, 1597 records)"
+      "Built-in open-source Linux-compatible hardware & peripheral drivers with non-blocking fallback (kernel/src/pure/hw_drivers.rs 5/5, kernel/src/drivers/{gpu_hw,wireless,peripherals,mod}.rs)",
+      "ACPI DMAR parser, Intel VT-d / AMD-Vi IOMMU DMA remapping & IOVA page-table enforcement, and isolated .sys/.ko ForeignDriverHost/ForeignDriverSandbox contract (kernel/src/pure/iommu.rs 4/4)",
+      "Clean-room Vulkan 1.3 ICD, VirGL 3D command encoder, software triangle rasterizer, and DXGI/D3D11/D3D12 adapter (kernel/src/pure/vulkan_icd.rs 4/4)",
+      "Clean-room CoreCLR PAL and ECMA-335 CIL bytecode interpreter (kernel/src/pure/clr_runtime.rs 3/3)",
+      "Live QEMU E2E execution of Win64 PE32+, Win32 PE32 WOW64, and Linux ELF64 binaries (test-compat-e2e.ps1 PASS, added as 23rd suite in compatibility/run-integration-tests.ps1)",
+      "compatibility/generate-inventory.ps1 updated for Wave 16 modules (exit 0, 1734 records across 19 files)"
     ],
-    "abi_verify_unit_tests": {"passed": 20, "failed": 0, "ignored": 0},
-    "verification_status": "VERIFIED_HOST_701_ABI_82_CONFORMANCE_89_REGRESSION_27_QEMU_21_OF_22_PLUS_STORAGE_RERUN"
+    "verification_status": "WAVE16_UNIT_AND_COMPAT_E2E_VERIFIED_AWAITING_FULL_23_SUITE_AND_BAREMETAL"
   },
   "open_blockers": ["BLK-004", "BLK-005", "BLK-006", "BLK-007", "BLK-008"],
   "compatibility_gates": {
-    "abi_tests": "PASSED_82_OF_82 (8/8 suites)",
-    "conformance_tests": "PASSED_89_OF_89 (8/8 suites)",
-    "regression_tests": "PASSED_27_OF_27 (2/2 suites)",
-    "integration_tests": "21_OF_22_PASSED_IN_SUITE (test-userspace PASSED; test-storage storage-3 passed 8/8 on isolated re-run)",
-    "application_matrix": "UNVERIFIED_EXTERNAL_APPS (BLK-008)",
-    "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD (BLK-004)",
-    "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED (BLK-006, BLK-007)",
-    "dotnet_runtime": "BLOCKED_EXTERNAL_NO_CORECLR_PAL (BLK-005)",
-    "performance_benchmarks": "PASSED (host_cargo_ms=60532, qemu_total_ms=5104310); UNMEASURED_FOR_FOREIGN_WORKLOADS"
+    "compat_e2e_qemu": "PASSED (test-compat-e2e.ps1: WIN64/WIN32/LIN64 code=0)",
+    "application_matrix": "PARTIALLY_MITIGATED_MINIMAL_E2E_COMMERCIAL_APPS_OPEN (BLK-008)",
+    "game_matrix": "PARTIALLY_MITIGATED_CLEANROOM_VK13_ICD_PHYSICAL_GPU_OPEN (BLK-004)",
+    "driver_matrix": "PARTIALLY_MITIGATED_BUILTIN_AND_IOMMU_UNIT_TESTED_PHYSICAL_BAREMETAL_OPEN (BLK-006, BLK-007)",
+    "dotnet_runtime": "PARTIALLY_MITIGATED_CLEANROOM_PAL_CIL_FULL_CORECLR_OPEN (BLK-005)"
   }
 }

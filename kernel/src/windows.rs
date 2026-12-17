@@ -168,6 +168,41 @@ struct DynFunctionCallback {
     context: u64,
 }
 
+#[derive(Clone)]
+struct SectionObject {
+    size: u64,
+    protect: u32,
+    alloc_attrs: u32,
+    file: Option<Arc<crate::fs::OpenFile>>,
+    name: Option<String>,
+}
+
+#[derive(Clone)]
+enum WinNetHandle {
+    HttpSession { agent: String },
+    HttpConnect { host: String, port: u16 },
+    HttpRequest {
+        host: String,
+        port: u16,
+        verb: String,
+        path: String,
+        headers: Vec<u8>,
+        body: Vec<u8>,
+        response: Vec<u8>,
+        pos: usize,
+        sent: bool,
+        received: bool,
+    },
+    InetSession { agent: String },
+    InetUrl {
+        host: String,
+        port: u16,
+        path: String,
+        response: Vec<u8>,
+        pos: usize,
+    },
+}
+
 pub struct State {
     libraries: Vec<Library>,
     loader_busy: bool,
@@ -270,6 +305,19 @@ pub struct State {
     /// Per-process uxtheme HTHEME handles (0xB000_0000..).
     themes: BTreeMap<u64, String>,
     next_theme: u64,
+    /// Per-process NT Section objects (0xC000_0000..) and mapped view ranges.
+    sections: BTreeMap<u64, SectionObject>,
+    section_views: BTreeMap<u64, u64>,
+    next_section: u64,
+    /// Per-process WinHTTP / WinINet handles (0xD000_0000..).
+    net_handles: BTreeMap<u64, WinNetHandle>,
+    next_net_handle: u64,
+    /// Per-process SetupAPI HDEVINFO handles (0xE000_0000..).
+    devinfos: BTreeSet<u64>,
+    next_devinfo: u64,
+    /// Per-process AVRT MMCSS task handles (0xE800_0000..).
+    avrt_handles: BTreeSet<u64>,
+    next_avrt: u64,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -497,7 +545,11 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         cert_stores: BTreeMap::new(), next_cert_store: 0xA000_0000,
         sym_initialized: false, sym_options: 0,
         dwm_attrs: BTreeMap::new(),
-        themes: BTreeMap::new(), next_theme: 0xB000_0000 }))
+        themes: BTreeMap::new(), next_theme: 0xB000_0000,
+        sections: BTreeMap::new(), section_views: BTreeMap::new(), next_section: 0xC000_0000,
+        net_handles: BTreeMap::new(), next_net_handle: 0xD000_0000,
+        devinfos: BTreeSet::new(), next_devinfo: 0xE000_0000,
+        avrt_handles: BTreeSet::new(), next_avrt: 0xE800_0000 }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -1236,7 +1288,7 @@ fn resolve_apiset(d: &str) -> Option<&'static str> {
 }
 pub(crate) fn group(dll: &str) -> Option<&'static str> {
     let lower = dll.rsplit(['\\', '/']).next().unwrap_or(dll).to_ascii_lowercase();
-    let d = lower.trim_end_matches(".dll");
+    let d = lower.trim_end_matches(".dll").trim_end_matches(".drv");
     Some(match d {
         "kernel32" | "kernelbase" | "ntdll" | "advapi32" | "bcrypt" | "ole32" | "combase" => "kernel32",
         "user32" => "user32",
@@ -1257,13 +1309,23 @@ pub(crate) fn group(dll: &str) -> Option<&'static str> {
         "dnsapi" => "dnsapi",
         "dwmapi" => "dwmapi",
         "uxtheme" => "uxtheme",
+        "winhttp" => "winhttp",
+        "wininet" => "wininet",
+        "powrprof" => "powrprof",
+        "hid" => "hid",
+        "winspool" => "winspool",
+        "setupapi" => "setupapi",
+        "wtsapi32" => "wtsapi32",
+        "msimg32" => "msimg32",
+        "avrt" => "avrt",
+        "mscoree" => "mscoree",
         "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
         _ => return resolve_apiset(d),
     })
 }
 pub(crate) fn implemented(group: &str, name: &str) -> bool { IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name) }
-fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, "iphlpapi" => 0x7FFC_0000_0000, "userenv" => 0x7FFD_0000_0000, "psapi" => 0x7FFE_0000_0000, "crypt32" => 0x7FFF_0000_0000, "dbghelp" => 0x7FE0_0000_0000, "secur32" => 0x7FE1_0000_0000, "dnsapi" => 0x7FE2_0000_0000, "dwmapi" => 0x7FE3_0000_0000, "uxtheme" => 0x7FE4_0000_0000, _ => 0x7FF4_0000_0000 }) }
-fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", 0x7FFC_0000_0000 => "iphlpapi", 0x7FFD_0000_0000 => "userenv", 0x7FFE_0000_0000 => "psapi", 0x7FFF_0000_0000 => "crypt32", 0x7FE0_0000_0000 => "dbghelp", 0x7FE1_0000_0000 => "secur32", 0x7FE2_0000_0000 => "dnsapi", 0x7FE3_0000_0000 => "dwmapi", 0x7FE4_0000_0000 => "uxtheme", _ => return None }) }
+fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, "iphlpapi" => 0x7FFC_0000_0000, "userenv" => 0x7FFD_0000_0000, "psapi" => 0x7FFE_0000_0000, "crypt32" => 0x7FFF_0000_0000, "dbghelp" => 0x7FE0_0000_0000, "secur32" => 0x7FE1_0000_0000, "dnsapi" => 0x7FE2_0000_0000, "dwmapi" => 0x7FE3_0000_0000, "uxtheme" => 0x7FE4_0000_0000, "winhttp" => 0x7FE5_0000_0000, "wininet" => 0x7FE6_0000_0000, "powrprof" => 0x7FE7_0000_0000, "hid" => 0x7FE8_0000_0000, "winspool" => 0x7FE9_0000_0000, "setupapi" => 0x7FEA_0000_0000, "wtsapi32" => 0x7FEB_0000_0000, "msimg32" => 0x7FEC_0000_0000, "avrt" => 0x7FED_0000_0000, "mscoree" => 0x7FEE_0000_0000, _ => 0x7FF4_0000_0000 }) }
+fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", 0x7FFC_0000_0000 => "iphlpapi", 0x7FFD_0000_0000 => "userenv", 0x7FFE_0000_0000 => "psapi", 0x7FFF_0000_0000 => "crypt32", 0x7FE0_0000_0000 => "dbghelp", 0x7FE1_0000_0000 => "secur32", 0x7FE2_0000_0000 => "dnsapi", 0x7FE3_0000_0000 => "dwmapi", 0x7FE4_0000_0000 => "uxtheme", 0x7FE5_0000_0000 => "winhttp", 0x7FE6_0000_0000 => "wininet", 0x7FE7_0000_0000 => "powrprof", 0x7FE8_0000_0000 => "hid", 0x7FE9_0000_0000 => "winspool", 0x7FEA_0000_0000 => "setupapi", 0x7FEB_0000_0000 => "wtsapi32", 0x7FEC_0000_0000 => "msimg32", 0x7FED_0000_0000 => "avrt", 0x7FEE_0000_0000 => "mscoree", _ => return None }) }
 fn dll_name(n: &str) -> String { let l = n.rsplit(['\\', '/']).next().unwrap_or(n).to_ascii_lowercase(); if l.contains('.') { l } else { format!("{}.dll", l) } }
 // Resolve already loaded modules without loading or searching the working directory.
 fn loaded_module(p: &Process, name: &str) -> Option<u64> {
@@ -1710,6 +1772,16 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("dnsapi") => dnsapi(&p, f, &name, a),
         Some("dwmapi") => dwmapi(&p, f, &name, a),
         Some("uxtheme") => uxtheme(&p, f, &name, a),
+        Some("winhttp") => winhttp(&p, f, &name, a),
+        Some("wininet") => wininet(&p, f, &name, a),
+        Some("powrprof") => powrprof(&p, f, &name, a),
+        Some("hid") => hid(&p, f, &name, a),
+        Some("winspool") => winspool(&p, f, &name, a),
+        Some("setupapi") => setupapi(&p, f, &name, a),
+        Some("wtsapi32") => wtsapi32(&p, f, &name, a),
+        Some("msimg32") => msimg32(&p, f, &name, a),
+        Some("avrt") => avrt(&p, f, &name, a),
+        Some("mscoree") => mscoree(&p, f, &name, a),
         _ => None,
     };
     match r { Some(r) => r, None => unimplemented(p, &dll, &name) }
@@ -2597,6 +2669,9 @@ fn close_handle_raw(p: &Process, h: u64) -> bool {
         if s.tokens.remove(&h).is_some() {
             return true;
         }
+        if s.sections.remove(&h).is_some() {
+            return true;
+        }
         if s.events.remove(&h).is_some() {
             s.timer_names.retain(|_, t| s.events.values().any(|other| Arc::ptr_eq(t, other)));
             return true;
@@ -2614,6 +2689,138 @@ fn close_handle_raw(p: &Process, h: u64) -> bool {
     } else {
         false
     }
+}
+
+/// Convert an NT 100ns relative/absolute timeout to milliseconds.
+fn nt_timeout_to_ms(raw: i64, now_unix_ms: u64) -> u32 {
+    if raw == 0 {
+        0
+    } else if raw < 0 {
+        let rel_ms = ((-raw) as u64) / 10_000;
+        if rel_ms == 0 { 1 } else { rel_ms.min((u32::MAX - 1) as u64) as u32 }
+    } else {
+        let now_ft = (now_unix_ms + 11_644_473_600_000) * 10_000;
+        let diff = (raw as u64).saturating_sub(now_ft) / 10_000;
+        diff.min((u32::MAX - 1) as u64) as u32
+    }
+}
+
+/// Build a 48-byte `MEMORY_BASIC_INFORMATION` for `VirtualQuery` and `NtQueryVirtualMemory`.
+fn query_virtual_memory_basic(p: &Process, addr: u64) -> [u8; 48] {
+    let page = addr & !0xfff;
+    let allocation = with(p, |s| s.virt.range(..=page).next_back().and_then(|(&base, &len)| if page - base < len { Some(base) } else { None }));
+    let (base, end, alloc, prot, state, kind) = {
+        let sp = p.space.lock();
+        if let Some(v) = sp.find(page) {
+            let prot: u32 = match v.prot { 0 => 1, x if x & PROT_X != 0 => 0x20, x if x & PROT_W != 0 => 4, _ => 2 };
+            (v.start, v.end, allocation.unwrap_or(v.start), prot, 0x1000u32, if v.file.is_some() { 0x40000u32 } else { 0x20000u32 })
+        } else {
+            let end = sp.vmas.range(page..).next().map(|(&start, _)| start).unwrap_or(crate::mm::USER_END);
+            (page, end, 0, 0, 0x10000u32, 0)
+        }
+    };
+    let mut b = [0u8; 48];
+    b[..8].copy_from_slice(&base.to_le_bytes());
+    b[8..16].copy_from_slice(&alloc.to_le_bytes());
+    b[16..20].copy_from_slice(&prot.to_le_bytes());
+    b[24..32].copy_from_slice(&(end - base).to_le_bytes());
+    b[32..36].copy_from_slice(&state.to_le_bytes());
+    b[36..40].copy_from_slice(&prot.to_le_bytes());
+    b[40..44].copy_from_slice(&kind.to_le_bytes());
+    b
+}
+
+/// Flush buffered writes for a Win32/NT file or pipe handle.
+fn flush_file_handle(p: &Process, handle: u64) -> Result<(), u32> {
+    if with(p, |s| s.pipe_handles.contains_key(&handle)) {
+        return Ok(());
+    }
+    let Some(fd) = h2fd(handle) else { return Err(ERROR_INVALID_HANDLE); };
+    let h = p.handles.lock().get(fd, RIGHT_WRITE);
+    match h {
+        Ok(h) if matches!(h.obj, Object::File(_)) => {
+            if crate::fs::persist::mounted() && crate::fs::persist::sync().is_err() {
+                return Err(ERROR_ACCESS_DENIED);
+            }
+            Ok(())
+        }
+        _ => Err(ERROR_INVALID_HANDLE),
+    }
+}
+
+/// Duplicate a handle within the current process (shared by DuplicateHandle and NtDuplicateObject).
+fn duplicate_handle_raw(p: &Process, src: u64) -> Result<u64, u32> {
+    if (0x10000000..0x20000000).contains(&src) {
+        return with(p, |s| {
+            let event = s.events.get(&src).cloned().ok_or(ERROR_INVALID_HANDLE)?;
+            if s.events.len() + s.pending_threads >= 256 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
+            let h = s.next_event;
+            s.next_event = h.checked_add(4).filter(|v| *v < 0x20000000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+            s.events.insert(h, event);
+            Ok(h)
+        });
+    }
+    if let Some(res) = with(p, |s| {
+        if let Some(job) = s.jobs.get(&src).cloned() {
+            let h = s.next_job;
+            let Some(next) = h.checked_add(4).filter(|v| *v < 0x9000_0000) else { return Some(Err(ERROR_NOT_ENOUGH_MEMORY)); };
+            s.next_job = next;
+            s.jobs.insert(h, job);
+            return Some(Ok(h));
+        }
+        if let Some(tok) = s.tokens.get(&src).copied() {
+            let h = s.next_token;
+            let Some(next) = h.checked_add(4).filter(|v| *v < 0xA000_0000) else { return Some(Err(ERROR_NOT_ENOUGH_MEMORY)); };
+            s.next_token = next;
+            s.tokens.insert(h, tok);
+            return Some(Ok(h));
+        }
+        if let Some(sec) = s.sections.get(&src).cloned() {
+            let h = s.next_section;
+            let Some(next) = h.checked_add(4).filter(|v| *v < 0xD000_0000) else { return Some(Err(ERROR_NOT_ENOUGH_MEMORY)); };
+            s.next_section = next;
+            s.sections.insert(h, sec);
+            return Some(Ok(h));
+        }
+        None
+    }) {
+        return res;
+    }
+    let Some(fd) = h2fd(src) else { return Err(ERROR_INVALID_HANDLE); };
+    let h = p.handles.lock().get(fd, 0).map_err(|_| ERROR_INVALID_HANDLE)?;
+    let nfd = p.handles.lock().insert(h).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+    Ok(fd2h(nfd))
+}
+
+/// Resolve an NT handle's kernel object type name for `NtQueryObject`.
+fn nt_object_type_name(p: &Process, h: u64) -> Option<&'static str> {
+    if h == u64::MAX { return Some("Process"); }
+    if h == u64::MAX - 1 { return Some("Thread"); }
+    if let Some(name) = with(p, |s| {
+        if let Some(obj) = s.events.get(&h) {
+            return Some(match &*obj.lock() {
+                WaitObject::Event { .. } => "Event",
+                WaitObject::Mutex { .. } => "Mutant",
+                WaitObject::Semaphore { .. } => "Semaphore",
+                WaitObject::Thread { .. } => "Thread",
+                WaitObject::Timer { .. } => "Timer",
+            });
+        }
+        if s.sections.contains_key(&h) { return Some("Section"); }
+        if s.jobs.contains_key(&h) { return Some("Job"); }
+        if s.tokens.contains_key(&h) { return Some("Token"); }
+        if s.iocps.contains_key(&h) { return Some("IoCompletion"); }
+        if s.pipe_handles.contains_key(&h) { return Some("File"); }
+        None
+    }) {
+        return Some(name);
+    }
+    let fd = h2fd(h)?;
+    let handle = p.handles.lock().get(fd, 0).ok()?;
+    Some(match handle.obj {
+        Object::File(_) | Object::Pipe(_) | Object::Console => "File",
+        _ => "Handle",
+    })
 }
 
 fn vm_prot_from_win32(prot: u32) -> Result<u8, u32> {
@@ -3716,46 +3923,19 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "CloseHandle" => if close_handle_raw(p, a[0]) { Ok(1) } else { fail(p, ERROR_INVALID_HANDLE, 0) },
         "DuplicateHandle" => { // same-process duplicates of this process's own handles
             if a[0] != u64::MAX || a[2] != u64::MAX { return fail(p, ERROR_ACCESS_DENIED, 0); }
-            // Only same-access, non-inheritable duplication is currently supported.
             let options = arg(p, f, 6)? as u32;
             if a[3] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            if options != 2 || arg(p, f, 5)? as u32 != 0 { return fail(p, 120, 0); }
-            if (0x10000000..0x20000000).contains(&a[1]) {
-                let result = with(p, |s| {
-                    let event = s.events.get(&a[1]).cloned().ok_or(ERROR_INVALID_HANDLE)?;
-                    if s.events.len() + s.pending_threads >= 256 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
-                    let h = s.next_event;
-                    s.next_event = h.checked_add(4).filter(|v| *v < 0x20000000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-                    s.events.insert(h, event);
-                    Ok(h)
-                });
-                let h = match result { Ok(h) => h, Err(e) => return fail(p, e, 0) };
-                if let Err(e) = put64(p, a[3], h) { with(p, |s| { s.events.remove(&h); }); return Err(e); }
-                return Ok(1);
+            if options & !3 != 0 || options == 0 || arg(p, f, 5)? as u32 != 0 { return fail(p, 120, 0); }
+            let new_h = match duplicate_handle_raw(p, a[1]) {
+                Ok(h) => h,
+                Err(e) => return fail(p, e, 0),
+            };
+            if let Err(e) = put64(p, a[3], new_h) {
+                let _ = close_handle_raw(p, new_h);
+                return Err(e);
             }
-            if let Some(job) = with(p, |s| s.jobs.get(&a[1]).cloned()) {
-                let h = match with(p, |s| {
-                    let h = s.next_job;
-                    s.next_job = h.checked_add(4).filter(|v| *v < 0x9000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-                    s.jobs.insert(h, job);
-                    Ok(h)
-                }) { Ok(h) => h, Err(e) => return fail(p, e, 0) };
-                if let Err(e) = put64(p, a[3], h) { with(p, |s| { s.jobs.remove(&h); }); return Err(e); }
-                return Ok(1);
-            }
-            if let Some(tok) = with(p, |s| s.tokens.get(&a[1]).copied()) {
-                let h = match with(p, |s| {
-                    let h = s.next_token;
-                    s.next_token = h.checked_add(4).filter(|v| *v < 0xA000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-                    s.tokens.insert(h, tok);
-                    Ok(h)
-                }) { Ok(h) => h, Err(e) => return fail(p, e, 0) };
-                if let Err(e) = put64(p, a[3], h) { with(p, |s| { s.tokens.remove(&h); }); return Err(e); }
-                return Ok(1);
-            }
-            let Some(fd) = h2fd(a[1]) else { return fail(p, ERROR_INVALID_HANDLE, 0) };
-            let h = p.handles.lock().get(fd, 0); let Ok(h) = h else { return fail(p, ERROR_INVALID_HANDLE, 0) };
-            let nfd = p.handles.lock().insert(h)?; if let Err(e) = put64(p, a[3], fd2h(nfd)) { let _ = p.handles.lock().remove(nfd); return Err(e); } Ok(1)
+            if options & 1 != 0 { let _ = close_handle_raw(p, a[1]); }
+            ok_clear(p, 1)
         }
         "CreateFileA" | "CreateFileW" => { let Ok(nm) = cstr(p, a[0], w) else { return fail(p, ERROR_INVALID_PARAMETER, INVALID_HANDLE); }; create_file(p, nm, a[1] as u32 as u64, a[2] as u32 as u64, arg(p, f, 4)? as u32 as u64) }
         "DeleteFileA" | "DeleteFileW" => {
@@ -4480,21 +4660,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             // Report the actual VMA or free interval, not a fabricated writable page.
             let page = a[0] & !0xfff;
             if a[1] == 0 || a[2] < 48 || !crate::mm::is_user_range(page, 4096) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let allocation = with(p, |s| s.virt.range(..=page).next_back().and_then(|(&base, &len)| if page - base < len { Some(base) } else { None }));
-            let (base, end, alloc, prot, state, kind) = {
-                let sp = p.space.lock();
-                if let Some(v) = sp.find(page) {
-                    let prot: u32 = match v.prot { 0 => 1, x if x & PROT_X != 0 => 0x20, x if x & PROT_W != 0 => 4, _ => 2 };
-                    (v.start, v.end, allocation.unwrap_or(v.start), prot, 0x1000u32, if v.file.is_some() { 0x40000u32 } else { 0x20000u32 })
-                } else {
-                    let end = sp.vmas.range(page..).next().map(|(&start, _)| start).unwrap_or(crate::mm::USER_END);
-                    (page, end, 0, 0, 0x10000u32, 0)
-                }
-            };
-            let mut b = [0u8; 48];
-            b[..8].copy_from_slice(&base.to_le_bytes()); b[8..16].copy_from_slice(&alloc.to_le_bytes());
-            b[16..20].copy_from_slice(&prot.to_le_bytes()); b[24..32].copy_from_slice(&(end - base).to_le_bytes());
-            b[32..36].copy_from_slice(&state.to_le_bytes()); b[36..40].copy_from_slice(&prot.to_le_bytes()); b[40..44].copy_from_slice(&kind.to_le_bytes());
+            let b = query_virtual_memory_basic(p, a[0]);
             copy_out(p, a[1], &b)?; Ok(48)
         }
         "lstrlenA" => Ok(if a[0] == 0 { 0 } else { cstr_bytes(p, a[0], 1 << 20)?.len() as u64 }),
@@ -4547,17 +4713,9 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(1)
         }
         "FlushFileBuffers" => {
-            if with(p, |s| s.pipe_handles.contains_key(&a[0])) { return ok_clear(p, 1); }
-            let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0); };
-            let handle = p.handles.lock().get(fd, RIGHT_WRITE);
-            match handle {
-                Ok(h) if matches!(h.obj, Object::File(_)) => {
-                    if crate::fs::persist::mounted() && crate::fs::persist::sync().is_err() {
-                        return fail(p, ERROR_ACCESS_DENIED, 0);
-                    }
-                    ok_clear(p, 1)
-                }
-                _ => fail(p, ERROR_INVALID_HANDLE, 0),
+            match flush_file_handle(p, a[0]) {
+                Ok(()) => ok_clear(p, 1),
+                Err(e) => fail(p, e, 0),
             }
         }
         "SetConsoleTitleA" | "SetConsoleTitleW" | "SetConsoleCtrlHandler" | "AllocConsole" | "FreeConsole" | "AttachConsole" | "FlushConsoleInputBuffer" | "SetConsoleTextAttribute" | "SetHandleInformation" => Ok(1),
@@ -5616,15 +5774,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 u32::MAX
             } else {
                 let raw = get64(p, a[2])? as i64;
-                if raw == 0 { 0 }
-                else if raw < 0 {
-                    let rel_ms = ((-raw) as u64) / 10_000;
-                    if rel_ms == 0 { 1 } else { rel_ms.min((u32::MAX - 1) as u64) as u32 }
-                } else {
-                    let now_ft = (now_ms() + 11_644_473_600_000) * 10_000;
-                    let diff = (raw as u64).saturating_sub(now_ft) / 10_000;
-                    diff.min((u32::MAX - 1) as u64) as u32
-                }
+                nt_timeout_to_ms(raw, now_ms())
             };
             match wait_single_object(p, f, a[0], ms, alertable)? {
                 Ok(v) => Ok(v),
@@ -5689,7 +5839,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                     copy_out(p, out_ptr, &b)?;
                     Ok(STATUS_SUCCESS as u64)
                 }
-                _ => Ok(STATUS_NOT_IMPLEMENTED as u64),
+        _ => Ok(STATUS_NOT_IMPLEMENTED as u64),
             }
         }
         "NtQueryInformationProcess" => {
@@ -5739,6 +5889,338 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                     hdr[8..16].copy_from_slice(&(out_ptr + 16).to_le_bytes());
                     copy_out(p, out_ptr, &hdr)?;
                     copy_out(p, out_ptr + 16, &utf16)?;
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                _ => Ok(STATUS_NOT_IMPLEMENTED as u64),
+            }
+        }
+        "NtCreateSection" => {
+            if a[0] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let protect = arg(p, f, 4)? as u32;
+            let alloc_attrs = arg(p, f, 5)? as u32;
+            let file_handle = arg(p, f, 6)?;
+            if vm_prot_from_win32(protect).is_err() { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let sec_name = if a[2] != 0 { nt_object_name(p, a[2])? } else { None };
+            let file = if file_handle != 0 && file_handle != u64::MAX {
+                let Some(fobj) = file_of(p, file_handle) else { return Ok(STATUS_INVALID_HANDLE as u64); };
+                Some(fobj)
+            } else {
+                None
+            };
+            let req_size = if a[3] != 0 { get64(p, a[3])? } else { 0 };
+            let raw_size = if req_size > 0 {
+                req_size
+            } else if let Some(ref fobj) = file {
+                fobj.node.size() as u64
+            } else {
+                return Ok(STATUS_INVALID_PARAMETER as u64);
+            };
+            let Some(size) = raw_size.max(1).checked_add(4095).map(|v| v & !4095) else {
+                return Ok(STATUS_INVALID_PARAMETER as u64);
+            };
+            if size > 1 << 34 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let h = with(p, |s| {
+                let h = s.next_section;
+                s.next_section = h.checked_add(4).filter(|v| *v < 0xD000_0000)?;
+                s.sections.insert(h, SectionObject { size, protect, alloc_attrs, file, name: sec_name });
+                Some(h)
+            });
+            match h {
+                Some(h) => { put64(p, a[0], h)?; Ok(STATUS_SUCCESS as u64) }
+                None => Ok(STATUS_NO_MEMORY as u64),
+            }
+        }
+        "NtMapViewOfSection" => {
+            if a[1] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            let view_size_ptr = arg(p, f, 6)?;
+            if a[2] == 0 || view_size_ptr == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let Some(sec) = with(p, |s| s.sections.get(&a[0]).cloned()) else {
+                return Ok(STATUS_INVALID_HANDLE as u64);
+            };
+            let req_base = get64(p, a[2])?;
+            let sec_off_ptr = arg(p, f, 5)?;
+            let offset = if sec_off_ptr != 0 { get64(p, sec_off_ptr)? } else { 0 };
+            if offset & 0xfff != 0 || offset >= sec.size { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let req_view = get64(p, view_size_ptr)?;
+            let max_avail = sec.size - offset;
+            let raw_view = if req_view == 0 { max_avail } else { req_view };
+            let Some(view_len) = raw_view.checked_add(4095).map(|v| v & !4095) else {
+                return Ok(STATUS_INVALID_PARAMETER as u64);
+            };
+            if view_len == 0 || view_len > max_avail { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let protect = arg(p, f, 9)? as u32;
+            let target_prot = if protect != 0 { protect } else { sec.protect };
+            if vm_prot_from_win32(target_prot).is_err() { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let (at, len) = match vm_alloc(p, req_base, view_len, 0x1000 | 0x2000, 4, true) {
+                Ok(v) => v,
+                Err((ERROR_ALREADY_EXISTS, _)) => return Ok(STATUS_CONFLICTING_ADDRESSES as u64),
+                Err((werr, _)) => return Ok(win32_to_ntstatus(werr) as u64),
+            };
+            if let Some(ref fobj) = sec.file {
+                let positional = crate::fs::OpenFile {
+                    node: fobj.node.clone(),
+                    pos: crate::sync::SpinLock::new(offset as usize),
+                    writable: false,
+                    path: fobj.path.clone(),
+                    caller_uid: fobj.caller_uid,
+                };
+                if let Ok(data) = positional.read((len as usize).min(1 << 24)) {
+                    if !data.is_empty() { let _ = copy_out(p, at, &data); }
+                }
+            }
+            if target_prot != 4 {
+                let _ = vm_protect(p, at, len, target_prot);
+            }
+            with(p, |s| { s.section_views.insert(at, len); });
+            put64(p, a[2], at)?;
+            put64(p, view_size_ptr, len)?;
+            if sec_off_ptr != 0 { put64(p, sec_off_ptr, offset)?; }
+            Ok(STATUS_SUCCESS as u64)
+        }
+        "NtUnmapViewOfSection" => {
+            if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            let base = a[1] & !0xfff;
+            let tracked = with(p, |s| s.section_views.remove(&base));
+            if tracked.is_none() && !with(p, |s| s.virt.contains_key(&base)) {
+                return Ok(0xC000_0019u32 as u64); // STATUS_NOT_MAPPED_VIEW
+            }
+            match vm_free(p, base, 0, 0x8000) {
+                Ok(_) => Ok(STATUS_SUCCESS as u64),
+                Err((werr, _)) => Ok(win32_to_ntstatus(werr) as u64),
+            }
+        }
+        "NtQueryVirtualMemory" => {
+            if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            let class = a[2] as u32;
+            let out_ptr = a[3];
+            let out_len = arg(p, f, 4)? as u32;
+            let ret_len_ptr = arg(p, f, 5)?;
+            match class {
+                0 => { // MemoryBasicInformation
+                    let need = 48u32;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, need)?; }
+                    if out_len < need { return Ok(STATUS_INFO_LENGTH_MISMATCH as u64); }
+                    let page = a[1] & !0xfff;
+                    if out_ptr == 0 || !crate::mm::is_user_range(page, 4096) {
+                        return Ok(STATUS_INVALID_PARAMETER as u64);
+                    }
+                    let b = query_virtual_memory_basic(p, a[1]);
+                    copy_out(p, out_ptr, &b)?;
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                _ => Ok(STATUS_NOT_IMPLEMENTED as u64),
+            }
+        }
+        "NtDelayExecution" => {
+            if a[1] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let alertable = (a[0] & 0xFF) != 0;
+            let raw = get64(p, a[1])? as i64;
+            let ms = nt_timeout_to_ms(raw, now_ms());
+            if alertable {
+                if let Some(v) = drain_apcs(p, f)? { return Ok(v); }
+                let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
+                while crate::time::uptime_ms() < deadline {
+                    let rem = deadline.saturating_sub(crate::time::uptime_ms());
+                    sched::sleep_ms(rem.min(10));
+                    if let Some(v) = drain_apcs(p, f)? { return Ok(v); }
+                }
+            } else if ms > 0 {
+                sched::sleep_ms(ms as u64);
+            }
+            Ok(STATUS_SUCCESS as u64)
+        }
+        "NtQueryPerformanceCounter" => {
+            if a[0] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            put64(p, a[0], crate::time::uptime_ns())?;
+            if a[1] != 0 { put64(p, a[1], 1_000_000_000)?; }
+            Ok(STATUS_SUCCESS as u64)
+        }
+        "NtYieldExecution" => {
+            let _ = sched::schedule_switch();
+            Ok(STATUS_SUCCESS as u64)
+        }
+        "NtFlushBuffersFile" => {
+            if a[1] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let st = match flush_file_handle(p, a[0]) {
+                Ok(()) => STATUS_SUCCESS,
+                Err(werr) => win32_to_ntstatus(werr),
+            };
+            put64(p, a[1], st as u64)?;
+            put64(p, a[1] + 8, 0)?;
+            Ok(st as u64)
+        }
+        "NtSetInformationFile" => {
+            if a[1] == 0 || a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let len = a[3] as u32 as usize;
+            let class = arg(p, f, 4)? as u32;
+            let Some(file) = file_of(p, a[0]) else { return Ok(STATUS_INVALID_HANDLE as u64); };
+            let st = match class {
+                4 => { // FileBasicInformation (40 bytes)
+                    if len < 40 { STATUS_INFO_LENGTH_MISMATCH } else { STATUS_SUCCESS }
+                }
+                13 => { // FileDispositionInformation (1 byte DeleteFile)
+                    if len < 1 {
+                        STATUS_INFO_LENGTH_MISMATCH
+                    } else {
+                        let del = copy_in(p, a[2], 1)?[0] != 0;
+                        if del && !file.path.is_empty() {
+                            let _ = crate::fs::remove_typed_as(&file.path, p.uid, p.gid, file.node.is_dir());
+                        }
+                        STATUS_SUCCESS
+                    }
+                }
+                14 => { // FilePositionInformation (8 bytes)
+                    if len < 8 {
+                        STATUS_INFO_LENGTH_MISMATCH
+                    } else {
+                        let pos = get64(p, a[2])? as usize;
+                        *file.pos.lock() = pos;
+                        STATUS_SUCCESS
+                    }
+                }
+                19 => { // FileEndOfFileInformation (8 bytes)
+                    if len < 8 {
+                        STATUS_INFO_LENGTH_MISMATCH
+                    } else {
+                        let new_len = get64(p, a[2])?;
+                        if new_len > 1 << 34 {
+                            STATUS_INVALID_PARAMETER
+                        } else if file.set_len(new_len as usize).is_ok() {
+                            STATUS_SUCCESS
+                        } else {
+                            STATUS_ACCESS_DENIED
+                        }
+                    }
+                }
+                _ => STATUS_NOT_IMPLEMENTED,
+            };
+            put64(p, a[1], st as u64)?;
+            put64(p, a[1] + 8, 0)?;
+            Ok(st as u64)
+        }
+        "NtQueryInformationFile" => {
+            if a[1] == 0 || a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let len = a[3] as u32 as usize;
+            let class = arg(p, f, 4)? as u32;
+            let Some(file) = file_of(p, a[0]) else { return Ok(STATUS_INVALID_HANDLE as u64); };
+            let (st, info_len): (u32, usize) = match class {
+                4 => { // FileBasicInformation (40 bytes)
+                    if len < 40 {
+                        (STATUS_INFO_LENGTH_MISMATCH, 0)
+                    } else {
+                        let mut b = [0u8; 40];
+                        let ft = unix_to_filetime(now_ms() / 1000);
+                        b[0..8].copy_from_slice(&ft.to_le_bytes());
+                        b[8..16].copy_from_slice(&ft.to_le_bytes());
+                        b[16..24].copy_from_slice(&ft.to_le_bytes());
+                        b[24..32].copy_from_slice(&ft.to_le_bytes());
+                        let attrs = file_attrs(&file.path, &file.node);
+                        b[32..36].copy_from_slice(&attrs.to_le_bytes());
+                        copy_out(p, a[2], &b)?;
+                        (STATUS_SUCCESS, 40)
+                    }
+                }
+                5 => { // FileStandardInformation (24 bytes)
+                    if len < 24 {
+                        (STATUS_INFO_LENGTH_MISMATCH, 0)
+                    } else {
+                        let sz = file.node.size() as u64;
+                        let alloc = (sz + 4095) & !4095;
+                        let mut b = [0u8; 24];
+                        b[0..8].copy_from_slice(&alloc.to_le_bytes());
+                        b[8..16].copy_from_slice(&sz.to_le_bytes());
+                        b[16..20].copy_from_slice(&1u32.to_le_bytes());
+                        b[21] = if file.node.is_dir() { 1 } else { 0 };
+                        copy_out(p, a[2], &b)?;
+                        (STATUS_SUCCESS, 24)
+                    }
+                }
+                14 => { // FilePositionInformation (8 bytes)
+                    if len < 8 {
+                        (STATUS_INFO_LENGTH_MISMATCH, 0)
+                    } else {
+                        let pos = *file.pos.lock() as u64;
+                        put64(p, a[2], pos)?;
+                        (STATUS_SUCCESS, 8)
+                    }
+                }
+                34 => { // FileNetworkOpenInformation (56 bytes)
+                    if len < 56 {
+                        (STATUS_INFO_LENGTH_MISMATCH, 0)
+                    } else {
+                        let sz = file.node.size() as u64;
+                        let alloc = (sz + 4095) & !4095;
+                        let ft = unix_to_filetime(now_ms() / 1000);
+                        let attrs = file_attrs(&file.path, &file.node);
+                        let mut b = [0u8; 56];
+                        b[0..8].copy_from_slice(&ft.to_le_bytes());
+                        b[8..16].copy_from_slice(&ft.to_le_bytes());
+                        b[16..24].copy_from_slice(&ft.to_le_bytes());
+                        b[24..32].copy_from_slice(&ft.to_le_bytes());
+                        b[32..40].copy_from_slice(&alloc.to_le_bytes());
+                        b[40..48].copy_from_slice(&sz.to_le_bytes());
+                        b[48..52].copy_from_slice(&attrs.to_le_bytes());
+                        copy_out(p, a[2], &b)?;
+                        (STATUS_SUCCESS, 56)
+                    }
+                }
+                _ => (STATUS_NOT_IMPLEMENTED, 0),
+            };
+            put64(p, a[1], st as u64)?;
+            put64(p, a[1] + 8, info_len as u64)?;
+            Ok(st as u64)
+        }
+        "NtDuplicateObject" => {
+            if a[0] != u64::MAX || a[2] != u64::MAX { return Ok(STATUS_ACCESS_DENIED as u64); }
+            let options = arg(p, f, 6)? as u32;
+            if a[3] == 0 && (options & 1 == 0) { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            if a[3] != 0 {
+                let new_h = match duplicate_handle_raw(p, a[1]) {
+                    Ok(h) => h,
+                    Err(werr) => return Ok(win32_to_ntstatus(werr) as u64),
+                };
+                if let Err(e) = put64(p, a[3], new_h) {
+                    let _ = close_handle_raw(p, new_h);
+                    return Err(e);
+                }
+            }
+            if options & 1 != 0 { let _ = close_handle_raw(p, a[1]); }
+            Ok(STATUS_SUCCESS as u64)
+        }
+        "NtQueryObject" => {
+            let class = a[1] as u32;
+            let out_ptr = a[2];
+            let out_len = a[3] as u32;
+            let ret_len_ptr = arg(p, f, 4)?;
+            let type_name = nt_object_type_name(p, a[0]);
+            let Some(tname) = type_name else { return Ok(STATUS_INVALID_HANDLE as u64); };
+            match class {
+                0 => { // ObjectBasicInformation (56 bytes)
+                    let need = 56u32;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, need)?; }
+                    if out_len < need { return Ok(STATUS_INFO_LENGTH_MISMATCH as u64); }
+                    if out_ptr == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    let mut b = [0u8; 56];
+                    b[4..8].copy_from_slice(&0x001F_0003u32.to_le_bytes()); // GrantedAccess
+                    b[8..12].copy_from_slice(&1u32.to_le_bytes()); // HandleCount
+                    b[12..16].copy_from_slice(&2u32.to_le_bytes()); // PointerCount
+                    copy_out(p, out_ptr, &b)?;
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                2 => { // ObjectTypeInformation (PUBLIC_OBJECT_TYPE_INFORMATION = 104-byte header + UTF-16 TypeName)
+                    let mut utf16: Vec<u8> = tname.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+                    let str_bytes = utf16.len();
+                    utf16.extend_from_slice(&[0, 0]);
+                    let need = (104 + utf16.len()) as u32;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, need)?; }
+                    if out_len < need { return Ok(STATUS_INFO_LENGTH_MISMATCH as u64); }
+                    if out_ptr == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    let mut b = [0u8; 104];
+                    b[0..2].copy_from_slice(&(str_bytes as u16).to_le_bytes());
+                    b[2..4].copy_from_slice(&(utf16.len() as u16).to_le_bytes());
+                    b[8..16].copy_from_slice(&(out_ptr + 104).to_le_bytes());
+                    copy_out(p, out_ptr, &b)?;
+                    copy_out(p, out_ptr + 104, &utf16)?;
                     Ok(STATUS_SUCCESS as u64)
                 }
                 _ => Ok(STATUS_NOT_IMPLEMENTED as u64),
@@ -7929,6 +8411,470 @@ fn uxtheme(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
 }
 // end exports
 
+/// Parse an `http://` or `https://` URL into `(is_https, host, port, path)`.
+fn parse_http_url(url: &str) -> Option<(bool, String, u16, String)> {
+    let (is_https, rest) = if let Some(r) = url.strip_prefix("https://") {
+        (true, r)
+    } else if let Some(r) = url.strip_prefix("http://") {
+        (false, r)
+    } else {
+        return None;
+    };
+    let (authority, path) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, "/"),
+    };
+    if authority.is_empty() { return None; }
+    let (host, port) = if let Some((h, p_str)) = authority.rsplit_once(':') {
+        if h.is_empty() { return None; }
+        let port = p_str.parse::<u16>().ok()?;
+        if port == 0 { return None; }
+        (String::from(h), port)
+    } else {
+        (String::from(authority), if is_https { 443 } else { 80 })
+    };
+    Some((is_https, host, port, String::from(path)))
+}
+
+/// Format an HTTP/1.1 request buffer for WinHTTP/WinINet.
+fn build_http_request_bytes(verb: &str, host: &str, port: u16, path: &str, headers: &[u8], body: &[u8]) -> Vec<u8> {
+    let v = if verb.is_empty() { "GET" } else { verb };
+    let p = if path.is_empty() { "/" } else { path };
+    let mut out = format!("{v} {p} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n").into_bytes();
+    if !headers.is_empty() {
+        out.extend_from_slice(headers);
+        if !headers.ends_with(b"\r\n") { out.extend_from_slice(b"\r\n"); }
+    }
+    if !body.is_empty() {
+        out.extend_from_slice(format!("Content-Length: {}\r\n", body.len()).as_bytes());
+    }
+    out.extend_from_slice(b"\r\n");
+    out.extend_from_slice(body);
+    out
+}
+
+fn alloc_net_handle(p: &Process, hobj: WinNetHandle) -> Result<u64, u32> {
+    with(p, |s| {
+        if s.net_handles.len() >= 256 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
+        let h = s.next_net_handle;
+        s.next_net_handle = h.checked_add(4).filter(|v| *v < 0xE000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        s.net_handles.insert(h, hobj);
+        Ok(h)
+    })
+}
+
+fn close_net_handle(p: &Process, h: u64) -> bool {
+    h != 0 && with(p, |s| s.net_handles.remove(&h).is_some())
+}
+
+// exports:winhttp
+fn winhttp(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    const ERROR_WINHTTP_CANNOT_CONNECT: u32 = 12029;
+    const ERROR_WINHTTP_INCORRECT_HANDLE_STATE: u32 = 12019;
+    Some((|| -> Result<u64, i64> { match name {
+        "WinHttpOpen" => {
+            let agent = if a[0] != 0 { cstr_w(p, a[0])? } else { String::new() };
+            match alloc_net_handle(p, WinNetHandle::HttpSession { agent }) {
+                Ok(h) => ok_clear(p, h),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "WinHttpConnect" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let host = cstr_w(p, a[1])?;
+            if host.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let valid = with(p, |s| matches!(s.net_handles.get(&a[0]), Some(WinNetHandle::HttpSession { .. })));
+            if !valid { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            let port = if a[2] == 0 { 80 } else { a[2] as u16 };
+            match alloc_net_handle(p, WinNetHandle::HttpConnect { host, port }) {
+                Ok(h) => ok_clear(p, h),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "WinHttpOpenRequest" => {
+            let Some((host, port)) = with(p, |s| match s.net_handles.get(&a[0]) {
+                Some(WinNetHandle::HttpConnect { host, port }) => Some((host.clone(), *port)),
+                _ => None,
+            }) else {
+                return fail(p, ERROR_INVALID_HANDLE, 0);
+            };
+            let verb = if a[1] != 0 { cstr_w(p, a[1])? } else { String::from("GET") };
+            let path = if a[2] != 0 { cstr_w(p, a[2])? } else { String::from("/") };
+            match alloc_net_handle(p, WinNetHandle::HttpRequest {
+                host, port, verb, path, headers: Vec::new(), body: Vec::new(),
+                response: Vec::new(), pos: 0, sent: false, received: false,
+            }) {
+                Ok(h) => ok_clear(p, h),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "WinHttpSendRequest" => {
+            let hdr_bytes = if a[1] != 0 {
+                let s = cstr_w(p, a[1])?;
+                s.into_bytes()
+            } else {
+                Vec::new()
+            };
+            let opt_len = arg(p, f, 4)? as u32 as u64;
+            let body = if a[3] != 0 && opt_len > 0 { copy_in(p, a[3], opt_len.min(1 << 20))? } else { Vec::new() };
+            let found = with(p, |s| {
+                let Some(WinNetHandle::HttpRequest { host, port, verb, path, headers, body: rbody, sent, .. }) = s.net_handles.get_mut(&a[0]) else {
+                    return false;
+                };
+                *headers = hdr_bytes;
+                *rbody = body;
+                let _req = build_http_request_bytes(verb, host, *port, path, headers, rbody);
+                *sent = true;
+                true
+            });
+            if !found { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            fail(p, ERROR_WINHTTP_CANNOT_CONNECT, 0)
+        }
+        "WinHttpReceiveResponse" => {
+            let res = with(p, |s| {
+                let Some(WinNetHandle::HttpRequest { sent, received, .. }) = s.net_handles.get_mut(&a[0]) else {
+                    return Err(ERROR_INVALID_HANDLE);
+                };
+                if !*sent { return Err(ERROR_WINHTTP_INCORRECT_HANDLE_STATE); }
+                *received = true;
+                Ok(())
+            });
+            match res {
+                Ok(()) => ok_clear(p, 1),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "WinHttpReadData" => {
+            let to_read = (a[2] as u32 as usize).min(1 << 20);
+            if a[3] == 0 || (to_read > 0 && a[1] == 0) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let res = with(p, |s| {
+                let Some(WinNetHandle::HttpRequest { received, response, pos, .. }) = s.net_handles.get_mut(&a[0]) else {
+                    return Err(ERROR_INVALID_HANDLE);
+                };
+                if !*received { return Err(ERROR_WINHTTP_INCORRECT_HANDLE_STATE); }
+                let avail = response.len().saturating_sub(*pos);
+                let n = avail.min(to_read);
+                let chunk = response[*pos..*pos + n].to_vec();
+                *pos += n;
+                Ok(chunk)
+            });
+            match res {
+                Ok(chunk) => {
+                    if !chunk.is_empty() { copy_out(p, a[1], &chunk)?; }
+                    put32(p, a[3], chunk.len() as u32)?;
+                    ok_clear(p, 1)
+                }
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "WinHttpCloseHandle" => {
+            if close_net_handle(p, a[0]) { ok_clear(p, 1) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:wininet
+fn wininet(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    const ERROR_INTERNET_UNRECOGNIZED_SCHEME: u32 = 12006;
+    const ERROR_INTERNET_CANNOT_CONNECT: u32 = 12029;
+    let w = name.ends_with('W');
+    Some((|| -> Result<u64, i64> { match name {
+        "InternetOpenA" | "InternetOpenW" => {
+            let agent = if a[0] != 0 { cstr(p, a[0], w)? } else { String::new() };
+            match alloc_net_handle(p, WinNetHandle::InetSession { agent }) {
+                Ok(h) => ok_clear(p, h),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "InternetOpenUrlA" | "InternetOpenUrlW" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let valid = with(p, |s| matches!(s.net_handles.get(&a[0]), Some(WinNetHandle::InetSession { .. })));
+            if !valid { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            let url = cstr(p, a[1], w)?;
+            let Some((_, _host, _port, _path)) = parse_http_url(&url) else {
+                return fail(p, ERROR_INTERNET_UNRECOGNIZED_SCHEME, 0);
+            };
+            fail(p, ERROR_INTERNET_CANNOT_CONNECT, 0)
+        }
+        "InternetReadFile" => {
+            let to_read = (a[2] as u32 as usize).min(1 << 20);
+            if a[3] == 0 || (to_read > 0 && a[1] == 0) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let res = with(p, |s| {
+                let Some(WinNetHandle::InetUrl { response, pos, .. }) = s.net_handles.get_mut(&a[0]) else {
+                    return Err(ERROR_INVALID_HANDLE);
+                };
+                let n = response.len().saturating_sub(*pos).min(to_read);
+                let chunk = response[*pos..*pos + n].to_vec();
+                *pos += n;
+                Ok(chunk)
+            });
+            match res {
+                Ok(chunk) => {
+                    if !chunk.is_empty() { copy_out(p, a[1], &chunk)?; }
+                    put32(p, a[3], chunk.len() as u32)?;
+                    ok_clear(p, 1)
+                }
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "InternetCloseHandle" => {
+            if close_net_handle(p, a[0]) { ok_clear(p, 1) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+fn powrprof_info_bytes(level: u32, ncpus: u32) -> Option<Vec<u8>> {
+    match level {
+        4 => { // SystemBatteryState (32 bytes)
+            let mut b = vec![0u8; 32];
+            b[0] = 1; // AcOnLine = TRUE
+            Some(b)
+        }
+        5 => { // SystemPowerInformation (16 bytes)
+            let mut b = vec![0u8; 16];
+            b[0..4].copy_from_slice(&100u32.to_le_bytes()); // MaxIdlenessAllowed
+            Some(b)
+        }
+        11 => { // ProcessorInformation (24 bytes per CPU)
+            let count = ncpus.max(1) as usize;
+            let mut b = vec![0u8; count * 24];
+            for i in 0..count {
+                let off = i * 24;
+                b[off..off + 4].copy_from_slice(&(i as u32).to_le_bytes());
+                b[off + 4..off + 8].copy_from_slice(&2400u32.to_le_bytes());
+                b[off + 8..off + 12].copy_from_slice(&2400u32.to_le_bytes());
+                b[off + 12..off + 16].copy_from_slice(&2400u32.to_le_bytes());
+                b[off + 16..off + 20].copy_from_slice(&1u32.to_le_bytes());
+            }
+            Some(b)
+        }
+        12 => { // SystemPowerCapabilities (76 bytes)
+            let mut b = vec![0u8; 76];
+            b[0] = 1; // PowerButtonPresent
+            b[7] = 1; // SystemS5
+            Some(b)
+        }
+        _ => None,
+    }
+}
+
+// exports:powrprof
+fn powrprof(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "CallNtPowerInformation" => {
+            let level = a[0] as u32;
+            let out_ptr = a[3];
+            let out_len = arg(p, f, 4)? as u32 as usize;
+            let (_, ncpus) = online_cpu_mask();
+            let Some(data) = powrprof_info_bytes(level, ncpus) else {
+                return Ok(STATUS_NOT_IMPLEMENTED as u64);
+            };
+            if out_len < data.len() { return Ok(STATUS_BUFFER_TOO_SMALL as u64); }
+            if out_ptr == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            copy_out(p, out_ptr, &data)?;
+            Ok(STATUS_SUCCESS as u64)
+        }
+        "PowerDeterminePlatformRole" => Ok(1), // PlatformRoleDesktop
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+fn hid_guid_bytes() -> [u8; 16] {
+    // {4D1E55B2-F16F-11CF-88CB-001111000030}
+    [0xB2, 0x55, 0x1E, 0x4D, 0x6F, 0xF1, 0xCF, 0x11, 0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30]
+}
+
+// exports:hid
+fn hid(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "HidD_GetHidGuid" => {
+            if a[0] != 0 { copy_out(p, a[0], &hid_guid_bytes())?; }
+            Ok(0)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:winspool
+fn winspool(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "EnumPrintersA" | "EnumPrintersW" => {
+            let pcb_needed = arg(p, f, 5)?;
+            let pc_returned = arg(p, f, 6)?;
+            if pcb_needed != 0 { put32(p, pcb_needed, 0)?; }
+            if pc_returned != 0 { put32(p, pc_returned, 0)?; }
+            ok_clear(p, 1)
+        }
+        "GetDefaultPrinterA" | "GetDefaultPrinterW" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            put32(p, a[1], 0)?;
+            fail(p, ERROR_FILE_NOT_FOUND, 0)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:setupapi
+fn setupapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "SetupDiGetClassDevsA" | "SetupDiGetClassDevsW" => {
+            let res = with(p, |s| {
+                if s.devinfos.len() >= 256 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
+                let h = s.next_devinfo;
+                s.next_devinfo = h.checked_add(4).filter(|v| *v < 0xE800_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                s.devinfos.insert(h);
+                Ok(h)
+            });
+            match res {
+                Ok(h) => ok_clear(p, h),
+                Err(e) => fail(p, e, INVALID_HANDLE),
+            }
+        }
+        "SetupDiDestroyDeviceInfoList" => {
+            if a[0] != 0 && with(p, |s| s.devinfos.remove(&a[0])) {
+                ok_clear(p, 1)
+            } else {
+                fail(p, ERROR_INVALID_HANDLE, 0)
+            }
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+fn wts_encode_session_info(uid: u32, class: u32, wide: bool) -> Option<Vec<u8>> {
+    let user = if uid == 0 { "root" } else { "user" };
+    match class {
+        4 => Some(1u32.to_le_bytes().to_vec()), // WTSSessionId
+        5 => Some(if wide {
+            user.encode_utf16().chain(core::iter::once(0)).flat_map(|u| u.to_le_bytes()).collect()
+        } else {
+            let mut b = user.as_bytes().to_vec(); b.push(0); b
+        }),
+        7 => Some(if wide {
+            "HKOS".encode_utf16().chain(core::iter::once(0)).flat_map(|u| u.to_le_bytes()).collect()
+        } else {
+            b"HKOS\0".to_vec()
+        }),
+        8 => Some(0u32.to_le_bytes().to_vec()), // WTSConnectState = WTSActive
+        10 => Some(if wide { vec![0, 0] } else { vec![0] }), // WTSClientName
+        _ => None,
+    }
+}
+
+// exports:wtsapi32
+fn wtsapi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    let w = name.ends_with('W');
+    Some((|| -> Result<u64, i64> { match name {
+        "WTSQuerySessionInformationA" | "WTSQuerySessionInformationW" => {
+            let pp_buf = a[3];
+            let p_bytes = arg(p, f, 4)?;
+            if pp_buf == 0 || p_bytes == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let Some(bytes) = wts_encode_session_info(p.uid, a[2] as u32, w) else {
+                return fail(p, ERROR_NOT_SUPPORTED, 0);
+            };
+            let ptr = heap_alloc(p, bytes.len() as u64, false)?;
+            if ptr == 0 { return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0); }
+            if let Err(e) = copy_out(p, ptr, &bytes) {
+                heap_free(p, ptr);
+                return Err(e);
+            }
+            put64(p, pp_buf, ptr)?;
+            put32(p, p_bytes, bytes.len() as u32)?;
+            ok_clear(p, 1)
+        }
+        "WTSFreeMemory" => {
+            if a[0] != 0 { let _ = heap_free(p, a[0]); }
+            Ok(0)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+fn msimg32_dims_valid(w_dst: i32, h_dst: i32, w_src: i32, h_src: i32) -> bool {
+    w_dst >= 0 && h_dst >= 0 && w_src >= 0 && h_src >= 0
+}
+
+// exports:msimg32
+fn msimg32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "AlphaBlend" | "TransparentBlt" => {
+            let w_dst = a[3] as i32;
+            let h_dst = arg(p, f, 4)? as i32;
+            let w_src = arg(p, f, 8)? as i32;
+            let h_src = arg(p, f, 9)? as i32;
+            if a[0] == 0 || arg(p, f, 5)? == 0 || !msimg32_dims_valid(w_dst, h_dst, w_src, h_src) {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            ok_clear(p, 1)
+        }
+        "GradientFill" => {
+            let mode = arg(p, f, 5)? as u32;
+            if a[0] == 0 || a[1] == 0 || a[3] == 0 || mode > 2 {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            ok_clear(p, 1)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:avrt
+fn avrt(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "AvSetMmThreadCharacteristicsW" => {
+            if a[0] == 0 || a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let task = cstr_w(p, a[0])?;
+            if task.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let res = with(p, |s| {
+                if s.avrt_handles.len() >= 256 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
+                let h = s.next_avrt;
+                s.next_avrt = h.checked_add(4).filter(|v| *v < 0xF000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                s.avrt_handles.insert(h);
+                Ok(h)
+            });
+            match res {
+                Ok(h) => {
+                    if get32(p, a[1])? == 0 { put32(p, a[1], 1)?; }
+                    ok_clear(p, h)
+                }
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "AvRevertMmThreadCharacteristics" => {
+            if a[0] != 0 && with(p, |s| s.avrt_handles.remove(&a[0])) {
+                ok_clear(p, 1)
+            } else {
+                fail(p, ERROR_INVALID_HANDLE, 0)
+            }
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:mscoree
+fn mscoree(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "CorExitProcess" => exit(p.clone(), (a[0] & 0xffff_ffff) as i64),
+        "CLRCreateInstance" => {
+            if a[2] != 0 { let _ = put64(p, a[2], 0); }
+            Ok(E_NOTIMPL as u64)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
 fn create_win_thread(p: &Arc<Process>, stack_size: u64, start: u64, param: u64, out_tid: u64, out_handle: u64) -> Result<Result<u64, u32>, i64> {
     if with(p, |s| s.loader_busy) { return Ok(Err(170)); }
     if stack_size > 16 * 1024 * 1024 || start == 0 { return Ok(Err(ERROR_INVALID_PARAMETER)); }
@@ -8480,5 +9426,108 @@ mod tests {
         assert_eq!(runtime_function_lookup_slice(&raw, 0x14000_0000, 0x2000_0000, 0x14000_0220), Some(0x2000_000C));
         assert_eq!(runtime_function_lookup_slice(&raw, 0x14000_0000, 0x2000_0000, 0x14000_0180), None);
         assert_eq!(runtime_function_lookup_slice(&raw, 0x14000_0000, 0x2000_0000, 0x13FF0_0000), None);
+    }
+
+    #[test]
+    fn wave16_dll_groups_and_exports_registered() {
+        assert_eq!(group("ntdll.dll"), Some("kernel32"));
+        assert_eq!(group("winspool.drv"), Some("winspool"));
+        for dll in [
+            "winhttp", "wininet", "powrprof", "hid", "winspool",
+            "setupapi", "wtsapi32", "msimg32", "avrt", "mscoree",
+        ] {
+            let with_ext = format!("{dll}.dll");
+            assert_eq!(group(&with_ext), Some(dll));
+            assert_eq!(module_group(module_handle(&with_ext).unwrap()), Some(dll));
+        }
+
+        for name in [
+            "NtCreateSection", "NtMapViewOfSection", "NtUnmapViewOfSection",
+            "NtQueryVirtualMemory", "NtQuerySystemInformation", "NtDelayExecution",
+            "NtQueryPerformanceCounter", "NtYieldExecution", "NtFlushBuffersFile",
+            "NtSetInformationFile", "NtQueryInformationFile", "NtDuplicateObject", "NtQueryObject",
+        ] {
+            assert!(implemented("kernel32", name), "missing ntdll/kernel32!{name}");
+        }
+        for name in [
+            "WinHttpOpen", "WinHttpConnect", "WinHttpOpenRequest",
+            "WinHttpSendRequest", "WinHttpReceiveResponse", "WinHttpReadData", "WinHttpCloseHandle",
+        ] {
+            assert!(implemented("winhttp", name), "missing winhttp!{name}");
+        }
+        for name in [
+            "InternetOpenA", "InternetOpenW", "InternetOpenUrlA", "InternetOpenUrlW",
+            "InternetReadFile", "InternetCloseHandle",
+        ] {
+            assert!(implemented("wininet", name), "missing wininet!{name}");
+        }
+        for name in ["CallNtPowerInformation", "PowerDeterminePlatformRole"] {
+            assert!(implemented("powrprof", name), "missing powrprof!{name}");
+        }
+        assert!(implemented("hid", "HidD_GetHidGuid"));
+        for name in ["EnumPrintersA", "EnumPrintersW", "GetDefaultPrinterA", "GetDefaultPrinterW"] {
+            assert!(implemented("winspool", name), "missing winspool!{name}");
+        }
+        for name in ["SetupDiGetClassDevsA", "SetupDiGetClassDevsW", "SetupDiDestroyDeviceInfoList"] {
+            assert!(implemented("setupapi", name), "missing setupapi!{name}");
+        }
+        for name in ["WTSQuerySessionInformationA", "WTSQuerySessionInformationW", "WTSFreeMemory"] {
+            assert!(implemented("wtsapi32", name), "missing wtsapi32!{name}");
+        }
+        for name in ["AlphaBlend", "TransparentBlt", "GradientFill"] {
+            assert!(implemented("msimg32", name), "missing msimg32!{name}");
+        }
+        for name in ["AvSetMmThreadCharacteristicsW", "AvRevertMmThreadCharacteristics"] {
+            assert!(implemented("avrt", name), "missing avrt!{name}");
+        }
+        for name in ["CorExitProcess", "CLRCreateInstance"] {
+            assert!(implemented("mscoree", name), "missing mscoree!{name}");
+        }
+    }
+
+    #[test]
+    fn wave16_nt_timeout_and_http_url_and_request_helpers() {
+        assert_eq!(nt_timeout_to_ms(0, 1_000_000), 0);
+        assert_eq!(nt_timeout_to_ms(-1, 1_000_000), 1);
+        assert_eq!(nt_timeout_to_ms(-250_000, 1_000_000), 25);
+
+        assert_eq!(
+            parse_http_url("https://example.com/api/v1"),
+            Some((true, String::from("example.com"), 443, String::from("/api/v1")))
+        );
+        assert_eq!(
+            parse_http_url("http://localhost:8080"),
+            Some((false, String::from("localhost"), 8080, String::from("/")))
+        );
+        assert_eq!(parse_http_url("ftp://example.com/a"), None);
+        assert_eq!(parse_http_url("http://:80/a"), None);
+
+        let req = build_http_request_bytes("POST", "example.com", 443, "/submit", b"X-Test: 1", b"abc");
+        let text = core::str::from_utf8(&req).unwrap();
+        assert!(text.starts_with("POST /submit HTTP/1.1\r\nHost: example.com:443\r\n"));
+        assert!(text.contains("X-Test: 1\r\nContent-Length: 3\r\n\r\nabc"));
+    }
+
+    #[test]
+    fn wave16_powrprof_hid_wts_msimg32_helpers() {
+        let bat = powrprof_info_bytes(4, 2).unwrap();
+        assert_eq!(bat.len(), 32);
+        assert_eq!(bat[0], 1);
+        let cpu = powrprof_info_bytes(11, 2).unwrap();
+        assert_eq!(cpu.len(), 48);
+        assert_eq!(u32::from_le_bytes(cpu[0..4].try_into().unwrap()), 0);
+        assert_eq!(u32::from_le_bytes(cpu[24..28].try_into().unwrap()), 1);
+        assert!(powrprof_info_bytes(999, 1).is_none());
+
+        let guid = hid_guid_bytes();
+        assert_eq!(u32::from_le_bytes(guid[0..4].try_into().unwrap()), 0x4D1E_55B2);
+
+        assert_eq!(wts_encode_session_info(0, 5, false).unwrap(), b"root\0");
+        assert_eq!(wts_encode_session_info(1000, 7, false).unwrap(), b"HKOS\0");
+        assert_eq!(wts_encode_session_info(1000, 4, false).unwrap(), 1u32.to_le_bytes());
+        assert!(wts_encode_session_info(1000, 99, true).is_none());
+
+        assert!(msimg32_dims_valid(10, 20, 10, 20));
+        assert!(!msimg32_dims_valid(-1, 20, 10, 20));
     }
 }

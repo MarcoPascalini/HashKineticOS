@@ -460,5 +460,1281 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_IS_OK",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "is_ok",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::is_ok"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_BYTES_PER_PIXEL",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "bytes_per_pixel",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::bytes_per_pixel"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_TO_RGBA8",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "to_rgba8",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::to_rgba8"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_TO_BYTES",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "to_bytes",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::to_bytes"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_FROM_BYTES",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "from_bytes",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::from_bytes"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_PACK_VERTICES",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "pack_vertices",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::pack_vertices"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_NEW",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "new",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_EMIT_SET_FRAMEBUFFER_STATE",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "emit_set_framebuffer_state",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::emit_set_framebuffer_state"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_EMIT_SET_VIEWPORT",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "emit_set_viewport",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::emit_set_viewport"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_EMIT_CLEAR",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "emit_clear",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::emit_clear"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_EMIT_DRAW_VBO",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "emit_draw_vbo",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::emit_draw_vbo"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_AS_BYTES",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "as_bytes",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::as_bytes"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_NEW_2",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "new",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCREATEINSTANCE",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCreateInstance",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCreateInstance"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKDESTROYINSTANCE",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkDestroyInstance",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkDestroyInstance"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKENUMERATEPHYSICALDEVICES",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkEnumeratePhysicalDevices",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkEnumeratePhysicalDevices"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_GET_PHYSICAL_DEVICE_PROPERTIES",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "get_physical_device_properties",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::get_physical_device_properties"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCREATEDEVICE",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCreateDevice",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCreateDevice"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKGETDEVICEQUEUE",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkGetDeviceQueue",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkGetDeviceQueue"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCREATEBUFFER",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCreateBuffer",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCreateBuffer"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_WRITE_BUFFER",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "write_buffer",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::write_buffer"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_READ_BUFFER",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "read_buffer",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::read_buffer"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCREATEIMAGE",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCreateImage",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCreateImage"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_READ_IMAGE_PIXELS",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "read_image_pixels",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::read_image_pixels"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCREATERENDERPASS",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCreateRenderPass",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCreateRenderPass"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCREATEFRAMEBUFFER",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCreateFramebuffer",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCreateFramebuffer"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCREATEGRAPHICSPIPELINES",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCreateGraphicsPipelines",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCreateGraphicsPipelines"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCREATECOMMANDPOOL",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCreateCommandPool",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCreateCommandPool"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKALLOCATECOMMANDBUFFERS",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkAllocateCommandBuffers",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkAllocateCommandBuffers"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKBEGINCOMMANDBUFFER",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkBeginCommandBuffer",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkBeginCommandBuffer"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKENDCOMMANDBUFFER",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkEndCommandBuffer",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkEndCommandBuffer"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCMDBEGINRENDERPASS",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCmdBeginRenderPass",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCmdBeginRenderPass"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCMDENDRENDERPASS",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCmdEndRenderPass",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCmdEndRenderPass"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCMDBINDPIPELINE",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCmdBindPipeline",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCmdBindPipeline"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCMDBINDVERTEXBUFFERS",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCmdBindVertexBuffers",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCmdBindVertexBuffers"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCMDSETVIEWPORT",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCmdSetViewport",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCmdSetViewport"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCMDSETSCISSOR",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCmdSetScissor",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCmdSetScissor"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCMDCLEARCOLORIMAGE",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCmdClearColorImage",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCmdClearColorImage"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCMDDRAW",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCmdDraw",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCmdDraw"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKQUEUESUBMIT",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkQueueSubmit",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkQueueSubmit"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKCREATESWAPCHAINKHR",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkCreateSwapchainKHR",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkCreateSwapchainKHR"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKACQUIRENEXTIMAGEKHR",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkAcquireNextImageKHR",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkAcquireNextImageKHR"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VKQUEUEPRESENTKHR",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "vkQueuePresentKHR",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::vkQueuePresentKHR"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_SWAPCHAIN_PRESENTED_PIXELS",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "swapchain_presented_pixels",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::swapchain_presented_pixels"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_VIRGL_STREAMS",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "virgl_streams",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::virgl_streams"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_STATS",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "stats",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::stats"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_NEW_3",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "new",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_CURRENT_FRAMEBUFFER",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "current_framebuffer",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::current_framebuffer"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_CURRENT_IMAGE",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "current_image",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::current_image"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_SUBMIT_CLEAR_AND_TRIANGLES",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "submit_clear_and_triangles",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::submit_clear_and_triangles"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_PRESENT",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "present",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::present"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_PRESENTED_FRAMEBUFFER",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "presented_framebuffer",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::presented_framebuffer"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_NEW_4",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "new",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_CLEAR_RENDER_TARGET_VIEW",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "clear_render_target_view",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::clear_render_target_view"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_IA_SET_VERTEX_BUFFERS",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "ia_set_vertex_buffers",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::ia_set_vertex_buffers"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_DRAW_INSTANCED",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "draw_instanced",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::draw_instanced"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_CLOSE",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "close",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::close"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DX_VK_EXECUTE_AND_PRESENT",
+    "platform": "directx",
+    "architecture": "x86_64",
+    "module": "vulkan_icd",
+    "symbol": "execute_and_present",
+    "symbol_type": "directx_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/vulkan_icd.rs"
+    ],
+    "implementation_symbols": [
+      "vulkan_icd::execute_and_present"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]

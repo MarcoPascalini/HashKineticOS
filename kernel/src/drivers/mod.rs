@@ -17,6 +17,9 @@ pub mod rtl8139;
 pub mod nic;
 pub mod pcnet;
 pub mod hda;
+pub mod gpu_hw;
+pub mod wireless;
+pub mod peripherals;
 use crate::sync::SpinLock;
 
 static HANDLERS: SpinLock<[hkos_kernel::irq_registry::Line; 32]> = SpinLock::new([hkos_kernel::irq_registry::Line::new(); 32]);
@@ -202,6 +205,9 @@ pub fn init(bsp_apic: u32) {
     if let Some(g) = activate_isa(4, bsp_apic, serial_irq) { crate::serial::enable_rx_interrupt(); crate::rawprintln!("HKOS_IRQ_ACTIVE serial gsi={}", g); } else { crate::rawprintln!("HKOS_IRQ_UNAVAILABLE serial"); }
     ps2::init(bsp_apic);
     hda::init();
+    gpu_hw::init();
+    wireless::init();
+    peripherals::init();
 }
 
 /// Human-readable device inventory (PCI functions, disks, network).
@@ -210,9 +216,12 @@ pub fn describe() -> alloc::string::String {
     let _ = writeln!(s, "PCI devices:");
     for d in pci::DEVICES.lock().iter() { let _ = writeln!(s, "  {:02x}:{:02x}.{}  {:04x}:{:04x}  {} [candidate: {}]", d.bus, d.dev, d.func, d.vendor, d.device, pci::class_name(d.class, d.subclass), pci::candidate(d)); }
     let _ = writeln!(s, "Graphics backend: {}", display::backend_name());
+    let _ = writeln!(s, "Builtin GPUs: {}", gpu_hw::summary());
     for d in pci::DEVICES.lock().iter().filter(|d| d.class == 3) { let _ = writeln!(s, "  {} ({:04x}:{:04x})", display::adapter_name(d), d.vendor, d.device); }
     let _ = writeln!(s, "Disks:");
     for (i, d) in block::DISKS.lock().iter().enumerate() { let _ = writeln!(s, "  disk{}  {}", i, d.lock().describe()); }
     let _ = writeln!(s, "Network: {}", nic::driver().map(|d| alloc::format!("{} (eth0)", d)).unwrap_or_else(|| "none".into()));
+    let _ = writeln!(s, "Wireless: {}", wireless::summary());
+    let _ = writeln!(s, "Peripherals: {}", peripherals::summary());
     s
 }

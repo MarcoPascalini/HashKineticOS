@@ -1,0 +1,1822 @@
+[
+  {
+    "name": "read",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "write",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "open",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "close",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "stat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fstat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "lstat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "poll",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "lseek",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mmap",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mprotect",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "munmap",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "brk",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "rt_sigprocmask",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pread64",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pwrite64",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "access",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pipe",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "select",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_yield",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mremap",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "msync",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mincore",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "madvise",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "shmget",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "shmat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "shmctl",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "dup",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "dup2",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pause",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "nanosleep",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getitimer",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "alarm",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setitimer",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getpid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sendfile",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "socket",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "connect",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "accept",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sendto",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "shutdown",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "bind",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "listen",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getsockname",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getpeername",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "socketpair",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "clone",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fork",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "vfork",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "exit",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "wait4",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "kill",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "uname",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "semget",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "semop",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "semctl",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "shmdt",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "msgget",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "msgsnd",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "msgrcv",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "msgctl",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fcntl",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "flock",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fsync",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fdatasync",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "truncate",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "ftruncate",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getdents",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getcwd",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "chdir",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fchdir",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "rename",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mkdir",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "rmdir",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "creat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "link",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "unlink",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "symlink",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "readlink",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "chmod",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fchmod",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "chown",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fchown",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "lchown",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "umask",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "gettimeofday",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getrlimit",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getrusage",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sysinfo",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "times",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getuid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "syslog",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getgid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setuid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setgid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "geteuid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getegid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setpgid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getppid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getpgrp",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setsid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setreuid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setregid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getgroups",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setgroups",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setresuid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getresuid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setresgid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getresgid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getpgid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setfsuid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setfsgid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getsid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "capget",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "capset",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "rt_sigsuspend",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "utime",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mknod",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "personality",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "ustat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "statfs",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fstatfs",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sysfs",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getpriority",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setpriority",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_setparam",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_getparam",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_setscheduler",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_getscheduler",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_get_priority_max",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_get_priority_min",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_rr_get_interval",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mlock",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "munlock",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mlockall",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "munlockall",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "vhangup",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "modify_ldt",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pivot_root",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "prctl",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "arch_prctl",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "adjtimex",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setrlimit",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "chroot",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sync",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "acct",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "settimeofday",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mount",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "umount2",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "swapon",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "swapoff",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "reboot",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sethostname",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setdomainname",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "iopl",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "ioperm",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "init_module",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "delete_module",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "quotactl",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getpmsg",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "putpmsg",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "afs_syscall",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "tuxcall",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "security",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "gettid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "readahead",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setxattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "lsetxattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fsetxattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getxattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "lgetxattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fgetxattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "listxattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "llistxattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "flistxattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "removexattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "lremovexattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fremovexattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "tkill",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "time",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "futex",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_setaffinity",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_getaffinity",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "io_destroy",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "io_getevents",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "io_cancel",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "lookup_dcookie",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "epoll_create",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "remap_file_pages",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getdents64",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "set_tid_address",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "restart_syscall",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "semtimedop",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fadvise64",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "timer_settime",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "timer_gettime",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "timer_getoverrun",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "timer_delete",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "clock_settime",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "clock_gettime",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "clock_getres",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "clock_nanosleep",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "exit_group",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "epoll_wait",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "epoll_ctl",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "tgkill",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "utimes",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mbind",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "set_mempolicy",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "get_mempolicy",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mq_open",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mq_unlink",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mq_timedsend",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mq_timedreceive",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mq_getsetattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "add_key",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "request_key",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "keyctl",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "ioprio_set",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "ioprio_get",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "inotify_init",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "inotify_add_watch",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "inotify_rm_watch",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "migrate_pages",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "openat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mkdirat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mknodat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fchownat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "futimesat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "newfstatat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "unlinkat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "renameat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "linkat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "symlinkat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "readlinkat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fchmodat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "faccessat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pselect6",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "ppoll",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "unshare",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "splice",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "tee",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sync_file_range",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "utimensat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "epoll_pwait",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "signalfd",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "timerfd_create",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "eventfd",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fallocate",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "timerfd_settime",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "timerfd_gettime",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "accept4",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "signalfd4",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "eventfd2",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "epoll_create1",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "dup3",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pipe2",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "inotify_init1",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "perf_event_open",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fanotify_init",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fanotify_mark",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "prlimit64",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "name_to_handle_at",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "open_by_handle_at",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "clock_adjtime",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "syncfs",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setns",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getcpu",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "kcmp",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "finit_module",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_setattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sched_getattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "renameat2",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "seccomp",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getrandom",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "memfd_create",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "kexec_file_load",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "bpf",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "userfaultfd",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "membarrier",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mlock2",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "copy_file_range",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pkey_mprotect",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pkey_alloc",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pkey_free",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "statx",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "io_pgetevents",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "rseq",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "uretprobe",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pidfd_send_signal",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "io_uring_setup",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "io_uring_enter",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "io_uring_register",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "open_tree",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "move_mount",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fsopen",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fsconfig",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fsmount",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fspick",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pidfd_open",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "clone3",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "close_range",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "openat2",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pidfd_getfd",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "faccessat2",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "process_madvise",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "epoll_pwait2",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mount_setattr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "quotactl_fd",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "landlock_create_ruleset",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "landlock_add_rule",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "landlock_restrict_self",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "memfd_secret",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "process_mrelease",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "futex_waitv",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "set_mempolicy_home_node",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "cachestat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "fchmodat2",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "map_shadow_stack",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "futex_wake",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "futex_wait",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "futex_requeue",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "statmount",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "listmount",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "lsm_get_self_attr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "lsm_set_self_attr",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "lsm_list_modules",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mseal",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "rt_sigaction",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "rt_sigreturn",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "ioctl",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "readv",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "writev",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "recvfrom",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sendmsg",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "recvmsg",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "execve",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "ptrace",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "rt_sigpending",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "rt_sigtimedwait",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "rt_sigqueueinfo",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sigaltstack",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "timer_create",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "mq_notify",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "kexec_load",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "waitid",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "set_robust_list",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "get_robust_list",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "vmsplice",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "move_pages",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "preadv",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pwritev",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "rt_tgsigqueueinfo",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "recvmmsg",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "sendmmsg",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "process_vm_readv",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "process_vm_writev",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "setsockopt",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "getsockopt",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "io_setup",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "io_submit",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "execveat",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "preadv2",
+    "number": 1073741856,
+    "table_index": 32
+  },
+  {
+    "name": "pwritev2",
+    "number": 1073741856,
+    "table_index": 32
+  }
+]

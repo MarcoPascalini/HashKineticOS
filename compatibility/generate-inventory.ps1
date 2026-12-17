@@ -17,6 +17,36 @@ if (-not (Test-Path -LiteralPath $InventoryDir)) {
     New-Item -ItemType Directory -Path $InventoryDir -Force | Out-Null
 }
 
+$SourceManifestsDir = Join-Path $PSScriptRoot 'source-manifests'
+function Read-SourceManifest {
+    param([string]$FileName)
+    $full = Join-Path $SourceManifestsDir $FileName
+    if (-not (Test-Path -LiteralPath $full)) {
+        throw "Required source manifest missing: $FileName ($full)"
+    }
+    return (Get-Content -LiteralPath $full -Raw | ConvertFrom-Json)
+}
+
+$x64SyscallManifest = Read-SourceManifest 'linux-x86_64-syscalls.json'
+$i386SyscallManifest = Read-SourceManifest 'linux-i386-syscalls.json'
+$x32SyscallManifest = Read-SourceManifest 'linux-x32-syscalls.json'
+
+$x64ManifestByNum = @{}
+$x64ManifestByName = @{}
+foreach ($entry in $x64SyscallManifest) {
+    $k = [string]$entry.number
+    $x64ManifestByNum[$k] = [string]$entry.name
+    $x64ManifestByName[[string]$entry.name] = $k
+}
+$i386ManifestByNum = @{}
+foreach ($entry in $i386SyscallManifest) {
+    $i386ManifestByNum[[string]$entry.number] = [string]$entry.name
+}
+$x32ManifestByName = @{}
+foreach ($entry in $x32SyscallManifest) {
+    $x32ManifestByName[[string]$entry.name] = $true
+}
+
 function Read-SourceLines {
     param([string]$RelPath)
     $full = Join-Path $RepoRoot $RelPath
@@ -249,6 +279,28 @@ $kernel32Wave15VehSyms = @(
     'RtlAddFunctionTable', 'RtlDeleteFunctionTable', 'RtlInstallFunctionTableCallback',
     'SetUnhandledExceptionFilter', 'UnhandledExceptionFilter'
 )
+# Wave 16.2 Win64 / Win32 DLL families
+$winhttpSyms = @('WinHttpOpen', 'WinHttpConnect', 'WinHttpOpenRequest', 'WinHttpSendRequest', 'WinHttpReceiveResponse', 'WinHttpReadData', 'WinHttpCloseHandle')
+$wininetSyms = @('InternetOpenA', 'InternetOpenW', 'InternetOpenUrlA', 'InternetOpenUrlW', 'InternetReadFile', 'InternetCloseHandle')
+$powrprofSyms = @('CallNtPowerInformation', 'PowerDeterminePlatformRole')
+$hidSyms = @('HidD_GetHidGuid')
+$winspoolSyms = @('EnumPrintersA', 'EnumPrintersW', 'GetDefaultPrinterA', 'GetDefaultPrinterW')
+$setupapiSyms = @('SetupDiGetClassDevsA', 'SetupDiGetClassDevsW', 'SetupDiDestroyDeviceInfoList')
+$wtsapi32Syms = @('WTSQuerySessionInformationA', 'WTSQuerySessionInformationW', 'WTSFreeMemory')
+$msimg32Syms = @('AlphaBlend', 'TransparentBlt', 'GradientFill')
+$avrtSyms = @('AvSetMmThreadCharacteristicsW', 'AvRevertMmThreadCharacteristics')
+$mscoreeSyms = @('CorExitProcess', 'CLRCreateInstance')
+$wave162ModuleBySym = @{}
+foreach ($s in $winhttpSyms)  { $wave162ModuleBySym[$s] = 'winhttp' }
+foreach ($s in $wininetSyms)  { $wave162ModuleBySym[$s] = 'wininet' }
+foreach ($s in $powrprofSyms) { $wave162ModuleBySym[$s] = 'powrprof' }
+foreach ($s in $hidSyms)      { $wave162ModuleBySym[$s] = 'hid' }
+foreach ($s in $winspoolSyms) { $wave162ModuleBySym[$s] = 'winspool' }
+foreach ($s in $setupapiSyms) { $wave162ModuleBySym[$s] = 'setupapi' }
+foreach ($s in $wtsapi32Syms) { $wave162ModuleBySym[$s] = 'wtsapi32' }
+foreach ($s in $msimg32Syms)  { $wave162ModuleBySym[$s] = 'msimg32' }
+foreach ($s in $avrtSyms)     { $wave162ModuleBySym[$s] = 'avrt' }
+foreach ($s in $mscoreeSyms)  { $wave162ModuleBySym[$s] = 'mscoree' }
 
 # Also scan kernel/src/windows.rs match arms for implemented COM / WinRT / NT symbols not yet in windows_exports.rs
 foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
@@ -427,6 +479,14 @@ foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
             -SymbolType 'win32_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows.rs') `
             -ImplementationSymbols @("windows::$sym")))
+    } elseif ($wave162ModuleBySym.ContainsKey($sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $w162Mod = $wave162ModuleBySym[$sym]
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_${w162Mod}_$sym" -Platform 'windows' -Architecture 'x86_64' -Module $w162Mod -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
     }
 }
 
@@ -468,7 +528,7 @@ foreach ($m in $win32ApiMatches) {
     $sym = $m.Groups[1].Value
     $stackBytes = $m.Groups[2].Value
     $win32ApisSet[$sym] = $stackBytes
-    if ($sym -like 'Rtl*') {
+    if ($sym -like 'Rtl*' -or $sym -cmatch '^Nt[A-Z]') {
         $win32Nt.Add((New-ApiRecord `
             -Id "WIN32_NT_$sym" -Platform 'windows' -Architecture 'x86' -Module 'ntdll' -Symbol $sym `
             -SymbolType 'nt_syscall' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
@@ -524,6 +584,8 @@ foreach ($m in $win32ApiMatches) {
             'uxtheme'
         } elseif ($comdlg32Syms -contains $sym) {
             'comdlg32'
+        } elseif ($wave162ModuleBySym.ContainsKey($sym)) {
+            $wave162ModuleBySym[$sym]
         } elseif ($winExportsBySym.ContainsKey($sym)) {
             $winExportsBySym[$sym]
         } else {
@@ -605,7 +667,7 @@ foreach ($rtSym in @('RoInitialize', 'RoUninitialize', 'RoGetActivationFactory',
         -ImplementationSymbols @('windows::winrt_unimplemented')))
 }
 
-# --- 4. Windows Driver API (kernel/src/pure/drv_wdm.rs) ---
+# --- 4. Windows Driver API & IOMMU/Driver-Host (drv_wdm.rs, iommu.rs) ---
 $wdmText = Read-SourceText 'kernel/src/pure/drv_wdm.rs'
 $winDrvApi = New-Object System.Collections.Generic.List[object]
 $wdmFns = [regex]::Matches($wdmText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')
@@ -617,8 +679,18 @@ foreach ($m in $wdmFns) {
         -ImplementationFiles @('kernel/src/pure/drv_wdm.rs') `
         -ImplementationSymbols @("drv_wdm::$fn")))
 }
+$iommuText = Read-SourceText 'kernel/src/pure/iommu.rs'
+$iommuFns = [regex]::Matches($iommuText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')
+foreach ($m in $iommuFns) {
+    $fn = $m.Groups[1].Value
+    $winDrvApi.Add((New-ApiRecord `
+        -Id "WIN_DRV_IOMMU_$fn" -Platform 'windows' -Architecture 'x86_64' -Module 'iommu' -Symbol $fn `
+        -SymbolType 'driver_contract' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/pure/iommu.rs') `
+        -ImplementationSymbols @("iommu::$fn")))
+}
 
-# --- 5. DirectX / Graphics API (kernel/src/pure/dx_compat.rs, gpu_compute.rs) ---
+# --- 5. DirectX / Graphics / Vulkan ICD API (dx_compat.rs, gpu_compute.rs, vulkan_icd.rs) ---
 $dxText = Read-SourceText 'kernel/src/pure/dx_compat.rs'
 $dxApi = New-Object System.Collections.Generic.List[object]
 $dxContracts = [regex]::Matches($dxText, 'api:\s*GraphicsApi::([A-Za-z0-9_]+),\s*target_backend:\s*GraphicsBackend::([A-Za-z0-9_]+),\s*state:\s*ApiSupportState::([A-Za-z0-9_]+)')
@@ -647,8 +719,18 @@ foreach ($m in $gpuFns) {
         -ImplementationFiles @('kernel/src/pure/gpu_compute.rs') `
         -ImplementationSymbols @("gpu_compute::$fn")))
 }
+$vkText = Read-SourceText 'kernel/src/pure/vulkan_icd.rs'
+$vkFns = [regex]::Matches($vkText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')
+foreach ($m in $vkFns) {
+    $fn = $m.Groups[1].Value
+    $dxApi.Add((New-ApiRecord `
+        -Id "DX_VK_$fn" -Platform 'directx' -Architecture 'x86_64' -Module 'vulkan_icd' -Symbol $fn `
+        -SymbolType 'directx_contract' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/pure/vulkan_icd.rs') `
+        -ImplementationSymbols @("vulkan_icd::$fn")))
+}
 
-# --- 6. .NET / CLR API (kernel/src/pure/dotnet_compat.rs) ---
+# --- 6. .NET / CLR API (dotnet_compat.rs, clr_runtime.rs) ---
 $dotnetText = Read-SourceText 'kernel/src/pure/dotnet_compat.rs'
 $dotnetApi = New-Object System.Collections.Generic.List[object]
 $dotnetFns = [regex]::Matches($dotnetText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')
@@ -660,7 +742,24 @@ foreach ($m in $dotnetFns) {
         -ImplementationFiles @('kernel/src/pure/dotnet_compat.rs') `
         -ImplementationSymbols @("dotnet_compat::$fn")))
 }
-foreach ($palSym in @('CoreCLR_PAL_Init', 'PAL_VirtualAlloc', 'PAL_CreateThread', 'PAL_InitializeCoreCLR', 'PInvoke_MarshalDispatch')) {
+$clrText = Read-SourceText 'kernel/src/pure/clr_runtime.rs'
+$clrFns = [regex]::Matches($clrText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')
+foreach ($m in $clrFns) {
+    $fn = $m.Groups[1].Value
+    $dotnetApi.Add((New-ApiRecord `
+        -Id "DOTNET_CLR_$fn" -Platform 'dotnet' -Architecture 'x86_64' -Module 'clr_runtime' -Symbol $fn `
+        -SymbolType 'dotnet_contract' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/pure/clr_runtime.rs') `
+        -ImplementationSymbols @("clr_runtime::$fn")))
+}
+foreach ($palSym in @('CoreCLR_PAL_Init', 'PAL_VirtualAlloc', 'PAL_CreateThread')) {
+    $dotnetApi.Add((New-ApiRecord `
+        -Id "DOTNET_PAL_$palSym" -Platform 'dotnet' -Architecture 'x86_64' -Module 'coreclr_pal' -Symbol $palSym `
+        -SymbolType 'dotnet_contract' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/pure/clr_runtime.rs') `
+        -ImplementationSymbols @("clr_runtime::$palSym")))
+}
+foreach ($palSym in @('PAL_InitializeCoreCLR', 'PInvoke_MarshalDispatch')) {
     $dotnetApi.Add((New-ApiRecord `
         -Id "DOTNET_PAL_$palSym" -Platform 'dotnet' -Architecture 'x86_64' -Module 'coreclr_pal' -Symbol $palSym `
         -SymbolType 'dotnet_contract' -Priority 'P1' -Status 'BLOCKED_EXTERNAL' `
@@ -782,65 +881,108 @@ $linux64NamedSyscalls = @{
     '439' = 'faccessat2'
 }
 
+foreach ($k in $i386ManifestByNum.Keys) {
+    $linux32NamedSyscalls[$k] = $i386ManifestByNum[$k]
+}
+foreach ($k in $x64ManifestByNum.Keys) {
+    $linux64NamedSyscalls[$k] = $x64ManifestByNum[$k]
+}
+
+$linuxText = Read-SourceText 'kernel/src/linux.rs'
 $linux32 = New-Object System.Collections.Generic.List[object]
-$inTransTable = $false
+$seen32 = @{}
+
+$i386TransMatch = [regex]::Match($linuxText, 'fn\s+translate_i386_syscall\s*\([^)]*\)\s*->\s*Option<u64>\s*\{(?<body>[\s\S]*?)^\}', [System.Text.RegularExpressions.RegexOptions]::Multiline)
+if ($i386TransMatch.Success) {
+    $i386Body = $i386TransMatch.Groups['body'].Value
+    foreach ($ln in ($i386Body -split "`r?`n")) {
+        $cleanLn = ($ln -replace '//.*$', '')
+        foreach ($rm in [regex]::Matches($cleanLn, '(\d+)\.\.=(\d+)\s*=>\s*\(\s*nr\s*-\s*(\d+)\s*\)')) {
+            $s = [int]$rm.Groups[1].Value; $e = [int]$rm.Groups[2].Value; $off = [int]$rm.Groups[3].Value
+            for ($k = $s; $k -le $e; $k++) {
+                $nr32 = [string]$k; $nr64 = [string]($k - $off)
+                if (-not $seen32.ContainsKey($nr32)) {
+                    $seen32[$nr32] = $true
+                    $sym32 = if ($linux32NamedSyscalls.ContainsKey($nr32)) { $linux32NamedSyscalls[$nr32] } else { "sys32_$nr32" }
+                    $id32 = if ($linux32NamedSyscalls.ContainsKey($nr32)) { "LINUX32_SYS_${nr32}_$sym32" } else { "LINUX32_SYS_$nr32" }
+                    $linux32.Add((New-ApiRecord `
+                        -Id $id32 -Platform 'linux' -Architecture 'x86' -Module 'linux_i386' -Symbol $sym32 `
+                        -SymbolType 'linux_syscall' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+                        -ImplementationFiles @('kernel/src/linux.rs') `
+                        -ImplementationSymbols @("linux::translate_i386_syscall($nr32->x64:$nr64)")))
+                }
+            }
+        }
+        $cleanNoRange = [regex]::Replace($cleanLn, '\d+\.\.=\d+\s*=>\s*[^,]+,?', '')
+        foreach ($p in [regex]::Matches($cleanNoRange, '(\d+)\s*=>\s*(\d+)')) {
+            $nr32 = $p.Groups[1].Value; $nr64 = $p.Groups[2].Value
+            if (-not $seen32.ContainsKey($nr32)) {
+                $seen32[$nr32] = $true
+                $sym32 = if ($linux32NamedSyscalls.ContainsKey($nr32)) { $linux32NamedSyscalls[$nr32] } else { "sys32_$nr32" }
+                $id32 = if ($linux32NamedSyscalls.ContainsKey($nr32)) { "LINUX32_SYS_${nr32}_$sym32" } else { "LINUX32_SYS_$nr32" }
+                $linux32.Add((New-ApiRecord `
+                    -Id $id32 -Platform 'linux' -Architecture 'x86' -Module 'linux_i386' -Symbol $sym32 `
+                    -SymbolType 'linux_syscall' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+                    -ImplementationFiles @('kernel/src/linux.rs') `
+                    -ImplementationSymbols @("linux::translate_i386_syscall($nr32->x64:$nr64)")))
+            }
+        }
+    }
+}
+
 for ($i = $d32Start; $i -lt $d32End; $i++) {
     $ln = $linuxLines[$i]
-    if ($ln -match 'let\s+n\s*=\s*match\s+f\.rax') { $inTransTable = $true; continue }
-    if ($inTransTable) {
-        if ($ln -match '_\s*=>\s*return\s+Err\(ENOSYS\)') { $inTransTable = $false; continue }
-        $pairs = [regex]::Matches($ln, '(\d+)\s*=>\s*(\d+)')
-        foreach ($p in $pairs) {
-            $nr32 = $p.Groups[1].Value
-            $nr64 = $p.Groups[2].Value
-            $id32 = if ($linux32NamedSyscalls.ContainsKey($nr32)) { "LINUX32_SYS_${nr32}_$($linux32NamedSyscalls[$nr32])" } else { "LINUX32_SYS_$nr32" }
-            $sym32 = if ($linux32NamedSyscalls.ContainsKey($nr32)) { $linux32NamedSyscalls[$nr32] } else { "sys32_$nr32" }
-            $linux32.Add((New-ApiRecord `
-                -Id $id32 -Platform 'linux' -Architecture 'x86' -Module 'linux_i386' -Symbol $sym32 `
-                -SymbolType 'linux_syscall' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
-                -ImplementationFiles @('kernel/src/linux.rs') `
-                -ImplementationSymbols @("linux::dispatch32($nr32->x64:$nr64)")))
+    if ($ln -match '^\s*(\d+(?:\s*\|\s*\d+)*)\s*=>\s*\{(?:\s*//\s*(.+))?$') {
+        $nums32 = $Matches[1] -split '\|' | ForEach-Object { $_.Trim() }
+        $commentDesc = if ($Matches[2]) { ($Matches[2].Trim() -split '[\s(]')[0] } else { $null }
+        foreach ($nr32 in $nums32) {
+            if (-not $seen32.ContainsKey($nr32)) {
+                $seen32[$nr32] = $true
+                $sym32 = if ($linux32NamedSyscalls.ContainsKey($nr32)) { $linux32NamedSyscalls[$nr32] } elseif ($commentDesc) { $commentDesc } else { "sys32_$nr32" }
+                $id32 = "LINUX32_SYS_${nr32}_$sym32"
+                $linux32.Add((New-ApiRecord `
+                    -Id $id32 -Platform 'linux' -Architecture 'x86' -Module 'linux_i386' -Symbol $sym32 `
+                    -SymbolType 'linux_syscall' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+                    -ImplementationFiles @('kernel/src/linux.rs') `
+                    -ImplementationSymbols @("linux::dispatch32($nr32)")))
+            }
         }
-    } elseif ($ln -match '^\s*(\d+)\s*=>\s*\{.*//\s*(.+)$') {
-        $nr32 = $Matches[1]
-        $desc = ($Matches[2].Trim() -split '[\s(]')[0]
-        $linux32.Add((New-ApiRecord `
-            -Id "LINUX32_SYS_${nr32}_$desc" -Platform 'linux' -Architecture 'x86' -Module 'linux_i386' -Symbol $desc `
-            -SymbolType 'linux_syscall' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
-            -ImplementationFiles @('kernel/src/linux.rs') `
-            -ImplementationSymbols @("linux::dispatch32($nr32)")))
     }
 }
 
 $linux64 = New-Object System.Collections.Generic.List[object]
 $seen64 = @{}
+$depth64 = 0
 for ($i = $d64Start; $i -lt $d64End; $i++) {
-    $ln = $linuxLines[$i]
-    if ($ln -match '^\s*(\d+(?:\.\.=\d+)?(?:\s*\|\s*\d+(?:\.\.=\d+)?)*)\s*=>') {
-        $parts = $Matches[1] -split '\|' | ForEach-Object { $_.Trim() }
-        $nums = @()
-        foreach ($part in $parts) {
-            if ($part -match '^(\d+)\.\.=(\d+)$') {
-                $startNr = [int]$Matches[1]
-                $endNr = [int]$Matches[2]
-                for ($k = $startNr; $k -le $endNr; $k++) { $nums += [string]$k }
-            } else {
-                $nums += $part
+    $ln = ($linuxLines[$i] -replace '//.*$', '')
+    if ($depth64 -eq 2) {
+        foreach ($m in [regex]::Matches($ln, '(?:^|[,{])\s*(\d+(?:\.\.=\d+)?(?:\s*\|\s*\d+(?:\.\.=\d+)?)*)\s*=>')) {
+            $parts = $m.Groups[1].Value -split '\|' | ForEach-Object { $_.Trim() }
+            $nums = @()
+            foreach ($part in $parts) {
+                if ($part -match '^(\d+)\.\.=(\d+)$') {
+                    $startNr = [int]$Matches[1]; $endNr = [int]$Matches[2]
+                    for ($k = $startNr; $k -le $endNr; $k++) { $nums += [string]$k }
+                } else { $nums += $part }
+            }
+            foreach ($nr in $nums) {
+                if (-not $seen64.ContainsKey($nr)) {
+                    $seen64[$nr] = $true
+                    $id64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { "LINUX64_SYS_${nr}_$($linux64NamedSyscalls[$nr])" } else { "LINUX64_SYS_$nr" }
+                    $sym64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { $linux64NamedSyscalls[$nr] } else { "syscall_$nr" }
+                    $impl64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { "linux::dispatch64(${nr}:$($linux64NamedSyscalls[$nr]))" } else { "linux::dispatch64($nr)" }
+                    $linux64.Add((New-ApiRecord `
+                        -Id $id64 -Platform 'linux' -Architecture 'x86_64' -Module 'linux_x86_64' -Symbol $sym64 `
+                        -SymbolType 'linux_syscall' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+                        -ImplementationFiles @('kernel/src/linux.rs') `
+                        -ImplementationSymbols @($impl64)))
+                }
             }
         }
-        foreach ($nr in $nums) {
-            if (-not $seen64.ContainsKey($nr)) {
-                $seen64[$nr] = $true
-                $id64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { "LINUX64_SYS_${nr}_$($linux64NamedSyscalls[$nr])" } else { "LINUX64_SYS_$nr" }
-                $sym64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { $linux64NamedSyscalls[$nr] } else { "syscall_$nr" }
-                $impl64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { "linux::dispatch64(${nr}:$($linux64NamedSyscalls[$nr]))" } else { "linux::dispatch64($nr)" }
-                $linux64.Add((New-ApiRecord `
-                    -Id $id64 -Platform 'linux' -Architecture 'x86_64' -Module 'linux_x86_64' -Symbol $sym64 `
-                    -SymbolType 'linux_syscall' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
-                    -ImplementationFiles @('kernel/src/linux.rs') `
-                    -ImplementationSymbols @($impl64)))
-            }
-        }
+    }
+    foreach ($ch in $ln.ToCharArray()) {
+        if ($ch -eq '{') { $depth64++ }
+        elseif ($ch -eq '}') { $depth64-- }
     }
 }
 foreach ($ln in $linuxNetLines) {
@@ -872,15 +1014,16 @@ foreach ($ln in $linuxNetLines) {
     }
 }
 
-# Linux x32 syscalls (scanned from translate_x32_syscall in kernel/src/linux.rs)
-$linuxText = Read-SourceText 'kernel/src/linux.rs'
+# Linux x32 syscalls (scanned from translate_x32_syscall + linux-x32-syscalls.json manifest)
 $linuxX32 = New-Object System.Collections.Generic.List[object]
+$seenX32Sym = @{}
 $x32Match = [regex]::Match($linuxText, 'fn\s+translate_x32_syscall\s*\([^)]*\)\s*->\s*Option<u64>\s*\{(?<body>[\s\S]*?)^\}', [System.Text.RegularExpressions.RegexOptions]::Multiline)
 if (-not $x32Match.Success) {
     throw 'Could not locate translate_x32_syscall in kernel/src/linux.rs'
 }
 $x32Body = $x32Match.Groups['body'].Value
-if ($x32Body -match 'if\s+raw\s*<\s*512\s*\{\s*return\s+Some\(raw\)') {
+$hasX32Passthrough = ($x32Body -match 'if\s+raw\s*<\s*512\s*\{\s*return\s+Some\(raw\)')
+if ($hasX32Passthrough) {
     $linuxX32.Add((New-ApiRecord `
         -Id 'LINUXX32_PASSTHROUGH_LT512' -Platform 'linux' -Architecture 'x32' -Module 'linux_x32' -Symbol 'x32_passthrough_lt512' `
         -SymbolType 'linux_syscall' -Priority 'P2' -Status 'IMPLEMENTED_PARTIAL' `
@@ -892,11 +1035,28 @@ foreach ($m in $x32ArmMatches) {
     $nr32 = $m.Groups[1].Value
     $nr64 = $m.Groups[2].Value
     $symName = $m.Groups[3].Value
+    $seenX32Sym[$symName] = $true
     $linuxX32.Add((New-ApiRecord `
         -Id "LINUXX32_SYS_${nr32}_$symName" -Platform 'linux' -Architecture 'x32' -Module 'linux_x32' -Symbol "x32_$symName" `
         -SymbolType 'linux_syscall' -Priority 'P2' -Status 'IMPLEMENTED_PARTIAL' `
         -ImplementationFiles @('kernel/src/linux.rs') `
         -ImplementationSymbols @("linux::translate_x32_syscall($nr32->x64:$nr64)")))
+}
+if ($hasX32Passthrough) {
+    foreach ($x32Name in ($x32ManifestByName.Keys | Sort-Object)) {
+        if ($seenX32Sym.ContainsKey($x32Name)) { continue }
+        if ($x64ManifestByName.ContainsKey($x32Name)) {
+            $x64Num = $x64ManifestByName[$x32Name]
+            if ([int]$x64Num -lt 512 -and $seen64.ContainsKey($x64Num)) {
+                $seenX32Sym[$x32Name] = $true
+                $linuxX32.Add((New-ApiRecord `
+                    -Id "LINUXX32_PASS_${x64Num}_$x32Name" -Platform 'linux' -Architecture 'x32' -Module 'linux_x32' -Symbol "x32_$x32Name" `
+                    -SymbolType 'linux_syscall' -Priority 'P2' -Status 'IMPLEMENTED_PARTIAL' `
+                    -ImplementationFiles @('kernel/src/linux.rs') `
+                    -ImplementationSymbols @("linux::translate_x32_syscall(raw=$x64Num->x64:$x64Num)")))
+            }
+        }
+    }
 }
 if ($x32Body -match '_\s*=>\s*return\s+None') {
     $linuxX32.Add((New-ApiRecord `
@@ -959,7 +1119,7 @@ foreach ($dspArm in $dspArmMatches) {
         -ImplementationSymbols @("linux::AudioDev::ioctl($dspName=$dspCode)")))
 }
 
-# --- 9. Linux Driver KPI (drv_linux_kpi.rs, kmod.rs) ---
+# --- 9. Linux Driver KPI & Built-in Hardware Drivers (drv_linux_kpi.rs, hw_drivers.rs) ---
 $kpiText = Read-SourceText 'kernel/src/pure/drv_linux_kpi.rs'
 $linuxDrv = New-Object System.Collections.Generic.List[object]
 $kpiFns = [regex]::Matches($kpiText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')
@@ -970,6 +1130,16 @@ foreach ($m in $kpiFns) {
         -SymbolType 'linux_kpi' -Priority 'P2' -Status 'PROTOTYPE_ONLY' `
         -ImplementationFiles @('kernel/src/pure/drv_linux_kpi.rs') `
         -ImplementationSymbols @("drv_linux_kpi::$fn")))
+}
+$hwDrvText = Read-SourceText 'kernel/src/pure/hw_drivers.rs'
+$hwDrvFns = [regex]::Matches($hwDrvText, 'pub\s+fn\s+([a-zA-Z0-9_]+)\s*\(')
+foreach ($m in $hwDrvFns) {
+    $fn = $m.Groups[1].Value
+    $linuxDrv.Add((New-ApiRecord `
+        -Id "LINUX_HWDRV_$fn" -Platform 'linux' -Architecture 'x86_64' -Module 'hw_drivers' -Symbol $fn `
+        -SymbolType 'linux_kpi' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+        -ImplementationFiles @('kernel/src/pure/hw_drivers.rs') `
+        -ImplementationSymbols @("hw_drivers::$fn")))
 }
 
 # --- 10. Linux glibc / ELF ABI (linux_abi.rs, elf32.rs) ---

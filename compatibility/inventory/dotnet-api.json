@@ -1342,6 +1342,798 @@
     "real_world_verified": false
   },
   {
+    "id": "DOTNET_CLR_TRY_LOCK",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "try_lock",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::try_lock"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_UNLOCK",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "unlock",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::unlock"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_IS_LOCKED",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "is_locked",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::is_locked"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_SET",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "set",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::set"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_RESET",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "reset",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::reset"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_WAIT_POLL",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "wait_poll",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::wait_poll"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_TRY_WAIT",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "try_wait",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::try_wait"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_RELEASE",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "release",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::release"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_CURRENT_COUNT",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "current_count",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::current_count"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_NEW",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "new",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_ALLOC",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_alloc",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_alloc"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_FREE",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_free",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_free"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_MEM_MUT",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_mem_mut",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_mem_mut"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_MEM",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_mem",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_mem"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_MEM_STATS",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "mem_stats",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::mem_stats"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_CREATE_THREAD",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_create_thread",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_create_thread"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_COMPLETE_THREAD",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_complete_thread",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_complete_thread"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_JOIN_THREAD",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_join_thread",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_join_thread"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_CURRENT_THREAD_ID",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_current_thread_id",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_current_thread_id"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_CONSOLE_WRITE_LINE",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_console_write_line",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_console_write_line"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PUSH_CONSOLE_STDIN",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "push_console_stdin",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::push_console_stdin"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_CONSOLE_READ_LINE",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_console_read_line",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_console_read_line"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_STDOUT_LINES",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "stdout_lines",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::stdout_lines"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_OPEN_FILE",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_open_file",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_open_file"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_WRITE_FILE",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_write_file",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_write_file"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_READ_FILE",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_read_file",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_read_file"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PAL_CLOSE_FILE",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "pal_close_file",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::pal_close_file"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_AS_I32",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "as_i32",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::as_i32"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_IS_TRUTHY",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "is_truthy",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::is_truthy"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_PARSE",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "parse",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::parse"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_NEW_2",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "new",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_ADD_USER_STRING",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "add_user_string",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::add_user_string"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_REGISTER_INTRINSIC",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "register_intrinsic",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::register_intrinsic"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_ADD_METHOD",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "add_method",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::add_method"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_NEW_3",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "new",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "DOTNET_CLR_EXECUTE_METHOD",
+    "platform": "dotnet",
+    "architecture": "x86_64",
+    "module": "clr_runtime",
+    "symbol": "execute_method",
+    "symbol_type": "dotnet_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/clr_runtime.rs"
+    ],
+    "implementation_symbols": [
+      "clr_runtime::execute_method"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "DOTNET_PAL_CORECLR_PAL_INIT",
     "platform": "dotnet",
     "architecture": "x86_64",
@@ -1349,12 +2141,12 @@
     "symbol": "CoreCLR_PAL_Init",
     "symbol_type": "dotnet_contract",
     "priority": "P1",
-    "status": "BLOCKED_EXTERNAL",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
-      "kernel/src/pure/dotnet_compat.rs"
+      "kernel/src/pure/clr_runtime.rs"
     ],
     "implementation_symbols": [
-      "dotnet_compat::pal_contracts"
+      "clr_runtime::CoreCLR_PAL_Init"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -1371,12 +2163,12 @@
     "symbol": "PAL_VirtualAlloc",
     "symbol_type": "dotnet_contract",
     "priority": "P1",
-    "status": "BLOCKED_EXTERNAL",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
-      "kernel/src/pure/dotnet_compat.rs"
+      "kernel/src/pure/clr_runtime.rs"
     ],
     "implementation_symbols": [
-      "dotnet_compat::pal_contracts"
+      "clr_runtime::PAL_VirtualAlloc"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -1393,12 +2185,12 @@
     "symbol": "PAL_CreateThread",
     "symbol_type": "dotnet_contract",
     "priority": "P1",
-    "status": "BLOCKED_EXTERNAL",
+    "status": "IMPLEMENTED_PARTIAL",
     "implementation_files": [
-      "kernel/src/pure/dotnet_compat.rs"
+      "kernel/src/pure/clr_runtime.rs"
     ],
     "implementation_symbols": [
-      "dotnet_compat::pal_contracts"
+      "clr_runtime::PAL_CreateThread"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

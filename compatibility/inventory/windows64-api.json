@@ -1,5 +1,51 @@
 [
   {
+    "id": "WIN64_AVRT_AVREVERTMMTHREADCHARACTERISTICS",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "avrt",
+    "symbol": "AvRevertMmThreadCharacteristics",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::AvRevertMmThreadCharacteristics"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_AVRT_AVSETMMTHREADCHARACTERISTICSW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "avrt",
+    "symbol": "AvSetMmThreadCharacteristicsW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::AvSetMmThreadCharacteristicsW"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_CRYPT32_CERTCLOSESTORE",
     "platform": "windows",
     "architecture": "x86_64",
@@ -520,6 +566,29 @@
     ],
     "implementation_symbols": [
       "windows::CreateDXGIFactory2"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_HID_HIDD_GETHIDGUID",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "hid",
+    "symbol": "HidD_GetHidGuid",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::HidD_GetHidGuid"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -8947,6 +9016,121 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_MSCOREE_CLRCREATEINSTANCE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "mscoree",
+    "symbol": "CLRCreateInstance",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CLRCreateInstance"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_MSCOREE_COREXITPROCESS",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "mscoree",
+    "symbol": "CorExitProcess",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CorExitProcess"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_MSIMG32_ALPHABLEND",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "msimg32",
+    "symbol": "AlphaBlend",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::AlphaBlend"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_MSIMG32_GRADIENTFILL",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "msimg32",
+    "symbol": "GradientFill",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GradientFill"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_MSIMG32_TRANSPARENTBLT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "msimg32",
+    "symbol": "TransparentBlt",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::TransparentBlt"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_CRT__EXIT",
     "platform": "windows",
     "architecture": "x86_64",
@@ -13041,6 +13225,52 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_POWRPROF_CALLNTPOWERINFORMATION",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "powrprof",
+    "symbol": "CallNtPowerInformation",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CallNtPowerInformation"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_POWRPROF_POWERDETERMINEPLATFORMROLE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "powrprof",
+    "symbol": "PowerDeterminePlatformRole",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::PowerDeterminePlatformRole"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_PSAPI_ENUMPROCESSMODULES",
     "platform": "windows",
     "architecture": "x86_64",
@@ -13239,6 +13469,75 @@
     ],
     "implementation_symbols": [
       "windows::GetUserNameExW"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_SETUPAPI_SETUPDIDESTROYDEVICEINFOLIST",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "setupapi",
+    "symbol": "SetupDiDestroyDeviceInfoList",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::SetupDiDestroyDeviceInfoList"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_SETUPAPI_SETUPDIGETCLASSDEVSA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "setupapi",
+    "symbol": "SetupDiGetClassDevsA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::SetupDiGetClassDevsA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_SETUPAPI_SETUPDIGETCLASSDEVSW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "setupapi",
+    "symbol": "SetupDiGetClassDevsW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::SetupDiGetClassDevsW"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -13593,6 +13892,305 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_WINHTTP_WINHTTPCLOSEHANDLE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "winhttp",
+    "symbol": "WinHttpCloseHandle",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::WinHttpCloseHandle"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WINHTTP_WINHTTPCONNECT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "winhttp",
+    "symbol": "WinHttpConnect",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::WinHttpConnect"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WINHTTP_WINHTTPOPEN",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "winhttp",
+    "symbol": "WinHttpOpen",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::WinHttpOpen"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WINHTTP_WINHTTPOPENREQUEST",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "winhttp",
+    "symbol": "WinHttpOpenRequest",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::WinHttpOpenRequest"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WINHTTP_WINHTTPREADDATA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "winhttp",
+    "symbol": "WinHttpReadData",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::WinHttpReadData"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WINHTTP_WINHTTPRECEIVERESPONSE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "winhttp",
+    "symbol": "WinHttpReceiveResponse",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::WinHttpReceiveResponse"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WINHTTP_WINHTTPSENDREQUEST",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "winhttp",
+    "symbol": "WinHttpSendRequest",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::WinHttpSendRequest"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WININET_INTERNETCLOSEHANDLE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "wininet",
+    "symbol": "InternetCloseHandle",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::InternetCloseHandle"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WININET_INTERNETOPENA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "wininet",
+    "symbol": "InternetOpenA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::InternetOpenA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WININET_INTERNETOPENURLA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "wininet",
+    "symbol": "InternetOpenUrlA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::InternetOpenUrlA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WININET_INTERNETOPENURLW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "wininet",
+    "symbol": "InternetOpenUrlW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::InternetOpenUrlW"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WININET_INTERNETOPENW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "wininet",
+    "symbol": "InternetOpenW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::InternetOpenW"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WININET_INTERNETREADFILE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "wininet",
+    "symbol": "InternetReadFile",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::InternetReadFile"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_WINMM_TIMEGETTIME",
     "platform": "windows",
     "architecture": "x86_64",
@@ -13722,6 +14320,98 @@
     ],
     "implementation_symbols": [
       "windows::waveOutWrite"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WINSPOOL_ENUMPRINTERSA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "winspool",
+    "symbol": "EnumPrintersA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::EnumPrintersA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WINSPOOL_ENUMPRINTERSW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "winspool",
+    "symbol": "EnumPrintersW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::EnumPrintersW"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WINSPOOL_GETDEFAULTPRINTERA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "winspool",
+    "symbol": "GetDefaultPrinterA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetDefaultPrinterA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WINSPOOL_GETDEFAULTPRINTERW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "winspool",
+    "symbol": "GetDefaultPrinterW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetDefaultPrinterW"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -14297,6 +14987,75 @@
     ],
     "implementation_symbols": [
       "windows::socket"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WTSAPI32_WTSFREEMEMORY",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "wtsapi32",
+    "symbol": "WTSFreeMemory",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::WTSFreeMemory"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WTSAPI32_WTSQUERYSESSIONINFORMATIONA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "wtsapi32",
+    "symbol": "WTSQuerySessionInformationA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::WTSQuerySessionInformationA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_WTSAPI32_WTSQUERYSESSIONINFORMATIONW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "wtsapi32",
+    "symbol": "WTSQuerySessionInformationW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::WTSQuerySessionInformationW"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

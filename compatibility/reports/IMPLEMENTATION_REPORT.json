@@ -1,13 +1,13 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-17T15:18:49Z",
-  "total_records": 1597,
+  "generated_at": "2026-12-17T18:36:51Z",
+  "total_records": 2201,
   "status_totals": {
     "IMPLEMENTED_VERIFIED": 0,
-    "IMPLEMENTED_PARTIAL": 1444,
+    "IMPLEMENTED_PARTIAL": 2051,
     "PROTOTYPE_ONLY": 139,
     "STUBBED": 0,
-    "BLOCKED_EXTERNAL": 13,
+    "BLOCKED_EXTERNAL": 10,
     "UNIMPLEMENTED": 1
   },
   "verification_dimensions": {
@@ -21,10 +21,10 @@
   "inventories": [
     {
       "file": "directx-api.json",
-      "total_records": 21,
+      "total_records": 79,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 0,
+        "IMPLEMENTED_PARTIAL": 58,
         "PROTOTYPE_ONLY": 13,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 8,
@@ -33,22 +33,22 @@
     },
     {
       "file": "dotnet-api.json",
-      "total_records": 66,
+      "total_records": 102,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 0,
+        "IMPLEMENTED_PARTIAL": 39,
         "PROTOTYPE_ONLY": 61,
         "STUBBED": 0,
-        "BLOCKED_EXTERNAL": 5,
+        "BLOCKED_EXTERNAL": 2,
         "UNIMPLEMENTED": 0
       }
     },
     {
       "file": "linux-driver-api.json",
-      "total_records": 19,
+      "total_records": 33,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 0,
+        "IMPLEMENTED_PARTIAL": 14,
         "PROTOTYPE_ONLY": 19,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -93,10 +93,10 @@
     },
     {
       "file": "linux-x32-syscalls.json",
-      "total_records": 17,
+      "total_records": 231,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 16,
+        "IMPLEMENTED_PARTIAL": 230,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -105,10 +105,10 @@
     },
     {
       "file": "linux32-syscalls.json",
-      "total_records": 19,
+      "total_records": 199,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 19,
+        "IMPLEMENTED_PARTIAL": 199,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -117,10 +117,10 @@
     },
     {
       "file": "linux64-syscalls.json",
-      "total_records": 216,
+      "total_records": 228,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 216,
+        "IMPLEMENTED_PARTIAL": 228,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -141,10 +141,10 @@
     },
     {
       "file": "windows-driver-api.json",
-      "total_records": 10,
+      "total_records": 39,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 0,
+        "IMPLEMENTED_PARTIAL": 29,
         "PROTOTYPE_ONLY": 10,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -177,10 +177,10 @@
     },
     {
       "file": "windows32-api.json",
-      "total_records": 228,
+      "total_records": 236,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 228,
+        "IMPLEMENTED_PARTIAL": 236,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -189,10 +189,10 @@
     },
     {
       "file": "windows32-nt-syscalls.json",
-      "total_records": 3,
+      "total_records": 11,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 3,
+        "IMPLEMENTED_PARTIAL": 11,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -213,10 +213,10 @@
     },
     {
       "file": "windows64-api.json",
-      "total_records": 618,
+      "total_records": 651,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 618,
+        "IMPLEMENTED_PARTIAL": 651,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,
@@ -225,10 +225,10 @@
     },
     {
       "file": "windows64-nt-syscalls.json",
-      "total_records": 16,
+      "total_records": 28,
       "statuses": {
         "IMPLEMENTED_VERIFIED": 0,
-        "IMPLEMENTED_PARTIAL": 16,
+        "IMPLEMENTED_PARTIAL": 28,
         "PROTOTYPE_ONLY": 0,
         "STUBBED": 0,
         "BLOCKED_EXTERNAL": 0,

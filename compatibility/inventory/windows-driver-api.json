@@ -218,5 +218,643 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_ACPI_CHECKSUM_OK",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "acpi_checksum_ok",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::acpi_checksum_ok"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_PARSE_DMAR",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "parse_dmar",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::parse_dmar"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_ENCODE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "encode",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::encode"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_NEW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "new",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_ADD_PROTECTED_PHYS_RANGE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "add_protected_phys_range",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::add_protected_phys_range"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_ATTACH_DEVICE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "attach_device",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::attach_device"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_DETACH_DEVICE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "detach_device",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::detach_device"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_MAP_RANGE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "map_range",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::map_range"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_UNMAP_RANGE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "unmap_range",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::unmap_range"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_TRANSLATE_DMA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "translate_dma",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::translate_dma"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_MAPPED_PAGE_COUNT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "mapped_page_count",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::mapped_page_count"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_NEW_2",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "new",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_PROTECT_KERNEL_PHYS_RANGE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "protect_kernel_phys_range",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::protect_kernel_phys_range"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_CREATE_DOMAIN",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "create_domain",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::create_domain"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_ATTACH_DEVICE_2",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "attach_device",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::attach_device"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_DETACH_DEVICE_2",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "detach_device",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::detach_device"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_DOMAIN",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "domain",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::domain"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_DOMAIN_MUT",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "domain_mut",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::domain_mut"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_TRANSLATE_DMA_2",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "translate_dma",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::translate_dma"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_CHECK_MMIO_ACCESS",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "check_mmio_access",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::check_mmio_access"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_CHECK_IRQ_VECTOR",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "check_irq_vector",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::check_irq_vector"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_NEW_3",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "new",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_REGISTER_DRIVER",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "register_driver",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::register_driver"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_SANDBOX",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "sandbox",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::sandbox"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_MMIO_TRANSLATE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "mmio_translate",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::mmio_translate"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_AUTHORIZE_IRQ",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "authorize_irq",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::authorize_irq"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_MAP_DRIVER_DMA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "map_driver_dma",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::map_driver_dma"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_TRANSLATE_DRIVER_DMA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "translate_driver_dma",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::translate_driver_dma"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN_DRV_IOMMU_REVOKE_DRIVER",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iommu",
+    "symbol": "revoke_driver",
+    "symbol_type": "driver_contract",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/iommu.rs"
+    ],
+    "implementation_symbols": [
+      "iommu::revoke_driver"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]

@@ -1,0 +1,1054 @@
+// Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
+//! Built-in open-source Linux-compatible hardware & peripheral driver models.
+//!
+//! Pure `#![no_std]` + `alloc` logic with zero `unsafe`, checked integer
+//! arithmetic, and non-blocking graceful fallback when hardware is absent.
+extern crate alloc;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+// ============================================================================
+// PCI & USB Identification Constants
+// ============================================================================
+
+pub const PCI_CLASS_NETWORK: u8 = 0x02;
+pub const PCI_SUBCLASS_ETHERNET: u8 = 0x00;
+pub const PCI_SUBCLASS_WIFI: u8 = 0x80;
+pub const PCI_CLASS_DISPLAY: u8 = 0x03;
+
+pub const VENDOR_NVIDIA: u16 = 0x10DE;
+pub const VENDOR_INTEL: u16 = 0x8086;
+pub const VENDOR_AMD: u16 = 0x1002;
+pub const VENDOR_VIRTIO: u16 = 0x1AF4;
+pub const VENDOR_VMWARE: u16 = 0x15AD;
+pub const VENDOR_REALTEK: u16 = 0x10EC;
+pub const VENDOR_QUALCOMM_ATHEROS: u16 = 0x168C;
+pub const VENDOR_QUALCOMM: u16 = 0x17CB;
+
+pub const USB_CLASS_AUDIO: u8 = 0x01;
+pub const USB_CLASS_HID: u8 = 0x03;
+pub const USB_CLASS_PRINTER: u8 = 0x07;
+pub const USB_CLASS_VIDEO: u8 = 0x0E;
+pub const USB_CLASS_WIRELESS: u8 = 0xE0;
+
+// ============================================================================
+// Driver Identifiers & Matching Inputs
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DriverCategory {
+    Gpu,
+    Wifi,
+    Bluetooth,
+    Ethernet,
+    UsbPrinter,
+    UsbCamera,
+    UsbAudio,
+    UsbHidInput,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BuiltinDriverId {
+    NvidiaNouveauGsp,
+    IntelI915Xe,
+    AmdGpu,
+    VirtioGpu,
+    VmwareVmsvga,
+    IntelIwlwifi,
+    RealtekRtw88Rtw89,
+    QualcommAth10kAth11k,
+    UsbBtHci,
+    RealtekR8168R8169,
+    UsbPrinter,
+    UsbUvcCamera,
+    UsbAudio,
+    UsbHidInput,
+}
+
+impl BuiltinDriverId {
+    pub const ALL: [BuiltinDriverId; 14] = [
+        Self::NvidiaNouveauGsp,
+        Self::IntelI915Xe,
+        Self::AmdGpu,
+        Self::VirtioGpu,
+        Self::VmwareVmsvga,
+        Self::IntelIwlwifi,
+        Self::RealtekRtw88Rtw89,
+        Self::QualcommAth10kAth11k,
+        Self::UsbBtHci,
+        Self::RealtekR8168R8169,
+        Self::UsbPrinter,
+        Self::UsbUvcCamera,
+        Self::UsbAudio,
+        Self::UsbHidInput,
+    ];
+
+    pub const fn linux_module_name(self) -> &'static str {
+        match self {
+            Self::NvidiaNouveauGsp => "nouveau",
+            Self::IntelI915Xe => "i915/xe",
+            Self::AmdGpu => "amdgpu",
+            Self::VirtioGpu => "virtio-gpu",
+            Self::VmwareVmsvga => "vmwgfx",
+            Self::IntelIwlwifi => "iwlwifi",
+            Self::RealtekRtw88Rtw89 => "rtw88/rtw89",
+            Self::QualcommAth10kAth11k => "ath10k/ath11k",
+            Self::UsbBtHci => "btusb",
+            Self::RealtekR8168R8169 => "r8169/r8168",
+            Self::UsbPrinter => "usblp",
+            Self::UsbUvcCamera => "uvcvideo",
+            Self::UsbAudio => "snd-usb-audio",
+            Self::UsbHidInput => "usbhid",
+        }
+    }
+
+    pub const fn category(self) -> DriverCategory {
+        match self {
+            Self::NvidiaNouveauGsp
+            | Self::IntelI915Xe
+            | Self::AmdGpu
+            | Self::VirtioGpu
+            | Self::VmwareVmsvga => DriverCategory::Gpu,
+            Self::IntelIwlwifi | Self::RealtekRtw88Rtw89 | Self::QualcommAth10kAth11k => {
+                DriverCategory::Wifi
+            }
+            Self::UsbBtHci => DriverCategory::Bluetooth,
+            Self::RealtekR8168R8169 => DriverCategory::Ethernet,
+            Self::UsbPrinter => DriverCategory::UsbPrinter,
+            Self::UsbUvcCamera => DriverCategory::UsbCamera,
+            Self::UsbAudio => DriverCategory::UsbAudio,
+            Self::UsbHidInput => DriverCategory::UsbHidInput,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PciMatchInput {
+    pub vendor_id: u16,
+    pub device_id: u16,
+    pub class: u8,
+    pub subclass: u8,
+    pub prog_if: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsbMatchInput {
+    pub vendor_id: u16,
+    pub product_id: u16,
+    pub device_class: u8,
+    pub device_subclass: u8,
+    pub device_protocol: u8,
+    pub interface_class: u8,
+    pub interface_subclass: u8,
+    pub interface_protocol: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BuiltinDriverMatch {
+    pub driver: BuiltinDriverId,
+    pub variant: &'static str,
+    pub zero_download_builtin: bool,
+}
+
+// ============================================================================
+// 1. Physical GPUs + NVIDIA Maxwell-GSP + CUDA/PTX Compute Queue Interface
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NvidiaArch {
+    Maxwell,
+    Pascal,
+    Turing,
+    Ampere,
+    AdaLovelace,
+    OtherNvidia,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GspFirmwareMode {
+    NouveauOpenKernel,
+    MaxwellLegacyCtx,
+    GspRmOffload,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NvidiaGpuDesc {
+    pub device_id: u16,
+    pub name: &'static str,
+    pub arch: NvidiaArch,
+    pub gsp_mode: GspFirmwareMode,
+    pub compute_capability: (u16, u16),
+    pub cuda_cores: u32,
+}
+
+pub fn classify_nvidia_gpu(device_id: u16) -> NvidiaGpuDesc {
+    match device_id {
+        0x1427 => NvidiaGpuDesc {
+            device_id,
+            name: "NVIDIA GeForce GTX 965M (GM206)",
+            arch: NvidiaArch::Maxwell,
+            gsp_mode: GspFirmwareMode::MaxwellLegacyCtx,
+            compute_capability: (5, 2),
+            cuda_cores: 1024,
+        },
+        0x13D9 => NvidiaGpuDesc {
+            device_id,
+            name: "NVIDIA GeForce GTX 965M (GM204)",
+            arch: NvidiaArch::Maxwell,
+            gsp_mode: GspFirmwareMode::MaxwellLegacyCtx,
+            compute_capability: (5, 2),
+            cuda_cores: 1024,
+        },
+        0x13C0..=0x14FF => NvidiaGpuDesc {
+            device_id,
+            name: "NVIDIA Maxwell GPU",
+            arch: NvidiaArch::Maxwell,
+            gsp_mode: GspFirmwareMode::MaxwellLegacyCtx,
+            compute_capability: (5, 2),
+            cuda_cores: 1024,
+        },
+        0x15F0..=0x1D80 => NvidiaGpuDesc {
+            device_id,
+            name: "NVIDIA Pascal GPU",
+            arch: NvidiaArch::Pascal,
+            gsp_mode: GspFirmwareMode::NouveauOpenKernel,
+            compute_capability: (6, 1),
+            cuda_cores: 1280,
+        },
+        0x1E00..=0x21FF => NvidiaGpuDesc {
+            device_id,
+            name: "NVIDIA Turing GPU (GSP-RM)",
+            arch: NvidiaArch::Turing,
+            gsp_mode: GspFirmwareMode::GspRmOffload,
+            compute_capability: (7, 5),
+            cuda_cores: 2048,
+        },
+        0x2200..=0x25FF => NvidiaGpuDesc {
+            device_id,
+            name: "NVIDIA Ampere GPU (GSP-RM)",
+            arch: NvidiaArch::Ampere,
+            gsp_mode: GspFirmwareMode::GspRmOffload,
+            compute_capability: (8, 6),
+            cuda_cores: 3584,
+        },
+        0x2600..=0x28FF => NvidiaGpuDesc {
+            device_id,
+            name: "NVIDIA Ada Lovelace GPU (GSP-RM)",
+            arch: NvidiaArch::AdaLovelace,
+            gsp_mode: GspFirmwareMode::GspRmOffload,
+            compute_capability: (8, 9),
+            cuda_cores: 4608,
+        },
+        _ => NvidiaGpuDesc {
+            device_id,
+            name: "NVIDIA Nouveau GPU",
+            arch: NvidiaArch::OtherNvidia,
+            gsp_mode: GspFirmwareMode::NouveauOpenKernel,
+            compute_capability: (5, 0),
+            cuda_cores: 512,
+        },
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntelGpuGen {
+    Gen9Skylake,
+    Gen11IceLake,
+    Gen12XeLp,
+    XeLpgMeteorLake,
+    Xe2Battlemage,
+    OtherIntel,
+}
+
+pub fn classify_intel_gpu(device_id: u16) -> (&'static str, IntelGpuGen) {
+    match device_id {
+        0x1900..=0x193F | 0x5900..=0x593F | 0x3E90..=0x3EA9 => {
+            ("Intel i915 Gen9 Graphics", IntelGpuGen::Gen9Skylake)
+        }
+        0x8A50..=0x8A71 => ("Intel i915 Gen11 Iris Plus", IntelGpuGen::Gen11IceLake),
+        0x9A40..=0x9A7F | 0x4680..=0x46FF | 0xA780..=0xA7AF => {
+            ("Intel i915/Xe Gen12 Iris Xe", IntelGpuGen::Gen12XeLp)
+        }
+        0x7D40..=0x7D6F => ("Intel Xe-LPG Arc Graphics", IntelGpuGen::XeLpgMeteorLake),
+        0xE200..=0xE2FF | 0x64A0..=0x64BF => {
+            ("Intel Xe2 Arc Graphics", IntelGpuGen::Xe2Battlemage)
+        }
+        _ => ("Intel i915/Xe Graphics", IntelGpuGen::OtherIntel),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AmdGpuFamily {
+    GcnPolarisVega,
+    Rdna1Navi1x,
+    Rdna2Navi2x,
+    Rdna3Navi3x,
+    OtherAmd,
+}
+
+pub fn classify_amd_gpu(device_id: u16) -> (&'static str, AmdGpuFamily) {
+    match device_id {
+        0x67DF | 0x67EF | 0x6860..=0x687F | 0x6FDF => {
+            ("AMD Radeon GCN (amdgpu)", AmdGpuFamily::GcnPolarisVega)
+        }
+        0x7310..=0x736F => ("AMD Radeon RDNA1 (amdgpu)", AmdGpuFamily::Rdna1Navi1x),
+        0x73A0..=0x73FF | 0x7420..=0x743F => {
+            ("AMD Radeon RDNA2 (amdgpu)", AmdGpuFamily::Rdna2Navi2x)
+        }
+        0x7440..=0x749F | 0x15BF | 0x15C8 => {
+            ("AMD Radeon RDNA3 (amdgpu)", AmdGpuFamily::Rdna3Navi3x)
+        }
+        _ => ("AMD Radeon (amdgpu)", AmdGpuFamily::OtherAmd),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PtxKernelDesc {
+    pub name: String,
+    pub ptx_version: (u8, u8),
+    pub grid_dim: [u32; 3],
+    pub block_dim: [u32; 3],
+    pub shared_mem_bytes: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComputeQueueEntry {
+    pub seq: u64,
+    pub kernel_name: String,
+    pub grid_threads: u64,
+    pub completed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComputeQueueError {
+    HardwareAbsent,
+    QueueFull,
+    InvalidDimensions,
+    EmptyKernelName,
+    ArithmeticOverflow,
+}
+
+/// Non-blocking CUDA/PTX compute command queue interface for Nouveau/Maxwell-GSP.
+#[derive(Debug, Clone)]
+pub struct CudaCommandQueue {
+    pub hardware_present: bool,
+    pub device_id: u16,
+    pub capacity: usize,
+    next_seq: u64,
+    entries: Vec<ComputeQueueEntry>,
+}
+
+impl CudaCommandQueue {
+    pub fn new(hardware_present: bool, device_id: u16, capacity: usize) -> Self {
+        Self {
+            hardware_present,
+            device_id,
+            capacity: capacity.max(1),
+            next_seq: 1,
+            entries: Vec::new(),
+        }
+    }
+
+    pub fn submit_ptx(&mut self, desc: &PtxKernelDesc) -> Result<u64, ComputeQueueError> {
+        if !self.hardware_present {
+            return Err(ComputeQueueError::HardwareAbsent);
+        }
+        if desc.name.is_empty() {
+            return Err(ComputeQueueError::EmptyKernelName);
+        }
+        if self.entries.len() >= self.capacity {
+            return Err(ComputeQueueError::QueueFull);
+        }
+        let grid_total = (desc.grid_dim[0] as u64)
+            .checked_mul(desc.grid_dim[1] as u64)
+            .and_then(|v| v.checked_mul(desc.grid_dim[2] as u64))
+            .ok_or(ComputeQueueError::ArithmeticOverflow)?;
+        let block_total = (desc.block_dim[0] as u64)
+            .checked_mul(desc.block_dim[1] as u64)
+            .and_then(|v| v.checked_mul(desc.block_dim[2] as u64))
+            .ok_or(ComputeQueueError::ArithmeticOverflow)?;
+        if grid_total == 0 || block_total == 0 {
+            return Err(ComputeQueueError::InvalidDimensions);
+        }
+        let total_threads = grid_total
+            .checked_mul(block_total)
+            .ok_or(ComputeQueueError::ArithmeticOverflow)?;
+        let seq = self.next_seq;
+        self.next_seq = self.next_seq.saturating_add(1);
+        self.entries.push(ComputeQueueEntry {
+            seq,
+            kernel_name: desc.name.clone(),
+            grid_threads: total_threads,
+            completed: false,
+        });
+        Ok(seq)
+    }
+
+    pub fn complete_next(&mut self) -> Option<u64> {
+        for entry in &mut self.entries {
+            if !entry.completed {
+                entry.completed = true;
+                return Some(entry.seq);
+            }
+        }
+        None
+    }
+
+    pub fn pending_count(&self) -> usize {
+        self.entries.iter().filter(|e| !e.completed).count()
+    }
+}
+
+// ============================================================================
+// 2. Wi-Fi & Bluetooth Models (iwlwifi, rtw88/rtw89, ath10k/ath11k, btusb)
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WifiStandard {
+    Wifi5Ac,
+    Wifi6Ax,
+    Wifi6EAx,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WifiAdapterSpec {
+    pub driver: BuiltinDriverId,
+    pub name: &'static str,
+    pub standard: WifiStandard,
+    pub max_mbps: u32,
+}
+
+pub fn match_wifi_pci(input: &PciMatchInput) -> Option<WifiAdapterSpec> {
+    if input.class != PCI_CLASS_NETWORK || input.subclass != PCI_SUBCLASS_WIFI {
+        return None;
+    }
+    match (input.vendor_id, input.device_id) {
+        (VENDOR_INTEL, 0x095A | 0x095B) => Some(WifiAdapterSpec {
+            driver: BuiltinDriverId::IntelIwlwifi,
+            name: "Intel Wireless 7265 (iwlwifi)",
+            standard: WifiStandard::Wifi5Ac,
+            max_mbps: 867,
+        }),
+        (VENDOR_INTEL, 0x24FD | 0x2526) => Some(WifiAdapterSpec {
+            driver: BuiltinDriverId::IntelIwlwifi,
+            name: "Intel Wireless 8265/9260 (iwlwifi)",
+            standard: WifiStandard::Wifi5Ac,
+            max_mbps: 1733,
+        }),
+        (VENDOR_INTEL, 0x2723 | 0xA0F0 | 0x06F0) => Some(WifiAdapterSpec {
+            driver: BuiltinDriverId::IntelIwlwifi,
+            name: "Intel Wi-Fi 6 AX200/AX201 (iwlwifi)",
+            standard: WifiStandard::Wifi6Ax,
+            max_mbps: 2402,
+        }),
+        (VENDOR_INTEL, 0x2725 | 0x51F0 | 0x51F1 | 0x7A70) => Some(WifiAdapterSpec {
+            driver: BuiltinDriverId::IntelIwlwifi,
+            name: "Intel Wi-Fi 6E AX210/AX211 (iwlwifi)",
+            standard: WifiStandard::Wifi6EAx,
+            max_mbps: 2402,
+        }),
+        (VENDOR_REALTEK, 0xB822 | 0xC821 | 0xC822 | 0xD723) => Some(WifiAdapterSpec {
+            driver: BuiltinDriverId::RealtekRtw88Rtw89,
+            name: "Realtek rtw88 802.11ac",
+            standard: WifiStandard::Wifi5Ac,
+            max_mbps: 867,
+        }),
+        (VENDOR_REALTEK, 0x8852 | 0xB852 | 0xC852) => Some(WifiAdapterSpec {
+            driver: BuiltinDriverId::RealtekRtw88Rtw89,
+            name: "Realtek rtw89 802.11ax",
+            standard: WifiStandard::Wifi6Ax,
+            max_mbps: 1201,
+        }),
+        (VENDOR_QUALCOMM_ATHEROS, 0x003E | 0x0042 | 0x0046) => Some(WifiAdapterSpec {
+            driver: BuiltinDriverId::QualcommAth10kAth11k,
+            name: "Qualcomm Atheros ath10k 802.11ac",
+            standard: WifiStandard::Wifi5Ac,
+            max_mbps: 867,
+        }),
+        (VENDOR_QUALCOMM, 0x1101 | 0x1103) => Some(WifiAdapterSpec {
+            driver: BuiltinDriverId::QualcommAth10kAth11k,
+            name: "Qualcomm ath11k 802.11ax",
+            standard: WifiStandard::Wifi6Ax,
+            max_mbps: 2402,
+        }),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HciPacketType {
+    Command = 0x01,
+    AclData = 0x02,
+    ScoData = 0x03,
+    Event = 0x04,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HciResetPacket {
+    pub opcode: u16,
+    pub param_len: u8,
+}
+
+impl HciResetPacket {
+    pub const fn new() -> Self {
+        Self {
+            opcode: 0x0C03,
+            param_len: 0,
+        }
+    }
+
+    pub const fn to_bytes(self) -> [u8; 4] {
+        [
+            HciPacketType::Command as u8,
+            (self.opcode & 0xFF) as u8,
+            (self.opcode >> 8) as u8,
+            self.param_len,
+        ]
+    }
+}
+
+// ============================================================================
+// 3. Realtek r8168/r8169 & USB Peripherals (Printer, UVC, Audio, HID)
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkSpeed {
+    Down,
+    Mbps10,
+    Mbps100,
+    Mbps1000,
+    Mbps2500,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct R8168Descriptor {
+    pub opts1: u32,
+    pub opts2: u32,
+    pub addr_lo: u32,
+    pub addr_hi: u32,
+}
+
+impl R8168Descriptor {
+    pub const OWN_BIT: u32 = 1 << 31;
+    pub const EOR_BIT: u32 = 1 << 30;
+    pub const FS_BIT: u32 = 1 << 29;
+    pub const LS_BIT: u32 = 1 << 28;
+
+    pub fn tx_single(dma_addr: u64, len: u16, end_of_ring: bool) -> Self {
+        let mut opts1 = Self::OWN_BIT | Self::FS_BIT | Self::LS_BIT | (len as u32 & 0x3FFF);
+        if end_of_ring {
+            opts1 |= Self::EOR_BIT;
+        }
+        Self {
+            opts1,
+            opts2: 0,
+            addr_lo: dma_addr as u32,
+            addr_hi: (dma_addr >> 32) as u32,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsbPrinterStatus {
+    pub paper_empty: bool,
+    pub selected: bool,
+    pub no_error: bool,
+}
+
+impl UsbPrinterStatus {
+    pub const fn from_port_status_byte(b: u8) -> Self {
+        Self {
+            paper_empty: (b & 0x20) != 0,
+            selected: (b & 0x10) != 0,
+            no_error: (b & 0x08) != 0,
+        }
+    }
+
+    pub const fn is_ready(self) -> bool {
+        self.selected && self.no_error && !self.paper_empty
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UvcPixelFormat {
+    Yuy2,
+    Mjpeg,
+    Nv12,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UvcStreamProfile {
+    pub format: UvcPixelFormat,
+    pub width: u16,
+    pub height: u16,
+    pub fps: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsbAudioFormat {
+    pub sample_rate_hz: u32,
+    pub channels: u8,
+    pub bit_depth: u8,
+}
+
+impl UsbAudioFormat {
+    pub const DEFAULT_48K_STEREO: Self = Self {
+        sample_rate_hz: 48_000,
+        channels: 2,
+        bit_depth: 16,
+    };
+
+    pub fn bytes_per_second(&self) -> Option<u32> {
+        let bytes_per_sample = (self.bit_depth as u32) / 8;
+        self.sample_rate_hz
+            .checked_mul(self.channels as u32)?
+            .checked_mul(bytes_per_sample)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GamepadState {
+    pub buttons: u16,
+    pub left_x: i8,
+    pub left_y: i8,
+    pub right_x: i8,
+    pub right_y: i8,
+    pub left_trigger: u8,
+    pub right_trigger: u8,
+}
+
+impl GamepadState {
+    pub fn parse_hid_report(report: &[u8]) -> Option<Self> {
+        if report.len() < 8 {
+            return None;
+        }
+        Some(Self {
+            buttons: u16::from_le_bytes([report[0], report[1]]),
+            left_x: report[2] as i8,
+            left_y: report[3] as i8,
+            right_x: report[4] as i8,
+            right_y: report[5] as i8,
+            left_trigger: report[6],
+            right_trigger: report[7],
+        })
+    }
+}
+
+// ============================================================================
+// Unified PCI & USB Driver Matching + Non-Blocking Registry
+// ============================================================================
+
+pub fn match_pci_driver(input: &PciMatchInput) -> Option<BuiltinDriverMatch> {
+    if input.class == PCI_CLASS_DISPLAY {
+        return match (input.vendor_id, input.device_id) {
+            (VENDOR_NVIDIA, id) => {
+                let desc = classify_nvidia_gpu(id);
+                Some(BuiltinDriverMatch {
+                    driver: BuiltinDriverId::NvidiaNouveauGsp,
+                    variant: desc.name,
+                    zero_download_builtin: true,
+                })
+            }
+            (VENDOR_INTEL, id) => {
+                let (name, _) = classify_intel_gpu(id);
+                Some(BuiltinDriverMatch {
+                    driver: BuiltinDriverId::IntelI915Xe,
+                    variant: name,
+                    zero_download_builtin: true,
+                })
+            }
+            (VENDOR_AMD, id) => {
+                let (name, _) = classify_amd_gpu(id);
+                Some(BuiltinDriverMatch {
+                    driver: BuiltinDriverId::AmdGpu,
+                    variant: name,
+                    zero_download_builtin: true,
+                })
+            }
+            (VENDOR_VIRTIO, 0x1050) => Some(BuiltinDriverMatch {
+                driver: BuiltinDriverId::VirtioGpu,
+                variant: "VirtIO-GPU (1AF4:1050)",
+                zero_download_builtin: true,
+            }),
+            (VENDOR_VMWARE, 0x0405) => Some(BuiltinDriverMatch {
+                driver: BuiltinDriverId::VmwareVmsvga,
+                variant: "VMware VMSVGA (15AD:0405)",
+                zero_download_builtin: true,
+            }),
+            _ => None,
+        };
+    }
+
+    if let Some(wifi) = match_wifi_pci(input) {
+        return Some(BuiltinDriverMatch {
+            driver: wifi.driver,
+            variant: wifi.name,
+            zero_download_builtin: true,
+        });
+    }
+
+    if input.class == PCI_CLASS_NETWORK && input.subclass == PCI_SUBCLASS_ETHERNET {
+        if input.vendor_id == VENDOR_REALTEK
+            && matches!(input.device_id, 0x8168 | 0x8169 | 0x8136 | 0x8125)
+        {
+            return Some(BuiltinDriverMatch {
+                driver: BuiltinDriverId::RealtekR8168R8169,
+                variant: if input.device_id == 0x8125 {
+                    "Realtek RTL8125/r8169 2.5GbE"
+                } else {
+                    "Realtek r8168/r8169 Gigabit Ethernet"
+                },
+                zero_download_builtin: true,
+            });
+        }
+    }
+
+    None
+}
+
+pub fn match_usb_driver(input: &UsbMatchInput) -> Option<BuiltinDriverMatch> {
+    let class = if input.interface_class != 0 {
+        input.interface_class
+    } else {
+        input.device_class
+    };
+    let subclass = if input.interface_class != 0 {
+        input.interface_subclass
+    } else {
+        input.device_subclass
+    };
+    let protocol = if input.interface_class != 0 {
+        input.interface_protocol
+    } else {
+        input.device_protocol
+    };
+
+    match class {
+        USB_CLASS_WIRELESS => {
+            if subclass == 0x01 && protocol == 0x01 {
+                Some(BuiltinDriverMatch {
+                    driver: BuiltinDriverId::UsbBtHci,
+                    variant: "USB Bluetooth HCI (btusb)",
+                    zero_download_builtin: true,
+                })
+            } else {
+                Some(BuiltinDriverMatch {
+                    driver: BuiltinDriverId::UsbBtHci,
+                    variant: "USB Wireless Controller (btusb)",
+                    zero_download_builtin: true,
+                })
+            }
+        }
+        USB_CLASS_PRINTER => Some(BuiltinDriverMatch {
+            driver: BuiltinDriverId::UsbPrinter,
+            variant: "USB Printer Class (usblp 0x07)",
+            zero_download_builtin: true,
+        }),
+        USB_CLASS_VIDEO => Some(BuiltinDriverMatch {
+            driver: BuiltinDriverId::UsbUvcCamera,
+            variant: "USB UVC Camera (uvcvideo 0x0E)",
+            zero_download_builtin: true,
+        }),
+        USB_CLASS_AUDIO => Some(BuiltinDriverMatch {
+            driver: BuiltinDriverId::UsbAudio,
+            variant: "USB Audio Class (snd-usb-audio 0x01)",
+            zero_download_builtin: true,
+        }),
+        USB_CLASS_HID => Some(BuiltinDriverMatch {
+            driver: BuiltinDriverId::UsbHidInput,
+            variant: match protocol {
+                0x01 => "USB HID Keyboard (usbhid 0x03)",
+                0x02 => "USB HID Mouse (usbhid 0x03)",
+                _ => "USB HID Gamepad/Input (usbhid 0x03)",
+            },
+            zero_download_builtin: true,
+        }),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FallbackPolicy {
+    ActiveHardware,
+    SoftwareFramebuffer,
+    OfflineRadio,
+    NullAudioSink,
+    DisabledGracefully,
+}
+
+impl FallbackPolicy {
+    pub const fn for_absent_category(cat: DriverCategory) -> Self {
+        match cat {
+            DriverCategory::Gpu => Self::SoftwareFramebuffer,
+            DriverCategory::Wifi | DriverCategory::Bluetooth => Self::OfflineRadio,
+            DriverCategory::UsbAudio => Self::NullAudioSink,
+            DriverCategory::Ethernet
+            | DriverCategory::UsbPrinter
+            | DriverCategory::UsbCamera
+            | DriverCategory::UsbHidInput => Self::DisabledGracefully,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriverProbeSummary {
+    pub matched: Vec<BuiltinDriverMatch>,
+    pub boot_blocking: bool,
+    pub gpu_fallback: FallbackPolicy,
+    pub wifi_fallback: FallbackPolicy,
+    pub bluetooth_fallback: FallbackPolicy,
+    pub ethernet_fallback: FallbackPolicy,
+    pub printer_fallback: FallbackPolicy,
+    pub camera_fallback: FallbackPolicy,
+    pub audio_fallback: FallbackPolicy,
+    pub hid_fallback: FallbackPolicy,
+}
+
+impl DriverProbeSummary {
+    pub fn evaluate(pci_devs: &[PciMatchInput], usb_devs: &[UsbMatchInput]) -> Self {
+        let mut matched = Vec::new();
+        for p in pci_devs {
+            if let Some(m) = match_pci_driver(p) {
+                matched.push(m);
+            }
+        }
+        for u in usb_devs {
+            if let Some(m) = match_usb_driver(u) {
+                matched.push(m);
+            }
+        }
+        let has = |cat: DriverCategory| matched.iter().any(|m| m.driver.category() == cat);
+        let policy = |cat: DriverCategory| {
+            if has(cat) {
+                FallbackPolicy::ActiveHardware
+            } else {
+                FallbackPolicy::for_absent_category(cat)
+            }
+        };
+        Self {
+            gpu_fallback: policy(DriverCategory::Gpu),
+            wifi_fallback: policy(DriverCategory::Wifi),
+            bluetooth_fallback: policy(DriverCategory::Bluetooth),
+            ethernet_fallback: policy(DriverCategory::Ethernet),
+            printer_fallback: policy(DriverCategory::UsbPrinter),
+            camera_fallback: policy(DriverCategory::UsbCamera),
+            audio_fallback: policy(DriverCategory::UsbAudio),
+            hid_fallback: policy(DriverCategory::UsbHidInput),
+            matched,
+            boot_blocking: false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_all_physical_gpus_and_gtx965m() {
+        let gtx965m_a = PciMatchInput {
+            vendor_id: 0x10DE,
+            device_id: 0x1427,
+            class: 0x03,
+            subclass: 0x00,
+            prog_if: 0x00,
+        };
+        let gtx965m_b = PciMatchInput {
+            device_id: 0x13D9,
+            ..gtx965m_a
+        };
+        assert_eq!(
+            match_pci_driver(&gtx965m_a).unwrap().driver,
+            BuiltinDriverId::NvidiaNouveauGsp
+        );
+        assert_eq!(
+            match_pci_driver(&gtx965m_b).unwrap().driver,
+            BuiltinDriverId::NvidiaNouveauGsp
+        );
+        assert_eq!(classify_nvidia_gpu(0x1427).compute_capability, (5, 2));
+
+        let intel = PciMatchInput {
+            vendor_id: 0x8086,
+            device_id: 0x9A49,
+            class: 0x03,
+            subclass: 0x00,
+            prog_if: 0x00,
+        };
+        assert_eq!(
+            match_pci_driver(&intel).unwrap().driver,
+            BuiltinDriverId::IntelI915Xe
+        );
+
+        let amd = PciMatchInput {
+            vendor_id: 0x1002,
+            device_id: 0x73DF,
+            class: 0x03,
+            subclass: 0x00,
+            prog_if: 0x00,
+        };
+        assert_eq!(
+            match_pci_driver(&amd).unwrap().driver,
+            BuiltinDriverId::AmdGpu
+        );
+
+        let virtio = PciMatchInput {
+            vendor_id: 0x1AF4,
+            device_id: 0x1050,
+            class: 0x03,
+            subclass: 0x00,
+            prog_if: 0x00,
+        };
+        assert_eq!(
+            match_pci_driver(&virtio).unwrap().driver,
+            BuiltinDriverId::VirtioGpu
+        );
+
+        let vmsvga = PciMatchInput {
+            vendor_id: 0x15AD,
+            device_id: 0x0405,
+            class: 0x03,
+            subclass: 0x00,
+            prog_if: 0x00,
+        };
+        assert_eq!(
+            match_pci_driver(&vmsvga).unwrap().driver,
+            BuiltinDriverId::VmwareVmsvga
+        );
+    }
+
+    #[test]
+    fn cuda_ptx_queue_handles_absent_and_present_hardware() {
+        let desc = PtxKernelDesc {
+            name: String::from("matmul_f32"),
+            ptx_version: (7, 8),
+            grid_dim: [4, 4, 1],
+            block_dim: [16, 16, 1],
+            shared_mem_bytes: 4096,
+        };
+        let mut absent = CudaCommandQueue::new(false, 0, 8);
+        assert_eq!(absent.submit_ptx(&desc), Err(ComputeQueueError::HardwareAbsent));
+
+        let mut present = CudaCommandQueue::new(true, 0x1427, 4);
+        let seq = present.submit_ptx(&desc).unwrap();
+        assert_eq!(seq, 1);
+        assert_eq!(present.pending_count(), 1);
+        assert_eq!(present.complete_next(), Some(1));
+        assert_eq!(present.pending_count(), 0);
+    }
+
+    #[test]
+    fn matches_wifi_bt_and_r8168_and_usb_peripherals() {
+        let iwl_7265 = PciMatchInput {
+            vendor_id: 0x8086,
+            device_id: 0x095A,
+            class: 0x02,
+            subclass: 0x80,
+            prog_if: 0x00,
+        };
+        let iwl_ax210 = PciMatchInput {
+            device_id: 0x2725,
+            ..iwl_7265
+        };
+        let rtw89 = PciMatchInput {
+            vendor_id: 0x10EC,
+            device_id: 0x8852,
+            ..iwl_7265
+        };
+        let ath11k = PciMatchInput {
+            vendor_id: 0x17CB,
+            device_id: 0x1103,
+            ..iwl_7265
+        };
+        let r8168 = PciMatchInput {
+            vendor_id: 0x10EC,
+            device_id: 0x8168,
+            class: 0x02,
+            subclass: 0x00,
+            prog_if: 0x00,
+        };
+
+        assert_eq!(
+            match_pci_driver(&iwl_7265).unwrap().driver,
+            BuiltinDriverId::IntelIwlwifi
+        );
+        assert_eq!(
+            match_pci_driver(&iwl_ax210).unwrap().driver,
+            BuiltinDriverId::IntelIwlwifi
+        );
+        assert_eq!(
+            match_pci_driver(&rtw89).unwrap().driver,
+            BuiltinDriverId::RealtekRtw88Rtw89
+        );
+        assert_eq!(
+            match_pci_driver(&ath11k).unwrap().driver,
+            BuiltinDriverId::QualcommAth10kAth11k
+        );
+        assert_eq!(
+            match_pci_driver(&r8168).unwrap().driver,
+            BuiltinDriverId::RealtekR8168R8169
+        );
+
+        let usb_classes = [
+            (0xE0, 0x01, 0x01, BuiltinDriverId::UsbBtHci),
+            (0x07, 0x01, 0x02, BuiltinDriverId::UsbPrinter),
+            (0x0E, 0x01, 0x00, BuiltinDriverId::UsbUvcCamera),
+            (0x01, 0x02, 0x00, BuiltinDriverId::UsbAudio),
+            (0x03, 0x00, 0x00, BuiltinDriverId::UsbHidInput),
+        ];
+        for (cls, sub, proto, expected) in usb_classes {
+            let u = UsbMatchInput {
+                vendor_id: 0x1234,
+                product_id: 0x5678,
+                device_class: 0,
+                device_subclass: 0,
+                device_protocol: 0,
+                interface_class: cls,
+                interface_subclass: sub,
+                interface_protocol: proto,
+            };
+            assert_eq!(match_usb_driver(&u).unwrap().driver, expected);
+        }
+    }
+
+    #[test]
+    fn graceful_non_blocking_fallback_when_hardware_absent() {
+        let summary = DriverProbeSummary::evaluate(&[], &[]);
+        assert!(!summary.boot_blocking);
+        assert!(summary.matched.is_empty());
+        assert_eq!(summary.gpu_fallback, FallbackPolicy::SoftwareFramebuffer);
+        assert_eq!(summary.wifi_fallback, FallbackPolicy::OfflineRadio);
+        assert_eq!(summary.bluetooth_fallback, FallbackPolicy::OfflineRadio);
+        assert_eq!(summary.audio_fallback, FallbackPolicy::NullAudioSink);
+        assert_eq!(summary.printer_fallback, FallbackPolicy::DisabledGracefully);
+        assert_eq!(summary.camera_fallback, FallbackPolicy::DisabledGracefully);
+        assert_eq!(summary.hid_fallback, FallbackPolicy::DisabledGracefully);
+    }
+
+    #[test]
+    fn peripheral_helpers_parse_descriptors_safely() {
+        let tx = R8168Descriptor::tx_single(0x1_0000_0000, 1514, true);
+        assert_ne!(tx.opts1 & R8168Descriptor::OWN_BIT, 0);
+        assert_ne!(tx.opts1 & R8168Descriptor::EOR_BIT, 0);
+        assert_eq!(tx.addr_hi, 1);
+
+        let printer = UsbPrinterStatus::from_port_status_byte(0x18);
+        assert!(printer.is_ready());
+
+        assert_eq!(
+            UsbAudioFormat::DEFAULT_48K_STEREO.bytes_per_second(),
+            Some(192_000)
+        );
+        assert_eq!(
+            HciResetPacket::new().to_bytes(),
+            [0x01, 0x03, 0x0C, 0x00]
+        );
+
+        let gp = GamepadState::parse_hid_report(&[0x05, 0x00, 10, 246, 0, 0, 255, 128]).unwrap();
+        assert_eq!(gp.buttons, 0x0005);
+        assert_eq!(gp.left_x, 10);
+        assert_eq!(gp.left_y, -10);
+        assert_eq!(gp.left_trigger, 255);
+    }
+}

@@ -416,5 +416,313 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_CLASSIFY_NVIDIA_GPU",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "classify_nvidia_gpu",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::classify_nvidia_gpu"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_CLASSIFY_INTEL_GPU",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "classify_intel_gpu",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::classify_intel_gpu"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_CLASSIFY_AMD_GPU",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "classify_amd_gpu",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::classify_amd_gpu"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_NEW",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "new",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::new"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_SUBMIT_PTX",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "submit_ptx",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::submit_ptx"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_COMPLETE_NEXT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "complete_next",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::complete_next"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_PENDING_COUNT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "pending_count",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::pending_count"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_MATCH_WIFI_PCI",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "match_wifi_pci",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::match_wifi_pci"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_TX_SINGLE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "tx_single",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::tx_single"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_BYTES_PER_SECOND",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "bytes_per_second",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::bytes_per_second"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_PARSE_HID_REPORT",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "parse_hid_report",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::parse_hid_report"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_MATCH_PCI_DRIVER",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "match_pci_driver",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::match_pci_driver"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_MATCH_USB_DRIVER",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "match_usb_driver",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::match_usb_driver"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX_HWDRV_EVALUATE",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "hw_drivers",
+    "symbol": "evaluate",
+    "symbol_type": "linux_kpi",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/pure/hw_drivers.rs"
+    ],
+    "implementation_symbols": [
+      "hw_drivers::evaluate"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]

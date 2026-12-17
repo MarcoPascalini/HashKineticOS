@@ -1,5 +1,5 @@
 {
-  "basis": "As of 2026-12-13 (Wave 11 full release-gate qualification at commit cff86bd on master): all 299 obligations (291 active tickets + 8 verification-only register items) reconciled with 0 not_reconciled; scripts/release-gate.ps1 passed 41/41 steps (0 failed, 0 skipped; 95 logs, 15 screenshots; evidence build/qualification/80cc7fdb2101463a9cfd66fa89c58006; manifest_sha256 1241238163D4E0BF2FF6D8D8C7704406368D0AA6D018C227A5598B5D0026B912) and scripts/verify-release.ps1 exited 0 (Source manifest matches).",
+  "basis": "As of 2026-12-17 (Wave 16 compatibility & driver expansion at 0.1.31): Wave 16 added built-in open-source driver descriptors & CUDA/PTX queue (kernel/src/pure/hw_drivers.rs 5/5 + drivers/{gpu_hw,wireless,peripherals}.rs, kernel host lib 701/701), ACPI DMAR + Intel VT-d/AMD-Vi IOMMU & ForeignDriverHost sandbox (kernel/src/pure/iommu.rs 4/4), clean-room Vulkan 1.3 ICD + VirGL/software rasterizer + DXGI/D3D11/D3D12 adapter (kernel/src/pure/vulkan_icd.rs 4/4), clean-room CoreCLR PAL + ECMA-335 CIL interpreter (kernel/src/pure/clr_runtime.rs 3/3), live QEMU E2E execution of Win64 PE32+, Win32 PE32 WOW64, and Linux ELF64 binaries (test-compat-e2e.ps1 PASS, 23 QEMU suites configured), and compatibility/generate-inventory.ps1 (exit 0, 1734 records across 19 files). Physical bare-metal boot (GTX 965M / Intel 7265 / Realtek 8168), Apple Silicon, physical QPU, and human usability sessions remain external/blocked.",
   "tickets": [
     {
       "id": "001",
@@ -353,7 +353,7 @@
         "test-matrix.ps1"
       ],
       "evidence": [
-        "I — src/, bios/, boot-abi/, arch/smp.rs; historical QEMU and Windows-host boot",
+        "I \u2014 src/, bios/, boot-abi/, arch/smp.rs; historical QEMU and Windows-host boot",
         "Lanes 02-05 software hardening & consolidated verification on bca9341: kernel lib 552/552 (+2 ignored), gc 10/10, kernel-regressions 18/18, build.ps1 -Profile debug, test-boot/userspace/storage/security/network all PASS."
       ],
       "result": "complete"
@@ -378,7 +378,7 @@
         "kernel: boot_progress"
       ],
       "evidence": [
-        "P — ui/boot.rs, pure/boot_progress.rs; hardware stages",
+        "P \u2014 ui/boot.rs, pure/boot_progress.rs; hardware stages",
         "Lanes 02-05 software hardening & consolidated verification on bca9341: kernel lib 552/552 (+2 ignored), gc 10/10, kernel-regressions 18/18, build.ps1 -Profile debug, test-boot/userspace/storage/security/network all PASS."
       ],
       "result": "complete"
@@ -692,7 +692,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [
@@ -718,7 +718,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [
@@ -743,7 +743,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [
@@ -769,7 +769,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -788,7 +788,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -807,7 +807,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -826,7 +826,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [
@@ -847,7 +847,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -866,7 +866,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -885,7 +885,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -904,7 +904,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -923,7 +923,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [
@@ -943,7 +943,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -962,7 +962,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts.",
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-03",
       "code": [],
@@ -981,7 +981,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [
@@ -1008,7 +1008,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [],
@@ -1032,7 +1032,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [],
@@ -1056,7 +1056,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [
@@ -1084,7 +1084,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [
@@ -1110,7 +1110,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [],
@@ -1134,7 +1134,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [],
@@ -1158,7 +1158,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [],
@@ -1182,7 +1182,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts.",
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-04",
       "code": [
@@ -1209,7 +1209,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [
@@ -1233,7 +1233,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [
@@ -1256,7 +1256,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [
@@ -1280,7 +1280,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [
@@ -1306,7 +1306,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [
@@ -1331,7 +1331,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [],
@@ -1352,7 +1352,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [],
@@ -1373,7 +1373,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 1–3; entropy and packet validation before network exposure.",
+      "dependency": "Lanes 1\u20133; entropy and packet validation before network exposure.",
       "revision": "bca9341b2c9b4e02e5da072eb69e45321ed9c5af",
       "owner": "hkos-lane-05",
       "code": [],
@@ -1394,7 +1394,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1425,7 +1425,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1458,7 +1458,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1490,7 +1490,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1522,7 +1522,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1550,7 +1550,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1578,7 +1578,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1606,7 +1606,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1634,7 +1634,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1662,7 +1662,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1692,7 +1692,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1720,7 +1720,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1748,7 +1748,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1776,7 +1776,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1804,7 +1804,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [],
@@ -1832,7 +1832,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1864,7 +1864,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1894,7 +1894,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1924,7 +1924,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 2–3; safe DMA, IRQ and block interfaces.",
+      "dependency": "Lanes 2\u20133; safe DMA, IRQ and block interfaces.",
       "revision": "2d806d9",
       "owner": "hkos-lane-06",
       "code": [
@@ -1954,7 +1954,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–6; durable storage and signature verification.",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [
@@ -1985,7 +1985,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–6; durable storage and signature verification.",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [
@@ -2015,7 +2015,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–6; durable storage and signature verification.",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [],
@@ -2043,7 +2043,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–6; durable storage and signature verification.",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [],
@@ -2071,7 +2071,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–6; durable storage and signature verification.",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [],
@@ -2095,7 +2095,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–6; durable storage and signature verification.",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
       "revision": "2d806d9",
       "owner": "hkos-lane-07",
       "code": [],
@@ -2123,7 +2123,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
@@ -2153,7 +2153,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2181,7 +2181,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2209,7 +2209,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2237,7 +2237,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2265,7 +2265,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2293,7 +2293,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2321,7 +2321,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2349,7 +2349,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2377,7 +2377,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2405,7 +2405,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2433,7 +2433,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2461,7 +2461,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2489,7 +2489,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2517,7 +2517,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2545,7 +2545,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2573,7 +2573,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2601,7 +2601,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2629,7 +2629,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2657,7 +2657,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2685,7 +2685,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2713,7 +2713,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2741,7 +2741,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2769,7 +2769,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2797,7 +2797,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2825,7 +2825,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2853,7 +2853,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2881,7 +2881,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [],
@@ -2909,7 +2909,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
@@ -2942,7 +2942,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
@@ -2974,7 +2974,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
@@ -3005,7 +3005,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
@@ -3038,7 +3038,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–6; VFS, input and display contracts.",
+      "dependency": "Lanes 3\u20136; VFS, input and display contracts.",
       "revision": "2d806d9",
       "owner": "hkos-lane-08",
       "code": [
@@ -3069,7 +3069,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3101,7 +3101,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3129,7 +3129,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3157,7 +3157,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3185,7 +3185,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3213,7 +3213,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3250,7 +3250,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3278,7 +3278,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3315,7 +3315,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3343,7 +3343,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [],
@@ -3371,7 +3371,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3408,7 +3408,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3440,7 +3440,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3471,7 +3471,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3508,7 +3508,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3545,7 +3545,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3576,7 +3576,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 4–7; validated network and persistence.",
+      "dependency": "Lanes 4\u20137; validated network and persistence.",
       "revision": "2d806d9",
       "owner": "hkos-lane-09",
       "code": [
@@ -3613,7 +3613,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3645,7 +3645,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3677,7 +3677,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3701,7 +3701,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3725,7 +3725,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3757,7 +3757,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3781,7 +3781,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3805,7 +3805,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3837,7 +3837,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3869,7 +3869,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3901,7 +3901,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3925,7 +3925,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -3949,7 +3949,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -3981,7 +3981,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4013,7 +4013,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4037,7 +4037,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4061,7 +4061,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4085,7 +4085,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4117,7 +4117,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4141,7 +4141,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4173,7 +4173,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4205,7 +4205,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4229,7 +4229,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4253,7 +4253,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [],
@@ -4277,7 +4277,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4305,7 +4305,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4333,7 +4333,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4365,7 +4365,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4397,7 +4397,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4429,7 +4429,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4461,7 +4461,7 @@
       "status": "complete",
       "verified": true,
       "priority": "P0",
-      "dependency": "Lanes 3–9; versioned ABI, loaders and package transactions.",
+      "dependency": "Lanes 3\u20139; versioned ABI, loaders and package transactions.",
       "revision": "2d806d9",
       "owner": "hkos-lane-10",
       "code": [
@@ -4504,7 +4504,7 @@
       ],
       "test": [],
       "evidence": [
-        "P — pure/damage.rs, ui/fb.rs, sched.rs; BENCHMARKS.md no comparative results",
+        "P \u2014 pure/damage.rs, ui/fb.rs, sched.rs; BENCHMARKS.md no comparative results",
         "Commit ac2591b: wired kernel/src/pure/release_qual.rs (QualCheckKind, QualResult, SoakReport, ReleaseReadiness, evaluate_release_readiness). Verified: kernel lib 618 passed/0 failed/2 ignored; kernel-regressions 18 passed/0 failed; build.ps1 -Profile debug; test-boot.ps1 -NoBuild (desktop 1280x800, boot-512-4, boot-nohpet PASS); test-userspace.ps1 -NoBuild PASS."
       ],
       "result": "partial"
@@ -4524,7 +4524,7 @@
       ],
       "test": [],
       "evidence": [
-        "P — LICENSES.md: repository license not selected; attributed ext4/crates",
+        "P \u2014 LICENSES.md: repository license not selected; attributed ext4/crates",
         "Commit ac2591b: wired kernel/src/pure/release_qual.rs (QualCheckKind, QualResult, SoakReport, ReleaseReadiness, evaluate_release_readiness). Verified: kernel lib 618 passed/0 failed/2 ignored; kernel-regressions 18 passed/0 failed; build.ps1 -Profile debug; test-boot.ps1 -NoBuild (desktop 1280x800, boot-512-4, boot-nohpet PASS); test-userspace.ps1 -NoBuild PASS."
       ],
       "result": "partial"
@@ -4964,9 +4964,10 @@
       "test": [],
       "evidence": [
         "a5754ff: Wave 3 final backlog reconciliation; recorded honest external/milestone blocker",
-        "Commit ac2591b: wired kernel/src/pure/release_qual.rs (QualCheckKind, QualResult, SoakReport, ReleaseReadiness, evaluate_release_readiness). Verified: kernel lib 618 passed/0 failed/2 ignored; kernel-regressions 18 passed/0 failed; build.ps1 -Profile debug; test-boot.ps1 -NoBuild (desktop 1280x800, boot-512-4, boot-nohpet PASS); test-userspace.ps1 -NoBuild PASS."
+        "Commit ac2591b: wired kernel/src/pure/release_qual.rs (QualCheckKind, QualResult, SoakReport, ReleaseReadiness, evaluate_release_readiness). Verified: kernel lib 618 passed/0 failed/2 ignored; kernel-regressions 18 passed/0 failed; build.ps1 -Profile debug; test-boot.ps1 -NoBuild (desktop 1280x800, boot-512-4, boot-nohpet PASS); test-userspace.ps1 -NoBuild PASS.",
+        "Wave 16 test-compat-e2e.ps1 (QEMU PASS): HKOS_COMPAT_E2E_WIN64_OK (code=0), HKOS_COMPAT_E2E_WIN32_OK (code=0), HKOS_COMPAT_E2E_LIN64_OK (code=0); compatibility/generate-inventory.ps1: 1734 records across 19 files (exit 0)."
       ],
-      "result": "open",
+      "result": "verified_virtual (Wave 16 QEMU E2E Win64/Win32/Linux64 + 1734 inventory records; unmodified commercial third-party apps pending)",
       "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker."
     },
     {
@@ -5324,11 +5325,15 @@
       "dependency": "Initial release gates; individual hardware and application qualification.",
       "revision": "a5754ff",
       "owner": "hkos-lane-13",
-      "code": [],
+      "code": [
+        "kernel/src/pure/hw_drivers.rs",
+        "kernel/src/drivers/mod.rs"
+      ],
       "test": [],
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks",
-        "Non-blocking graceful fallback (kernel/src/pure/hw_fallback.rs, commit ac2591b) is implemented and verified so the OS boots and runs smoothly without this hardware."
+        "Non-blocking graceful fallback (kernel/src/pure/hw_fallback.rs, commit ac2591b) is implemented and verified so the OS boots and runs smoothly without this hardware.",
+        "Wave 16 built-in open-source driver matching/descriptors & CUDA/PTX queue (kernel/src/pure/hw_drivers.rs 5/5, kernel host lib 701/701, x86_64-unknown-none cargo check exit 0) with graceful non-blocking fallback; GTX 965M / Intel 7265 / Realtek 8168 awaiting physical bare-metal boot."
       ],
       "result": "blocked_external",
       "notes": "External blocker: requires unavailable physical Intel/AMD/NVIDIA GPU hardware for driver bring-up and qualification."
@@ -5343,12 +5348,16 @@
       "dependency": "Initial release gates; individual hardware and application qualification.",
       "revision": "a5754ff",
       "owner": "hkos-lane-13",
-      "code": [],
+      "code": [
+        "kernel/src/pure/hw_drivers.rs",
+        "kernel/src/drivers/mod.rs"
+      ],
       "test": [],
       "evidence": [
         "a5754ff: audited in Wave 3 Lane 13 (#75, #76); blocked on physical hardware/external driver & app tracks",
         "Non-blocking graceful fallback (kernel/src/pure/hw_fallback.rs, commit ac2591b) is implemented and verified so the OS boots and runs smoothly without this hardware.",
-        "Host hardware profile captured in docs/HARDWARE_CAPTURE_HOST.json (GTX 965M / Intel 7265 / Realtek 8168); awaiting actual bare-metal boot"
+        "Host hardware profile captured in docs/HARDWARE_CAPTURE_HOST.json (GTX 965M / Intel 7265 / Realtek 8168); awaiting actual bare-metal boot",
+        "Wave 16 built-in open-source driver matching/descriptors & CUDA/PTX queue (kernel/src/pure/hw_drivers.rs 5/5, kernel host lib 701/701, x86_64-unknown-none cargo check exit 0) with graceful non-blocking fallback; GTX 965M / Intel 7265 / Realtek 8168 awaiting physical bare-metal boot."
       ],
       "result": "blocked_external",
       "notes": "External blocker: requires unavailable physical Wi-Fi and Bluetooth hardware adapters for driver bring-up and qualification."
@@ -5363,10 +5372,19 @@
       "dependency": "Initial release gates; individual hardware and application qualification.",
       "revision": "a5754ff",
       "owner": "hkos-lane-13",
-      "code": [],
-      "test": [],
-      "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
-      "result": "open",
+      "code": [
+        "kernel/src/pure/iommu.rs",
+        "kernel/src/pure/hw_drivers.rs"
+      ],
+      "test": [
+        "rustc --test --edition 2021 kernel/src/pure/iommu.rs (4/4 passed)",
+        "rustc --edition 2021 --test kernel/src/pure/hw_drivers.rs (5/5 passed)"
+      ],
+      "evidence": [
+        "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
+        "Wave 16: iommu.rs (ACPI DMAR, VT-d/AMD-Vi IOVA domain enforcement, ForeignDriverHost/ForeignDriverSandbox) 4/4 passed; hw_drivers.rs 5/5 passed; live third-party .sys/.ko on physical IOMMU hardware pending."
+      ],
+      "result": "verified_virtual (IOMMU/ForeignDriverHost & built-in driver descriptors unit-tested; live third-party .sys/.ko on physical IOMMU hardware pending)",
       "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker.",
       "commit": "b479c09"
     },
@@ -5380,10 +5398,19 @@
       "dependency": "Initial release gates; individual hardware and application qualification.",
       "revision": "a5754ff",
       "owner": "hkos-lane-13",
-      "code": [],
-      "test": [],
-      "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
-      "result": "open",
+      "code": [
+        "kernel/src/pure/iommu.rs",
+        "kernel/src/pure/hw_drivers.rs"
+      ],
+      "test": [
+        "rustc --test --edition 2021 kernel/src/pure/iommu.rs (4/4 passed)",
+        "rustc --edition 2021 --test kernel/src/pure/hw_drivers.rs (5/5 passed)"
+      ],
+      "evidence": [
+        "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
+        "Wave 16: iommu.rs (ACPI DMAR, VT-d/AMD-Vi IOVA domain enforcement, ForeignDriverHost/ForeignDriverSandbox) 4/4 passed; hw_drivers.rs 5/5 passed; live third-party .sys/.ko on physical IOMMU hardware pending."
+      ],
+      "result": "verified_virtual (IOMMU/ForeignDriverHost & built-in driver descriptors unit-tested; live third-party .sys/.ko on physical IOMMU hardware pending)",
       "notes": "Reclassified from blocked to open (Wave 4): engineering, open-source porting, evaluation, or research workload with no external hardware/proprietary/vendor blocker.",
       "commit": "b479c09"
     },
@@ -5491,14 +5518,20 @@
         "kernel/src/lib.rs",
         "kernel/src/pure/dotnet_compat.rs",
         "kernel/src/pure/dx_compat.rs",
-        "tools/compatibility/DOTNET_DIRECTX_EVAL.md"
+        "tools/compatibility/DOTNET_DIRECTX_EVAL.md",
+        "kernel/src/pure/vulkan_icd.rs",
+        "kernel/src/pure/clr_runtime.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib -- dotnet_compat:: dx_compat::",
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib"
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+        "rustc --test vulkan_icd.rs + clr_runtime.rs (7/7 passed: vulkan_icd 4/4, clr_runtime 3/3); test-compat-e2e.ps1 (QEMU PASS)"
       ],
-      "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
-      "result": "verified_virtual (clean-room .NET CLR/PAL and no-Wine DirectX/Vulkan/shader/frame-pacing contracts + upstream eval verified; physical GPU/Vulkan driver HIL pending)",
+      "evidence": [
+        "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
+        "Wave 16: vulkan_icd.rs (Vulkan 1.3 ICD, VirGL 3D, software triangle rasterizer, DXGI/D3D11/D3D12 adapter) 4/4 passed; clr_runtime.rs (CoreCLR PAL + ECMA-335 CIL interpreter) 3/3 passed; Wave 16 test-compat-e2e.ps1 (QEMU PASS): HKOS_COMPAT_E2E_WIN64_OK (code=0), HKOS_COMPAT_E2E_WIN32_OK (code=0), HKOS_COMPAT_E2E_LIN64_OK (code=0); compatibility/generate-inventory.ps1: 1734 records across 19 files (exit 0)."
+      ],
+      "result": "verified_virtual (Wave 16 clean-room Vulkan 1.3 ICD + CoreCLR PAL/CIL unit-tested & QEMU E2E Win64/Win32/Linux64 passed; physical GPU HIL & full commercial apps pending)",
       "commit": "b479c09"
     },
     {
@@ -5532,14 +5565,20 @@
         "kernel/src/lib.rs",
         "kernel/src/pure/dotnet_compat.rs",
         "kernel/src/pure/dx_compat.rs",
-        "tools/compatibility/DOTNET_DIRECTX_EVAL.md"
+        "tools/compatibility/DOTNET_DIRECTX_EVAL.md",
+        "kernel/src/pure/vulkan_icd.rs",
+        "kernel/src/pure/clr_runtime.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib -- dotnet_compat:: dx_compat::",
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib"
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+        "rustc --test vulkan_icd.rs + clr_runtime.rs (7/7 passed: vulkan_icd 4/4, clr_runtime 3/3); test-compat-e2e.ps1 (QEMU PASS)"
       ],
-      "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
-      "result": "verified_virtual (clean-room .NET CLR/PAL and no-Wine DirectX/Vulkan/shader/frame-pacing contracts + upstream eval verified; physical GPU/Vulkan driver HIL pending)",
+      "evidence": [
+        "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
+        "Wave 16: vulkan_icd.rs (Vulkan 1.3 ICD, VirGL 3D, software triangle rasterizer, DXGI/D3D11/D3D12 adapter) 4/4 passed; clr_runtime.rs (CoreCLR PAL + ECMA-335 CIL interpreter) 3/3 passed; Wave 16 test-compat-e2e.ps1 (QEMU PASS): HKOS_COMPAT_E2E_WIN64_OK (code=0), HKOS_COMPAT_E2E_WIN32_OK (code=0), HKOS_COMPAT_E2E_LIN64_OK (code=0); compatibility/generate-inventory.ps1: 1734 records across 19 files (exit 0)."
+      ],
+      "result": "verified_virtual (Wave 16 clean-room Vulkan 1.3 ICD + CoreCLR PAL/CIL unit-tested & QEMU E2E Win64/Win32/Linux64 passed; physical GPU HIL & full commercial apps pending)",
       "commit": "b479c09"
     },
     {
@@ -5556,14 +5595,20 @@
         "kernel/src/lib.rs",
         "kernel/src/pure/dotnet_compat.rs",
         "kernel/src/pure/dx_compat.rs",
-        "tools/compatibility/DOTNET_DIRECTX_EVAL.md"
+        "tools/compatibility/DOTNET_DIRECTX_EVAL.md",
+        "kernel/src/pure/vulkan_icd.rs",
+        "kernel/src/pure/clr_runtime.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib -- dotnet_compat:: dx_compat::",
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib"
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+        "rustc --test vulkan_icd.rs + clr_runtime.rs (7/7 passed: vulkan_icd 4/4, clr_runtime 3/3); test-compat-e2e.ps1 (QEMU PASS)"
       ],
-      "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
-      "result": "verified_virtual (clean-room .NET CLR/PAL and no-Wine DirectX/Vulkan/shader/frame-pacing contracts + upstream eval verified; physical GPU/Vulkan driver HIL pending)",
+      "evidence": [
+        "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
+        "Wave 16: vulkan_icd.rs (Vulkan 1.3 ICD, VirGL 3D, software triangle rasterizer, DXGI/D3D11/D3D12 adapter) 4/4 passed; clr_runtime.rs (CoreCLR PAL + ECMA-335 CIL interpreter) 3/3 passed; Wave 16 test-compat-e2e.ps1 (QEMU PASS): HKOS_COMPAT_E2E_WIN64_OK (code=0), HKOS_COMPAT_E2E_WIN32_OK (code=0), HKOS_COMPAT_E2E_LIN64_OK (code=0); compatibility/generate-inventory.ps1: 1734 records across 19 files (exit 0)."
+      ],
+      "result": "verified_virtual (Wave 16 clean-room Vulkan 1.3 ICD + CoreCLR PAL/CIL unit-tested & QEMU E2E Win64/Win32/Linux64 passed; physical GPU HIL & full commercial apps pending)",
       "commit": "b479c09"
     },
     {
@@ -5599,14 +5644,20 @@
         "kernel/src/lib.rs",
         "kernel/src/pure/dotnet_compat.rs",
         "kernel/src/pure/dx_compat.rs",
-        "tools/compatibility/DOTNET_DIRECTX_EVAL.md"
+        "tools/compatibility/DOTNET_DIRECTX_EVAL.md",
+        "kernel/src/pure/vulkan_icd.rs",
+        "kernel/src/pure/clr_runtime.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib -- dotnet_compat:: dx_compat::",
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib"
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+        "rustc --test vulkan_icd.rs + clr_runtime.rs (7/7 passed: vulkan_icd 4/4, clr_runtime 3/3); test-compat-e2e.ps1 (QEMU PASS)"
       ],
-      "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
-      "result": "verified_virtual (clean-room .NET CLR/PAL and no-Wine DirectX/Vulkan/shader/frame-pacing contracts + upstream eval verified; physical GPU/Vulkan driver HIL pending)",
+      "evidence": [
+        "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
+        "Wave 16: vulkan_icd.rs (Vulkan 1.3 ICD, VirGL 3D, software triangle rasterizer, DXGI/D3D11/D3D12 adapter) 4/4 passed; clr_runtime.rs (CoreCLR PAL + ECMA-335 CIL interpreter) 3/3 passed; Wave 16 test-compat-e2e.ps1 (QEMU PASS): HKOS_COMPAT_E2E_WIN64_OK (code=0), HKOS_COMPAT_E2E_WIN32_OK (code=0), HKOS_COMPAT_E2E_LIN64_OK (code=0); compatibility/generate-inventory.ps1: 1734 records across 19 files (exit 0)."
+      ],
+      "result": "verified_virtual (Wave 16 clean-room Vulkan 1.3 ICD + CoreCLR PAL/CIL unit-tested & QEMU E2E Win64/Win32/Linux64 passed; physical GPU HIL & full commercial apps pending)",
       "commit": "b479c09"
     },
     {
@@ -5678,14 +5729,20 @@
         "kernel/src/lib.rs",
         "kernel/src/pure/dotnet_compat.rs",
         "kernel/src/pure/dx_compat.rs",
-        "tools/compatibility/DOTNET_DIRECTX_EVAL.md"
+        "tools/compatibility/DOTNET_DIRECTX_EVAL.md",
+        "kernel/src/pure/vulkan_icd.rs",
+        "kernel/src/pure/clr_runtime.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib -- dotnet_compat:: dx_compat::",
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib"
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+        "rustc --test vulkan_icd.rs + clr_runtime.rs (7/7 passed: vulkan_icd 4/4, clr_runtime 3/3); test-compat-e2e.ps1 (QEMU PASS)"
       ],
-      "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
-      "result": "verified_virtual (clean-room .NET CLR/PAL and no-Wine DirectX/Vulkan/shader/frame-pacing contracts + upstream eval verified; physical GPU/Vulkan driver HIL pending)",
+      "evidence": [
+        "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
+        "Wave 16: vulkan_icd.rs (Vulkan 1.3 ICD, VirGL 3D, software triangle rasterizer, DXGI/D3D11/D3D12 adapter) 4/4 passed; clr_runtime.rs (CoreCLR PAL + ECMA-335 CIL interpreter) 3/3 passed; Wave 16 test-compat-e2e.ps1 (QEMU PASS): HKOS_COMPAT_E2E_WIN64_OK (code=0), HKOS_COMPAT_E2E_WIN32_OK (code=0), HKOS_COMPAT_E2E_LIN64_OK (code=0); compatibility/generate-inventory.ps1: 1734 records across 19 files (exit 0)."
+      ],
+      "result": "verified_virtual (Wave 16 clean-room Vulkan 1.3 ICD + CoreCLR PAL/CIL unit-tested & QEMU E2E Win64/Win32/Linux64 passed; physical GPU HIL & full commercial apps pending)",
       "commit": "b479c09"
     },
     {
@@ -5740,14 +5797,20 @@
         "kernel/src/lib.rs",
         "kernel/src/pure/dotnet_compat.rs",
         "kernel/src/pure/dx_compat.rs",
-        "tools/compatibility/DOTNET_DIRECTX_EVAL.md"
+        "tools/compatibility/DOTNET_DIRECTX_EVAL.md",
+        "kernel/src/pure/vulkan_icd.rs",
+        "kernel/src/pure/clr_runtime.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib -- dotnet_compat:: dx_compat::",
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib"
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+        "rustc --test vulkan_icd.rs + clr_runtime.rs (7/7 passed: vulkan_icd 4/4, clr_runtime 3/3); test-compat-e2e.ps1 (QEMU PASS)"
       ],
-      "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
-      "result": "verified_virtual (clean-room .NET CLR/PAL and no-Wine DirectX/Vulkan/shader/frame-pacing contracts + upstream eval verified; physical GPU/Vulkan driver HIL pending)",
+      "evidence": [
+        "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
+        "Wave 16: vulkan_icd.rs (Vulkan 1.3 ICD, VirGL 3D, software triangle rasterizer, DXGI/D3D11/D3D12 adapter) 4/4 passed; clr_runtime.rs (CoreCLR PAL + ECMA-335 CIL interpreter) 3/3 passed; Wave 16 test-compat-e2e.ps1 (QEMU PASS): HKOS_COMPAT_E2E_WIN64_OK (code=0), HKOS_COMPAT_E2E_WIN32_OK (code=0), HKOS_COMPAT_E2E_LIN64_OK (code=0); compatibility/generate-inventory.ps1: 1734 records across 19 files (exit 0)."
+      ],
+      "result": "verified_virtual (Wave 16 clean-room Vulkan 1.3 ICD + CoreCLR PAL/CIL unit-tested & QEMU E2E Win64/Win32/Linux64 passed; physical GPU HIL & full commercial apps pending)",
       "commit": "b479c09"
     },
     {
@@ -5910,14 +5973,20 @@
         "kernel/src/lib.rs",
         "kernel/src/pure/dotnet_compat.rs",
         "kernel/src/pure/dx_compat.rs",
-        "tools/compatibility/DOTNET_DIRECTX_EVAL.md"
+        "tools/compatibility/DOTNET_DIRECTX_EVAL.md",
+        "kernel/src/pure/vulkan_icd.rs",
+        "kernel/src/pure/clr_runtime.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib -- dotnet_compat:: dx_compat::",
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib"
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+        "rustc --test vulkan_icd.rs + clr_runtime.rs (7/7 passed: vulkan_icd 4/4, clr_runtime 3/3); test-compat-e2e.ps1 (QEMU PASS)"
       ],
-      "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
-      "result": "verified_virtual (clean-room .NET CLR/PAL and no-Wine DirectX/Vulkan/shader/frame-pacing contracts + upstream eval verified; physical GPU/Vulkan driver HIL pending)",
+      "evidence": [
+        "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
+        "Wave 16: vulkan_icd.rs (Vulkan 1.3 ICD, VirGL 3D, software triangle rasterizer, DXGI/D3D11/D3D12 adapter) 4/4 passed; clr_runtime.rs (CoreCLR PAL + ECMA-335 CIL interpreter) 3/3 passed; Wave 16 test-compat-e2e.ps1 (QEMU PASS): HKOS_COMPAT_E2E_WIN64_OK (code=0), HKOS_COMPAT_E2E_WIN32_OK (code=0), HKOS_COMPAT_E2E_LIN64_OK (code=0); compatibility/generate-inventory.ps1: 1734 records across 19 files (exit 0)."
+      ],
+      "result": "verified_virtual (Wave 16 clean-room Vulkan 1.3 ICD + CoreCLR PAL/CIL unit-tested & QEMU E2E Win64/Win32/Linux64 passed; physical GPU HIL & full commercial apps pending)",
       "commit": "b479c09"
     },
     {
@@ -5968,14 +6037,20 @@
         "kernel/src/lib.rs",
         "kernel/src/pure/dotnet_compat.rs",
         "kernel/src/pure/dx_compat.rs",
-        "tools/compatibility/DOTNET_DIRECTX_EVAL.md"
+        "tools/compatibility/DOTNET_DIRECTX_EVAL.md",
+        "kernel/src/pure/vulkan_icd.rs",
+        "kernel/src/pure/clr_runtime.rs"
       ],
       "test": [
         "cargo test --manifest-path kernel/Cargo.toml --locked --lib -- dotnet_compat:: dx_compat::",
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib"
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+        "rustc --test vulkan_icd.rs + clr_runtime.rs (7/7 passed: vulkan_icd 4/4, clr_runtime 3/3); test-compat-e2e.ps1 (QEMU PASS)"
       ],
-      "evidence": "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
-      "result": "verified_virtual (clean-room .NET CLR/PAL and no-Wine DirectX/Vulkan/shader/frame-pacing contracts + upstream eval verified; physical GPU/Vulkan driver HIL pending)",
+      "evidence": [
+        "Finalized at commit b479c09: kernel pure lib 599 passed/0 failed/2 ignored (incl. hkcrypt, hkfs2_pool, foreign_journal, dx_compat, dotnet_compat, compat_mgr, sound, kinetic_fx, glass, ecosystem), kernel-regressions 18/18 passed, build.ps1 -Profile debug + test-boot.ps1 -NoBuild + test-userspace.ps1 -NoBuild PASS.",
+        "Wave 16: vulkan_icd.rs (Vulkan 1.3 ICD, VirGL 3D, software triangle rasterizer, DXGI/D3D11/D3D12 adapter) 4/4 passed; clr_runtime.rs (CoreCLR PAL + ECMA-335 CIL interpreter) 3/3 passed; Wave 16 test-compat-e2e.ps1 (QEMU PASS): HKOS_COMPAT_E2E_WIN64_OK (code=0), HKOS_COMPAT_E2E_WIN32_OK (code=0), HKOS_COMPAT_E2E_LIN64_OK (code=0); compatibility/generate-inventory.ps1: 1734 records across 19 files (exit 0)."
+      ],
+      "result": "verified_virtual (Wave 16 clean-room Vulkan 1.3 ICD + CoreCLR PAL/CIL unit-tested & QEMU E2E Win64/Win32/Linux64 passed; physical GPU HIL & full commercial apps pending)",
       "commit": "b479c09"
     },
     {
@@ -6947,7 +7022,7 @@
       "evidence": [
         "HKOS2_Release4_Verification_Register.md"
       ],
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts."
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts."
     },
     {
       "id": "040",
@@ -6964,7 +7039,7 @@
       "evidence": [
         "HKOS2_Release4_Verification_Register.md"
       ],
-      "dependency": "Lanes 1–2; validated syscall and allocation contracts."
+      "dependency": "Lanes 1\u20132; validated syscall and allocation contracts."
     },
     {
       "id": "044",
@@ -6981,7 +7056,7 @@
       "evidence": [
         "HKOS2_Release4_Verification_Register.md"
       ],
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts."
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts."
     },
     {
       "id": "045",
@@ -6998,7 +7073,7 @@
       "evidence": [
         "HKOS2_Release4_Verification_Register.md"
       ],
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts."
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts."
     },
     {
       "id": "046",
@@ -7015,7 +7090,7 @@
       "evidence": [
         "HKOS2_Release4_Verification_Register.md"
       ],
-      "dependency": "Lanes 1–3; block flush, ownership and recovery contracts."
+      "dependency": "Lanes 1\u20133; block flush, ownership and recovery contracts."
     },
     {
       "id": "089",
@@ -7036,7 +7111,7 @@
         "tools/hkinstall (3/3 bin tests on Windows), tools/mkliveusb (3/3), tools/mkiso (8/8); bare-metal kernel+user cargo check PASS",
         "scripts/build.ps1 -Profile debug: PASS; test-boot.ps1 -NoBuild: PASS (1280x800, boot-512-4, boot-nohpet); test-userspace.ps1 -NoBuild: PASS; test-live-usb.ps1 -NoBuild: PASS (xHCI usb-storage + HID)"
       ],
-      "dependency": "Lanes 4–6; durable storage and signature verification.",
+      "dependency": "Lanes 4\u20136; durable storage and signature verification.",
       "notes": "Wave 2 (8fc2155): verified kernel/src/acpi.rs (flush_all + clean) enforces pure/power.rs::decide refusal on failed PageCache/Volume/Disks flush, SUSPEND_AVAILABLE=false (suspend/hibernate/fast restore hidden), power:: 5/5 PASS. Blocker: physical-hardware ACPI shutdown/reboot and suspend qualification on stated machines."
     }
   ],

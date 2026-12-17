@@ -1,0 +1,1388 @@
+[
+  {
+    "symbol": "__multf3@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 3172
+  },
+  {
+    "symbol": "__register_frame_info_table@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 13
+  },
+  {
+    "symbol": "__strub_update@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 18
+  },
+  {
+    "symbol": "__eqhf2@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 444
+  },
+  {
+    "symbol": "__divtf3@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 3393
+  },
+  {
+    "symbol": "__fixunsxfti@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 425
+  },
+  {
+    "symbol": "__emutls_get_address@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 514
+  },
+  {
+    "symbol": "__muldc3@@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 784
+  },
+  {
+    "symbol": "__divmodbitint4@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 4067
+  },
+  {
+    "symbol": "__ashlti3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 79
+  },
+  {
+    "symbol": "__divdc3@@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1402
+  },
+  {
+    "symbol": "__udivti3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 275
+  },
+  {
+    "symbol": "__enable_execute_stack@@GCC_3.4.2",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "_Unwind_GetLanguageSpecificData@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 12
+  },
+  {
+    "symbol": "__clzti2@@GCC_3.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 30
+  },
+  {
+    "symbol": "__nehf2@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 444
+  },
+  {
+    "symbol": "_Unwind_GetIPInfo@@GCC_4.2.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 28
+  },
+  {
+    "symbol": "__fixdfti@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 56
+  },
+  {
+    "symbol": "__getf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 839
+  },
+  {
+    "symbol": "_Unwind_GetRegionStart@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 12
+  },
+  {
+    "symbol": "__floatuntisf@@GCC_4.2.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 231
+  },
+  {
+    "symbol": "_Unwind_GetGR@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 60
+  },
+  {
+    "symbol": "__floatbitintbf@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2179
+  },
+  {
+    "symbol": "__gcc_personality_v0@@GCC_3.3.1",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 737
+  },
+  {
+    "symbol": "__floatbitinthf@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2334
+  },
+  {
+    "symbol": "__floatditf@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 258
+  },
+  {
+    "symbol": "__deregister_frame@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 37
+  },
+  {
+    "symbol": "__floatbitinttf@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2154
+  },
+  {
+    "symbol": "__popcountti2@@GCC_3.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 138
+  },
+  {
+    "symbol": "__trunctfsf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1638
+  },
+  {
+    "symbol": "__fixtfdi@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 410
+  },
+  {
+    "symbol": "__mulhc3@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2024
+  },
+  {
+    "symbol": "__gcc_nested_func_ptr_created@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 234
+  },
+  {
+    "symbol": "__ffsti2@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 34
+  },
+  {
+    "symbol": "__subvsi3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 17
+  },
+  {
+    "symbol": "__fixunstfsi@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 229
+  },
+  {
+    "symbol": "__divhc3@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1537
+  },
+  {
+    "symbol": "__trunctfbf2@@GCC_13.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1622
+  },
+  {
+    "symbol": "__negvti2@@GCC_3.4.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 46
+  },
+  {
+    "symbol": "__floattidf@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 346
+  },
+  {
+    "symbol": "GCC_14.0.0",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__deregister_frame_info_bases@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 148
+  },
+  {
+    "symbol": "__absvsi2@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 22
+  },
+  {
+    "symbol": "__trunctfdf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1779
+  },
+  {
+    "symbol": "__fixunssfdi@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 51
+  },
+  {
+    "symbol": "__fixsfbitint@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1681
+  },
+  {
+    "symbol": "__negtf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 134
+  },
+  {
+    "symbol": "__parityti2@@GCC_3.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 134
+  },
+  {
+    "symbol": "__floatuntibf@@GCC_13.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 556
+  },
+  {
+    "symbol": "__subvdi3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 19
+  },
+  {
+    "symbol": "__floatuntihf@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 523
+  },
+  {
+    "symbol": "__strub_enter@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 13
+  },
+  {
+    "symbol": "__floatuntitf@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 911
+  },
+  {
+    "symbol": "_Unwind_SetIP@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 12
+  },
+  {
+    "symbol": "__truncsfbf2@@GCC_13.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1476
+  },
+  {
+    "symbol": "__mulvsi3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 18
+  },
+  {
+    "symbol": "__fixunshfti@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 297
+  },
+  {
+    "symbol": "GCC_4.3.0",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__clrsbti2@@GCC_4.7.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 65
+  },
+  {
+    "symbol": "GCC_13.0.0",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "_Unwind_DeleteException@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "__absvdi2@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 28
+  },
+  {
+    "symbol": "__ctzti2@@GCC_3.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 27
+  },
+  {
+    "symbol": "__addvsi3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 17
+  },
+  {
+    "symbol": "__fixxfbitint@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2020
+  },
+  {
+    "symbol": "__powitf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 225
+  },
+  {
+    "symbol": "__powitf2@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 225
+  },
+  {
+    "symbol": "__cpu_model@GCC_4.8.0",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 16
+  },
+  {
+    "symbol": "__ucmpti2@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 31
+  },
+  {
+    "symbol": "__trunchfbf2@@GCC_13.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1557
+  },
+  {
+    "symbol": "__extendsftf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 522
+  },
+  {
+    "symbol": "__fixunstfti@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 430
+  },
+  {
+    "symbol": "__eqtf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 682
+  },
+  {
+    "symbol": "__fixunsxfdi@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "__trunctfhf2@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1638
+  },
+  {
+    "symbol": "__register_frame_table@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 30
+  },
+  {
+    "symbol": "__divmodti4@@GCC_7.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 528
+  },
+  {
+    "symbol": "__mulvdi3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 20
+  },
+  {
+    "symbol": "__mulbitint3@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2454
+  },
+  {
+    "symbol": "GCC_3.3.1",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GCC_12.0.0",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "_Unwind_ForcedUnwind@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 525
+  },
+  {
+    "symbol": "__addvdi3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 19
+  },
+  {
+    "symbol": "GCC_4.7.0",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__extendhftf2@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 549
+  },
+  {
+    "symbol": "__bswapsi2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "__fixsfti@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 55
+  },
+  {
+    "symbol": "__gttf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 839
+  },
+  {
+    "symbol": "__gttf2@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 839
+  },
+  {
+    "symbol": "GCC_7.0.0",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__netf2@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 682
+  },
+  {
+    "symbol": "__netf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 682
+  },
+  {
+    "symbol": "_Unwind_GetIP@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 12
+  },
+  {
+    "symbol": "__powixf2@@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 134
+  },
+  {
+    "symbol": "__truncsfhf2@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1622
+  },
+  {
+    "symbol": "__cpu_indicator_init@GCC_4.8.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 4325
+  },
+  {
+    "symbol": "__extendbfsf2@@GCC_13.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 224
+  },
+  {
+    "symbol": "__floatsitf@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 184
+  },
+  {
+    "symbol": "__addtf3@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 5293
+  },
+  {
+    "symbol": "__floatbitintdf@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2506
+  },
+  {
+    "symbol": "_Unwind_Find_FDE@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2928
+  },
+  {
+    "symbol": "__bswapdi2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 11
+  },
+  {
+    "symbol": "__multc3@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2230
+  },
+  {
+    "symbol": "__multc3@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2230
+  },
+  {
+    "symbol": "__multi3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 34
+  },
+  {
+    "symbol": "__divtc3@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 3360
+  },
+  {
+    "symbol": "__divtc3@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 3360
+  },
+  {
+    "symbol": "__divti3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 403
+  },
+  {
+    "symbol": "__extendhfxf2@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 432
+  },
+  {
+    "symbol": "__gcc_nested_func_ptr_deleted@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "__clear_cache@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "__fixxfti@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 61
+  },
+  {
+    "symbol": "__floatunditf@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 237
+  },
+  {
+    "symbol": "_Unwind_Resume@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 538
+  },
+  {
+    "symbol": "__udivmodti4@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 415
+  },
+  {
+    "symbol": "__floattixf@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 53
+  },
+  {
+    "symbol": "_Unwind_Backtrace@@GCC_3.3",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 246
+  },
+  {
+    "symbol": "__strub_leave@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 105
+  },
+  {
+    "symbol": "_Unwind_GetTextRelBase@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 12
+  },
+  {
+    "symbol": "__ashrti3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 90
+  },
+  {
+    "symbol": "__floatuntidf@@GCC_4.2.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 231
+  },
+  {
+    "symbol": "__fixunsdfti@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 153
+  },
+  {
+    "symbol": "__mulxc3@@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1146
+  },
+  {
+    "symbol": "__register_frame_info_bases@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "__letf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 839
+  },
+  {
+    "symbol": "__divxc3@@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1403
+  },
+  {
+    "symbol": "__register_frame_info_table_bases@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 105
+  },
+  {
+    "symbol": "__clzdi2@@GCC_3.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 12
+  },
+  {
+    "symbol": "_Unwind_Resume_or_Rethrow@@GCC_3.3",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 344
+  },
+  {
+    "symbol": "__negvsi2@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 17
+  },
+  {
+    "symbol": "__fixunstfdi@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 305
+  },
+  {
+    "symbol": "__fixtfsi@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 271
+  },
+  {
+    "symbol": "__subtf3@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 5758
+  },
+  {
+    "symbol": "_Unwind_GetDataRelBase@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 12
+  },
+  {
+    "symbol": "__truncdfsf2@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1673
+  },
+  {
+    "symbol": "__popcountdi2@@GCC_3.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 94
+  },
+  {
+    "symbol": "__subvti3@@GCC_3.4.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 29
+  },
+  {
+    "symbol": "GCC_4.0.0",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__modti3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 430
+  },
+  {
+    "symbol": "__floattisf@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 346
+  },
+  {
+    "symbol": "__truncdfbf2@@GCC_13.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1657
+  },
+  {
+    "symbol": "__ffsdi2@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 23
+  },
+  {
+    "symbol": "__unordtf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 476
+  },
+  {
+    "symbol": "__negvdi2@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 19
+  },
+  {
+    "symbol": "__negti2@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 27
+  },
+  {
+    "symbol": "GCC_3.0",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__absvti2@@GCC_3.4.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 43
+  },
+  {
+    "symbol": "GCC_4.2.0",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__fixtfbitint@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2319
+  },
+  {
+    "symbol": "GCC_3.3",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GCC_3.4",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__cmpti2@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 36
+  },
+  {
+    "symbol": "__fixhfti@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 281
+  },
+  {
+    "symbol": "__extenddftf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 530
+  },
+  {
+    "symbol": "__truncxfbf2@@GCC_13.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1734
+  },
+  {
+    "symbol": "__trunctfxf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1958
+  },
+  {
+    "symbol": "__powisf2@@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 146
+  },
+  {
+    "symbol": "__floatbitintxf@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1889
+  },
+  {
+    "symbol": "__paritydi2@@GCC_3.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "__mulvti3@@GCC_3.4.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 454
+  },
+  {
+    "symbol": "__umodti3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 305
+  },
+  {
+    "symbol": "_Unwind_FindEnclosingFunction@@GCC_3.3",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 35
+  },
+  {
+    "symbol": "__fixtfti@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 481
+  },
+  {
+    "symbol": "__addvti3@@GCC_3.4.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 26
+  },
+  {
+    "symbol": "__floatunsitf@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 158
+  },
+  {
+    "symbol": "_Unwind_GetCFA@@GCC_3.3",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 12
+  },
+  {
+    "symbol": "__clrsbdi2@@GCC_4.7.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 36
+  },
+  {
+    "symbol": "_Unwind_RaiseException@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 934
+  },
+  {
+    "symbol": "__extendxftf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 486
+  },
+  {
+    "symbol": "__floattibf@@GCC_13.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 744
+  },
+  {
+    "symbol": "__floattihf@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 796
+  },
+  {
+    "symbol": "__hardcfr_check@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 370
+  },
+  {
+    "symbol": "__deregister_frame_info@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "__ctzdi2@@GCC_3.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 12
+  },
+  {
+    "symbol": "__extendhfsf2@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 275
+  },
+  {
+    "symbol": "__fixdfbitint@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1696
+  },
+  {
+    "symbol": "__floattitf@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1018
+  },
+  {
+    "symbol": "__powidf2@@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 149
+  },
+  {
+    "symbol": "__register_frame_info@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 13
+  },
+  {
+    "symbol": "__truncdfhf2@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1673
+  },
+  {
+    "symbol": "__extendsfdf2@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 318
+  },
+  {
+    "symbol": "__lshrti3@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 90
+  },
+  {
+    "symbol": "__fixunssfti@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 153
+  },
+  {
+    "symbol": "__fixunsdfdi@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 55
+  },
+  {
+    "symbol": "GCC_3.4.2",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GCC_4.8.0",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__lttf2@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 839
+  },
+  {
+    "symbol": "GCC_3.4.4",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__lttf2@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 839
+  },
+  {
+    "symbol": "__emutls_register_common@@GCC_4.3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 53
+  },
+  {
+    "symbol": "__floatuntixf@@GCC_4.2.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 69
+  },
+  {
+    "symbol": "_Unwind_SetGR@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 69
+  },
+  {
+    "symbol": "__extendhfdf2@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 318
+  },
+  {
+    "symbol": "__truncxfhf2@@GCC_12.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1718
+  },
+  {
+    "symbol": "__mulsc3@@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 765
+  },
+  {
+    "symbol": "__floatbitintsf@@GCC_14.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2265
+  },
+  {
+    "symbol": "__divsc3@@GCC_4.0.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 667
+  },
+  {
+    "symbol": "__register_frame@@GCC_3.0",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  }
+]

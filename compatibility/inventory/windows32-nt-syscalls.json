@@ -64,5 +64,181 @@
     "concurrency_verified": false,
     "integration_verified": false,
     "real_world_verified": false
+  },
+  {
+    "id": "WIN32_NT_NTQUERYSYSTEMINFORMATION",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ntdll",
+    "symbol": "NtQuerySystemInformation",
+    "symbol_type": "nt_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(NtQuerySystemInformation/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_NT_NTQUERYINFORMATIONPROCESS",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ntdll",
+    "symbol": "NtQueryInformationProcess",
+    "symbol_type": "nt_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(NtQueryInformationProcess/20)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_NT_NTCLOSE",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ntdll",
+    "symbol": "NtClose",
+    "symbol_type": "nt_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(NtClose/4)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_NT_NTALLOCATEVIRTUALMEMORY",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ntdll",
+    "symbol": "NtAllocateVirtualMemory",
+    "symbol_type": "nt_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(NtAllocateVirtualMemory/24)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_NT_NTFREEVIRTUALMEMORY",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ntdll",
+    "symbol": "NtFreeVirtualMemory",
+    "symbol_type": "nt_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(NtFreeVirtualMemory/16)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_NT_NTDELAYEXECUTION",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ntdll",
+    "symbol": "NtDelayExecution",
+    "symbol_type": "nt_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(NtDelayExecution/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_NT_NTQUERYPERFORMANCECOUNTER",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ntdll",
+    "symbol": "NtQueryPerformanceCounter",
+    "symbol_type": "nt_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(NtQueryPerformanceCounter/8)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN32_NT_NTYIELDEXECUTION",
+    "platform": "windows",
+    "architecture": "x86",
+    "module": "ntdll",
+    "symbol": "NtYieldExecution",
+    "symbol_type": "nt_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows32.rs"
+    ],
+    "implementation_symbols": [
+      "windows32::APIS(NtYieldExecution/0)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
   }
 ]

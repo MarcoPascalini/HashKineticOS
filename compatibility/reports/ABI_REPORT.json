@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-17T15:19:56.4790509Z",
+  "generated_at": "2026-12-17T18:38:24.5395431Z",
   "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib abi_verify --target-dir target/compat-abi",
   "target_dir": "target/compat-abi",
   "status": "PASSED",

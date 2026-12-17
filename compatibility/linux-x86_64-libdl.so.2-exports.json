@@ -1,0 +1,44 @@
+[
+  {
+    "symbol": "GLIBC_2.3.3",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.3.4",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__libdl_version_placeholder@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libdl_version_placeholder@GLIBC_2.3.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libdl_version_placeholder@GLIBC_2.3.3",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "GLIBC_2.2.5",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  }
+]

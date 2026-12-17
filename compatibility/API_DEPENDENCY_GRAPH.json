@@ -1,32 +1,32 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-17T15:18:47Z",
+  "generated_at": "2026-12-17T18:36:50Z",
   "node_count": 19,
   "edge_count": 17,
   "nodes": [
     {
       "id": "directx-api",
       "inventory": "directx-api.json",
-      "total_records": 21,
+      "total_records": 79,
       "verified": 0,
-      "partial": 0,
-      "readiness": "UNVERIFIED"
+      "partial": 58,
+      "readiness": "PARTIAL"
     },
     {
       "id": "dotnet-api",
       "inventory": "dotnet-api.json",
-      "total_records": 66,
+      "total_records": 102,
       "verified": 0,
-      "partial": 0,
-      "readiness": "UNVERIFIED"
+      "partial": 39,
+      "readiness": "PARTIAL"
     },
     {
       "id": "linux-driver-api",
       "inventory": "linux-driver-api.json",
-      "total_records": 19,
+      "total_records": 33,
       "verified": 0,
-      "partial": 0,
-      "readiness": "UNVERIFIED"
+      "partial": 14,
+      "readiness": "PARTIAL"
     },
     {
       "id": "linux-glibc-api",
@@ -55,25 +55,25 @@
     {
       "id": "linux-x32-syscalls",
       "inventory": "linux-x32-syscalls.json",
-      "total_records": 17,
+      "total_records": 231,
       "verified": 0,
-      "partial": 16,
+      "partial": 230,
       "readiness": "PARTIAL"
     },
     {
       "id": "linux32-syscalls",
       "inventory": "linux32-syscalls.json",
-      "total_records": 19,
+      "total_records": 199,
       "verified": 0,
-      "partial": 19,
+      "partial": 199,
       "readiness": "PARTIAL"
     },
     {
       "id": "linux64-syscalls",
       "inventory": "linux64-syscalls.json",
-      "total_records": 216,
+      "total_records": 228,
       "verified": 0,
-      "partial": 216,
+      "partial": 228,
       "readiness": "PARTIAL"
     },
     {
@@ -87,10 +87,10 @@
     {
       "id": "windows-driver-api",
       "inventory": "windows-driver-api.json",
-      "total_records": 10,
+      "total_records": 39,
       "verified": 0,
-      "partial": 0,
-      "readiness": "UNVERIFIED"
+      "partial": 29,
+      "readiness": "PARTIAL"
     },
     {
       "id": "windows-winrt-api",
@@ -111,17 +111,17 @@
     {
       "id": "windows32-api",
       "inventory": "windows32-api.json",
-      "total_records": 228,
+      "total_records": 236,
       "verified": 0,
-      "partial": 228,
+      "partial": 236,
       "readiness": "PARTIAL"
     },
     {
       "id": "windows32-nt-syscalls",
       "inventory": "windows32-nt-syscalls.json",
-      "total_records": 3,
+      "total_records": 11,
       "verified": 0,
-      "partial": 3,
+      "partial": 11,
       "readiness": "PARTIAL"
     },
     {
@@ -135,17 +135,17 @@
     {
       "id": "windows64-api",
       "inventory": "windows64-api.json",
-      "total_records": 618,
+      "total_records": 651,
       "verified": 0,
-      "partial": 618,
+      "partial": 651,
       "readiness": "PARTIAL"
     },
     {
       "id": "windows64-nt-syscalls",
       "inventory": "windows64-nt-syscalls.json",
-      "total_records": 16,
+      "total_records": 28,
       "verified": 0,
-      "partial": 16,
+      "partial": 28,
       "readiness": "PARTIAL"
     },
     {

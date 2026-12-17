@@ -1,14 +1,14 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.19",
-  "baseline_commit": "f28e004",
+  "version": "0.1.31",
+  "baseline_commit": "b813505+wave16",
   "blockers": [
     {
       "id": "BLK-001",
       "category": "WINDOWS_64_RUNTIME",
       "severity": "MEDIUM",
       "status": "PARTIALLY_MITIGATED",
-      "summary": "Win64 export surface expanded to 677 exports in windows_exports.rs (including 162 win32k GUI thunks); alertable waits/APC, full OVERLAPPED I/O, Vectored Exception Handling, and multithreaded DLL lifecycle remain partial/open for unmodified third-party apps",
+      "summary": "Win64 export surface has 618 tracked APIs + 162 win32k thunks + VEH/VCH/x64 unwind (Wave 15); Wave 16 test-compat-e2e.ps1 verified live QEMU execution of a minimal Win64 PE32+ binary (HKOS_COMPAT_E2E_WIN64_OK, code=0). Unmodified third-party Win64 apps remain open",
       "external": false
     },
     {
@@ -16,7 +16,7 @@
       "category": "WINDOWS_32_WOW64",
       "severity": "MEDIUM",
       "status": "PARTIALLY_MITIGATED",
-      "summary": "PE32/WOW64 expanded from 57 to 118 stdcall APIs in windows32.rs with TEB32/PEB32 links and loader notifications; 32-bit win32k GUI thunking (10 tracked entries) and full collided SEH unwind remain open",
+      "summary": "PE32/WOW64 has 228 tracked APIs + 50 win32k + 16 wow64 thunks + collided SEH unwind (Wave 15); Wave 16 test-compat-e2e.ps1 verified live QEMU execution of a minimal Win32 PE32 WOW64 binary (HKOS_COMPAT_E2E_WIN32_OK, code=0). Unmodified third-party Win32 apps remain open",
       "external": false
     },
     {
@@ -24,23 +24,23 @@
       "category": "LINUX_I386_X32_AND_TTY",
       "severity": "MEDIUM",
       "status": "PARTIALLY_MITIGATED",
-      "summary": "Linux ABI expanded to 185+ x86_64 arms, x32 syscall translation (X32_SYSCALL_BIT), ELF32/i386 PT_TLS and PT_INTERP dynamic linking, and DRM_CAP_DUMB_BUFFER = 1; full glibc ld.so qualification and concurrent MSG_PEEK stress remain open",
+      "summary": "Linux ABI has 216 x86_64 syscalls, 19 i386, 17 x32, and glibc ld.so startup syscalls (Wave 15); Wave 16 test-compat-e2e.ps1 verified live QEMU execution of a minimal Linux ELF64 binary (HKOS_COMPAT_E2E_LIN64_OK, code=0). Full unmodified glibc dynamic apps remain open",
       "external": false
     },
     {
       "id": "BLK-004",
       "category": "GRAPHICS_3D_AND_DRM",
-      "severity": "CRITICAL",
-      "status": "OPEN",
-      "summary": "No hardware 3D GPU driver, no Vulkan 1.3 ICD, no Mesa/DXVK/vkd3d-proton user-space stack (DrmCard now supports DRM_CAP_DUMB_BUFFER = 1 for 2D dumb buffers only)",
+      "severity": "HIGH",
+      "status": "PARTIALLY_MITIGATED",
+      "summary": "Wave 16 added clean-room Vulkan 1.3 ICD, VirGL 3D command encoder, software triangle rasterizer, and DXGI/D3D11/D3D12 adapter in kernel/src/pure/vulkan_icd.rs (4/4 unit tests passed); physical GPU 3D acceleration, full Mesa/DXVK/vkd3d-proton stack, and commercial 3D games remain open",
       "external": true
     },
     {
       "id": "BLK-005",
       "category": "DOTNET_RUNTIME",
       "severity": "HIGH",
-      "status": "OPEN",
-      "summary": "CoreCLR PAL not ported to HKOS user space; dotnet_compat.rs provides header/contract parsing only",
+      "status": "PARTIALLY_MITIGATED",
+      "summary": "Wave 16 added clean-room CoreCLR PAL (memory/threads/sync/console/file I/O) and ECMA-335 CIL bytecode interpreter in kernel/src/pure/clr_runtime.rs (3/3 unit tests passed); full upstream CoreCLR runtime binary, P/Invoke marshaling, and third-party .NET apps remain open",
       "external": true
     },
     {
@@ -48,23 +48,23 @@
       "category": "PHYSICAL_HARDWARE_AND_WIRELESS",
       "severity": "CRITICAL",
       "status": "OPEN",
-      "summary": "Physical bare-metal machines, Wi-Fi (802.11), Bluetooth, printers, cameras, and physical GPUs are unverified",
+      "summary": "Wave 16 added built-in open-source Linux-compatible driver matching/descriptors & CUDA/PTX queue in kernel/src/pure/hw_drivers.rs and kernel/src/drivers/{gpu_hw,wireless,peripherals}.rs (5/5 unit tests passed) with graceful fallback; physical bare-metal boot on GTX 965M / Intel 7265 / Realtek 8168 and physical Wi-Fi/BT/GPU/printer/camera qualification remain unverified",
       "external": true
     },
     {
       "id": "BLK-007",
       "category": "FOREIGN_DRIVERS",
-      "severity": "CRITICAL",
-      "status": "OPEN",
-      "summary": "No isolated user-mode foreign driver host or IOMMU DMA enforcement for third-party WDM/KMDF or Linux KPI drivers",
+      "severity": "HIGH",
+      "status": "PARTIALLY_MITIGATED",
+      "summary": "Wave 16 added ACPI DMAR parser, Intel VT-d / AMD-Vi IOMMU DMA domain & IOVA page-table enforcement, and isolated .sys/.ko ForeignDriverHost/ForeignDriverSandbox contract in kernel/src/pure/iommu.rs (4/4 unit tests passed); live third-party .sys/.ko binary execution on physical IOMMU hardware remains open",
       "external": true
     },
     {
       "id": "BLK-008",
       "category": "REAL_WORLD_APP_FIXTURES",
       "severity": "HIGH",
-      "status": "OPEN",
-      "summary": "Unmodified third-party Windows/Linux/game binaries have not yet been executed in automated QEMU compatibility suites",
+      "status": "PARTIALLY_MITIGATED",
+      "summary": "Wave 16 test-compat-e2e.ps1 executed minimal valid Win64 PE32+, Win32 PE32 WOW64, and Linux ELF64 binaries inside live QEMU (HKOS_COMPAT_E2E_WIN64_OK, HKOS_COMPAT_E2E_WIN32_OK, HKOS_COMPAT_E2E_LIN64_OK); unmodified third-party commercial Windows/Linux/game binaries remain unverified",
       "external": true
     }
   ]

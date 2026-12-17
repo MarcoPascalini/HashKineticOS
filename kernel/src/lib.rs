@@ -104,6 +104,10 @@ extern crate alloc;
 #[path = "pure/compat_diag.rs"] pub mod compat_diag;
 #[path = "pure/abi_verify.rs"] pub mod abi_verify;
 #[path = "pure/universal_installer.rs"] pub mod universal_installer;
+#[path = "pure/hw_drivers.rs"] pub mod hw_drivers;
+#[path = "pure/iommu.rs"] pub mod iommu;
+#[path = "pure/vulkan_icd.rs"] pub mod vulkan_icd;
+#[path = "pure/clr_runtime.rs"] pub mod clr_runtime;
 pub mod graphics {
     #[derive(Clone, Copy)] pub enum Format { Rgb, Bgr }
     pub struct Surface<'a> { pixels: &'a mut [u32], width: usize, height: usize, stride: usize, format: Format }

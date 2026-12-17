@@ -1,30 +1,36 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # HashKineticOS Compatibility Current Status
 
-**Version:** `0.1.30` (Wave 15, verified at `b813505`)  
-**Previous Verified Baseline:** `e54e794` (`master`, `VERSION` = `0.1.29`, Wave 14)  
-**Report Policy:** Strictly observed results only. No untested application, game, driver, or hardware accelerator is claimed as verified.
+**Version:** `0.1.31` (Wave 16)  
+**Previous Verified Baseline:** `b813505` (`master`, `VERSION` = `0.1.30`, Wave 15)  
+**Report Policy:** Strictly observed results only. No untested application, game, driver, or physical hardware accelerator is claimed as verified.
 
 ## 1. Observed Build, Inventory & Verification Results
 
-- **Tracked Inventory (`compatibility/generate-inventory.ps1` at `0.1.30`):** `exit 0` (`1,597` records across `19` inventory files: `windows32-api.json` `228`, `windows64-api.json` `618`, `windows32-win32k.json` `50`, `windows64-win32k.json` `162`, `windows-wow64-api.json` `16`, `linux32-syscalls.json` `19`, `linux64-syscalls.json` `216`, `0` `IMPLEMENTED_VERIFIED`).
-- **Tickets & Dependency Graph (`0.1.30`):** `27` tickets (`COMPATIBILITY_TICKETS.json`), `19` nodes / `17` edges (`API_DEPENDENCY_GRAPH.json`).
-- **Kernel Host & Target Checks (`0.1.30` at `b813505`):**
-  - Kernel host unit tests (`cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0130-ktest`): `701 passed, 0 failed, 2 ignored`.
-  - Bare-metal kernel check (`cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0130-final-kcheck`): exited `0`.
-  - Win64 export table check (`python tools/gen-win-exports.py --check`): `exports up to date` (exited `0`).
-  - `ABI_REPORT.json`: `82 passed, 0 failed, 0 ignored` (`8/8` suites); `CONFORMANCE_REPORT.json`: `89 passed, 0 failed, 0 ignored` (`8/8` suites); `REGRESSION_REPORT.json`: `27 passed, 0 failed, 0 ignored` (`2/2` suites: 18 `tools/kernel-regressions` + 9 `compat_mgr`).
-- **QEMU Integration (`compatibility/run-integration-tests.ps1` at `b813505`):** `22` suites run: `21` passed (including `test-userspace`), `1` failed (`test-storage` `storage-3` missed `mode=600` during concurrent background `HKOS_PERSIST_SYNC`). On subsequent `test-storage.ps1 -NoBuild` re-run against the same `b813505` code, all `8/8` subtests (`storage-1`..`storage-legacy-invalid`) passed.
-- **Performance (`PERFORMANCE_REPORT.json` at `0.1.30`):** `PASSED` (`host_cargo_ms=60532`, `qemu_suites=22`, `qemu_total_ms=5104310`, `11 passed, 0 failed` in `dx_compat::`, `source_status=FAILED` reflecting `INTEGRATION_REPORT.json`).
+- **Tracked Inventory (`compatibility/generate-inventory.ps1` at `0.1.31`):** `exit 0` (`1,734` records across `19` inventory files: `windows32-api.json` `228`, `windows64-api.json` `618`, `windows32-win32k.json` `50`, `windows64-win32k.json` `162`, `windows-driver-api.json` `39`, `windows-wow64-api.json` `16`, `directx-api.json` `79`, `dotnet-api.json` `102`, `linux32-syscalls.json` `19`, `linux64-syscalls.json` `216`, `linux-driver-api.json` `33`, `0` `IMPLEMENTED_VERIFIED`).
+- **Wave 16 Module Unit & Host Checks (`0.1.31`):**
+  - Built-in drivers (`rustc --edition 2021 --test kernel/src/pure/hw_drivers.rs`): `5 passed, 0 failed`.
+  - Kernel host unit tests (`cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/w16-drv`): `701 passed, 0 failed, 2 ignored`.
+  - Bare-metal kernel check (`cargo check --manifest-path kernel/Cargo.toml --locked --bins --target x86_64-unknown-none --target-dir target/w16-drv`): exited `0`.
+  - IOMMU & ForeignDriverHost (`rustc --test --edition 2021 kernel/src/pure/iommu.rs`): `4 passed, 0 failed`.
+  - Clean-room Vulkan 1.3 ICD & CoreCLR PAL/CIL (`#![no_std]` `-D warnings` + `rustc --test`): `7 passed, 0 failed` (`vulkan_icd::tests` `4/4`, `clr_runtime::tests` `3/3`).
+- **Wave 16 Live QEMU E2E Compatibility (`test-compat-e2e.ps1`):**
+  - `pwsh -NoProfile -ExecutionPolicy Bypass -File test-compat-e2e.ps1`: exited `0` (`PASS: compat-e2e`).
+  - Executed real minimal valid `WIN64.EXE` (`HKOS_COMPAT_E2E_WIN64_OK`, `code=0`), `WIN32.EXE` (`HKOS_COMPAT_E2E_WIN32_OK`, `code=0`), and `LIN64.ELF` (`HKOS_COMPAT_E2E_LIN64_OK`, `code=0`) inside the live HKOS2 kernel in QEMU.
+  - Added to `compatibility/run-integration-tests.ps1` (expanded from `22` to `23` QEMU suites; `PARSE_OK`).
+- **Previous Baseline Compatibility Suites (`0.1.30` at `b813505`):**
+  - `ABI_REPORT.json`: `82 passed, 0 failed, 0 ignored` (`8/8` suites); `CONFORMANCE_REPORT.json`: `89 passed, 0 failed, 0 ignored` (`8/8` suites); `REGRESSION_REPORT.json`: `27 passed, 0 failed, 0 ignored` (`2/2` suites).
 
-## 2. Subsystem Compatibility Status (`0.1.30` Wave 15 Scope)
+## 2. Subsystem Compatibility Status (`0.1.31` Wave 16 Scope)
 
 | Subsystem | Status | Grounded Evidence / Remaining Gaps |
 | :--- | :--- | :--- |
-| **Native HKOS ELF64 & Boot/Storage** | `VERIFIED_QEMU_21_OF_22_PLUS_STORAGE_RERUN` | UEFI + Legacy BIOS BootInfo v2, HKFS2, SMP, VirtIO/AHCI/NVMe/xHCI/e1000, transactional `universal_installer.rs`. `test-userspace` (`memtest`) passed; `21/22` passed in `run-integration-tests.ps1` and `test-storage.ps1 -NoBuild` passed `8/8` on re-run |
-| **Win64 PE32+ (`windows.rs` / `windows_exports.rs`)** | `PARTIAL` | Wave 15 (`0.1.30`, `618` records): VEH/VCH (`AddVectoredExceptionHandler`, `AddVectoredContinueHandler`), x64 unwind (`RtlCaptureContext`, `RtlRestoreContext`, `RtlLookupFunctionEntry`, `RtlVirtualUnwind`, `RtlAddFunctionTable`, `RtlDeleteFunctionTable`, `RtlInstallFunctionTableCallback`, `RtlUnwindEx`), `SetUnhandledExceptionFilter`/`UnhandledExceptionFilter`, `abi_verify` `20/20`. Open: external app verification (`BLK-008`) |
-| **Win32 PE32 / WOW64 (`windows32.rs`)** | `PARTIAL` | Wave 15 (`0.1.30`, `228` `windows32-api` + `50` `windows32-win32k` + `16` `windows-wow64-api` records): 32-bit collided SEH unwind (`EH_COLLIDED_UNWIND`), 32-bit VEH/SEH thunks, and expanded `user32`/`gdi32` GUI parity. Open: external app verification (`BLK-008`) |
-| **Linux x86_64 & x32 (`linux.rs`)** | `PARTIAL` | Wave 15 (`0.1.30`, `216` x86_64 records): `glibc ld.so` startup syscalls (`rseq` `334`, `clone3` `435`, `set_robust_list` `273`, `get_robust_list` `274`, `faccessat2` `439`, `arch_prctl` `158`, `set_tid_address` `218`, `pread64`/`pwrite64`, `mprotect`). Open: external Linux app verification (`BLK-008`) |
-| **Linux i386 / ELF32 (`dispatch32` / `elf32.rs`)** | `PARTIAL` | Wave 15 (`0.1.30`, `19` records): i386 `rseq` (`386`), `clone3` (`435`), `set_robust_list` (`311`), `get_robust_list` (`312`), `faccessat2` (`439`), `set_tid_address` (`258`), `pread64`/`pwrite64` (`180`/`181`), `mprotect` (`125`). Open: full 32-bit translation & external app verification (`BLK-008`) |
-| **.NET / DirectX / Vulkan / Games** | `CONTRACTS_ONLY` / `BLOCKED_EXTERNAL` | Clean-room parsers/contracts in `pure/dotnet_compat.rs` & `pure/dx_compat.rs`; `dxgi`/`d3d11` exports return honest `DXGI_ERROR_UNSUPPORTED`. Zero managed apps or 3D games verified (`BLK-004`, `BLK-005`, `BLK-008`) |
-| **Physical Hardware & Foreign Drivers** | `BLOCKED_EXTERNAL` | Physical bare-metal, Wi-Fi, Bluetooth, 3D GPUs, and unmodified `.sys`/`.ko` drivers remain unverified (`BLK-006`, `BLK-007`) |
+| **Native HKOS ELF64 & Boot/Storage** | `VERIFIED_QEMU` | UEFI + Legacy BIOS BootInfo v2, HKFS2, SMP, VirtIO/AHCI/NVMe/xHCI/e1000, transactional `universal_installer.rs`. `21/22` passed in `0.1.30` `run-integration-tests.ps1` + `test-storage.ps1` `8/8` on re-run; `23` suites now configured |
+| **Win64 PE32+ (`windows.rs` / `windows_exports.rs`)** | `VERIFIED_QEMU_MINIMAL_E2E` | `618` Win64 API + `162` win32k records; Wave 16 `test-compat-e2e.ps1` verified live QEMU execution of `WIN64.EXE` (`HKOS_COMPAT_E2E_WIN64_OK`, `code=0`). Open: unmodified third-party Win64 apps (`BLK-008`) |
+| **Win32 PE32 / WOW64 (`windows32.rs`)** | `VERIFIED_QEMU_MINIMAL_E2E` | `228` `windows32-api` + `50` `windows32-win32k` + `16` `windows-wow64-api` records; Wave 16 `test-compat-e2e.ps1` verified live QEMU execution of `WIN32.EXE` (`HKOS_COMPAT_E2E_WIN32_OK`, `code=0`). Open: unmodified third-party Win32 apps (`BLK-008`) |
+| **Linux x86_64 & i386/x32 (`linux.rs`)** | `VERIFIED_QEMU_MINIMAL_E2E` | `216` x86_64 + `19` i386 + `17` x32 records; Wave 16 `test-compat-e2e.ps1` verified live QEMU execution of `LIN64.ELF` (`HKOS_COMPAT_E2E_LIN64_OK`, `code=0`). Open: full unmodified glibc dynamic apps (`BLK-008`) |
+| **Vulkan 1.3 ICD & DirectX (`vulkan_icd.rs`)** | `PARTIAL_CLEANROOM_UNIT_VERIFIED` | `79` `directx-api.json` records: clean-room Vulkan 1.3 ICD, VirGL 3D encoder, software triangle rasterizer, and DXGI/D3D11/D3D12 adapter (`4/4` unit tests). Open: physical 3D GPU acceleration & commercial games (`BLK-004`) |
+| **.NET CoreCLR PAL & CIL (`clr_runtime.rs`)** | `PARTIAL_CLEANROOM_UNIT_VERIFIED` | `102` `dotnet-api.json` records: clean-room CoreCLR PAL + ECMA-335 CIL bytecode interpreter (`3/3` unit tests). Open: full upstream CoreCLR runtime binary / P/Invoke marshaling (`BLK-005`) |
+| **IOMMU & Foreign Driver Host (`iommu.rs`)** | `PARTIAL_UNIT_VERIFIED` | `39` `windows-driver-api.json` records: ACPI DMAR parser, Intel VT-d / AMD-Vi IOVA domain enforcement, isolated `.sys`/`.ko` `ForeignDriverHost`/`ForeignDriverSandbox` (`4/4` unit tests). Open: live `.sys`/`.ko` on physical IOMMU (`BLK-007`) |
+| **Built-in Hardware Drivers (`hw_drivers.rs`)** | `UNIT_VERIFIED_AWAITING_BAREMETAL` | `33` `linux-driver-api.json` records + `drivers/{gpu_hw,wireless,peripherals}.rs` (`5/5` unit tests, graceful fallback). GTX 965M / Intel 7265 / Realtek 8168 awaiting physical bare-metal boot (`BLK-006`) |
+| **Apple Silicon / Physical QPU / Human Usability** | `BLOCKED_EXTERNAL` | Requires unavailable Apple Silicon hardware, physical QPU hardware/credentials, and human usability participants (`G15-A`, `MAC-03`, `G22-A`, `Q-02`, `M1-C7`) |

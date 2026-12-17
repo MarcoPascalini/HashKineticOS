@@ -55,7 +55,10 @@ pub struct State { pub compat32: bool, pub tls_base: u64, pub brk_start: u64, pu
     pub timer_slack_ns: u64,
     pub seccomp_mode: u8,
     pub cpu_affinity: u64,
-    pub rlimits: [(u64, u64); 16] }
+    pub rlimits: [(u64, u64); 16],
+    pub personality: u32,
+    pub itimers: [(u64, u64); 3],
+}
 const SPLICE_F_MOVE: u32 = 1;
 const SPLICE_F_NONBLOCK: u32 = 2;
 const SPLICE_F_MORE: u32 = 4;
@@ -107,6 +110,218 @@ fn prlimit_update(
         limits[idx] = (cur, max);
     }
     Ok(old)
+}
+
+static HOSTNAME: crate::sync::SpinLock<([u8; 64], usize)> = crate::sync::SpinLock::new((*b"hkos\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 4));
+static DOMAINNAME: crate::sync::SpinLock<([u8; 64], usize)> = crate::sync::SpinLock::new((*b"(none)\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 6));
+
+fn current_utsname(machine_i686: bool) -> [u8; 390] {
+    let mut u = abi::utsname("hkos", "6.1.0-hkos", "#1 HKOS Linux personality");
+    let (h, hlen) = *HOSTNAME.lock();
+    u[65..130].fill(0);
+    let hn = hlen.min(64);
+    u[65..65 + hn].copy_from_slice(&h[..hn]);
+    let (d, dlen) = *DOMAINNAME.lock();
+    u[325..390].fill(0);
+    let dn = dlen.min(64);
+    u[325..325 + dn].copy_from_slice(&d[..dn]);
+    if machine_i686 {
+        u[260..325].fill(0);
+        u[260..264].copy_from_slice(b"i686");
+    }
+    u
+}
+
+fn personality_update(cur: &mut u32, requested: u64) -> u64 {
+    let old = *cur as u64;
+    if requested as u32 != u32::MAX {
+        *cur = requested as u32;
+    }
+    old
+}
+
+const LINUX_CAPABILITY_VERSION_1: u32 = 0x1998_0330;
+const LINUX_CAPABILITY_VERSION_2: u32 = 0x2007_1026;
+const LINUX_CAPABILITY_VERSION_3: u32 = 0x2008_0522;
+
+fn cap_version_words(version: u32) -> Option<usize> {
+    match version {
+        LINUX_CAPABILITY_VERSION_1 => Some(1),
+        LINUX_CAPABILITY_VERSION_2 | LINUX_CAPABILITY_VERSION_3 => Some(2),
+        _ => None,
+    }
+}
+
+fn capget_encode(version: u32, target_uid: u32, cap_bset: u64) -> Result<(usize, [u8; 24]), i64> {
+    let words = cap_version_words(version).ok_or(EINVAL)?;
+    let mask = if target_uid == 0 { cap_bset } else { 0 };
+    let mut out = [0u8; 24];
+    for w in 0..words {
+        let word_mask = (mask >> (w * 32)) as u32;
+        let base = w * 12;
+        out[base..base + 4].copy_from_slice(&word_mask.to_le_bytes());
+        out[base + 4..base + 8].copy_from_slice(&word_mask.to_le_bytes());
+    }
+    Ok((words * 12, out))
+}
+
+fn capset_validate(version: u32, is_root: bool, cap_bset: u64, data: &[u8]) -> Result<(), i64> {
+    let words = cap_version_words(version).ok_or(EINVAL)?;
+    if data.len() < words * 12 { return Err(EINVAL); }
+    let mut eff = 0u64;
+    let mut perm = 0u64;
+    let mut inh = 0u64;
+    for w in 0..words {
+        let base = w * 12;
+        eff |= (u32::from_le_bytes(data[base..base + 4].try_into().unwrap()) as u64) << (w * 32);
+        perm |= (u32::from_le_bytes(data[base + 4..base + 8].try_into().unwrap()) as u64) << (w * 32);
+        inh |= (u32::from_le_bytes(data[base + 8..base + 12].try_into().unwrap()) as u64) << (w * 32);
+    }
+    if eff & !perm != 0 { return Err(EPERM); }
+    if !is_root {
+        if eff != 0 || perm != 0 || inh != 0 { return Err(EPERM); }
+    } else if (perm & !cap_bset) != 0 || (inh & !cap_bset) != 0 {
+        return Err(EPERM);
+    }
+    Ok(())
+}
+
+fn timeval_to_ms(sec: i64, usec: i64) -> Result<u64, i64> {
+    if sec < 0 || !(0..1_000_000).contains(&usec) { return Err(EINVAL); }
+    let ms = (sec as u64).saturating_mul(1000).saturating_add(((usec as u64) + 999) / 1000);
+    Ok(ms)
+}
+
+fn parse_itimerval(b: &[u8]) -> Result<(u64, u64), i64> {
+    if b.len() < 32 { return Err(EINVAL); }
+    let int_sec = i64::from_le_bytes(b[0..8].try_into().unwrap());
+    let int_usec = i64::from_le_bytes(b[8..16].try_into().unwrap());
+    let val_sec = i64::from_le_bytes(b[16..24].try_into().unwrap());
+    let val_usec = i64::from_le_bytes(b[24..32].try_into().unwrap());
+    Ok((timeval_to_ms(int_sec, int_usec)?, timeval_to_ms(val_sec, val_usec)?))
+}
+
+fn encode_itimerval(int_ms: u64, rem_ms: u64) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[0..8].copy_from_slice(&(int_ms / 1000).to_le_bytes());
+    b[8..16].copy_from_slice(&((int_ms % 1000) * 1000).to_le_bytes());
+    b[16..24].copy_from_slice(&(rem_ms / 1000).to_le_bytes());
+    b[24..32].copy_from_slice(&((rem_ms % 1000) * 1000).to_le_bytes());
+    b
+}
+
+fn itimer_get(timers: &[(u64, u64); 3], which: usize, now_ms: u64) -> (u64, u64) {
+    let (deadline, interval) = timers[which];
+    let rem = if deadline == 0 { 0 } else { deadline.saturating_sub(now_ms) };
+    (interval, rem)
+}
+
+fn itimer_set(timers: &mut [(u64, u64); 3], which: usize, now_ms: u64, int_ms: u64, val_ms: u64) -> (u64, u64) {
+    let old = itimer_get(timers, which, now_ms);
+    timers[which] = if val_ms == 0 {
+        (0, 0)
+    } else {
+        (now_ms.saturating_add(val_ms), int_ms)
+    };
+    old
+}
+
+fn itimer_tick(timers: &mut [(u64, u64); 3], now_ms: u64) -> [bool; 3] {
+    let mut fired = [false; 3];
+    for i in 0..3 {
+        let (deadline, interval) = timers[i];
+        if deadline != 0 && now_ms >= deadline {
+            fired[i] = true;
+            timers[i].0 = if interval > 0 { now_ms.saturating_add(interval) } else { 0 };
+        }
+    }
+    fired
+}
+
+const MREMAP_MAYMOVE: u64 = 1;
+const MREMAP_FIXED: u64 = 2;
+const MREMAP_DONTUNMAP: u64 = 4;
+
+fn add_vma_from(space: &mut AddressSpace, start: u64, len: u64, prot: u8, tmpl: &vmm::Vma, rel_off: u64) -> Result<(), i64> {
+    if tmpl.shared == vmm::SHARED_FILE {
+        space.add_shared_vma(start, len, prot, tmpl.file.map(|f| (f.id, f.offset + rel_off)))
+    } else if tmpl.shared == vmm::SHARED_ANON {
+        if let Some(f) = tmpl.file {
+            space.add_shared_shm_vma(start, len, prot, f.id, f.offset + rel_off)
+        } else {
+            space.add_shared_vma(start, len, prot, None)
+        }
+    } else if let Some(f) = tmpl.file {
+        space.add_file_vma(start, len, prot, f.id, f.offset + rel_off)
+    } else {
+        space.add_vma(start, len, prot)
+    }
+}
+
+fn mremap_impl(p: &Process, old_addr: u64, old_size: u64, new_size: u64, flags: u64, new_addr: u64) -> Result<u64, i64> {
+    if old_addr % 4096 != 0 || new_size == 0 || old_size == 0 { return Err(EINVAL); }
+    if flags & !(MREMAP_MAYMOVE | MREMAP_FIXED | MREMAP_DONTUNMAP) != 0 { return Err(EINVAL); }
+    if flags & MREMAP_FIXED != 0 && flags & MREMAP_MAYMOVE == 0 { return Err(EINVAL); }
+    if flags & MREMAP_DONTUNMAP != 0 && (flags & MREMAP_MAYMOVE == 0 || old_size != new_size) { return Err(EINVAL); }
+    let old_len = old_size.checked_add(4095).ok_or(EINVAL)? & !4095;
+    let new_len = new_size.checked_add(4095).ok_or(ENOMEM)? & !4095;
+    if !crate::mm::is_user_range(old_addr, old_len) { return Err(EFAULT); }
+    let mut space = p.space.lock();
+    let vma = space.find(old_addr).ok_or(EFAULT)?;
+    let old_end = old_addr.checked_add(old_len).ok_or(EFAULT)?;
+    if old_end > vma.end { return Err(EFAULT); }
+
+    let fixed = flags & MREMAP_FIXED != 0;
+    let dontunmap = flags & MREMAP_DONTUNMAP != 0;
+    if fixed {
+        if new_addr % 4096 != 0 || !crate::mm::is_user_range(new_addr, new_len) { return Err(EINVAL); }
+        let new_end = new_addr.checked_add(new_len).ok_or(EINVAL)?;
+        if new_addr < old_end && old_addr < new_end { return Err(EINVAL); }
+    } else if !dontunmap {
+        if new_len <= old_len {
+            if new_len < old_len {
+                space.unmap(old_addr + new_len, old_len - new_len)?;
+            }
+            return Ok(old_addr);
+        }
+        let grow = new_len - old_len;
+        if crate::mm::is_user_range(old_end, grow)
+            && !space.vmas.range(..old_end + grow).next_back().is_some_and(|(_, v)| v.end > old_end)
+        {
+            add_vma_from(&mut space, old_end, grow, vma.prot, &vma, old_end - vma.start)?;
+            return Ok(old_addr);
+        }
+        if flags & MREMAP_MAYMOVE == 0 { return Err(ENOMEM); }
+    }
+
+    let dst = if fixed {
+        let _ = space.unmap(new_addr, new_len);
+        new_addr
+    } else {
+        space.find_free(new_len).ok_or(ENOMEM)?
+    };
+    let tmp_prot = if vma.shared == 0 && vma.prot & PROT_R != 0 { vma.prot | PROT_W } else { vma.prot };
+    add_vma_from(&mut space, dst, new_len, tmp_prot, &vma, old_addr - vma.start)?;
+    if vma.shared == 0 && vma.prot & PROT_R != 0 {
+        let copy_len = old_len.min(new_len);
+        let mut page_buf = [0u8; 4096];
+        let mut off = 0u64;
+        while off < copy_len {
+            if crate::mm::paging::entry(space.root, old_addr + off).is_some()
+                && space.copy_in(old_addr + off, &mut page_buf)
+            {
+                let _ = space.copy_out(dst + off, &page_buf);
+            }
+            off += 4096;
+        }
+        if tmp_prot != vma.prot {
+            let _ = space.protect(dst, new_len, vma.prot);
+        }
+    }
+    if !dontunmap {
+        space.unmap(old_addr, old_len)?;
+    }
+    Ok(dst)
 }
 
 fn encode_rusage(compat32: bool, utime_us: u64, stime_us: u64, maxrss_kb: u64, minflt: u64) -> Vec<u8> {
@@ -587,6 +802,7 @@ fn build32(space: &mut AddressSpace, path: &str, image: &[u8], argv: &[String], 
         no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
         timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0,
         cpu_affinity: u64::MAX, rlimits: default_rlimits(),
+        personality: 0, itimers: [(0, 0); 3],
     };
     Ok((f, st, tls_base, img.interp))
 }
@@ -613,20 +829,34 @@ pub fn spawn32(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Resul
 /// Translate an i386 syscall number to its layout-independent x86-64 equivalent.
 fn translate_i386_syscall(nr: u32) -> Option<u64> {
     Some(match nr {
-        1 => 60, 3 => 0, 4 => 1, 6 => 3, 11 => 59, 20 => 39, 24 => 102, 41 => 32, 42 => 22,
-        47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 125 => 10, 143 => 73, 158 => 24, 168 => 7,
-        172 => 157,
-        199 => 102, 200 => 104, 201 => 107, 202 => 108, 220 => 217, 221 => 72,
-        224 => 186, 226..=237 => (nr - 38) as u64, 238 => 200, 241 => 203, 242 => 204, 252 => 231, 258 => 218, 270 => 234,
-        291 => 253, 292 => 254, 293 => 255, 295 => 257, 305 => 267, 313 => 275,
-        322 => 283, 323 => 284, 327 => 289, 328 => 290, 331 => 293, 332 => 294,
-        337 => 299, 340 => 302, 345 => 307,
-        354 => 317, 355 => 318, 356 => 319,
-        359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50, 364 => 288,
-        365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44, 370 => 46,
-        371 => 45, 372 => 47, 373 => 48, 377 => 326,
-        383 => 332, 386 => 334, 403 => 228, 407 => 230, 413 => 270, 414 => 271, 422 => 202,
-        424 => 424, 434 => 434, 435 => 435, 436 => 436, 437 => 437, 439 => 439,
+        1 => 60, 2 => 57, 3 => 0, 4 => 1, 5 => 2, 6 => 3,
+        9 => 86, 10 => 87, 11 => 59, 12 => 80, 15 => 90, 20 => 39,
+        23 => 105, 24 => 102, 27 => 37, 29 => 34, 33 => 21, 36 => 162, 37 => 62,
+        38 => 82, 39 => 83, 40 => 84, 41 => 32, 42 => 22, 45 => 12, 46 => 106,
+        47 => 104, 49 => 107, 50 => 108, 54 => 16, 55 => 72, 57 => 109, 60 => 95,
+        63 => 33, 64 => 110, 65 => 111, 66 => 112, 74 => 170, 83 => 88, 85 => 89,
+        91 => 11, 92 => 76, 93 => 77, 94 => 91, 96 => 140, 97 => 141,
+        118 => 74, 121 => 171, 125 => 10, 132 => 121, 133 => 81, 136 => 135,
+        143 => 73, 144 => 26, 147 => 124, 148 => 75, 150 => 149, 151 => 150,
+        152 => 151, 153 => 152, 156 => 144, 157 => 145, 158 => 24, 159 => 146,
+        160 => 147, 163 => 25, 168 => 7, 172 => 157, 175 => 14, 176 => 127,
+        179 => 130, 183 => 79, 184 => 125, 185 => 126, 190 => 58,
+        199 => 102, 200 => 104, 201 => 107, 202 => 108, 203 => 113, 204 => 114,
+        205 => 115, 206 => 116, 207 => 93, 208 => 117, 209 => 118, 210 => 119,
+        211 => 120, 212 => 92, 215 => 122, 216 => 123, 218 => 27, 219 => 28,
+        220 => 217, 221 => 72, 224 => 186, 226..=237 => (nr - 38) as u64,
+        238 => 200, 241 => 203, 242 => 204, 252 => 231, 254 => 213, 258 => 218,
+        270 => 234, 291 => 253, 292 => 254, 293 => 255, 295 => 257, 296 => 258,
+        298 => 260, 301 => 263, 302 => 264, 303 => 265, 304 => 266, 305 => 267,
+        306 => 268, 307 => 269, 313 => 275, 318 => 309, 322 => 283, 323 => 284,
+        327 => 289, 328 => 290, 329 => 291, 331 => 293, 332 => 294, 337 => 299,
+        340 => 302, 344 => 306, 345 => 307, 353 => 316, 354 => 317, 355 => 318,
+        356 => 319, 359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50,
+        364 => 288, 365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44,
+        370 => 46, 371 => 45, 372 => 47, 373 => 48, 377 => 326, 383 => 332,
+        384 => 158, 386 => 334, 403 => 228, 407 => 230, 412 => 280, 413 => 270,
+        414 => 271, 421 => 128, 422 => 202, 424 => 424, 434 => 434, 435 => 435,
+        436 => 436, 437 => 437, 439 => 439,
         _ => return None,
     })
 }
@@ -644,9 +874,7 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
         }
         122 => { // uname
             let p = process::current().ok_or(-3)?;
-            let mut u = abi::utsname("hkos", "6.1.0-hkos", "#1 HKOS Linux personality");
-            u[260..325].fill(0);
-            u[260..264].copy_from_slice(b"i686");
+            let u = current_utsname(true);
             copy_out(&p, a0, &u)?;
             return Ok(0);
         }
@@ -675,6 +903,35 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
             let p = process::current().ok_or(-3)?;
             let off = a5.checked_mul(4096).ok_or(EINVAL)?;
             return mmap(&p, a0, a1, a2, a3, a4, off);
+        }
+        193 => { // truncate64(path, len_lo, len_hi)
+            let p = process::current().ok_or(-3)?;
+            let len = (a2 << 32) | a1;
+            if len > i64::MAX as u64 { return Err(EINVAL); }
+            if len > 1 << 34 { return Err(-27); }
+            let path = path_at(&p, AT_FDCWD as u64, a0)?;
+            let f = fs::open_as(&path, fs::O_WRITE, p.uid, p.gid).map_err(|e| e.errno())?;
+            f.set_len(len as usize).map_err(|e| e.errno())?;
+            return Ok(0);
+        }
+        194 => { // ftruncate64(fd, len_lo, len_hi)
+            let p = process::current().ok_or(-3)?;
+            let len = (a2 << 32) | a1;
+            if len > i64::MAX as u64 { return Err(EINVAL); }
+            if len > 1 << 34 { return Err(-27); }
+            let h = p.handles.lock().get(a0, RIGHT_WRITE).map_err(|_| EBADF)?;
+            let Object::File(f) = h.obj else { return Err(EINVAL); };
+            f.set_len(len as usize).map_err(|e| e.errno())?;
+            return Ok(0);
+        }
+        225 => { // readahead(fd, off_lo, off_hi, count)
+            let p = process::current().ok_or(-3)?;
+            let off = (a2 << 32) | a1;
+            if (off as i64) < 0 { return Err(EINVAL); }
+            let h = p.handles.lock().get(a0, RIGHT_READ).map_err(|_| EBADF)?;
+            let Object::File(f) = h.obj else { return Err(EINVAL); };
+            if f.node.is_dir() { return Err(EINVAL); }
+            return Ok(0);
         }
         195 => { // stat64
             let p = process::current().ok_or(-3)?;
@@ -819,7 +1076,8 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &abi::Image, a
         rtq: Vec::new(), cmdline: z(&argv), environ: z(&envp), pgid: 0, sid: 0, stopped: 0, report: None,
         no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
         timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0,
-        cpu_affinity: u64::MAX, rlimits: default_rlimits() }))
+        cpu_affinity: u64::MAX, rlimits: default_rlimits(),
+        personality: 0, itimers: [(0, 0); 3] }))
 }
 
 fn with<R>(p: &Process, f: impl FnOnce(&mut State) -> R) -> R { f(p.linux.lock().as_mut().expect("linux state")) }
@@ -1189,11 +1447,21 @@ fn translate_x32_syscall(raw: u64) -> Option<u64> {
         518 => 46,  // sendmsg
         519 => 47,  // recvmsg
         520 => 59,  // execve
+        522 => 127, // rt_sigpending
+        523 => 128, // rt_sigtimedwait
+        524 => 129, // rt_sigqueueinfo
+        525 => 131, // sigaltstack
         529 => 247, // waitid
+        530 => 273, // set_robust_list
+        531 => 274, // get_robust_list
         534 => 295, // preadv
         535 => 296, // pwritev
+        536 => 297, // rt_tgsigqueueinfo
+        537 => 299, // recvmmsg
+        538 => 307, // sendmmsg
         541 => 54,  // setsockopt
         542 => 55,  // getsockopt
+        545 => 322, // execveat
         547 => 247, // waitid
         _ => return None,
     })
@@ -1746,7 +2014,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         }
         60 => { if p.threads.lock().len() <= 1 { crate::console::set_raw(false); crate::syscall::kill_siblings_and_exit(p, (a0 & 0xff) as i64) } drop(p); sched::exit_current((a0 & 0xff) as i64) }
         231 => { crate::console::set_raw(false); crate::syscall::kill_siblings_and_exit(p, (a0 & 0xff) as i64) },
-        63 => { copy_out(&p, a0, &abi::utsname("hkos", "6.1.0-hkos", "#1 HKOS Linux personality"))?; Ok(0) }
+        63 => { copy_out(&p, a0, &current_utsname(false))?; Ok(0) }
         72 => fcntl(&p, a0 as u32 as u64, a1 as u32 as u64, a2),
         73 => { // flock(fd, operation)
             let h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
@@ -2215,6 +2483,91 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
                 if interrupted() { return Err(EINTR); }
                 sched::sleep_ms(5);
             }
+        }
+        25 => mremap_impl(&p, a0, a1, a2, a3, a4), // mremap(old_address, old_size, new_size, flags, new_address)
+        36 => { // getitimer(which, curr_value)
+            let which = a0 as i32;
+            if !(0..=2).contains(&which) { return Err(EINVAL); }
+            if a1 == 0 { return Err(EFAULT); }
+            let now = crate::time::uptime_ms();
+            let (int_ms, rem_ms) = with(&p, |s| itimer_get(&s.itimers, which as usize, now));
+            copy_out(&p, a1, &encode_itimerval(int_ms, rem_ms))?;
+            Ok(0)
+        }
+        37 => { // alarm(seconds)
+            let secs = a0 as u32 as u64;
+            let now = crate::time::uptime_ms();
+            let (_, old_rem_ms) = with(&p, |s| itimer_set(&mut s.itimers, 0, now, 0, secs.saturating_mul(1000)));
+            if secs > 0 { start_jobctl(); }
+            Ok((old_rem_ms + 999) / 1000)
+        }
+        38 => { // setitimer(which, new_value, old_value)
+            let which = a0 as i32;
+            if !(0..=2).contains(&which) { return Err(EINVAL); }
+            let b = copy_in(&p, a1, 32)?;
+            let (int_ms, val_ms) = parse_itimerval(&b)?;
+            let now = crate::time::uptime_ms();
+            let (old_int, old_rem) = with(&p, |s| itimer_set(&mut s.itimers, which as usize, now, int_ms, val_ms));
+            if val_ms > 0 { start_jobctl(); }
+            if a2 != 0 { copy_out(&p, a2, &encode_itimerval(old_int, old_rem))?; }
+            Ok(0)
+        }
+        122 => Ok(p.uid as u64), // setfsuid: immutable identity, returns previous fsuid
+        123 => Ok(p.gid as u64), // setfsgid: immutable identity, returns previous fsgid
+        125 => { // capget(hdrp, datap)
+            let hdr = copy_in(&p, a0, 8)?;
+            let version = u32::from_le_bytes(hdr[0..4].try_into().unwrap());
+            let pid = i32::from_le_bytes(hdr[4..8].try_into().unwrap());
+            if cap_version_words(version).is_none() {
+                copy_out(&p, a0, &LINUX_CAPABILITY_VERSION_3.to_le_bytes())?;
+                return Err(EINVAL);
+            }
+            if a1 == 0 { return Ok(0); }
+            if pid < 0 { return Err(EINVAL); }
+            let target_uid = if pid == 0 || pid as u64 == p.pid {
+                p.uid
+            } else {
+                linux_procs().into_iter().find(|q| q.pid == pid as u64).ok_or(-3i64)?.uid
+            };
+            let bset = with(&p, |s| s.cap_bset);
+            let (len, out) = capget_encode(version, target_uid, bset)?;
+            copy_out(&p, a1, &out[..len])?;
+            Ok(0)
+        }
+        126 => { // capset(hdrp, datap)
+            let hdr = copy_in(&p, a0, 8)?;
+            let version = u32::from_le_bytes(hdr[0..4].try_into().unwrap());
+            let pid = i32::from_le_bytes(hdr[4..8].try_into().unwrap());
+            let Some(words) = cap_version_words(version) else {
+                copy_out(&p, a0, &LINUX_CAPABILITY_VERSION_3.to_le_bytes())?;
+                return Err(EINVAL);
+            };
+            if pid != 0 && pid as u64 != p.pid { return Err(EPERM); }
+            let data = copy_in(&p, a1, (words * 12) as u64)?;
+            let bset = with(&p, |s| s.cap_bset);
+            capset_validate(version, p.uid == 0, bset, &data)?;
+            Ok(0)
+        }
+        135 => Ok(with(&p, |s| personality_update(&mut s.personality, a0))), // personality(persona)
+        170 | 171 => { // sethostname / setdomainname
+            if p.uid != 0 { return Err(EPERM); }
+            if (a1 as i64) < 0 || a1 > 64 { return Err(EINVAL); }
+            let data = copy_in(&p, a0, a1)?;
+            let mut buf = [0u8; 64];
+            buf[..data.len()].copy_from_slice(&data);
+            if n == 170 { *HOSTNAME.lock() = (buf, data.len()); } else { *DOMAINNAME.lock() = (buf, data.len()); }
+            Ok(0)
+        }
+        187 => { // readahead(fd, offset, count)
+            if (a1 as i64) < 0 { return Err(EINVAL); }
+            let h = p.handles.lock().get(a0 as u32 as u64, RIGHT_READ).map_err(|_| EBADF)?;
+            let Object::File(f) = h.obj else { return Err(EINVAL); };
+            if f.node.is_dir() { return Err(EINVAL); }
+            Ok(0)
+        }
+        306 => { // syncfs(fd)
+            let _h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
+            persist_sync()
         }
         253 | 294 => { // inotify_init() / inotify_init1(flags): IN_NONBLOCK 0x800, IN_CLOEXEC 0x80000
             let fl = if n == 294 { a0 } else { 0 };
@@ -3459,6 +3812,17 @@ fn start_jobctl() { if !JOBCTL.swap(true, Ordering::AcqRel) { sched::spawn_kerne
 extern "C" fn jobctl(_: u64) {
     loop {
         sched::sleep_ms(15);
+        let now = crate::time::uptime_ms();
+        for q in linux_procs() {
+            let fired = {
+                let mut g = q.linux.lock();
+                g.as_mut().map(|s| itimer_tick(&mut s.itimers, now)).unwrap_or([false; 3])
+            };
+            const SIGS: [u32; 3] = [14, 26, 27]; // SIGALRM, SIGVTALRM, SIGPROF
+            for (idx, &f) in fired.iter().enumerate() {
+                if f { let _ = send_signal(q.pid, SIGS[idx], (0x80, 0, 0, 0)); }
+            }
+        }
         if let Some(group) = crate::console::take_resize_group() {
             if crate::console::FG_PGRP.load(Ordering::Acquire) == group {
                 for q in linux_procs().into_iter().filter(|q| pgid_of(q) == group) {
@@ -3532,7 +3896,7 @@ fn fork_clone(p: &Arc<Process>, f: &TrapFrame, flags: u64, newsp: u64, ptid: u64
     let child_space = child_space.ok_or(ENOMEM)?;
     let handles = p.handles.lock().clone();
     let c = process::register(p.pid, &p.name, child_space, handles);
-    let mut st = with(p, |s| s.clone()); st.clear_tids.clear(); st.robust_lists.clear(); st.thread_names.clear(); st.suspend_masks.clear(); st.alt_stacks.clear(); st.rtq.clear(); st.stopped = 0; st.report = None; st.pdeathsig = 0;
+    let mut st = with(p, |s| s.clone()); st.clear_tids.clear(); st.robust_lists.clear(); st.thread_names.clear(); st.suspend_masks.clear(); st.alt_stacks.clear(); st.rtq.clear(); st.stopped = 0; st.report = None; st.pdeathsig = 0; st.itimers = [(0, 0); 3];
     st.pgid = pgid_of(p); st.sid = sid_of(p);
     c.set_linux_personality(st);
     let cc = c.clone();
@@ -3663,7 +4027,7 @@ fn execve_with_fd(p: &Arc<Process>, f: &mut TrapFrame, path: String, fd_file: Op
     let old = with(p, |s| s.clone());
     st.cwd = old.cwd; st.pgid = old.pgid; st.sid = old.sid; st.umask = old.umask;
     st.no_new_privs = old.no_new_privs; st.cap_bset = old.cap_bset; st.pdeathsig = old.pdeathsig;
-    st.dumpable = old.dumpable; st.timer_slack_ns = old.timer_slack_ns; st.seccomp_mode = old.seccomp_mode;
+    st.dumpable = old.dumpable; st.timer_slack_ns = old.timer_slack_ns; st.seccomp_mode = old.seccomp_mode; st.personality = old.personality;
     for (i, a) in old.acts.iter().enumerate() { if a.handler == 1 { st.acts[i].handler = 1; } } // ignored stays ignored
     { let mut t = p.handles.lock(); for fd in 0..256u64 { if old.cloexec[(fd / 64) as usize] & (1 << (fd % 64)) != 0 { let _ = t.remove(fd); } } }
     let root = space.root;
@@ -4261,6 +4625,7 @@ mod tests {
             no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
             timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0,
             cpu_affinity: u64::MAX, rlimits: default_rlimits(),
+            personality: 0, itimers: [(0, 0); 3],
         }
     }
 
@@ -4590,6 +4955,103 @@ mod tests {
         assert_eq!(set_robust_list_state(&mut st, 10, 0, 24, false), Ok(0));
         assert_eq!(get_robust_list_head(&st, 10), 0);
         assert_eq!(get_robust_list_head(&st, 11), 0x2000);
+    }
+
+    #[test]
+    fn personality_capget_capset_and_itimer_helpers() {
+        let mut p = 0u32;
+        assert_eq!(personality_update(&mut p, u32::MAX as u64), 0);
+        assert_eq!(personality_update(&mut p, 0x0008), 0);
+        assert_eq!(personality_update(&mut p, u32::MAX as u64), 0x0008);
+
+        assert_eq!(capget_encode(0x1234, 0, DEFAULT_CAP_BSET), Err(EINVAL));
+        let (len1, out1) = capget_encode(LINUX_CAPABILITY_VERSION_1, 0, 0x15).unwrap();
+        assert_eq!(len1, 12);
+        assert_eq!(u32::from_le_bytes(out1[0..4].try_into().unwrap()), 0x15);
+        assert_eq!(u32::from_le_bytes(out1[4..8].try_into().unwrap()), 0x15);
+        let (len3, out3) = capget_encode(LINUX_CAPABILITY_VERSION_3, 1000, DEFAULT_CAP_BSET).unwrap();
+        assert_eq!(len3, 24);
+        assert!(out3[..24].iter().all(|&b| b == 0));
+
+        let mut bad_cap = [0u8; 24];
+        bad_cap[0..4].copy_from_slice(&1u32.to_le_bytes()); // eff without perm
+        assert_eq!(capset_validate(LINUX_CAPABILITY_VERSION_3, true, DEFAULT_CAP_BSET, &bad_cap), Err(EPERM));
+        bad_cap[4..8].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(capset_validate(LINUX_CAPABILITY_VERSION_3, false, DEFAULT_CAP_BSET, &bad_cap), Err(EPERM));
+        assert_eq!(capset_validate(LINUX_CAPABILITY_VERSION_3, true, DEFAULT_CAP_BSET, &bad_cap), Ok(()));
+        assert_eq!(capset_validate(LINUX_CAPABILITY_VERSION_3, false, DEFAULT_CAP_BSET, &[0u8; 24]), Ok(()));
+
+        let mut timers = [(0u64, 0u64); 3];
+        let old = itimer_set(&mut timers, 0, 1000, 250, 500);
+        assert_eq!(old, (0, 0));
+        assert_eq!(itimer_get(&timers, 0, 1200), (250, 300));
+        assert_eq!(itimer_tick(&mut timers, 1499), [false, false, false]);
+        assert_eq!(itimer_tick(&mut timers, 1500), [true, false, false]);
+        assert_eq!(itimer_get(&timers, 0, 1500), (250, 250));
+        let raw = encode_itimerval(250, 1500);
+        assert_eq!(parse_itimerval(&raw), Ok((250, 1500)));
+    }
+
+    #[test]
+    fn dispatch32_and_x32_map_w16_syscalls() {
+        assert_eq!(translate_i386_syscall(163), Some(25));  // mremap
+        assert_eq!(translate_i386_syscall(144), Some(26));  // msync
+        assert_eq!(translate_i386_syscall(218), Some(27));  // mincore
+        assert_eq!(translate_i386_syscall(219), Some(28));  // madvise
+        assert_eq!(translate_i386_syscall(29), Some(34));   // pause
+        assert_eq!(translate_i386_syscall(27), Some(37));   // alarm
+        assert_eq!(translate_i386_syscall(118), Some(74));  // fsync
+        assert_eq!(translate_i386_syscall(148), Some(75));  // fdatasync
+        assert_eq!(translate_i386_syscall(92), Some(76));   // truncate
+        assert_eq!(translate_i386_syscall(93), Some(77));   // ftruncate
+        assert_eq!(translate_i386_syscall(60), Some(95));   // umask
+        assert_eq!(translate_i386_syscall(57), Some(109));  // setpgid
+        assert_eq!(translate_i386_syscall(65), Some(111));  // getpgrp
+        assert_eq!(translate_i386_syscall(66), Some(112));  // setsid
+        assert_eq!(translate_i386_syscall(205), Some(115)); // getgroups32
+        assert_eq!(translate_i386_syscall(206), Some(116)); // setgroups32
+        assert_eq!(translate_i386_syscall(208), Some(117)); // setresuid32
+        assert_eq!(translate_i386_syscall(209), Some(118)); // getresuid32
+        assert_eq!(translate_i386_syscall(210), Some(119)); // setresgid32
+        assert_eq!(translate_i386_syscall(211), Some(120)); // getresgid32
+        assert_eq!(translate_i386_syscall(132), Some(121)); // getpgid
+        assert_eq!(translate_i386_syscall(215), Some(122)); // setfsuid32
+        assert_eq!(translate_i386_syscall(216), Some(123)); // setfsgid32
+        assert_eq!(translate_i386_syscall(147), Some(124)); // getsid
+        assert_eq!(translate_i386_syscall(184), Some(125)); // capget
+        assert_eq!(translate_i386_syscall(185), Some(126)); // capset
+        assert_eq!(translate_i386_syscall(176), Some(127)); // rt_sigpending
+        assert_eq!(translate_i386_syscall(421), Some(128)); // rt_sigtimedwait_time64
+        assert_eq!(translate_i386_syscall(179), Some(130)); // rt_sigsuspend
+        assert_eq!(translate_i386_syscall(136), Some(135)); // personality
+        assert_eq!(translate_i386_syscall(96), Some(140));  // getpriority
+        assert_eq!(translate_i386_syscall(97), Some(141));  // setpriority
+        assert_eq!(translate_i386_syscall(150), Some(149)); // mlock
+        assert_eq!(translate_i386_syscall(151), Some(150)); // munlock
+        assert_eq!(translate_i386_syscall(152), Some(151)); // mlockall
+        assert_eq!(translate_i386_syscall(153), Some(152)); // munlockall
+        assert_eq!(translate_i386_syscall(36), Some(162));  // sync
+        assert_eq!(translate_i386_syscall(74), Some(170));  // sethostname
+        assert_eq!(translate_i386_syscall(121), Some(171)); // setdomainname
+        assert_eq!(translate_i386_syscall(412), Some(280)); // utimensat_time64
+        assert_eq!(translate_i386_syscall(344), Some(306)); // syncfs
+
+        // Struct-incompatible i386 syscalls must NOT be forwarded blindly.
+        assert_eq!(translate_i386_syscall(99), None);  // statfs (32-bit struct)
+        assert_eq!(translate_i386_syscall(100), None); // fstatfs (32-bit struct)
+        assert_eq!(translate_i386_syscall(116), None); // sysinfo (32-bit struct)
+        assert_eq!(translate_i386_syscall(43), None);  // times (32-bit struct)
+        assert_eq!(translate_i386_syscall(105), None); // getitimer (32-bit timeval)
+        assert_eq!(translate_i386_syscall(104), None); // setitimer (32-bit timeval)
+        assert_eq!(translate_i386_syscall(186), None); // sigaltstack (32-bit stack_t)
+
+        // x32 ABI-specific >= 512 mappings
+        assert_eq!(translate_x32_syscall(522), Some(127)); // rt_sigpending
+        assert_eq!(translate_x32_syscall(523), Some(128)); // rt_sigtimedwait
+        assert_eq!(translate_x32_syscall(525), Some(131)); // sigaltstack
+        assert_eq!(translate_x32_syscall(537), Some(299)); // recvmmsg
+        assert_eq!(translate_x32_syscall(538), Some(307)); // sendmmsg
+        assert_eq!(translate_x32_syscall(545), Some(322)); // execveat
     }
 }
 

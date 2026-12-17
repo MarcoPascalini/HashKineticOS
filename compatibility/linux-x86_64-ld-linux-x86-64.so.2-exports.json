@@ -1,0 +1,268 @@
+[
+  {
+    "symbol": "_dl_rtld_di_serinfo@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 443
+  },
+  {
+    "symbol": "_dl_audit_symbind_alt@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 417
+  },
+  {
+    "symbol": "__nptl_initial_report_events@@GLIBC_PRIVATE",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "GLIBC_2.2.5",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "_rtld_global_ro@@GLIBC_PRIVATE",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 952
+  },
+  {
+    "symbol": "_dl_allocate_tls@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 51
+  },
+  {
+    "symbol": "__rseq_flags@@GLIBC_2.35",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 4
+  },
+  {
+    "symbol": "_rtld_global@@GLIBC_PRIVATE",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2888
+  },
+  {
+    "symbol": "_dl_allocate_tls_init@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 532
+  },
+  {
+    "symbol": "__libc_stack_end@@GLIBC_2.2.5",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 8
+  },
+  {
+    "symbol": "__libc_enable_secure@@GLIBC_PRIVATE",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 4
+  },
+  {
+    "symbol": "_dl_deallocate_tls@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 123
+  },
+  {
+    "symbol": "__tunable_is_initialized@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 25
+  },
+  {
+    "symbol": "_dl_x86_get_cpu_features@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 8
+  },
+  {
+    "symbol": "_dl_signal_exception@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 84
+  },
+  {
+    "symbol": "_r_debug@@GLIBC_2.2.5",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 40
+  },
+  {
+    "symbol": "_dl_catch_exception@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 377
+  },
+  {
+    "symbol": "__tls_get_addr@@GLIBC_2.3",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 61
+  },
+  {
+    "symbol": "_dl_exception_free@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 31
+  },
+  {
+    "symbol": "_dl_debug_state@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "_dl_get_tls_static_info@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 21
+  },
+  {
+    "symbol": "_dl_find_dso_for_object@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 169
+  },
+  {
+    "symbol": "GLIBC_PRIVATE",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__rseq_offset@@GLIBC_2.35",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 8
+  },
+  {
+    "symbol": "__rtld_version_placeholder@GLIBC_2.34",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "_dl_fatal_printf@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 160
+  },
+  {
+    "symbol": "GLIBC_2.3",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.4",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__rseq_size@@GLIBC_2.35",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 4
+  },
+  {
+    "symbol": "__tunable_get_val@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 119
+  },
+  {
+    "symbol": "_dl_signal_error@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 104
+  },
+  {
+    "symbol": "_dl_exception_create_format@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1141
+  },
+  {
+    "symbol": "_dl_argv@@GLIBC_PRIVATE",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 8
+  },
+  {
+    "symbol": "_dl_mcount@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 533
+  },
+  {
+    "symbol": "_dl_exception_create@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 199
+  },
+  {
+    "symbol": "_dl_audit_preinit@@GLIBC_PRIVATE",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 125
+  },
+  {
+    "symbol": "GLIBC_2.34",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.35",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  }
+]

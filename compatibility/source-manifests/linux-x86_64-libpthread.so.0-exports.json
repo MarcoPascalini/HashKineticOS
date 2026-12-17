@@ -1,0 +1,170 @@
+[
+  {
+    "symbol": "GLIBC_2.28",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.11",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.12",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.30",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.31",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.3.2",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.3.3",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.3.4",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.18",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.11",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.30",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.3.3",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.12",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.18",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.2.6",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.3.4",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "__libpthread_version_placeholder@GLIBC_2.3.2",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "GLIBC_2.2.5",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.2.6",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.4",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  }
+]

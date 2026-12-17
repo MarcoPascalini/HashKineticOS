@@ -1,0 +1,9088 @@
+[
+  {
+    "symbol": "pow10l@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 135
+  },
+  {
+    "symbol": "cexp@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 988
+  },
+  {
+    "symbol": "ccosf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "__exp2f_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "nextupf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 193
+  },
+  {
+    "symbol": "ufromfpx@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 795
+  },
+  {
+    "symbol": "roundevenf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 415
+  },
+  {
+    "symbol": "atanhf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 71
+  },
+  {
+    "symbol": "remainder@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "truncf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "cbrtf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 353
+  },
+  {
+    "symbol": "totalordermagf64@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 29
+  },
+  {
+    "symbol": "totalordermagf64@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "expm1f32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 692
+  },
+  {
+    "symbol": "catanf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1786
+  },
+  {
+    "symbol": "atanhl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 107
+  },
+  {
+    "symbol": "canonicalizef32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 49
+  },
+  {
+    "symbol": "exp@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "exp@@GLIBC_2.29",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 95
+  },
+  {
+    "symbol": "fromfpf@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 695
+  },
+  {
+    "symbol": "__sinh_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "lroundf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 147
+  },
+  {
+    "symbol": "sinhf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 108
+  },
+  {
+    "symbol": "clog10f32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1353
+  },
+  {
+    "symbol": "cexpf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 948
+  },
+  {
+    "symbol": "fromfpl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 793
+  },
+  {
+    "symbol": "ilogbf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 60
+  },
+  {
+    "symbol": "asinpif64x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 237
+  },
+  {
+    "symbol": "scalblnf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 269
+  },
+  {
+    "symbol": "csinf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1253
+  },
+  {
+    "symbol": "casinf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 191
+  },
+  {
+    "symbol": "faddl@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 371
+  },
+  {
+    "symbol": "fminimum_numf32@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 94
+  },
+  {
+    "symbol": "exp10f32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 574
+  },
+  {
+    "symbol": "sinhf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 91
+  },
+  {
+    "symbol": "__acoshl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 246
+  },
+  {
+    "symbol": "fromfpx@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 926
+  },
+  {
+    "symbol": "expf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 189
+  },
+  {
+    "symbol": "nextdownf@@GLIBC_2.24",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 36
+  },
+  {
+    "symbol": "tgammaf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 524
+  },
+  {
+    "symbol": "pow10@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "nextdownl@@GLIBC_2.24",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 25
+  },
+  {
+    "symbol": "logp1f32x@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 57
+  },
+  {
+    "symbol": "log10f@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "ynf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 180
+  },
+  {
+    "symbol": "hypotf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 188
+  },
+  {
+    "symbol": "scalbnf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 126
+  },
+  {
+    "symbol": "log10p1f32x@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 217
+  },
+  {
+    "symbol": "llrintf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 6
+  },
+  {
+    "symbol": "dsqrtl@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 285
+  },
+  {
+    "symbol": "llogbf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 92
+  },
+  {
+    "symbol": "__atanhf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 523
+  },
+  {
+    "symbol": "nextupf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 193
+  },
+  {
+    "symbol": "clogf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 2404
+  },
+  {
+    "symbol": "ctanhf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 947
+  },
+  {
+    "symbol": "log10l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 173
+  },
+  {
+    "symbol": "cosf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "__j0f128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 3836
+  },
+  {
+    "symbol": "fromfpf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 793
+  },
+  {
+    "symbol": "__coshl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 363
+  },
+  {
+    "symbol": "erfcf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 3878
+  },
+  {
+    "symbol": "sinpif128@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 620
+  },
+  {
+    "symbol": "hypotf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 942
+  },
+  {
+    "symbol": "__jnf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1635
+  },
+  {
+    "symbol": "log10p1@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 217
+  },
+  {
+    "symbol": "sincosf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 525
+  },
+  {
+    "symbol": "llroundf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 147
+  },
+  {
+    "symbol": "fmaxmagf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 181
+  },
+  {
+    "symbol": "setpayloadf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 142
+  },
+  {
+    "symbol": "fminimumf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 229
+  },
+  {
+    "symbol": "__expf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1152
+  },
+  {
+    "symbol": "cacos@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 295
+  },
+  {
+    "symbol": "csqrtf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1834
+  },
+  {
+    "symbol": "nextdownf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 30
+  },
+  {
+    "symbol": "ccoshf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1216
+  },
+  {
+    "symbol": "getpayloadf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 69
+  },
+  {
+    "symbol": "__acosf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 901
+  },
+  {
+    "symbol": "lround@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 147
+  },
+  {
+    "symbol": "floorf@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "cabsf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "__gammal_r_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1331
+  },
+  {
+    "symbol": "cargf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 17
+  },
+  {
+    "symbol": "fminimumf@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 77
+  },
+  {
+    "symbol": "floorl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 99
+  },
+  {
+    "symbol": "totalorderf32x@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "totalorderf32x@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 37
+  },
+  {
+    "symbol": "cexpf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 988
+  },
+  {
+    "symbol": "log10f64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "y1f128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "signgam@@GLIBC_2.2.5",
+    "type": "OBJECT",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 4
+  },
+  {
+    "symbol": "fminimuml@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 135
+  },
+  {
+    "symbol": "__atanhf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 781
+  },
+  {
+    "symbol": "powf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 490
+  },
+  {
+    "symbol": "llroundf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 147
+  },
+  {
+    "symbol": "__log_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "round@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 142
+  },
+  {
+    "symbol": "logbf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 173
+  },
+  {
+    "symbol": "f64xmulf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 583
+  },
+  {
+    "symbol": "f32fmaf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 298
+  },
+  {
+    "symbol": "cabsf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 18
+  },
+  {
+    "symbol": "exp10f32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 260
+  },
+  {
+    "symbol": "fmaf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 49
+  },
+  {
+    "symbol": "conjf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 41
+  },
+  {
+    "symbol": "j0f@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 64
+  },
+  {
+    "symbol": "acospif32@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 95
+  },
+  {
+    "symbol": "fminimum_num@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "totalorder@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "totalorder@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 37
+  },
+  {
+    "symbol": "cabsl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "__scalbf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 130
+  },
+  {
+    "symbol": "f32mulf32x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 405
+  },
+  {
+    "symbol": "fminimum_mag_numf@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 118
+  },
+  {
+    "symbol": "logp1f@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 878
+  },
+  {
+    "symbol": "conjl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 11
+  },
+  {
+    "symbol": "j0l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 95
+  },
+  {
+    "symbol": "ilogb@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 60
+  },
+  {
+    "symbol": "f32xfmaf64@@GLIBC_2.35",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 49
+  },
+  {
+    "symbol": "tanf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 658
+  },
+  {
+    "symbol": "atanhf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 71
+  },
+  {
+    "symbol": "logp1l@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 73
+  },
+  {
+    "symbol": "fminimum_mag_numl@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 183
+  },
+  {
+    "symbol": "f64divf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 562
+  },
+  {
+    "symbol": "tgammaf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 441
+  },
+  {
+    "symbol": "__fpclassifyf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "cprojf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 209
+  },
+  {
+    "symbol": "nan@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "powf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "__fmod_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 837
+  },
+  {
+    "symbol": "erff64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1127
+  },
+  {
+    "symbol": "fegetenv@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 11
+  },
+  {
+    "symbol": "expm1f64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "sinf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "fromfpf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 695
+  },
+  {
+    "symbol": "fminimum_mag_numf32x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 146
+  },
+  {
+    "symbol": "cexpf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 988
+  },
+  {
+    "symbol": "exp2f32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "__issignalingf@@GLIBC_2.18",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 26
+  },
+  {
+    "symbol": "acoshf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 49
+  },
+  {
+    "symbol": "ilogbf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 60
+  },
+  {
+    "symbol": "scalblnf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "cpowf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "ldexpf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "atanf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 476
+  },
+  {
+    "symbol": "j1f@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 64
+  },
+  {
+    "symbol": "fmul@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 405
+  },
+  {
+    "symbol": "log10f128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "__issignalingl@@GLIBC_2.18",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 78
+  },
+  {
+    "symbol": "fminimum_numf64@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "j1l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 95
+  },
+  {
+    "symbol": "__atan2f_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1830
+  },
+  {
+    "symbol": "catanhf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1656
+  },
+  {
+    "symbol": "sinhf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "erfcf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 856
+  },
+  {
+    "symbol": "logp1f32@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 878
+  },
+  {
+    "symbol": "asinf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 108
+  },
+  {
+    "symbol": "fminimum_numf@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 94
+  },
+  {
+    "symbol": "__atan2f128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 915
+  },
+  {
+    "symbol": "asinf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 87
+  },
+  {
+    "symbol": "ceilf@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "csqrtf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 2832
+  },
+  {
+    "symbol": "floor@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "fminimum_numl@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 167
+  },
+  {
+    "symbol": "fmaximum_numf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 265
+  },
+  {
+    "symbol": "lrintf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 6
+  },
+  {
+    "symbol": "ynf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 188
+  },
+  {
+    "symbol": "catanf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1786
+  },
+  {
+    "symbol": "llrintf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 6
+  },
+  {
+    "symbol": "ceill@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 99
+  },
+  {
+    "symbol": "cacoshf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 697
+  },
+  {
+    "symbol": "jnf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "fmaf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 2898
+  },
+  {
+    "symbol": "nearbyintf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "cosf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "remainderf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 79
+  },
+  {
+    "symbol": "fmaxf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 187
+  },
+  {
+    "symbol": "logf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "jnl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 137
+  },
+  {
+    "symbol": "acoshf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 50
+  },
+  {
+    "symbol": "nanf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "nextafterf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 583
+  },
+  {
+    "symbol": "asinhf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 697
+  },
+  {
+    "symbol": "__asinf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 637
+  },
+  {
+    "symbol": "ceilf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 318
+  },
+  {
+    "symbol": "cospif32x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 293
+  },
+  {
+    "symbol": "f32divf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 562
+  },
+  {
+    "symbol": "asinhl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 299
+  },
+  {
+    "symbol": "fegetexceptflag@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 74
+  },
+  {
+    "symbol": "clog10f@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1278
+  },
+  {
+    "symbol": "cacosf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 295
+  },
+  {
+    "symbol": "log1pf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 878
+  },
+  {
+    "symbol": "truncf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "__scalb_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 142
+  },
+  {
+    "symbol": "finite@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 26
+  },
+  {
+    "symbol": "totalordermagf32x@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 29
+  },
+  {
+    "symbol": "totalordermagf32x@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "f64addf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 380
+  },
+  {
+    "symbol": "clog10l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1463
+  },
+  {
+    "symbol": "acospif32x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 103
+  },
+  {
+    "symbol": "log1pl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 73
+  },
+  {
+    "symbol": "expm1f64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 199
+  },
+  {
+    "symbol": "cimagf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "f32xsqrtf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 474
+  },
+  {
+    "symbol": "__signbit@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 10
+  },
+  {
+    "symbol": "sqrtf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 41
+  },
+  {
+    "symbol": "modff128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 413
+  },
+  {
+    "symbol": "exp2m1f32@@GLIBC_2.40",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "fminimum_numf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 265
+  },
+  {
+    "symbol": "ffma@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 227
+  },
+  {
+    "symbol": "ynf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 188
+  },
+  {
+    "symbol": "fegetexcept@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 61
+  },
+  {
+    "symbol": "__acos_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "remquof64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 612
+  },
+  {
+    "symbol": "lgammaf64x_r@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 193
+  },
+  {
+    "symbol": "__acoshf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 630
+  },
+  {
+    "symbol": "__finitef128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 31
+  },
+  {
+    "symbol": "__exp10l_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 198
+  },
+  {
+    "symbol": "frexpf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 146
+  },
+  {
+    "symbol": "ufromfpf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 800
+  },
+  {
+    "symbol": "floorf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 326
+  },
+  {
+    "symbol": "llround@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 147
+  },
+  {
+    "symbol": "exp10m1f32x@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 248
+  },
+  {
+    "symbol": "exp10f64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 574
+  },
+  {
+    "symbol": "setpayloadsigf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 86
+  },
+  {
+    "symbol": "log10@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "__log10l_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 50
+  },
+  {
+    "symbol": "jnf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 137
+  },
+  {
+    "symbol": "acospif64@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 103
+  },
+  {
+    "symbol": "dsubl@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 388
+  },
+  {
+    "symbol": "fmaximum_magf32@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "tanf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 261
+  },
+  {
+    "symbol": "__sqrtl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 7
+  },
+  {
+    "symbol": "f64sqrtf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 474
+  },
+  {
+    "symbol": "__log10f128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1186
+  },
+  {
+    "symbol": "atan2f32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 222
+  },
+  {
+    "symbol": "ilogbf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 60
+  },
+  {
+    "symbol": "fmaximumf@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 77
+  },
+  {
+    "symbol": "expm1f@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 692
+  },
+  {
+    "symbol": "asinf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 87
+  },
+  {
+    "symbol": "tanf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "copysignf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 29
+  },
+  {
+    "symbol": "atanhf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 70
+  },
+  {
+    "symbol": "f32xfmaf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 298
+  },
+  {
+    "symbol": "asinh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 395
+  },
+  {
+    "symbol": "tgammaf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 536
+  },
+  {
+    "symbol": "fmaximuml@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 151
+  },
+  {
+    "symbol": "acos@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "llogbf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 108
+  },
+  {
+    "symbol": "log2p1@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 145
+  },
+  {
+    "symbol": "expm1l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 199
+  },
+  {
+    "symbol": "sqrtf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "__gammaf128_r_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1896
+  },
+  {
+    "symbol": "asinl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "atan2pif128@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 356
+  },
+  {
+    "symbol": "lgammaf64_r@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 231
+  },
+  {
+    "symbol": "powf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 181
+  },
+  {
+    "symbol": "ceilf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "log1pf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 121
+  },
+  {
+    "symbol": "tanhf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 289
+  },
+  {
+    "symbol": "scalbnf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 126
+  },
+  {
+    "symbol": "atan2f@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 205
+  },
+  {
+    "symbol": "sinf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "f32xmulf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 358
+  },
+  {
+    "symbol": "cosf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 332
+  },
+  {
+    "symbol": "fromfpf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 737
+  },
+  {
+    "symbol": "tgamma@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 536
+  },
+  {
+    "symbol": "cargf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 22
+  },
+  {
+    "symbol": "catan@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1786
+  },
+  {
+    "symbol": "roundevenf@@GLIBC_2.25",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "atan2l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 178
+  },
+  {
+    "symbol": "tanhf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 443
+  },
+  {
+    "symbol": "acospif@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 95
+  },
+  {
+    "symbol": "lgammaf@@GLIBC_2.23",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 223
+  },
+  {
+    "symbol": "lgammaf@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 345
+  },
+  {
+    "symbol": "clog10@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1353
+  },
+  {
+    "symbol": "exp2f64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 570
+  },
+  {
+    "symbol": "__lgammaf128_r_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 7330
+  },
+  {
+    "symbol": "acoshf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 50
+  },
+  {
+    "symbol": "ldexpf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 126
+  },
+  {
+    "symbol": "cargl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 21
+  },
+  {
+    "symbol": "scalblnf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 126
+  },
+  {
+    "symbol": "ctanf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 952
+  },
+  {
+    "symbol": "coshf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 108
+  },
+  {
+    "symbol": "atanf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "roundevenl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 398
+  },
+  {
+    "symbol": "__gammaf_r_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1102
+  },
+  {
+    "symbol": "fetestexceptflag@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "tanhl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 289
+  },
+  {
+    "symbol": "lgammal@@GLIBC_2.23",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 201
+  },
+  {
+    "symbol": "acospil@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 87
+  },
+  {
+    "symbol": "lgammal@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 319
+  },
+  {
+    "symbol": "__logl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 50
+  },
+  {
+    "symbol": "f32addf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 371
+  },
+  {
+    "symbol": "cpowf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 174
+  },
+  {
+    "symbol": "lgammaf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 223
+  },
+  {
+    "symbol": "ldexpf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "erfcf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1477
+  },
+  {
+    "symbol": "casinf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 219
+  },
+  {
+    "symbol": "logp1f64@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 57
+  },
+  {
+    "symbol": "atan2pi@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 215
+  },
+  {
+    "symbol": "casinh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 449
+  },
+  {
+    "symbol": "lgamma@@GLIBC_2.23",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 239
+  },
+  {
+    "symbol": "__sqrtf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1016
+  },
+  {
+    "symbol": "lgamma@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 378
+  },
+  {
+    "symbol": "atanhf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 137
+  },
+  {
+    "symbol": "sinf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 364
+  },
+  {
+    "symbol": "nexttowardf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 344
+  },
+  {
+    "symbol": "csinf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1099
+  },
+  {
+    "symbol": "fesetmode@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "asinf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "ctanf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 962
+  },
+  {
+    "symbol": "casinl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 218
+  },
+  {
+    "symbol": "fabsf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 8
+  },
+  {
+    "symbol": "fegetmode@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "cabsf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 18
+  },
+  {
+    "symbol": "nexttowardl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 813
+  },
+  {
+    "symbol": "fmaxf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "fromfpxf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 899
+  },
+  {
+    "symbol": "__atan2_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "fmaxl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 50
+  },
+  {
+    "symbol": "csinhf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 2029
+  },
+  {
+    "symbol": "y0f32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 186
+  },
+  {
+    "symbol": "ctanhf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 994
+  },
+  {
+    "symbol": "gamma@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 378
+  },
+  {
+    "symbol": "remainderf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "log1p@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 57
+  },
+  {
+    "symbol": "logf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 57
+  },
+  {
+    "symbol": "fdimf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 81
+  },
+  {
+    "symbol": "ctanhl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 965
+  },
+  {
+    "symbol": "ccosf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 25
+  },
+  {
+    "symbol": "roundevenf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "logf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "fdimf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 315
+  },
+  {
+    "symbol": "fdiml@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 95
+  },
+  {
+    "symbol": "j0f64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 95
+  },
+  {
+    "symbol": "fminmagf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 302
+  },
+  {
+    "symbol": "copysign@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 29
+  },
+  {
+    "symbol": "truncf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "fesetround@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 116
+  },
+  {
+    "symbol": "fmaximum_magf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 167
+  },
+  {
+    "symbol": "conjf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 11
+  },
+  {
+    "symbol": "log2f128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "f32addf64@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 464
+  },
+  {
+    "symbol": "csqrt@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1834
+  },
+  {
+    "symbol": "atanpi@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 175
+  },
+  {
+    "symbol": "sqrtf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "log2f@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "scalblnf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 126
+  },
+  {
+    "symbol": "log2f@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "clogf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1262
+  },
+  {
+    "symbol": "exp2m1f64@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 410
+  },
+  {
+    "symbol": "fmodf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 154
+  },
+  {
+    "symbol": "crealf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 7
+  },
+  {
+    "symbol": "logp1@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 57
+  },
+  {
+    "symbol": "__iseqsigf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 100
+  },
+  {
+    "symbol": "log2l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 173
+  },
+  {
+    "symbol": "__lgamma_r_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2705
+  },
+  {
+    "symbol": "acoshf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 49
+  },
+  {
+    "symbol": "expf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 95
+  },
+  {
+    "symbol": "totalordermagf@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 36
+  },
+  {
+    "symbol": "totalordermagf@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "cbrtf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 485
+  },
+  {
+    "symbol": "catanhf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1495
+  },
+  {
+    "symbol": "fsqrtl@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 285
+  },
+  {
+    "symbol": "log2p1f@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 904
+  },
+  {
+    "symbol": "setpayloadsigf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 118
+  },
+  {
+    "symbol": "ufromfpxf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1067
+  },
+  {
+    "symbol": "llrintf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 443
+  },
+  {
+    "symbol": "acoshl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 72
+  },
+  {
+    "symbol": "totalordermagl@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "totalordermagl@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "__issignalingf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 61
+  },
+  {
+    "symbol": "log2p1l@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 137
+  },
+  {
+    "symbol": "sincosf@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "lgammaf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 181
+  },
+  {
+    "symbol": "fmaximum_magf64@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "clogf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1357
+  },
+  {
+    "symbol": "sincosl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 525
+  },
+  {
+    "symbol": "f32subf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 371
+  },
+  {
+    "symbol": "asinhf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 299
+  },
+  {
+    "symbol": "fminimum_magf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 151
+  },
+  {
+    "symbol": "__yn_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1056
+  },
+  {
+    "symbol": "fromfpxf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 876
+  },
+  {
+    "symbol": "__signbitf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 8
+  },
+  {
+    "symbol": "fmaximum_mag_numf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 307
+  },
+  {
+    "symbol": "j0f32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 64
+  },
+  {
+    "symbol": "f32divf64@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 389
+  },
+  {
+    "symbol": "remainderf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 79
+  },
+  {
+    "symbol": "atanf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "cacoshf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 515
+  },
+  {
+    "symbol": "erfcf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1477
+  },
+  {
+    "symbol": "__finite@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 26
+  },
+  {
+    "symbol": "__signbitl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 16
+  },
+  {
+    "symbol": "sinpif32x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 421
+  },
+  {
+    "symbol": "__remainderl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 23
+  },
+  {
+    "symbol": "ceilf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "__ynf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1409
+  },
+  {
+    "symbol": "__jn_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1854
+  },
+  {
+    "symbol": "remainderl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 130
+  },
+  {
+    "symbol": "fminimumf32x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "tgammaf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 441
+  },
+  {
+    "symbol": "nextdownf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 38
+  },
+  {
+    "symbol": "casinf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 374
+  },
+  {
+    "symbol": "remquo@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 535
+  },
+  {
+    "symbol": "GLIBC_2.4",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "ufromfpxf@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 777
+  },
+  {
+    "symbol": "tgammal@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 524
+  },
+  {
+    "symbol": "fabsf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 8
+  },
+  {
+    "symbol": "fminimum_mag@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "rintf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "ctanf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 962
+  },
+  {
+    "symbol": "f32mulf64@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 405
+  },
+  {
+    "symbol": "f32sqrtf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 285
+  },
+  {
+    "symbol": "lgammal_r@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 193
+  },
+  {
+    "symbol": "acosf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "y1f32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 186
+  },
+  {
+    "symbol": "ufromfpxl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1184
+  },
+  {
+    "symbol": "rintf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 7
+  },
+  {
+    "symbol": "fabsl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 7
+  },
+  {
+    "symbol": "fmaximum_numf32@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 102
+  },
+  {
+    "symbol": "lgammaf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 239
+  },
+  {
+    "symbol": "cpowf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "casinhf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1012
+  },
+  {
+    "symbol": "scalb@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 218
+  },
+  {
+    "symbol": "exp2m1f64x@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 399
+  },
+  {
+    "symbol": "log2p1f128@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 305
+  },
+  {
+    "symbol": "llogb@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 92
+  },
+  {
+    "symbol": "powf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 181
+  },
+  {
+    "symbol": "remainderf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 130
+  },
+  {
+    "symbol": "csinf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1211
+  },
+  {
+    "symbol": "fminf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 187
+  },
+  {
+    "symbol": "__jnf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2493
+  },
+  {
+    "symbol": "setpayloadsigf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 191
+  },
+  {
+    "symbol": "logbf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 125
+  },
+  {
+    "symbol": "f32fmaf32x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 227
+  },
+  {
+    "symbol": "lgamma_r@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 231
+  },
+  {
+    "symbol": "fabsf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "j1f64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 95
+  },
+  {
+    "symbol": "cabsf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "__log10f_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 509
+  },
+  {
+    "symbol": "atanpif64x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 174
+  },
+  {
+    "symbol": "y0@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 186
+  },
+  {
+    "symbol": "__acosh_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 246
+  },
+  {
+    "symbol": "y1@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 186
+  },
+  {
+    "symbol": "log2f32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "__sqrtf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "fabs@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "fsubl@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 371
+  },
+  {
+    "symbol": "roundf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 282
+  },
+  {
+    "symbol": "fetestexcept@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 66
+  },
+  {
+    "symbol": "crealf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "csinf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1099
+  },
+  {
+    "symbol": "cprojf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 81
+  },
+  {
+    "symbol": "lgammaf128_r@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 173
+  },
+  {
+    "symbol": "truncf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "atan@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "csinh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1042
+  },
+  {
+    "symbol": "fmaximumf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 229
+  },
+  {
+    "symbol": "clog@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1357
+  },
+  {
+    "symbol": "nanf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "rint@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "canonicalizef64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 84
+  },
+  {
+    "symbol": "__clog10@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1353
+  },
+  {
+    "symbol": "csinl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1253
+  },
+  {
+    "symbol": "__powf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 4702
+  },
+  {
+    "symbol": "lroundf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 341
+  },
+  {
+    "symbol": "clog10f64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1463
+  },
+  {
+    "symbol": "sinhf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 91
+  },
+  {
+    "symbol": "frexpf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 107
+  },
+  {
+    "symbol": "log@@GLIBC_2.29",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 57
+  },
+  {
+    "symbol": "log@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "f64fmaf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 298
+  },
+  {
+    "symbol": "sinhl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 108
+  },
+  {
+    "symbol": "__signgam@@GLIBC_2.23",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 4
+  },
+  {
+    "symbol": "clogf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1357
+  },
+  {
+    "symbol": "log10f32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "exp10f64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 135
+  },
+  {
+    "symbol": "tanpif128@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 776
+  },
+  {
+    "symbol": "fabsf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "__j0l_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 636
+  },
+  {
+    "symbol": "__logf_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "ctanhf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 994
+  },
+  {
+    "symbol": "sqrtf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 41
+  },
+  {
+    "symbol": "exp2f128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 189
+  },
+  {
+    "symbol": "roundf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "asinf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "casin@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 191
+  },
+  {
+    "symbol": "f64mulf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 358
+  },
+  {
+    "symbol": "f32xaddf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 691
+  },
+  {
+    "symbol": "sqrtl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 72
+  },
+  {
+    "symbol": "significand@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 40
+  },
+  {
+    "symbol": "catanhf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1656
+  },
+  {
+    "symbol": "cbrtf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 379
+  },
+  {
+    "symbol": "logp1f64x@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 73
+  },
+  {
+    "symbol": "fmaximum_num@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 122
+  },
+  {
+    "symbol": "__expf_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "dfmal@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 220
+  },
+  {
+    "symbol": "log10p1f64x@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 209
+  },
+  {
+    "symbol": "csqrtf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1834
+  },
+  {
+    "symbol": "hypot@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 121
+  },
+  {
+    "symbol": "hypot@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 942
+  },
+  {
+    "symbol": "fmaximum_numf32x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 122
+  },
+  {
+    "symbol": "nextupf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 303
+  },
+  {
+    "symbol": "creal@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "cbrtf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 759
+  },
+  {
+    "symbol": "ctanhf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 965
+  },
+  {
+    "symbol": "GLIBC_2.15",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "csinhf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1034
+  },
+  {
+    "symbol": "ddivl@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 326
+  },
+  {
+    "symbol": "fmaxf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "ccoshf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1093
+  },
+  {
+    "symbol": "fadd@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 464
+  },
+  {
+    "symbol": "frexp@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 146
+  },
+  {
+    "symbol": "GLIBC_2.18",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "fromfpxf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 926
+  },
+  {
+    "symbol": "fmaxf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 61
+  },
+  {
+    "symbol": "j0f64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 65
+  },
+  {
+    "symbol": "csinhl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1286
+  },
+  {
+    "symbol": "sinhf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 173
+  },
+  {
+    "symbol": "yn@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 188
+  },
+  {
+    "symbol": "f64xdivf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 551
+  },
+  {
+    "symbol": "carg@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 17
+  },
+  {
+    "symbol": "cacoshf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 482
+  },
+  {
+    "symbol": "feholdexcept@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 78
+  },
+  {
+    "symbol": "nextafterf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 426
+  },
+  {
+    "symbol": "asinpif128@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 409
+  },
+  {
+    "symbol": "setpayloadf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 230
+  },
+  {
+    "symbol": "csinf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1936
+  },
+  {
+    "symbol": "ceilf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "csqrtf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1726
+  },
+  {
+    "symbol": "sqrt@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "f32divf32x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 389
+  },
+  {
+    "symbol": "acosf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 87
+  },
+  {
+    "symbol": "f32xsubf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 388
+  },
+  {
+    "symbol": "csqrtl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 2089
+  },
+  {
+    "symbol": "tgammaf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 467
+  },
+  {
+    "symbol": "cargf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 21
+  },
+  {
+    "symbol": "totalorderf64x@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "totalorderf64x@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 143
+  },
+  {
+    "symbol": "asinpi@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 233
+  },
+  {
+    "symbol": "cexpf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1319
+  },
+  {
+    "symbol": "atanpif32@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 170
+  },
+  {
+    "symbol": "rintf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "ufromfp@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 699
+  },
+  {
+    "symbol": "modff32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 239
+  },
+  {
+    "symbol": "fminimum_numf32x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "hypotf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 241
+  },
+  {
+    "symbol": "fmaximum_numf64@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 122
+  },
+  {
+    "symbol": "GLIBC_2.23",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "exp10f@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "GLIBC_2.24",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "llroundf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 284
+  },
+  {
+    "symbol": "exp10f@@GLIBC_2.32",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 260
+  },
+  {
+    "symbol": "GLIBC_2.25",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.26",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.27",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "fmodf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 694
+  },
+  {
+    "symbol": "GLIBC_2.28",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.29",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "exp10l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 135
+  },
+  {
+    "symbol": "ufromfpxf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 777
+  },
+  {
+    "symbol": "floorf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "fromfpf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 750
+  },
+  {
+    "symbol": "__logf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1210
+  },
+  {
+    "symbol": "__log2f_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "scalbln@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 126
+  },
+  {
+    "symbol": "__y1l_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 751
+  },
+  {
+    "symbol": "f32mulf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 358
+  },
+  {
+    "symbol": "sincosf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 449
+  },
+  {
+    "symbol": "__log2_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "log2f64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "tanf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "fmaxmagf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 302
+  },
+  {
+    "symbol": "fmaf@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 49
+  },
+  {
+    "symbol": "ccoshf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 2060
+  },
+  {
+    "symbol": "getpayloadf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 227
+  },
+  {
+    "symbol": "crealf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "copysignf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 29
+  },
+  {
+    "symbol": "cabsf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 17
+  },
+  {
+    "symbol": "nexttoward@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 517
+  },
+  {
+    "symbol": "j1f32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 64
+  },
+  {
+    "symbol": "__atanh_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "fmal@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 2898
+  },
+  {
+    "symbol": "fmaxmagf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "__exp2_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 570
+  },
+  {
+    "symbol": "GLIBC_2.31",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "atan2pif32x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 215
+  },
+  {
+    "symbol": "__clog10f@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1278
+  },
+  {
+    "symbol": "nanf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "GLIBC_2.32",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__remainderf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 586
+  },
+  {
+    "symbol": "log1pf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 57
+  },
+  {
+    "symbol": "GLIBC_2.35",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "fminimum_mag_numf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 183
+  },
+  {
+    "symbol": "__clog10l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1463
+  },
+  {
+    "symbol": "fminimumf32@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 77
+  },
+  {
+    "symbol": "__y1f128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 4220
+  },
+  {
+    "symbol": "GLIBC_2.38",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.39",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "cosf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "fmax@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 61
+  },
+  {
+    "symbol": "frexpf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 146
+  },
+  {
+    "symbol": "cpowf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 143
+  },
+  {
+    "symbol": "__fmodl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 21
+  },
+  {
+    "symbol": "catanhf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1495
+  },
+  {
+    "symbol": "acosf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 87
+  },
+  {
+    "symbol": "acosh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 50
+  },
+  {
+    "symbol": "catanhl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1969
+  },
+  {
+    "symbol": "catanhf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1969
+  },
+  {
+    "symbol": "ctanhf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 947
+  },
+  {
+    "symbol": "acosl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "fromfpxf@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 876
+  },
+  {
+    "symbol": "tanpi@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 494
+  },
+  {
+    "symbol": "roundf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "roundf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 142
+  },
+  {
+    "symbol": "atanhf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 70
+  },
+  {
+    "symbol": "fromfpxl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 899
+  },
+  {
+    "symbol": "__hypotl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 665
+  },
+  {
+    "symbol": "roundl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 315
+  },
+  {
+    "symbol": "lrintf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 15
+  },
+  {
+    "symbol": "GLIBC_2.40",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "GLIBC_2.41",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "__y0f_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1124
+  },
+  {
+    "symbol": "catanf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1888
+  },
+  {
+    "symbol": "y0f32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 184
+  },
+  {
+    "symbol": "fmaximum_mag_numf32@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 134
+  },
+  {
+    "symbol": "fminf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "ceil@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "nextafterf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 212
+  },
+  {
+    "symbol": "erff128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 901
+  },
+  {
+    "symbol": "exp2m1@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 410
+  },
+  {
+    "symbol": "coshf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 91
+  },
+  {
+    "symbol": "nearbyintf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "scalbnf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "__acoshf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 436
+  },
+  {
+    "symbol": "sinf@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "fmaxf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 61
+  },
+  {
+    "symbol": "csinhf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1042
+  },
+  {
+    "symbol": "ccoshf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1134
+  },
+  {
+    "symbol": "sinh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "coshl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 108
+  },
+  {
+    "symbol": "acoshf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 72
+  },
+  {
+    "symbol": "scalbnl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "significandf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 40
+  },
+  {
+    "symbol": "cacosf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 343
+  },
+  {
+    "symbol": "sinl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 364
+  },
+  {
+    "symbol": "fsqrt@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 347
+  },
+  {
+    "symbol": "cacosh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 482
+  },
+  {
+    "symbol": "fesetexcept@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 65
+  },
+  {
+    "symbol": "__ynl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1047
+  },
+  {
+    "symbol": "cospif64x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 277
+  },
+  {
+    "symbol": "ccos@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 25
+  },
+  {
+    "symbol": "logf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 57
+  },
+  {
+    "symbol": "significandl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "cacosl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 305
+  },
+  {
+    "symbol": "fdimf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 87
+  },
+  {
+    "symbol": "cacosf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 305
+  },
+  {
+    "symbol": "ccosf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 45
+  },
+  {
+    "symbol": "cbrt@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 379
+  },
+  {
+    "symbol": "totalordermagf64x@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "totalordermagf64x@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "acosf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "fminmagf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 201
+  },
+  {
+    "symbol": "acospif64x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 87
+  },
+  {
+    "symbol": "y0f@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 184
+  },
+  {
+    "symbol": "f32subf64@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 432
+  },
+  {
+    "symbol": "log10p1f32@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 833
+  },
+  {
+    "symbol": "log2f32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "cos@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "conjf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 41
+  },
+  {
+    "symbol": "atanpif64@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 175
+  },
+  {
+    "symbol": "y0l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 212
+  },
+  {
+    "symbol": "copysignf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "sincosf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "erff32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 493
+  },
+  {
+    "symbol": "lrintf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 6
+  },
+  {
+    "symbol": "asin@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "ynf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 249
+  },
+  {
+    "symbol": "ccoshf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1093
+  },
+  {
+    "symbol": "asinhf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 697
+  },
+  {
+    "symbol": "fmodf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 837
+  },
+  {
+    "symbol": "__isinff128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 61
+  },
+  {
+    "symbol": "crealf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "frexpf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 149
+  },
+  {
+    "symbol": "atan2@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 222
+  },
+  {
+    "symbol": "ccoshl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1216
+  },
+  {
+    "symbol": "fmodf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 837
+  },
+  {
+    "symbol": "cacoshf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 945
+  },
+  {
+    "symbol": "fmaf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 3457
+  },
+  {
+    "symbol": "f32xdivf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 326
+  },
+  {
+    "symbol": "exp10m1f64x@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 245
+  },
+  {
+    "symbol": "ufromfpxf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 795
+  },
+  {
+    "symbol": "fesetexceptflag@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 98
+  },
+  {
+    "symbol": "roundeven@@GLIBC_2.25",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "exp10m1f32@@GLIBC_2.40",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "floorf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "__iscanonicall@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "remquof32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 463
+  },
+  {
+    "symbol": "expf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "ufromfpxf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 795
+  },
+  {
+    "symbol": "nanf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "llrintf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 6
+  },
+  {
+    "symbol": "__lgammal_r_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2185
+  },
+  {
+    "symbol": "__pow_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "lroundf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 123
+  },
+  {
+    "symbol": "atan2f64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 178
+  },
+  {
+    "symbol": "__jnl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1671
+  },
+  {
+    "symbol": "lgammaf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 239
+  },
+  {
+    "symbol": "__exp10f128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 405
+  },
+  {
+    "symbol": "ffmal@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 220
+  },
+  {
+    "symbol": "acospi@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 103
+  },
+  {
+    "symbol": "feenableexcept@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 98
+  },
+  {
+    "symbol": "lgammaf32_r@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 207
+  },
+  {
+    "symbol": "__coshf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 687
+  },
+  {
+    "symbol": "y1f@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 184
+  },
+  {
+    "symbol": "sqrtf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 72
+  },
+  {
+    "symbol": "fmaximum_mag_numf32x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 162
+  },
+  {
+    "symbol": "f64addf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 691
+  },
+  {
+    "symbol": "j1f64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 65
+  },
+  {
+    "symbol": "fdivl@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 326
+  },
+  {
+    "symbol": "cimagf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 7
+  },
+  {
+    "symbol": "y1l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 212
+  },
+  {
+    "symbol": "__acosl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 25
+  },
+  {
+    "symbol": "expm1f128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1053
+  },
+  {
+    "symbol": "nearbyintf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "fmaxmagf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 201
+  },
+  {
+    "symbol": "scalbnf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "cimagf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "fminimumf64@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "remquof128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 941
+  },
+  {
+    "symbol": "casinf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 191
+  },
+  {
+    "symbol": "ufromfpf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 860
+  },
+  {
+    "symbol": "ynf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 180
+  },
+  {
+    "symbol": "jnf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "__hypot_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 942
+  },
+  {
+    "symbol": "matherr@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 3
+  },
+  {
+    "symbol": "ynl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 249
+  },
+  {
+    "symbol": "casinhf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 449
+  },
+  {
+    "symbol": "__scalbl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 127
+  },
+  {
+    "symbol": "atan2pif@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 204
+  },
+  {
+    "symbol": "atanf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 476
+  },
+  {
+    "symbol": "ilogbf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 60
+  },
+  {
+    "symbol": "log2p1f32x@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 145
+  },
+  {
+    "symbol": "nextupf@@GLIBC_2.24",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "f64subf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 388
+  },
+  {
+    "symbol": "ctanf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1010
+  },
+  {
+    "symbol": "f32xsqrtf64@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "atanh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 70
+  },
+  {
+    "symbol": "fminf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 61
+  },
+  {
+    "symbol": "f64xsqrtf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 428
+  },
+  {
+    "symbol": "__sqrt_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "setpayload@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 142
+  },
+  {
+    "symbol": "atan2pil@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 191
+  },
+  {
+    "symbol": "atanl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "nextupl@@GLIBC_2.24",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 303
+  },
+  {
+    "symbol": "tanhf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 443
+  },
+  {
+    "symbol": "llogbf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 92
+  },
+  {
+    "symbol": "crealf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1
+  },
+  {
+    "symbol": "sinpif32@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 388
+  },
+  {
+    "symbol": "fmaximum_mag_numf64@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 162
+  },
+  {
+    "symbol": "y0f64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 186
+  },
+  {
+    "symbol": "__y1f_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1173
+  },
+  {
+    "symbol": "fminf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 61
+  },
+  {
+    "symbol": "nextafterf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 426
+  },
+  {
+    "symbol": "tanhf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 533
+  },
+  {
+    "symbol": "dmull@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 358
+  },
+  {
+    "symbol": "y0f64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 212
+  },
+  {
+    "symbol": "creall@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "__y1_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 854
+  },
+  {
+    "symbol": "f32xmulf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 546
+  },
+  {
+    "symbol": "lroundf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 123
+  },
+  {
+    "symbol": "__powl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 843
+  },
+  {
+    "symbol": "roundf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 142
+  },
+  {
+    "symbol": "ccosf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 23
+  },
+  {
+    "symbol": "roundevenf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 398
+  },
+  {
+    "symbol": "__j1_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 802
+  },
+  {
+    "symbol": "coshf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 173
+  },
+  {
+    "symbol": "lroundl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 341
+  },
+  {
+    "symbol": "coshf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 91
+  },
+  {
+    "symbol": "fmaximumf32x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "conj@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "f32addf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 675
+  },
+  {
+    "symbol": "ccosf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 25
+  },
+  {
+    "symbol": "catanf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1630
+  },
+  {
+    "symbol": "fmaxmagf@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "ldexpf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 268
+  },
+  {
+    "symbol": "clogf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1262
+  },
+  {
+    "symbol": "catanh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1656
+  },
+  {
+    "symbol": "log10p1f64@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 217
+  },
+  {
+    "symbol": "fmaximum@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "fmaximum_mag@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "__atan2l_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 11
+  },
+  {
+    "symbol": "catanl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1888
+  },
+  {
+    "symbol": "fmaxmagl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 181
+  },
+  {
+    "symbol": "sinf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 327
+  },
+  {
+    "symbol": "conjf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "casinhf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 484
+  },
+  {
+    "symbol": "clogl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1482
+  },
+  {
+    "symbol": "scalblnf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "__fmodf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 694
+  },
+  {
+    "symbol": "copysignf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 29
+  },
+  {
+    "symbol": "sincosf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "lrintf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 6
+  },
+  {
+    "symbol": "erff64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1449
+  },
+  {
+    "symbol": "asinhf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 395
+  },
+  {
+    "symbol": "casinhl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 579
+  },
+  {
+    "symbol": "fabsf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "tanpif32x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 494
+  },
+  {
+    "symbol": "lgammaf32x_r@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 231
+  },
+  {
+    "symbol": "feclearexcept@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 85
+  },
+  {
+    "symbol": "ccosf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 45
+  },
+  {
+    "symbol": "ufromfpf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 715
+  },
+  {
+    "symbol": "f32fmaf64@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 227
+  },
+  {
+    "symbol": "fromfpxf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 825
+  },
+  {
+    "symbol": "ccosh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1134
+  },
+  {
+    "symbol": "sinpi@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 421
+  },
+  {
+    "symbol": "expf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 135
+  },
+  {
+    "symbol": "exp2f32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 570
+  },
+  {
+    "symbol": "ccosl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 23
+  },
+  {
+    "symbol": "floorf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "exp10m1f64@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 248
+  },
+  {
+    "symbol": "remquof64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 535
+  },
+  {
+    "symbol": "expf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 95
+  },
+  {
+    "symbol": "__gamma_r_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1965
+  },
+  {
+    "symbol": "y1f32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 184
+  },
+  {
+    "symbol": "fmaxmag@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 201
+  },
+  {
+    "symbol": "lroundf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 147
+  },
+  {
+    "symbol": "j0f128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "__asinl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 605
+  },
+  {
+    "symbol": "clogf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1482
+  },
+  {
+    "symbol": "cbrtf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 379
+  },
+  {
+    "symbol": "fmaximumf32@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 77
+  },
+  {
+    "symbol": "feupdateenv@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 89
+  },
+  {
+    "symbol": "conjf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 31
+  },
+  {
+    "symbol": "fmaximum_magf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 270
+  },
+  {
+    "symbol": "erfcf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1298
+  },
+  {
+    "symbol": "modff32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 155
+  },
+  {
+    "symbol": "sinhf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "__signbitf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 7
+  },
+  {
+    "symbol": "sinpif64x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 383
+  },
+  {
+    "symbol": "nearbyintf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "cargf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 22
+  },
+  {
+    "symbol": "__ynf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 846
+  },
+  {
+    "symbol": "asinpif32x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 233
+  },
+  {
+    "symbol": "fminimumf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 135
+  },
+  {
+    "symbol": "ctan@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 962
+  },
+  {
+    "symbol": "csinf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1211
+  },
+  {
+    "symbol": "roundevenf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "nextdownf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 25
+  },
+  {
+    "symbol": "cimagf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "__y0f128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 3964
+  },
+  {
+    "symbol": "lrintf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 6
+  },
+  {
+    "symbol": "fminf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "__fpclassify@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 69
+  },
+  {
+    "symbol": "tgammaf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 536
+  },
+  {
+    "symbol": "lrintl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 15
+  },
+  {
+    "symbol": "tan@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "f64xfmaf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 311
+  },
+  {
+    "symbol": "fminl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 50
+  },
+  {
+    "symbol": "y1f64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 212
+  },
+  {
+    "symbol": "__exp10_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 574
+  },
+  {
+    "symbol": "setpayloadf@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 102
+  },
+  {
+    "symbol": "finitef@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 18
+  },
+  {
+    "symbol": "__exp10f_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 260
+  },
+  {
+    "symbol": "fsub@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 432
+  },
+  {
+    "symbol": "__exp_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "hypotf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 942
+  },
+  {
+    "symbol": "powf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 510
+  },
+  {
+    "symbol": "fmaximum_mag_num@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 162
+  },
+  {
+    "symbol": "rintf@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "totalorderf32@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 36
+  },
+  {
+    "symbol": "totalorderf32@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 27
+  },
+  {
+    "symbol": "setpayloadl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 230
+  },
+  {
+    "symbol": "finitel@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 15
+  },
+  {
+    "symbol": "f32subf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 643
+  },
+  {
+    "symbol": "logbf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "asinhf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 538
+  },
+  {
+    "symbol": "fminmagf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 123
+  },
+  {
+    "symbol": "fminimum_magf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 270
+  },
+  {
+    "symbol": "scalblnf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "f32fmaf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 220
+  },
+  {
+    "symbol": "rintl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 7
+  },
+  {
+    "symbol": "fromfpf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 737
+  },
+  {
+    "symbol": "canonicalizef32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 36
+  },
+  {
+    "symbol": "tanhf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 302
+  },
+  {
+    "symbol": "sinpif64@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 421
+  },
+  {
+    "symbol": "atanf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1010
+  },
+  {
+    "symbol": "scalblnl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "trunc@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "canonicalizef@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 36
+  },
+  {
+    "symbol": "fmaximum_magf@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "__lgammaf_r_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2086
+  },
+  {
+    "symbol": "sincosf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "cexpf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 948
+  },
+  {
+    "symbol": "fmaxmagf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 201
+  },
+  {
+    "symbol": "nearbyintf@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "fmaximum_magl@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 167
+  },
+  {
+    "symbol": "canonicalizel@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 84
+  },
+  {
+    "symbol": "ccoshf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1134
+  },
+  {
+    "symbol": "getpayloadf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 70
+  },
+  {
+    "symbol": "cprojf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 100
+  },
+  {
+    "symbol": "cexpl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1319
+  },
+  {
+    "symbol": "f64divf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 326
+  },
+  {
+    "symbol": "erfcf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 856
+  },
+  {
+    "symbol": "cprojf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 110
+  },
+  {
+    "symbol": "cabsf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "log2@@GLIBC_2.29",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "log2@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "nearbyintl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "cprojl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 110
+  },
+  {
+    "symbol": "coshf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "erfcl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1298
+  },
+  {
+    "symbol": "f32sqrtf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 458
+  },
+  {
+    "symbol": "acosf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 108
+  },
+  {
+    "symbol": "casinhf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 484
+  },
+  {
+    "symbol": "rintf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 211
+  },
+  {
+    "symbol": "__sinhf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 674
+  },
+  {
+    "symbol": "fminimum_mag_num@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 146
+  },
+  {
+    "symbol": "__sinhl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 579
+  },
+  {
+    "symbol": "__coshf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 476
+  },
+  {
+    "symbol": "exp2m1f128@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 761
+  },
+  {
+    "symbol": "ldexp@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 126
+  },
+  {
+    "symbol": "fmin@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 61
+  },
+  {
+    "symbol": "fma@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 49
+  },
+  {
+    "symbol": "remainderf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 154
+  },
+  {
+    "symbol": "exp10m1@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 248
+  },
+  {
+    "symbol": "setpayloadsigf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 233
+  },
+  {
+    "symbol": "f32xaddf64@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 150
+  },
+  {
+    "symbol": "log10f64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 173
+  },
+  {
+    "symbol": "j1f128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "logbf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "atanpif128@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 276
+  },
+  {
+    "symbol": "ufromfpf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 699
+  },
+  {
+    "symbol": "asinf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "fdimf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 81
+  },
+  {
+    "symbol": "exp10m1f@@GLIBC_2.40",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "getpayloadf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 43
+  },
+  {
+    "symbol": "__hypotf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2183
+  },
+  {
+    "symbol": "exp10m1l@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 245
+  },
+  {
+    "symbol": "fminmag@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 201
+  },
+  {
+    "symbol": "csqrtf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 2089
+  },
+  {
+    "symbol": "ctanf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 952
+  },
+  {
+    "symbol": "nearbyint@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "gammaf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 345
+  },
+  {
+    "symbol": "fmaximum_numf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 183
+  },
+  {
+    "symbol": "fmaximum_mag_numf@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 134
+  },
+  {
+    "symbol": "ctanh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 947
+  },
+  {
+    "symbol": "truncf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 212
+  },
+  {
+    "symbol": "y1f64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 186
+  },
+  {
+    "symbol": "erff32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1449
+  },
+  {
+    "symbol": "lgammaf_r@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 207
+  },
+  {
+    "symbol": "ctanl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1010
+  },
+  {
+    "symbol": "gammal@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 319
+  },
+  {
+    "symbol": "canonicalizef128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 50
+  },
+  {
+    "symbol": "fmaximum_mag_numl@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 199
+  },
+  {
+    "symbol": "cacoshf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 515
+  },
+  {
+    "symbol": "fmaxf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 50
+  },
+  {
+    "symbol": "fmaximumf64@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "cpow@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "lroundf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 357
+  },
+  {
+    "symbol": "fmull@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 358
+  },
+  {
+    "symbol": "clog10f128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 2420
+  },
+  {
+    "symbol": "logb@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 125
+  },
+  {
+    "symbol": "__powf_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "drem@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "nextafterf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 813
+  },
+  {
+    "symbol": "cacoshl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 697
+  },
+  {
+    "symbol": "modff64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 239
+  },
+  {
+    "symbol": "ceilf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 99
+  },
+  {
+    "symbol": "cargf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 17
+  },
+  {
+    "symbol": "__iseqsig@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 55
+  },
+  {
+    "symbol": "logf@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "log2p1f32@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 904
+  },
+  {
+    "symbol": "f32xdivf64@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 166
+  },
+  {
+    "symbol": "logf@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "_LIB_VERSION@GLIBC_2.2.5",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 4
+  },
+  {
+    "symbol": "ldexpf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "cospi@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 293
+  },
+  {
+    "symbol": "exp10f128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 189
+  },
+  {
+    "symbol": "remquof@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 463
+  },
+  {
+    "symbol": "cpowf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 174
+  },
+  {
+    "symbol": "f32divf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 326
+  },
+  {
+    "symbol": "pow@@GLIBC_2.29",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 181
+  },
+  {
+    "symbol": "pow@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 356
+  },
+  {
+    "symbol": "setpayloadf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 102
+  },
+  {
+    "symbol": "cimag@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "logl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 173
+  },
+  {
+    "symbol": "roundevenf64@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "exp2m1f@@GLIBC_2.40",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "ldexpl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "fminimum_mag_numf32@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 118
+  },
+  {
+    "symbol": "remquol@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 612
+  },
+  {
+    "symbol": "cpowl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 143
+  },
+  {
+    "symbol": "__log10_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 289
+  },
+  {
+    "symbol": "f64mulf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 546
+  },
+  {
+    "symbol": "exp2m1l@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 399
+  },
+  {
+    "symbol": "cosf@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "f32xsqrtf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 285
+  },
+  {
+    "symbol": "cosh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "logp1f128@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 121
+  },
+  {
+    "symbol": "modff64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 329
+  },
+  {
+    "symbol": "fminimum_numf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 167
+  },
+  {
+    "symbol": "f32xmulf64@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 174
+  },
+  {
+    "symbol": "log10p1f128@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 353
+  },
+  {
+    "symbol": "cosl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 351
+  },
+  {
+    "symbol": "atan2f32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 205
+  },
+  {
+    "symbol": "nextupf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 349
+  },
+  {
+    "symbol": "ctanhf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1556
+  },
+  {
+    "symbol": "totalorderf64@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "totalorderf64@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 37
+  },
+  {
+    "symbol": "tanpif32@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 464
+  },
+  {
+    "symbol": "floorf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 99
+  },
+  {
+    "symbol": "cacoshf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 482
+  },
+  {
+    "symbol": "llrintf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 6
+  },
+  {
+    "symbol": "fmaf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 49
+  },
+  {
+    "symbol": "fminmagf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 201
+  },
+  {
+    "symbol": "modff@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 155
+  },
+  {
+    "symbol": "cproj@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 81
+  },
+  {
+    "symbol": "exp2@@GLIBC_2.29",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 570
+  },
+  {
+    "symbol": "frexpf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 107
+  },
+  {
+    "symbol": "exp2@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "canonicalizef64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 49
+  },
+  {
+    "symbol": "nextdown@@GLIBC_2.24",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 38
+  },
+  {
+    "symbol": "llrintl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 15
+  },
+  {
+    "symbol": "nanf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "modfl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 329
+  },
+  {
+    "symbol": "frexpl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 149
+  },
+  {
+    "symbol": "cbrtf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 485
+  },
+  {
+    "symbol": "erf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1449
+  },
+  {
+    "symbol": "cospif32@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 284
+  },
+  {
+    "symbol": "setpayloadf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 258
+  },
+  {
+    "symbol": "tanf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 195
+  },
+  {
+    "symbol": "f64sqrtf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 285
+  },
+  {
+    "symbol": "cprojf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 100
+  },
+  {
+    "symbol": "fminmagf@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 123
+  },
+  {
+    "symbol": "cbrtl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 353
+  },
+  {
+    "symbol": "f32xsubf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 643
+  },
+  {
+    "symbol": "copysignf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "f32xfmaf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 220
+  },
+  {
+    "symbol": "clog10f32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1278
+  },
+  {
+    "symbol": "nextup@@GLIBC_2.24",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 193
+  },
+  {
+    "symbol": "fminimum@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "__remainder_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1345
+  },
+  {
+    "symbol": "llroundf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 123
+  },
+  {
+    "symbol": "csinhf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1034
+  },
+  {
+    "symbol": "fminmagl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 171
+  },
+  {
+    "symbol": "__remainderf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 274
+  },
+  {
+    "symbol": "cargf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 17
+  },
+  {
+    "symbol": "cexpf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1756
+  },
+  {
+    "symbol": "totalorderf128@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 31
+  },
+  {
+    "symbol": "totalorderf128@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 104
+  },
+  {
+    "symbol": "atan2pif64x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 191
+  },
+  {
+    "symbol": "cimagf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "expm1f32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "log1pf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 73
+  },
+  {
+    "symbol": "llroundl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 284
+  },
+  {
+    "symbol": "__fmodf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1685
+  },
+  {
+    "symbol": "scalbf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 219
+  },
+  {
+    "symbol": "log1pf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 878
+  },
+  {
+    "symbol": "modf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 239
+  },
+  {
+    "symbol": "getpayloadf@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 43
+  },
+  {
+    "symbol": "casinhf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 449
+  },
+  {
+    "symbol": "f32sqrtf64@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 347
+  },
+  {
+    "symbol": "cosf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 351
+  },
+  {
+    "symbol": "llroundf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 356
+  },
+  {
+    "symbol": "totalorderf@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 27
+  },
+  {
+    "symbol": "totalorderf@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 36
+  },
+  {
+    "symbol": "scalbl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 258
+  },
+  {
+    "symbol": "getpayloadl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 69
+  },
+  {
+    "symbol": "remquof32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 535
+  },
+  {
+    "symbol": "scalbn@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 126
+  },
+  {
+    "symbol": "totalorderl@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "ufromfpf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 699
+  },
+  {
+    "symbol": "totalorderl@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 143
+  },
+  {
+    "symbol": "__j1l_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 688
+  },
+  {
+    "symbol": "nextafter@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 426
+  },
+  {
+    "symbol": "nextafterf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 212
+  },
+  {
+    "symbol": "jnf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 77
+  },
+  {
+    "symbol": "logbf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 125
+  },
+  {
+    "symbol": "f32mulf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 546
+  },
+  {
+    "symbol": "csin@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1211
+  },
+  {
+    "symbol": "nextafterl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 813
+  },
+  {
+    "symbol": "fdimf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 87
+  },
+  {
+    "symbol": "getpayloadf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 70
+  },
+  {
+    "symbol": "atanhf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 107
+  },
+  {
+    "symbol": "__j1f128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 3996
+  },
+  {
+    "symbol": "ilogbf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 60
+  },
+  {
+    "symbol": "__exp2l_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 91
+  },
+  {
+    "symbol": "j0@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 65
+  },
+  {
+    "symbol": "cospif@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 284
+  },
+  {
+    "symbol": "j1@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 65
+  },
+  {
+    "symbol": "expf@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "jnf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "expf@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 111
+  },
+  {
+    "symbol": "sin@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "llogbf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 92
+  },
+  {
+    "symbol": "llogbf@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 92
+  },
+  {
+    "symbol": "cospil@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 277
+  },
+  {
+    "symbol": "expl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 135
+  },
+  {
+    "symbol": "cacosf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 343
+  },
+  {
+    "symbol": "csinhf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1286
+  },
+  {
+    "symbol": "tanhf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 302
+  },
+  {
+    "symbol": "llogbl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 108
+  },
+  {
+    "symbol": "fminimum_mag_numf128@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 307
+  },
+  {
+    "symbol": "setpayloadsig@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 118
+  },
+  {
+    "symbol": "daddl@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 380
+  },
+  {
+    "symbol": "GLIBC_2.2.5",
+    "type": "OBJECT",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 0
+  },
+  {
+    "symbol": "nextdownf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 36
+  },
+  {
+    "symbol": "fdim@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 87
+  },
+  {
+    "symbol": "cpowf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 381
+  },
+  {
+    "symbol": "f64xaddf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 641
+  },
+  {
+    "symbol": "logf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 173
+  },
+  {
+    "symbol": "log2p1f64@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 145
+  },
+  {
+    "symbol": "fdimf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 95
+  },
+  {
+    "symbol": "logbf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "coshf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "dremf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 79
+  },
+  {
+    "symbol": "fminimum_magf@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "expm1@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "__log2f128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1090
+  },
+  {
+    "symbol": "fminmagf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 171
+  },
+  {
+    "symbol": "__asinf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1777
+  },
+  {
+    "symbol": "setpayloadf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 142
+  },
+  {
+    "symbol": "catanhf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 3073
+  },
+  {
+    "symbol": "f32addf32x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 464
+  },
+  {
+    "symbol": "fdiv@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 389
+  },
+  {
+    "symbol": "fminimum_magl@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 151
+  },
+  {
+    "symbol": "logbl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "dreml@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 130
+  },
+  {
+    "symbol": "fminimum_mag_numf64@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 146
+  },
+  {
+    "symbol": "ldexpf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 126
+  },
+  {
+    "symbol": "exp10@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "log2f64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 173
+  },
+  {
+    "symbol": "exp10@@GLIBC_2.39",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 574
+  },
+  {
+    "symbol": "__sinhf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 752
+  },
+  {
+    "symbol": "sincos@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "sinf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "asinpif32@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 223
+  },
+  {
+    "symbol": "__j0f_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 996
+  },
+  {
+    "symbol": "lrintf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 552
+  },
+  {
+    "symbol": "catanf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 2996
+  },
+  {
+    "symbol": "fmodf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 98
+  },
+  {
+    "symbol": "crealf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "fminimum_magf32@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 93
+  },
+  {
+    "symbol": "atan2pif32@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 204
+  },
+  {
+    "symbol": "atan2f64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 222
+  },
+  {
+    "symbol": "cabs@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "__expl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 198
+  },
+  {
+    "symbol": "nearbyintf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 351
+  },
+  {
+    "symbol": "fromfpxf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 926
+  },
+  {
+    "symbol": "tanf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 658
+  },
+  {
+    "symbol": "tanpif64@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 494
+  },
+  {
+    "symbol": "tanh@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 302
+  },
+  {
+    "symbol": "__exp2f128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 428
+  },
+  {
+    "symbol": "ufromfpxf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1184
+  },
+  {
+    "symbol": "tanl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 195
+  },
+  {
+    "symbol": "acoshf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 92
+  },
+  {
+    "symbol": "tanpif@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 464
+  },
+  {
+    "symbol": "llrintf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 15
+  },
+  {
+    "symbol": "nextupf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "fedisableexcept@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 94
+  },
+  {
+    "symbol": "getpayload@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 70
+  },
+  {
+    "symbol": "cospif128@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 467
+  },
+  {
+    "symbol": "lgammaf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 201
+  },
+  {
+    "symbol": "tanpil@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 502
+  },
+  {
+    "symbol": "totalordermagf32@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "cospif64@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 293
+  },
+  {
+    "symbol": "totalordermagf32@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 36
+  },
+  {
+    "symbol": "cacosf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 649
+  },
+  {
+    "symbol": "catanf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1630
+  },
+  {
+    "symbol": "cprojf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 81
+  },
+  {
+    "symbol": "j0f32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 65
+  },
+  {
+    "symbol": "totalordermagf128@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 31
+  },
+  {
+    "symbol": "jn@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 77
+  },
+  {
+    "symbol": "totalordermagf128@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 79
+  },
+  {
+    "symbol": "__asin_finite@GLIBC_2.15",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "clog10f64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1353
+  },
+  {
+    "symbol": "log10p1f@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 833
+  },
+  {
+    "symbol": "hypotf@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 115
+  },
+  {
+    "symbol": "hypotf@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 202
+  },
+  {
+    "symbol": "sinpif@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 388
+  },
+  {
+    "symbol": "fmaximum_mag_numf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 199
+  },
+  {
+    "symbol": "acospif128@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 194
+  },
+  {
+    "symbol": "powf@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 311
+  },
+  {
+    "symbol": "powf@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "csinhf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1042
+  },
+  {
+    "symbol": "fmaximum_magf32x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "conjf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "fmodf@@GLIBC_2.38",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 694
+  },
+  {
+    "symbol": "fmod@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 76
+  },
+  {
+    "symbol": "fmod@@GLIBC_2.38",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 837
+  },
+  {
+    "symbol": "fmodf@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "log10p1l@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 209
+  },
+  {
+    "symbol": "hypotl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 188
+  },
+  {
+    "symbol": "llrint@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 6
+  },
+  {
+    "symbol": "sinpil@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 383
+  },
+  {
+    "symbol": "powl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 510
+  },
+  {
+    "symbol": "casinf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 219
+  },
+  {
+    "symbol": "fmodl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 98
+  },
+  {
+    "symbol": "ynf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "log1pf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 57
+  },
+  {
+    "symbol": "__cosh_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 330
+  },
+  {
+    "symbol": "atanpif@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 170
+  },
+  {
+    "symbol": "__atanhl_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 280
+  },
+  {
+    "symbol": "fegetround@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 59
+  },
+  {
+    "symbol": "__fpclassifyf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 58
+  },
+  {
+    "symbol": "casinf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 218
+  },
+  {
+    "symbol": "frexpf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 227
+  },
+  {
+    "symbol": "atanpil@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 174
+  },
+  {
+    "symbol": "fesetenv@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 321
+  },
+  {
+    "symbol": "f32xdivf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 562
+  },
+  {
+    "symbol": "exp10m1f128@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 561
+  },
+  {
+    "symbol": "__fpclassifyl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 100
+  },
+  {
+    "symbol": "__acosf128_finite@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 2694
+  },
+  {
+    "symbol": "lrint@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 6
+  },
+  {
+    "symbol": "asinpif@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 223
+  },
+  {
+    "symbol": "truncf@@GLIBC_2.2.5",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "f64xsubf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 609
+  },
+  {
+    "symbol": "totalordermag@@GLIBC_2.31",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 29
+  },
+  {
+    "symbol": "totalordermag@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "scalbnf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 117
+  },
+  {
+    "symbol": "__log2l_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 50
+  },
+  {
+    "symbol": "erfc@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1477
+  },
+  {
+    "symbol": "casinhf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 579
+  },
+  {
+    "symbol": "llogbf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 92
+  },
+  {
+    "symbol": "asinpil@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 237
+  },
+  {
+    "symbol": "atan2f128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 152
+  },
+  {
+    "symbol": "erff@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 493
+  },
+  {
+    "symbol": "log2p1f64x@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 137
+  },
+  {
+    "symbol": "truncl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 96
+  },
+  {
+    "symbol": "fminf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 50
+  },
+  {
+    "symbol": "cimagf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "asinhf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 395
+  },
+  {
+    "symbol": "f32subf32x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 432
+  },
+  {
+    "symbol": "erfl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1127
+  },
+  {
+    "symbol": "fminimum_magf32x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "jnf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 77
+  },
+  {
+    "symbol": "sqrtf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 92
+  },
+  {
+    "symbol": "hypotf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 202
+  },
+  {
+    "symbol": "cimagl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 5
+  },
+  {
+    "symbol": "atanf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 75
+  },
+  {
+    "symbol": "scalbnf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 268
+  },
+  {
+    "symbol": "cacosf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 295
+  },
+  {
+    "symbol": "llroundf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 123
+  },
+  {
+    "symbol": "csqrtf32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1726
+  },
+  {
+    "symbol": "roundf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 315
+  },
+  {
+    "symbol": "fromfp@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 737
+  },
+  {
+    "symbol": "__y0_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 782
+  },
+  {
+    "symbol": "setpayloadsigf@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 86
+  },
+  {
+    "symbol": "exp2f@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 42
+  },
+  {
+    "symbol": "exp2f@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "canonicalize@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 49
+  },
+  {
+    "symbol": "copysignf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "fmaximum_numf@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 102
+  },
+  {
+    "symbol": "nextdownf64@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 38
+  },
+  {
+    "symbol": "nanf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "__iseqsigf@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 55
+  },
+  {
+    "symbol": "setpayloadsigl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 191
+  },
+  {
+    "symbol": "log10f32@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "fmaximumf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 151
+  },
+  {
+    "symbol": "exp2l@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 135
+  },
+  {
+    "symbol": "__j0_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 762
+  },
+  {
+    "symbol": "copysignl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 24
+  },
+  {
+    "symbol": "fmaximum_numl@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 183
+  },
+  {
+    "symbol": "f32sqrtf32x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 347
+  },
+  {
+    "symbol": "acosf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "nanl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 9
+  },
+  {
+    "symbol": "__iseqsigl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 71
+  },
+  {
+    "symbol": "rintf32x@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 33
+  },
+  {
+    "symbol": "exp2m1f32x@@GLIBC_2.40",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 410
+  },
+  {
+    "symbol": "f64subf128@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 643
+  },
+  {
+    "symbol": "ctanf128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 1667
+  },
+  {
+    "symbol": "f64fmaf64x@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 220
+  },
+  {
+    "symbol": "f32xsubf64@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 158
+  },
+  {
+    "symbol": "remainderf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 88
+  },
+  {
+    "symbol": "asinpif64@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 233
+  },
+  {
+    "symbol": "ilogbf@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 60
+  },
+  {
+    "symbol": "fmaf32@@GLIBC_2.27",
+    "type": "IFUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 49
+  },
+  {
+    "symbol": "ufromfpf@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 715
+  },
+  {
+    "symbol": "__finitef@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 18
+  },
+  {
+    "symbol": "setpayloadsigf32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 118
+  },
+  {
+    "symbol": "__j1f_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 1132
+  },
+  {
+    "symbol": "j1f32x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 65
+  },
+  {
+    "symbol": "fabsf64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 7
+  },
+  {
+    "symbol": "tanpif64x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 502
+  },
+  {
+    "symbol": "fminimum_magf64@@GLIBC_2.35",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 109
+  },
+  {
+    "symbol": "ilogbl@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 60
+  },
+  {
+    "symbol": "ufromfpl@@GLIBC_2.25",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 800
+  },
+  {
+    "symbol": "atan2pif64@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 215
+  },
+  {
+    "symbol": "__finitel@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 15
+  },
+  {
+    "symbol": "feraiseexcept@@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 140
+  },
+  {
+    "symbol": "atanpif32x@@GLIBC_2.41",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 175
+  },
+  {
+    "symbol": "__y0l_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 728
+  },
+  {
+    "symbol": "pow10f@GLIBC_2.2.5",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 114
+  },
+  {
+    "symbol": "exp2f64x@@GLIBC_2.27",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 135
+  },
+  {
+    "symbol": "y0f128@@GLIBC_2.26",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 113
+  },
+  {
+    "symbol": "__hypotf_finite@GLIBC_2.15",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 202
+  },
+  {
+    "symbol": "f32xaddf64x@@GLIBC_2.28",
+    "type": "FUNC",
+    "binding": "WEAK",
+    "visibility": "DEFAULT",
+    "size": 380
+  },
+  {
+    "symbol": "__issignaling@@GLIBC_2.18",
+    "type": "FUNC",
+    "binding": "GLOBAL",
+    "visibility": "DEFAULT",
+    "size": 35
+  }
+]
