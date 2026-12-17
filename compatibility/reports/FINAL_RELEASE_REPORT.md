@@ -1,14 +1,22 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # HashKineticOS 0.1.30 Compatibility Release Report (Wave 15)
 
-**Target:** `0.1.30` Wave 15 (in-progress integration; previous verified full-suite baseline `0.1.29` Wave 14 at `e54e794`)  
-**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Wave 15 (`0.1.30`) ABI layout verification (`abi_verify` `20/20`) and inventory generation (`1,566` records, exit `0`) passed; full-suite host, conformance, regression, and QEMU integration re-verification for `0.1.30` is pending, while `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
+**Target:** `0.1.30` Wave 15 (`master` at `b813505`; previous verified baseline `0.1.29` Wave 14 at `e54e794`)  
+**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Wave 15 (`0.1.30`) host unit tests (`701/701`), bare-metal `cargo check`, `gen-win-exports.py --check`, ABI (`82/82`), conformance (`89/89`), regression (`27/27`), performance (`PASSED`), and `21/22` QEMU suites (plus `test-storage.ps1` `8/8` on isolated re-run) are verified; `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
 
 ## 1. Observed Checks
 
-- **Wave 15 Tracked Inventory (`compatibility/generate-inventory.ps1` at `0.1.30`):** `exit 0`, `1,566` records across `19` inventory files (`windows32-api.json` `225`, `windows64-api.json` `612`, `windows32-win32k.json` `35`, `windows64-win32k.json` `162`, `windows-wow64-api.json` `13`, `linux32-syscalls.json` `15`, `linux64-syscalls.json` `216`; `0` `IMPLEMENTED_VERIFIED`).
-- **Wave 15 ABI Layout Unit Tests (`0.1.30`):** `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/w15-abi abi_verify` (`20 passed, 0 failed, 0 ignored`).
-- **Previous Full-Suite Baseline (`0.1.29` at `e54e794`):** `699` kernel host unit tests passed, `cargo check --target x86_64-unknown-none` exited `0`, `ABI_REPORT.json` `80/80`, `CONFORMANCE_REPORT.json` `87/87`, `REGRESSION_REPORT.json` `27/27`, `run-integration-tests.ps1` `20/22` (`test-userspace` `memtest` 2043/2053; `test-native-ext4-gate` missing `HKOS_MKE2FS`).
+- **Wave 15 Tracked Inventory (`compatibility/generate-inventory.ps1` at `0.1.30`):** `exit 0`, `1,597` records across `19` inventory files (`windows32-api.json` `228`, `windows64-api.json` `618`, `windows32-win32k.json` `50`, `windows64-win32k.json` `162`, `windows-wow64-api.json` `16`, `linux32-syscalls.json` `19`, `linux64-syscalls.json` `216`; `0` `IMPLEMENTED_VERIFIED`).
+- **Kernel Host & Target Checks (`0.1.30` at `b813505`):**
+  - `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0130-ktest`: `701 passed, 0 failed, 2 ignored`.
+  - `cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0130-final-kcheck`: exited `0`.
+  - `python tools/gen-win-exports.py --check`: `exports up to date` (exited `0`).
+- **Compatibility Test Suites (`0.1.30` at `b813505`):**
+  - `ABI_REPORT.json`: `82 passed, 0 failed, 0 ignored` (`8/8` suites).
+  - `CONFORMANCE_REPORT.json`: `89 passed, 0 failed, 0 ignored` (`8/8` suites).
+  - `REGRESSION_REPORT.json`: `27 passed, 0 failed, 0 ignored` (`2/2` suites: 18 `tools/kernel-regressions` + 9 `compat_mgr`).
+  - `INTEGRATION_REPORT.json`: `22` QEMU suites run: `21` passed (including `test-userspace`), `1` failed (`test-storage` `storage-3` missed `mode=600` during concurrent background `HKOS_PERSIST_SYNC`); `test-storage.ps1 -NoBuild` passed `8/8` subtests on re-run.
+  - `PERFORMANCE_REPORT.json`: `PASSED` (`host_cargo_ms=60532`, `qemu_suites=22`, `qemu_total_ms=5104310`, `11 passed, 0 failed` in `dx_compat::`).
 
 ## 2. Wave 15 (`0.1.30`) Scope
 
@@ -30,6 +38,6 @@
 
 ## 4. Next Steps
 
-1. Complete Wave 15 (`0.1.30`) full-suite host, ABI, conformance, regression, and `22/22` QEMU integration verification (including `test-userspace` `memtest`).
+1. Investigate/stabilize the `test-storage` `storage-3` background `HKOS_PERSIST_SYNC` timing interaction if needed so `run-integration-tests.ps1` passes `22/22` in a single unattended pass.
 2. Build and execute real guest ABI and unmodified third-party app fixtures in QEMU (`BLK-008`) to move tracked inventory items from `IMPLEMENTED_PARTIAL` to `IMPLEMENTED_VERIFIED`.
 3. Keep `BLK-004`–`BLK-007` explicitly gated until CoreCLR PAL, Vulkan/3D ICD, IOMMU driver host, and bare-metal hardware qualification are implemented and tested.

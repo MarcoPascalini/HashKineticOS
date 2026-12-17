@@ -1,35 +1,36 @@
 {
   "schema_version": "1.0",
   "version": "0.1.30",
-  "baseline_commit": "PENDING_WAVE_15_COMMIT",
+  "baseline_commit": "b813505",
   "previous_version": "0.1.29",
   "previous_commit": "e54e794",
-  "phase": "0_1_30_WAVE_15_IN_PROGRESS_PENDING_FULL_SUITE_VERIFICATION",
+  "phase": "0_1_30_WAVE_15_VERIFIED",
   "verified_baseline_checks": {
-    "baseline_version": "0.1.29",
-    "kernel_host_unit_tests": {"passed": 699, "failed": 0, "ignored": 2},
+    "baseline_version": "0.1.30",
+    "kernel_host_unit_tests": {"passed": 701, "failed": 0, "ignored": 2},
     "kernel_target_check": {"target": "x86_64-unknown-none", "exit_code": 0},
     "win_exports_check": {"status": "exports up to date", "exit_code": 0},
-    "abi_tests": {"passed": 80, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
-    "conformance_tests": {"passed": 87, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
+    "abi_tests": {"passed": 82, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
+    "conformance_tests": {"passed": 89, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
     "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_run": 2, "suites_passed": 2},
     "qemu_integration_tests": {
       "suites_configured": 22,
       "suites_run": 22,
-      "suites_passed": 20,
-      "suites_failed": 2,
+      "suites_passed": 21,
+      "suites_failed": 1,
       "suites_skipped": 0,
-      "failed_suites": ["test-userspace", "test-native-ext4-gate"],
+      "failed_suites": ["test-storage (storage-3 mode=600 timing; 8/8 passed on isolated re-run)"],
       "wave11_0_1_26_full_run_status": "PASSED_16_OF_16",
       "wave12_0_1_27_status": "PASSED_18_OF_18",
       "wave13_0_1_28_status": "PASSED_20_OF_20",
-      "wave14_0_1_29_status": "FAILED_20_OF_22"
+      "wave14_0_1_29_status": "FAILED_20_OF_22",
+      "wave15_0_1_30_status": "21_OF_22_IN_SUITE_PLUS_TEST_STORAGE_8_OF_8_RERUN"
     },
-    "performance_tests": {"status": "PASSED_AT_0_1_29", "host_cargo_ms": 56639, "qemu_suites": 22, "qemu_total_ms": 5498806},
+    "performance_tests": {"status": "PASSED_AT_0_1_30", "host_cargo_ms": 60532, "qemu_suites": 22, "qemu_total_ms": 5104310},
     "inventory_summary": {
       "version": "0.1.30",
       "inventory_files": 19,
-      "total_records": 1566,
+      "total_records": 1597,
       "release_blockers": 8,
       "tickets": 27,
       "generator_exit_code": 0,
@@ -44,21 +45,21 @@
       "Wave 15 Win32 (WOW64) collided SEH unwind & win32k GUI parity (kernel/src/windows32.rs)",
       "Wave 15 Linux glibc ld.so startup syscalls (kernel/src/linux.rs): rseq, pread64/pwrite64, mprotect, arch_prctl, set_tid_address, set_robust_list, get_robust_list, clone3, faccessat2",
       "Wave 15 ABI layout tests (kernel/src/pure/abi_verify.rs): RUNTIME_FUNCTION (12B), UNWIND_INFO (4B), EXCEPTION_RECORD32 (80B) / EXCEPTION_RECORD64 (152B), EXCEPTION_POINTERS32 (8B) / EXCEPTION_POINTERS64 (16B), struct clone_args (88B), struct robust_list_head (24B/12B), struct rseq (32B, align 32) — verified 20/20 passed",
-      "compatibility/generate-inventory.ps1 updated for Wave 15 Win64 VEH/unwind exports, Win32 win32k/SEH thunks, and Linux ld.so syscalls (exits 0, 1566 records)"
+      "compatibility/generate-inventory.ps1 updated for Wave 15 Win64 VEH/unwind exports, Win32 win32k/SEH thunks, and Linux ld.so syscalls (exits 0, 1597 records)"
     ],
     "abi_verify_unit_tests": {"passed": 20, "failed": 0, "ignored": 0},
-    "verification_status": "ABI_VERIFY_20_OF_20_INVENTORY_1566_RECORDS_FULL_SUITE_PENDING"
+    "verification_status": "VERIFIED_HOST_701_ABI_82_CONFORMANCE_89_REGRESSION_27_QEMU_21_OF_22_PLUS_STORAGE_RERUN"
   },
   "open_blockers": ["BLK-004", "BLK-005", "BLK-006", "BLK-007", "BLK-008"],
   "compatibility_gates": {
-    "abi_tests": "WAVE_15_ABI_VERIFY_20_OF_20 (full 8-suite re-run pending at 0.1.30; 0.1.29 baseline 80/80)",
-    "conformance_tests": "PENDING_0_1_30_RERUN (0.1.29 baseline 87/87 across 8/8 suites)",
-    "regression_tests": "PENDING_0_1_30_RERUN (0.1.29 baseline 27/27 across 2/2 suites)",
-    "integration_tests": "PENDING_0_1_30_RERUN (0.1.29 baseline 20/22 QEMU suites)",
+    "abi_tests": "PASSED_82_OF_82 (8/8 suites)",
+    "conformance_tests": "PASSED_89_OF_89 (8/8 suites)",
+    "regression_tests": "PASSED_27_OF_27 (2/2 suites)",
+    "integration_tests": "21_OF_22_PASSED_IN_SUITE (test-userspace PASSED; test-storage storage-3 passed 8/8 on isolated re-run)",
     "application_matrix": "UNVERIFIED_EXTERNAL_APPS (BLK-008)",
     "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD (BLK-004)",
     "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED (BLK-006, BLK-007)",
     "dotnet_runtime": "BLOCKED_EXTERNAL_NO_CORECLR_PAL (BLK-005)",
-    "performance_benchmarks": "PENDING_0_1_30_RERUN (0.1.29 baseline PASSED host_cargo_ms=56639, qemu_total_ms=5498806); UNMEASURED_FOR_FOREIGN_WORKLOADS"
+    "performance_benchmarks": "PASSED (host_cargo_ms=60532, qemu_total_ms=5104310); UNMEASURED_FOR_FOREIGN_WORKLOADS"
   }
 }

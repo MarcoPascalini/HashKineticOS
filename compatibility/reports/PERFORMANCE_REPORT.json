@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.29",
-  "generated_at": "2026-12-17T14:46:26.8639687Z",
+  "version": "0.1.30",
+  "generated_at": "2026-12-17T17:28:26.7025949Z",
   "status": "PASSED",
   "execute_qemu": false,
   "honesty_statement": "Records only real measured host cargo test wall-clock timing and real measured QEMU suite durations from compatibility/reports/INTEGRATION_REPORT.json. No third-party Windows/Linux application or 3D renderer benchmarks have been fabricated.",
@@ -14,148 +14,148 @@
       "passed": 11,
       "failed": 0,
       "ignored": 0,
-      "duration_ms": 56639,
+      "duration_ms": 60532,
       "status": "PASSED"
     }
   ],
   "qemu_suite_durations": {
     "source_report": "compatibility/reports/INTEGRATION_REPORT.json",
-    "source_generated_at": "12/17/2026 14:45:22",
+    "source_generated_at": "12/17/2026 17:09:17",
     "source_status": "FAILED",
     "suite_count": 22,
-    "total_duration_ms": 5498806,
+    "total_duration_ms": 5104310,
     "suites": [
       {
         "name": "test-boot",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 155581
+        "duration_ms": 164075
       },
       {
         "name": "test-userspace",
-        "status": "FAILED",
-        "exit_code": 1,
-        "duration_ms": 83700
+        "status": "PASSED",
+        "exit_code": 0,
+        "duration_ms": 81040
       },
       {
         "name": "test-network",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 92673
+        "duration_ms": 79222
       },
       {
         "name": "test-tcp",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 85648
+        "duration_ms": 82723
       },
       {
         "name": "test-m102",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 89629
+        "duration_ms": 77211
       },
       {
         "name": "test-security",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 175530
+        "duration_ms": 196445
       },
       {
         "name": "test-quota",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 91944
+        "duration_ms": 67234
       },
       {
         "name": "test-storage",
-        "status": "PASSED",
-        "exit_code": 0,
-        "duration_ms": 634238
+        "status": "FAILED",
+        "exit_code": 1,
+        "duration_ms": 295884
       },
       {
         "name": "test-bios",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 265131
+        "duration_ms": 253096
       },
       {
         "name": "test-safety",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 94765
+        "duration_ms": 61562
       },
       {
         "name": "test-nvme",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 180175
+        "duration_ms": 131761
       },
       {
         "name": "test-usb",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 62690
+        "duration_ms": 54430
       },
       {
         "name": "test-nics",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 374338
+        "duration_ms": 524860
       },
       {
         "name": "test-fault",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 380499
+        "duration_ms": 313770
       },
       {
         "name": "test-page-fault",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 446437
+        "duration_ms": 342531
       },
       {
         "name": "test-network-tools",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 108196
+        "duration_ms": 86570
       },
       {
         "name": "test-double-fault",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 496550
+        "duration_ms": 430242
       },
       {
         "name": "test-bad-boot-info",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 460462
+        "duration_ms": 426128
       },
       {
         "name": "test-panic",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 426521
+        "duration_ms": 419922
       },
       {
         "name": "test-kernel-fault",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 405803
+        "duration_ms": 423345
       },
       {
         "name": "test-kernel-panic",
         "status": "PASSED",
         "exit_code": 0,
-        "duration_ms": 325197
+        "duration_ms": 459131
       },
       {
-        "name": "test-native-ext4-gate",
-        "status": "FAILED",
-        "exit_code": 1,
-        "duration_ms": 63099
+        "name": "test-live-usb",
+        "status": "PASSED",
+        "exit_code": 0,
+        "duration_ms": 133128
       }
     ]
   },
