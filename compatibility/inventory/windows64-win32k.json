@@ -1032,6 +1032,30 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_W32K_USER32_CHARLOWERW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "user32",
+    "symbol": "CharLowerW",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/win_user.rs",
+      "kernel/src/pure/win32_gui.rs"
+    ],
+    "implementation_symbols": [
+      "win_user::user32(CharLowerW)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_W32K_USER32_CHARUPPERA",
     "platform": "windows",
     "architecture": "x86_64",
@@ -2688,6 +2712,30 @@
     "real_world_verified": false
   },
   {
+    "id": "WIN64_W32K_USER32_LOADSTRINGW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "user32",
+    "symbol": "LoadStringW",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/win_user.rs",
+      "kernel/src/pure/win32_gui.rs"
+    ],
+    "implementation_symbols": [
+      "win_user::user32(LoadStringW)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_W32K_USER32_MESSAGEBEEP",
     "platform": "windows",
     "architecture": "x86_64",
@@ -3687,6 +3735,30 @@
     ],
     "implementation_symbols": [
       "win_user::user32(ShowWindow)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_W32K_USER32_SYSTEMPARAMETERSINFOW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "user32",
+    "symbol": "SystemParametersInfoW",
+    "symbol_type": "win32k_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/win_user.rs",
+      "kernel/src/pure/win32_gui.rs"
+    ],
+    "implementation_symbols": [
+      "win_user::user32(SystemParametersInfoW)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

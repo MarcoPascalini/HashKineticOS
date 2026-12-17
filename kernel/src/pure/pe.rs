@@ -127,7 +127,15 @@ fn parse_kind(b: &[u8], library: bool, bitness: PeBitness) -> Result<Image, PeEr
         sections.push(s);
     }
     let mut img = Image { image_base, entry_rva, size_of_image, size_of_headers, subsystem, stack_reserve, sections, imports: Vec::new(), relocs: Vec::new(), dynamic_base: dllchars & 0x40 != 0 };
-    if !(library && entry_rva == 0) && (entry_rva == 0 || !img.sections.iter().any(|s| s.flags & SCN_EXEC != 0 && entry_rva >= s.rva && entry_rva < s.rva + s.vsize.max(s.raw_size))) { return Err(PeError::BadHeader); }
+    let (clr_rva, clr_size) = dir(DIR_CLR)?;
+    if clr_rva != 0 && (clr_rva >= size_of_image || clr_rva.checked_add(clr_size).is_none_or(|e| e > size_of_image)) {
+        return Err(PeError::BadHeader);
+    }
+    if !((library || clr_rva != 0) && entry_rva == 0)
+        && (entry_rva == 0 || !img.sections.iter().any(|s| s.flags & SCN_EXEC != 0 && entry_rva >= s.rva && entry_rva < s.rva + s.vsize.max(s.raw_size)))
+    {
+        return Err(PeError::BadHeader);
+    }
     // Imports: IMAGE_IMPORT_DESCRIPTOR[20 bytes] until all-zero.
     let thunk_bytes: u32 = match bitness { PeBitness::Pe32Plus => 8, PeBitness::Pe32 => 4 };
     let (irva, isize) = dir(1)?;
@@ -310,6 +318,36 @@ mod tests {
         let mut b=sample(); b[0x97]|=0x20; b[0xa8..0xac].fill(0);
         assert!(parse_library(&b).is_ok()); assert_eq!(parse(&b),Err(PeError::Dll));
         assert_eq!(parse_library(&sample()),Err(PeError::Dll));
+    }
+    #[test] fn pure_il_clr_allows_zero_entry_rva() {
+        let mut b = sample();
+        // Zero AddressOfEntryPoint (optional header + 16 = 0x98 + 16 = 0xa8).
+        b[0xa8..0xac].fill(0);
+        // Without CLR directory, entry_rva == 0 is rejected for executables.
+        assert_eq!(parse(&b), Err(PeError::BadHeader));
+        // Set DataDirectory[14] (CLR runtime header) within size_of_image (0x3000).
+        let clr_dir = 0x98 + 112 + DIR_CLR * 8;
+        b[clr_dir..clr_dir + 4].copy_from_slice(&0x1000u32.to_le_bytes());
+        b[clr_dir + 4..clr_dir + 8].copy_from_slice(&72u32.to_le_bytes());
+        let img = parse(&b).unwrap();
+        assert_eq!(img.entry_rva, 0);
+        // Out-of-bounds clr_rva / clr_rva + clr_size must still fail.
+        let mut bad = b.clone();
+        bad[clr_dir..clr_dir + 4].copy_from_slice(&0x3000u32.to_le_bytes());
+        assert_eq!(parse(&bad), Err(PeError::BadHeader));
+        let mut bad_span = b.clone();
+        bad_span[clr_dir..clr_dir + 4].copy_from_slice(&0x2ff0u32.to_le_bytes());
+        assert_eq!(parse(&bad_span), Err(PeError::BadHeader));
+
+        // Pure-IL PE32 executable also allows entry_rva == 0 when clr_rva != 0.
+        let mut b32 = sample_pe32();
+        b32[0xa8..0xac].fill(0);
+        assert_eq!(parse_pe32(&b32), Err(PeError::BadHeader));
+        let clr_dir32 = 0x98 + 96 + DIR_CLR * 8;
+        b32[clr_dir32..clr_dir32 + 4].copy_from_slice(&0x1000u32.to_le_bytes());
+        b32[clr_dir32 + 4..clr_dir32 + 8].copy_from_slice(&72u32.to_le_bytes());
+        let img32 = parse_pe32(&b32).unwrap();
+        assert_eq!(img32.entry_rva, 0);
     }
     #[test] fn relocation_overflows_and_partial_blocks_are_rejected() {
         let b = sample();

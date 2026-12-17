@@ -53,8 +53,11 @@ const WAIT_IO_COMPLETION: u64 = 0xC0;
 pub(crate) const ERROR_MOD_NOT_FOUND: u32 = 126; pub(crate) const ERROR_PROC_NOT_FOUND: u32 = 127; pub(crate) const ERROR_ALREADY_EXISTS: u32 = 183;
 pub(crate) const ERROR_ENVVAR_NOT_FOUND: u32 = 203; pub(crate) const ERROR_DIR_NOT_EMPTY: u32 = 145;
 pub(crate) const ERROR_NO_TOKEN: u32 = 1008;
+pub(crate) const ERROR_INVALID_FLAGS: u32 = 1004;
+pub(crate) const ERROR_NONE_MAPPED: u32 = 1332;
 pub(crate) const ERROR_INVALID_SID: u32 = 1337;
 pub(crate) const ERROR_RESOURCE_DATA_NOT_FOUND: u32 = 1812;
+pub(crate) const ERROR_RESOURCE_NAME_NOT_FOUND: u32 = 1814;
 pub(crate) const ERROR_NOT_ENOUGH_QUOTA: u32 = 1816;
 const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
 const DNS_ERROR_RCODE_NAME_ERROR: u32 = 9003;
@@ -67,7 +70,7 @@ const E_HANDLE: u64 = 0x8007_0006;
 pub(crate) enum ExceptionPhase { Veh, Unhandled, Vch }
 
 /// Program state finished after a sequence of callbacks into the program.
-pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64, phase: ExceptionPhase }, LookupFnEntry { out_image_base: u64, base_addr: u64 } }
+pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), ExitThread(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64, phase: ExceptionPhase }, LookupFnEntry { out_image_base: u64, base_addr: u64 } }
 pub(crate) struct Cont { pub ret_rsp: u64, pub steps: VecDeque<(u64, [u64; 4])>, pub finish: Finish, pub last: u64, pub stop_nonzero: bool }
 impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: Finish) -> Self { Cont { ret_rsp: f.rsp, steps, finish, last: 0, stop_nonzero: false } } }
 
@@ -142,13 +145,36 @@ struct PipeInstance {
 #[derive(Clone, Copy)]
 struct PipeHandleEntry { instance_id: u64, role: PipeRole }
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ComVtableKind { Unknown = 0, ClassFactory = 1, Dispatch = 2, Stream = 3, PersistFile = 4 }
+enum ComVtableKind {
+    Unknown = 0, ClassFactory = 1, Dispatch = 2, Stream = 3, PersistFile = 4,
+    DxgiFactory = 5, DxgiAdapter = 6, D3d11Device = 7, D3d11DeviceContext = 8, DxgiSwapChain = 9,
+    Malloc = 10,
+}
 enum ComObjectKind {
     Unknown { clsid: [u8; 16] },
     ClassFactory { target_clsid: [u8; 16], lock_count: u32 },
     Dispatch { clsid: [u8; 16], dispids: BTreeMap<String, i32> },
     Stream { data: Vec<u8>, pos: usize, hglobal: u64, delete_on_release: bool },
     PersistFile { clsid: [u8; 16], cur_file: Option<String>, dirty: bool },
+    DxgiFactory,
+    DxgiAdapter,
+    D3d11Device {
+        adapter: Arc<crate::sync::SpinLock<hkos_kernel::vulkan_icd::DxgiD3dAdapter>>,
+        feature_level: u32,
+        ctx_ptr: u64,
+    },
+    D3d11DeviceContext {
+        adapter: Arc<crate::sync::SpinLock<hkos_kernel::vulkan_icd::DxgiD3dAdapter>>,
+        device_ptr: u64,
+        clear_color: [f32; 4],
+    },
+    DxgiSwapChain {
+        adapter: Arc<crate::sync::SpinLock<hkos_kernel::vulkan_icd::DxgiD3dAdapter>>,
+        device_ptr: u64,
+        width: u32,
+        height: u32,
+    },
+    Malloc,
 }
 struct ComObject { ref_count: u32, kind: ComObjectKind }
 
@@ -217,7 +243,7 @@ pub struct State {
     pub(crate) heap_live: BTreeMap<u64, u64>, heap_free: Vec<(u64, u64)>, virt: BTreeMap<u64, u64>, pub(crate) cwd: String,
     tbase: u64, cap: usize, conts: BTreeMap<u64, Vec<Cont>>,
     pub(crate) argv: Vec<String>, pub(crate) env: Vec<(String, String)>, module_path: String,
-    tls: Vec<Option<BTreeMap<u64, u64>>>, fls: Vec<Option<BTreeMap<u64, u64>>>, finds: BTreeMap<u64, (Vec<(String, bool, usize)>, usize)>, next_find: u64,
+    tls: Vec<Option<BTreeMap<u64, u64>>>, fls: Vec<Option<(u64, BTreeMap<u64, u64>)>>, finds: BTreeMap<u64, (Vec<(String, bool, usize)>, usize)>, next_find: u64,
     pub(crate) gui: hkos_kernel::win32_gui::Session, pub(crate) crt: crate::win_crt::Crt, pub gui_app: bool,
     unhandled_filter: u64, env_blocks: Vec<u64>,
     /// SetWindowLongPtr extra slots (hwnd, index) for indexes HKOS does not keep in the window record.
@@ -268,7 +294,7 @@ pub struct State {
     next_com_cookie: u32,
     /// Concrete kernel-backed COM objects (guest object ptr -> ComObject) and cached vtable pointers.
     com_objects: BTreeMap<u64, ComObject>,
-    com_vtables: [u64; 5],
+    com_vtables: [u64; 11],
     /// Open winmm waveOut handles.
     wave_outs: BTreeMap<u64, WaveOutStream>,
     next_wave_out: u64,
@@ -318,16 +344,298 @@ pub struct State {
     /// Per-process AVRT MMCSS task handles (0xE800_0000..).
     avrt_handles: BTreeSet<u64>,
     next_avrt: u64,
+    /// Per-thread LCID set via SetThreadLocale (defaults to 0x0409 en-US).
+    thread_locales: BTreeMap<u64, u32>,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
 fn prot_of(flags: u32) -> u8 { (if flags & pe::SCN_READ != 0 { PROT_R } else { 0 }) | (if flags & pe::SCN_WRITE != 0 { PROT_W } else { 0 }) | (if flags & pe::SCN_EXEC != 0 { PROT_X | PROT_R } else { 0 }) }
 
+fn clr_u16(b: &[u8], off: usize) -> Option<u16> {
+    let s = b.get(off..off + 2)?;
+    Some(u16::from_le_bytes([s[0], s[1]]))
+}
+fn clr_u32(b: &[u8], off: usize) -> Option<u32> {
+    let s = b.get(off..off + 4)?;
+    Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+fn clr_u64(b: &[u8], off: usize) -> Option<u64> {
+    let s = b.get(off..off + 8)?;
+    Some(u64::from_le_bytes(s.try_into().ok()?))
+}
+fn clr_idx(b: &[u8], off: &mut usize, sz: usize) -> Option<u32> {
+    let v = match sz {
+        2 => clr_u16(b, *off)? as u32,
+        4 => clr_u32(b, *off)?,
+        _ => return None,
+    };
+    *off += sz;
+    Some(v)
+}
+fn clr_compressed_uint(b: &[u8], off: &mut usize) -> Option<usize> {
+    let b0 = *b.get(*off)?;
+    if b0 & 0x80 == 0 {
+        *off += 1;
+        Some(b0 as usize)
+    } else if b0 & 0xC0 == 0x80 {
+        let b1 = *b.get(*off + 1)?;
+        *off += 2;
+        Some((((b0 & 0x3F) as usize) << 8) | (b1 as usize))
+    } else if b0 & 0xE0 == 0xC0 {
+        let s = b.get(*off..*off + 4)?;
+        *off += 4;
+        Some((((s[0] & 0x1F) as usize) << 24) | ((s[1] as usize) << 16) | ((s[2] as usize) << 8) | (s[3] as usize))
+    } else {
+        None
+    }
+}
+fn clr_cstr(heap: &[u8], idx: u32) -> String {
+    let start = idx as usize;
+    if start >= heap.len() { return String::new(); }
+    let end = heap[start..].iter().position(|&c| c == 0).map(|p| start + p).unwrap_or(heap.len());
+    String::from_utf8_lossy(&heap[start..end]).into_owned()
+}
+fn clr_blob(heap: &[u8], idx: u32) -> Option<&[u8]> {
+    let mut off = idx as usize;
+    let len = clr_compressed_uint(heap, &mut off)?;
+    heap.get(off..off.checked_add(len)?)
+}
+
+/// Parse ECMA-335 metadata streams/tables from a laid-out PE32+ image and execute `clr.entry_point_token`
+/// via `hkos_kernel::clr_runtime`, returning `(exit_code, stdout_lines)`.
+fn execute_clr_pe(mem: &[u8], clr: &pe::ClrHeader) -> Result<(i32, Vec<String>), i64> {
+    use hkos_kernel::clr_runtime::{CilAssembly, CilInterpreter, CilMethod, CilValue, CoreClrPal, IntrinsicMethod, ParsedMethodHeader};
+
+    let meta_end = (clr.metadata_rva as usize).checked_add(clr.metadata_size as usize).ok_or(ENOEXEC)?;
+    let meta = mem.get(clr.metadata_rva as usize..meta_end).ok_or(ENOEXEC)?;
+    if clr_u32(meta, 0) != Some(0x424A_5342) { return Err(ENOEXEC); } // "BSJB"
+    let ver_len = clr_u32(meta, 12).ok_or(ENOEXEC)? as usize;
+    let ver_padded = (ver_len.checked_add(3).ok_or(ENOEXEC)?) & !3;
+    let hdr_after_ver = 16usize.checked_add(ver_padded).ok_or(ENOEXEC)?;
+    let stream_count = clr_u16(meta, hdr_after_ver + 2).ok_or(ENOEXEC)? as usize;
+    let mut cur = hdr_after_ver + 4;
+
+    let mut s_tables: &[u8] = &[];
+    let mut s_strings: &[u8] = &[];
+    let mut s_us: &[u8] = &[];
+    let mut s_blob: &[u8] = &[];
+
+    for _ in 0..stream_count {
+        let off = clr_u32(meta, cur).ok_or(ENOEXEC)? as usize;
+        let sz = clr_u32(meta, cur + 4).ok_or(ENOEXEC)? as usize;
+        cur += 8;
+        let name_end = meta.get(cur..).ok_or(ENOEXEC)?.iter().position(|&b| b == 0).ok_or(ENOEXEC)?;
+        let name = core::str::from_utf8(&meta[cur..cur + name_end]).map_err(|_| ENOEXEC)?;
+        cur += (name_end + 1 + 3) & !3;
+        let slice = meta.get(off..off.checked_add(sz).ok_or(ENOEXEC)?).ok_or(ENOEXEC)?;
+        match name {
+            "#~" | "#-" => s_tables = slice,
+            "#Strings" => s_strings = slice,
+            "#US" => s_us = slice,
+            "#Blob" => s_blob = slice,
+            _ => {}
+        }
+    }
+    if s_tables.len() < 24 { return Err(ENOEXEC); }
+
+    let mut asm = CilAssembly::new();
+    // Populate #US user strings (token 0x7000_0000 | offset).
+    if s_us.len() > 1 {
+        let mut us_off = 1usize;
+        while us_off < s_us.len() {
+            let tok_off = us_off as u32;
+            let mut val_off = us_off;
+            let Some(blen) = clr_compressed_uint(s_us, &mut val_off) else { break; };
+            if blen == 0 {
+                us_off = val_off;
+                continue;
+            }
+            let Some(raw) = s_us.get(val_off..val_off + blen) else { break; };
+            let units: Vec<u16> = raw[..blen & !1]
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect();
+            asm.add_user_string(0x7000_0000 | tok_off, &String::from_utf16_lossy(&units));
+            us_off = val_off + blen;
+        }
+    }
+
+    // Parse #~ compressed metadata tables header.
+    let heap_sizes = s_tables[6];
+    let str_sz = if heap_sizes & 0x01 != 0 { 4 } else { 2 };
+    let guid_sz = if heap_sizes & 0x02 != 0 { 4 } else { 2 };
+    let blob_sz = if heap_sizes & 0x04 != 0 { 4 } else { 2 };
+    let valid = clr_u64(s_tables, 8).ok_or(ENOEXEC)?;
+
+    let mut rows = [0u32; 64];
+    let mut tcur = 24usize;
+    for t in 0..64 {
+        if (valid >> t) & 1 != 0 {
+            rows[t] = clr_u32(s_tables, tcur).ok_or(ENOEXEC)?;
+            tcur += 4;
+        }
+    }
+    let idx_sz = |t: usize| -> usize { if rows[t] >= 65536 { 4 } else { 2 } };
+    let coded_sz = |tbls: &[usize], tag_bits: u32| -> usize {
+        let max_r = tbls.iter().map(|&t| rows[t]).max().unwrap_or(0);
+        if max_r >= (1u32 << (16 - tag_bits)) { 4 } else { 2 }
+    };
+    let resolution_scope_sz = coded_sz(&[0x00, 0x1A, 0x23, 0x01], 2);
+    let type_def_or_ref_sz = coded_sz(&[0x02, 0x01, 0x1B], 2);
+    let member_ref_parent_sz = coded_sz(&[0x02, 0x01, 0x1A, 0x06, 0x1B], 3);
+
+    let mut method_def_off = None;
+    let mut member_ref_off = None;
+    let mut type_ref_off = None;
+    for t in 0..=0x0A {
+        if (valid >> t) & 1 == 0 { continue; }
+        let row_sz = match t {
+            0x00 => 2 + str_sz + guid_sz * 3,
+            0x01 => { type_ref_off = Some(tcur); resolution_scope_sz + str_sz * 2 }
+            0x02 => 4 + str_sz * 2 + type_def_or_ref_sz + idx_sz(0x04) + idx_sz(0x06),
+            0x03 => idx_sz(0x04),
+            0x04 => 2 + str_sz + blob_sz,
+            0x05 => idx_sz(0x06),
+            0x06 => { method_def_off = Some(tcur); 4 + 2 + 2 + str_sz + blob_sz + idx_sz(0x08) }
+            0x07 => idx_sz(0x08),
+            0x08 => 2 + 2 + str_sz,
+            0x09 => idx_sz(0x02) + type_def_or_ref_sz,
+            0x0A => { member_ref_off = Some(tcur); member_ref_parent_sz + str_sz + blob_sz }
+            _ => 0,
+        };
+        tcur = tcur.checked_add((rows[t] as usize).checked_mul(row_sz).ok_or(ENOEXEC)?).ok_or(ENOEXEC)?;
+        if tcur > s_tables.len() { return Err(ENOEXEC); }
+    }
+
+    // Collect TypeRef names (1-based) so MemberRef can verify Console.WriteLine.
+    let mut type_ref_names = Vec::new();
+    if let Some(mut off) = type_ref_off {
+        for _ in 0..rows[0x01] {
+            let _scope = clr_idx(s_tables, &mut off, resolution_scope_sz).ok_or(ENOEXEC)?;
+            let name_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
+            let ns_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
+            type_ref_names.push((clr_cstr(s_strings, ns_i), clr_cstr(s_strings, name_i)));
+        }
+    }
+
+    // Parse MethodDef rows (tokens 0x0600_0001..).
+    if let Some(mut off) = method_def_off {
+        for row_i in 1..=rows[0x06] {
+            let rva = clr_u32(s_tables, off).ok_or(ENOEXEC)?;
+            off += 8; // rva(4) + impl_flags(2) + flags(2)
+            let name_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
+            let sig_i = clr_idx(s_tables, &mut off, blob_sz).ok_or(ENOEXEC)?;
+            let _param = clr_idx(s_tables, &mut off, idx_sz(0x08)).ok_or(ENOEXEC)?;
+            if rva == 0 { continue; }
+            let mbytes = mem.get(rva as usize..).ok_or(ENOEXEC)?;
+            let parsed = ParsedMethodHeader::parse(mbytes).map_err(|_| ENOEXEC)?;
+            let mut arg_count = 0u16;
+            if let Some(sig) = clr_blob(s_blob, sig_i) {
+                let mut sc = 0usize;
+                if let Some(cc) = clr_compressed_uint(sig, &mut sc) {
+                    if let Some(pc) = clr_compressed_uint(sig, &mut sc) {
+                        arg_count = pc as u16 + if cc & 0x20 != 0 { 1 } else { 0 };
+                    }
+                }
+            }
+            let local_count = if (mbytes[0] & 0x03) == 0x03 && clr_u32(mbytes, 8).unwrap_or(0) != 0 { 16 } else { 4 };
+            asm.add_method(0x0600_0000 | row_i, CilMethod {
+                name: clr_cstr(s_strings, name_i),
+                arg_count,
+                local_count,
+                code: parsed.code.to_vec(),
+            });
+        }
+    }
+
+    // Parse MemberRef rows (tokens 0x0A00_0001..) for Console.WriteLine intrinsics.
+    if let Some(mut off) = member_ref_off {
+        for row_i in 1..=rows[0x0A] {
+            let class_coded = clr_idx(s_tables, &mut off, member_ref_parent_sz).ok_or(ENOEXEC)?;
+            let name_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
+            let sig_i = clr_idx(s_tables, &mut off, blob_sz).ok_or(ENOEXEC)?;
+            let mname = clr_cstr(s_strings, name_i);
+            let is_console = match class_coded & 0x07 {
+                1 => {
+                    let tr_idx = (class_coded >> 3) as usize;
+                    tr_idx > 0 && type_ref_names.get(tr_idx - 1).is_some_and(|(ns, n)| n == "Console" && (ns == "System" || ns.is_empty()))
+                }
+                _ => true,
+            };
+            if is_console && mname == "WriteLine" {
+                if let Some(sig) = clr_blob(s_blob, sig_i) {
+                    let mut sc = 0usize;
+                    let _cc = clr_compressed_uint(sig, &mut sc);
+                    if let Some(1) = clr_compressed_uint(sig, &mut sc) {
+                        let _ret = sig.get(sc).copied();
+                        if let Some(&param0) = sig.get(sc + 1) {
+                            match param0 {
+                                0x0E => asm.register_intrinsic(0x0A00_0000 | row_i, IntrinsicMethod::ConsoleWriteLineString),
+                                0x08 => asm.register_intrinsic(0x0A00_0000 | row_i, IntrinsicMethod::ConsoleWriteLineInt32),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let entry = asm.methods.get(&clr.entry_point_token).ok_or(ENOEXEC)?;
+    let init_args = if entry.arg_count > 0 { vec![CilValue::Int32(0)] } else { Vec::new() };
+    let mut pal = CoreClrPal::new();
+    let ret = CilInterpreter::new(&mut pal, &asm)
+        .execute_method(clr.entry_point_token, &init_args)
+        .map_err(|_| ENOEXEC)?;
+    let exit_code = match ret {
+        Some(CilValue::Int32(v)) => v,
+        _ => 0,
+    };
+    Ok((exit_code, pal.stdout_lines().to_vec()))
+}
+
 pub fn is_pe(image: &[u8]) -> bool { image.len() > 0x40 && &image[..2] == b"MZ" }
 
 pub fn spawn(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Result<sched::Pid, i64> {
-    if pe::directory(image,14).is_some_and(|(r,n)| r!=0 || n!=0) { crate::kprintln!("HKOS_WIN_CLR_REQUIRED path={}",path); return Err(ENOEXEC); }
+    let clr_dir = pe::directory(image, pe::DIR_CLR).filter(|&(r, n)| r != 0 && n != 0);
     let img = match pe::parse(image) { Ok(i) => i, Err(e) => { crate::kprintln!("HKOS_WIN_EXEC_REFUSED path={} {:?}", path, e); return Err(ENOEXEC); } };
+    if let Some(dir) = clr_dir {
+        let mem = pe::layout(image, &img);
+        let Some(clr) = pe::parse_clr(&mem, dir) else {
+            crate::kprintln!("HKOS_WIN_CLR_INVALID path={}", path);
+            return Err(ENOEXEC);
+        };
+        let (exit_code, stdout_lines) = match execute_clr_pe(&mem, &clr) {
+            Ok(res) => res,
+            Err(e) => {
+                crate::kprintln!("HKOS_WIN_CLR_FAILED path={} entry={:#x}", path, clr.entry_point_token);
+                return Err(e);
+            }
+        };
+        let mut space = AddressSpace::new().ok_or(ENOMEM)?;
+        return match build(&mut space, path, image, &img, args) {
+            Ok((mut frame, st)) => {
+                let name = path.rsplit('/').next().unwrap_or(path);
+                let exit_va = st.tbase + (st.cap as u64) * 16;
+                let teb = st.teb;
+                let p = process::register(ppid, name, space, process::default_handles());
+                p.set_windows_personality(st);
+                for line in &stdout_lines {
+                    crate::kprintln!("{}", line);
+                    let mut out = line.as_bytes().to_vec();
+                    out.push(b'\n');
+                    let _ = crate::linux::write_fd(&p, 1, &out);
+                }
+                frame.rip = exit_va;
+                frame.rax = (exit_code as u32) as u64;
+                crate::audit::log(&format!("exec windows clr pid={} parent={} path={}", p.pid, ppid, path));
+                crate::kprintln!("HKOS_WIN_CLR_EXEC pid={} path={} entry={:#x} exit={}", p.pid, path, clr.entry_point_token, exit_code);
+                if let Err(e) = process::add_windows_thread(&p, frame, teb) { process::discard_unstarted(&p); return Err(e); }
+                Ok(p.pid)
+            }
+            Err(e) => { space.destroy(); crate::kprintln!("HKOS_WIN_EXEC_REFUSED path={} errno={}", path, e); Err(e) }
+        };
+    }
     let mut space = AddressSpace::new().ok_or(ENOMEM)?;
     match build(&mut space, path, image, &img, args) {
         Ok((mut frame, st)) => {
@@ -357,12 +665,14 @@ fn thunk(id: u32) -> [u8; 16] { let mut t = [0xCCu8; 16]; t[0] = 0xB8; t[1..5].c
 fn result_stub(id: u32) -> [u8; 16] { let mut t = [0xCCu8; 16]; t[0..3].copy_from_slice(&[0x48, 0x89, 0xC1]); t[3] = 0xB8; t[4..8].copy_from_slice(&id.to_le_bytes()); t[8..11].copy_from_slice(&[0x49, 0x89, 0xCA]); t[11..13].copy_from_slice(&[0x0F, 0x05]); t }
 
 /// Parse IMAGE_TLS_DIRECTORY64 (directory index 9) in a relocated PE32+ image:
-/// initialize the TLS index slot and collect bounded non-null callback VAs.
-fn init_pe_tls(image: &[u8], mem: &mut [u8], base: u64, size: u64, tls_index: u32) -> Vec<u64> {
-    let Some((rva, dir_size)) = pe::directory(image, 9) else { return Vec::new(); };
-    if rva == 0 || dir_size < 32 { return Vec::new(); }
+/// initialize the TLS index slot and return `(callbacks, start_va, end_va)`.
+fn init_pe_tls(image: &[u8], mem: &mut [u8], base: u64, size: u64, tls_index: u32) -> (Vec<u64>, u64, u64) {
+    let Some((rva, dir_size)) = pe::directory(image, 9) else { return (Vec::new(), 0, 0); };
+    if rva == 0 || dir_size < 32 { return (Vec::new(), 0, 0); }
     let off = rva as usize;
-    if off.checked_add(32).is_none_or(|e| e > mem.len()) { return Vec::new(); }
+    if off.checked_add(32).is_none_or(|e| e > mem.len()) { return (Vec::new(), 0, 0); }
+    let start_va = u64::from_le_bytes(mem[off..off + 8].try_into().unwrap());
+    let end_va = u64::from_le_bytes(mem[off + 8..off + 16].try_into().unwrap());
     let addr_of_index = u64::from_le_bytes(mem[off + 16..off + 24].try_into().unwrap());
     let addr_of_callbacks = u64::from_le_bytes(mem[off + 24..off + 32].try_into().unwrap());
     if addr_of_index >= base && addr_of_index.saturating_add(4) <= base.saturating_add(size) {
@@ -382,7 +692,7 @@ fn init_pe_tls(image: &[u8], mem: &mut [u8], base: u64, size: u64, tls_index: u3
             cur += 8;
         }
     }
-    cbs
+    (cbs, start_va, end_va)
 }
 
 /// Resolve PE32+ delay-import directory (directory index 13) entries for built-in DLLs.
@@ -457,7 +767,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
     let mut mem = pe::layout(image, img);
     pe::relocate(&mut mem, img, base);
     // Initialize PE32+ TLS directory (if present) and collect TLS callbacks.
-    let raw_tls_cbs = init_pe_tls(image, &mut mem, base, size, 0);
+    let (raw_tls_cbs, tls_start, tls_end) = init_pe_tls(image, &mut mem, base, size, 0);
     let tls_callbacks: Vec<(u64, u64)> = raw_tls_cbs.into_iter().map(|cb| (base, cb)).collect();
     // Thunk page(s): one 16-byte stub per import, spare stubs for GetProcAddress/delay-imports, then the exit and callback-return stubs.
     let n = img.imports.len(); let cap = n + DYN_SLOTS;
@@ -506,13 +816,26 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
     let teb = space.find_free(8192).ok_or(ENOMEM)?;
     space.add_vma(teb, 8192, PROT_R | PROT_W)?;
     let peb = teb + 4096;
+    let tls_array = teb + 0x200;
+    let tls_data_len = if tls_start >= base && tls_end > tls_start && tls_end <= base + size { (tls_end - tls_start) as usize } else { 0 };
+    let tls_data_addr = if tls_data_len > 0xD00 {
+        let tlen = hkos_kernel::linux_abi::align_up(tls_data_len as u64);
+        let addr = space.find_free(tlen).ok_or(ENOMEM)?;
+        space.add_vma(addr, tlen, PROT_R | PROT_W)?;
+        addr
+    } else { teb + 0x300 };
+    if tls_data_len > 0 {
+        let off = (tls_start - base) as usize;
+        if off + tls_data_len <= mem.len() && !space.copy_out(tls_data_addr, &mem[off..off + tls_data_len]) { return Err(ENOMEM); }
+    }
     let mut tib = [0u8; 0x68];
     tib[0..8].copy_from_slice(&u64::MAX.to_le_bytes());
     tib[8..16].copy_from_slice(&top.to_le_bytes());
     tib[16..24].copy_from_slice(&(top - ssize).to_le_bytes());
     tib[0x30..0x38].copy_from_slice(&teb.to_le_bytes());
+    tib[0x58..0x60].copy_from_slice(&tls_array.to_le_bytes());
     tib[0x60..0x68].copy_from_slice(&peb.to_le_bytes());
-    if !space.copy_out(teb, &tib) || !space.copy_out(peb + 0x10, &base.to_le_bytes()) { return Err(ENOMEM); }
+    if !space.copy_out(teb, &tib) || !space.copy_out(tls_array, &tls_data_addr.to_le_bytes()) || !space.copy_out(peb + 0x10, &base.to_le_bytes()) { return Err(ENOMEM); }
     // GUI programs get WinMain-style registers too (hInstance in rcx); console entry points ignore them.
     let mut f = sched::user_frame(base + img.entry_rva as u64, rsp, 0, 0); f.rcx = base;
     // Relative paths start in the user's folder (HKOS's native shell has no per-process current directory).
@@ -533,7 +856,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
         hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1,
-        com_objects: BTreeMap::new(), com_vtables: [0; 5],
+        com_objects: BTreeMap::new(), com_vtables: [0; 11],
         wave_outs: BTreeMap::new(), next_wave_out: 0x6000_0000,
         gl_contexts: BTreeMap::new(), gl_current: BTreeMap::new(), next_gl_ctx: 0x7000_0000, gl_strings: BTreeMap::new(),
         iocps: BTreeMap::new(), iocp_assoc: BTreeMap::new(), next_iocp: 0x3000_0000,
@@ -549,7 +872,8 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         sections: BTreeMap::new(), section_views: BTreeMap::new(), next_section: 0xC000_0000,
         net_handles: BTreeMap::new(), next_net_handle: 0xD000_0000,
         devinfos: BTreeSet::new(), next_devinfo: 0xE000_0000,
-        avrt_handles: BTreeSet::new(), next_avrt: 0xE800_0000 }))
+        avrt_handles: BTreeSet::new(), next_avrt: 0xE800_0000,
+        thread_locales: BTreeMap::new() }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -568,9 +892,10 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
             }
         }
         for values in s.tls.iter_mut().flatten() { values.remove(&tid); }
-        for values in s.fls.iter_mut().flatten() { values.remove(&tid); }
+        for (_, values) in s.fls.iter_mut().flatten() { values.remove(&tid); }
         s.com_init.remove(&tid);
         s.gl_current.remove(&tid);
+        s.thread_locales.remove(&tid);
         if let Some(fh) = s.thread_fiber.remove(&tid) { s.fibers.remove(&fh); }
         if s.loader_owner.is_some_and(|(t, _)| t == tid) {
             s.loader_busy = false;
@@ -1202,6 +1527,7 @@ fn finish(p: &Arc<Process>, f: &mut TrapFrame, c: Cont) -> Result<u64, i64> {
         Finish::Create(h) => crate::win_user::create_done(p, h, c.last),
         Finish::Destroy(list) => { crate::win_user::destroy_done(p, &list); 1 }
         Finish::Exit(code) => exit(p.clone(), code),
+        Finish::ExitThread(code) => { let _ = (p, f); sched::exit_current(code); }
         Finish::Attach(h) => { release_loader(p); sched::set_win_last_error(0); h },
         Finish::Detach(base, size) => {
             if p.space.lock().unmap(base, size)? { crate::arch::smp::shootdown(); }
@@ -1319,13 +1645,20 @@ pub(crate) fn group(dll: &str) -> Option<&'static str> {
         "msimg32" => "msimg32",
         "avrt" => "avrt",
         "mscoree" => "mscoree",
+        "comctl32" => "comctl32",
+        "oleaut32" => "oleaut32",
+        "shell32" => "shell32",
+        "comdlg32" => "comdlg32",
+        "gdiplus" => "gdiplus",
+        "imm32" => "imm32",
+        "shlwapi" => "shlwapi",
         "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
         _ => return resolve_apiset(d),
     })
 }
 pub(crate) fn implemented(group: &str, name: &str) -> bool { IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name) }
-fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, "iphlpapi" => 0x7FFC_0000_0000, "userenv" => 0x7FFD_0000_0000, "psapi" => 0x7FFE_0000_0000, "crypt32" => 0x7FFF_0000_0000, "dbghelp" => 0x7FE0_0000_0000, "secur32" => 0x7FE1_0000_0000, "dnsapi" => 0x7FE2_0000_0000, "dwmapi" => 0x7FE3_0000_0000, "uxtheme" => 0x7FE4_0000_0000, "winhttp" => 0x7FE5_0000_0000, "wininet" => 0x7FE6_0000_0000, "powrprof" => 0x7FE7_0000_0000, "hid" => 0x7FE8_0000_0000, "winspool" => 0x7FE9_0000_0000, "setupapi" => 0x7FEA_0000_0000, "wtsapi32" => 0x7FEB_0000_0000, "msimg32" => 0x7FEC_0000_0000, "avrt" => 0x7FED_0000_0000, "mscoree" => 0x7FEE_0000_0000, _ => 0x7FF4_0000_0000 }) }
-fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", 0x7FFC_0000_0000 => "iphlpapi", 0x7FFD_0000_0000 => "userenv", 0x7FFE_0000_0000 => "psapi", 0x7FFF_0000_0000 => "crypt32", 0x7FE0_0000_0000 => "dbghelp", 0x7FE1_0000_0000 => "secur32", 0x7FE2_0000_0000 => "dnsapi", 0x7FE3_0000_0000 => "dwmapi", 0x7FE4_0000_0000 => "uxtheme", 0x7FE5_0000_0000 => "winhttp", 0x7FE6_0000_0000 => "wininet", 0x7FE7_0000_0000 => "powrprof", 0x7FE8_0000_0000 => "hid", 0x7FE9_0000_0000 => "winspool", 0x7FEA_0000_0000 => "setupapi", 0x7FEB_0000_0000 => "wtsapi32", 0x7FEC_0000_0000 => "msimg32", 0x7FED_0000_0000 => "avrt", 0x7FEE_0000_0000 => "mscoree", _ => return None }) }
+fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, "iphlpapi" => 0x7FFC_0000_0000, "userenv" => 0x7FFD_0000_0000, "psapi" => 0x7FFE_0000_0000, "crypt32" => 0x7FFF_0000_0000, "dbghelp" => 0x7FE0_0000_0000, "secur32" => 0x7FE1_0000_0000, "dnsapi" => 0x7FE2_0000_0000, "dwmapi" => 0x7FE3_0000_0000, "uxtheme" => 0x7FE4_0000_0000, "winhttp" => 0x7FE5_0000_0000, "wininet" => 0x7FE6_0000_0000, "powrprof" => 0x7FE7_0000_0000, "hid" => 0x7FE8_0000_0000, "winspool" => 0x7FE9_0000_0000, "setupapi" => 0x7FEA_0000_0000, "wtsapi32" => 0x7FEB_0000_0000, "msimg32" => 0x7FEC_0000_0000, "avrt" => 0x7FED_0000_0000, "mscoree" => 0x7FEE_0000_0000, "comctl32" => 0x7FEF_0000_0000, "oleaut32" => 0x7FC0_0000_0000, "shell32" => 0x7FC1_0000_0000, "comdlg32" => 0x7FC2_0000_0000, "gdiplus" => 0x7FC3_0000_0000, "imm32" => 0x7FC4_0000_0000, "shlwapi" => 0x7FC5_0000_0000, _ => 0x7FF4_0000_0000 }) }
+fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", 0x7FFC_0000_0000 => "iphlpapi", 0x7FFD_0000_0000 => "userenv", 0x7FFE_0000_0000 => "psapi", 0x7FFF_0000_0000 => "crypt32", 0x7FE0_0000_0000 => "dbghelp", 0x7FE1_0000_0000 => "secur32", 0x7FE2_0000_0000 => "dnsapi", 0x7FE3_0000_0000 => "dwmapi", 0x7FE4_0000_0000 => "uxtheme", 0x7FE5_0000_0000 => "winhttp", 0x7FE6_0000_0000 => "wininet", 0x7FE7_0000_0000 => "powrprof", 0x7FE8_0000_0000 => "hid", 0x7FE9_0000_0000 => "winspool", 0x7FEA_0000_0000 => "setupapi", 0x7FEB_0000_0000 => "wtsapi32", 0x7FEC_0000_0000 => "msimg32", 0x7FED_0000_0000 => "avrt", 0x7FEE_0000_0000 => "mscoree", 0x7FEF_0000_0000 => "comctl32", 0x7FC0_0000_0000 => "oleaut32", 0x7FC1_0000_0000 => "shell32", 0x7FC2_0000_0000 => "comdlg32", 0x7FC3_0000_0000 => "gdiplus", 0x7FC4_0000_0000 => "imm32", 0x7FC5_0000_0000 => "shlwapi", _ => return None }) }
 fn dll_name(n: &str) -> String { let l = n.rsplit(['\\', '/']).next().unwrap_or(n).to_ascii_lowercase(); if l.contains('.') { l } else { format!("{}.dll", l) } }
 // Resolve already loaded modules without loading or searching the working directory.
 fn loaded_module(p: &Process, name: &str) -> Option<u64> {
@@ -1633,7 +1966,7 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
     let base=if img.relocs.is_empty() { img.image_base } else { sp.find_free(size).ok_or(ENOMEM)? };
     pe::relocate(&mut mem,&img,base);
     let tls_index = with(p, |s| { let i = s.next_tls_index; s.next_tls_index = s.next_tls_index.saturating_add(1); i });
-    let tls_callbacks = init_pe_tls(&bytes, &mut mem, base, size, tls_index);
+    let (tls_callbacks, _, _) = init_pe_tls(&bytes, &mut mem, base, size, tls_index);
     let (tbase, cap) = with(p, |s| (s.tbase, s.cap));
     with(p, |s| resolve_delay_imports_static(&bytes, &mut mem, base, tbase, cap, &mut s.imports));
     let mut mapped=Vec::new();
@@ -1750,10 +2083,26 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
     }
     let Some((dll, name)) = with(&p, |s| s.imports.get(slot as usize).cloned()) else { return Err(-22) };
     if dll == "__com" { return com_vtable_dispatch(&p, f, &name, a); }
-    if group(&dll) == Some("kernel32") && name == "ExitThread" { drop(p); sched::exit_current(a[0] as u32 as i64); }
+    if group(&dll) == Some("kernel32") && name == "ExitThread" {
+        let tid = sched::current_tid();
+        let steps: VecDeque<(u64, [u64; 4])> = with(&p, |s| {
+            let mut q = VecDeque::new();
+            for (cb, values) in s.fls.iter_mut().flatten() {
+                if let Some(val) = values.remove(&tid) {
+                    if *cb != 0 && val != 0 { q.push_back((*cb, [val, 0, 0, 0])); }
+                }
+            }
+            q
+        });
+        if !steps.is_empty() {
+            return run(&p, f, Cont::new(f, steps, Finish::ExitThread(a[0] as u32 as i64)));
+        }
+        drop(p);
+        sched::exit_current(a[0] as u32 as i64);
+    }
     let r = match group(&dll) {
         Some("kernel32") => kernel32(&p, f, &name, a),
-        Some("user32") => crate::win_user::user32(&p, f, &name, a),
+        Some("user32") => user32_extra(&p, f, &name, a).or_else(|| crate::win_user::user32(&p, f, &name, a)),
         Some("gdi32") => crate::win_user::gdi32(&p, f, &name, a),
         Some("msvcrt") => crate::win_crt::msvcrt(&p, f, &name, a),
         Some("ws2_32") => ws2_32(&p, f, &name, a),
@@ -1782,6 +2131,13 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("msimg32") => msimg32(&p, f, &name, a),
         Some("avrt") => avrt(&p, f, &name, a),
         Some("mscoree") => mscoree(&p, f, &name, a),
+        Some("comctl32") => comctl32(&p, f, &name, a),
+        Some("oleaut32") => oleaut32(&p, f, &name, a),
+        Some("shell32") => shell32(&p, f, &name, a),
+        Some("comdlg32") => comdlg32(&p, f, &name, a),
+        Some("gdiplus") => gdiplus(&p, f, &name, a),
+        Some("imm32") => imm32(&p, f, &name, a),
+        Some("shlwapi") => shlwapi(&p, f, &name, a),
         _ => None,
     };
     match r { Some(r) => r, None => unimplemented(p, &dll, &name) }
@@ -2995,6 +3351,14 @@ const IID_ISEQUENTIALSTREAM: [u8; 16] = [0x30, 0x3A, 0x73, 0x0C, 0x1C, 0x2A, 0xC
 const IID_ISTREAM: [u8; 16] = [0x0C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
 const IID_IPERSIST: [u8; 16] = [0x0C, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
 const IID_IPERSISTFILE: [u8; 16] = [0x0B, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
+const IID_IDXGIFACTORY: [u8; 16] = [0xEC, 0x66, 0x71, 0x7B, 0xC7, 0x21, 0xAE, 0x44, 0xB2, 0x1A, 0xC9, 0xAE, 0x32, 0x1A, 0xE3, 0x69];
+const IID_IDXGIFACTORY1: [u8; 16] = [0x78, 0xAE, 0x0A, 0x77, 0x6F, 0xF2, 0xBA, 0x4D, 0xA8, 0x29, 0x25, 0x3C, 0x83, 0xD1, 0xB3, 0x87];
+const IID_IDXGIADAPTER: [u8; 16] = [0xE1, 0xE7, 0x11, 0x24, 0xAC, 0x12, 0xCF, 0x4C, 0xBD, 0x14, 0x97, 0x98, 0xE8, 0x53, 0x4D, 0xC0];
+const IID_IDXGIADAPTER1: [u8; 16] = [0x61, 0x8F, 0x03, 0x29, 0x39, 0x38, 0x26, 0x46, 0x91, 0xFD, 0x08, 0x68, 0x79, 0x01, 0x1A, 0x05];
+const IID_ID3D11DEVICE: [u8; 16] = [0xDB, 0x6D, 0x6F, 0xDB, 0x77, 0xAC, 0x88, 0x4E, 0x82, 0x53, 0x81, 0x9D, 0xF9, 0xBB, 0xF1, 0x40];
+const IID_ID3D11DEVICECONTEXT: [u8; 16] = [0x6C, 0xA9, 0xBF, 0xC0, 0x89, 0xE0, 0xFB, 0x44, 0x8E, 0xAF, 0x26, 0xF8, 0x79, 0x61, 0x90, 0xDA];
+const IID_IDXGISWAPCHAIN: [u8; 16] = [0xA0, 0x36, 0x0D, 0x31, 0xE7, 0xD2, 0x0A, 0x4C, 0xAA, 0x04, 0x6A, 0x9D, 0x23, 0xB8, 0x88, 0x6A];
+const IID_IMALLOC: [u8; 16] = [0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
 
 fn com_supports_iid(kind: ComVtableKind, iid: &[u8; 16]) -> bool {
     if *iid == IID_IUNKNOWN { return true; }
@@ -3004,6 +3368,12 @@ fn com_supports_iid(kind: ComVtableKind, iid: &[u8; 16]) -> bool {
         ComVtableKind::Dispatch => *iid == IID_IDISPATCH,
         ComVtableKind::Stream => *iid == IID_ISTREAM || *iid == IID_ISEQUENTIALSTREAM,
         ComVtableKind::PersistFile => *iid == IID_IPERSISTFILE || *iid == IID_IPERSIST,
+        ComVtableKind::DxgiFactory => *iid == IID_IDXGIFACTORY || *iid == IID_IDXGIFACTORY1,
+        ComVtableKind::DxgiAdapter => *iid == IID_IDXGIADAPTER || *iid == IID_IDXGIADAPTER1,
+        ComVtableKind::D3d11Device => *iid == IID_ID3D11DEVICE,
+        ComVtableKind::D3d11DeviceContext => *iid == IID_ID3D11DEVICECONTEXT,
+        ComVtableKind::DxgiSwapChain => *iid == IID_IDXGISWAPCHAIN,
+        ComVtableKind::Malloc => *iid == IID_IMALLOC,
     }
 }
 
@@ -3069,6 +3439,85 @@ fn ensure_com_vtable(p: &Process, kind: ComVtableKind) -> Result<u64, i64> {
             "IPersist_GetClassID", "IPersistFile_IsDirty", "IPersistFile_Load",
             "IPersistFile_Save", "IPersistFile_SaveCompleted", "IPersistFile_GetCurFile",
         ],
+        ComVtableKind::DxgiFactory => &[
+            "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
+            "IDXGIObject_SetPrivateData", "IDXGIObject_SetPrivateDataInterface",
+            "IDXGIObject_GetPrivateData", "IDXGIObject_GetParent",
+            "IDXGIFactory_EnumAdapters", "IDXGIFactory_MakeWindowAssociation",
+            "IDXGIFactory_GetWindowAssociation", "IDXGIFactory_CreateSwapChain",
+            "IDXGIFactory_CreateSoftwareAdapter",
+            "IDXGIFactory1_EnumAdapters1", "IDXGIFactory1_IsCurrent",
+        ],
+        ComVtableKind::DxgiAdapter => &[
+            "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
+            "IDXGIObject_SetPrivateData", "IDXGIObject_SetPrivateDataInterface",
+            "IDXGIObject_GetPrivateData", "IDXGIObject_GetParent",
+            "IDXGIAdapter_EnumOutputs", "IDXGIAdapter_GetDesc",
+            "IDXGIAdapter_CheckInterfaceSupport", "IDXGIAdapter1_GetDesc1",
+        ],
+        ComVtableKind::D3d11Device => &[
+            "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
+            "ID3D11Device_CreateBuffer", "ID3D11Device_Stub", "ID3D11Device_CreateTexture2D",
+            "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_CreateRenderTargetView", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_Stub", "ID3D11Device_GetFeatureLevel", "ID3D11Device_GetCreationFlags",
+            "ID3D11Device_GetDeviceRemovedReason", "ID3D11Device_GetImmediateContext",
+            "ID3D11Device_Stub", "ID3D11Device_Stub",
+        ],
+        ComVtableKind::D3d11DeviceContext => &[
+            "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
+            "ID3D11DeviceContext_GetDevice", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Draw", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_IASetVertexBuffers",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_OMSetRenderTargets", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_RSSetViewports", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_ClearRenderTargetView",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Flush",
+        ],
+        ComVtableKind::DxgiSwapChain => &[
+            "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
+            "IDXGIObject_SetPrivateData", "IDXGIObject_SetPrivateDataInterface",
+            "IDXGIObject_GetPrivateData", "IDXGIObject_GetParent",
+            "IDXGISwapChain_GetDevice", "IDXGISwapChain_Present", "IDXGISwapChain_GetBuffer",
+            "IDXGISwapChain_SetFullscreenState", "IDXGISwapChain_GetFullscreenState",
+            "IDXGISwapChain_GetDesc", "IDXGISwapChain_ResizeBuffers", "IDXGISwapChain_ResizeTarget",
+            "IDXGISwapChain_GetContainingOutput", "IDXGISwapChain_GetFrameStatistics",
+            "IDXGISwapChain_GetLastPresentCount",
+        ],
+        ComVtableKind::Malloc => &[
+            "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
+            "IMalloc_Alloc", "IMalloc_Realloc", "IMalloc_Free",
+            "IMalloc_GetSize", "IMalloc_DidAlloc", "IMalloc_HeapMinimize",
+        ],
     };
     let mut raw = Vec::with_capacity(methods.len() * 8);
     for m in methods {
@@ -3091,6 +3540,12 @@ fn alloc_com_object(p: &Process, kind: ComObjectKind) -> Result<u64, i64> {
         ComObjectKind::Dispatch { .. } => ComVtableKind::Dispatch,
         ComObjectKind::Stream { .. } => ComVtableKind::Stream,
         ComObjectKind::PersistFile { .. } => ComVtableKind::PersistFile,
+        ComObjectKind::DxgiFactory => ComVtableKind::DxgiFactory,
+        ComObjectKind::DxgiAdapter => ComVtableKind::DxgiAdapter,
+        ComObjectKind::D3d11Device { .. } => ComVtableKind::D3d11Device,
+        ComObjectKind::D3d11DeviceContext { .. } => ComVtableKind::D3d11DeviceContext,
+        ComObjectKind::DxgiSwapChain { .. } => ComVtableKind::DxgiSwapChain,
+        ComObjectKind::Malloc => ComVtableKind::Malloc,
     };
     let vtbl = ensure_com_vtable(p, vt_kind)?;
     let obj_ptr = heap_alloc(p, 8, false)?;
@@ -3120,6 +3575,12 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
                     ComObjectKind::Dispatch { .. } => ComVtableKind::Dispatch,
                     ComObjectKind::Stream { .. } => ComVtableKind::Stream,
                     ComObjectKind::PersistFile { .. } => ComVtableKind::PersistFile,
+        ComObjectKind::DxgiFactory => ComVtableKind::DxgiFactory,
+        ComObjectKind::DxgiAdapter => ComVtableKind::DxgiAdapter,
+        ComObjectKind::D3d11Device { .. } => ComVtableKind::D3d11Device,
+        ComObjectKind::D3d11DeviceContext { .. } => ComVtableKind::D3d11DeviceContext,
+        ComObjectKind::DxgiSwapChain { .. } => ComVtableKind::DxgiSwapChain,
+        ComObjectKind::Malloc => ComVtableKind::Malloc,
                 };
                 if com_supports_iid(vt_kind, &iid) {
                     obj.ref_count = obj.ref_count.saturating_add(1);
@@ -3420,6 +3881,215 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
             put64(p, a[1], ptr)?;
             Ok(0)
         }
+        "IDXGIObject_SetPrivateData" | "IDXGIObject_SetPrivateDataInterface" | "IDXGIObject_GetParent" => Ok(0),
+        "IDXGIObject_GetPrivateData" => Ok(0x887A_0002), // DXGI_ERROR_NOT_FOUND
+        "IDXGIFactory_EnumAdapters" | "IDXGIFactory1_EnumAdapters1" => {
+            let idx = a[1] as u32;
+            let pp_adapter = a[2];
+            if pp_adapter == 0 { return Ok(E_INVALIDARG as u64); }
+            put64(p, pp_adapter, 0)?;
+            if idx > 0 { return Ok(0x887A_0002); } // DXGI_ERROR_NOT_FOUND
+            let obj = alloc_com_object(p, ComObjectKind::DxgiAdapter)?;
+            put64(p, pp_adapter, obj)?;
+            Ok(0)
+        }
+        "IDXGIFactory_MakeWindowAssociation" | "IDXGIFactory_GetWindowAssociation" => Ok(0),
+        "IDXGIFactory1_IsCurrent" => Ok(1),
+        "IDXGIFactory_CreateSwapChain" => {
+            let dev_ptr = a[1];
+            let p_desc = a[2];
+            let pp_sc = a[3];
+            if pp_sc == 0 { return Ok(E_INVALIDARG as u64); }
+            put64(p, pp_sc, 0)?;
+            let (w, h) = if p_desc != 0 {
+                (get32(p, p_desc)?.clamp(1, 4096), get32(p, p_desc + 4)?.clamp(1, 4096))
+            } else { (640, 480) };
+            let existing = with(p, |s| match s.com_objects.get(&dev_ptr).map(|o| &o.kind) {
+                Some(ComObjectKind::D3d11Device { adapter, .. }) => Some(adapter.clone()),
+                _ => None,
+            });
+            let adapter = match existing {
+                Some(ad) => ad,
+                None => {
+                    let ad = hkos_kernel::vulkan_icd::DxgiD3dAdapter::new(
+                        w, h,
+                        hkos_kernel::vulkan_icd::VkFormat::R8G8B8A8Unorm,
+                        hkos_kernel::vulkan_icd::D3dFeatureLevel::Level11_0,
+                    ).map_err(|_| ENOMEM)?;
+                    Arc::new(crate::sync::SpinLock::new(ad))
+                }
+            };
+            let sc = alloc_com_object(p, ComObjectKind::DxgiSwapChain { adapter, device_ptr: dev_ptr, width: w, height: h })?;
+            put64(p, pp_sc, sc)?;
+            Ok(0)
+        }
+        "IDXGIFactory_CreateSoftwareAdapter" => {
+            if a[2] == 0 { return Ok(E_INVALIDARG as u64); }
+            let obj = alloc_com_object(p, ComObjectKind::DxgiAdapter)?;
+            put64(p, a[2], obj)?;
+            Ok(0)
+        }
+        "IDXGIAdapter_EnumOutputs" => Ok(0x887A_0002), // DXGI_ERROR_NOT_FOUND
+        "IDXGIAdapter_GetDesc" | "IDXGIAdapter1_GetDesc1" => {
+            if a[1] == 0 { return Ok(E_INVALIDARG as u64); }
+            let desc = dxgi_adapter_desc_bytes(name == "IDXGIAdapter1_GetDesc1");
+            copy_out(p, a[1], &desc)?;
+            Ok(0)
+        }
+        "IDXGIAdapter_CheckInterfaceSupport" => {
+            if a[2] != 0 { put64(p, a[2], 1)?; }
+            Ok(0)
+        }
+        "ID3D11Device_GetFeatureLevel" => {
+            let fl = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
+                Some(ComObjectKind::D3d11Device { feature_level, .. }) => *feature_level,
+                _ => 0xB000,
+            });
+            Ok(fl as u64)
+        }
+        "ID3D11Device_GetImmediateContext" => {
+            if a[1] == 0 { return Ok(E_INVALIDARG as u64); }
+            let ctx = with(p, |s| {
+                let ctx_ptr = match s.com_objects.get(&this).map(|o| &o.kind) {
+                    Some(ComObjectKind::D3d11Device { ctx_ptr, .. }) => *ctx_ptr,
+                    _ => 0,
+                };
+                if ctx_ptr != 0 {
+                    if let Some(c) = s.com_objects.get_mut(&ctx_ptr) {
+                        c.ref_count = c.ref_count.saturating_add(1);
+                    }
+                }
+                ctx_ptr
+            });
+            put64(p, a[1], ctx)?;
+            Ok(0)
+        }
+        "ID3D11Device_CreateBuffer" | "ID3D11Device_CreateTexture2D" | "ID3D11Device_CreateRenderTargetView"
+        | "ID3D11Device_GetCreationFlags" | "ID3D11Device_GetDeviceRemovedReason" | "ID3D11Device_Stub" => Ok(0),
+        "ID3D11DeviceContext_GetDevice" => {
+            if a[1] == 0 { return Ok(E_INVALIDARG as u64); }
+            let dev = with(p, |s| {
+                let dev_ptr = match s.com_objects.get(&this).map(|o| &o.kind) {
+                    Some(ComObjectKind::D3d11DeviceContext { device_ptr, .. }) => *device_ptr,
+                    _ => 0,
+                };
+                if dev_ptr != 0 {
+                    if let Some(d) = s.com_objects.get_mut(&dev_ptr) {
+                        d.ref_count = d.ref_count.saturating_add(1);
+                    }
+                }
+                dev_ptr
+            });
+            put64(p, a[1], dev)?;
+            Ok(0)
+        }
+        "ID3D11DeviceContext_ClearRenderTargetView" => {
+            let mut rgba = [0.0f32; 4];
+            if a[2] != 0 {
+                let raw = copy_in(p, a[2], 16)?;
+                for i in 0..4 {
+                    rgba[i] = f32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap());
+                }
+            }
+            let adapter = with(p, |s| match s.com_objects.get_mut(&this).map(|o| &mut o.kind) {
+                Some(ComObjectKind::D3d11DeviceContext { adapter, clear_color, .. }) => {
+                    *clear_color = rgba;
+                    Some(adapter.clone())
+                }
+                _ => None,
+            });
+            if let Some(ad) = adapter {
+                let _ = ad.lock().submit_clear_and_triangles(rgba, &[]);
+            }
+            Ok(0)
+        }
+        "ID3D11DeviceContext_Draw" => {
+            let info = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
+                Some(ComObjectKind::D3d11DeviceContext { adapter, clear_color, .. }) => Some((adapter.clone(), *clear_color)),
+                _ => None,
+            });
+            if let Some((ad, rgba)) = info {
+                let _ = ad.lock().submit_clear_and_triangles(rgba, &[]);
+            }
+            Ok(0)
+        }
+        "ID3D11DeviceContext_Flush" => {
+            let adapter = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
+                Some(ComObjectKind::D3d11DeviceContext { adapter, .. }) => Some(adapter.clone()),
+                _ => None,
+            });
+            if let Some(ad) = adapter {
+                let _ = ad.lock().present();
+            }
+            Ok(0)
+        }
+        "ID3D11DeviceContext_IASetVertexBuffers" | "ID3D11DeviceContext_OMSetRenderTargets"
+        | "ID3D11DeviceContext_RSSetViewports" | "ID3D11DeviceContext_Stub" => Ok(0),
+        "IDXGISwapChain_Present" => {
+            let adapter = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
+                Some(ComObjectKind::DxgiSwapChain { adapter, .. }) => Some(adapter.clone()),
+                _ => None,
+            });
+            if let Some(ad) = adapter {
+                let res = ad.lock().present();
+                return Ok(if res.is_ok() { 0 } else { E_FAIL as u64 });
+            }
+            Ok(0)
+        }
+        "IDXGISwapChain_GetDevice" => {
+            if a[2] == 0 { return Ok(E_INVALIDARG as u64); }
+            let dev = with(p, |s| {
+                let dev_ptr = match s.com_objects.get(&this).map(|o| &o.kind) {
+                    Some(ComObjectKind::DxgiSwapChain { device_ptr, .. }) => *device_ptr,
+                    _ => 0,
+                };
+                if dev_ptr != 0 {
+                    if let Some(d) = s.com_objects.get_mut(&dev_ptr) {
+                        d.ref_count = d.ref_count.saturating_add(1);
+                    }
+                }
+                dev_ptr
+            });
+            put64(p, a[2], dev)?;
+            Ok(0)
+        }
+        "IDXGISwapChain_GetDesc" => {
+            if a[1] == 0 { return Ok(E_INVALIDARG as u64); }
+            let (w, h) = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
+                Some(ComObjectKind::DxgiSwapChain { width, height, .. }) => (*width, *height),
+                _ => (640, 480),
+            });
+            let mut desc = vec![0u8; 72];
+            desc[0..4].copy_from_slice(&w.to_le_bytes());
+            desc[4..8].copy_from_slice(&h.to_le_bytes());
+            desc[20..24].copy_from_slice(&28u32.to_le_bytes()); // DXGI_FORMAT_R8G8B8A8_UNORM
+            copy_out(p, a[1], &desc)?;
+            Ok(0)
+        }
+        "IDXGISwapChain_GetBuffer" | "IDXGISwapChain_SetFullscreenState" | "IDXGISwapChain_GetFullscreenState"
+        | "IDXGISwapChain_ResizeBuffers" | "IDXGISwapChain_ResizeTarget" | "IDXGISwapChain_GetContainingOutput"
+        | "IDXGISwapChain_GetFrameStatistics" | "IDXGISwapChain_GetLastPresentCount" => Ok(0),
+        "IMalloc_Alloc" => Ok(heap_alloc(p, a[1], false).unwrap_or(0)),
+        "IMalloc_Realloc" => {
+            if a[1] != 0 && a[2] == 0 {
+                heap_free(p, a[1]);
+                return Ok(0);
+            }
+            Ok(heap_realloc(p, a[1], a[2], false).unwrap_or(0))
+        }
+        "IMalloc_Free" => {
+            if a[1] != 0 { heap_free(p, a[1]); }
+            Ok(0)
+        }
+        "IMalloc_GetSize" => {
+            if a[1] == 0 { return Ok((-1i64) as u64); }
+            Ok(with(p, |s| s.heap_live.get(&a[1]).copied()).unwrap_or((-1i64) as u64))
+        }
+        "IMalloc_DidAlloc" => {
+            if a[1] == 0 { return Ok((-1i32) as u32 as u64); }
+            Ok(with(p, |s| s.heap_live.contains_key(&a[1])) as u64)
+        }
+        "IMalloc_HeapMinimize" => Ok(0),
         _ => Ok(E_NOTIMPL as u64),
     }
 }
@@ -4692,8 +5362,114 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if cap == 0 { return Ok(b.len() as u64); } if (cap as usize) < b.len() { return fail(p, ERROR_INSUFFICIENT_BUFFER, 0); }
             copy_out(p, dst, b)?; Ok(b.len() as u64)
         }
+        "GetStringTypeW" => {
+            let (info, src, n, out) = (a[0] as u32, a[1], a[2] as u32 as i32, a[3]);
+            if info != 1 || src == 0 || out == 0 || n == 0 || n < -1 || n > 4096 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let units = if n < 0 {
+                let mut u = read_units(p, src, true, 4095)?;
+                u.push(0);
+                u
+            } else {
+                let raw = copy_in(p, src, (n as usize * 2) as u64)?;
+                raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+            };
+            let mut bytes = Vec::with_capacity(units.len() * 2);
+            for u in units {
+                let mut mask = 0u16;
+                if let Some(c) = char::from_u32(u as u32) {
+                    if c.is_ascii_uppercase() { mask |= 0x0101; } // C1_UPPER | C1_ALPHA
+                    else if c.is_ascii_lowercase() { mask |= 0x0102; } // C1_LOWER | C1_ALPHA
+                    else if c.is_ascii_digit() { mask |= 0x0004; } // C1_DIGIT
+                    if c == ' ' || c == '\t' { mask |= 0x0048; } // C1_SPACE | C1_BLANK
+                    else if c.is_ascii_whitespace() { mask |= 0x0008; } // C1_SPACE
+                    if c.is_ascii_punctuation() { mask |= 0x0010; } // C1_PUNCT
+                    if c.is_ascii_control() { mask |= 0x0020; } // C1_CNTRL
+                    if c.is_ascii_hexdigit() { mask |= 0x0080; } // C1_XDIGIT
+                    if mask == 0 && c.is_alphabetic() { mask |= 0x0100; }
+                }
+                bytes.extend_from_slice(&mask.to_le_bytes());
+            }
+            copy_out(p, out, &bytes)?;
+            Ok(1)
+        }
+        "CompareStringW" => {
+            let flags = a[1] as u32;
+            let (p1, n1, p2) = (a[2], a[3] as u32 as i32, arg(p, f, 4)?);
+            let n2 = arg(p, f, 5)? as u32 as i32;
+            if p1 == 0 || p2 == 0 || n1 < -1 || n2 < -1 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let read_w = |ptr: u64, n: i32| -> Result<Vec<u16>, i64> {
+                if n < 0 { read_units(p, ptr, true, 4096) }
+                else {
+                    let cnt = (n as usize).min(4096);
+                    let raw = copy_in(p, ptr, (cnt * 2) as u64)?;
+                    Ok(raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+                }
+            };
+            let s1 = read_w(p1, n1)?;
+            let s2 = read_w(p2, n2)?;
+            let norm = |u: u16| if (flags & 1) != 0 { char::from_u32(u as u32).map(|c| c.to_ascii_lowercase() as u16).unwrap_or(u) } else { u };
+            let ord = s1.iter().map(|&u| norm(u)).cmp(s2.iter().map(|&u| norm(u)));
+            Ok(match ord { core::cmp::Ordering::Less => 1, core::cmp::Ordering::Equal => 2, core::cmp::Ordering::Greater => 3 })
+        }
+        "LCMapStringW" => {
+            let flags = a[1] as u32;
+            let (src_ptr, cch_src) = (a[2], a[3] as u32 as i32);
+            let dst_ptr = arg(p, f, 4)?;
+            let cch_dest = arg(p, f, 5)? as u32 as i32;
+            if src_ptr == 0 || cch_src == 0 || cch_src < -1 || cch_dest < 0 {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let units: Vec<u16> = if cch_src < 0 {
+                let mut u = read_units(p, src_ptr, true, 65536)?;
+                u.push(0);
+                u
+            } else {
+                let cnt = (cch_src as usize).min(65536);
+                let raw = copy_in(p, src_ptr, (cnt * 2) as u64)?;
+                raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+            };
+            if (flags & 0x0400) != 0 {
+                let mut key: Vec<u8> = units.iter().take_while(|&&u| u != 0).flat_map(|u| u.to_be_bytes()).collect();
+                key.push(0);
+                if cch_dest == 0 { return ok_clear(p, key.len() as u64); }
+                if dst_ptr == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                if (cch_dest as usize) < key.len() { return fail(p, ERROR_INSUFFICIENT_BUFFER, 0); }
+                copy_out(p, dst_ptr, &key)?;
+                return ok_clear(p, key.len() as u64);
+            }
+            if (flags & 0x0300) == 0x0300 {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let mapped: Vec<u16> = units.iter().map(|&u| {
+                let mut v = if (flags & 0x0100) != 0 {
+                    char::from_u32(u as u32).and_then(|c| {
+                        let mut it = c.to_lowercase();
+                        let first = it.next()?;
+                        if it.next().is_none() && (first as u32) <= 0xFFFF { Some(first as u16) } else { None }
+                    }).unwrap_or(u)
+                } else if (flags & 0x0200) != 0 {
+                    char::from_u32(u as u32).and_then(|c| {
+                        let mut it = c.to_uppercase();
+                        let first = it.next()?;
+                        if it.next().is_none() && (first as u32) <= 0xFFFF { Some(first as u16) } else { None }
+                    }).unwrap_or(u)
+                } else {
+                    u
+                };
+                if (flags & 0x0800) != 0 { v = v.swap_bytes(); }
+                v
+            }).collect();
+            if cch_dest == 0 { return ok_clear(p, mapped.len() as u64); }
+            if dst_ptr == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            if (cch_dest as usize) < mapped.len() { return fail(p, ERROR_INSUFFICIENT_BUFFER, 0); }
+            let raw: Vec<u8> = mapped.iter().flat_map(|u| u.to_le_bytes()).collect();
+            if !raw.is_empty() { copy_out(p, dst_ptr, &raw)?; }
+            ok_clear(p, mapped.len() as u64)
+        }
         "GetCPInfo" => { let mut b = [0u8; 20]; b[0] = 4; b[4] = b'?'; copy_out(p, a[1], &b)?; Ok(1) } // MaxCharSize 4 (UTF-8)
         "IsValidCodePage" => Ok(matches!(a[0], 65001 | 437 | 1252 | 20127) as u64),
+        "IsDBCSLeadByte" => Ok(0),
+        "SetHandleCount" => Ok(a[0] as u32 as u64),
         "GetConsoleMode" => {
             let Some(fd) = h2fd(a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0); };
             if !matches!(p.handles.lock().get(fd, 0), Ok(h) if matches!(h.obj, Object::Console)) { return fail(p, ERROR_INVALID_HANDLE, 0); }
@@ -4763,6 +5539,20 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             copy_out(p, a[1], &0u16.to_le_bytes())?;
             if a[2] != 0 { copy_out(p, a[2], &0x8664u16.to_le_bytes())?; }
             Ok(1)
+        }
+        "GetSystemDirectoryA" | "GetSystemDirectoryW" => {
+            match put_str(p, a[0], a[1] & 0xffff_ffff, "C:\\Windows\\System32", w) {
+                Ok(Ok(n)) => Ok(n),
+                Ok(Err(need)) => Ok(need),
+                Err(_) => fail(p, ERROR_INVALID_PARAMETER, 0),
+            }
+        }
+        "GetWindowsDirectoryA" | "GetWindowsDirectoryW" => {
+            match put_str(p, a[0], a[1] & 0xffff_ffff, "C:\\Windows", w) {
+                Ok(Ok(n)) => Ok(n),
+                Ok(Err(need)) => Ok(need),
+                Err(_) => fail(p, ERROR_INVALID_PARAMETER, 0),
+            }
         }
         "GetSystemWow64DirectoryA" | "GetSystemWow64DirectoryW" => {
             match put_str(p, a[0], a[1] & 0xffff_ffff, "C:\\Windows\\SysWOW64", w) {
@@ -4935,14 +5725,48 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "InitOnceBeginInitialize" => { let done = get64(p, a[0])? != 0; put32(p, a[2], if done { 0 } else { 1 })?; Ok(1) }
         "InitOnceComplete" => { put64(p, a[0], 1)?; Ok(1) }
-        "FlsAlloc" if a[0] != 0 => fail(p, 120, 0xffff_ffff),
-        "TlsAlloc" | "FlsAlloc" => {
-            let index = with(p, |s| { let slots = if name == "TlsAlloc" { &mut s.tls } else { &mut s.fls }; let limit = if name == "TlsAlloc" { 1088 } else { 128 }; if let Some(i) = slots.iter().position(|x| x.is_none()) { slots[i] = Some(BTreeMap::new()); Some(i as u64) } else if slots.len() < limit { slots.push(Some(BTreeMap::new())); Some(slots.len() as u64 - 1) } else { None } });
+        "TlsAlloc" => {
+            let index = with(p, |s| { if let Some(i) = s.tls.iter().position(|x| x.is_none()) { s.tls[i] = Some(BTreeMap::new()); Some(i as u64) } else if s.tls.len() < 1088 { s.tls.push(Some(BTreeMap::new())); Some(s.tls.len() as u64 - 1) } else { None } });
             match index { Some(i) => Ok(i), None => fail(p, ERROR_NOT_ENOUGH_MEMORY, 0xffff_ffff) }
         }
-        "TlsFree" | "FlsFree" => { let valid = with(p, |s| { let slots = if name == "TlsFree" { &mut s.tls } else { &mut s.fls }; match slots.get_mut(a[0] as u32 as usize) { Some(x @ Some(_)) => { *x = None; true } _ => false } }); if valid { Ok(1) } else { fail(p, ERROR_INVALID_PARAMETER, 0) } }
-        "TlsGetValue" | "FlsGetValue" => { let tid = sched::current_tid(); let v = with(p, |s| { let slots = if name == "TlsGetValue" { &s.tls } else { &s.fls }; slots.get(a[0] as u32 as usize).and_then(|slot| slot.as_ref()).map(|values| values.get(&tid).copied().unwrap_or(0)) }); match v { Some(v) => ok_clear(p, v), None => fail(p, ERROR_INVALID_PARAMETER, 0) } }
-        "TlsSetValue" | "FlsSetValue" => { let tid = sched::current_tid(); let valid = with(p, |s| { let slots = if name == "TlsSetValue" { &mut s.tls } else { &mut s.fls }; match slots.get_mut(a[0] as u32 as usize) { Some(Some(values)) => { if a[1] == 0 { values.remove(&tid); } else { values.insert(tid, a[1]); } true } _ => false } }); if valid { Ok(1) } else { fail(p, ERROR_INVALID_PARAMETER, 0) } }
+        "FlsAlloc" => {
+            let cb = a[0];
+            let index = with(p, |s| { if let Some(i) = s.fls.iter().position(|x| x.is_none()) { s.fls[i] = Some((cb, BTreeMap::new())); Some(i as u64) } else if s.fls.len() < 128 { s.fls.push(Some((cb, BTreeMap::new()))); Some(s.fls.len() as u64 - 1) } else { None } });
+            match index { Some(i) => Ok(i), None => fail(p, ERROR_NOT_ENOUGH_MEMORY, 0xffff_ffff) }
+        }
+        "TlsFree" => { let valid = with(p, |s| match s.tls.get_mut(a[0] as u32 as usize) { Some(x @ Some(_)) => { *x = None; true } _ => false }); if valid { Ok(1) } else { fail(p, ERROR_INVALID_PARAMETER, 0) } }
+        "FlsFree" => {
+            let freed = with(p, |s| match s.fls.get_mut(a[0] as u32 as usize) { Some(x @ Some(_)) => x.take(), _ => None });
+            match freed {
+                Some((cb, values)) => {
+                    let steps: VecDeque<(u64, [u64; 4])> = if cb != 0 {
+                        values.into_values().filter(|&v| v != 0).map(|v| (cb, [v, 0, 0, 0])).collect()
+                    } else {
+                        VecDeque::new()
+                    };
+                    if steps.is_empty() { Ok(1) } else { run(p, f, Cont::new(f, steps, Finish::Value(1))) }
+                }
+                None => fail(p, ERROR_INVALID_PARAMETER, 0),
+            }
+        }
+        "TlsGetValue" | "FlsGetValue" => {
+            let tid = sched::current_tid();
+            let v = with(p, |s| {
+                let idx = a[0] as u32 as usize;
+                if name == "TlsGetValue" { s.tls.get(idx).and_then(|slot| slot.as_ref()).map(|values| values.get(&tid).copied().unwrap_or(0)) }
+                else { s.fls.get(idx).and_then(|slot| slot.as_ref()).map(|(_, values)| values.get(&tid).copied().unwrap_or(0)) }
+            });
+            match v { Some(v) => ok_clear(p, v), None => fail(p, ERROR_INVALID_PARAMETER, 0) }
+        }
+        "TlsSetValue" | "FlsSetValue" => {
+            let tid = sched::current_tid();
+            let valid = with(p, |s| {
+                let idx = a[0] as u32 as usize;
+                let values = if name == "TlsSetValue" { s.tls.get_mut(idx).and_then(|slot| slot.as_mut()) } else { s.fls.get_mut(idx).and_then(|slot| slot.as_mut()).map(|(_, v)| v) };
+                match values { Some(values) => { if a[1] == 0 { values.remove(&tid); } else { values.insert(tid, a[1]); } true } None => false }
+            });
+            if valid { Ok(1) } else { fail(p, ERROR_INVALID_PARAMETER, 0) }
+        }
         "SetUnhandledExceptionFilter" => Ok(with(p, |s| core::mem::replace(&mut s.unhandled_filter, a[0]))),
         "UnhandledExceptionFilter" => {
             let uf = with(p, |s| s.unhandled_filter);
@@ -5107,7 +5931,13 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if flags & 0x100 != 0 { let b: Vec<u8> = if w { text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect() } else { text.as_bytes().to_vec() }; let at = heap_bytes(p, &b)?; put64(p, buf, at)?; return Ok(text.len() as u64); }
             match put_str(p, buf, cap, &text, w)? { Ok(n) => Ok(n), Err(_) => fail(p, ERROR_INSUFFICIENT_BUFFER, 0) }
         }
-        "GetUserDefaultLCID" | "GetThreadLocale" | "GetSystemDefaultLCID" | "GetUserDefaultLangID" | "GetSystemDefaultLangID" | "GetUserDefaultUILanguage" => Ok(0x409),
+        "GetThreadLocale" => Ok(with(&p, |s| s.thread_locales.get(&sched::current_tid()).copied().unwrap_or(0x0409)) as u64),
+        "SetThreadLocale" => {
+            with(&p, |s| { s.thread_locales.insert(sched::current_tid(), a[0] as u32); });
+            Ok(1)
+        }
+        "GetUserDefaultLCID" | "GetSystemDefaultLCID" | "GetUserDefaultLangID" | "GetSystemDefaultLangID" | "GetUserDefaultUILanguage" => Ok(0x409),
+        "GetLocaleInfoA" => get_locale_info_a(p, a),
         "EncodePointer" | "DecodePointer" => Ok(a[0]),
         "InitializeSListHead" => { copy_out(p, a[0], &[0u8; 16])?; Ok(0) }
         "CreateThread" => {
@@ -6508,6 +7338,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             copy_out(p, a[1], &src)?;
             ok_clear(p, 1)
         }
+        "LookupAccountSidA" => lookup_account_sid_a(p, f, a),
 
         // ---- Waitable Timers (Wave 12) ----
         "CreateWaitableTimerA" | "CreateWaitableTimerW" | "CreateWaitableTimerExW" => {
@@ -7394,7 +8225,23 @@ fn version(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
 }
 // end exports
 
-const DXGI_ERROR_UNSUPPORTED: u32 = 0x887A_0004;
+const DXGI_ADAPTER_NAME: &str = "HKOS Software/VirGL 3D Adapter";
+
+fn dxgi_adapter_desc_bytes(desc1: bool) -> Vec<u8> {
+    let mut b = vec![0u8; if desc1 { 312 } else { 304 }];
+    for (i, u) in DXGI_ADAPTER_NAME.encode_utf16().take(127).enumerate() {
+        b[i * 2..i * 2 + 2].copy_from_slice(&u.to_le_bytes());
+    }
+    b[256..260].copy_from_slice(&0x1AF4u32.to_le_bytes()); // VendorId (VirtIO / VirGL)
+    b[260..264].copy_from_slice(&0x1050u32.to_le_bytes()); // DeviceId (VirtIO-GPU)
+    b[264..268].copy_from_slice(&0x0001u32.to_le_bytes()); // SubSysId
+    b[268..272].copy_from_slice(&0x0001u32.to_le_bytes()); // Revision
+    b[272..280].copy_from_slice(&(256u64 * 1024 * 1024).to_le_bytes()); // DedicatedVideoMemory
+    b[280..288].copy_from_slice(&0u64.to_le_bytes()); // DedicatedSystemMemory
+    b[288..296].copy_from_slice(&(512u64 * 1024 * 1024).to_le_bytes()); // SharedSystemMemory
+    b[296..300].copy_from_slice(&1u32.to_le_bytes()); // AdapterLuid.LowPart
+    b
+}
 
 // exports:dxgi
 fn dxgi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
@@ -7402,12 +8249,16 @@ fn dxgi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option
         "CreateDXGIFactory" | "CreateDXGIFactory1" => {
             if a[1] != 0 { put64(p, a[1], 0)?; }
             if a[0] == 0 || a[1] == 0 { return Ok(E_INVALIDARG as u64); }
-            Ok(DXGI_ERROR_UNSUPPORTED as u64)
+            let factory = alloc_com_object(p, ComObjectKind::DxgiFactory)?;
+            put64(p, a[1], factory)?;
+            Ok(0)
         }
         "CreateDXGIFactory2" => {
             if a[2] != 0 { put64(p, a[2], 0)?; }
             if a[1] == 0 || a[2] == 0 { return Ok(E_INVALIDARG as u64); }
-            Ok(DXGI_ERROR_UNSUPPORTED as u64)
+            let factory = alloc_com_object(p, ComObjectKind::DxgiFactory)?;
+            put64(p, a[2], factory)?;
+            Ok(0)
         }
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
@@ -7419,19 +8270,80 @@ fn d3d11(p: &Arc<Process>, f: &mut TrapFrame, name: &str, _a: [u64; 4]) -> Optio
     Some((|| -> Result<u64, i64> { match name {
         "D3D11CreateDevice" => {
             let pp_device = arg(p, f, 7)?;
+            let p_feature_level = arg(p, f, 8)?;
             let pp_context = arg(p, f, 9)?;
             if pp_device != 0 { put64(p, pp_device, 0)?; }
             if pp_context != 0 { put64(p, pp_context, 0)?; }
-            Ok(DXGI_ERROR_UNSUPPORTED as u64)
+            let ad = hkos_kernel::vulkan_icd::DxgiD3dAdapter::new(
+                640, 480,
+                hkos_kernel::vulkan_icd::VkFormat::R8G8B8A8Unorm,
+                hkos_kernel::vulkan_icd::D3dFeatureLevel::Level11_0,
+            ).map_err(|_| ENOMEM)?;
+            let adapter = Arc::new(crate::sync::SpinLock::new(ad));
+            let ctx_ptr = alloc_com_object(p, ComObjectKind::D3d11DeviceContext {
+                adapter: adapter.clone(),
+                device_ptr: 0,
+                clear_color: [0.0, 0.0, 0.0, 1.0],
+            })?;
+            let dev_ptr = alloc_com_object(p, ComObjectKind::D3d11Device {
+                adapter,
+                feature_level: 0xB000,
+                ctx_ptr,
+            })?;
+            with(p, |s| {
+                if let Some(ComObject { kind: ComObjectKind::D3d11DeviceContext { device_ptr, .. }, .. }) = s.com_objects.get_mut(&ctx_ptr) {
+                    *device_ptr = dev_ptr;
+                }
+            });
+            if p_feature_level != 0 { put32(p, p_feature_level, 0xB000)?; }
+            if pp_device != 0 { put64(p, pp_device, dev_ptr)?; }
+            if pp_context != 0 { put64(p, pp_context, ctx_ptr)?; }
+            Ok(0)
         }
         "D3D11CreateDeviceAndSwapChain" => {
+            let p_sc_desc = arg(p, f, 7)?;
             let pp_swap_chain = arg(p, f, 8)?;
             let pp_device = arg(p, f, 9)?;
+            let p_feature_level = arg(p, f, 10)?;
             let pp_context = arg(p, f, 11)?;
             if pp_swap_chain != 0 { put64(p, pp_swap_chain, 0)?; }
             if pp_device != 0 { put64(p, pp_device, 0)?; }
             if pp_context != 0 { put64(p, pp_context, 0)?; }
-            Ok(DXGI_ERROR_UNSUPPORTED as u64)
+            let (w, h) = if p_sc_desc != 0 {
+                (get32(p, p_sc_desc)?.clamp(1, 4096), get32(p, p_sc_desc + 4)?.clamp(1, 4096))
+            } else { (640, 480) };
+            let ad = hkos_kernel::vulkan_icd::DxgiD3dAdapter::new(
+                w, h,
+                hkos_kernel::vulkan_icd::VkFormat::R8G8B8A8Unorm,
+                hkos_kernel::vulkan_icd::D3dFeatureLevel::Level11_0,
+            ).map_err(|_| ENOMEM)?;
+            let adapter = Arc::new(crate::sync::SpinLock::new(ad));
+            let ctx_ptr = alloc_com_object(p, ComObjectKind::D3d11DeviceContext {
+                adapter: adapter.clone(),
+                device_ptr: 0,
+                clear_color: [0.0, 0.0, 0.0, 1.0],
+            })?;
+            let dev_ptr = alloc_com_object(p, ComObjectKind::D3d11Device {
+                adapter: adapter.clone(),
+                feature_level: 0xB000,
+                ctx_ptr,
+            })?;
+            let sc_ptr = alloc_com_object(p, ComObjectKind::DxgiSwapChain {
+                adapter,
+                device_ptr: dev_ptr,
+                width: w,
+                height: h,
+            })?;
+            with(p, |s| {
+                if let Some(ComObject { kind: ComObjectKind::D3d11DeviceContext { device_ptr, .. }, .. }) = s.com_objects.get_mut(&ctx_ptr) {
+                    *device_ptr = dev_ptr;
+                }
+            });
+            if p_feature_level != 0 { put32(p, p_feature_level, 0xB000)?; }
+            if pp_swap_chain != 0 { put64(p, pp_swap_chain, sc_ptr)?; }
+            if pp_device != 0 { put64(p, pp_device, dev_ptr)?; }
+            if pp_context != 0 { put64(p, pp_context, ctx_ptr)?; }
+            Ok(0)
         }
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
@@ -8875,6 +9787,186 @@ fn mscoree(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
 }
 // end exports
 
+// exports:comctl32
+fn comctl32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "InitCommonControls" => Ok(0),
+        "InitCommonControlsEx" => {
+            if a[0] == 0 { return Ok(0); }
+            let sz = get32(p, a[0])?;
+            Ok(if sz >= 8 { 1 } else { 0 })
+        }
+        "ImageList_Create" => {
+            let h = heap_alloc(p, 16, true)?;
+            Ok(h)
+        }
+        "ImageList_Destroy" => {
+            if a[0] != 0 { heap_free(p, a[0]); }
+            Ok(1)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:oleaut32
+fn oleaut32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "SysAllocString" => {
+            if a[0] == 0 { return Ok(0); }
+            let units = read_units(p, a[0], true, 65536)?;
+            let byte_len = (units.len() * 2) as u32;
+            let buf = heap_alloc(p, 4 + byte_len as u64 + 2, true)?;
+            if buf == 0 { return Ok(0); }
+            put32(p, buf, byte_len)?;
+            let raw: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+            if !raw.is_empty() { copy_out(p, buf + 4, &raw)?; }
+            Ok(buf + 4)
+        }
+        "SysReAllocStringLen" => {
+            if a[0] == 0 { return Ok(0); }
+            let len = (a[2] as u32) as usize;
+            if len > 0x0FFF_FFFF { return Ok(0); }
+            let byte_len = (len as u64) * 2;
+            let old_bstr = get64(p, a[0])?;
+            let new_buf = heap_alloc(p, 4 + byte_len + 2, true)?;
+            if new_buf == 0 { return Ok(0); }
+            put32(p, new_buf, byte_len as u32)?;
+            if a[1] != 0 && len > 0 {
+                let raw = copy_in(p, a[1], byte_len)?;
+                copy_out(p, new_buf + 4, &raw)?;
+            }
+            if old_bstr >= 4 { heap_free(p, old_bstr - 4); }
+            put64(p, a[0], new_buf + 4)?;
+            Ok(1)
+        }
+        "SysFreeString" => {
+            if a[0] >= 4 { heap_free(p, a[0] - 4); }
+            Ok(0)
+        }
+        "SysStringLen" => {
+            if a[0] < 4 { return Ok(0); }
+            let byte_len = get32(p, a[0] - 4)?;
+            Ok((byte_len / 2) as u64)
+        }
+        "VariantInit" => {
+            if a[0] != 0 { copy_out(p, a[0], &[0u8; 24])?; }
+            Ok(0)
+        }
+        "VariantClear" => {
+            if a[0] == 0 { return Ok(E_INVALIDARG as u64); }
+            let vt = get32(p, a[0])? & 0xFFFF;
+            if vt == 8 { // VT_BSTR
+                let bstr = get64(p, a[0] + 8)?;
+                if bstr >= 4 { heap_free(p, bstr - 4); }
+            }
+            copy_out(p, a[0], &[0u8; 24])?;
+            Ok(0)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+fn shell_folder_path(csidl: u32) -> &'static str {
+    match csidl & 0xFF {
+        0x00 | 0x10 => "C:\\home\\user\\Desktop",
+        0x05 => "C:\\home\\user\\Documents",
+        0x1A => "C:\\home\\user\\AppData\\Roaming",
+        0x1C => "C:\\home\\user\\AppData\\Local",
+        0x24 => "C:\\Windows",
+        0x25 => "C:\\Windows\\System32",
+        0x26 => "C:\\Program Files",
+        _ => "C:\\home\\user",
+    }
+}
+
+// exports:shell32
+fn shell32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "ShellExecuteA" | "ShellExecuteW" => {
+            if a[2] == 0 { return Ok(2); } // ERROR_FILE_NOT_FOUND
+            let target = cstr(p, a[2], name == "ShellExecuteW")?;
+            Ok(if target.is_empty() { 2 } else { 33 })
+        }
+        "SHGetFolderPathA" | "SHGetFolderPathW" => {
+            let wide = name == "SHGetFolderPathW";
+            let psz_path = arg(p, f, 4)?;
+            if psz_path == 0 { return Ok(E_INVALIDARG as u64); }
+            let path = shell_folder_path(a[1] as u32);
+            if wide {
+                let mut raw: Vec<u8> = path.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+                raw.extend_from_slice(&[0, 0]);
+                copy_out(p, psz_path, &raw)?;
+            } else {
+                let mut raw = path.as_bytes().to_vec();
+                raw.push(0);
+                copy_out(p, psz_path, &raw)?;
+            }
+            Ok(0)
+        }
+        "DragAcceptFiles" => Ok(0),
+        "SHGetSpecialFolderLocation" => { put64(p, a[2], 0)?; Ok(0x8000_4001u32 as u64) }
+        "SHGetMalloc" => {
+            if a[0] == 0 { return Ok(E_INVALIDARG as u64); }
+            let Ok(obj) = alloc_com_object(p, ComObjectKind::Malloc) else {
+                put64(p, a[0], 0)?;
+                return Ok(E_OUTOFMEMORY as u64);
+            };
+            put64(p, a[0], obj)?;
+            Ok(0)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:comdlg32
+fn comdlg32(_p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "GetOpenFileNameA" | "GetOpenFileNameW" | "GetSaveFileNameA" | "GetSaveFileNameW" => {
+            let _ = a[0];
+            Ok(0)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:gdiplus
+fn gdiplus(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "GdiplusStartup" => { put64(p, a[0], 1)?; Ok(0) }
+        "GdiplusShutdown" => Ok(0),
+        "GdipCreateBitmapFromFile" => { put64(p, a[1], 0)?; Ok(2) }
+        "GdipDisposeImage" => Ok(0),
+        "GdipAlloc" => heap_alloc(p, a[0], false),
+        "GdipFree" => { heap_free(p, a[0]); Ok(0) }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:imm32
+fn imm32(_p: &Arc<Process>, _f: &mut TrapFrame, name: &str, _a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "ImmGetContext" | "ImmGetCompositionStringW" | "ImmAssociateContext" | "ImmGetDefaultIMEWnd" => Ok(0),
+        "ImmReleaseContext" | "ImmSetCompositionWindow" | "ImmAssociateContextEx" => Ok(1),
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:shlwapi
+fn shlwapi(_p: &Arc<Process>, _f: &mut TrapFrame, name: &str, _a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "SHAutoComplete" | "StrCmpLogicalW" => Ok(0),
+        "AssocQueryStringW" => Ok(0x8000_4005u32 as u64),
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
 fn create_win_thread(p: &Arc<Process>, stack_size: u64, start: u64, param: u64, out_tid: u64, out_handle: u64) -> Result<Result<u64, u32>, i64> {
     if with(p, |s| s.loader_busy) { return Ok(Err(170)); }
     if stack_size > 16 * 1024 * 1024 || start == 0 { return Ok(Err(ERROR_INVALID_PARAMETER)); }
@@ -8901,8 +9993,8 @@ fn create_win_thread(p: &Arc<Process>, stack_size: u64, start: u64, param: u64, 
         let mut tib = [0u8; 0x68];
         tib[..8].copy_from_slice(&u64::MAX.to_le_bytes());
         tib[8..16].copy_from_slice(&top.to_le_bytes()); tib[16..24].copy_from_slice(&base.to_le_bytes());
-        tib[0x30..0x38].copy_from_slice(&teb.to_le_bytes()); tib[0x60..0x68].copy_from_slice(&peb.to_le_bytes());
-        if !space.copy_out(teb, &tib) || !space.copy_out(rsp, &ret.to_le_bytes()) { return Err(ENOMEM); }
+        tib[0x30..0x38].copy_from_slice(&teb.to_le_bytes()); tib[0x58..0x60].copy_from_slice(&(teb + 0x200).to_le_bytes()); tib[0x60..0x68].copy_from_slice(&peb.to_le_bytes());
+        if !space.copy_out(teb, &tib) || !space.copy_out(teb + 0x200, &(teb + 0x300).to_le_bytes()) || !space.copy_out(rsp, &ret.to_le_bytes()) { return Err(ENOMEM); }
         Ok((teb, rsp))
     })();
     let (teb, rsp) = match allocation {
@@ -8927,6 +10019,393 @@ fn create_win_thread(p: &Arc<Process>, stack_size: u64, start: u64, param: u64, 
         Ok(_) => Ok(Ok(handle)),
         Err(_) => { with(p, |s| s.pending_threads -= 1); Ok(Err(ERROR_NOT_ENOUGH_MEMORY)) }
     }
+}
+
+/// Locate `(byte_offset, char_len)` of string `idx` (0..15) inside a PE `RT_STRING` resource bundle.
+fn rt_string_from_bundle(bundle: &[u8], idx: usize) -> Option<(usize, usize)> {
+    if idx >= 16 { return None; }
+    let mut off = 0usize;
+    for i in 0..=idx {
+        let len = u16_le(bundle, off)? as usize;
+        off += 2;
+        let byte_len = len.checked_mul(2)?;
+        if off.checked_add(byte_len)? > bundle.len() { return None; }
+        if i == idx {
+            return if len == 0 { None } else { Some((off, len)) };
+        }
+        off += byte_len;
+    }
+    None
+}
+
+/// Find a resource directory entry at `rsrc_base + dir_rel` matching `want_id`, or the first
+/// entry (preferring `prefer_id`) when `want_id` is `None`.
+fn find_rsrc_entry(p: &Process, rsrc_base: u64, dir_rel: u32, want_id: Option<u32>, prefer_id: Option<u32>) -> Option<u32> {
+    let hdr = copy_in(p, rsrc_base.checked_add(dir_rel as u64)?, 16).ok()?;
+    let named = u16_le(&hdr, 12)? as usize;
+    let id_cnt = u16_le(&hdr, 14)? as usize;
+    let total = named.checked_add(id_cnt)?.min(1024);
+    if total == 0 { return None; }
+    let entries = copy_in(p, rsrc_base.checked_add(dir_rel as u64 + 16)?, (total * 8) as u64).ok()?;
+    let mut first = None;
+    for i in 0..total {
+        let name_or_id = u32_le(&entries, i * 8)?;
+        let offset_to_data = u32_le(&entries, i * 8 + 4)?;
+        if let Some(id) = want_id {
+            if name_or_id == id { return Some(offset_to_data); }
+        } else {
+            if first.is_none() { first = Some(offset_to_data); }
+            if prefer_id == Some(name_or_id) { return Some(offset_to_data); }
+        }
+    }
+    first
+}
+
+/// Locate the `RT_STRING` resource bundle for `u_id` in the mapped PE image at `base`
+/// and return `(data_va, bundle_bytes)` or `None` when absent.
+fn read_rt_string_bundle(p: &Process, base: u64, u_id: u32, lcid: u32) -> Option<(u64, Vec<u8>)> {
+    let dos = copy_in(p, base, 64).ok()?;
+    if &dos[0..2] != b"MZ" { return None; }
+    let e_lfanew = u32_le(&dos, 60)? as u64;
+    if e_lfanew < 64 || e_lfanew > 0x10000 { return None; }
+    let pe_hdr_va = base.checked_add(e_lfanew)?;
+    let sig_and_opt = copy_in(p, pe_hdr_va, 26).ok()?;
+    if &sig_and_opt[0..4] != b"PE\0\0" { return None; }
+    let magic = u16_le(&sig_and_opt, 24)?;
+    let (num_dirs_off, dd_off) = match magic {
+        0x20B => (108u64, 112u64),
+        0x10B => (92u64, 96u64),
+        _ => return None,
+    };
+    let opt_va = pe_hdr_va.checked_add(24)?;
+    let num_dirs = get32(p, opt_va.checked_add(num_dirs_off)?).ok()?;
+    if num_dirs <= 2 { return None; }
+    let dd_rsrc = copy_in(p, opt_va.checked_add(dd_off + 16)?, 8).ok()?;
+    let rsrc_rva = u32_le(&dd_rsrc, 0)?;
+    let rsrc_size = u32_le(&dd_rsrc, 4)?;
+    if rsrc_rva == 0 || rsrc_size < 16 { return None; }
+
+    let rsrc_base = base.checked_add(rsrc_rva as u64)?;
+    let type_entry = find_rsrc_entry(p, rsrc_base, 0, Some(6), None)?; // RT_STRING = 6
+    if type_entry & 0x8000_0000 == 0 { return None; }
+    let bundle_id = (u_id >> 4) + 1;
+    let name_entry = find_rsrc_entry(p, rsrc_base, type_entry & 0x7FFF_FFFF, Some(bundle_id), None)?;
+    if name_entry & 0x8000_0000 == 0 { return None; }
+    let lang_entry = find_rsrc_entry(p, rsrc_base, name_entry & 0x7FFF_FFFF, None, Some(lcid))?;
+    if lang_entry & 0x8000_0000 != 0 { return None; }
+
+    let data_entry = copy_in(p, rsrc_base.checked_add(lang_entry as u64)?, 16).ok()?;
+    let data_rva = u32_le(&data_entry, 0)?;
+    let data_size = u32_le(&data_entry, 4)? as usize;
+    if data_rva == 0 || data_size == 0 || data_size > 256 * 1024 { return None; }
+    let data_va = base.checked_add(data_rva as u64)?;
+    let bundle = copy_in(p, data_va, data_size as u64).ok()?;
+    Some((data_va, bundle))
+}
+
+fn load_string_w(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
+    let cch_max = a[3] as i32;
+    if cch_max < 0 || a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+    let (base, lcid) = with(p, |s| {
+        let b = if a[0] == 0 { s.image_base } else { a[0] };
+        let l = s.thread_locales.get(&sched::current_tid()).copied().unwrap_or(0x0409);
+        (b, l)
+    });
+    if base == 0 || module_group(base).is_some() {
+        return fail(p, ERROR_RESOURCE_NAME_NOT_FOUND, 0);
+    }
+    let u_id = a[1] as u32;
+    let Some((data_va, bundle)) = read_rt_string_bundle(p, base, u_id, lcid) else {
+        return fail(p, ERROR_RESOURCE_NAME_NOT_FOUND, 0);
+    };
+    let Some((str_off, char_len)) = rt_string_from_bundle(&bundle, (u_id & 0x0F) as usize) else {
+        return fail(p, ERROR_RESOURCE_NAME_NOT_FOUND, 0);
+    };
+    if cch_max == 0 {
+        put64(p, a[2], data_va + str_off as u64)?;
+        return ok_clear(p, char_len as u64);
+    }
+    let copy_chars = char_len.min((cch_max - 1) as usize);
+    let mut out = Vec::with_capacity(copy_chars * 2 + 2);
+    out.extend_from_slice(&bundle[str_off..str_off + copy_chars * 2]);
+    out.extend_from_slice(&[0, 0]);
+    copy_out(p, a[2], &out)?;
+    ok_clear(p, copy_chars as u64)
+}
+
+fn build_logfont_w(height: i32) -> [u8; 92] {
+    let mut lf = [0u8; 92];
+    lf[0..4].copy_from_slice(&height.to_le_bytes());
+    lf[16..20].copy_from_slice(&400i32.to_le_bytes()); // FW_NORMAL
+    lf[23] = 1; // DEFAULT_CHARSET
+    for (i, ch) in "Segoe UI".encode_utf16().enumerate() {
+        let off = 28 + i * 2;
+        lf[off..off + 2].copy_from_slice(&ch.to_le_bytes());
+    }
+    lf
+}
+
+fn build_nonclient_metrics_w(cb_size: u32) -> Option<Vec<u8>> {
+    if cb_size != 500 && cb_size != 504 { return None; }
+    let mut buf = vec![0u8; cb_size as usize];
+    let lf = build_logfont_w(-12);
+    buf[0..4].copy_from_slice(&cb_size.to_le_bytes());
+    buf[4..8].copy_from_slice(&1i32.to_le_bytes());    // iBorderWidth
+    buf[8..12].copy_from_slice(&17i32.to_le_bytes());  // iScrollWidth
+    buf[12..16].copy_from_slice(&17i32.to_le_bytes()); // iScrollHeight
+    buf[16..20].copy_from_slice(&34i32.to_le_bytes()); // iCaptionWidth
+    buf[20..24].copy_from_slice(&22i32.to_le_bytes()); // iCaptionHeight
+    buf[24..116].copy_from_slice(&lf);                 // lfCaptionFont
+    buf[116..120].copy_from_slice(&17i32.to_le_bytes()); // iSmCaptionWidth
+    buf[120..124].copy_from_slice(&17i32.to_le_bytes()); // iSmCaptionHeight
+    buf[124..216].copy_from_slice(&lf);                  // lfSmCaptionFont
+    buf[216..220].copy_from_slice(&19i32.to_le_bytes()); // iMenuWidth
+    buf[220..224].copy_from_slice(&19i32.to_le_bytes()); // iMenuHeight
+    buf[224..316].copy_from_slice(&lf);                  // lfMenuFont
+    buf[316..408].copy_from_slice(&lf);                  // lfStatusFont
+    buf[408..500].copy_from_slice(&lf);                  // lfMessageFont
+    if cb_size == 504 {
+        buf[500..504].copy_from_slice(&4i32.to_le_bytes()); // iPaddedBorderWidth
+    }
+    Some(buf)
+}
+
+fn system_parameters_info_w(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
+    let action = a[0] as u32;
+    let ui_param = a[1] as u32;
+    let pv_param = a[2];
+    match action {
+        0x0030 => { // SPI_GETWORKAREA
+            if pv_param == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let (sw, sh) = crate::ui::fb::size().unwrap_or((1024, 768));
+            let mut rect = [0u8; 16];
+            rect[8..12].copy_from_slice(&(sw as i32).to_le_bytes());
+            rect[12..16].copy_from_slice(&(sh.saturating_sub(48) as i32).to_le_bytes());
+            copy_out(p, pv_param, &rect)?;
+            ok_clear(p, 1)
+        }
+        0x0029 => { // SPI_GETNONCLIENTMETRICS
+            if pv_param == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let caller_cb = get32(p, pv_param)?;
+            let cb_size = if caller_cb != 0 { caller_cb } else { ui_param };
+            let Some(buf) = build_nonclient_metrics_w(cb_size) else {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            };
+            copy_out(p, pv_param, &buf)?;
+            ok_clear(p, 1)
+        }
+        0x001F => { // SPI_GETICONTITLELOGFONT
+            if pv_param == 0 || (ui_param != 0 && ui_param < 92) {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            copy_out(p, pv_param, &build_logfont_w(-12))?;
+            ok_clear(p, 1)
+        }
+        0x0048 => { // SPI_GETANIMATION
+            if pv_param == 0 || (ui_param != 0 && ui_param < 8) {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let caller_cb = get32(p, pv_param)?;
+            if caller_cb != 0 && caller_cb != 8 {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let mut anim = [0u8; 8];
+            anim[0..4].copy_from_slice(&8u32.to_le_bytes());
+            copy_out(p, pv_param, &anim)?;
+            ok_clear(p, 1)
+        }
+        _ => fail(p, ERROR_INVALID_PARAMETER, 0),
+    }
+}
+
+// exports:user32
+fn user32_extra(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    match name {
+        "CharLowerW" => Some(char_lower_w(p, a)),
+        "LoadStringW" => Some(load_string_w(p, a)),
+        "SystemParametersInfoW" => Some(system_parameters_info_w(p, a)),
+        _ => None,
+    }
+}
+// end exports
+
+fn utf16_unit_to_lower(u: u16) -> u16 {
+    char::from_u32(u as u32)
+        .and_then(|c| {
+            let mut it = c.to_lowercase();
+            let first = it.next()?;
+            if it.next().is_none() && (first as u32) <= 0xFFFF {
+                Some(first as u16)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(u)
+}
+
+fn char_lower_w(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
+    if (a[0] >> 16) == 0 {
+        return Ok(utf16_unit_to_lower(a[0] as u16) as u64);
+    }
+    let units = read_units(p, a[0], true, 65536)?;
+    let mut bytes = Vec::with_capacity(units.len() * 2);
+    for u in units {
+        bytes.extend_from_slice(&utf16_unit_to_lower(u).to_le_bytes());
+    }
+    copy_out(p, a[0], &bytes)?;
+    Ok(a[0])
+}
+
+fn locale_info_en_us(lctype: u32) -> Option<&'static str> {
+    match lctype & 0x0FFF_FFFF {
+        0x0001 | 0x0009 => Some("0409"),                    // LOCALE_ILANGUAGE / LOCALE_IDEFAULTLANGUAGE
+        0x0002 => Some("English (United States)"),          // LOCALE_SLANGUAGE
+        0x0003 => Some("ENU"),                              // LOCALE_SABBREVLANGNAME
+        0x0004 | 0x1001 => Some("English"),                 // LOCALE_SNATIVELANGNAME / LOCALE_SENGLANGUAGE
+        0x0005 | 0x000A => Some("1"),                       // LOCALE_ICOUNTRY / LOCALE_IDEFAULTCOUNTRY
+        0x0006 | 0x0008 | 0x1002 => Some("United States"),  // LOCALE_SCOUNTRY / SNATIVECTRYNAME / SENGCOUNTRY
+        0x0007 => Some("USA"),                              // LOCALE_SABBREVCTRYNAME
+        0x000B => Some("437"),                              // LOCALE_IDEFAULTCODEPAGE
+        0x1004 => Some("1252"),                             // LOCALE_IDEFAULTANSICODEPAGE
+        0x1005 => Some("10000"),                            // LOCALE_IDEFAULTMACCODEPAGE
+        0x000C | 0x000F | 0x0017 => Some(","),              // LOCALE_SLIST / STHOUSAND / SMONTHOUSANDSEP
+        0x000D => Some("1"),                                // LOCALE_IMEASURE
+        0x000E | 0x0016 => Some("."),                       // LOCALE_SDECIMAL / SMONDECIMALSEP
+        0x0010 | 0x0018 => Some("3;0"),                     // LOCALE_SGROUPING / SMONGROUPING
+        0x0011 | 0x0019 => Some("2"),                       // LOCALE_IDIGITS / ICURRDIGITS
+        0x0012 | 0x0013 | 0x0025 => Some("1"),              // LOCALE_ILZERO / INEGNUMBER / ICENTURY
+        0x0014 => Some("$"),                                // LOCALE_SCURRENCY
+        0x0015 => Some("USD"),                              // LOCALE_SINTLSYMBOL
+        0x001B | 0x001C => Some("0"),                       // LOCALE_ICURRENCY / INEGCURR
+        0x001D => Some("/"),                                // LOCALE_SDATE
+        0x001E => Some(":"),                                // LOCALE_STIME
+        0x001F => Some("M/d/yyyy"),                         // LOCALE_SSHORTDATE
+        0x0020 => Some("dddd, MMMM d, yyyy"),               // LOCALE_SLONGDATE
+        0x1003 => Some("h:mm:ss tt"),                       // LOCALE_STIMEFORMAT
+        0x0021 | 0x0022 | 0x0023 | 0x0026 => Some("0"),     // LOCALE_IDATE / ILDATE / ITIME / ITLZERO
+        0x0028 => Some("AM"),                               // LOCALE_S1159
+        0x0029 => Some("PM"),                               // LOCALE_S2359
+        0x0050 => Some(""),                                 // LOCALE_SPOSITIVESIGN
+        0x0051 => Some("-"),                                // LOCALE_SNEGATIVESIGN
+        0x0059 => Some("en"),                               // LOCALE_SISO639LANGNAME
+        0x005A => Some("US"),                               // LOCALE_SISO3166CTRYNAME
+        0x005C => Some("en-US"),                            // LOCALE_SNAME
+        0x007A => Some("MMMM yyyy"),                        // LOCALE_SYEARMONTH
+        _ => None,
+    }
+}
+
+fn get_locale_info_a(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
+    let lctype = a[1] as u32;
+    let lp_data = a[2];
+    let cch_data = a[3] as u32 as i32;
+    if cch_data < 0 || (cch_data > 0 && lp_data == 0) {
+        return fail(p, ERROR_INVALID_PARAMETER, 0);
+    }
+    let Some(val) = locale_info_en_us(lctype) else {
+        return fail(p, ERROR_INVALID_FLAGS, 0);
+    };
+    if (lctype & 0x2000_0000) != 0 {
+        let num = match lctype & 0x0FFF_FFFF {
+            0x0001 | 0x0009 => 0x0409u32,
+            _ => match val.parse::<u32>() {
+                Ok(n) => n,
+                Err(_) => return fail(p, ERROR_INVALID_FLAGS, 0),
+            },
+        };
+        if cch_data == 0 {
+            return ok_clear(p, 4);
+        }
+        if (cch_data as usize) < 4 {
+            return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
+        }
+        copy_out(p, lp_data, &num.to_le_bytes())?;
+        return ok_clear(p, 4);
+    }
+    let needed = val.len() + 1;
+    if cch_data == 0 {
+        return ok_clear(p, needed as u64);
+    }
+    if (cch_data as usize) < needed {
+        return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
+    }
+    let mut buf = Vec::with_capacity(needed);
+    buf.extend_from_slice(val.as_bytes());
+    buf.push(0);
+    copy_out(p, lp_data, &buf)?;
+    ok_clear(p, needed as u64)
+}
+
+fn lookup_sid_account(sid: &[u8]) -> Option<(&'static str, &'static str, u32)> {
+    if sid.len() < 8 || sid[0] != 1 {
+        return None;
+    }
+    let sub_count = sid[1] as usize;
+    if sid.len() != 8 + sub_count * 4 {
+        return None;
+    }
+    let auth = &sid[2..8];
+    let sub = |i: usize| -> u32 {
+        let off = 8 + i * 4;
+        u32::from_le_bytes([sid[off], sid[off + 1], sid[off + 2], sid[off + 3]])
+    };
+    if auth == [0, 0, 0, 0, 0, 1] && sub_count == 1 && sub(0) == 0 {
+        return Some(("Everyone", "", 5));
+    }
+    if auth != [0, 0, 0, 0, 0, 5] {
+        return None;
+    }
+    match sub_count {
+        1 if sub(0) == 18 => Some(("SYSTEM", "NT AUTHORITY", 5)),
+        2 if sub(0) == 32 && sub(1) == 544 => Some(("Administrators", "BUILTIN", 4)),
+        2 if sub(0) == 32 && sub(1) == 545 => Some(("Users", "BUILTIN", 4)),
+        5 if sub(0) == 21 && sub(1) == 0x1122_3344 && sub(2) == 0x5566_7788 && sub(3) == 0x99aa_bbcc => {
+            Some(("user", "HKOS", 1))
+        }
+        _ => None,
+    }
+}
+
+fn lookup_account_sid_a(p: &Arc<Process>, f: &TrapFrame, a: [u64; 4]) -> Result<u64, i64> {
+    let sid_ptr = a[1];
+    let name_ptr = a[2];
+    let cch_name_ptr = a[3];
+    let domain_ptr = arg(p, f, 4)?;
+    let cch_domain_ptr = arg(p, f, 5)?;
+    let pe_use_ptr = arg(p, f, 6)?;
+    if sid_ptr == 0 || cch_name_ptr == 0 || cch_domain_ptr == 0 || pe_use_ptr == 0 {
+        return fail(p, ERROR_INVALID_PARAMETER, 0);
+    }
+    let sid = match read_guest_sid(p, sid_ptr) {
+        Ok(s) => s,
+        Err(e) => return fail(p, e, 0),
+    };
+    let Some((acct, dom, sid_use)) = lookup_sid_account(&sid) else {
+        return fail(p, ERROR_NONE_MAPPED, 0);
+    };
+    let cap_name = get32(p, cch_name_ptr)? as usize;
+    let cap_dom = get32(p, cch_domain_ptr)? as usize;
+    let need_name = acct.len() + 1;
+    let need_dom = dom.len() + 1;
+    if cap_name < need_name || cap_dom < need_dom || name_ptr == 0 || domain_ptr == 0 {
+        put32(p, cch_name_ptr, need_name as u32)?;
+        put32(p, cch_domain_ptr, need_dom as u32)?;
+        return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
+    }
+    let mut name_buf = Vec::with_capacity(need_name);
+    name_buf.extend_from_slice(acct.as_bytes());
+    name_buf.push(0);
+    copy_out(p, name_ptr, &name_buf)?;
+
+    let mut dom_buf = Vec::with_capacity(need_dom);
+    dom_buf.extend_from_slice(dom.as_bytes());
+    dom_buf.push(0);
+    copy_out(p, domain_ptr, &dom_buf)?;
+
+    put32(p, cch_name_ptr, acct.len() as u32)?;
+    put32(p, cch_domain_ptr, dom.len() as u32)?;
+    put32(p, pe_use_ptr, sid_use)?;
+    ok_clear(p, 1)
 }
 
 fn unimplemented(p: Arc<Process>, dll: &str, name: &str) -> Result<u64, i64> {
@@ -9529,5 +11008,209 @@ mod tests {
 
         assert!(msimg32_dims_valid(10, 20, 10, 20));
         assert!(!msimg32_dims_valid(-1, 20, 10, 20));
+    }
+
+    #[test]
+    fn wave17_gui_installer_dll_groups_and_exports_registered() {
+        for dll in ["comctl32", "oleaut32", "shell32", "comdlg32"] {
+            let with_ext = format!("{dll}.dll");
+            assert_eq!(group(&with_ext), Some(dll));
+            assert_eq!(module_group(module_handle(&with_ext).unwrap()), Some(dll));
+        }
+        for name in ["InitCommonControls", "InitCommonControlsEx", "ImageList_Create", "ImageList_Destroy"] {
+            assert!(implemented("comctl32", name), "missing comctl32!{name}");
+        }
+        for name in ["SysAllocString", "SysFreeString", "SysStringLen", "VariantInit", "VariantClear"] {
+            assert!(implemented("oleaut32", name), "missing oleaut32!{name}");
+        }
+        for name in ["ShellExecuteA", "ShellExecuteW", "SHGetFolderPathA", "SHGetFolderPathW", "DragAcceptFiles"] {
+            assert!(implemented("shell32", name), "missing shell32!{name}");
+        }
+        for name in ["GetOpenFileNameA", "GetOpenFileNameW", "GetSaveFileNameA", "GetSaveFileNameW"] {
+            assert!(implemented("comdlg32", name), "missing comdlg32!{name}");
+        }
+        assert_eq!(shell_folder_path(0x0005), "C:\\home\\user\\Documents");
+        assert_eq!(shell_folder_path(0x0024), "C:\\Windows");
+        assert_eq!(shell_folder_path(0x0026), "C:\\Program Files");
+    }
+
+    #[test]
+    fn wave17_dxgi_adapter_desc_and_com_vtable_iids() {
+        let desc = dxgi_adapter_desc_bytes(false);
+        assert_eq!(desc.len(), 304);
+        let units: Vec<u16> = desc[0..256]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|&u| u != 0)
+            .collect();
+        assert_eq!(String::from_utf16(&units).unwrap(), "HKOS Software/VirGL 3D Adapter");
+        assert_eq!(dxgi_adapter_desc_bytes(true).len(), 312);
+
+        assert!(com_supports_iid(ComVtableKind::DxgiFactory, &IID_IDXGIFACTORY));
+        assert!(com_supports_iid(ComVtableKind::DxgiFactory, &IID_IDXGIFACTORY1));
+        assert!(com_supports_iid(ComVtableKind::DxgiAdapter, &IID_IDXGIADAPTER));
+        assert!(com_supports_iid(ComVtableKind::DxgiAdapter, &IID_IDXGIADAPTER1));
+        assert!(com_supports_iid(ComVtableKind::D3d11Device, &IID_ID3D11DEVICE));
+        assert!(com_supports_iid(ComVtableKind::D3d11DeviceContext, &IID_ID3D11DEVICECONTEXT));
+        assert!(com_supports_iid(ComVtableKind::DxgiSwapChain, &IID_IDXGISWAPCHAIN));
+        assert!(!com_supports_iid(ComVtableKind::DxgiAdapter, &IID_ID3D11DEVICE));
+
+        let mut ad = hkos_kernel::vulkan_icd::DxgiD3dAdapter::new(
+            64, 64,
+            hkos_kernel::vulkan_icd::VkFormat::R8G8B8A8Unorm,
+            hkos_kernel::vulkan_icd::D3dFeatureLevel::Level11_0,
+        ).expect("vulkan_icd adapter");
+        assert!(ad.submit_clear_and_triangles([0.2, 0.4, 0.6, 1.0], &[]).is_ok());
+        assert!(ad.presented_framebuffer().is_some());
+    }
+
+    #[test]
+    fn wave17_clr_pe_metadata_and_execution() {
+        // Construct a synthetic laid-out PE32+ image buffer containing:
+        // - Method body at RVA 0x200: ldstr 0x70000001; call 0x0A000001; ldc.i4.s 42; ret
+        // - Metadata root ("BSJB") at RVA 0x300
+        // - CLR header at RVA 0x100
+        let mut mem = vec![0u8; 0x800];
+        let il: [u8; 13] = [
+            0x72, 0x01, 0x00, 0x00, 0x70, // ldstr 0x70000001
+            0x28, 0x01, 0x00, 0x00, 0x0A, // call 0x0A000001
+            0x1F, 42,                     // ldc.i4.s 42
+            0x2A,                         // ret
+        ];
+        mem[0x200] = ((il.len() as u8) << 2) | 0x02; // Tiny method header
+        mem[0x201..0x201 + il.len()].copy_from_slice(&il);
+
+        // Build streams
+        // #Strings: \0Main\0WriteLine\0Console\0System\0
+        let s_strings = b"\0Main\0WriteLine\0Console\0System\0";
+        // #US: \0 + len + UTF-16LE("Hello from HKOS CLR!") + 0x00
+        let msg = "Hello from HKOS CLR!";
+        let mut s_us = vec![0u8];
+        let mut msg_bytes: Vec<u8> = msg.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        msg_bytes.push(0);
+        s_us.push(msg_bytes.len() as u8);
+        s_us.extend_from_slice(&msg_bytes);
+        // #Blob: \0 + Main sig (0x00, 0x00, 0x01=VOID) + WriteLine(string) sig (0x00, 0x01, 0x01, 0x0E)
+        let s_blob: [u8; 10] = [0x00, 0x03, 0x00, 0x00, 0x01, 0x04, 0x00, 0x01, 0x01, 0x0E];
+        // #~ tables: TypeRef (0x01, 1 row), MethodDef (0x06, 1 row), MemberRef (0x0A, 1 row)
+        let mut s_tables = Vec::new();
+        s_tables.extend_from_slice(&0u32.to_le_bytes()); // Reserved
+        s_tables.push(2); // Major
+        s_tables.push(0); // Minor
+        s_tables.push(0); // HeapSizes (2-byte indices)
+        s_tables.push(1); // Reserved
+        let valid: u64 = (1 << 0x01) | (1 << 0x06) | (1 << 0x0A);
+        s_tables.extend_from_slice(&valid.to_le_bytes());
+        s_tables.extend_from_slice(&0u64.to_le_bytes()); // Sorted
+        s_tables.extend_from_slice(&1u32.to_le_bytes()); // TypeRef rows = 1
+        s_tables.extend_from_slice(&1u32.to_le_bytes()); // MethodDef rows = 1
+        s_tables.extend_from_slice(&1u32.to_le_bytes()); // MemberRef rows = 1
+        // TypeRef row 1: ResolutionScope(2)=0, Name(2)=16("Console"), Namespace(2)=24("System")
+        s_tables.extend_from_slice(&0u16.to_le_bytes());
+        s_tables.extend_from_slice(&16u16.to_le_bytes());
+        s_tables.extend_from_slice(&24u16.to_le_bytes());
+        // MethodDef row 1: RVA(4)=0x200, ImplFlags(2)=0, Flags(2)=0, Name(2)=1("Main"), Sig(2)=1, Param(2)=1
+        s_tables.extend_from_slice(&0x200u32.to_le_bytes());
+        s_tables.extend_from_slice(&0u16.to_le_bytes());
+        s_tables.extend_from_slice(&0u16.to_le_bytes());
+        s_tables.extend_from_slice(&1u16.to_le_bytes());
+        s_tables.extend_from_slice(&1u16.to_le_bytes());
+        s_tables.extend_from_slice(&1u16.to_le_bytes());
+        // MemberRef row 1: Class(2)=((1<<3)|1)=9 (TypeRef 1), Name(2)=6("WriteLine"), Sig(2)=5
+        s_tables.extend_from_slice(&9u16.to_le_bytes());
+        s_tables.extend_from_slice(&6u16.to_le_bytes());
+        s_tables.extend_from_slice(&5u16.to_le_bytes());
+
+        // Assemble BSJB metadata root at 0x300
+        let mut meta = Vec::new();
+        meta.extend_from_slice(&0x424A_5342u32.to_le_bytes()); // "BSJB"
+        meta.extend_from_slice(&1u16.to_le_bytes());
+        meta.extend_from_slice(&1u16.to_le_bytes());
+        meta.extend_from_slice(&0u32.to_le_bytes());
+        meta.extend_from_slice(&4u32.to_le_bytes()); // ver_len
+        meta.extend_from_slice(b"v4.0");
+        meta.extend_from_slice(&0u16.to_le_bytes()); // Flags
+        meta.extend_from_slice(&4u16.to_le_bytes()); // 4 streams
+        // Header size placeholder: 4 stream headers (#~\0\0=8+4, #Strings\0\0\0\0=8+12, #US\0=8+4, #Blob\0\0\0=8+8)
+        let hdr_end = meta.len() + (8 + 4) + (8 + 12) + (8 + 4) + (8 + 8);
+        let off_tables = hdr_end;
+        let off_strings = off_tables + s_tables.len();
+        let off_us = off_strings + s_strings.len();
+        let off_blob = off_us + s_us.len();
+        for (off, sz, name) in [
+            (off_tables, s_tables.len(), b"#~\0\0".as_slice()),
+            (off_strings, s_strings.len(), b"#Strings\0\0\0\0".as_slice()),
+            (off_us, s_us.len(), b"#US\0".as_slice()),
+            (off_blob, s_blob.len(), b"#Blob\0\0\0".as_slice()),
+        ] {
+            meta.extend_from_slice(&(off as u32).to_le_bytes());
+            meta.extend_from_slice(&(sz as u32).to_le_bytes());
+            meta.extend_from_slice(name);
+        }
+        meta.extend_from_slice(&s_tables);
+        meta.extend_from_slice(s_strings);
+        meta.extend_from_slice(&s_us);
+        meta.extend_from_slice(&s_blob);
+        mem[0x300..0x300 + meta.len()].copy_from_slice(&meta);
+
+        // CLR header at 0x100
+        mem[0x100..0x104].copy_from_slice(&72u32.to_le_bytes());
+        mem[0x104..0x106].copy_from_slice(&2u16.to_le_bytes());
+        mem[0x106..0x108].copy_from_slice(&5u16.to_le_bytes());
+        mem[0x108..0x10C].copy_from_slice(&0x300u32.to_le_bytes());
+        mem[0x10C..0x110].copy_from_slice(&(meta.len() as u32).to_le_bytes());
+        mem[0x114..0x118].copy_from_slice(&0x0600_0001u32.to_le_bytes()); // EntryPointToken
+
+        let clr = pe::parse_clr(&mem, (0x100, 72)).expect("valid clr header");
+        let (code, stdout) = execute_clr_pe(&mem, &clr).expect("clr execution");
+        assert_eq!(code, 42);
+        assert_eq!(stdout, vec![String::from("Hello from HKOS CLR!")]);
+    }
+
+    #[test]
+    fn rt_string_bundle_and_spi_layouts() {
+        let mut bundle = Vec::new();
+        bundle.extend_from_slice(&0u16.to_le_bytes()); // idx 0: empty
+        let hello: Vec<u16> = "Hello".encode_utf16().collect();
+        bundle.extend_from_slice(&(hello.len() as u16).to_le_bytes());
+        for u in &hello { bundle.extend_from_slice(&u.to_le_bytes()); }
+        bundle.extend_from_slice(&0u16.to_le_bytes()); // idx 2: empty
+        assert_eq!(rt_string_from_bundle(&bundle, 0), None);
+        assert_eq!(rt_string_from_bundle(&bundle, 1), Some((4, 5)));
+        assert_eq!(rt_string_from_bundle(&bundle, 2), None);
+        assert_eq!(rt_string_from_bundle(&bundle, 3), None);
+
+        let lf = build_logfont_w(-12);
+        assert_eq!(lf.len(), 92);
+        assert_eq!(i32::from_le_bytes(lf[0..4].try_into().unwrap()), -12);
+        assert_eq!(i32::from_le_bytes(lf[16..20].try_into().unwrap()), 400);
+        assert_eq!(u16::from_le_bytes(lf[28..30].try_into().unwrap()), 'S' as u16);
+
+        assert_eq!(build_nonclient_metrics_w(500).unwrap().len(), 500);
+        let ncm = build_nonclient_metrics_w(504).unwrap();
+        assert_eq!(ncm.len(), 504);
+        assert_eq!(u32::from_le_bytes(ncm[0..4].try_into().unwrap()), 504);
+        assert_eq!(i32::from_le_bytes(ncm[500..504].try_into().unwrap()), 4);
+        assert_eq!(build_nonclient_metrics_w(123), None);
+    }
+
+    #[test]
+    fn char_lower_locale_and_sid_lookup_helpers() {
+        assert_eq!(utf16_unit_to_lower('A' as u16), 'a' as u16);
+        assert_eq!(utf16_unit_to_lower('z' as u16), 'z' as u16);
+        assert_eq!(utf16_unit_to_lower(0x00C4), 0x00E4); // Ä -> ä
+
+        assert_eq!(locale_info_en_us(0x005C), Some("en-US"));
+        assert_eq!(locale_info_en_us(0x8000_005C), Some("en-US"));
+        assert_eq!(locale_info_en_us(0x1004), Some("1252"));
+        assert_eq!(locale_info_en_us(0x0001), Some("0409"));
+        assert_eq!(locale_info_en_us(0xFFFF), None);
+
+        let user_sid = token_user_sid(1000);
+        assert_eq!(lookup_sid_account(&user_sid), Some(("user", "HKOS", 1)));
+        let admin_sid = encode_sid([0, 0, 0, 0, 0, 5], &[32, 544]).unwrap();
+        assert_eq!(lookup_sid_account(&admin_sid), Some(("Administrators", "BUILTIN", 4)));
+        let unknown_sid = encode_sid([0, 0, 0, 0, 0, 5], &[99, 123]).unwrap();
+        assert_eq!(lookup_sid_account(&unknown_sid), None);
     }
 }

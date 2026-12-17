@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-17T18:36:50Z",
+  "generated_at": "2026-12-17T22:21:43Z",
   "node_count": 19,
   "edge_count": 17,
   "nodes": [
@@ -111,9 +111,9 @@
     {
       "id": "windows32-api",
       "inventory": "windows32-api.json",
-      "total_records": 236,
+      "total_records": 247,
       "verified": 0,
-      "partial": 236,
+      "partial": 247,
       "readiness": "PARTIAL"
     },
     {
@@ -135,9 +135,9 @@
     {
       "id": "windows64-api",
       "inventory": "windows64-api.json",
-      "total_records": 651,
+      "total_records": 700,
       "verified": 0,
-      "partial": 651,
+      "partial": 700,
       "readiness": "PARTIAL"
     },
     {
@@ -151,9 +151,9 @@
     {
       "id": "windows64-win32k",
       "inventory": "windows64-win32k.json",
-      "total_records": 162,
+      "total_records": 165,
       "verified": 0,
-      "partial": 162,
+      "partial": 165,
       "readiness": "PARTIAL"
     }
   ],

@@ -27,9 +27,9 @@ fn w(b:&[u8],o:usize)->Result<u32,i64>{Ok(u32::from_le_bytes(b.get(o..o.checked_
 fn put(b:&mut[u8],o:usize,v:u32)->Result<(),i64>{b.get_mut(o..o.checked_add(4).ok_or(BAD)?).ok_or(BAD)?.copy_from_slice(&v.to_le_bytes());Ok(())}
 fn name(b:&[u8],o:usize)->Result<&str,i64>{let s=b.get(o..).ok_or(BAD)?;let n=s.iter().take(256).position(|&x|x==0).ok_or(BAD)?;core::str::from_utf8(&s[..n]).map_err(|_|BAD)}
 pub fn is_pe32(b:&[u8])->bool{w(b,60).ok().is_some_and(|o|h(b,o as usize+24)==Ok(0x10b))}
-const APIS:[(&str,u16);297]=[("ExitProcess",4),("GetStdHandle",4),("WriteFile",20),("GetCurrentProcessId",0),("GetLastError",0),("SetLastError",4),("GetModuleHandleA",4),("Sleep",4),("GetCurrentThreadId",0),("GetCommandLineA",0),("VirtualAlloc",16),("VirtualFree",12),("GetProcessHeap",0),("HeapAlloc",12),("HeapFree",12),("HeapSize",12),("GetCurrentProcess",0),("GetCurrentThread",0),("TlsAlloc",0),("TlsFree",4),("TlsGetValue",4),("TlsSetValue",8),("HeapValidate",12),("GetProcessId",4),("VirtualProtect",16),("GetModuleHandleW",4),("CreateThread",24),("ExitThread",4),("WaitForSingleObject",8),("GetExitCodeThread",8),("CloseHandle",4),("GetThreadId",4),("FlsAlloc",4),("FlsFree",4),("FlsGetValue",4),("FlsSetValue",8),("DisableThreadLibraryCalls",4),("GetCommandLineW",0),("GetCurrentThreadStackLimits",8),("DuplicateHandle",28),("GetEnvironmentStringsW",0),("FreeEnvironmentStringsW",4),("GetStartupInfoW",4),("GetCurrentDirectoryW",8),("GetCurrentActCtx",4),("ActivateActCtx",8),("DeactivateActCtx",8),("CreateActCtxW",4),("AddRefActCtx",4),("ReleaseActCtx",4),("RaiseException",16),("RtlUnwind",16),("RtlGetLastNtStatus",0),("RtlSetLastWin32Error",4),("GetVersion",0),("GetVersionExW",4),("GetVersionExA",4),("IsWow64Process",8),("GetSystemInfo",4),("GetNativeSystemInfo",4),("GetModuleHandleExA",12),("GetModuleHandleExW",12),("GetFileAttributesA",4),("GetFileAttributesW",4),("GetFileAttributesExA",12),("GetFileAttributesExW",12),("GetDiskFreeSpaceExA",16),("GetDiskFreeSpaceExW",16),("GetDriveTypeA",4),("GetDriveTypeW",4),("FlushFileBuffers",4),("SetFilePointerEx",20),("GetTickCount64",0),("QueryPerformanceCounter",4),("QueryPerformanceFrequency",4),("GetEnvironmentVariableA",12),("GetEnvironmentVariableW",12),("GetTempPathA",8),("GetTempPathW",8),("CreateDirectoryA",8),("CreateDirectoryW",8),("DeleteFileA",4),("DeleteFileW",4),("MoveFileA",8),("MoveFileW",8),("InitializeCriticalSection",4),("EnterCriticalSection",4),("LeaveCriticalSection",4),("DeleteCriticalSection",4),("CreateEventA",16),("CreateEventW",16),("SetEvent",4),("ResetEvent",4),("RegOpenKeyExA",20),("RegOpenKeyExW",20),("RegQueryValueExA",24),("RegQueryValueExW",24),("RegSetValueExA",24),("RegSetValueExW",24),("RegCloseKey",4),("LoadLibraryA",4),("LoadLibraryW",4),("GetProcAddress",8),("FreeLibrary",4),("GetModuleFileNameA",12),("GetModuleFileNameW",12),("GetCurrentDirectoryA",8),("SetCurrentDirectoryA",4),("SetCurrentDirectoryW",4),("CreateMutexA",12),("CreateMutexW",12),("ReleaseMutex",4),("CreateSemaphoreA",16),("CreateSemaphoreW",16),("ReleaseSemaphore",12),("InterlockedIncrement",4),("InterlockedDecrement",4),("InterlockedExchange",8),("MessageBoxA",16),("MessageBoxW",16),("RegisterClassExA",4),("RegisterClassExW",4),("CreateWindowExA",48),("CreateWindowExW",48),("ShowWindow",8),("UpdateWindow",4),("DestroyWindow",4),("DefWindowProcA",16),("DefWindowProcW",16),("GetMessageA",16),("GetMessageW",16),("PeekMessageA",20),("PeekMessageW",20),("TranslateMessage",4),("DispatchMessageA",4),("DispatchMessageW",4),("PostQuitMessage",4),("BeginPaint",8),("EndPaint",8),("GetDC",4),("ReleaseDC",8),("FillRect",12),("TextOutA",20),("TextOutW",20),("GetSystemMetrics",4),("malloc",0),("free",0),("calloc",0),("realloc",0),("memcpy",0),("memset",0),("strlen",0),("strcmp",0),("puts",0),("exit",0),("WSAStartup",8),("WSACleanup",0),("WSAGetLastError",0),("socket",12),("closesocket",4),("connect",12),("send",16),("recv",16),("timeGetTime",0),("waveOutOpen",24),("waveOutWrite",12),("waveOutClose",4),("SHGetFolderPathA",20),("SHGetFolderPathW",20),("ShellExecuteA",24),("ShellExecuteW",24),("GetUserNameA",8),("GetUserNameW",8),("RegCreateKeyExA",36),("RegCreateKeyExW",36),("RegDeleteKeyA",8),("RegDeleteKeyW",8),("RegDeleteValueA",8),("RegDeleteValueW",8),("GetOpenFileNameA",4),("GetOpenFileNameW",4),("GetSaveFileNameA",4),("GetSaveFileNameW",4),("CoInitialize",4),("CoInitializeEx",8),("CoUninitialize",0),("CoTaskMemAlloc",4),("CoTaskMemFree",4),("CoCreateGuid",4),("BCryptGenRandom",16),("wglCreateContext",4),("wglMakeCurrent",8),("wglDeleteContext",4),("glGetString",4),("glGetError",0),("Wow64DisableWow64FsRedirection",4),("Wow64RevertWow64FsRedirection",4),("GetSystemWow64DirectoryA",8),("GetSystemWow64DirectoryW",8),("GetWindowRect",8),("GetClientRect",8),("InvalidateRect",12),("DrawTextA",20),("DrawTextW",20),("GetDlgItem",8),("SetDlgItemTextA",12),("EndDialog",8),("Wow64Transition",0),("NtQuerySystemInformation",16),("NtQueryInformationProcess",20),("NtClose",4),("NtAllocateVirtualMemory",24),("NtFreeVirtualMemory",16),("CreatePipe",16),("PeekNamedPipe",24),("InitializeSRWLock",4),("AcquireSRWLockExclusive",4),("ReleaseSRWLockExclusive",4),("OpenProcessToken",12),("GetTokenInformation",20),("AllocateAndInitializeSid",44),("FreeSid",4),("CheckTokenMembership",12),("CreateWaitableTimerW",12),("SetWaitableTimer",24),("CancelWaitableTimer",4),("CreateIoCompletionPort",16),("PostQueuedCompletionStatus",16),("GetQueuedCompletionStatus",20),("PathFileExistsA",4),("PathFileExistsW",4),("PathCombineA",12),("PathCombineW",12),("SHGetKnownFolderPath",16),("GetProcessMemoryInfo",12),("EnumProcesses",12),("GetModuleFileNameExA",16),("GetModuleFileNameExW",16),("GetAdaptersAddresses",20),("GetAdaptersInfo",8),("GetUserProfileDirectoryA",12),("GetUserProfileDirectoryW",12),("GetFileVersionInfoSizeA",8),("GetFileVersionInfoSizeW",8),("GetFileVersionInfoA",16),("GetFileVersionInfoW",16),("VerQueryValueA",16),("VerQueryValueW",16),("DwmIsCompositionEnabled",4),("DwmGetWindowAttribute",16),("DwmSetWindowAttribute",16),("DwmFlush",0),("IsThemeActive",0),("IsAppThemed",0),("OpenThemeData",8),("CloseThemeData",4),("SetWindowTheme",12),("GetUserNameExA",12),("GetUserNameExW",12),("SymInitialize",12),("SymCleanup",4),("SymSetOptions",4),("SymGetOptions",0),("SetUnhandledExceptionFilter",4),("AddVectoredExceptionHandler",8),("RemoveVectoredExceptionHandler",4),("MoveWindow",24),("SetWindowPos",28),("PostMessageA",16),("PostMessageW",16),("SendMessageA",16),("SendMessageW",16),("CreateCompatibleDC",4),("CreateCompatibleBitmap",12),("SelectObject",8),("BitBlt",36),("DeleteDC",4),("DeleteObject",4),("CreateSolidBrush",4),("SetTextColor",8),("SetBkMode",8),("AlphaBlend",44),("TransparentBlt",44),("GradientFill",24),("CallNtPowerInformation",20),("WinHttpOpen",20),("WinHttpCloseHandle",4),("InternetOpenA",20),("InternetOpenW",20),("InternetCloseHandle",4),("SetupDiGetClassDevsA",16),("SetupDiDestroyDeviceInfoList",4),("WTSFreeMemory",4),("CorExitProcess",4),("NtDelayExecution",8),("NtQueryPerformanceCounter",8),("NtYieldExecution",0)];
+const APIS:[(&str,u16);308]=[("ExitProcess",4),("GetStdHandle",4),("WriteFile",20),("GetCurrentProcessId",0),("GetLastError",0),("SetLastError",4),("GetModuleHandleA",4),("Sleep",4),("GetCurrentThreadId",0),("GetCommandLineA",0),("VirtualAlloc",16),("VirtualFree",12),("GetProcessHeap",0),("HeapAlloc",12),("HeapFree",12),("HeapSize",12),("GetCurrentProcess",0),("GetCurrentThread",0),("TlsAlloc",0),("TlsFree",4),("TlsGetValue",4),("TlsSetValue",8),("HeapValidate",12),("GetProcessId",4),("VirtualProtect",16),("GetModuleHandleW",4),("CreateThread",24),("ExitThread",4),("WaitForSingleObject",8),("GetExitCodeThread",8),("CloseHandle",4),("GetThreadId",4),("FlsAlloc",4),("FlsFree",4),("FlsGetValue",4),("FlsSetValue",8),("DisableThreadLibraryCalls",4),("GetCommandLineW",0),("GetCurrentThreadStackLimits",8),("DuplicateHandle",28),("GetEnvironmentStringsW",0),("FreeEnvironmentStringsW",4),("GetStartupInfoW",4),("GetCurrentDirectoryW",8),("GetCurrentActCtx",4),("ActivateActCtx",8),("DeactivateActCtx",8),("CreateActCtxW",4),("AddRefActCtx",4),("ReleaseActCtx",4),("RaiseException",16),("RtlUnwind",16),("RtlGetLastNtStatus",0),("RtlSetLastWin32Error",4),("GetVersion",0),("GetVersionExW",4),("GetVersionExA",4),("IsWow64Process",8),("GetSystemInfo",4),("GetNativeSystemInfo",4),("GetModuleHandleExA",12),("GetModuleHandleExW",12),("GetFileAttributesA",4),("GetFileAttributesW",4),("GetFileAttributesExA",12),("GetFileAttributesExW",12),("GetDiskFreeSpaceExA",16),("GetDiskFreeSpaceExW",16),("GetDriveTypeA",4),("GetDriveTypeW",4),("FlushFileBuffers",4),("SetFilePointerEx",20),("GetTickCount64",0),("QueryPerformanceCounter",4),("QueryPerformanceFrequency",4),("GetEnvironmentVariableA",12),("GetEnvironmentVariableW",12),("GetTempPathA",8),("GetTempPathW",8),("CreateDirectoryA",8),("CreateDirectoryW",8),("DeleteFileA",4),("DeleteFileW",4),("MoveFileA",8),("MoveFileW",8),("InitializeCriticalSection",4),("EnterCriticalSection",4),("LeaveCriticalSection",4),("DeleteCriticalSection",4),("CreateEventA",16),("CreateEventW",16),("SetEvent",4),("ResetEvent",4),("RegOpenKeyExA",20),("RegOpenKeyExW",20),("RegQueryValueExA",24),("RegQueryValueExW",24),("RegSetValueExA",24),("RegSetValueExW",24),("RegCloseKey",4),("LoadLibraryA",4),("LoadLibraryW",4),("GetProcAddress",8),("FreeLibrary",4),("GetModuleFileNameA",12),("GetModuleFileNameW",12),("GetCurrentDirectoryA",8),("SetCurrentDirectoryA",4),("SetCurrentDirectoryW",4),("CreateMutexA",12),("CreateMutexW",12),("ReleaseMutex",4),("CreateSemaphoreA",16),("CreateSemaphoreW",16),("ReleaseSemaphore",12),("InterlockedIncrement",4),("InterlockedDecrement",4),("InterlockedExchange",8),("MessageBoxA",16),("MessageBoxW",16),("RegisterClassExA",4),("RegisterClassExW",4),("CreateWindowExA",48),("CreateWindowExW",48),("ShowWindow",8),("UpdateWindow",4),("DestroyWindow",4),("DefWindowProcA",16),("DefWindowProcW",16),("GetMessageA",16),("GetMessageW",16),("PeekMessageA",20),("PeekMessageW",20),("TranslateMessage",4),("DispatchMessageA",4),("DispatchMessageW",4),("PostQuitMessage",4),("BeginPaint",8),("EndPaint",8),("GetDC",4),("ReleaseDC",8),("FillRect",12),("TextOutA",20),("TextOutW",20),("GetSystemMetrics",4),("malloc",0),("free",0),("calloc",0),("realloc",0),("memcpy",0),("memset",0),("strlen",0),("strcmp",0),("puts",0),("exit",0),("WSAStartup",8),("WSACleanup",0),("WSAGetLastError",0),("socket",12),("closesocket",4),("connect",12),("send",16),("recv",16),("timeGetTime",0),("waveOutOpen",24),("waveOutWrite",12),("waveOutClose",4),("SHGetFolderPathA",20),("SHGetFolderPathW",20),("ShellExecuteA",24),("ShellExecuteW",24),("GetUserNameA",8),("GetUserNameW",8),("RegCreateKeyExA",36),("RegCreateKeyExW",36),("RegDeleteKeyA",8),("RegDeleteKeyW",8),("RegDeleteValueA",8),("RegDeleteValueW",8),("GetOpenFileNameA",4),("GetOpenFileNameW",4),("GetSaveFileNameA",4),("GetSaveFileNameW",4),("CoInitialize",4),("CoInitializeEx",8),("CoUninitialize",0),("CoTaskMemAlloc",4),("CoTaskMemFree",4),("CoCreateGuid",4),("BCryptGenRandom",16),("wglCreateContext",4),("wglMakeCurrent",8),("wglDeleteContext",4),("glGetString",4),("glGetError",0),("Wow64DisableWow64FsRedirection",4),("Wow64RevertWow64FsRedirection",4),("GetSystemWow64DirectoryA",8),("GetSystemWow64DirectoryW",8),("GetWindowRect",8),("GetClientRect",8),("InvalidateRect",12),("DrawTextA",20),("DrawTextW",20),("GetDlgItem",8),("SetDlgItemTextA",12),("EndDialog",8),("Wow64Transition",0),("NtQuerySystemInformation",16),("NtQueryInformationProcess",20),("NtClose",4),("NtAllocateVirtualMemory",24),("NtFreeVirtualMemory",16),("CreatePipe",16),("PeekNamedPipe",24),("InitializeSRWLock",4),("AcquireSRWLockExclusive",4),("ReleaseSRWLockExclusive",4),("OpenProcessToken",12),("GetTokenInformation",20),("AllocateAndInitializeSid",44),("FreeSid",4),("CheckTokenMembership",12),("CreateWaitableTimerW",12),("SetWaitableTimer",24),("CancelWaitableTimer",4),("CreateIoCompletionPort",16),("PostQueuedCompletionStatus",16),("GetQueuedCompletionStatus",20),("PathFileExistsA",4),("PathFileExistsW",4),("PathCombineA",12),("PathCombineW",12),("SHGetKnownFolderPath",16),("GetProcessMemoryInfo",12),("EnumProcesses",12),("GetModuleFileNameExA",16),("GetModuleFileNameExW",16),("GetAdaptersAddresses",20),("GetAdaptersInfo",8),("GetUserProfileDirectoryA",12),("GetUserProfileDirectoryW",12),("GetFileVersionInfoSizeA",8),("GetFileVersionInfoSizeW",8),("GetFileVersionInfoA",16),("GetFileVersionInfoW",16),("VerQueryValueA",16),("VerQueryValueW",16),("DwmIsCompositionEnabled",4),("DwmGetWindowAttribute",16),("DwmSetWindowAttribute",16),("DwmFlush",0),("IsThemeActive",0),("IsAppThemed",0),("OpenThemeData",8),("CloseThemeData",4),("SetWindowTheme",12),("GetUserNameExA",12),("GetUserNameExW",12),("SymInitialize",12),("SymCleanup",4),("SymSetOptions",4),("SymGetOptions",0),("SetUnhandledExceptionFilter",4),("AddVectoredExceptionHandler",8),("RemoveVectoredExceptionHandler",4),("MoveWindow",24),("SetWindowPos",28),("PostMessageA",16),("PostMessageW",16),("SendMessageA",16),("SendMessageW",16),("CreateCompatibleDC",4),("CreateCompatibleBitmap",12),("SelectObject",8),("BitBlt",36),("DeleteDC",4),("DeleteObject",4),("CreateSolidBrush",4),("SetTextColor",8),("SetBkMode",8),("AlphaBlend",44),("TransparentBlt",44),("GradientFill",24),("CallNtPowerInformation",20),("WinHttpOpen",20),("WinHttpCloseHandle",4),("InternetOpenA",20),("InternetOpenW",20),("InternetCloseHandle",4),("SetupDiGetClassDevsA",16),("SetupDiDestroyDeviceInfoList",4),("WTSFreeMemory",4),("CorExitProcess",4),("NtDelayExecution",8),("NtQueryPerformanceCounter",8),("NtYieldExecution",0),("InitCommonControls",0),("InitCommonControlsEx",4),("SysAllocString",4),("SysFreeString",4),("SysStringLen",4),("VariantInit",4),("VariantClear",4),("DragAcceptFiles",8),("CreateDXGIFactory",8),("CreateDXGIFactory1",8),("D3D11CreateDevice",40)];
 fn is_ntdll_api(api:&str)->bool{matches!(api,"RtlUnwind"|"_RtlUnwind@16"|"RtlGetLastNtStatus"|"_RtlGetLastNtStatus@0"|"RtlSetLastWin32Error"|"_RtlSetLastWin32Error@4"|"Wow64Transition"|"_Wow64Transition@0"|"NtQuerySystemInformation"|"_NtQuerySystemInformation@16"|"NtQueryInformationProcess"|"_NtQueryInformationProcess@20"|"NtClose"|"_NtClose@4"|"NtAllocateVirtualMemory"|"_NtAllocateVirtualMemory@24"|"NtFreeVirtualMemory"|"_NtFreeVirtualMemory@16"|"NtDelayExecution"|"_NtDelayExecution@8"|"NtQueryPerformanceCounter"|"_NtQueryPerformanceCounter@8"|"NtYieldExecution"|"_NtYieldExecution@0")}
-fn is_builtin_dll(lib:&str)->bool{lib.eq_ignore_ascii_case("kernel32.dll")||lib.eq_ignore_ascii_case("ntdll.dll")||lib.eq_ignore_ascii_case("advapi32.dll")||lib.eq_ignore_ascii_case("user32.dll")||lib.eq_ignore_ascii_case("gdi32.dll")||lib.eq_ignore_ascii_case("msvcrt.dll")||lib.eq_ignore_ascii_case("ucrtbase.dll")||lib.eq_ignore_ascii_case("ws2_32.dll")||lib.eq_ignore_ascii_case("winmm.dll")||lib.eq_ignore_ascii_case("shell32.dll")||lib.eq_ignore_ascii_case("shlwapi.dll")||lib.eq_ignore_ascii_case("comdlg32.dll")||lib.eq_ignore_ascii_case("ole32.dll")||lib.eq_ignore_ascii_case("bcrypt.dll")||lib.eq_ignore_ascii_case("opengl32.dll")||lib.eq_ignore_ascii_case("psapi.dll")||lib.eq_ignore_ascii_case("iphlpapi.dll")||lib.eq_ignore_ascii_case("userenv.dll")||lib.eq_ignore_ascii_case("version.dll")||lib.eq_ignore_ascii_case("dwmapi.dll")||lib.eq_ignore_ascii_case("uxtheme.dll")||lib.eq_ignore_ascii_case("secur32.dll")||lib.eq_ignore_ascii_case("dbghelp.dll")||lib.eq_ignore_ascii_case("msimg32.dll")||lib.eq_ignore_ascii_case("powrprof.dll")||lib.eq_ignore_ascii_case("winhttp.dll")||lib.eq_ignore_ascii_case("wininet.dll")||lib.eq_ignore_ascii_case("setupapi.dll")||lib.eq_ignore_ascii_case("wtsapi32.dll")||lib.eq_ignore_ascii_case("mscoree.dll")}
+fn is_builtin_dll(lib:&str)->bool{lib.eq_ignore_ascii_case("kernel32.dll")||lib.eq_ignore_ascii_case("ntdll.dll")||lib.eq_ignore_ascii_case("advapi32.dll")||lib.eq_ignore_ascii_case("user32.dll")||lib.eq_ignore_ascii_case("gdi32.dll")||lib.eq_ignore_ascii_case("msvcrt.dll")||lib.eq_ignore_ascii_case("ucrtbase.dll")||lib.eq_ignore_ascii_case("ws2_32.dll")||lib.eq_ignore_ascii_case("winmm.dll")||lib.eq_ignore_ascii_case("shell32.dll")||lib.eq_ignore_ascii_case("shlwapi.dll")||lib.eq_ignore_ascii_case("comdlg32.dll")||lib.eq_ignore_ascii_case("comctl32.dll")||lib.eq_ignore_ascii_case("ole32.dll")||lib.eq_ignore_ascii_case("oleaut32.dll")||lib.eq_ignore_ascii_case("bcrypt.dll")||lib.eq_ignore_ascii_case("opengl32.dll")||lib.eq_ignore_ascii_case("dxgi.dll")||lib.eq_ignore_ascii_case("d3d11.dll")||lib.eq_ignore_ascii_case("psapi.dll")||lib.eq_ignore_ascii_case("iphlpapi.dll")||lib.eq_ignore_ascii_case("userenv.dll")||lib.eq_ignore_ascii_case("version.dll")||lib.eq_ignore_ascii_case("dwmapi.dll")||lib.eq_ignore_ascii_case("uxtheme.dll")||lib.eq_ignore_ascii_case("secur32.dll")||lib.eq_ignore_ascii_case("dbghelp.dll")||lib.eq_ignore_ascii_case("msimg32.dll")||lib.eq_ignore_ascii_case("powrprof.dll")||lib.eq_ignore_ascii_case("winhttp.dll")||lib.eq_ignore_ascii_case("wininet.dll")||lib.eq_ignore_ascii_case("setupapi.dll")||lib.eq_ignore_ascii_case("wtsapi32.dll")||lib.eq_ignore_ascii_case("mscoree.dll")}
 const fn api_offset(i:usize)->usize{if i<47{i*16}else{0xe000+(i-47)*16}}
 fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Result<(u32,u32),i64>{
  let p=w(b,60)? as usize; if w(b,p)?!=0x4550 || h(b,p+4)?!=0x14c || (h(b,p+22)?&0x2000!=0)!=dll{return Err(BAD)}
@@ -661,6 +661,16 @@ pub fn dispatch(f:&mut TrapFrame)->Result<u64,i64>{if f.cs!=crate::arch::gdt::US
 294=>nt_delay_execution(&p,arg(0)?,arg(1)?),
 295=>nt_query_performance_counter(&p,arg(0)?,arg(1)?),
 296=>nt_yield_execution(),
+297=>comctl32_init_common_controls(),
+298=>comctl32_init_common_controls_ex(&p,arg(0)?),
+299=>oleaut32_sys_alloc_string(&p,arg(0)?),
+300=>oleaut32_sys_free_string(&p,arg(0)?),
+301=>oleaut32_sys_string_len(&p,arg(0)?),
+302=>oleaut32_variant_init(&p,arg(0)?),
+303=>oleaut32_variant_clear(&p,arg(0)?),
+304=>shell_drag_accept_files(&p,arg(0)?,arg(1)?),
+305|306=>dxgi_create_factory(&p,arg(0)?,arg(1)?),
+307=>d3d11_create_device(&p,arg(0)?,arg(1)?,arg(2)?,arg(3)?,arg(4)?,arg(5)?,arg(6)?,arg(7)?,arg(8)?,arg(9)?),
 _=>return Err(-38)};if !p.space.lock().copy_out(teb+0x34,&sched::win_last_error().to_le_bytes()){return Err(-14)}Ok(val as u64)}
 
 // OSVERSIONINFO(A/W) and OSVERSIONINFOEX(A/W), sharing the PEB target.
@@ -4446,6 +4456,140 @@ fn nt_yield_execution()->u32 {
  0
 }
 
+fn validate_init_common_controls_ex(dw_size:u32)->bool {
+ dw_size==8
+}
+
+fn comctl32_init_common_controls()->u32 {
+ sched::set_win_last_error(0);
+ 0
+}
+
+fn comctl32_init_common_controls_ex(p:&process::Process,picce:u32)->u32 {
+ if picce==0{sched::set_win_last_error(87);return 0}
+ let mut b=[0u8;8];
+ if !p.space.lock().copy_in(picce as u64,&mut b){sched::set_win_last_error(998);return 0}
+ let dw_size=u32::from_le_bytes([b[0],b[1],b[2],b[3]]);
+ if !validate_init_common_controls_ex(dw_size){sched::set_win_last_error(87);return 0}
+ sched::set_win_last_error(0);
+ 1
+}
+
+fn bstr_alloc_bytes(unit_len:usize)->Option<(u32,u32)> {
+ let byte_len=u32::try_from(unit_len.checked_mul(2)?).ok()?;
+ let total=byte_len.checked_add(6)?;
+ Some((byte_len,total))
+}
+
+fn oleaut32_sys_alloc_string(p:&process::Process,psz:u32)->u32 {
+ if psz==0{return 0}
+ let mut units=Vec::new();
+ {
+  let mut sp=p.space.lock();
+  for i in 0..65536u64 {
+   let mut b=[0u8;2];
+   if !sp.copy_in(psz as u64+i*2,&mut b){return 0}
+   let v=u16::from_le_bytes(b);
+   if v==0{break}
+   units.push(v);
+  }
+ }
+ let Some((byte_len,total))=bstr_alloc_bytes(units.len()) else{return 0};
+ let base=allocate(p,total,PROT_R|PROT_W,true);
+ if base==0{return 0}
+ let mut raw=Vec::with_capacity(total as usize);
+ raw.extend_from_slice(&byte_len.to_le_bytes());
+ for u in units{raw.extend_from_slice(&u.to_le_bytes());}
+ raw.extend_from_slice(&[0,0]);
+ if !p.space.lock().copy_out(base as u64,&raw){
+  release(p,base,true);
+  return 0;
+ }
+ base.wrapping_add(4)
+}
+
+fn oleaut32_sys_free_string(p:&process::Process,bstr:u32)->u32 {
+ if let Some(base)=bstr.checked_sub(4) {
+  if bstr!=0{release(p,base,true);}
+ }
+ 0
+}
+
+fn oleaut32_sys_string_len(p:&process::Process,bstr:u32)->u32 {
+ let Some(base)=bstr.checked_sub(4) else{return 0};
+ if bstr==0{return 0}
+ let mut b=[0u8;4];
+ if !p.space.lock().copy_in(base as u64,&mut b){return 0}
+ u32::from_le_bytes(b)/2
+}
+
+fn oleaut32_variant_init(p:&process::Process,pvarg:u32)->u32 {
+ if pvarg==0{sched::set_win_last_error(87);return 0}
+ let zeros=[0u8;16];
+ if !p.space.lock().copy_out(pvarg as u64,&zeros){sched::set_win_last_error(998);return 0}
+ sched::set_win_last_error(0);
+ 0
+}
+
+fn variant_bstr_ptr(buf:&[u8;16])->Option<u32> {
+ let vt=u16::from_le_bytes([buf[0],buf[1]]);
+ if vt==8 {
+  let ptr=u32::from_le_bytes([buf[8],buf[9],buf[10],buf[11]]);
+  if ptr!=0{return Some(ptr)}
+ }
+ None
+}
+
+fn oleaut32_variant_clear(p:&process::Process,pvarg:u32)->u32 {
+ if pvarg==0{return 0x8007_0057}
+ let mut buf=[0u8;16];
+ if !p.space.lock().copy_in(pvarg as u64,&mut buf){return 0x8000_4003}
+ if let Some(bstr)=variant_bstr_ptr(&buf) {
+  oleaut32_sys_free_string(p,bstr);
+ }
+ let zeros=[0u8;16];
+ if !p.space.lock().copy_out(pvarg as u64,&zeros){return 0x8000_4003}
+ 0
+}
+
+fn shell_drag_accept_files(p:&process::Process,hwnd:u32,_accept:u32)->u32 {
+ if hwnd==0||!p.windows32.lock().as_ref().is_some_and(|st|st.gui.wins.contains_key(&(hwnd as u64))) {
+  sched::set_win_last_error(1400);
+ } else {
+  sched::set_win_last_error(0);
+ }
+ 0
+}
+
+fn dxgi_create_factory(p:&process::Process,riid:u32,pp_factory:u32)->u32 {
+ if riid==0||pp_factory==0{return 0x8007_0057}
+ let mut iid=[0u8;16];
+ if !p.space.lock().copy_in(riid as u64,&mut iid){return 0x8000_4003}
+ if !p.space.lock().copy_out(pp_factory as u64,&0u32.to_le_bytes()){return 0x8000_4003}
+ 0x887A_0004
+}
+
+#[allow(clippy::too_many_arguments)]
+fn d3d11_create_device(
+ p:&process::Process,
+ _adapter:u32,
+ _driver_type:u32,
+ _software:u32,
+ _flags:u32,
+ p_feature_levels:u32,
+ feature_levels:u32,
+ sdk_version:u32,
+ pp_device:u32,
+ p_feature_level:u32,
+ pp_immediate_context:u32,
+)->u32 {
+ if pp_device!=0&&!p.space.lock().copy_out(pp_device as u64,&0u32.to_le_bytes()){return 0x8000_4003}
+ if pp_immediate_context!=0&&!p.space.lock().copy_out(pp_immediate_context as u64,&0u32.to_le_bytes()){return 0x8000_4003}
+ if p_feature_level!=0&&!p.space.lock().copy_out(p_feature_level as u64,&0u32.to_le_bytes()){return 0x8000_4003}
+ if sdk_version==0||(feature_levels!=0&&p_feature_levels==0){return 0x8007_0057}
+ 0x887A_0004
+}
+
 #[cfg(test)]
 mod tests {
  use super::*;
@@ -4469,7 +4613,7 @@ mod tests {
    ("glGetString", 4),
    ("glGetError", 0),
   ];
-  assert_eq!(APIS.len(), 297);
+  assert_eq!(APIS.len(), 308);
   for (name, pop) in expected {
    let slot = APIS.iter().position(|a| a.0 == name && a.1 == pop);
    assert!(slot.is_some(), "missing or mismatched API {}@{}", name, pop);
@@ -4527,7 +4671,7 @@ mod tests {
    ("AcquireSRWLockExclusive", 4),
    ("ReleaseSRWLockExclusive", 4),
   ];
-  assert_eq!(APIS.len(), 297);
+  assert_eq!(APIS.len(), 308);
   for (name, pop) in expected {
    let slot = APIS.iter().position(|a| a.0 == name && a.1 == pop);
    assert!(slot.is_some(), "missing or mismatched API {}@{}", name, pop);
@@ -4586,7 +4730,7 @@ mod tests {
    ("PathCombineW", 12),
    ("SHGetKnownFolderPath", 16),
   ];
-  assert_eq!(APIS.len(), 297);
+  assert_eq!(APIS.len(), 308);
   for (name, pop) in expected {
    let slot = APIS.iter().position(|a| a.0 == name && a.1 == pop);
    assert!(slot.is_some(), "missing or mismatched API {}@{}", name, pop);
@@ -4638,7 +4782,7 @@ mod tests {
    ("VerQueryValueA", 16),
    ("VerQueryValueW", 16),
   ];
-  assert_eq!(APIS.len(), 297);
+  assert_eq!(APIS.len(), 308);
   for (name, pop) in expected {
    let slot = APIS.iter().position(|a| a.0 == name && a.1 == pop);
    assert!(slot.is_some(), "missing or mismatched API {}@{}", name, pop);
@@ -4705,7 +4849,7 @@ mod tests {
    ("SymSetOptions", 4),
    ("SymGetOptions", 0),
   ];
-  assert_eq!(APIS.len(), 297);
+  assert_eq!(APIS.len(), 308);
   for (name, pop) in expected {
    let slot = APIS.iter().position(|a| a.0 == name && a.1 == pop);
    assert!(slot.is_some(), "missing or mismatched API {}@{}", name, pop);
@@ -4744,7 +4888,7 @@ mod tests {
    ("SetTextColor", 8),
    ("SetBkMode", 8),
   ];
-  assert_eq!(APIS.len(), 297);
+  assert_eq!(APIS.len(), 308);
   for (name, pop) in expected {
    let slot = APIS.iter().position(|a| a.0 == name && a.1 == pop);
    assert!(slot.is_some(), "missing or mismatched API {}@{}", name, pop);
@@ -4817,7 +4961,7 @@ mod tests {
    ("NtQueryPerformanceCounter", 8),
    ("NtYieldExecution", 0),
   ];
-  assert_eq!(APIS.len(), 297);
+  assert_eq!(APIS.len(), 308);
   for (name, pop) in expected {
    let slot = APIS.iter().position(|a| a.0 == name && a.1 == pop);
    assert!(slot.is_some(), "missing or mismatched API {}@{}", name, pop);
@@ -4853,5 +4997,62 @@ mod tests {
   transparent_blt_pixels(&mut dst2, 2, 1, 0, 0, 2, 1, &src2, 2, 1, 0, 0, 2, 1, 0x00FF_00FF);
   assert_eq!(dst2[0], 0x0044_5566);
   assert_eq!(dst2[1], 0x0011_2233);
+ }
+
+ #[test]
+ fn wave17_gui_dx_clr_api_table() {
+  for dll in [
+   "comctl32.dll",
+   "COMCTL32.DLL",
+   "oleaut32.dll",
+   "OLEAUT32.DLL",
+   "shell32.dll",
+   "SHELL32.DLL",
+   "dxgi.dll",
+   "DXGI.DLL",
+   "d3d11.dll",
+   "D3D11.DLL",
+  ] {
+   assert!(is_builtin_dll(dll), "missing builtin dll: {}", dll);
+  }
+  let expected = [
+   ("InitCommonControls", 0u16),
+   ("InitCommonControlsEx", 4),
+   ("SysAllocString", 4),
+   ("SysFreeString", 4),
+   ("SysStringLen", 4),
+   ("VariantInit", 4),
+   ("VariantClear", 4),
+   ("ShellExecuteA", 24),
+   ("ShellExecuteW", 24),
+   ("SHGetFolderPathA", 20),
+   ("SHGetFolderPathW", 20),
+   ("DragAcceptFiles", 8),
+   ("CreateDXGIFactory", 8),
+   ("CreateDXGIFactory1", 8),
+   ("D3D11CreateDevice", 40),
+  ];
+  assert_eq!(APIS.len(), 308);
+  for (name, pop) in expected {
+   let slot = APIS.iter().position(|a| a.0 == name && a.1 == pop);
+   assert!(slot.is_some(), "missing or mismatched API {}@{}", name, pop);
+  }
+  assert!(api_offset(APIS.len() - 1) + 16 <= 0xff00);
+ }
+
+ #[test]
+ fn wave17_comctl_and_oleaut_helpers() {
+  assert!(validate_init_common_controls_ex(8));
+  assert!(!validate_init_common_controls_ex(0));
+  assert!(!validate_init_common_controls_ex(4));
+
+  assert_eq!(bstr_alloc_bytes(0), Some((0, 6)));
+  assert_eq!(bstr_alloc_bytes(5), Some((10, 16)));
+
+  let mut var = [0u8; 16];
+  assert_eq!(variant_bstr_ptr(&var), None);
+  var[0..2].copy_from_slice(&8u16.to_le_bytes());
+  var[8..12].copy_from_slice(&0x2000_0004u32.to_le_bytes());
+  assert_eq!(variant_bstr_ptr(&var), Some(0x2000_0004));
  }
 }

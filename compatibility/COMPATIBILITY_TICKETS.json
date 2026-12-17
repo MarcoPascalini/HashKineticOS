@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-17T18:36:49Z",
+  "generated_at": "2026-12-17T22:21:42Z",
   "ticket_count": 27,
   "tickets": [
     {
@@ -12,9 +12,9 @@
       "status": "OPEN",
       "total_gap_records": 79,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 58,
+        "PROTOTYPE_ONLY": 13,
         "BLOCKED_EXTERNAL": 8,
-        "PROTOTYPE_ONLY": 13
+        "IMPLEMENTED_PARTIAL": 58
       },
       "implementation_files": [
         "kernel/src/pure/dx_compat.rs",
@@ -46,9 +46,9 @@
       "status": "OPEN",
       "total_gap_records": 102,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 39,
+        "PROTOTYPE_ONLY": 61,
         "BLOCKED_EXTERNAL": 2,
-        "PROTOTYPE_ONLY": 61
+        "IMPLEMENTED_PARTIAL": 39
       },
       "implementation_files": [
         "kernel/src/pure/clr_runtime.rs",
@@ -79,8 +79,8 @@
       "status": "OPEN",
       "total_gap_records": 33,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 14,
-        "PROTOTYPE_ONLY": 19
+        "PROTOTYPE_ONLY": 19,
+        "IMPLEMENTED_PARTIAL": 14
       },
       "implementation_files": [
         "kernel/src/pure/drv_linux_kpi.rs",
@@ -173,8 +173,8 @@
       "status": "OPEN",
       "total_gap_records": 53,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 17,
-        "PROTOTYPE_ONLY": 36
+        "PROTOTYPE_ONLY": 36,
+        "IMPLEMENTED_PARTIAL": 17
       },
       "implementation_files": [
         "kernel/src/linux_proc.rs",
@@ -207,8 +207,8 @@
       "status": "OPEN",
       "total_gap_records": 231,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 230,
-        "UNIMPLEMENTED": 1
+        "UNIMPLEMENTED": 1,
+        "IMPLEMENTED_PARTIAL": 230
       },
       "implementation_files": [
         "kernel/src/linux.rs"
@@ -330,8 +330,8 @@
       "status": "OPEN",
       "total_gap_records": 39,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 29,
-        "PROTOTYPE_ONLY": 10
+        "PROTOTYPE_ONLY": 10,
+        "IMPLEMENTED_PARTIAL": 29
       },
       "implementation_files": [
         "kernel/src/pure/drv_wdm.rs",
@@ -422,9 +422,9 @@
       "architecture": "x86",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 236,
+      "total_gap_records": 247,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 236
+        "IMPLEMENTED_PARTIAL": 247
       },
       "implementation_files": [
         "kernel/src/windows32.rs"
@@ -513,9 +513,9 @@
       "architecture": "x86_64",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 651,
+      "total_gap_records": 700,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 651
+        "IMPLEMENTED_PARTIAL": 700
       },
       "implementation_files": [
         "kernel/src/pure/win_fmt.rs",
@@ -526,12 +526,12 @@
       "sample_symbols": [
         "avrt!AvRevertMmThreadCharacteristics [IMPLEMENTED_PARTIAL]",
         "avrt!AvSetMmThreadCharacteristicsW [IMPLEMENTED_PARTIAL]",
-        "crypt32!CertCloseStore [IMPLEMENTED_PARTIAL]",
-        "crypt32!CertOpenSystemStoreA [IMPLEMENTED_PARTIAL]",
-        "crypt32!CertOpenSystemStoreW [IMPLEMENTED_PARTIAL]",
-        "crypt32!CryptProtectData [IMPLEMENTED_PARTIAL]",
-        "crypt32!CryptUnprotectData [IMPLEMENTED_PARTIAL]",
-        "d3d11!D3D11CreateDevice [IMPLEMENTED_PARTIAL]"
+        "comctl32!ImageList_Create [IMPLEMENTED_PARTIAL]",
+        "comctl32!ImageList_Destroy [IMPLEMENTED_PARTIAL]",
+        "comctl32!InitCommonControls [IMPLEMENTED_PARTIAL]",
+        "comctl32!InitCommonControlsEx [IMPLEMENTED_PARTIAL]",
+        "comdlg32!GetOpenFileNameA [IMPLEMENTED_PARTIAL]",
+        "comdlg32!GetOpenFileNameW [IMPLEMENTED_PARTIAL]"
       ],
       "acceptance_criteria": [
         "Pass ABI and semantic behavior tests in QEMU (not host-only unit tests)",
@@ -577,9 +577,9 @@
       "architecture": "x86_64",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 162,
+      "total_gap_records": 165,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 162
+        "IMPLEMENTED_PARTIAL": 165
       },
       "implementation_files": [
         "kernel/src/pure/win32_gui.rs",
