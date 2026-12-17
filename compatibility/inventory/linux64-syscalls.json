@@ -2178,11 +2178,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_73",
+    "id": "LINUX64_SYS_73_FLOCK",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_73",
+    "symbol": "flock",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -2190,7 +2190,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(73)"
+      "linux::dispatch64(73:flock)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -3036,11 +3036,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_221",
+    "id": "LINUX64_SYS_221_FADVISE64",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_221",
+    "symbol": "fadvise64",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -3048,7 +3048,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(221)"
+      "linux::dispatch64(221:fadvise64)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -3300,6 +3300,270 @@
     "real_world_verified": false
   },
   {
+    "id": "LINUX64_SYS_188_SETXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "setxattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(188:setxattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_189_LSETXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "lsetxattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(189:lsetxattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_190_FSETXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "fsetxattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(190:fsetxattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_191_GETXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "getxattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(191:getxattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_192_LGETXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "lgetxattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(192:lgetxattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_193_FGETXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "fgetxattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(193:fgetxattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_194_LISTXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "listxattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(194:listxattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_195_LLISTXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "llistxattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(195:llistxattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_196_FLISTXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "flistxattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(196:flistxattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_197_REMOVEXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "removexattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(197:removexattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_198_LREMOVEXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "lremovexattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(198:lremovexattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_199_FREMOVEXATTR",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "fremovexattr",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(199:fremovexattr)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "LINUX64_SYS_235",
     "platform": "linux",
     "architecture": "x86_64",
@@ -3322,11 +3586,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_285",
+    "id": "LINUX64_SYS_285_FALLOCATE",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_285",
+    "symbol": "fallocate",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -3334,7 +3598,7 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(285)"
+      "linux::dispatch64(285:fallocate)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

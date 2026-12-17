@@ -1,10 +1,10 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-17T01:52:09.0551943Z",
+  "generated_at": "2026-12-17T03:30:01.1145847Z",
   "target_dir": "target/compat-abi",
   "status": "PASSED",
   "totals": {
-    "passed": 83,
+    "passed": 85,
     "failed": 0,
     "ignored": 0,
     "suites_run": 8,
@@ -66,7 +66,7 @@
       "filter": "abi_verify::",
       "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib abi_verify:: --target-dir target/compat-abi",
       "exit_code": 0,
-      "passed": 14,
+      "passed": 16,
       "failed": 0,
       "ignored": 0,
       "status": "PASSED"

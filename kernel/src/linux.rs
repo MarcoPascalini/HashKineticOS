@@ -13,7 +13,7 @@ use alloc::{string::String, sync::Arc, vec, vec::Vec};
 use core::sync::atomic::{AtomicBool, Ordering};
 use hkos_kernel::linux_abi::{self as abi, at};
 
-const EACCES: i64 = -13; const EXDEV: i64 = -18; const ENOTTY: i64 = -25; const ESPIPE: i64 = -29; const ERANGE: i64 = -34; const ENODEV: i64 = -19;
+const E2BIG: i64 = -7; const EACCES: i64 = -13; const EXDEV: i64 = -18; const ENODEV: i64 = -19; const ENOTTY: i64 = -25; const ESPIPE: i64 = -29; const ERANGE: i64 = -34; const ENODATA: i64 = -61;
 const RESOLVE_NO_SYMLINKS: u64 = 0x04; const RESOLVE_BENEATH: u64 = 0x08; const RESOLVE_IN_ROOT: u64 = 0x10;
 const AT_FDCWD: i64 = -100; const AT_EMPTY_PATH: u64 = 0x1000;
 const STACK_SIZE: u64 = 8 << 20;
@@ -68,6 +68,79 @@ const SECCOMP_GET_NOTIF_SIZES: u64 = 3;
 const SECCOMP_RET_KILL_PROCESS: u32 = 0x8000_0000;
 const SECCOMP_RET_KILL_THREAD: u32 = 0x0000_0000;
 const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
+const XATTR_CREATE: u32 = 1;
+const XATTR_REPLACE: u32 = 2;
+const XATTR_NAME_MAX: usize = 255;
+const XATTR_SIZE_MAX: usize = 65536;
+const XATTR_LIST_MAX: usize = 65536;
+const FALLOC_FL_KEEP_SIZE: u64 = 1;
+const LOCK_SH: u32 = 1;
+const LOCK_EX: u32 = 2;
+const LOCK_NB: u32 = 4;
+const LOCK_UN: u32 = 8;
+
+struct XattrStore {
+    inodes: alloc::collections::BTreeMap<u64, alloc::collections::BTreeMap<String, Vec<u8>>>,
+}
+
+impl XattrStore {
+    const fn new() -> Self {
+        Self { inodes: alloc::collections::BTreeMap::new() }
+    }
+
+    fn validate_name(name: &str) -> Result<(), i64> {
+        if name.is_empty() { return Err(EINVAL); }
+        if name.len() > XATTR_NAME_MAX { return Err(ERANGE); }
+        Ok(())
+    }
+
+    fn set(&mut self, ino: u64, name: &str, value: Vec<u8>, flags: u32) -> Result<(), i64> {
+        Self::validate_name(name)?;
+        if flags & !(XATTR_CREATE | XATTR_REPLACE) != 0 || flags == (XATTR_CREATE | XATTR_REPLACE) {
+            return Err(EINVAL);
+        }
+        if value.len() > XATTR_SIZE_MAX { return Err(E2BIG); }
+        let map = self.inodes.entry(ino).or_default();
+        let exists = map.contains_key(name);
+        if flags & XATTR_CREATE != 0 && exists { return Err(EEXIST); }
+        if flags & XATTR_REPLACE != 0 && !exists { return Err(ENODATA); }
+        if !exists {
+            let list_len: usize = map.keys().map(|k| k.len() + 1).sum();
+            if list_len.saturating_add(name.len() + 1) > XATTR_LIST_MAX {
+                if map.is_empty() { self.inodes.remove(&ino); }
+                return Err(E2BIG);
+            }
+        }
+        map.insert(String::from(name), value);
+        Ok(())
+    }
+
+    fn get(&self, ino: u64, name: &str) -> Result<Vec<u8>, i64> {
+        Self::validate_name(name)?;
+        self.inodes.get(&ino).and_then(|m| m.get(name)).cloned().ok_or(ENODATA)
+    }
+
+    fn list(&self, ino: u64) -> Vec<u8> {
+        let mut out = Vec::new();
+        if let Some(m) = self.inodes.get(&ino) {
+            for k in m.keys() {
+                out.extend_from_slice(k.as_bytes());
+                out.push(0);
+            }
+        }
+        out
+    }
+
+    fn remove(&mut self, ino: u64, name: &str) -> Result<(), i64> {
+        Self::validate_name(name)?;
+        let Some(m) = self.inodes.get_mut(&ino) else { return Err(ENODATA); };
+        if m.remove(name).is_none() { return Err(ENODATA); }
+        if m.is_empty() { self.inodes.remove(&ino); }
+        Ok(())
+    }
+}
+
+static XATTRS: crate::sync::SpinLock<XattrStore> = crate::sync::SpinLock::new(XattrStore::new());
 impl State { fn cloexec(&mut self, fd: u64, on: bool) { if fd < 256 { let (w, b) = ((fd / 64) as usize, 1u64 << (fd % 64)); if on { self.cloexec[w] |= b } else { self.cloexec[w] &= !b } } } }
 
 // ---- Pipes -------------------------------------------------------------------------------------
@@ -423,10 +496,10 @@ pub fn spawn32(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Resul
 fn translate_i386_syscall(nr: u32) -> Option<u64> {
     Some(match nr {
         1 => 60, 3 => 0, 4 => 1, 6 => 3, 11 => 59, 20 => 39, 24 => 102, 41 => 32, 42 => 22,
-        47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 158 => 24, 168 => 7,
+        47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 143 => 73, 158 => 24, 168 => 7,
         172 => 157,
         199 => 102, 200 => 104, 201 => 107, 202 => 108, 220 => 217, 221 => 72,
-        224 => 186, 238 => 200, 252 => 231, 258 => 218, 270 => 234,
+        224 => 186, 226..=237 => (nr - 38) as u64, 238 => 200, 252 => 231, 258 => 218, 270 => 234,
         291 => 253, 292 => 254, 293 => 255, 295 => 257,
         322 => 283, 323 => 284, 327 => 289, 328 => 290, 331 => 293, 332 => 294,
         337 => 299, 345 => 307,
@@ -497,6 +570,14 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
             let p = process::current().ok_or(-3)?;
             return futex_impl(&p, a0, a1, a2, a3, a4, a5, true);
         }
+        250 => { // fadvise64(fd, offset_lo, offset_hi, len, advice)
+            let p = process::current().ok_or(-3)?;
+            return fadvise64_impl(&p, a0, (a2 << 32) | a1, a3, a4);
+        }
+        272 => { // fadvise64_64(fd, offset_lo, offset_hi, len_lo, len_hi, advice)
+            let p = process::current().ok_or(-3)?;
+            return fadvise64_impl(&p, a0, (a2 << 32) | a1, (a4 << 32) | a3, a5);
+        }
         243 => { // set_thread_area(struct user_desc *u_info)
             let p = process::current().ok_or(-3)?;
             let b = copy_in(&p, a0, 16)?;
@@ -521,6 +602,10 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
             b[4..8].copy_from_slice(&((ns % 1_000_000_000) as u32).to_le_bytes());
             copy_out(&p, a1, &b)?;
             return Ok(0);
+        }
+        324 => { // fallocate(fd, mode, offset_lo, offset_hi, len_lo, len_hi)
+            let p = process::current().ok_or(-3)?;
+            return fallocate_impl(&p, a0, a1, (a3 << 32) | a2, (a5 << 32) | a4);
         }
         325 => { // timerfd_settime (32-bit itimerspec)
             if a1 & !(1 | 2) != 0 { return Err(EINVAL); }
@@ -1456,14 +1541,13 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let h = p.handles.lock().get(a0 as u32 as u64, 0).map_err(|_| EBADF)?;
             let Object::File(file) = h.obj else { return Err(EINVAL); };
             let op = a1 as u32;
-            if op & !0xf != 0 { return Err(EINVAL); }
+            let (_cmd, nonblock) = validate_flock_op(op)?;
             let owner_id = Arc::as_ptr(&file) as u64;
-            let nonblock = op & 4 != 0;
             loop {
                 match fs::flock_op(&file.node, owner_id, op) {
                     Ok(()) => return Ok(0),
                     Err(e) if e == EAGAIN && !nonblock => {
-                        if sched::pending_signals() != 0 { return Err(-4); }
+                        if interrupted() { return Err(EINTR); }
                         sched::yield_now();
                     }
                     Err(e) => return Err(e),
@@ -1639,12 +1723,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let mut b = vec![0u8; a1.min(4096) as usize]; crate::random::fill(&mut b).map_err(|_| EAGAIN)?; copy_out(&p, a0, &b)?; Ok(b.len() as u64)
         }
         334 => Err(ENOSYS), // rseq: glibc continues without it
-        221 => { // fadvise64: validate the descriptor and advice before accepting a hint.
-            if a1 > i64::MAX as u64 || a2 > i64::MAX as u64 || a3 > 5 { return Err(EINVAL); }
-            let h = p.handles.lock().get(a0, 0).map_err(|_| EBADF)?;
-            if !matches!(h.obj, Object::File(_)) { return Err(ESPIPE); }
-            Ok(0)
-        }
+        221 => fadvise64_impl(&p, a0, a1, a2, a3), // fadvise64(fd, offset, len, advice)
         92 | 94 => { // chown / lchown
             let path = if n == 92 { path_at(&p, AT_FDCWD as u64, a0)? } else { path_at_nofollow(&p, AT_FDCWD as u64, a0)? };
             let node = lookup_node(&p, &path)?;
@@ -1692,9 +1771,54 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         }
         152 => Ok(0), // munlockall
         162 => persist_sync(), // sync
-        188..=190 => Err(-95), // setxattr / lsetxattr / fsetxattr: EOPNOTSUPP
-        191..=193 | 197..=199 => Err(-61), // getxattr / lgetxattr / fgetxattr / removexattr*: ENODATA
-        194..=196 => Ok(0), // listxattr / llistxattr / flistxattr
+        188 => { // setxattr(path, name, value, size, flags)
+            let node = xattr_node_path(&p, a0, true)?;
+            setxattr_impl(&p, &node, a1, a2, a3, a4 as u32)
+        }
+        189 => { // lsetxattr(path, name, value, size, flags)
+            let node = xattr_node_path(&p, a0, false)?;
+            setxattr_impl(&p, &node, a1, a2, a3, a4 as u32)
+        }
+        190 => { // fsetxattr(fd, name, value, size, flags)
+            let node = xattr_node_fd(&p, a0)?;
+            setxattr_impl(&p, &node, a1, a2, a3, a4 as u32)
+        }
+        191 => { // getxattr(path, name, value, size)
+            let node = xattr_node_path(&p, a0, true)?;
+            getxattr_impl(&p, &node, a1, a2, a3)
+        }
+        192 => { // lgetxattr(path, name, value, size)
+            let node = xattr_node_path(&p, a0, false)?;
+            getxattr_impl(&p, &node, a1, a2, a3)
+        }
+        193 => { // fgetxattr(fd, name, value, size)
+            let node = xattr_node_fd(&p, a0)?;
+            getxattr_impl(&p, &node, a1, a2, a3)
+        }
+        194 => { // listxattr(path, list, size)
+            let node = xattr_node_path(&p, a0, true)?;
+            listxattr_impl(&p, &node, a1, a2)
+        }
+        195 => { // llistxattr(path, list, size)
+            let node = xattr_node_path(&p, a0, false)?;
+            listxattr_impl(&p, &node, a1, a2)
+        }
+        196 => { // flistxattr(fd, list, size)
+            let node = xattr_node_fd(&p, a0)?;
+            listxattr_impl(&p, &node, a1, a2)
+        }
+        197 => { // removexattr(path, name)
+            let node = xattr_node_path(&p, a0, true)?;
+            removexattr_impl(&p, &node, a1)
+        }
+        198 => { // lremovexattr(path, name)
+            let node = xattr_node_path(&p, a0, false)?;
+            removexattr_impl(&p, &node, a1)
+        }
+        199 => { // fremovexattr(fd, name)
+            let node = xattr_node_fd(&p, a0)?;
+            removexattr_impl(&p, &node, a1)
+        }
         235 => { // utimes(filename, times)
             let path = path_at(&p, AT_FDCWD as u64, a0)?;
             let node = lookup_node(&p, &path)?;
@@ -1713,15 +1837,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             fs::DIRTY.fetch_add(1, Ordering::Relaxed);
             Ok(0)
         }
-        285 => { // fallocate(fd, mode, offset, len)
-            if a1 != 0 { return Err(-95); } // EOPNOTSUPP
-            if a2 > i64::MAX as u64 || a3 == 0 || a3 > i64::MAX as u64 { return Err(EINVAL); }
-            let new_end = a2.checked_add(a3).filter(|v| *v <= (1u64 << 34)).ok_or(-27i64)?;
-            let h = p.handles.lock().get(a0 as u32 as u64, RIGHT_WRITE).map_err(|_| EBADF)?;
-            let Object::File(f) = h.obj else { return Err(ESPIPE) };
-            if new_end as usize > f.node.size() { f.set_len(new_end as usize).map_err(|e| e.errno())?; }
-            Ok(0)
-        }
+        285 => fallocate_impl(&p, a0, a1, a2, a3), // fallocate(fd, mode, offset, len)
         295 | 296 => { // preadv / pwritev
             if a2 > 1024 || a3 > i64::MAX as u64 { return Err(EINVAL); }
             let right = if n == 296 { RIGHT_WRITE } else { RIGHT_READ };
@@ -2746,6 +2862,101 @@ fn release_file_flock(h: Handle) {
     }
 }
 
+fn validate_flock_op(op: u32) -> Result<(u32, bool), i64> {
+    if op & !(LOCK_SH | LOCK_EX | LOCK_NB | LOCK_UN) != 0 { return Err(EINVAL); }
+    let cmd = op & !LOCK_NB;
+    if !matches!(cmd, LOCK_SH | LOCK_EX | LOCK_UN) { return Err(EINVAL); }
+    Ok((cmd, op & LOCK_NB != 0))
+}
+
+fn fadvise64_validate(offset: u64, len: u64, advice: u64) -> Result<(), i64> {
+    if offset > i64::MAX as u64 || len > i64::MAX as u64 || advice > 5 { return Err(EINVAL); }
+    Ok(())
+}
+
+fn fadvise64_impl(p: &Process, fd: u64, offset: u64, len: u64, advice: u64) -> Result<u64, i64> {
+    fadvise64_validate(offset, len, advice)?;
+    let h = p.handles.lock().get(fd as u32 as u64, 0).map_err(|_| EBADF)?;
+    if !matches!(h.obj, Object::File(_)) { return Err(ESPIPE); }
+    Ok(0)
+}
+
+fn fallocate_validate(mode: u64, offset: u64, len: u64) -> Result<(bool, u64), i64> {
+    if mode != 0 && mode != FALLOC_FL_KEEP_SIZE { return Err(EOPNOTSUPP); }
+    if offset > i64::MAX as u64 || len == 0 || len > i64::MAX as u64 { return Err(EINVAL); }
+    let new_end = offset.checked_add(len).filter(|v| *v <= (1u64 << 34)).ok_or(-27i64)?;
+    Ok((mode == FALLOC_FL_KEEP_SIZE, new_end))
+}
+
+fn fallocate_impl(p: &Process, fd: u64, mode: u64, offset: u64, len: u64) -> Result<u64, i64> {
+    let (keep_size, new_end) = fallocate_validate(mode, offset, len)?;
+    let h = p.handles.lock().get(fd as u32 as u64, RIGHT_WRITE).map_err(|_| EBADF)?;
+    let Object::File(f) = h.obj else { return Err(ESPIPE); };
+    if !f.writable { return Err(EBADF); }
+    if f.node.is_dir() { return Err(ENODEV); }
+    if !keep_size && new_end as usize > f.node.size() {
+        f.set_len(new_end as usize).map_err(|e| e.errno())?;
+    }
+    Ok(0)
+}
+
+fn xattr_node_path(p: &Process, path_ptr: u64, follow: bool) -> Result<Arc<fs::Node>, i64> {
+    let path = if follow { path_at(p, AT_FDCWD as u64, path_ptr)? } else { path_at_nofollow(p, AT_FDCWD as u64, path_ptr)? };
+    lookup_node(p, &path)
+}
+
+fn xattr_node_fd(p: &Process, fd: u64) -> Result<Arc<fs::Node>, i64> {
+    let h = p.handles.lock().get(fd as u32 as u64, 0).map_err(|_| EBADF)?;
+    let Object::File(file) = h.obj else { return Err(EOPNOTSUPP); };
+    Ok(file.node.clone())
+}
+
+fn setxattr_impl(p: &Process, node: &Arc<fs::Node>, name_ptr: u64, val_ptr: u64, size: u64, flags: u32) -> Result<u64, i64> {
+    let name = user_cstr(p, name_ptr)?;
+    XattrStore::validate_name(&name)?;
+    if flags & !(XATTR_CREATE | XATTR_REPLACE) != 0 || flags == (XATTR_CREATE | XATTR_REPLACE) {
+        return Err(EINVAL);
+    }
+    if size > XATTR_SIZE_MAX as u64 { return Err(E2BIG); }
+    if node.readonly { return Err(EPERM); }
+    if p.uid != 0 && p.uid != node.uid { return Err(EPERM); }
+    let val = if size == 0 {
+        Vec::new()
+    } else {
+        if val_ptr == 0 { return Err(EFAULT); }
+        copy_in(p, val_ptr, size)?
+    };
+    XATTRS.lock().set(node_ino(node), &name, val, flags)?;
+    Ok(0)
+}
+
+fn getxattr_impl(p: &Process, node: &Arc<fs::Node>, name_ptr: u64, val_ptr: u64, size: u64) -> Result<u64, i64> {
+    let name = user_cstr(p, name_ptr)?;
+    let val = XATTRS.lock().get(node_ino(node), &name)?;
+    if size == 0 { return Ok(val.len() as u64); }
+    if val_ptr == 0 { return Err(EFAULT); }
+    if val.len() as u64 > size { return Err(ERANGE); }
+    if !val.is_empty() { copy_out(p, val_ptr, &val)?; }
+    Ok(val.len() as u64)
+}
+
+fn listxattr_impl(p: &Process, node: &Arc<fs::Node>, list_ptr: u64, size: u64) -> Result<u64, i64> {
+    let buf = XATTRS.lock().list(node_ino(node));
+    if size == 0 { return Ok(buf.len() as u64); }
+    if list_ptr == 0 { return Err(EFAULT); }
+    if buf.len() as u64 > size { return Err(ERANGE); }
+    if !buf.is_empty() { copy_out(p, list_ptr, &buf)?; }
+    Ok(buf.len() as u64)
+}
+
+fn removexattr_impl(p: &Process, node: &Arc<fs::Node>, name_ptr: u64) -> Result<u64, i64> {
+    let name = user_cstr(p, name_ptr)?;
+    if node.readonly { return Err(EPERM); }
+    if p.uid != 0 && p.uid != node.uid { return Err(EPERM); }
+    XATTRS.lock().remove(node_ino(node), &name)?;
+    Ok(0)
+}
+
 fn persist_sync() -> Result<u64, i64> {
     if !crate::fs::persist::mounted() { return Ok(0); }
     crate::fs::persist::sync().map(|_| 0).map_err(|e| {
@@ -3762,6 +3973,107 @@ mod tests {
         assert_eq!(seccomp_op(&mut st, SECCOMP_SET_MODE_STRICT, 0, 1, None), Err(EINVAL));
         assert_eq!(seccomp_op(&mut st, SECCOMP_SET_MODE_STRICT, 0, 0, None), Ok(0));
         assert_eq!(st.seccomp_mode, 1);
+    }
+
+    #[test]
+    fn dispatch32_maps_wave13_xattr_and_flock() {
+        assert_eq!(translate_i386_syscall(143), Some(73)); // flock
+        for (i386_nr, x64_nr) in (226..=237).zip(188..=199) {
+            assert_eq!(translate_i386_syscall(i386_nr), Some(x64_nr));
+        }
+    }
+
+    #[test]
+    fn xattr_store_crud_flags_and_bounds() {
+        let mut store = XattrStore::new();
+        let ino = 42;
+
+        // Missing attribute / empty store returns ENODATA, list is empty.
+        assert_eq!(store.get(ino, "user.missing"), Err(ENODATA));
+        assert_eq!(store.remove(ino, "user.missing"), Err(ENODATA));
+        assert!(store.list(ino).is_empty());
+
+        // Invalid names & flags & oversized value.
+        assert_eq!(store.set(ino, "", b"v".to_vec(), 0), Err(EINVAL));
+        let too_long_name = "a".repeat(XATTR_NAME_MAX + 1);
+        assert_eq!(store.set(ino, &too_long_name, b"v".to_vec(), 0), Err(ERANGE));
+        assert_eq!(store.set(ino, "user.k", b"v".to_vec(), XATTR_CREATE | XATTR_REPLACE), Err(EINVAL));
+        assert_eq!(store.set(ino, "user.k", b"v".to_vec(), 0x80), Err(EINVAL));
+        assert_eq!(store.set(ino, "user.k", vec![0u8; XATTR_SIZE_MAX + 1], 0), Err(E2BIG));
+
+        // XATTR_REPLACE on missing fails with ENODATA.
+        assert_eq!(store.set(ino, "user.k", b"v1".to_vec(), XATTR_REPLACE), Err(ENODATA));
+
+        // XATTR_CREATE succeeds, duplicate XATTR_CREATE fails with EEXIST.
+        assert_eq!(store.set(ino, "user.k", b"v1".to_vec(), XATTR_CREATE), Ok(()));
+        assert_eq!(store.set(ino, "user.k", b"v2".to_vec(), XATTR_CREATE), Err(EEXIST));
+
+        // XATTR_REPLACE updates existing.
+        assert_eq!(store.set(ino, "user.k", b"v2".to_vec(), XATTR_REPLACE), Ok(()));
+        assert_eq!(store.get(ino, "user.k"), Ok(b"v2".to_vec()));
+
+        // Second attribute & NUL-separated list.
+        assert_eq!(store.set(ino, "user.a", b"va".to_vec(), 0), Ok(()));
+        assert_eq!(store.list(ino), b"user.a\0user.k\0".to_vec());
+
+        // Remove cleans up; second remove returns ENODATA.
+        assert_eq!(store.remove(ino, "user.a"), Ok(()));
+        assert_eq!(store.remove(ino, "user.a"), Err(ENODATA));
+        assert_eq!(store.list(ino), b"user.k\0".to_vec());
+        assert_eq!(store.remove(ino, "user.k"), Ok(()));
+        assert!(store.list(ino).is_empty());
+    }
+
+    #[test]
+    fn flock_validation_and_per_inode_locking() {
+        assert_eq!(validate_flock_op(0), Err(EINVAL));
+        assert_eq!(validate_flock_op(LOCK_NB), Err(EINVAL));
+        assert_eq!(validate_flock_op(LOCK_SH | LOCK_EX), Err(EINVAL));
+        assert_eq!(validate_flock_op(0x10 | LOCK_SH), Err(EINVAL));
+        assert_eq!(validate_flock_op(LOCK_SH), Ok((LOCK_SH, false)));
+        assert_eq!(validate_flock_op(LOCK_EX | LOCK_NB), Ok((LOCK_EX, true)));
+        assert_eq!(validate_flock_op(LOCK_UN), Ok((LOCK_UN, false)));
+
+        let node1 = fs::memory_file(Vec::new(), 0o644);
+        let node2 = fs::memory_file(Vec::new(), 0o644);
+        let o1 = 0x1001u64;
+        let o2 = 0x1002u64;
+
+        // Shared locks coexist; exclusive lock conflicts with other shared lock.
+        assert_eq!(fs::flock_op(&node1, o1, LOCK_SH | LOCK_NB), Ok(()));
+        assert_eq!(fs::flock_op(&node1, o2, LOCK_SH | LOCK_NB), Ok(()));
+        assert_eq!(fs::flock_op(&node1, o2, LOCK_EX | LOCK_NB), Err(EAGAIN));
+
+        // Different inode is independent.
+        assert_eq!(fs::flock_op(&node2, o2, LOCK_EX | LOCK_NB), Ok(()));
+
+        // Releasing o1 allows o2 to upgrade to LOCK_EX.
+        assert_eq!(fs::flock_op(&node1, o1, LOCK_UN), Ok(()));
+        assert_eq!(fs::flock_op(&node1, o2, LOCK_EX | LOCK_NB), Ok(()));
+        assert_eq!(fs::flock_op(&node1, o1, LOCK_SH | LOCK_NB), Err(EAGAIN));
+
+        // Release owner cleans up across all inodes.
+        fs::flock_release_owner(o2);
+        assert_eq!(fs::flock_op(&node1, o1, LOCK_EX | LOCK_NB), Ok(()));
+        assert_eq!(fs::flock_op(&node2, o1, LOCK_EX | LOCK_NB), Ok(()));
+        fs::flock_release_owner(o1);
+    }
+
+    #[test]
+    fn fallocate_and_fadvise64_validation() {
+        assert_eq!(fallocate_validate(0, 0, 4096), Ok((false, 4096)));
+        assert_eq!(fallocate_validate(FALLOC_FL_KEEP_SIZE, 1024, 2048), Ok((true, 3072)));
+        assert_eq!(fallocate_validate(2, 0, 4096), Err(EOPNOTSUPP));
+        assert_eq!(fallocate_validate(0, 0, 0), Err(EINVAL));
+        assert_eq!(fallocate_validate(0, u64::MAX, 1), Err(EINVAL));
+        assert_eq!(fallocate_validate(0, 1u64 << 34, 1), Err(-27));
+
+        for advice in 0..=5 {
+            assert_eq!(fadvise64_validate(0, 4096, advice), Ok(()));
+        }
+        assert_eq!(fadvise64_validate(0, 4096, 6), Err(EINVAL));
+        assert_eq!(fadvise64_validate(u64::MAX, 4096, 0), Err(EINVAL));
+        assert_eq!(fadvise64_validate(0, u64::MAX, 0), Err(EINVAL));
     }
 }
 

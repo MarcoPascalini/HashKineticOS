@@ -154,6 +154,50 @@
     "real_world_verified": false
   },
   {
+    "id": "LINUX32_SYS_250_FADVISE64",
+    "platform": "linux",
+    "architecture": "x86",
+    "module": "linux_i386",
+    "symbol": "fadvise64",
+    "symbol_type": "linux_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch32(250)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX32_SYS_272_FADVISE64_64",
+    "platform": "linux",
+    "architecture": "x86",
+    "module": "linux_i386",
+    "symbol": "fadvise64_64",
+    "symbol_type": "linux_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch32(272)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "LINUX32_SYS_243_SET_THREAD_AREA",
     "platform": "linux",
     "architecture": "x86",
@@ -189,6 +233,28 @@
     ],
     "implementation_symbols": [
       "linux::dispatch32(265)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX32_SYS_324_FALLOCATE",
+    "platform": "linux",
+    "architecture": "x86",
+    "module": "linux_i386",
+    "symbol": "fallocate",
+    "symbol_type": "linux_syscall",
+    "priority": "P1",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch32(324)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

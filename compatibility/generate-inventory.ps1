@@ -233,6 +233,10 @@ $advapi32Wave12Syms = @(
     'OpenProcessToken', 'OpenThreadToken', 'GetTokenInformation', 'CheckTokenMembership',
     'AllocateAndInitializeSid', 'FreeSid', 'EqualSid', 'GetLengthSid', 'CopySid'
 )
+$iphlpapiSyms = @('GetAdaptersAddresses', 'GetAdaptersInfo', 'GetBestInterface', 'GetNetworkParams')
+$userenvSyms = @('GetUserProfileDirectoryA', 'GetUserProfileDirectoryW', 'CreateEnvironmentBlock', 'DestroyEnvironmentBlock')
+$psapiSyms = @('GetProcessMemoryInfo', 'EnumProcesses', 'EnumProcessModules', 'GetModuleFileNameExA', 'GetModuleFileNameExW', 'GetModuleBaseNameA', 'GetModuleBaseNameW')
+$crypt32Syms = @('CryptProtectData', 'CryptUnprotectData', 'CertOpenSystemStoreA', 'CertOpenSystemStoreW', 'CertCloseStore')
 
 # Also scan kernel/src/windows.rs match arms for implemented COM / WinRT / NT symbols not yet in windows_exports.rs
 foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
@@ -341,6 +345,34 @@ foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
             -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows.rs') `
             -ImplementationSymbols @("windows::$sym")))
+    } elseif (($iphlpapiSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_iphlpapi_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'iphlpapi' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($userenvSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_userenv_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'userenv' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($psapiSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_psapi_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'psapi' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($crypt32Syms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_crypt32_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'crypt32' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
     }
 }
 
@@ -418,6 +450,14 @@ foreach ($m in $win32ApiMatches) {
             'shlwapi'
         } elseif ($advapi32Wave12Syms -contains $sym) {
             'advapi32'
+        } elseif ($psapiSyms -contains $sym) {
+            'psapi'
+        } elseif ($iphlpapiSyms -contains $sym) {
+            'iphlpapi'
+        } elseif ($userenvSyms -contains $sym) {
+            'userenv'
+        } elseif ($crypt32Syms -contains $sym) {
+            'crypt32'
         } elseif ($comdlg32Syms -contains $sym) {
             'comdlg32'
         } elseif ($winExportsBySym.ContainsKey($sym)) {
@@ -578,10 +618,25 @@ if ($d32Start -lt 0 -or $d32End -lt 0 -or $d64Start -lt 0 -or $d64End -lt 0) {
 }
 
 $linux32NamedSyscalls = @{
+    '143' = 'flock'
     '172' = 'prctl'
     '224' = 'gettid'
+    '226' = 'setxattr'
+    '227' = 'lsetxattr'
+    '228' = 'fsetxattr'
+    '229' = 'getxattr'
+    '230' = 'lgetxattr'
+    '231' = 'fgetxattr'
+    '232' = 'listxattr'
+    '233' = 'llistxattr'
+    '234' = 'flistxattr'
+    '235' = 'removexattr'
+    '236' = 'lremovexattr'
+    '237' = 'fremovexattr'
     '238' = 'tkill'
+    '250' = 'fadvise64'
     '270' = 'tgkill'
+    '324' = 'fallocate'
     '337' = 'recvmmsg'
     '345' = 'sendmmsg'
     '354' = 'seccomp'
@@ -599,10 +654,25 @@ $linux32NamedSyscalls = @{
     '437' = 'openat2'
 }
 $linux64NamedSyscalls = @{
+    '73'  = 'flock'
     '157' = 'prctl'
     '186' = 'gettid'
+    '188' = 'setxattr'
+    '189' = 'lsetxattr'
+    '190' = 'fsetxattr'
+    '191' = 'getxattr'
+    '192' = 'lgetxattr'
+    '193' = 'fgetxattr'
+    '194' = 'listxattr'
+    '195' = 'llistxattr'
+    '196' = 'flistxattr'
+    '197' = 'removexattr'
+    '198' = 'lremovexattr'
+    '199' = 'fremovexattr'
     '200' = 'tkill'
+    '221' = 'fadvise64'
     '234' = 'tgkill'
+    '285' = 'fallocate'
     '299' = 'recvmmsg'
     '307' = 'sendmmsg'
     '317' = 'seccomp'
@@ -649,8 +719,18 @@ $linux64 = New-Object System.Collections.Generic.List[object]
 $seen64 = @{}
 for ($i = $d64Start; $i -lt $d64End; $i++) {
     $ln = $linuxLines[$i]
-    if ($ln -match '^\s*(\d+(?:\s*\|\s*\d+)*)\s*=>') {
-        $nums = $Matches[1] -split '\|' | ForEach-Object { $_.Trim() }
+    if ($ln -match '^\s*(\d+(?:\.\.=\d+)?(?:\s*\|\s*\d+(?:\.\.=\d+)?)*)\s*=>') {
+        $parts = $Matches[1] -split '\|' | ForEach-Object { $_.Trim() }
+        $nums = @()
+        foreach ($part in $parts) {
+            if ($part -match '^(\d+)\.\.=(\d+)$') {
+                $startNr = [int]$Matches[1]
+                $endNr = [int]$Matches[2]
+                for ($k = $startNr; $k -le $endNr; $k++) { $nums += [string]$k }
+            } else {
+                $nums += $part
+            }
+        }
         foreach ($nr in $nums) {
             if (-not $seen64.ContainsKey($nr)) {
                 $seen64[$nr] = $true
@@ -667,8 +747,18 @@ for ($i = $d64Start; $i -lt $d64End; $i++) {
     }
 }
 foreach ($ln in $linuxNetLines) {
-    if ($ln -match '^\s*(\d+(?:\s*\|\s*\d+)*)\s*=>') {
-        $nums = $Matches[1] -split '\|' | ForEach-Object { $_.Trim() }
+    if ($ln -match '^\s*(\d+(?:\.\.=\d+)?(?:\s*\|\s*\d+(?:\.\.=\d+)?)*)\s*=>') {
+        $parts = $Matches[1] -split '\|' | ForEach-Object { $_.Trim() }
+        $nums = @()
+        foreach ($part in $parts) {
+            if ($part -match '^(\d+)\.\.=(\d+)$') {
+                $startNr = [int]$Matches[1]
+                $endNr = [int]$Matches[2]
+                for ($k = $startNr; $k -le $endNr; $k++) { $nums += [string]$k }
+            } else {
+                $nums += $part
+            }
+        }
         foreach ($nr in $nums) {
             if (-not $seen64.ContainsKey($nr)) {
                 $seen64[$nr] = $true

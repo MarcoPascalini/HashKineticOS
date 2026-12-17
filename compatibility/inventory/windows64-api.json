@@ -1,5 +1,120 @@
 [
   {
+    "id": "WIN64_CRYPT32_CERTCLOSESTORE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "crypt32",
+    "symbol": "CertCloseStore",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CertCloseStore"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_CRYPT32_CERTOPENSYSTEMSTOREA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "crypt32",
+    "symbol": "CertOpenSystemStoreA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CertOpenSystemStoreA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_CRYPT32_CERTOPENSYSTEMSTOREW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "crypt32",
+    "symbol": "CertOpenSystemStoreW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CertOpenSystemStoreW"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_CRYPT32_CRYPTPROTECTDATA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "crypt32",
+    "symbol": "CryptProtectData",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CryptProtectData"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_CRYPT32_CRYPTUNPROTECTDATA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "crypt32",
+    "symbol": "CryptUnprotectData",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CryptUnprotectData"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "WIN64_D3D11_D3D11CREATEDEVICE",
     "platform": "windows",
     "architecture": "x86_64",
@@ -106,6 +221,98 @@
     ],
     "implementation_symbols": [
       "windows::CreateDXGIFactory2"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_IPHLPAPI_GETADAPTERSADDRESSES",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iphlpapi",
+    "symbol": "GetAdaptersAddresses",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetAdaptersAddresses"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_IPHLPAPI_GETADAPTERSINFO",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iphlpapi",
+    "symbol": "GetAdaptersInfo",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetAdaptersInfo"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_IPHLPAPI_GETBESTINTERFACE",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iphlpapi",
+    "symbol": "GetBestInterface",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetBestInterface"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_IPHLPAPI_GETNETWORKPARAMS",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "iphlpapi",
+    "symbol": "GetNetworkParams",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetNetworkParams"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -12388,6 +12595,259 @@
     ],
     "implementation_symbols": [
       "windows::wglMakeCurrent"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_PSAPI_ENUMPROCESSMODULES",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "psapi",
+    "symbol": "EnumProcessModules",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::EnumProcessModules"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_PSAPI_ENUMPROCESSES",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "psapi",
+    "symbol": "EnumProcesses",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::EnumProcesses"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_PSAPI_GETMODULEBASENAMEA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "psapi",
+    "symbol": "GetModuleBaseNameA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetModuleBaseNameA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_PSAPI_GETMODULEBASENAMEW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "psapi",
+    "symbol": "GetModuleBaseNameW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetModuleBaseNameW"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_PSAPI_GETMODULEFILENAMEEXA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "psapi",
+    "symbol": "GetModuleFileNameExA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetModuleFileNameExA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_PSAPI_GETMODULEFILENAMEEXW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "psapi",
+    "symbol": "GetModuleFileNameExW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetModuleFileNameExW"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_PSAPI_GETPROCESSMEMORYINFO",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "psapi",
+    "symbol": "GetProcessMemoryInfo",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetProcessMemoryInfo"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_USERENV_CREATEENVIRONMENTBLOCK",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "userenv",
+    "symbol": "CreateEnvironmentBlock",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::CreateEnvironmentBlock"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_USERENV_DESTROYENVIRONMENTBLOCK",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "userenv",
+    "symbol": "DestroyEnvironmentBlock",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::DestroyEnvironmentBlock"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_USERENV_GETUSERPROFILEDIRECTORYA",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "userenv",
+    "symbol": "GetUserProfileDirectoryA",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetUserProfileDirectoryA"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "WIN64_USERENV_GETUSERPROFILEDIRECTORYW",
+    "platform": "windows",
+    "architecture": "x86_64",
+    "module": "userenv",
+    "symbol": "GetUserProfileDirectoryW",
+    "symbol_type": "win32_api",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/windows_exports.rs",
+      "kernel/src/windows.rs"
+    ],
+    "implementation_symbols": [
+      "windows::GetUserProfileDirectoryW"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

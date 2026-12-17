@@ -537,6 +537,140 @@ pub struct SockFprog32 {
     pub filter: u32,
 }
 
+/// Windows x64 `PROCESS_MEMORY_COUNTERS` (72 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ProcessMemoryCounters64 {
+    pub cb: u32,
+    pub page_fault_count: u32,
+    pub peak_working_set_size: u64,
+    pub working_set_size: u64,
+    pub quota_peak_paged_pool_usage: u64,
+    pub quota_paged_pool_usage: u64,
+    pub quota_peak_non_paged_pool_usage: u64,
+    pub quota_non_paged_pool_usage: u64,
+    pub pagefile_usage: u64,
+    pub peak_pagefile_usage: u64,
+}
+
+/// Windows x86 (Win32) `PROCESS_MEMORY_COUNTERS` (40 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ProcessMemoryCounters32 {
+    pub cb: u32,
+    pub page_fault_count: u32,
+    pub peak_working_set_size: u32,
+    pub working_set_size: u32,
+    pub quota_peak_paged_pool_usage: u32,
+    pub quota_paged_pool_usage: u32,
+    pub quota_peak_non_paged_pool_usage: u32,
+    pub quota_non_paged_pool_usage: u32,
+    pub pagefile_usage: u32,
+    pub peak_pagefile_usage: u32,
+}
+
+/// Windows x64 `PROCESS_MEMORY_COUNTERS_EX` (80 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ProcessMemoryCountersEx64 {
+    pub cb: u32,
+    pub page_fault_count: u32,
+    pub peak_working_set_size: u64,
+    pub working_set_size: u64,
+    pub quota_peak_paged_pool_usage: u64,
+    pub quota_paged_pool_usage: u64,
+    pub quota_peak_non_paged_pool_usage: u64,
+    pub quota_non_paged_pool_usage: u64,
+    pub pagefile_usage: u64,
+    pub peak_pagefile_usage: u64,
+    pub private_usage: u64,
+}
+
+/// Windows x86 (Win32) `PROCESS_MEMORY_COUNTERS_EX` (44 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ProcessMemoryCountersEx32 {
+    pub cb: u32,
+    pub page_fault_count: u32,
+    pub peak_working_set_size: u32,
+    pub working_set_size: u32,
+    pub quota_peak_paged_pool_usage: u32,
+    pub quota_paged_pool_usage: u32,
+    pub quota_peak_non_paged_pool_usage: u32,
+    pub quota_non_paged_pool_usage: u32,
+    pub pagefile_usage: u32,
+    pub peak_pagefile_usage: u32,
+    pub private_usage: u32,
+}
+
+/// Windows x64 `DATA_BLOB` / `CRYPTOAPI_BLOB` (16 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DataBlob64 {
+    pub cb_data: u32,
+    pub pb_data: u64,
+}
+
+/// Windows x86 (Win32) `DATA_BLOB` / `CRYPTOAPI_BLOB` (8 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DataBlob32 {
+    pub cb_data: u32,
+    pub pb_data: u32,
+}
+
+/// Windows `VS_FIXEDFILEINFO` (52 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct VsFixedFileInfo {
+    pub dw_signature: u32,
+    pub dw_struc_version: u32,
+    pub dw_file_version_ms: u32,
+    pub dw_file_version_ls: u32,
+    pub dw_product_version_ms: u32,
+    pub dw_product_version_ls: u32,
+    pub dw_file_flags_mask: u32,
+    pub dw_file_flags: u32,
+    pub dw_file_os: u32,
+    pub dw_file_type: u32,
+    pub dw_file_subtype: u32,
+    pub dw_file_date_ms: u32,
+    pub dw_file_date_ls: u32,
+}
+
+/// Linux x86-64 `struct flock` (32 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LinuxFlock {
+    pub l_type: i16,
+    pub l_whence: i16,
+    pub l_start: i64,
+    pub l_len: i64,
+    pub l_pid: i32,
+}
+
+/// Linux x86-64 `struct flock64` (32 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LinuxFlock64 {
+    pub l_type: i16,
+    pub l_whence: i16,
+    pub l_start: i64,
+    pub l_len: i64,
+    pub l_pid: i32,
+}
+
+/// Linux `struct nlmsghdr` (16 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Nlmsghdr {
+    pub nlmsg_len: u32,
+    pub nlmsg_type: u16,
+    pub nlmsg_flags: u16,
+    pub nlmsg_seq: u32,
+    pub nlmsg_pid: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1046,5 +1180,150 @@ mod tests {
         };
         assert_eq!(prog.len, 4);
         assert_eq!(prog.filter, 0x7fff_0000_1000);
+    }
+
+    #[test]
+    fn windows_memory_counters_datablob_and_version_layouts() {
+        assert_eq!(size_of::<ProcessMemoryCounters32>(), 40);
+        assert_eq!(core::mem::align_of::<ProcessMemoryCounters32>(), 4);
+        assert_eq!(offset_of!(ProcessMemoryCounters32, cb), 0x00);
+        assert_eq!(offset_of!(ProcessMemoryCounters32, page_fault_count), 0x04);
+        assert_eq!(offset_of!(ProcessMemoryCounters32, peak_working_set_size), 0x08);
+        assert_eq!(offset_of!(ProcessMemoryCounters32, working_set_size), 0x0c);
+        assert_eq!(offset_of!(ProcessMemoryCounters32, quota_peak_paged_pool_usage), 0x10);
+        assert_eq!(offset_of!(ProcessMemoryCounters32, quota_paged_pool_usage), 0x14);
+        assert_eq!(offset_of!(ProcessMemoryCounters32, quota_peak_non_paged_pool_usage), 0x18);
+        assert_eq!(offset_of!(ProcessMemoryCounters32, quota_non_paged_pool_usage), 0x1c);
+        assert_eq!(offset_of!(ProcessMemoryCounters32, pagefile_usage), 0x20);
+        assert_eq!(offset_of!(ProcessMemoryCounters32, peak_pagefile_usage), 0x24);
+
+        assert_eq!(size_of::<ProcessMemoryCounters64>(), 72);
+        assert_eq!(core::mem::align_of::<ProcessMemoryCounters64>(), 8);
+        assert_eq!(offset_of!(ProcessMemoryCounters64, cb), 0x00);
+        assert_eq!(offset_of!(ProcessMemoryCounters64, page_fault_count), 0x04);
+        assert_eq!(offset_of!(ProcessMemoryCounters64, peak_working_set_size), 0x08);
+        assert_eq!(offset_of!(ProcessMemoryCounters64, working_set_size), 0x10);
+        assert_eq!(offset_of!(ProcessMemoryCounters64, quota_peak_paged_pool_usage), 0x18);
+        assert_eq!(offset_of!(ProcessMemoryCounters64, quota_paged_pool_usage), 0x20);
+        assert_eq!(offset_of!(ProcessMemoryCounters64, quota_peak_non_paged_pool_usage), 0x28);
+        assert_eq!(offset_of!(ProcessMemoryCounters64, quota_non_paged_pool_usage), 0x30);
+        assert_eq!(offset_of!(ProcessMemoryCounters64, pagefile_usage), 0x38);
+        assert_eq!(offset_of!(ProcessMemoryCounters64, peak_pagefile_usage), 0x40);
+
+        assert_eq!(size_of::<ProcessMemoryCountersEx32>(), 44);
+        assert_eq!(core::mem::align_of::<ProcessMemoryCountersEx32>(), 4);
+        assert_eq!(offset_of!(ProcessMemoryCountersEx32, cb), 0x00);
+        assert_eq!(offset_of!(ProcessMemoryCountersEx32, page_fault_count), 0x04);
+        assert_eq!(offset_of!(ProcessMemoryCountersEx32, peak_pagefile_usage), 0x24);
+        assert_eq!(offset_of!(ProcessMemoryCountersEx32, private_usage), 0x28);
+
+        assert_eq!(size_of::<ProcessMemoryCountersEx64>(), 80);
+        assert_eq!(core::mem::align_of::<ProcessMemoryCountersEx64>(), 8);
+        assert_eq!(offset_of!(ProcessMemoryCountersEx64, cb), 0x00);
+        assert_eq!(offset_of!(ProcessMemoryCountersEx64, page_fault_count), 0x04);
+        assert_eq!(offset_of!(ProcessMemoryCountersEx64, peak_pagefile_usage), 0x40);
+        assert_eq!(offset_of!(ProcessMemoryCountersEx64, private_usage), 0x48);
+
+        let pmc = ProcessMemoryCountersEx64 {
+            cb: size_of::<ProcessMemoryCountersEx64>() as u32,
+            page_fault_count: 12,
+            working_set_size: 4096 * 64,
+            private_usage: 4096 * 32,
+            ..Default::default()
+        };
+        assert_eq!(pmc.cb, 80);
+        assert_eq!(pmc.private_usage, 4096 * 32);
+
+        assert_eq!(size_of::<DataBlob32>(), 8);
+        assert_eq!(core::mem::align_of::<DataBlob32>(), 4);
+        assert_eq!(offset_of!(DataBlob32, cb_data), 0x00);
+        assert_eq!(offset_of!(DataBlob32, pb_data), 0x04);
+
+        assert_eq!(size_of::<DataBlob64>(), 16);
+        assert_eq!(core::mem::align_of::<DataBlob64>(), 8);
+        assert_eq!(offset_of!(DataBlob64, cb_data), 0x00);
+        assert_eq!(offset_of!(DataBlob64, pb_data), 0x08);
+
+        let blob = DataBlob64 {
+            cb_data: 32,
+            pb_data: 0x0000_0200_0000_1000,
+        };
+        assert_eq!(blob.cb_data, 32);
+        assert_eq!(blob.pb_data, 0x0000_0200_0000_1000);
+
+        assert_eq!(size_of::<VsFixedFileInfo>(), 52);
+        assert_eq!(core::mem::align_of::<VsFixedFileInfo>(), 4);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_signature), 0x00);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_struc_version), 0x04);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_file_version_ms), 0x08);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_file_version_ls), 0x0c);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_product_version_ms), 0x10);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_product_version_ls), 0x14);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_file_flags_mask), 0x18);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_file_flags), 0x1c);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_file_os), 0x20);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_file_type), 0x24);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_file_subtype), 0x28);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_file_date_ms), 0x2c);
+        assert_eq!(offset_of!(VsFixedFileInfo, dw_file_date_ls), 0x30);
+
+        let ffi = VsFixedFileInfo {
+            dw_signature: 0xFEEF_04BD,
+            dw_struc_version: 0x0001_0000,
+            dw_file_version_ms: 0x0001_0002,
+            dw_file_version_ls: 0x0003_0004,
+            ..Default::default()
+        };
+        assert_eq!(ffi.dw_signature, 0xFEEF_04BD);
+        assert_eq!(ffi.dw_struc_version, 0x0001_0000);
+    }
+
+    #[test]
+    fn linux_flock_and_nlmsghdr_layouts_and_contract() {
+        assert_eq!(size_of::<LinuxFlock>(), 32);
+        assert_eq!(core::mem::align_of::<LinuxFlock>(), 8);
+        assert_eq!(offset_of!(LinuxFlock, l_type), 0x00);
+        assert_eq!(offset_of!(LinuxFlock, l_whence), 0x02);
+        assert_eq!(offset_of!(LinuxFlock, l_start), 0x08);
+        assert_eq!(offset_of!(LinuxFlock, l_len), 0x10);
+        assert_eq!(offset_of!(LinuxFlock, l_pid), 0x18);
+
+        assert_eq!(size_of::<LinuxFlock64>(), 32);
+        assert_eq!(core::mem::align_of::<LinuxFlock64>(), 8);
+        assert_eq!(offset_of!(LinuxFlock64, l_type), 0x00);
+        assert_eq!(offset_of!(LinuxFlock64, l_whence), 0x02);
+        assert_eq!(offset_of!(LinuxFlock64, l_start), 0x08);
+        assert_eq!(offset_of!(LinuxFlock64, l_len), 0x10);
+        assert_eq!(offset_of!(LinuxFlock64, l_pid), 0x18);
+
+        let fl = LinuxFlock64 {
+            l_type: 1,   // F_WRLCK
+            l_whence: 0, // SEEK_SET
+            l_start: 0,
+            l_len: 4096,
+            l_pid: 42,
+        };
+        assert_eq!(fl.l_type, 1);
+        assert_eq!(fl.l_len, 4096);
+        assert_eq!(fl.l_pid, 42);
+
+        assert_eq!(size_of::<Nlmsghdr>(), 16);
+        assert_eq!(core::mem::align_of::<Nlmsghdr>(), 4);
+        assert_eq!(offset_of!(Nlmsghdr, nlmsg_len), 0x00);
+        assert_eq!(offset_of!(Nlmsghdr, nlmsg_type), 0x04);
+        assert_eq!(offset_of!(Nlmsghdr, nlmsg_flags), 0x06);
+        assert_eq!(offset_of!(Nlmsghdr, nlmsg_seq), 0x08);
+        assert_eq!(offset_of!(Nlmsghdr, nlmsg_pid), 0x0c);
+
+        let nlh = Nlmsghdr {
+            nlmsg_len: 16,
+            nlmsg_type: 2,  // NLMSG_ERROR
+            nlmsg_flags: 1, // NLM_F_REQUEST
+            nlmsg_seq: 100,
+            nlmsg_pid: 1000,
+        };
+        assert_eq!(nlh.nlmsg_len, 16);
+        assert_eq!(nlh.nlmsg_type, 2);
+        assert_eq!(nlh.nlmsg_seq, 100);
     }
 }

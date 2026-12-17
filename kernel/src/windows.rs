@@ -228,6 +228,9 @@ pub struct State {
     /// Per-process Security Tokens (0x9000_0000..).
     tokens: BTreeMap<u64, WinToken>,
     next_token: u64,
+    /// Per-process Certificate Store handles (0xA000_0000..).
+    cert_stores: BTreeMap<u64, String>,
+    next_cert_store: u64,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -449,7 +452,8 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         next_pipe_instance: 1, next_pipe_handle: 0x4000_0000,
         jobs: BTreeMap::new(), job_names: BTreeMap::new(), next_job: 0x8000_0000,
         timer_names: BTreeMap::new(),
-        tokens: BTreeMap::new(), next_token: 0x9000_0000 }))
+        tokens: BTreeMap::new(), next_token: 0x9000_0000,
+        cert_stores: BTreeMap::new(), next_cert_store: 0xA000_0000 }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -1156,13 +1160,17 @@ pub(crate) fn group(dll: &str) -> Option<&'static str> {
         "version" => "version",
         "dxgi" => "dxgi",
         "d3d11" => "d3d11",
+        "iphlpapi" => "iphlpapi",
+        "userenv" => "userenv",
+        "psapi" => "psapi",
+        "crypt32" => "crypt32",
         "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
         _ => return resolve_apiset(d),
     })
 }
 pub(crate) fn implemented(group: &str, name: &str) -> bool { IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name) }
-fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, _ => 0x7FF4_0000_0000 }) }
-fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", _ => return None }) }
+fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, "iphlpapi" => 0x7FFC_0000_0000, "userenv" => 0x7FFD_0000_0000, "psapi" => 0x7FFE_0000_0000, "crypt32" => 0x7FFF_0000_0000, _ => 0x7FF4_0000_0000 }) }
+fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", 0x7FFC_0000_0000 => "iphlpapi", 0x7FFD_0000_0000 => "userenv", 0x7FFE_0000_0000 => "psapi", 0x7FFF_0000_0000 => "crypt32", _ => return None }) }
 fn dll_name(n: &str) -> String { let l = n.rsplit(['\\', '/']).next().unwrap_or(n).to_ascii_lowercase(); if l.contains('.') { l } else { format!("{}.dll", l) } }
 // Resolve already loaded modules without loading or searching the working directory.
 fn loaded_module(p: &Process, name: &str) -> Option<u64> {
@@ -1600,6 +1608,10 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("version") => version(&p, f, &name, a),
         Some("dxgi") => dxgi(&p, f, &name, a),
         Some("d3d11") => d3d11(&p, f, &name, a),
+        Some("iphlpapi") => iphlpapi(&p, f, &name, a),
+        Some("userenv") => userenv(&p, f, &name, a),
+        Some("psapi") => psapi(&p, f, &name, a),
+        Some("crypt32") => crypt32(&p, f, &name, a),
         _ => None,
     };
     match r { Some(r) => r, None => unimplemented(p, &dll, &name) }
@@ -6681,6 +6693,714 @@ fn d3d11(p: &Arc<Process>, f: &mut TrapFrame, name: &str, _a: [u64; 4]) -> Optio
 }
 // end exports
 
+// ---- IP Helper (iphlpapi.dll) -------------------------------------------------------------------
+
+const ERROR_BUFFER_OVERFLOW: u32 = 111;
+const ERROR_NETWORK_UNREACHABLE: u32 = 1231;
+
+struct NetAdapterSnapshot {
+    index: u32,
+    if_type: u32,
+    oper_status: u32,
+    mtu: u32,
+    mac: [u8; 6],
+    name: &'static str,
+    desc: &'static str,
+    ipv4: Option<([u8; 4], [u8; 4], [u8; 4])>,
+    ipv6_ll: Option<[u8; 16]>,
+    ipv6_global: Option<[u8; 16]>,
+    dns4: Vec<[u8; 4]>,
+    dns6: Vec<[u8; 16]>,
+    dhcp_enabled: bool,
+}
+
+fn net_adapter_snapshots() -> Vec<NetAdapterSnapshot> {
+    let c4 = *crate::net::CONFIG.lock();
+    let c6 = *crate::net::CONFIG6.lock();
+    let dns4 = crate::net::dns4_servers();
+    let dns6 = crate::net::dns6_servers();
+    let dhcp = !crate::net::settings().v4_static;
+    let mut out = Vec::new();
+    if c4.is_some() || c6.is_some() {
+        let mac = c4.map(|c| c.mac).unwrap_or([0; 6]);
+        let mtu = c6.and_then(|c| c.mtu).unwrap_or(1500);
+        out.push(NetAdapterSnapshot {
+            index: 2,
+            if_type: 6, // MIB_IF_TYPE_ETHERNET
+            oper_status: 1, // IfOperStatusUp
+            mtu,
+            mac,
+            name: "{HKOS-ETH0}",
+            desc: "HKOS Ethernet Adapter",
+            ipv4: c4.map(|c| (c.ip, c.mask, c.router)),
+            ipv6_ll: c6.map(|c| c.link_local),
+            ipv6_global: c6.and_then(|c| c.global),
+            dns4,
+            dns6,
+            dhcp_enabled: dhcp,
+        });
+    }
+    out.push(NetAdapterSnapshot {
+        index: 1,
+        if_type: 24, // MIB_IF_TYPE_LOOPBACK
+        oper_status: 1,
+        mtu: 65536,
+        mac: [0; 6],
+        name: "{HKOS-LOOPBACK}",
+        desc: "Software Loopback Interface 1",
+        ipv4: Some(([127, 0, 0, 1], [255, 0, 0, 0], [0, 0, 0, 0])),
+        ipv6_ll: None,
+        ipv6_global: Some([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]),
+        dns4: Vec::new(),
+        dns6: Vec::new(),
+        dhcp_enabled: false,
+    });
+    out
+}
+
+fn fmt_ipv4_buf(ip: [u8; 4], dst: &mut [u8]) {
+    let s = format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]);
+    let b = s.as_bytes();
+    let n = b.len().min(dst.len().saturating_sub(1));
+    dst[..n].copy_from_slice(&b[..n]);
+}
+
+fn write_ip_addr_string(buf: &mut [u8], off: usize, next: u64, ip: [u8; 4], mask: [u8; 4], ctx: u32) {
+    buf[off..off + 8].copy_from_slice(&next.to_le_bytes());
+    fmt_ipv4_buf(ip, &mut buf[off + 8..off + 24]);
+    fmt_ipv4_buf(mask, &mut buf[off + 24..off + 40]);
+    buf[off + 40..off + 44].copy_from_slice(&ctx.to_le_bytes());
+}
+
+fn build_adapters_info_buf(adapters: &[NetAdapterSnapshot], base_ptr: u64) -> Vec<u8> {
+    const STRIDE: usize = 704; // sizeof(IP_ADAPTER_INFO) on Win64
+    let v4: Vec<&NetAdapterSnapshot> = adapters.iter().filter(|a| a.ipv4.is_some()).collect();
+    if v4.is_empty() { return Vec::new(); }
+    let mut buf = vec![0u8; v4.len() * STRIDE];
+    for (i, a) in v4.iter().enumerate() {
+        let off = i * STRIDE;
+        let next = if i + 1 < v4.len() { base_ptr + ((i + 1) * STRIDE) as u64 } else { 0 };
+        buf[off..off + 8].copy_from_slice(&next.to_le_bytes());
+        buf[off + 8..off + 12].copy_from_slice(&a.index.to_le_bytes());
+        let nb = a.name.as_bytes();
+        let nn = nb.len().min(259);
+        buf[off + 12..off + 12 + nn].copy_from_slice(&nb[..nn]);
+        let db = a.desc.as_bytes();
+        let dn = db.len().min(131);
+        buf[off + 272..off + 272 + dn].copy_from_slice(&db[..dn]);
+        let alen = if a.if_type == 6 { 6u32 } else { 0u32 };
+        buf[off + 404..off + 408].copy_from_slice(&alen.to_le_bytes());
+        buf[off + 408..off + 414].copy_from_slice(&a.mac);
+        buf[off + 416..off + 420].copy_from_slice(&a.index.to_le_bytes());
+        buf[off + 420..off + 424].copy_from_slice(&a.if_type.to_le_bytes());
+        buf[off + 424..off + 428].copy_from_slice(&(a.dhcp_enabled as u32).to_le_bytes());
+        let cur_ip_ptr = base_ptr + (off + 440) as u64;
+        buf[off + 432..off + 440].copy_from_slice(&cur_ip_ptr.to_le_bytes());
+        if let Some((ip, mask, gw)) = a.ipv4 {
+            write_ip_addr_string(&mut buf, off + 440, 0, ip, mask, a.index);
+            if gw != [0; 4] {
+                write_ip_addr_string(&mut buf, off + 488, 0, gw, [255, 255, 255, 255], 0);
+            }
+        }
+    }
+    buf
+}
+
+fn push_aligned(buf: &mut Vec<u8>, bytes: &[u8]) -> usize {
+    let off = (buf.len() + 7) & !7;
+    buf.resize(off, 0);
+    buf.extend_from_slice(bytes);
+    off
+}
+
+fn encode_sockaddr_v4(ip: [u8; 4]) -> [u8; 16] {
+    let mut sa = [0u8; 16];
+    sa[0..2].copy_from_slice(&2u16.to_le_bytes()); // AF_INET
+    sa[4..8].copy_from_slice(&ip);
+    sa
+}
+
+fn encode_sockaddr_v6(ip: [u8; 16], scope_id: u32) -> [u8; 28] {
+    let mut sa = [0u8; 28];
+    sa[0..2].copy_from_slice(&23u16.to_le_bytes()); // AF_INET6
+    sa[8..24].copy_from_slice(&ip);
+    sa[24..28].copy_from_slice(&scope_id.to_le_bytes());
+    sa
+}
+
+fn build_adapters_addresses_buf(adapters: &[NetAdapterSnapshot], family: u32, base_ptr: u64) -> Vec<u8> {
+    const HDR_SZ: usize = 184; // sizeof(IP_ADAPTER_ADDRESSES_XP) on Win64
+    const UNI_SZ: usize = 56;
+    const DNS_SZ: usize = 32;
+    let want_v4 = family == 0 || family == 2;
+    let want_v6 = family == 0 || family == 23;
+    let mut buf = Vec::new();
+    let mut hdr_offs = Vec::with_capacity(adapters.len());
+    for _ in adapters {
+        let off = push_aligned(&mut buf, &[0u8; HDR_SZ]);
+        hdr_offs.push(off);
+    }
+    for (i, a) in adapters.iter().enumerate() {
+        let h = hdr_offs[i];
+        let next = if i + 1 < hdr_offs.len() { base_ptr + hdr_offs[i + 1] as u64 } else { 0 };
+        buf[h..h + 4].copy_from_slice(&(HDR_SZ as u32).to_le_bytes());
+        buf[h + 4..h + 8].copy_from_slice(&a.index.to_le_bytes());
+        buf[h + 8..h + 16].copy_from_slice(&next.to_le_bytes());
+
+        let mut name_b = a.name.as_bytes().to_vec();
+        name_b.push(0);
+        let name_off = push_aligned(&mut buf, &name_b);
+        buf[h + 16..h + 24].copy_from_slice(&(base_ptr + name_off as u64).to_le_bytes());
+
+        let mut desc_w: Vec<u8> = a.desc.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        desc_w.extend_from_slice(&[0, 0]);
+        let desc_off = push_aligned(&mut buf, &desc_w);
+        buf[h + 64..h + 72].copy_from_slice(&(base_ptr + desc_off as u64).to_le_bytes());
+        buf[h + 72..h + 80].copy_from_slice(&(base_ptr + desc_off as u64).to_le_bytes());
+
+        let suffix_off = push_aligned(&mut buf, &[0, 0]);
+        buf[h + 56..h + 64].copy_from_slice(&(base_ptr + suffix_off as u64).to_le_bytes());
+
+        let alen = if a.if_type == 6 { 6u32 } else { 0u32 };
+        buf[h + 80..h + 86].copy_from_slice(&a.mac);
+        buf[h + 88..h + 92].copy_from_slice(&alen.to_le_bytes());
+        let flags = if a.dhcp_enabled { 0x0004u32 } else { 0u32 } | if !a.dns4.is_empty() || !a.dns6.is_empty() { 0x0008 } else { 0 };
+        buf[h + 92..h + 96].copy_from_slice(&flags.to_le_bytes());
+        buf[h + 96..h + 100].copy_from_slice(&a.mtu.to_le_bytes());
+        buf[h + 100..h + 104].copy_from_slice(&a.if_type.to_le_bytes());
+        buf[h + 104..h + 108].copy_from_slice(&a.oper_status.to_le_bytes());
+        buf[h + 108..h + 112].copy_from_slice(&a.index.to_le_bytes());
+
+        let mut uni_offs = Vec::new();
+        if want_v4 {
+            if let Some((ip, _, _)) = a.ipv4 {
+                let sa_off = push_aligned(&mut buf, &encode_sockaddr_v4(ip));
+                let u_off = push_aligned(&mut buf, &[0u8; UNI_SZ]);
+                buf[u_off..u_off + 4].copy_from_slice(&(UNI_SZ as u32).to_le_bytes());
+                buf[u_off + 16..u_off + 24].copy_from_slice(&(base_ptr + sa_off as u64).to_le_bytes());
+                buf[u_off + 24..u_off + 28].copy_from_slice(&16i32.to_le_bytes());
+                buf[u_off + 40..u_off + 44].copy_from_slice(&4u32.to_le_bytes());
+                uni_offs.push(u_off);
+            }
+        }
+        if want_v6 {
+            for (ip6, scope) in [a.ipv6_global.map(|x| (x, 0u32)), a.ipv6_ll.map(|x| (x, a.index))].into_iter().flatten() {
+                let sa_off = push_aligned(&mut buf, &encode_sockaddr_v6(ip6, scope));
+                let u_off = push_aligned(&mut buf, &[0u8; UNI_SZ]);
+                buf[u_off..u_off + 4].copy_from_slice(&(UNI_SZ as u32).to_le_bytes());
+                buf[u_off + 16..u_off + 24].copy_from_slice(&(base_ptr + sa_off as u64).to_le_bytes());
+                buf[u_off + 24..u_off + 28].copy_from_slice(&28i32.to_le_bytes());
+                buf[u_off + 40..u_off + 44].copy_from_slice(&4u32.to_le_bytes());
+                uni_offs.push(u_off);
+            }
+        }
+        for (j, &u_off) in uni_offs.iter().enumerate() {
+            let unext = if j + 1 < uni_offs.len() { base_ptr + uni_offs[j + 1] as u64 } else { 0 };
+            buf[u_off + 8..u_off + 16].copy_from_slice(&unext.to_le_bytes());
+        }
+        if let Some(&first_u) = uni_offs.first() {
+            buf[h + 24..h + 32].copy_from_slice(&(base_ptr + first_u as u64).to_le_bytes());
+        }
+
+        let mut dns_offs = Vec::new();
+        if want_v4 {
+            for &ip in &a.dns4 {
+                let sa_off = push_aligned(&mut buf, &encode_sockaddr_v4(ip));
+                let d_off = push_aligned(&mut buf, &[0u8; DNS_SZ]);
+                buf[d_off..d_off + 4].copy_from_slice(&(DNS_SZ as u32).to_le_bytes());
+                buf[d_off + 16..d_off + 24].copy_from_slice(&(base_ptr + sa_off as u64).to_le_bytes());
+                buf[d_off + 24..d_off + 28].copy_from_slice(&16i32.to_le_bytes());
+                dns_offs.push(d_off);
+            }
+        }
+        if want_v6 {
+            for &ip6 in &a.dns6 {
+                let sa_off = push_aligned(&mut buf, &encode_sockaddr_v6(ip6, 0));
+                let d_off = push_aligned(&mut buf, &[0u8; DNS_SZ]);
+                buf[d_off..d_off + 4].copy_from_slice(&(DNS_SZ as u32).to_le_bytes());
+                buf[d_off + 16..d_off + 24].copy_from_slice(&(base_ptr + sa_off as u64).to_le_bytes());
+                buf[d_off + 24..d_off + 28].copy_from_slice(&28i32.to_le_bytes());
+                dns_offs.push(d_off);
+            }
+        }
+        for (j, &d_off) in dns_offs.iter().enumerate() {
+            let dnext = if j + 1 < dns_offs.len() { base_ptr + dns_offs[j + 1] as u64 } else { 0 };
+            buf[d_off + 8..d_off + 16].copy_from_slice(&dnext.to_le_bytes());
+        }
+        if let Some(&first_d) = dns_offs.first() {
+            buf[h + 48..h + 56].copy_from_slice(&(base_ptr + first_d as u64).to_le_bytes());
+        }
+    }
+    buf
+}
+
+fn build_network_params_buf(dns4: &[[u8; 4]], base_ptr: u64) -> Vec<u8> {
+    const FIXED_SZ: usize = 600;
+    const NODE_SZ: usize = 48;
+    let extra = dns4.len().saturating_sub(1);
+    let mut buf = vec![0u8; FIXED_SZ + extra * NODE_SZ];
+    buf[0..4].copy_from_slice(b"HKOS");
+    if let Some(&first) = dns4.first() {
+        buf[264..272].copy_from_slice(&(base_ptr + 272).to_le_bytes());
+        let first_next = if extra > 0 { base_ptr + FIXED_SZ as u64 } else { 0 };
+        write_ip_addr_string(&mut buf, 272, first_next, first, [0; 4], 0);
+        for (i, &ip) in dns4.iter().skip(1).enumerate() {
+            let off = FIXED_SZ + i * NODE_SZ;
+            let next = if i + 1 < extra { base_ptr + (off + NODE_SZ) as u64 } else { 0 };
+            write_ip_addr_string(&mut buf, off, next, ip, [0; 4], 0);
+        }
+    }
+    buf[320..324].copy_from_slice(&1u32.to_le_bytes());
+    buf[592..596].copy_from_slice(&1u32.to_le_bytes());
+    buf
+}
+
+fn best_interface_for_ipv4(dest_be: u32, has_eth0: bool) -> Option<u32> {
+    let octets = dest_be.to_be_bytes();
+    if octets[0] == 127 { Some(1) } else if has_eth0 { Some(2) } else { None }
+}
+
+// exports:iphlpapi
+fn iphlpapi(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "GetAdaptersInfo" => {
+            if a[1] == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
+            let cap = get32(p, a[1])?;
+            let snaps = net_adapter_snapshots();
+            let buf = build_adapters_info_buf(&snaps, a[0]);
+            let need = buf.len() as u32;
+            put32(p, a[1], need)?;
+            if a[0] == 0 || cap < need { return Ok(ERROR_BUFFER_OVERFLOW as u64); }
+            copy_out(p, a[0], &buf)?;
+            Ok(0)
+        }
+        "GetAdaptersAddresses" => {
+            let family = a[0] as u32;
+            let size_ptr = arg(p, f, 4)?;
+            if size_ptr == 0 || (family != 0 && family != 2 && family != 23) {
+                return Ok(ERROR_INVALID_PARAMETER as u64);
+            }
+            let cap = get32(p, size_ptr)?;
+            let snaps = net_adapter_snapshots();
+            let buf = build_adapters_addresses_buf(&snaps, family, a[3]);
+            let need = buf.len() as u32;
+            put32(p, size_ptr, need)?;
+            if a[3] == 0 || cap < need { return Ok(ERROR_BUFFER_OVERFLOW as u64); }
+            copy_out(p, a[3], &buf)?;
+            Ok(0)
+        }
+        "GetBestInterface" => {
+            if a[1] == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
+            let has_eth0 = crate::net::CONFIG.lock().is_some() || crate::net::CONFIG6.lock().is_some();
+            match best_interface_for_ipv4(a[0] as u32, has_eth0) {
+                Some(idx) => { put32(p, a[1], idx)?; Ok(0) }
+                None => Ok(ERROR_NETWORK_UNREACHABLE as u64),
+            }
+        }
+        "GetNetworkParams" => {
+            if a[1] == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
+            let cap = get32(p, a[1])?;
+            let dns4 = crate::net::dns4_servers();
+            let buf = build_network_params_buf(&dns4, a[0]);
+            let need = buf.len() as u32;
+            put32(p, a[1], need)?;
+            if a[0] == 0 || cap < need { return Ok(ERROR_BUFFER_OVERFLOW as u64); }
+            copy_out(p, a[0], &buf)?;
+            Ok(0)
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// ---- User Environment (userenv.dll) --------------------------------------------------------------
+
+fn user_profile_dir(uid: u32, env: &[(String, String)]) -> String {
+    if uid == 0 {
+        return String::from("C:\\home\\root");
+    }
+    env.iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("USERPROFILE"))
+        .map(|(_, v)| v.clone())
+        .unwrap_or_else(|| String::from("C:\\home\\user"))
+}
+
+fn build_env_block_w(env: &[(String, String)]) -> Vec<u8> {
+    let mut blk = Vec::new();
+    for (k, v) in env {
+        let entry = format!("{}={}", k, v);
+        for u in entry.encode_utf16() {
+            blk.extend_from_slice(&u.to_le_bytes());
+        }
+        blk.extend_from_slice(&[0, 0]);
+    }
+    if blk.is_empty() { blk.extend_from_slice(&[0, 0]); }
+    blk.extend_from_slice(&[0, 0]);
+    blk
+}
+
+// exports:userenv
+fn userenv(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "GetUserProfileDirectoryA" | "GetUserProfileDirectoryW" => {
+            let wide = name.ends_with('W');
+            if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let Some(tok) = with(p, |s| s.tokens.get(&a[0]).copied()) else {
+                return fail(p, ERROR_INVALID_HANDLE, 0);
+            };
+            let env = with(p, |s| s.env.clone());
+            let dir = user_profile_dir(tok.uid, &env);
+            let need = if wide { dir.encode_utf16().count() as u32 + 1 } else { dir.len() as u32 + 1 };
+            let cap = get32(p, a[2])?;
+            if a[1] == 0 || cap < need {
+                put32(p, a[2], need)?;
+                return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
+            }
+            match put_str(p, a[1], cap as u64, &dir, wide)? {
+                Ok(_) => { put32(p, a[2], need)?; ok_clear(p, 1) }
+                Err(n) => { put32(p, a[2], n as u32)?; fail(p, ERROR_INSUFFICIENT_BUFFER, 0) }
+            }
+        }
+        "CreateEnvironmentBlock" => {
+            if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let uid = if a[1] != 0 {
+                match with(p, |s| s.tokens.get(&a[1]).copied()) {
+                    Some(t) => t.uid,
+                    None => return fail(p, ERROR_INVALID_HANDLE, 0),
+                }
+            } else {
+                p.uid
+            };
+            let env = if a[2] as u32 != 0 {
+                with(p, |s| s.env.clone())
+            } else {
+                let profile = user_profile_dir(uid, &[]);
+                let uname = if uid == 0 { "root" } else { "user" };
+                vec![
+                    ("COMPUTERNAME".into(), "HKOS".into()),
+                    ("HOMEDRIVE".into(), "C:".into()),
+                    ("HOMEPATH".into(), profile.strip_prefix("C:").unwrap_or("\\home\\user").into()),
+                    ("OS".into(), "Windows_NT".into()),
+                    ("PATH".into(), "C:\\bin;C:\\usr\\bin".into()),
+                    ("SystemRoot".into(), "C:\\Windows".into()),
+                    ("TEMP".into(), "C:\\tmp".into()),
+                    ("TMP".into(), "C:\\tmp".into()),
+                    ("USERNAME".into(), uname.into()),
+                    ("USERPROFILE".into(), profile),
+                ]
+            };
+            let blk = build_env_block_w(&env);
+            let at = heap_alloc(p, blk.len() as u64, false)?;
+            if at == 0 { return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0); }
+            copy_out(p, at, &blk)?;
+            with(p, |s| s.env_blocks.push(at));
+            put64(p, a[0], at)?;
+            ok_clear(p, 1)
+        }
+        "DestroyEnvironmentBlock" => {
+            if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let owned = with(p, |s| match s.env_blocks.iter().position(|&v| v == a[0]) {
+                Some(i) => { s.env_blocks.swap_remove(i); true }
+                None => false,
+            });
+            if owned && heap_free(p, a[0]) { ok_clear(p, 1) } else { fail(p, ERROR_INVALID_PARAMETER, 0) }
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// ---- Process Status API (psapi.dll) --------------------------------------------------------------
+
+fn encode_process_memory_counters(cb: u32, faults: u32, working_set: u64) -> Option<Vec<u8>> {
+    if cb < 72 { return None; }
+    let out_sz = if cb >= 80 { 80 } else { 72 };
+    let mut b = vec![0u8; out_sz];
+    b[0..4].copy_from_slice(&(out_sz as u32).to_le_bytes());
+    b[4..8].copy_from_slice(&faults.to_le_bytes());
+    b[8..16].copy_from_slice(&working_set.to_le_bytes());
+    b[16..24].copy_from_slice(&working_set.to_le_bytes());
+    b[56..64].copy_from_slice(&working_set.to_le_bytes());
+    b[64..72].copy_from_slice(&working_set.to_le_bytes());
+    if out_sz == 80 {
+        b[72..80].copy_from_slice(&working_set.to_le_bytes());
+    }
+    Some(b)
+}
+
+fn resolve_module_win_path(p: &Process, hmod: u64) -> Option<String> {
+    if hmod == 0 || hmod == with(p, |s| s.image_base) {
+        return Some(with(p, |s| s.module_path.clone()));
+    }
+    if let Some(path) = with(p, |s| s.libraries.iter().find(|l| l.base == hmod).map(|l| l.path.clone())) {
+        return Some(to_win(&path));
+    }
+    module_group(hmod).map(|g| format!("C:\\Windows\\System32\\{}.dll", g))
+}
+
+// exports:psapi
+fn psapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "GetProcessMemoryInfo" => {
+            if a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let cb = a[2] as u32;
+            let ws = p.space.lock().resident.saturating_mul(4096);
+            let faults = p.fault_count.load(core::sync::atomic::Ordering::Relaxed) as u32;
+            let Some(buf) = encode_process_memory_counters(cb, faults, ws) else {
+                return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
+            };
+            copy_out(p, a[1], &buf)?;
+            ok_clear(p, 1)
+        }
+        "EnumProcesses" => {
+            if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let max_count = (a[1] as u32 as usize) / 4;
+            let pids: Vec<u32> = crate::process::list().into_iter()
+                .filter(|info| !info.exited)
+                .map(|info| info.pid as u32)
+                .collect();
+            let count = pids.len().min(max_count);
+            if a[0] != 0 && count > 0 {
+                let mut bytes = Vec::with_capacity(count * 4);
+                for pid in &pids[..count] { bytes.extend_from_slice(&pid.to_le_bytes()); }
+                copy_out(p, a[0], &bytes)?;
+            }
+            put32(p, a[2], (count * 4) as u32)?;
+            ok_clear(p, 1)
+        }
+        "EnumProcessModules" => {
+            if a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if a[3] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let mods = with(p, |s| {
+                let mut v = vec![s.image_base];
+                v.extend(s.libraries.iter().map(|l| l.base));
+                v
+            });
+            let needed = (mods.len() * 8) as u32;
+            put32(p, a[3], needed)?;
+            let max_count = (a[2] as u32 as usize) / 8;
+            let count = mods.len().min(max_count);
+            if a[1] != 0 && count > 0 {
+                let mut bytes = Vec::with_capacity(count * 8);
+                for &m in &mods[..count] { bytes.extend_from_slice(&m.to_le_bytes()); }
+                copy_out(p, a[1], &bytes)?;
+            }
+            ok_clear(p, 1)
+        }
+        "GetModuleFileNameExA" | "GetModuleFileNameExW" | "GetModuleBaseNameA" | "GetModuleBaseNameW" => {
+            if a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let cap = a[3] as u32 as u64;
+            if cap == 0 { return fail(p, ERROR_INSUFFICIENT_BUFFER, 0); }
+            let Some(full) = resolve_module_win_path(p, a[1]) else {
+                return fail(p, ERROR_INVALID_HANDLE, 0);
+            };
+            let text = if name.starts_with("GetModuleBaseName") {
+                full.rsplit(['\\', '/']).next().unwrap_or(&full)
+            } else {
+                full.as_str()
+            };
+            let wide = name.ends_with('W');
+            match put_str(p, a[2], cap, text, wide)? {
+                Ok(n) => ok_clear(p, n),
+                Err(_) => {
+                    let mut bytes: Vec<u8> = if wide {
+                        text.encode_utf16().take((cap - 1) as usize).flat_map(|u| u.to_le_bytes()).collect()
+                    } else {
+                        text.as_bytes().iter().copied().take((cap - 1) as usize).collect()
+                    };
+                    bytes.push(0);
+                    if wide { bytes.push(0); }
+                    copy_out(p, a[2], &bytes)?;
+                    ok_clear(p, cap - 1)
+                }
+            }
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// ---- Crypto API (crypt32.dll) --------------------------------------------------------------------
+
+const DPAPI_MAGIC: &[u8; 8] = b"HKDPAPI1";
+const DPAPI_HDR_LEN: usize = 32;
+const DPAPI_TAG_LEN: usize = 32;
+const DPAPI_OVERHEAD: usize = DPAPI_HDR_LEN + DPAPI_TAG_LEN;
+const DPAPI_MAX_BYTES: usize = 16 * 1024 * 1024;
+const CRYPTPROTECT_LOCAL_MACHINE: u32 = 0x4;
+const ERROR_INVALID_DATA: u32 = 13;
+
+fn dpapi_derive_key(flags: u32, uid: u32, entropy: &[u8]) -> [u8; 32] {
+    let mut material = Vec::with_capacity(20 + entropy.len());
+    material.extend_from_slice(b"HKOS-DPAPI-LOCAL");
+    if flags & CRYPTPROTECT_LOCAL_MACHINE == 0 {
+        material.extend_from_slice(&uid.to_le_bytes());
+    } else {
+        material.extend_from_slice(b"MACH");
+    }
+    material.extend_from_slice(entropy);
+    hkos_kernel::crypto::sha256(&material)
+}
+
+fn dpapi_xor_stream(key: &[u8; 32], nonce: &[u8; 16], data: &mut [u8]) {
+    let mut msg = [0u8; 27];
+    msg[0..3].copy_from_slice(b"enc");
+    msg[3..19].copy_from_slice(nonce);
+    for (idx, chunk) in data.chunks_mut(32).enumerate() {
+        msg[19..27].copy_from_slice(&(idx as u64).to_le_bytes());
+        let ks = hkos_kernel::crypto::hmac_sha256(key, &msg);
+        for (b, k) in chunk.iter_mut().zip(ks.iter()) { *b ^= *k; }
+    }
+}
+
+fn dpapi_mac(key: &[u8; 32], header: &[u8], ct: &[u8]) -> [u8; 32] {
+    let mut msg = Vec::with_capacity(3 + header.len() + ct.len());
+    msg.extend_from_slice(b"mac");
+    msg.extend_from_slice(header);
+    msg.extend_from_slice(ct);
+    hkos_kernel::crypto::hmac_sha256(key, &msg)
+}
+
+fn dpapi_seal(key: &[u8; 32], flags: u32, uid: u32, nonce: &[u8; 16], plaintext: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(DPAPI_OVERHEAD + plaintext.len());
+    out.extend_from_slice(DPAPI_MAGIC);
+    out.extend_from_slice(&flags.to_le_bytes());
+    out.extend_from_slice(&uid.to_le_bytes());
+    out.extend_from_slice(nonce);
+    out.extend_from_slice(&[0u8; DPAPI_TAG_LEN]);
+    out.extend_from_slice(plaintext);
+    let (hdr, rest) = out.split_at_mut(DPAPI_HDR_LEN);
+    let (tag_slot, ct) = rest.split_at_mut(DPAPI_TAG_LEN);
+    dpapi_xor_stream(key, nonce, ct);
+    let tag = dpapi_mac(key, hdr, ct);
+    tag_slot.copy_from_slice(&tag);
+    out
+}
+
+fn dpapi_unseal(key: &[u8; 32], caller_uid: u32, blob: &[u8]) -> Result<Vec<u8>, u32> {
+    if blob.len() < DPAPI_OVERHEAD || &blob[0..8] != DPAPI_MAGIC {
+        return Err(ERROR_INVALID_DATA);
+    }
+    let flags = u32::from_le_bytes(blob[8..12].try_into().unwrap());
+    let uid = u32::from_le_bytes(blob[12..16].try_into().unwrap());
+    if flags & CRYPTPROTECT_LOCAL_MACHINE == 0 && uid != caller_uid {
+        return Err(ERROR_ACCESS_DENIED);
+    }
+    let nonce: [u8; 16] = blob[16..32].try_into().unwrap();
+    let tag = &blob[32..64];
+    let ct = &blob[64..];
+    let expected = dpapi_mac(key, &blob[0..DPAPI_HDR_LEN], ct);
+    if !hkos_kernel::crypto::ct_eq(tag, &expected) {
+        return Err(ERROR_INVALID_DATA);
+    }
+    let mut pt = ct.to_vec();
+    dpapi_xor_stream(key, &nonce, &mut pt);
+    Ok(pt)
+}
+
+fn read_data_blob(p: &Process, ptr: u64, max_len: usize) -> Result<Result<Vec<u8>, u32>, i64> {
+    let cb = get32(p, ptr)? as usize;
+    let pb = get64(p, ptr + 8)?;
+    if cb > max_len || (cb > 0 && pb == 0) {
+        return Ok(Err(ERROR_INVALID_PARAMETER));
+    }
+    if cb == 0 { return Ok(Ok(Vec::new())); }
+    Ok(Ok(copy_in(p, pb, cb as u64)?))
+}
+
+fn write_data_blob(p: &Process, ptr: u64, data: &[u8]) -> Result<Result<(), u32>, i64> {
+    let out_ptr = heap_alloc(p, data.len().max(1) as u64, false)?;
+    if out_ptr == 0 { return Ok(Err(ERROR_NOT_ENOUGH_MEMORY)); }
+    if !data.is_empty() { copy_out(p, out_ptr, data)?; }
+    put32(p, ptr, data.len() as u32)?;
+    put64(p, ptr + 8, out_ptr)?;
+    Ok(Ok(()))
+}
+
+// exports:crypt32
+fn crypt32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "CryptProtectData" => {
+            let out_blob_ptr = arg(p, f, 6)?;
+            if a[0] == 0 || out_blob_ptr == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let pt = match read_data_blob(p, a[0], DPAPI_MAX_BYTES)? {
+                Ok(v) => v,
+                Err(e) => return fail(p, e, 0),
+            };
+            let entropy = if a[2] != 0 {
+                match read_data_blob(p, a[2], 65536)? {
+                    Ok(v) => v,
+                    Err(e) => return fail(p, e, 0),
+                }
+            } else { Vec::new() };
+            let flags = arg(p, f, 5)? as u32;
+            let mut nonce = [0u8; 16];
+            if crate::random::fill(&mut nonce).is_err() {
+                return fail(p, 31, 0);
+            }
+            let key = dpapi_derive_key(flags, p.uid, &entropy);
+            let sealed = dpapi_seal(&key, flags, p.uid, &nonce, &pt);
+            match write_data_blob(p, out_blob_ptr, &sealed)? {
+                Ok(()) => ok_clear(p, 1),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "CryptUnprotectData" => {
+            let out_blob_ptr = arg(p, f, 6)?;
+            if a[0] == 0 || out_blob_ptr == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            if a[1] != 0 { put64(p, a[1], 0)?; }
+            let blob = match read_data_blob(p, a[0], DPAPI_MAX_BYTES + DPAPI_OVERHEAD)? {
+                Ok(v) => v,
+                Err(e) => return fail(p, e, 0),
+            };
+            if blob.len() < DPAPI_OVERHEAD { return fail(p, ERROR_INVALID_DATA, 0); }
+            let flags = u32::from_le_bytes(blob[8..12].try_into().unwrap());
+            let entropy = if a[2] != 0 {
+                match read_data_blob(p, a[2], 65536)? {
+                    Ok(v) => v,
+                    Err(e) => return fail(p, e, 0),
+                }
+            } else { Vec::new() };
+            let key = dpapi_derive_key(flags, p.uid, &entropy);
+            let pt = match dpapi_unseal(&key, p.uid, &blob) {
+                Ok(v) => v,
+                Err(e) => return fail(p, e, 0),
+            };
+            match write_data_blob(p, out_blob_ptr, &pt)? {
+                Ok(()) => ok_clear(p, 1),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "CertOpenSystemStoreA" | "CertOpenSystemStoreW" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let store_name = cstr(p, a[1], name.ends_with('W'))?;
+            if store_name.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let handle = with(p, |s| {
+                if s.cert_stores.len() >= 256 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
+                let h = s.next_cert_store;
+                s.next_cert_store = h.checked_add(4).filter(|v| *v < 0xB000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                s.cert_stores.insert(h, store_name);
+                Ok(h)
+            });
+            match handle {
+                Ok(h) => ok_clear(p, h),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "CertCloseStore" => {
+            if with(p, |s| s.cert_stores.remove(&a[0]).is_some()) {
+                ok_clear(p, 1)
+            } else {
+                fail(p, ERROR_INVALID_HANDLE, 0)
+            }
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
 fn create_win_thread(p: &Arc<Process>, stack_size: u64, start: u64, param: u64, out_tid: u64, out_handle: u64) -> Result<Result<u64, u32>, i64> {
     if with(p, |s| s.loader_busy) { return Ok(Err(170)); }
     if stack_size > 16 * 1024 * 1024 || start == 0 { return Ok(Err(ERROR_INVALID_PARAMETER)); }
@@ -6994,5 +7714,117 @@ mod tests {
         assert_eq!(try_acquire_wait_object(&mut manual_timer, 1, 300), Some(0));
         // Manual-reset stays signaled across waits
         assert_eq!(try_acquire_wait_object(&mut manual_timer, 1, 301), Some(0));
+    }
+
+    #[test]
+    fn wave13_dll_groups_and_exports_registered() {
+        assert_eq!(group("iphlpapi.dll"), Some("iphlpapi"));
+        assert_eq!(group("userenv.dll"), Some("userenv"));
+        assert_eq!(group("psapi.dll"), Some("psapi"));
+        assert_eq!(group("crypt32.dll"), Some("crypt32"));
+        assert_eq!(module_group(module_handle("iphlpapi.dll").unwrap()), Some("iphlpapi"));
+        assert_eq!(module_group(module_handle("userenv.dll").unwrap()), Some("userenv"));
+        assert_eq!(module_group(module_handle("psapi.dll").unwrap()), Some("psapi"));
+        assert_eq!(module_group(module_handle("crypt32.dll").unwrap()), Some("crypt32"));
+
+        for name in ["GetAdaptersAddresses", "GetAdaptersInfo", "GetBestInterface", "GetNetworkParams"] {
+            assert!(implemented("iphlpapi", name), "missing iphlpapi!{name}");
+        }
+        for name in ["GetUserProfileDirectoryA", "GetUserProfileDirectoryW", "CreateEnvironmentBlock", "DestroyEnvironmentBlock"] {
+            assert!(implemented("userenv", name), "missing userenv!{name}");
+        }
+        for name in ["GetProcessMemoryInfo", "EnumProcesses", "EnumProcessModules", "GetModuleFileNameExA", "GetModuleFileNameExW", "GetModuleBaseNameA", "GetModuleBaseNameW"] {
+            assert!(implemented("psapi", name), "missing psapi!{name}");
+        }
+        for name in ["CryptProtectData", "CryptUnprotectData", "CertOpenSystemStoreA", "CertOpenSystemStoreW", "CertCloseStore"] {
+            assert!(implemented("crypt32", name), "missing crypt32!{name}");
+        }
+    }
+
+    #[test]
+    fn wave13_iphlpapi_layouts_and_best_interface() {
+        let snaps = vec![
+            NetAdapterSnapshot {
+                index: 2,
+                if_type: 6,
+                oper_status: 1,
+                mtu: 1500,
+                mac: [0x52, 0x54, 0x00, 0x12, 0x34, 0x56],
+                name: "{HKOS-ETH0}",
+                desc: "HKOS Ethernet Adapter",
+                ipv4: Some(([10, 0, 2, 15], [255, 255, 255, 0], [10, 0, 2, 2])),
+                ipv6_ll: Some([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15]),
+                ipv6_global: None,
+                dns4: vec![[10, 0, 2, 3]],
+                dns6: Vec::new(),
+                dhcp_enabled: true,
+            },
+            NetAdapterSnapshot {
+                index: 1,
+                if_type: 24,
+                oper_status: 1,
+                mtu: 65536,
+                mac: [0; 6],
+                name: "{HKOS-LOOPBACK}",
+                desc: "Software Loopback Interface 1",
+                ipv4: Some(([127, 0, 0, 1], [255, 0, 0, 0], [0, 0, 0, 0])),
+                ipv6_ll: None,
+                ipv6_global: Some([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]),
+                dns4: Vec::new(),
+                dns6: Vec::new(),
+                dhcp_enabled: false,
+            },
+        ];
+
+        let info = build_adapters_info_buf(&snaps, 0x1000_0000);
+        assert_eq!(info.len(), 704 * 2);
+        assert_eq!(u64::from_le_bytes(info[0..8].try_into().unwrap()), 0x1000_0000 + 704);
+        assert_eq!(u64::from_le_bytes(info[704..712].try_into().unwrap()), 0);
+        assert_eq!(&info[448..457], b"10.0.2.15");
+
+        let addrs = build_adapters_addresses_buf(&snaps, 0, 0x2000_0000);
+        assert!(addrs.len() > 184 * 2);
+        assert_eq!(u32::from_le_bytes(addrs[0..4].try_into().unwrap()), 184);
+        assert_eq!(u32::from_le_bytes(addrs[4..8].try_into().unwrap()), 2);
+
+        let fixed = build_network_params_buf(&[[1, 1, 1, 1], [8, 8, 8, 8]], 0x3000_0000);
+        assert_eq!(fixed.len(), 600 + 48);
+        assert_eq!(u64::from_le_bytes(fixed[264..272].try_into().unwrap()), 0x3000_0000 + 272);
+        assert_eq!(u64::from_le_bytes(fixed[272..280].try_into().unwrap()), 0x3000_0000 + 600);
+
+        assert_eq!(best_interface_for_ipv4(u32::from_be_bytes([127, 0, 0, 1]), false), Some(1));
+        assert_eq!(best_interface_for_ipv4(u32::from_be_bytes([8, 8, 8, 8]), false), None);
+        assert_eq!(best_interface_for_ipv4(u32::from_be_bytes([8, 8, 8, 8]), true), Some(2));
+    }
+
+    #[test]
+    fn wave13_userenv_psapi_and_dpapi_helpers() {
+        assert_eq!(user_profile_dir(0, &[]), "C:\\home\\root");
+        assert_eq!(user_profile_dir(1000, &[]), "C:\\home\\user");
+        let blk = build_env_block_w(&[("A".into(), "1".into())]);
+        assert_eq!(blk, b"A\0=\01\0\0\0\0\0");
+
+        assert!(encode_process_memory_counters(68, 1, 4096).is_none());
+        let mc = encode_process_memory_counters(72, 7, 8192).unwrap();
+        assert_eq!(mc.len(), 72);
+        assert_eq!(u32::from_le_bytes(mc[4..8].try_into().unwrap()), 7);
+        assert_eq!(u64::from_le_bytes(mc[16..24].try_into().unwrap()), 8192);
+        let mc_ex = encode_process_memory_counters(80, 2, 16384).unwrap();
+        assert_eq!(mc_ex.len(), 80);
+        assert_eq!(u64::from_le_bytes(mc_ex[72..80].try_into().unwrap()), 16384);
+
+        let key = dpapi_derive_key(0, 1000, b"salt");
+        let nonce = [7u8; 16];
+        let mut sealed = dpapi_seal(&key, 0, 1000, &nonce, b"secret-token");
+        assert_eq!(dpapi_unseal(&key, 1000, &sealed).unwrap(), b"secret-token");
+        assert_eq!(dpapi_unseal(&key, 1001, &sealed), Err(ERROR_ACCESS_DENIED));
+        let wrong_key = dpapi_derive_key(0, 1000, b"other");
+        assert_eq!(dpapi_unseal(&wrong_key, 1000, &sealed), Err(ERROR_INVALID_DATA));
+        sealed[64] ^= 0x01;
+        assert_eq!(dpapi_unseal(&key, 1000, &sealed), Err(ERROR_INVALID_DATA));
+
+        let mach_key = dpapi_derive_key(CRYPTPROTECT_LOCAL_MACHINE, 1000, b"");
+        let mach_sealed = dpapi_seal(&mach_key, CRYPTPROTECT_LOCAL_MACHINE, 1000, &nonce, b"mach");
+        assert_eq!(dpapi_unseal(&mach_key, 1001, &mach_sealed).unwrap(), b"mach");
     }
 }
