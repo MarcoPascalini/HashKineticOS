@@ -1,16 +1,16 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # HashKineticOS 0.1.27 Compatibility Release Report (Wave 12)
 
-**Baseline:** `0.1.27` Wave 12 (previous verified baseline `0.1.26` Wave 11 at `96e21e0`)  
-**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Wave 11 (`0.1.26`) passed all host unit, ABI, conformance, regression, `16/16` QEMU integration, and performance suites; Wave 12 (`0.1.27`) expands kernel/ABI coverage and QEMU integration to `18` suites (pending full post-merge `0.1.27` verification), while `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
+**Baseline:** `0.1.27` Wave 12 at `292ab6f` (previous verified baseline `0.1.26` Wave 11 at `96e21e0`)  
+**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Wave 12 (`0.1.27`) passed all host unit, ABI, conformance, regression, `18/18` QEMU integration, and performance suites, while `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
 
-## 1. Observed Checks (`0.1.26` Verified Baseline at `96e21e0`)
+## 1. Observed Checks (`0.1.27` Wave 12 at `292ab6f`)
 
-- **Tracked Inventory (`compatibility/generate-inventory.ps1`):** `exit 0`, `1,435` records across `19` inventory files (`windows32-api.json` `180`, `windows64-api.json` `549`, `linux64-syscalls.json` `198`), `0` `IMPLEMENTED_VERIFIED` (pre-merge `0.1.26` tree; will reflect Wave 12 additions once Wave 12 kernel/ABI edits are merged).
-- **Rust Host & Kernel Checks (`0.1.26`):** `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0126-ktest` (`692 passed, 0 failed, 2 ignored`), `cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0126-final-kcheck` (exit `0`), `python tools/gen-win-exports.py --check` (`exports up to date`).
-- **Compatibility Test Suites (`0.1.26`):** `ABI_REPORT.json` (`73/73`, `8/8` suites), `CONFORMANCE_REPORT.json` (`80/80`, `8/8` suites), `REGRESSION_REPORT.json` (`27/27`, `2/2` suites).
-- **QEMU Integration (`INTEGRATION_REPORT.json` at `0.1.26`):** `PASSED` (`16/16` suites passed, `0` failed, `0` skipped, including `test-nics.ps1` `5/5` NIC models, `test-page-fault.ps1`, and `test-network-tools.ps1`). Expanded to `18` suites in `compatibility/run-integration-tests.ps1` for `0.1.27` (pending post-merge run).
-- **Performance Suite (`PERFORMANCE_REPORT.json` at `0.1.26`):** `PASSED` (`host_cargo_ms=79237`, `dx_compat::` `11/11`, `qemu_suites=16`, `qemu_total_ms=2950436`).
+- **Tracked Inventory (`compatibility/generate-inventory.ps1`):** `exit 0`, `1,478` records across `19` inventory files (`windows32-api.json` `196`, `windows64-api.json` `572`, `linux64-syscalls.json` `202`; `1,325` `IMPLEMENTED_PARTIAL`, `139` `PROTOTYPE_ONLY`, `0` `STUBBED`, `13` `BLOCKED_EXTERNAL`, `1` `UNIMPLEMENTED`, `0` `IMPLEMENTED_VERIFIED`).
+- **Rust Host & Kernel Checks (`0.1.27`):** `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0127-ktest` (`695 passed, 0 failed, 2 ignored`), `cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0127-final-kcheck` (exit `0`), `python tools/gen-win-exports.py --check` (`exports up to date`).
+- **Compatibility Test Suites (`0.1.27`):** `ABI_REPORT.json` (`76/76`, `8/8` suites), `CONFORMANCE_REPORT.json` (`83/83`, `8/8` suites), `REGRESSION_REPORT.json` (`27/27`, `2/2` suites).
+- **QEMU Integration (`INTEGRATION_REPORT.json` at `0.1.27`):** `PASSED` (`18/18` suites passed, `0` failed, `0` skipped, including `test-nics.ps1` `5/5` NIC models, `test-page-fault.ps1`, `test-network-tools.ps1`, `test-double-fault.ps1`, and `test-bad-boot-info.ps1`).
+- **Performance Suite (`PERFORMANCE_REPORT.json` at `0.1.27`):** `PASSED` (`host_cargo_ms=53365`, `dx_compat::` `11/11`, `qemu_suites=18`, `qemu_total_ms=3260058`).
 
 ## 2. Wave 12 (`0.1.27`) Scope
 

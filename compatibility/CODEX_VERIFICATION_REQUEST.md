@@ -1,7 +1,7 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Codex Verification Request — HKOS2 Compatibility Audit
 
-**Baseline Under Audit:** `master` `96e21e0` (`VERSION` = `0.1.26`, Wave 11) + `compatibility/` framework  
+**Baseline Under Audit:** `master` `292ab6f` (`VERSION` = `0.1.27`, Wave 12) + `compatibility/` framework  
 **Purpose:** Independent verification checklist for Codex / external reviewers to validate every claim in `compatibility/` against actual repository source and reproducible test runs.
 
 ## 1. Required Verification Commands
@@ -12,13 +12,13 @@ Run from repository root (`d:\Proiecte-AI\MadOS`) on Windows PowerShell 5.1 or P
    ```powershell
    cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/verify-ktest
    ```
-   Expected at `96e21e0` (`0.1.26`): `692 passed, 0 failed, 2 ignored`.
+   Expected at `292ab6f` (`0.1.27`): `695 passed, 0 failed, 2 ignored`.
 
 2. **Kernel Host Regression Suite:**
    ```powershell
    cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/verify-reg -- --test-threads=1
    ```
-   Expected at `96e21e0` (`0.1.26`): `18 passed, 0 failed, 0 ignored`.
+   Expected at `292ab6f` (`0.1.27`): `18 passed, 0 failed, 0 ignored`.
 
 3. **Bare-Metal Kernel Compile Check:**
    ```powershell
@@ -38,9 +38,9 @@ Run from repository root (`d:\Proiecte-AI\MadOS`) on Windows PowerShell 5.1 or P
    pwsh -NoProfile -ExecutionPolicy Bypass -File .\compatibility\run-performance-tests.ps1
    pwsh -NoProfile -ExecutionPolicy Bypass -File .\compatibility\validate-release.ps1
    ```
-   Expected: exit `0` on inventory/schema/audit (`19` inventory files, `1435` records, `8` release blockers, `27` tickets); `ABI_REPORT.json` (`73 passed, 0 failed, 0 ignored`), `CONFORMANCE_REPORT.json` (`80 passed, 0 failed, 0 ignored`), `REGRESSION_REPORT.json` (`27 passed, 0 failed, 0 ignored`: 18 `tools/kernel-regressions` + 9 `compat_mgr`), `INTEGRATION_REPORT.json` (`16` QEMU suites: `test-boot`, `test-userspace`, `test-network`, `test-tcp`, `test-m102`, `test-security`, `test-quota`, `test-storage`, `test-bios`, `test-safety`, `test-nvme`, `test-usb`, `test-nics`, `test-fault`, `test-page-fault`, `test-network-tools`; `0.1.26` observed `16/16` passed), and `PERFORMANCE_REPORT.json` (`PASSED`, `host_cargo_ms=79237`, `qemu_suites=16`, `qemu_total_ms=2950436`, `11 passed, 0 failed` in `dx_compat::`); `validate-release.ps1` must honestly report `BLOCKED_EXTERNAL` / `UNVERIFIED` for unverified apps, games, drivers, and physical hardware (`BLK-004`–`BLK-008`).
+   Expected: exit `0` on inventory/schema/audit (`19` inventory files, `1478` records, `8` release blockers, `27` tickets); `ABI_REPORT.json` (`76 passed, 0 failed, 0 ignored`), `CONFORMANCE_REPORT.json` (`83 passed, 0 failed, 0 ignored`), `REGRESSION_REPORT.json` (`27 passed, 0 failed, 0 ignored`: 18 `tools/kernel-regressions` + 9 `compat_mgr`), `INTEGRATION_REPORT.json` (`18` QEMU suites: `test-boot`, `test-userspace`, `test-network`, `test-tcp`, `test-m102`, `test-security`, `test-quota`, `test-storage`, `test-bios`, `test-safety`, `test-nvme`, `test-usb`, `test-nics`, `test-fault`, `test-page-fault`, `test-network-tools`, `test-double-fault`, `test-bad-boot-info`; `0.1.27` observed `18/18` passed), and `PERFORMANCE_REPORT.json` (`PASSED`, `host_cargo_ms=53365`, `qemu_suites=18`, `qemu_total_ms=3260058`, `11 passed, 0 failed` in `dx_compat::`); `validate-release.ps1` must honestly report `BLOCKED_EXTERNAL` / `UNVERIFIED` for unverified apps, games, drivers, and physical hardware (`BLK-004`–`BLK-008`).
 
-5. **Release Packaging & ISO Integrity (`0.1.26`):**
+5. **Release Packaging & ISO Integrity (`0.1.27`):**
    ```powershell
    pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify-release.ps1
    ```

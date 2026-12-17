@@ -1,32 +1,32 @@
 {
   "schema_version": "1.0",
   "version": "0.1.27",
-  "baseline_commit": "96e21e0",
+  "baseline_commit": "292ab6f",
   "previous_version": "0.1.26",
   "previous_commit": "96e21e0",
-  "phase": "0_1_27_WAVE_12_IN_PROGRESS_WITH_EXTERNAL_BLOCKERS",
+  "phase": "0_1_27_WAVE_12_VERIFIED_WITH_EXTERNAL_BLOCKERS",
   "verified_baseline_checks": {
-    "baseline_version": "0.1.26",
-    "kernel_host_unit_tests": {"passed": 692, "failed": 0, "ignored": 2},
+    "baseline_version": "0.1.27",
+    "kernel_host_unit_tests": {"passed": 695, "failed": 0, "ignored": 2},
     "kernel_target_check": {"target": "x86_64-unknown-none", "exit_code": 0},
     "win_exports_check": {"status": "exports up to date", "exit_code": 0},
-    "abi_tests": {"passed": 73, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
-    "conformance_tests": {"passed": 80, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
+    "abi_tests": {"passed": 76, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
+    "conformance_tests": {"passed": 83, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
     "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_run": 2, "suites_passed": 2},
     "qemu_integration_tests": {
       "suites_configured": 18,
-      "suites_run": 16,
-      "suites_passed": 16,
+      "suites_run": 18,
+      "suites_passed": 18,
       "suites_failed": 0,
       "suites_skipped": 0,
       "wave11_0_1_26_full_run_status": "PASSED_16_OF_16",
-      "wave12_0_1_27_status": "CONFIGURED_18_SUITES_PENDING_POST_MERGE_QEMU_RUN"
+      "wave12_0_1_27_status": "PASSED_18_OF_18"
     },
-    "performance_tests": {"status": "PASSED", "host_cargo_ms": 79237, "qemu_suites": 16, "qemu_total_ms": 2950436},
+    "performance_tests": {"status": "PASSED", "host_cargo_ms": 53365, "qemu_suites": 18, "qemu_total_ms": 3260058},
     "inventory_summary": {
-      "version": "0.1.26",
+      "version": "0.1.27",
       "inventory_files": 19,
-      "total_records": 1435,
+      "total_records": 1478,
       "release_blockers": 8,
       "tickets": 27,
       "generator_exit_code": 0,
@@ -40,18 +40,18 @@
       "compatibility/generate-inventory.ps1 updated to scan Wave 12 Win64 Job/Token/SID/WaitableTimer exports, Win32 advapi32/IOCP/shlwapi/shell32 thunks, and Linux sendmmsg/recvmmsg/seccomp/prctl syscalls (exits 0)",
       "Wave 12 kernel/ABI implementation scope: Win64 Job Objects, Tokens/SIDs, and Waitable Timers (kernel/src/windows.rs, kernel/src/windows_exports.rs); Win32 Security/Token, WaitableTimer/IOCP, and shlwapi/shell32 thunks (kernel/src/windows32.rs); Linux sendmmsg/recvmmsg, prctl, and seccomp (kernel/src/linux.rs); Wave 12 ABI layout tests (kernel/src/pure/abi_verify.rs)"
     ],
-    "verification_status": "PENDING_WAVE12_POST_MERGE_VERIFICATION"
+    "verification_status": "PASSED_0_1_27_FULL_VERIFICATION"
   },
   "open_blockers": ["BLK-004", "BLK-005", "BLK-006", "BLK-007", "BLK-008"],
   "compatibility_gates": {
-    "abi_tests": "PASSED_HOST_UNIT_AT_0_1_26 (73/73 across 8/8 suites)",
-    "conformance_tests": "PASSED_HOST_UNIT_AT_0_1_26 (80/80 across 8/8 suites)",
-    "regression_tests": "PASSED_HOST_UNIT_AT_0_1_26 (27/27 across 2/2 suites)",
-    "integration_tests": "PASSED_16_OF_16_QEMU_SUITES_AT_0_1_26",
+    "abi_tests": "PASSED_HOST_UNIT_AT_0_1_27 (76/76 across 8/8 suites)",
+    "conformance_tests": "PASSED_HOST_UNIT_AT_0_1_27 (83/83 across 8/8 suites)",
+    "regression_tests": "PASSED_HOST_UNIT_AT_0_1_27 (27/27 across 2/2 suites)",
+    "integration_tests": "PASSED_18_OF_18_QEMU_SUITES_AT_0_1_27",
     "application_matrix": "UNVERIFIED_EXTERNAL_APPS (BLK-008)",
     "game_matrix": "BLOCKED_EXTERNAL_NO_3D_ICD (BLK-004)",
     "driver_matrix": "QEMU_VIRTUAL_ONLY_PHYSICAL_BLOCKED (BLK-006, BLK-007)",
     "dotnet_runtime": "BLOCKED_EXTERNAL_NO_CORECLR_PAL (BLK-005)",
-    "performance_benchmarks": "PASSED_AT_0_1_26 (host_cargo_ms=79237, qemu_suites=16, qemu_total_ms=2950436); UNMEASURED_FOR_FOREIGN_WORKLOADS"
+    "performance_benchmarks": "PASSED_AT_0_1_27 (host_cargo_ms=53365, qemu_suites=18, qemu_total_ms=3260058); UNMEASURED_FOR_FOREIGN_WORKLOADS"
   }
 }
