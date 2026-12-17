@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-16T23:43:15Z",
+  "generated_at": "2026-12-17T01:49:41Z",
   "ticket_count": 27,
   "tickets": [
     {
@@ -12,8 +12,8 @@
       "status": "OPEN",
       "total_gap_records": 21,
       "status_breakdown": {
-        "PROTOTYPE_ONLY": 13,
-        "BLOCKED_EXTERNAL": 8
+        "BLOCKED_EXTERNAL": 8,
+        "PROTOTYPE_ONLY": 13
       },
       "implementation_files": [
         "kernel/src/pure/dx_compat.rs",
@@ -44,8 +44,8 @@
       "status": "OPEN",
       "total_gap_records": 66,
       "status_breakdown": {
-        "PROTOTYPE_ONLY": 61,
-        "BLOCKED_EXTERNAL": 5
+        "BLOCKED_EXTERNAL": 5,
+        "PROTOTYPE_ONLY": 61
       },
       "implementation_files": [
         "kernel/src/pure/dotnet_compat.rs"
@@ -201,8 +201,8 @@
       "status": "OPEN",
       "total_gap_records": 17,
       "status_breakdown": {
-        "UNIMPLEMENTED": 1,
-        "IMPLEMENTED_PARTIAL": 16
+        "IMPLEMENTED_PARTIAL": 16,
+        "UNIMPLEMENTED": 1
       },
       "implementation_files": [
         "kernel/src/linux.rs"
@@ -260,23 +260,23 @@
       "architecture": "x86_64",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 198,
+      "total_gap_records": 202,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 198
+        "IMPLEMENTED_PARTIAL": 202
       },
       "implementation_files": [
         "kernel/src/linux_net.rs",
         "kernel/src/linux.rs"
       ],
       "sample_symbols": [
+        "linux_x86_64!recvmmsg [IMPLEMENTED_PARTIAL]",
+        "linux_x86_64!sendmmsg [IMPLEMENTED_PARTIAL]",
+        "linux_x86_64!seccomp [IMPLEMENTED_PARTIAL]",
         "linux_x86_64!syscall_0 [IMPLEMENTED_PARTIAL]",
         "linux_x86_64!syscall_1 [IMPLEMENTED_PARTIAL]",
         "linux_x86_64!syscall_40 [IMPLEMENTED_PARTIAL]",
         "linux_x86_64!syscall_2 [IMPLEMENTED_PARTIAL]",
-        "linux_x86_64!syscall_257 [IMPLEMENTED_PARTIAL]",
-        "linux_x86_64!syscall_3 [IMPLEMENTED_PARTIAL]",
-        "linux_x86_64!syscall_22 [IMPLEMENTED_PARTIAL]",
-        "linux_x86_64!syscall_293 [IMPLEMENTED_PARTIAL]"
+        "linux_x86_64!syscall_257 [IMPLEMENTED_PARTIAL]"
       ],
       "acceptance_criteria": [
         "Pass ABI and semantic behavior tests in QEMU (not host-only unit tests)",
@@ -414,9 +414,9 @@
       "architecture": "x86",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 180,
+      "total_gap_records": 196,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 180
+        "IMPLEMENTED_PARTIAL": 196
       },
       "implementation_files": [
         "kernel/src/windows32.rs"
@@ -500,9 +500,9 @@
       "architecture": "x86_64",
       "priority": "P0",
       "status": "OPEN",
-      "total_gap_records": 549,
+      "total_gap_records": 572,
       "status_breakdown": {
-        "IMPLEMENTED_PARTIAL": 549
+        "IMPLEMENTED_PARTIAL": 572
       },
       "implementation_files": [
         "kernel/src/pure/win_fmt.rs",

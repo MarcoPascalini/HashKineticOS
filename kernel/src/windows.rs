@@ -52,7 +52,10 @@ const PIPE_TYPE_MESSAGE: u32 = 0x0000_0004;
 const WAIT_IO_COMPLETION: u64 = 0xC0;
 pub(crate) const ERROR_MOD_NOT_FOUND: u32 = 126; pub(crate) const ERROR_PROC_NOT_FOUND: u32 = 127; pub(crate) const ERROR_ALREADY_EXISTS: u32 = 183;
 pub(crate) const ERROR_ENVVAR_NOT_FOUND: u32 = 203; pub(crate) const ERROR_DIR_NOT_EMPTY: u32 = 145;
+pub(crate) const ERROR_NO_TOKEN: u32 = 1008;
+pub(crate) const ERROR_INVALID_SID: u32 = 1337;
 pub(crate) const ERROR_RESOURCE_DATA_NOT_FOUND: u32 = 1812;
+pub(crate) const ERROR_NOT_ENOUGH_QUOTA: u32 = 1816;
 
 /// Program state finished after a sequence of callbacks into the program.
 pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64 } }
@@ -60,7 +63,41 @@ pub(crate) struct Cont { pub ret_rsp: u64, pub steps: VecDeque<(u64, [u64; 4])>,
 impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: Finish) -> Self { Cont { ret_rsp: f.rsp, steps, finish, last: 0, stop_nonzero: false } } }
 
 struct Library { entry: u64, base: u64, size: u64, path: String, exports: BTreeMap<String,u64>, ordinals: BTreeMap<u16,u64>, tls_callbacks: Vec<u64>, ref_count: u32, pinned: bool, as_datafile: bool }
-enum WaitObject { Thread { tid: u64, code: Option<u32> }, Event { manual: bool, signaled: bool }, Semaphore { count: u32, max: u32 }, Mutex { owner: Option<u64>, depth: u32, abandoned: bool } }
+enum WaitObject {
+    Thread { tid: u64, code: Option<u32> },
+    Event { manual: bool, signaled: bool },
+    Semaphore { count: u32, max: u32 },
+    Mutex { owner: Option<u64>, depth: u32, abandoned: bool },
+    Timer { manual: bool, signaled: bool, due_ms: Option<u64>, period_ms: u32 },
+}
+#[derive(Default)]
+struct JobObject {
+    name: Option<String>,
+    processes: BTreeSet<u64>,
+    per_process_user_time_limit: i64,
+    per_job_user_time_limit: i64,
+    limit_flags: u32,
+    min_working_set: u64,
+    max_working_set: u64,
+    active_process_limit: u32,
+    affinity: u64,
+    priority_class: u32,
+    scheduling_class: u32,
+    process_memory_limit: u64,
+    job_memory_limit: u64,
+    ui_restrictions_class: u32,
+    end_of_job_action: u32,
+    completion_port: Option<(u64, u64)>,
+    terminated: bool,
+    exit_code: u32,
+    total_terminated: u32,
+}
+#[derive(Clone, Copy)]
+struct WinToken {
+    uid: u32,
+    is_admin: bool,
+    elevated: bool,
+}
 #[derive(Clone)]
 struct RegValue { ty: u32, data: Vec<u8> }
 struct RegKey { values: BTreeMap<String, RegValue> }
@@ -183,6 +220,14 @@ pub struct State {
     pipe_handles: BTreeMap<u64, PipeHandleEntry>,
     next_pipe_instance: u64,
     next_pipe_handle: u64,
+    /// Per-process Job Objects (0x8000_0000..), named jobs, and named waitable timers.
+    jobs: BTreeMap<u64, Arc<crate::sync::SpinLock<JobObject>>>,
+    job_names: BTreeMap<String, Arc<crate::sync::SpinLock<JobObject>>>,
+    next_job: u64,
+    timer_names: BTreeMap<String, Arc<crate::sync::SpinLock<WaitObject>>>,
+    /// Per-process Security Tokens (0x9000_0000..).
+    tokens: BTreeMap<u64, WinToken>,
+    next_token: u64,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -401,7 +446,10 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         gl_contexts: BTreeMap::new(), gl_current: BTreeMap::new(), next_gl_ctx: 0x7000_0000, gl_strings: BTreeMap::new(),
         iocps: BTreeMap::new(), iocp_assoc: BTreeMap::new(), next_iocp: 0x3000_0000,
         pipe_instances: BTreeMap::new(), pipe_handles: BTreeMap::new(),
-        next_pipe_instance: 1, next_pipe_handle: 0x4000_0000 }))
+        next_pipe_instance: 1, next_pipe_handle: 0x4000_0000,
+        jobs: BTreeMap::new(), job_names: BTreeMap::new(), next_job: 0x8000_0000,
+        timer_names: BTreeMap::new(),
+        tokens: BTreeMap::new(), next_token: 0x9000_0000 }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -604,6 +652,315 @@ fn pipe_peek_from_buf(buf: &VecDeque<u8>, msgs: &VecDeque<usize>, msg_mode: bool
         0
     };
     (data, total, left_msg)
+}
+
+const JOB_OBJECT_LIMIT_ACTIVE_PROCESS: u32 = 0x0000_0008;
+
+fn job_assign_process(job: &mut JobObject, pid: u64) -> Result<(), u32> {
+    if (job.limit_flags & JOB_OBJECT_LIMIT_ACTIVE_PROCESS) != 0
+        && job.active_process_limit > 0
+        && !job.processes.contains(&pid)
+        && job.processes.len() >= job.active_process_limit as usize
+    {
+        return Err(ERROR_NOT_ENOUGH_QUOTA);
+    }
+    job.processes.insert(pid);
+    Ok(())
+}
+
+fn job_write_basic_limits(buf: &mut [u8], job: &JobObject) {
+    buf[0..8].copy_from_slice(&job.per_process_user_time_limit.to_le_bytes());
+    buf[8..16].copy_from_slice(&job.per_job_user_time_limit.to_le_bytes());
+    buf[16..20].copy_from_slice(&job.limit_flags.to_le_bytes());
+    buf[24..32].copy_from_slice(&job.min_working_set.to_le_bytes());
+    buf[32..40].copy_from_slice(&job.max_working_set.to_le_bytes());
+    buf[40..44].copy_from_slice(&job.active_process_limit.to_le_bytes());
+    buf[48..56].copy_from_slice(&job.affinity.to_le_bytes());
+    buf[56..60].copy_from_slice(&job.priority_class.to_le_bytes());
+    buf[60..64].copy_from_slice(&job.scheduling_class.to_le_bytes());
+}
+
+fn job_read_basic_limits(buf: &[u8], job: &mut JobObject) {
+    job.per_process_user_time_limit = i64::from_le_bytes(buf[0..8].try_into().unwrap());
+    job.per_job_user_time_limit = i64::from_le_bytes(buf[8..16].try_into().unwrap());
+    job.limit_flags = u32::from_le_bytes(buf[16..20].try_into().unwrap());
+    job.min_working_set = u64::from_le_bytes(buf[24..32].try_into().unwrap());
+    job.max_working_set = u64::from_le_bytes(buf[32..40].try_into().unwrap());
+    job.active_process_limit = u32::from_le_bytes(buf[40..44].try_into().unwrap());
+    job.affinity = u64::from_le_bytes(buf[48..56].try_into().unwrap());
+    job.priority_class = u32::from_le_bytes(buf[56..60].try_into().unwrap());
+    job.scheduling_class = u32::from_le_bytes(buf[60..64].try_into().unwrap());
+}
+
+fn job_query_info(job: &JobObject, info_class: u32, buf_len: usize) -> Result<Vec<u8>, u32> {
+    match info_class {
+        1 => {
+            // JobObjectBasicAccountingInformation (48 bytes)
+            if buf_len < 48 { return Err(ERROR_INSUFFICIENT_BUFFER); }
+            let mut out = vec![0u8; 48];
+            let active = if job.terminated { 0 } else { job.processes.len() as u32 };
+            out[36..40].copy_from_slice(&(job.processes.len() as u32).to_le_bytes());
+            out[40..44].copy_from_slice(&active.to_le_bytes());
+            out[44..48].copy_from_slice(&job.total_terminated.to_le_bytes());
+            Ok(out)
+        }
+        2 => {
+            // JobObjectBasicLimitInformation (64 bytes on x64)
+            if buf_len < 64 { return Err(ERROR_INSUFFICIENT_BUFFER); }
+            let mut out = vec![0u8; 64];
+            job_write_basic_limits(&mut out, job);
+            Ok(out)
+        }
+        3 => {
+            // JobObjectBasicProcessIdList
+            let n = job.processes.len();
+            let needed = 8 + n * 8;
+            if buf_len < 8 { return Err(ERROR_INSUFFICIENT_BUFFER); }
+            if buf_len < needed { return Err(ERROR_MORE_DATA); }
+            let mut out = vec![0u8; needed];
+            out[0..4].copy_from_slice(&(n as u32).to_le_bytes());
+            out[4..8].copy_from_slice(&(n as u32).to_le_bytes());
+            for (i, &pid) in job.processes.iter().enumerate() {
+                out[8 + i * 8..16 + i * 8].copy_from_slice(&pid.to_le_bytes());
+            }
+            Ok(out)
+        }
+        4 => {
+            if buf_len < 4 { return Err(ERROR_INSUFFICIENT_BUFFER); }
+            Ok(job.ui_restrictions_class.to_le_bytes().to_vec())
+        }
+        6 => {
+            if buf_len < 4 { return Err(ERROR_INSUFFICIENT_BUFFER); }
+            Ok(job.end_of_job_action.to_le_bytes().to_vec())
+        }
+        7 => {
+            if buf_len < 16 { return Err(ERROR_INSUFFICIENT_BUFFER); }
+            let mut out = vec![0u8; 16];
+            if let Some((key, port)) = job.completion_port {
+                out[0..8].copy_from_slice(&key.to_le_bytes());
+                out[8..16].copy_from_slice(&port.to_le_bytes());
+            }
+            Ok(out)
+        }
+        9 => {
+            // JobObjectExtendedLimitInformation (144 bytes on x64)
+            if buf_len < 144 { return Err(ERROR_INSUFFICIENT_BUFFER); }
+            let mut out = vec![0u8; 144];
+            job_write_basic_limits(&mut out[0..64], job);
+            out[112..120].copy_from_slice(&job.process_memory_limit.to_le_bytes());
+            out[120..128].copy_from_slice(&job.job_memory_limit.to_le_bytes());
+            Ok(out)
+        }
+        _ => Err(ERROR_INVALID_PARAMETER),
+    }
+}
+
+fn job_set_info(job: &mut JobObject, info_class: u32, data: &[u8]) -> Result<(), u32> {
+    match info_class {
+        2 => {
+            if data.len() < 64 { return Err(ERROR_INVALID_PARAMETER); }
+            job_read_basic_limits(&data[..64], job);
+            Ok(())
+        }
+        4 => {
+            if data.len() < 4 { return Err(ERROR_INVALID_PARAMETER); }
+            job.ui_restrictions_class = u32::from_le_bytes(data[..4].try_into().unwrap());
+            Ok(())
+        }
+        6 => {
+            if data.len() < 4 { return Err(ERROR_INVALID_PARAMETER); }
+            job.end_of_job_action = u32::from_le_bytes(data[..4].try_into().unwrap());
+            Ok(())
+        }
+        7 => {
+            if data.len() < 16 { return Err(ERROR_INVALID_PARAMETER); }
+            let key = u64::from_le_bytes(data[0..8].try_into().unwrap());
+            let port = u64::from_le_bytes(data[8..16].try_into().unwrap());
+            job.completion_port = if port == 0 { None } else { Some((key, port)) };
+            Ok(())
+        }
+        9 => {
+            if data.len() < 144 { return Err(ERROR_INVALID_PARAMETER); }
+            job_read_basic_limits(&data[..64], job);
+            job.process_memory_limit = u64::from_le_bytes(data[112..120].try_into().unwrap());
+            job.job_memory_limit = u64::from_le_bytes(data[120..128].try_into().unwrap());
+            Ok(())
+        }
+        _ => Err(ERROR_INVALID_PARAMETER),
+    }
+}
+
+fn encode_sid(auth: [u8; 6], subs: &[u32]) -> Option<Vec<u8>> {
+    if subs.len() > 15 { return None; }
+    let mut out = Vec::with_capacity(8 + subs.len() * 4);
+    out.push(1); // SID_REVISION
+    out.push(subs.len() as u8);
+    out.extend_from_slice(&auth);
+    for &s in subs {
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    Some(out)
+}
+
+fn sid_len_from_header(rev: u8, count: u8) -> Option<usize> {
+    if rev == 1 && count <= 15 { Some(8 + 4 * count as usize) } else { None }
+}
+
+fn read_guest_sid(p: &Process, ptr: u64) -> Result<Vec<u8>, u32> {
+    if ptr == 0 { return Err(ERROR_INVALID_SID); }
+    let hdr = copy_in(p, ptr, 2).map_err(|_| ERROR_INVALID_SID)?;
+    let Some(len) = sid_len_from_header(hdr[0], hdr[1]) else { return Err(ERROR_INVALID_SID); };
+    copy_in(p, ptr, len as u64).map_err(|_| ERROR_INVALID_SID)
+}
+
+fn token_user_sid(uid: u32) -> Vec<u8> {
+    encode_sid([0, 0, 0, 0, 0, 5], &[21, 0x1122_3344, 0x5566_7788, 0x99aa_bbcc, 1000 + uid]).unwrap()
+}
+
+fn token_group_sids(is_admin: bool) -> Vec<(Vec<u8>, u32)> {
+    let mut groups = vec![
+        (encode_sid([0, 0, 0, 0, 0, 5], &[32, 545]).unwrap(), 0x7), // BUILTIN\Users
+    ];
+    if is_admin {
+        groups.push((encode_sid([0, 0, 0, 0, 0, 5], &[32, 544]).unwrap(), 0x7)); // BUILTIN\Administrators
+    }
+    groups
+}
+
+fn token_integrity_sid(elevated: bool) -> Vec<u8> {
+    encode_sid([0, 0, 0, 0, 0, 16], &[if elevated { 0x3000 } else { 0x2000 }]).unwrap()
+}
+
+fn token_query_info(tok: &WinToken, info_class: u32, buf_base: u64, buf_len: usize) -> Result<Vec<u8>, (u32, usize)> {
+    match info_class {
+        1 => {
+            // TokenUser: SID_AND_ATTRIBUTES (16 bytes) + SID
+            let sid = token_user_sid(tok.uid);
+            let needed = 16 + sid.len();
+            if buf_base == 0 || buf_len < needed { return Err((ERROR_INSUFFICIENT_BUFFER, needed)); }
+            let mut out = vec![0u8; needed];
+            out[0..8].copy_from_slice(&(buf_base + 16).to_le_bytes());
+            out[16..].copy_from_slice(&sid);
+            Ok(out)
+        }
+        2 => {
+            // TokenGroups: GroupCount(4) + pad(4) + N*16 + SIDs
+            let groups = token_group_sids(tok.is_admin);
+            let hdr_len = 8 + groups.len() * 16;
+            let sids_len: usize = groups.iter().map(|(s, _)| s.len()).sum();
+            let needed = hdr_len + sids_len;
+            if buf_base == 0 || buf_len < needed { return Err((ERROR_INSUFFICIENT_BUFFER, needed)); }
+            let mut out = vec![0u8; needed];
+            out[0..4].copy_from_slice(&(groups.len() as u32).to_le_bytes());
+            let mut cur = hdr_len;
+            for (i, (sid, attrs)) in groups.iter().enumerate() {
+                let off = 8 + i * 16;
+                out[off..off + 8].copy_from_slice(&(buf_base + cur as u64).to_le_bytes());
+                out[off + 8..off + 12].copy_from_slice(&attrs.to_le_bytes());
+                out[cur..cur + sid.len()].copy_from_slice(sid);
+                cur += sid.len();
+            }
+            Ok(out)
+        }
+        18 => {
+            // TokenElevationType: 1=Default, 2=Full
+            let needed = 4;
+            if buf_base == 0 || buf_len < needed { return Err((ERROR_INSUFFICIENT_BUFFER, needed)); }
+            let val: u32 = if tok.elevated { 2 } else { 1 };
+            Ok(val.to_le_bytes().to_vec())
+        }
+        20 => {
+            // TokenElevation: TokenIsElevated (u32)
+            let needed = 4;
+            if buf_base == 0 || buf_len < needed { return Err((ERROR_INSUFFICIENT_BUFFER, needed)); }
+            let val: u32 = if tok.elevated { 1 } else { 0 };
+            Ok(val.to_le_bytes().to_vec())
+        }
+        25 => {
+            // TokenIntegrityLevel: TOKEN_MANDATORY_LABEL (16 bytes) + SID
+            let sid = token_integrity_sid(tok.elevated);
+            let needed = 16 + sid.len();
+            if buf_base == 0 || buf_len < needed { return Err((ERROR_INSUFFICIENT_BUFFER, needed)); }
+            let mut out = vec![0u8; needed];
+            out[0..8].copy_from_slice(&(buf_base + 16).to_le_bytes());
+            out[8..12].copy_from_slice(&0x60u32.to_le_bytes()); // SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED
+            out[16..].copy_from_slice(&sid);
+            Ok(out)
+        }
+        _ => Err((ERROR_INVALID_PARAMETER, 0)),
+    }
+}
+
+fn token_check_membership(tok: &WinToken, sid: &[u8]) -> bool {
+    if sid == token_user_sid(tok.uid).as_slice() {
+        return true;
+    }
+    token_group_sids(tok.is_admin).iter().any(|(g, _)| g.as_slice() == sid)
+}
+
+fn due_time_to_delay_ms(raw: i64, now_ft_ms: u64) -> u64 {
+    if raw == 0 {
+        0
+    } else if raw < 0 {
+        let rel_ms = ((-raw) as u64) / 10_000;
+        if rel_ms == 0 { 1 } else { rel_ms }
+    } else {
+        ((raw as u64) / 10_000).saturating_sub(now_ft_ms)
+    }
+}
+
+fn poll_wait_object(obj: &mut WaitObject, now_uptime_ms: u64) {
+    if let WaitObject::Timer { signaled, due_ms, period_ms, .. } = obj {
+        if let Some(due) = *due_ms {
+            if now_uptime_ms >= due {
+                *signaled = true;
+                *due_ms = if *period_ms > 0 {
+                    Some(now_uptime_ms.saturating_add(*period_ms as u64))
+                } else {
+                    None
+                };
+            }
+        }
+    }
+}
+
+fn try_acquire_wait_object(obj: &mut WaitObject, tid: u64, now_uptime_ms: u64) -> Option<u64> {
+    poll_wait_object(obj, now_uptime_ms);
+    match obj {
+        WaitObject::Thread { code, .. } => code.map(|_| 0),
+        WaitObject::Event { manual, signaled } => {
+            if *signaled {
+                if !*manual { *signaled = false; }
+                Some(0)
+            } else {
+                None
+            }
+        }
+        WaitObject::Semaphore { count, .. } => {
+            if *count == 0 { None } else { *count -= 1; Some(0) }
+        }
+        WaitObject::Mutex { owner, depth, abandoned } => {
+            if *owner == Some(tid) {
+                if let Some(next) = depth.checked_add(1) { *depth = next; Some(0) } else { Some(0xffff_ffff) }
+            } else if owner.is_none() {
+                *owner = Some(tid);
+                *depth = 1;
+                let result = if *abandoned { 0x80 } else { 0 };
+                *abandoned = false;
+                Some(result)
+            } else {
+                None
+            }
+        }
+        WaitObject::Timer { manual, signaled, .. } => {
+            if *signaled {
+                if !*manual { *signaled = false; }
+                Some(0)
+            } else {
+                None
+            }
+        }
+    }
 }
 
 fn open_named_pipe_client(p: &Process, pipe_name: &str, _access: u64) -> Result<u64, i64> {
@@ -1968,7 +2325,18 @@ fn close_handle_raw(p: &Process, h: u64) -> bool {
             }
             return true;
         }
-        s.events.remove(&h).is_some() || s.finds.remove(&h).is_some()
+        if s.jobs.remove(&h).is_some() {
+            s.job_names.retain(|_, j| s.jobs.values().any(|other| Arc::ptr_eq(j, other)));
+            return true;
+        }
+        if s.tokens.remove(&h).is_some() {
+            return true;
+        }
+        if s.events.remove(&h).is_some() {
+            s.timer_names.retain(|_, t| s.events.values().any(|other| Arc::ptr_eq(t, other)));
+            return true;
+        }
+        s.finds.remove(&h).is_some()
     }) {
         return true;
     }
@@ -2084,18 +2452,10 @@ fn wait_single_object(p: &Arc<Process>, f: &mut TrapFrame, handle: u64, ms: u32,
         let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
         let tid = sched::current_tid();
         loop {
+            let now = crate::time::uptime_ms();
             let ready = with(p, |s| s.events.get(&handle).map(|e| {
                 let mut e = e.lock();
-                match &mut *e {
-                    WaitObject::Thread { code, .. } => code.map(|_| 0),
-                    WaitObject::Event { manual, signaled } => { if *signaled { if !*manual { *signaled = false; } Some(0) } else { None } },
-                    WaitObject::Semaphore { count, .. } => { if *count == 0 { None } else { *count -= 1; Some(0) } },
-                    WaitObject::Mutex { owner, depth, abandoned } => {
-                        if *owner == Some(tid) { if let Some(next) = depth.checked_add(1) { *depth = next; Some(0) } else { Some(0xffff_ffff) } }
-                        else if owner.is_none() { *owner = Some(tid); *depth = 1; let result = if *abandoned { 0x80 } else { 0 }; *abandoned = false; Some(result) }
-                        else { None }
-                    }
-                }
+                try_acquire_wait_object(&mut *e, tid, now)
             }));
             match ready {
                 None => return Ok(Err(ERROR_INVALID_HANDLE)),
@@ -3106,6 +3466,26 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 });
                 let h = match result { Ok(h) => h, Err(e) => return fail(p, e, 0) };
                 if let Err(e) = put64(p, a[3], h) { with(p, |s| { s.events.remove(&h); }); return Err(e); }
+                return Ok(1);
+            }
+            if let Some(job) = with(p, |s| s.jobs.get(&a[1]).cloned()) {
+                let h = match with(p, |s| {
+                    let h = s.next_job;
+                    s.next_job = h.checked_add(4).filter(|v| *v < 0x9000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                    s.jobs.insert(h, job);
+                    Ok(h)
+                }) { Ok(h) => h, Err(e) => return fail(p, e, 0) };
+                if let Err(e) = put64(p, a[3], h) { with(p, |s| { s.jobs.remove(&h); }); return Err(e); }
+                return Ok(1);
+            }
+            if let Some(tok) = with(p, |s| s.tokens.get(&a[1]).copied()) {
+                let h = match with(p, |s| {
+                    let h = s.next_token;
+                    s.next_token = h.checked_add(4).filter(|v| *v < 0xA000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                    s.tokens.insert(h, tok);
+                    Ok(h)
+                }) { Ok(h) => h, Err(e) => return fail(p, e, 0) };
+                if let Err(e) = put64(p, a[3], h) { with(p, |s| { s.tokens.remove(&h); }); return Err(e); }
                 return Ok(1);
             }
             let Some(fd) = h2fd(a[1]) else { return fail(p, ERROR_INVALID_HANDLE, 0) };
@@ -4231,12 +4611,18 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                         if objects.iter().any(|other| Arc::ptr_eq(other, object)) { return Err(ERROR_INVALID_PARAMETER); }
                         objects.push(object.clone());
                     }
-                    let mut guards: Vec<_> = objects.iter().map(|o| o.lock()).collect();
+                    let now = crate::time::uptime_ms();
+                    let mut guards: Vec<_> = objects.iter().map(|o| {
+                        let mut g = o.lock();
+                        poll_wait_object(&mut *g, now);
+                        g
+                    }).collect();
                     let available = |o: &WaitObject| match o {
                         WaitObject::Thread { code, .. } => code.is_some(),
                         WaitObject::Event { signaled, .. } => *signaled,
                         WaitObject::Semaphore { count, .. } => *count != 0,
                         WaitObject::Mutex { owner, .. } => owner.is_none() || *owner == Some(tid),
+                        WaitObject::Timer { signaled, .. } => *signaled,
                     };
                     let selected: Vec<usize> = if all {
                         if !guards.iter().all(|g| available(&**g)) { return Ok(None); }
@@ -4257,6 +4643,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                                 if *owner == Some(tid) { *depth += 1; }
                                 else { *owner = Some(tid); *depth = 1; if *abandoned { abandoned_index.get_or_insert(i); } *abandoned = false; }
                             }
+                            WaitObject::Timer { manual, signaled, .. } => { if !*manual { *signaled = false; } },
                         }
                     }
                     Ok(Some(if let Some(i) = abandoned_index { 0x80 + i as u64 } else if all { 0 } else { selected[0] as u64 }))
@@ -5124,6 +5511,326 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 }
                 Err(need) => Ok(need),
             }
+        }
+        // ---- Job Objects (Wave 12) ----
+        "CreateJobObjectA" | "CreateJobObjectW" => {
+            let jname = if a[1] != 0 {
+                let s = cstr(p, a[1], w)?;
+                if s.is_empty() { None } else { Some(s) }
+            } else {
+                None
+            };
+            let res = with(p, |s| -> Result<(u64, bool), u32> {
+                if let Some(ref nm) = jname {
+                    if let Some(existing) = s.job_names.get(nm).cloned() {
+                        let h = s.next_job;
+                        s.next_job = h.checked_add(4).filter(|v| *v < 0x9000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                        s.jobs.insert(h, existing);
+                        return Ok((h, true));
+                    }
+                }
+                let h = s.next_job;
+                s.next_job = h.checked_add(4).filter(|v| *v < 0x9000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                let mut job = JobObject::default();
+                job.name = jname.clone();
+                let arc = Arc::new(crate::sync::SpinLock::new(job));
+                s.jobs.insert(h, arc.clone());
+                if let Some(nm) = jname { s.job_names.insert(nm, arc); }
+                Ok((h, false))
+            });
+            match res {
+                Ok((h, existed)) => {
+                    sched::set_win_last_error(if existed { ERROR_ALREADY_EXISTS } else { 0 });
+                    Ok(h)
+                }
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "OpenJobObjectA" | "OpenJobObjectW" => {
+            if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let jname = cstr(p, a[2], w)?;
+            if jname.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let res = with(p, |s| -> Result<u64, u32> {
+                let job = s.job_names.get(&jname).cloned().ok_or(ERROR_FILE_NOT_FOUND)?;
+                let h = s.next_job;
+                s.next_job = h.checked_add(4).filter(|v| *v < 0x9000_0000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                s.jobs.insert(h, job);
+                Ok(h)
+            });
+            match res {
+                Ok(h) => ok_clear(p, h),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "AssignProcessToJobObject" => {
+            if a[1] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            let Some(job) = with(p, |s| s.jobs.get(&a[0]).cloned()) else { return fail(p, ERROR_INVALID_HANDLE, 0); };
+            let mut job = job.lock();
+            match job_assign_process(&mut job, p.pid) {
+                Ok(()) => ok_clear(p, 1),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "QueryInformationJobObject" => {
+            let job = with(p, |s| {
+                if a[0] == 0 {
+                    s.jobs.values().find(|j| j.lock().processes.contains(&p.pid)).cloned()
+                } else {
+                    s.jobs.get(&a[0]).cloned()
+                }
+            });
+            let Some(job) = job else { return fail(p, ERROR_INVALID_HANDLE, 0); };
+            let buf_len = a[3] as u32 as usize;
+            if a[2] == 0 && buf_len > 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let ret_len_ptr = arg(p, f, 4)?;
+            let res = {
+                let job = job.lock();
+                job_query_info(&job, a[1] as u32, buf_len)
+            };
+            match res {
+                Ok(bytes) => {
+                    if a[2] != 0 && !bytes.is_empty() { copy_out(p, a[2], &bytes)?; }
+                    put32(p, ret_len_ptr, bytes.len() as u32)?;
+                    ok_clear(p, 1)
+                }
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "SetInformationJobObject" => {
+            let Some(job) = with(p, |s| s.jobs.get(&a[0]).cloned()) else { return fail(p, ERROR_INVALID_HANDLE, 0); };
+            let len = (a[3] as u32 as u64).min(1 << 20);
+            if a[2] == 0 || len == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let data = copy_in(p, a[2], len)?;
+            let mut job = job.lock();
+            match job_set_info(&mut job, a[1] as u32, &data) {
+                Ok(()) => ok_clear(p, 1),
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "TerminateJobObject" => {
+            let Some(job) = with(p, |s| s.jobs.get(&a[0]).cloned()) else { return fail(p, ERROR_INVALID_HANDLE, 0); };
+            let code = a[1] as u32;
+            let contains_self = {
+                let mut job = job.lock();
+                job.terminated = true;
+                job.exit_code = code;
+                job.total_terminated = job.total_terminated.saturating_add(job.processes.len() as u32);
+                job.processes.contains(&p.pid)
+            };
+            if contains_self {
+                exit(p.clone(), (code as u64) as i64)
+            } else {
+                ok_clear(p, 1)
+            }
+        }
+        "IsProcessInJob" => {
+            if a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let res = with(p, |s| -> Result<bool, u32> {
+                if a[1] == 0 {
+                    Ok(s.jobs.values().any(|j| j.lock().processes.contains(&p.pid)))
+                } else {
+                    let job = s.jobs.get(&a[1]).ok_or(ERROR_INVALID_HANDLE)?;
+                    Ok(job.lock().processes.contains(&p.pid))
+                }
+            });
+            match res {
+                Ok(in_job) => { put32(p, a[2], if in_job { 1 } else { 0 })?; ok_clear(p, 1) }
+                Err(e) => fail(p, e, 0),
+            }
+        }
+
+        // ---- Tokens & SIDs (Wave 12) ----
+        "OpenProcessToken" => {
+            if a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let tok = WinToken { uid: p.uid, is_admin: p.uid == 0, elevated: p.uid == 0 };
+            let h = with(p, |s| {
+                let h = s.next_token;
+                s.next_token = h.checked_add(4).filter(|v| *v < 0xA000_0000)?;
+                s.tokens.insert(h, tok);
+                Some(h)
+            });
+            match h {
+                Some(h) => { put64(p, a[2], h)?; ok_clear(p, 1) }
+                None => fail(p, ERROR_NOT_ENOUGH_MEMORY, 0),
+            }
+        }
+        "OpenThreadToken" => {
+            if a[3] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let valid = a[0] == u64::MAX - 1
+                || with(p, |s| s.events.get(&a[0]).is_some_and(|o| matches!(&*o.lock(), WaitObject::Thread { .. })));
+            if !valid { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            fail(p, ERROR_NO_TOKEN, 0)
+        }
+        "GetTokenInformation" => {
+            let tok = if matches!(a[0] as i64, -4 | -5 | -6) {
+                Some(WinToken { uid: p.uid, is_admin: p.uid == 0, elevated: p.uid == 0 })
+            } else {
+                with(p, |s| s.tokens.get(&a[0]).copied())
+            };
+            let Some(tok) = tok else { return fail(p, ERROR_INVALID_HANDLE, 0); };
+            let ret_len_ptr = arg(p, f, 4)?;
+            let buf_len = a[3] as u32 as usize;
+            match token_query_info(&tok, a[1] as u32, a[2], buf_len) {
+                Ok(bytes) => {
+                    copy_out(p, a[2], &bytes)?;
+                    put32(p, ret_len_ptr, bytes.len() as u32)?;
+                    ok_clear(p, 1)
+                }
+                Err((e, needed)) => {
+                    if needed > 0 { put32(p, ret_len_ptr, needed as u32)?; }
+                    fail(p, e, 0)
+                }
+            }
+        }
+        "CheckTokenMembership" => {
+            if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let tok = if a[0] == 0 || matches!(a[0] as i64, -4 | -5 | -6) {
+                Some(WinToken { uid: p.uid, is_admin: p.uid == 0, elevated: p.uid == 0 })
+            } else {
+                with(p, |s| s.tokens.get(&a[0]).copied())
+            };
+            let Some(tok) = tok else { return fail(p, ERROR_INVALID_HANDLE, 0); };
+            let sid = match read_guest_sid(p, a[1]) {
+                Ok(s) => s,
+                Err(e) => return fail(p, e, 0),
+            };
+            let member = token_check_membership(&tok, &sid);
+            put32(p, a[2], if member { 1 } else { 0 })?;
+            ok_clear(p, 1)
+        }
+        "AllocateAndInitializeSid" => {
+            let count = (a[1] & 0xFF) as usize;
+            let p_sid_out = arg(p, f, 10)?;
+            if a[0] == 0 || count > 8 || p_sid_out == 0 {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let auth_bytes = copy_in(p, a[0], 6)?;
+            let mut auth = [0u8; 6];
+            auth.copy_from_slice(&auth_bytes);
+            let mut subs = Vec::with_capacity(count);
+            for i in 0..count {
+                let v = match i {
+                    0 => a[2] as u32,
+                    1 => a[3] as u32,
+                    _ => arg(p, f, (2 + i) as u64)? as u32,
+                };
+                subs.push(v);
+            }
+            let Some(sid) = encode_sid(auth, &subs) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
+            let ptr = heap_alloc(p, sid.len() as u64, false)?;
+            if ptr == 0 { return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0); }
+            copy_out(p, ptr, &sid)?;
+            put64(p, p_sid_out, ptr)?;
+            ok_clear(p, 1)
+        }
+        "FreeSid" => {
+            if a[0] != 0 { heap_free(p, a[0]); }
+            Ok(0)
+        }
+        "EqualSid" => {
+            let (Ok(s1), Ok(s2)) = (read_guest_sid(p, a[0]), read_guest_sid(p, a[1])) else {
+                return fail(p, ERROR_INVALID_SID, 0);
+            };
+            ok_clear(p, if s1 == s2 { 1 } else { 0 })
+        }
+        "GetLengthSid" => {
+            let Ok(sid) = read_guest_sid(p, a[0]) else {
+                return fail(p, ERROR_INVALID_SID, 0);
+            };
+            ok_clear(p, sid.len() as u64)
+        }
+        "CopySid" => {
+            let dst_len = a[0] as u32 as usize;
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let Ok(src) = read_guest_sid(p, a[2]) else {
+                return fail(p, ERROR_INVALID_SID, 0);
+            };
+            if dst_len < src.len() { return fail(p, ERROR_INSUFFICIENT_BUFFER, 0); }
+            copy_out(p, a[1], &src)?;
+            ok_clear(p, 1)
+        }
+
+        // ---- Waitable Timers (Wave 12) ----
+        "CreateWaitableTimerA" | "CreateWaitableTimerW" | "CreateWaitableTimerExW" => {
+            let is_ex = name == "CreateWaitableTimerExW";
+            let (manual, name_ptr) = if is_ex {
+                ((a[2] as u32 & 1) != 0, a[1])
+            } else {
+                (a[1] as u32 != 0, a[2])
+            };
+            let tname = if name_ptr != 0 {
+                let s = cstr(p, name_ptr, w)?;
+                if s.is_empty() { None } else { Some(s) }
+            } else {
+                None
+            };
+            let res = with(p, |s| -> Result<(u64, bool), u32> {
+                if s.events.len() + s.pending_threads >= 256 { return Err(ERROR_NOT_ENOUGH_MEMORY); }
+                if let Some(ref nm) = tname {
+                    if let Some(existing) = s.timer_names.get(nm).cloned() {
+                        let h = s.next_event;
+                        s.next_event = h.checked_add(4).filter(|v| *v < 0x20000000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                        s.events.insert(h, existing);
+                        return Ok((h, true));
+                    }
+                }
+                let h = s.next_event;
+                s.next_event = h.checked_add(4).filter(|v| *v < 0x20000000).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+                let obj = Arc::new(crate::sync::SpinLock::new(WaitObject::Timer {
+                    manual, signaled: false, due_ms: None, period_ms: 0,
+                }));
+                s.events.insert(h, obj.clone());
+                if let Some(nm) = tname { s.timer_names.insert(nm, obj); }
+                Ok((h, false))
+            });
+            match res {
+                Ok((h, existed)) => {
+                    sched::set_win_last_error(if existed { ERROR_ALREADY_EXISTS } else { 0 });
+                    Ok(h)
+                }
+                Err(e) => fail(p, e, 0),
+            }
+        }
+        "SetWaitableTimer" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let period = a[2] as i32;
+            if period < 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let raw_due = get64(p, a[1])? as i64;
+            let now_ft_ms = now_ms() + 11_644_473_600_000;
+            let delay_ms = due_time_to_delay_ms(raw_due, now_ft_ms);
+            let now_up = crate::time::uptime_ms();
+            let ok = with(p, |s| {
+                if let Some(obj) = s.events.get(&a[0]) {
+                    if let WaitObject::Timer { signaled, due_ms, period_ms, .. } = &mut *obj.lock() {
+                        *period_ms = period as u32;
+                        if delay_ms == 0 {
+                            *signaled = true;
+                            *due_ms = if period > 0 { Some(now_up.saturating_add(period as u64)) } else { None };
+                        } else {
+                            *signaled = false;
+                            *due_ms = Some(now_up.saturating_add(delay_ms));
+                        }
+                        return true;
+                    }
+                }
+                false
+            });
+            if ok { ok_clear(p, 1) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
+        }
+        "CancelWaitableTimer" => {
+            let ok = with(p, |s| {
+                if let Some(obj) = s.events.get(&a[0]) {
+                    if let WaitObject::Timer { due_ms, period_ms, .. } = &mut *obj.lock() {
+                        *due_ms = None;
+                        *period_ms = 0;
+                        return true;
+                    }
+                }
+                false
+            });
+            if ok { ok_clear(p, 1) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
         }
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
@@ -6186,5 +6893,106 @@ mod tests {
         let (mread3, mmore3) = pipe_read_from_buf(&mut mbuf, &mut mmsgs, true, 16);
         assert_eq!(mread3, b"xy");
         assert!(!mmore3);
+    }
+
+    #[test]
+    fn wave12_exports_registered() {
+        assert_eq!(group("advapi32.dll"), Some("kernel32"));
+        for name in [
+            "CreateJobObjectA", "CreateJobObjectW", "OpenJobObjectA", "OpenJobObjectW",
+            "AssignProcessToJobObject", "QueryInformationJobObject", "SetInformationJobObject",
+            "TerminateJobObject", "IsProcessInJob",
+            "OpenProcessToken", "OpenThreadToken", "GetTokenInformation", "CheckTokenMembership",
+            "AllocateAndInitializeSid", "FreeSid", "EqualSid", "GetLengthSid", "CopySid",
+            "CreateWaitableTimerA", "CreateWaitableTimerW", "CreateWaitableTimerExW",
+            "SetWaitableTimer", "CancelWaitableTimer",
+        ] {
+            assert!(implemented("kernel32", name), "missing kernel32!{name}");
+        }
+    }
+
+    #[test]
+    fn wave12_job_object_limits_and_accounting() {
+        let mut job = JobObject::default();
+        let mut ext = vec![0u8; 144];
+        ext[16..20].copy_from_slice(&(JOB_OBJECT_LIMIT_ACTIVE_PROCESS | 0x2000).to_le_bytes());
+        ext[40..44].copy_from_slice(&1u32.to_le_bytes()); // ActiveProcessLimit = 1
+        ext[112..120].copy_from_slice(&(64 * 1024 * 1024u64).to_le_bytes());
+        ext[120..128].copy_from_slice(&(128 * 1024 * 1024u64).to_le_bytes());
+        assert_eq!(job_set_info(&mut job, 9, &ext), Ok(()));
+
+        assert_eq!(job_assign_process(&mut job, 100), Ok(()));
+        assert_eq!(job_assign_process(&mut job, 100), Ok(())); // idempotent for same pid
+        assert_eq!(job_assign_process(&mut job, 101), Err(ERROR_NOT_ENOUGH_QUOTA));
+
+        let q_ext = job_query_info(&job, 9, 144).unwrap();
+        assert_eq!(u32::from_le_bytes(q_ext[16..20].try_into().unwrap()), JOB_OBJECT_LIMIT_ACTIVE_PROCESS | 0x2000);
+        assert_eq!(u64::from_le_bytes(q_ext[112..120].try_into().unwrap()), 64 * 1024 * 1024);
+
+        let q_pids = job_query_info(&job, 3, 16).unwrap();
+        assert_eq!(u32::from_le_bytes(q_pids[0..4].try_into().unwrap()), 1);
+        assert_eq!(u64::from_le_bytes(q_pids[8..16].try_into().unwrap()), 100);
+
+        let q_acct = job_query_info(&job, 1, 48).unwrap();
+        assert_eq!(u32::from_le_bytes(q_acct[40..44].try_into().unwrap()), 1);
+
+        let mut iocp = [0u8; 16];
+        iocp[0..8].copy_from_slice(&0x1234u64.to_le_bytes());
+        iocp[8..16].copy_from_slice(&0x3000_0000u64.to_le_bytes());
+        assert_eq!(job_set_info(&mut job, 7, &iocp), Ok(()));
+        assert_eq!(job_query_info(&job, 7, 16).unwrap(), iocp);
+    }
+
+    #[test]
+    fn wave12_sid_encoding_and_token_information() {
+        let admin_sid = encode_sid([0, 0, 0, 0, 0, 5], &[32, 544]).unwrap();
+        let users_sid = encode_sid([0, 0, 0, 0, 0, 5], &[32, 545]).unwrap();
+        assert_eq!(sid_len_from_header(admin_sid[0], admin_sid[1]), Some(16));
+        assert_eq!(sid_len_from_header(2, 1), None);
+        assert_eq!(sid_len_from_header(1, 16), None);
+
+        let root_tok = WinToken { uid: 0, is_admin: true, elevated: true };
+        assert!(token_check_membership(&root_tok, &admin_sid));
+        assert!(token_check_membership(&root_tok, &users_sid));
+
+        let user_tok = WinToken { uid: 1000, is_admin: false, elevated: false };
+        assert!(!token_check_membership(&user_tok, &admin_sid));
+        assert!(token_check_membership(&user_tok, &users_sid));
+
+        let base = 0x1000_0000u64;
+        let tu = token_query_info(&user_tok, 1, base, 64).unwrap();
+        assert_eq!(u64::from_le_bytes(tu[0..8].try_into().unwrap()), base + 16);
+        assert_eq!(&tu[16..], token_user_sid(1000).as_slice());
+
+        assert_eq!(token_query_info(&root_tok, 20, base, 4).unwrap(), 1u32.to_le_bytes());
+        assert_eq!(token_query_info(&root_tok, 18, base, 4).unwrap(), 2u32.to_le_bytes());
+        assert_eq!(token_query_info(&user_tok, 20, base, 4).unwrap(), 0u32.to_le_bytes());
+        assert_eq!(token_query_info(&user_tok, 18, base, 4).unwrap(), 1u32.to_le_bytes());
+
+        let ti = token_query_info(&root_tok, 25, base, 64).unwrap();
+        assert_eq!(u64::from_le_bytes(ti[0..8].try_into().unwrap()), base + 16);
+        assert_eq!(&ti[16..], token_integrity_sid(true).as_slice());
+    }
+
+    #[test]
+    fn wave12_waitable_timer_due_time_and_wait_dispatch() {
+        assert_eq!(due_time_to_delay_ms(0, 1_000_000), 0);
+        assert_eq!(due_time_to_delay_ms(-1, 1_000_000), 1);
+        assert_eq!(due_time_to_delay_ms(-500_000, 1_000_000), 50);
+        assert_eq!(due_time_to_delay_ms(10_005_000_000, 1_000_000), 500);
+        assert_eq!(due_time_to_delay_ms(9_000_000_000, 1_000_000), 0);
+
+        let mut auto_timer = WaitObject::Timer { manual: false, signaled: false, due_ms: Some(150), period_ms: 50 };
+        assert_eq!(try_acquire_wait_object(&mut auto_timer, 1, 100), None);
+        assert_eq!(try_acquire_wait_object(&mut auto_timer, 1, 150), Some(0));
+        // Auto-reset clears signaled, periodic re-arms to 150 + 50 = 200
+        assert_eq!(try_acquire_wait_object(&mut auto_timer, 1, 160), None);
+        assert_eq!(try_acquire_wait_object(&mut auto_timer, 1, 200), Some(0));
+
+        let mut manual_timer = WaitObject::Timer { manual: true, signaled: false, due_ms: Some(300), period_ms: 0 };
+        assert_eq!(try_acquire_wait_object(&mut manual_timer, 1, 299), None);
+        assert_eq!(try_acquire_wait_object(&mut manual_timer, 1, 300), Some(0));
+        // Manual-reset stays signaled across waits
+        assert_eq!(try_acquire_wait_object(&mut manual_timer, 1, 301), Some(0));
     }
 }

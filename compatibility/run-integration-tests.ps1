@@ -1,12 +1,12 @@
 # Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
 <#
 .SYNOPSIS
-    Runs 16 QEMU integration tests (test-boot.ps1 -NoBuild, test-userspace.ps1 -NoBuild,
+    Runs 18 QEMU integration tests (test-boot.ps1 -NoBuild, test-userspace.ps1 -NoBuild,
     test-network.ps1 -NoBuild, test-tcp.ps1 -NoBuild, test-m102.ps1 -NoBuild,
     test-security.ps1 -NoBuild, test-quota.ps1 -NoBuild, test-storage.ps1 -NoBuild,
     test-bios.ps1 -NoBuild, test-safety.ps1 -NoBuild, test-nvme.ps1 -NoBuild,
     test-usb.ps1 -NoBuild, test-nics.ps1, test-fault.ps1, test-page-fault.ps1,
-    test-network-tools.ps1 -NoBuild)
+    test-network-tools.ps1 -NoBuild, test-double-fault.ps1, test-bad-boot-info.ps1)
     when QEMU and build artifacts exist, capturing real pass/fail/exit codes into
     compatibility/reports/INTEGRATION_REPORT.json.
 #>
@@ -41,7 +41,9 @@ $suiteSpecs = @(
     @{ name = 'test-nics';          script = 'test-nics.ps1'; no_build = $false },
     @{ name = 'test-fault';         script = 'test-fault.ps1'; no_build = $false },
     @{ name = 'test-page-fault';    script = 'test-page-fault.ps1'; no_build = $false },
-    @{ name = 'test-network-tools'; script = 'test-network-tools.ps1' }
+    @{ name = 'test-network-tools'; script = 'test-network-tools.ps1' },
+    @{ name = 'test-double-fault';  script = 'test-double-fault.ps1'; no_build = $false },
+    @{ name = 'test-bad-boot-info'; script = 'test-bad-boot-info.ps1'; no_build = $false }
 )
 
 $missingScripts = @()

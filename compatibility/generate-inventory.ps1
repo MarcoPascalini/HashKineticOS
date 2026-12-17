@@ -204,7 +204,8 @@ foreach ($m in $winExportMatches) {
 $winmmSyms = @('timeGetTime', 'waveOutOpen', 'waveOutPrepareHeader', 'waveOutWrite', 'waveOutUnprepareHeader', 'waveOutClose')
 $xinputSyms = @('XInputGetState', 'XInputSetState', 'XInputGetCapabilities')
 $opengl32Syms = @('wglCreateContext', 'wglMakeCurrent', 'wglDeleteContext', 'wglGetProcAddress', 'glViewport', 'glClearColor', 'glClear', 'glFlush', 'glGetString', 'glGetError')
-$shell32Syms = @('SHGetFolderPathA', 'SHGetFolderPathW', 'ShellExecuteA', 'ShellExecuteW')
+$shell32Syms = @('SHGetFolderPathA', 'SHGetFolderPathW', 'ShellExecuteA', 'ShellExecuteW', 'SHGetKnownFolderPath')
+$shlwapiSyms = @('PathFileExistsA', 'PathFileExistsW', 'PathCombineA', 'PathCombineW')
 $comdlg32Syms = @('GetOpenFileNameA', 'GetOpenFileNameW', 'GetSaveFileNameA', 'GetSaveFileNameW')
 $bcryptSyms = @('BCryptGenRandom', 'BCryptOpenAlgorithmProvider', 'BCryptCloseAlgorithmProvider', 'BCryptGetProperty', 'BCryptCreateHash', 'BCryptHashData', 'BCryptFinishHash', 'BCryptDestroyHash')
 $versionSyms = @('GetFileVersionInfoSizeA', 'GetFileVersionInfoSizeW', 'GetFileVersionInfoA', 'GetFileVersionInfoW', 'VerQueryValueA', 'VerQueryValueW')
@@ -220,6 +221,17 @@ $kernel32Wave11Syms = @(
     'TryAcquireSRWLockExclusive', 'TryAcquireSRWLockShared', 'ReleaseSRWLockExclusive', 'ReleaseSRWLockShared',
     'InitializeConditionVariable', 'WakeConditionVariable', 'WakeAllConditionVariable',
     'SleepConditionVariableCS', 'SleepConditionVariableSRW'
+)
+$kernel32Wave12Syms = @(
+    'CreateJobObjectA', 'CreateJobObjectW', 'OpenJobObjectA', 'OpenJobObjectW',
+    'AssignProcessToJobObject', 'QueryInformationJobObject', 'SetInformationJobObject',
+    'TerminateJobObject', 'IsProcessInJob',
+    'CreateWaitableTimerA', 'CreateWaitableTimerW', 'CreateWaitableTimerExW',
+    'SetWaitableTimer', 'CancelWaitableTimer'
+)
+$advapi32Wave12Syms = @(
+    'OpenProcessToken', 'OpenThreadToken', 'GetTokenInformation', 'CheckTokenMembership',
+    'AllocateAndInitializeSid', 'FreeSid', 'EqualSid', 'GetLengthSid', 'CopySid'
 )
 
 # Also scan kernel/src/windows.rs match arms for implemented COM / WinRT / NT symbols not yet in windows_exports.rs
@@ -308,11 +320,25 @@ foreach ($sym in ($winArmSymbols.Keys | Sort-Object)) {
             -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows.rs') `
             -ImplementationSymbols @("windows::$sym")))
-    } elseif ((($kernel32ApcIoSyms -contains $sym) -or ($kernel32Wave11Syms -contains $sym)) -and -not $seenWin64Api.ContainsKey($sym)) {
+    } elseif ((($kernel32ApcIoSyms -contains $sym) -or ($kernel32Wave11Syms -contains $sym) -or ($kernel32Wave12Syms -contains $sym)) -and -not $seenWin64Api.ContainsKey($sym)) {
         $seenWin64Api[$sym] = $true
         $win64Api.Add((New-ApiRecord `
             -Id "WIN64_kernel32_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'kernel32' -Symbol $sym `
             -SymbolType 'win32_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($advapi32Wave12Syms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_advapi32_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'advapi32' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
+            -ImplementationFiles @('kernel/src/windows.rs') `
+            -ImplementationSymbols @("windows::$sym")))
+    } elseif (($shlwapiSyms -contains $sym) -and -not $seenWin64Api.ContainsKey($sym)) {
+        $seenWin64Api[$sym] = $true
+        $win64Api.Add((New-ApiRecord `
+            -Id "WIN64_shlwapi_$sym" -Platform 'windows' -Architecture 'x86_64' -Module 'shlwapi' -Symbol $sym `
+            -SymbolType 'win32_api' -Priority 'P1' -Status 'IMPLEMENTED_PARTIAL' `
             -ImplementationFiles @('kernel/src/windows.rs') `
             -ImplementationSymbols @("windows::$sym")))
     }
@@ -388,6 +414,10 @@ foreach ($m in $win32ApiMatches) {
             'opengl32'
         } elseif ($shell32Syms -contains $sym) {
             'shell32'
+        } elseif ($shlwapiSyms -contains $sym) {
+            'shlwapi'
+        } elseif ($advapi32Wave12Syms -contains $sym) {
+            'advapi32'
         } elseif ($comdlg32Syms -contains $sym) {
             'comdlg32'
         } elseif ($winExportsBySym.ContainsKey($sym)) {
@@ -548,9 +578,13 @@ if ($d32Start -lt 0 -or $d32End -lt 0 -or $d64Start -lt 0 -or $d64End -lt 0) {
 }
 
 $linux32NamedSyscalls = @{
+    '172' = 'prctl'
     '224' = 'gettid'
     '238' = 'tkill'
     '270' = 'tgkill'
+    '337' = 'recvmmsg'
+    '345' = 'sendmmsg'
+    '354' = 'seccomp'
     '356' = 'memfd_create'
     '377' = 'copy_file_range'
     '383' = 'statx'
@@ -565,9 +599,13 @@ $linux32NamedSyscalls = @{
     '437' = 'openat2'
 }
 $linux64NamedSyscalls = @{
+    '157' = 'prctl'
     '186' = 'gettid'
     '200' = 'tkill'
     '234' = 'tgkill'
+    '299' = 'recvmmsg'
+    '307' = 'sendmmsg'
+    '317' = 'seccomp'
     '319' = 'memfd_create'
     '326' = 'copy_file_range'
     '332' = 'statx'
@@ -634,11 +672,14 @@ foreach ($ln in $linuxNetLines) {
         foreach ($nr in $nums) {
             if (-not $seen64.ContainsKey($nr)) {
                 $seen64[$nr] = $true
+                $id64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { "LINUX64_NET_SYS_${nr}_$($linux64NamedSyscalls[$nr])" } else { "LINUX64_NET_SYS_$nr" }
+                $sym64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { $linux64NamedSyscalls[$nr] } else { "syscall_$nr" }
+                $impl64 = if ($linux64NamedSyscalls.ContainsKey($nr)) { "linux_net::dispatch(${nr}:$($linux64NamedSyscalls[$nr]))" } else { "linux_net::dispatch($nr)" }
                 $linux64.Add((New-ApiRecord `
-                    -Id "LINUX64_NET_SYS_$nr" -Platform 'linux' -Architecture 'x86_64' -Module 'linux_net' -Symbol "syscall_$nr" `
+                    -Id $id64 -Platform 'linux' -Architecture 'x86_64' -Module 'linux_net' -Symbol $sym64 `
                     -SymbolType 'linux_syscall' -Priority 'P0' -Status 'IMPLEMENTED_PARTIAL' `
                     -ImplementationFiles @('kernel/src/linux_net.rs') `
-                    -ImplementationSymbols @("linux_net::dispatch($nr)")))
+                    -ImplementationSymbols @($impl64)))
             }
         }
     }

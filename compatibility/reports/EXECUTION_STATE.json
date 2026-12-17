@@ -1,10 +1,10 @@
 {
   "schema_version": "1.0",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "baseline_commit": "96e21e0",
-  "previous_version": "0.1.25",
-  "previous_commit": "4ea6a5e",
-  "phase": "0_1_26_WAVE_11_VERIFIED_WITH_EXTERNAL_BLOCKERS",
+  "previous_version": "0.1.26",
+  "previous_commit": "96e21e0",
+  "phase": "0_1_27_WAVE_12_IN_PROGRESS_WITH_EXTERNAL_BLOCKERS",
   "verified_baseline_checks": {
     "baseline_version": "0.1.26",
     "kernel_host_unit_tests": {"passed": 692, "failed": 0, "ignored": 2},
@@ -14,12 +14,13 @@
     "conformance_tests": {"passed": 80, "failed": 0, "ignored": 0, "suites_run": 8, "suites_passed": 8},
     "regression_tests": {"passed": 27, "failed": 0, "ignored": 0, "suites_run": 2, "suites_passed": 2},
     "qemu_integration_tests": {
-      "suites_configured": 16,
+      "suites_configured": 18,
       "suites_run": 16,
       "suites_passed": 16,
       "suites_failed": 0,
       "suites_skipped": 0,
-      "wave11_0_1_26_full_run_status": "PASSED_16_OF_16"
+      "wave11_0_1_26_full_run_status": "PASSED_16_OF_16",
+      "wave12_0_1_27_status": "CONFIGURED_18_SUITES_PENDING_POST_MERGE_QEMU_RUN"
     },
     "performance_tests": {"status": "PASSED", "host_cargo_ms": 79237, "qemu_suites": 16, "qemu_total_ms": 2950436},
     "inventory_summary": {
@@ -32,14 +33,14 @@
       "IMPLEMENTED_VERIFIED": 0
     }
   },
-  "wave11_scope": {
-    "version": "0.1.26",
+  "wave12_scope": {
+    "version": "0.1.27",
     "items": [
-      "QEMU integration runner expanded to 16 suites (adding test-page-fault.ps1 without -NoBuild and test-network-tools.ps1 -NoBuild) and test-nics.ps1 fixed to run without -NoBuild so it never fails on a missing debug build identity receipt",
-      "compatibility/generate-inventory.ps1 updated to dynamically evaluate the 5 ole32 COM contracts (IUnknown, IClassFactory, IDispatch, IStream, IPersistFile) against kernel/src/windows.rs and WOW64_WOW64TRANSITION_32TO64 against kernel/src/windows32.rs, plus scan Wave 11 IOCP/NamedPipe/SRWLock/memfd_create/copy_file_range/statx symbols",
-      "Win32 WOW64 & Pipe/Sync parity in kernel/src/windows32.rs (218 APIS entries: Wow64Transition, NtQuerySystemInformation, NtQueryInformationProcess, NtClose, NtAllocateVirtualMemory, NtFreeVirtualMemory, CreatePipe, PeekNamedPipe, InitializeSRWLock, AcquireSRWLockExclusive, ReleaseSRWLockExclusive) + ntdll.dll allowlist"
+      "QEMU integration runner (compatibility/run-integration-tests.ps1) expanded from 16 to 18 suites by adding test-double-fault.ps1 and test-bad-boot-info.ps1 (both with no_build = $false)",
+      "compatibility/generate-inventory.ps1 updated to scan Wave 12 Win64 Job/Token/SID/WaitableTimer exports, Win32 advapi32/IOCP/shlwapi/shell32 thunks, and Linux sendmmsg/recvmmsg/seccomp/prctl syscalls (exits 0)",
+      "Wave 12 kernel/ABI implementation scope: Win64 Job Objects, Tokens/SIDs, and Waitable Timers (kernel/src/windows.rs, kernel/src/windows_exports.rs); Win32 Security/Token, WaitableTimer/IOCP, and shlwapi/shell32 thunks (kernel/src/windows32.rs); Linux sendmmsg/recvmmsg, prctl, and seccomp (kernel/src/linux.rs); Wave 12 ABI layout tests (kernel/src/pure/abi_verify.rs)"
     ],
-    "verification_status": "VERIFIED_0_1_26_FULL_16_SUITE_QEMU_AND_PERF_PASSED"
+    "verification_status": "PENDING_WAVE12_POST_MERGE_VERIFICATION"
   },
   "open_blockers": ["BLK-004", "BLK-005", "BLK-006", "BLK-007", "BLK-008"],
   "compatibility_gates": {

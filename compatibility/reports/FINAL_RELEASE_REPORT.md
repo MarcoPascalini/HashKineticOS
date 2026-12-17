@@ -1,22 +1,26 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
-# HashKineticOS 0.1.26 Compatibility Release Report
+# HashKineticOS 0.1.27 Compatibility Release Report (Wave 12)
 
-**Baseline:** `0.1.26` Wave 11 at `96e21e0` (previous verified baseline `0.1.25` at `4ea6a5e`)  
-**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Wave 11 (`0.1.26`) passes all host unit, ABI, conformance, regression, `16/16` QEMU integration, and performance suites, while `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
+**Baseline:** `0.1.27` Wave 12 (previous verified baseline `0.1.26` Wave 11 at `96e21e0`)  
+**Verdict:** **NOT READY FOR UNIVERSAL THIRD-PARTY APP / GAME / HARDWARE CLAIMS** — Wave 11 (`0.1.26`) passed all host unit, ABI, conformance, regression, `16/16` QEMU integration, and performance suites; Wave 12 (`0.1.27`) expands kernel/ABI coverage and QEMU integration to `18` suites (pending full post-merge `0.1.27` verification), while `BLK-004`..`BLK-008` remain **OPEN / UNVERIFIED**.
 
-## 1. Observed Checks (`0.1.26` at `96e21e0`)
+## 1. Observed Checks (`0.1.26` Verified Baseline at `96e21e0`)
 
-- **Tracked Inventory (`compatibility/generate-inventory.ps1` at `0.1.26`):** `exit 0`, `1,435` records across `19` inventory files (`windows32-api.json` `180`, `windows64-api.json` `549`, `linux64-syscalls.json` `198`), `0` `IMPLEMENTED_VERIFIED`.
-- **Rust Host & Kernel Checks:** `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0126-ktest` (`692 passed, 0 failed, 2 ignored`), `cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0126-final-kcheck` (exit `0`), `python tools/gen-win-exports.py --check` (`exports up to date`).
-- **Compatibility Test Suites:** `ABI_REPORT.json` (`73/73`, `8/8` suites), `CONFORMANCE_REPORT.json` (`80/80`, `8/8` suites), `REGRESSION_REPORT.json` (`27/27`, `2/2` suites).
-- **QEMU Integration (`INTEGRATION_REPORT.json` at `0.1.26`):** `PASSED` (`16/16` suites passed, `0` failed, `0` skipped, including `test-nics.ps1` `5/5` NIC models, `test-page-fault.ps1`, and `test-network-tools.ps1`).
+- **Tracked Inventory (`compatibility/generate-inventory.ps1`):** `exit 0`, `1,435` records across `19` inventory files (`windows32-api.json` `180`, `windows64-api.json` `549`, `linux64-syscalls.json` `198`), `0` `IMPLEMENTED_VERIFIED` (pre-merge `0.1.26` tree; will reflect Wave 12 additions once Wave 12 kernel/ABI edits are merged).
+- **Rust Host & Kernel Checks (`0.1.26`):** `cargo test --manifest-path kernel/Cargo.toml --locked --lib --target-dir target/v0126-ktest` (`692 passed, 0 failed, 2 ignored`), `cargo check --locked --target x86_64-unknown-none --target-dir ../target/v0126-final-kcheck` (exit `0`), `python tools/gen-win-exports.py --check` (`exports up to date`).
+- **Compatibility Test Suites (`0.1.26`):** `ABI_REPORT.json` (`73/73`, `8/8` suites), `CONFORMANCE_REPORT.json` (`80/80`, `8/8` suites), `REGRESSION_REPORT.json` (`27/27`, `2/2` suites).
+- **QEMU Integration (`INTEGRATION_REPORT.json` at `0.1.26`):** `PASSED` (`16/16` suites passed, `0` failed, `0` skipped, including `test-nics.ps1` `5/5` NIC models, `test-page-fault.ps1`, and `test-network-tools.ps1`). Expanded to `18` suites in `compatibility/run-integration-tests.ps1` for `0.1.27` (pending post-merge run).
 - **Performance Suite (`PERFORMANCE_REPORT.json` at `0.1.26`):** `PASSED` (`host_cargo_ms=79237`, `dx_compat::` `11/11`, `qemu_suites=16`, `qemu_total_ms=2950436`).
 
-## 2. Wave 11 (`0.1.26`) Scope
+## 2. Wave 12 (`0.1.27`) Scope
 
-- **16-Suite QEMU Integration (`compatibility/run-integration-tests.ps1`):** Expanded from `14` to `16` suites by adding `test-page-fault.ps1` (without `-NoBuild`, matching its parameter signature) and `test-network-tools.ps1` (with `-NoBuild`), and fixed `test-nics.ps1` to run without `-NoBuild` so it never fails on a missing debug build identity receipt.
-- **Dynamic Inventory & Wave 11 Symbol Scanning (`compatibility/generate-inventory.ps1`):** Moved the `5` `ole32` COM contracts (`IUnknown`, `IClassFactory`, `IDispatch`, `IStream`, `IPersistFile`) and `WOW64_WOW64TRANSITION_32TO64` out of hardcoded `UNIMPLEMENTED`/`STUBBED` into dynamic evaluation against `kernel/src/windows.rs` and `kernel/src/windows32.rs`, and added Wave 11 symbol scanning for IOCP, NamedPipe, SRWLock/ConditionVariable, `memfd_create` (`319`), `copy_file_range` (`326`), and `statx` (`332`/`383`).
-- **Win32 WOW64 & Pipe/Sync Parity (`kernel/src/windows32.rs`):** Expanded `APIS` to `218` entries (`+11`: `Wow64Transition`, `NtQuerySystemInformation`, `NtQueryInformationProcess`, `NtClose`, `NtAllocateVirtualMemory`, `NtFreeVirtualMemory`, `CreatePipe`, `PeekNamedPipe`, `InitializeSRWLock`, `AcquireSRWLockExclusive`, `ReleaseSRWLockExclusive`) with `ntdll.dll` allowlist and pipe buffer support.
+- **18-Suite QEMU Integration (`compatibility/run-integration-tests.ps1`):** Expanded from `16` to `18` suites by adding `test-double-fault.ps1` and `test-bad-boot-info.ps1` (both with `no_build = $false`, matching their `param([int]$TimeoutSeconds = 60)` signatures).
+- **Wave 12 Inventory Scanning (`compatibility/generate-inventory.ps1`):** Added scanning/module classification for Wave 12 Win64 Job/Token/SID/WaitableTimer exports (`kernel32`/`advapi32`), Win32 `advapi32`/`shlwapi`/`shell32` thunks, and Linux `prctl` (`157`/`172`), `recvmmsg` (`299`/`337`), `sendmmsg` (`307`/`345`), and `seccomp` (`317`/`354`) syscalls.
+- **Wave 12 Kernel & ABI Scope (`0.1.27`):**
+  - **Win64 (`windows.rs` / `windows_exports.rs`):** Job Objects (`CreateJobObjectA/W`, `OpenJobObjectA/W`, `AssignProcessToJobObject`, `QueryInformationJobObject`, `SetInformationJobObject`, `TerminateJobObject`, `IsProcessInJob`), Tokens & SIDs (`OpenProcessToken`, `OpenThreadToken`, `GetTokenInformation`, `CheckTokenMembership`, `AllocateAndInitializeSid`, `FreeSid`, `EqualSid`, `GetLengthSid`, `CopySid`), and Waitable Timers (`CreateWaitableTimerA/W/ExW`, `SetWaitableTimer`, `CancelWaitableTimer`).
+  - **Win32 / WOW64 (`windows32.rs`):** `advapi32` security/token thunks, WaitableTimer & IOCP thunks, and `shlwapi`/`shell32` path helpers (`PathFileExistsA/W`, `PathCombineA/W`, `SHGetKnownFolderPath`).
+  - **Linux ABI (`linux.rs`):** `sendmmsg` (`307`/`345`), `recvmmsg` (`299`/`337`), `prctl` per-process state, and `seccomp` (`317`/`354`).
+  - **ABI Layout Tests (`pure/abi_verify.rs`):** `JOBOBJECT_*_LIMIT_INFORMATION`, `SID_IDENTIFIER_AUTHORITY`, `TOKEN_ELEVATION`, `TOKEN_USER`, `struct mmsghdr`, and `struct sock_fprog`.
 
 ## 3. What Is NOT Verified (Genuine External & Architectural Blockers)
 

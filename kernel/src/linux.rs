@@ -45,7 +45,29 @@ pub struct State { pub compat32: bool, pub tls_base: u64, pub brk_start: u64, pu
     pub pgid: u64, pub sid: u64,
     /// Job control: the stop signal while stopped (0 = running) and a pending wait report for the parent
     /// (stop signal, or 0xffff after SIGCONT).
-    pub stopped: u32, pub report: Option<u32> }
+    pub stopped: u32, pub report: Option<u32>,
+    /// Process security, lifecycle, and timer slack controls (prctl / seccomp).
+    pub no_new_privs: bool,
+    pub cap_bset: u64,
+    pub pdeathsig: u32,
+    pub dumpable: u8,
+    pub timer_slack_ns: u64,
+    pub seccomp_mode: u8 }
+const CAP_LAST_CAP: u64 = 40;
+const DEFAULT_CAP_BSET: u64 = (1u64 << (CAP_LAST_CAP + 1)) - 1;
+const DEFAULT_TIMER_SLACK_NS: u64 = 50_000;
+const UIO_MAXIOV: u64 = 1024;
+const MSG_DONTWAIT: u64 = 0x40;
+const MSG_WAITFORONE: u64 = 0x1_0000;
+const EOPNOTSUPP: i64 = -95;
+const ENOTSOCK: i64 = -88;
+const SECCOMP_SET_MODE_STRICT: u64 = 0;
+const SECCOMP_SET_MODE_FILTER: u64 = 1;
+const SECCOMP_GET_ACTION_AVAIL: u64 = 2;
+const SECCOMP_GET_NOTIF_SIZES: u64 = 3;
+const SECCOMP_RET_KILL_PROCESS: u32 = 0x8000_0000;
+const SECCOMP_RET_KILL_THREAD: u32 = 0x0000_0000;
+const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
 impl State { fn cloexec(&mut self, fd: u64, on: bool) { if fd < 256 { let (w, b) = ((fd / 64) as usize, 1u64 << (fd % 64)); if on { self.cloexec[w] |= b } else { self.cloexec[w] &= !b } } } }
 
 // ---- Pipes -------------------------------------------------------------------------------------
@@ -372,6 +394,8 @@ fn build32(space: &mut AddressSpace, path: &str, image: &[u8], argv: &[String], 
         suspend_masks: Vec::new(), alt_stacks: Vec::new(), cloexec: [0; 4],
         acts: [SigAct::default(); 65], rtq: Vec::new(),
         cmdline: z(argv), environ: z(envp), pgid: 0, sid: 0, stopped: 0, report: None,
+        no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
+        timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0,
     };
     Ok((f, st, tls_base, img.interp))
 }
@@ -400,11 +424,13 @@ fn translate_i386_syscall(nr: u32) -> Option<u64> {
     Some(match nr {
         1 => 60, 3 => 0, 4 => 1, 6 => 3, 11 => 59, 20 => 39, 24 => 102, 41 => 32, 42 => 22,
         47 => 104, 49 => 107, 50 => 108, 63 => 33, 64 => 110, 158 => 24, 168 => 7,
+        172 => 157,
         199 => 102, 200 => 104, 201 => 107, 202 => 108, 220 => 217, 221 => 72,
         224 => 186, 238 => 200, 252 => 231, 258 => 218, 270 => 234,
         291 => 253, 292 => 254, 293 => 255, 295 => 257,
         322 => 283, 323 => 284, 327 => 289, 328 => 290, 331 => 293, 332 => 294,
-        355 => 318, 356 => 319,
+        337 => 299, 345 => 307,
+        354 => 317, 355 => 318, 356 => 319,
         359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50, 364 => 288,
         365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44, 370 => 46,
         371 => 45, 372 => 47, 373 => 48, 377 => 326,
@@ -567,7 +593,9 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &abi::Image, a
     let mut f = sched::user_frame(entry, rsp, 0, 0); f.rdx = 0;
     let z = |v: &[&str]| { let mut o = Vec::new(); for a in v { o.extend_from_slice(a.as_bytes()); o.push(0); } o };
     Ok((f, State { compat32: false, tls_base: 0, brk_start: brk, brk, cwd: String::from("/"), exe: String::from(path), reported: Vec::new(), umask: 0o022, thread_names: Vec::new(), clear_tids: Vec::new(), robust_lists: Vec::new(), suspend_masks: Vec::new(), alt_stacks: Vec::new(), cloexec: [0; 4], acts: [SigAct::default(); 65],
-        rtq: Vec::new(), cmdline: z(&argv), environ: z(&envp), pgid: 0, sid: 0, stopped: 0, report: None }))
+        rtq: Vec::new(), cmdline: z(&argv), environ: z(&envp), pgid: 0, sid: 0, stopped: 0, report: None,
+        no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
+        timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0 }))
 }
 
 fn with<R>(p: &Process, f: impl FnOnce(&mut State) -> R) -> R { f(p.linux.lock().as_mut().expect("linux state")) }
@@ -895,6 +923,15 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
     } else {
         raw_n
     };
+    if with(&p, |s| s.seccomp_mode == 1) && !matches!(n, 0 | 1 | 15 | 60 | 231) {
+        crate::syscall::kill_siblings_and_exit(p, -9);
+    }
+    match n {
+        299 => return recvmmsg_impl(&p, a0, a1, a2, a3, a4),
+        307 => return sendmmsg_impl(&p, a0, a1, a2, a3),
+        317 => return seccomp_impl(&p, a0, a1, a2),
+        _ => {}
+    }
     if let Some(r) = crate::linux_net::dispatch(&p, n, [a0, a1, a2, a3, a4, a5]) { return r; }
     match n {
         0 => { let d = read_fd(&p, a0 as u32 as u64, a2.min(MAX_IO) as usize)?; copy_out(&p, a1, &d)?; Ok(d.len() as u64) }
@@ -1344,8 +1381,15 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
                 if a1 == 0 { return Err(EFAULT); }
                 copy_out(&p, a1, &b)?; Ok(0)
             }
-            // Do not claim security or lifecycle controls were applied when they were not.
-            38 | 4 | 3 | 1 | 36 | 37 => Err(ENOSYS),
+            2 => { // PR_GET_PDEATHSIG
+                if a1 == 0 { return Err(EFAULT); }
+                let sig = with(&p, |s| prctl_state_op(s, a0, a1, a2, a3, a4))?;
+                copy_out(&p, a1, &(sig as i32).to_le_bytes())?;
+                Ok(0)
+            }
+            1 | 3 | 4 | 23 | 29 | 30 | 38 | 39 => with(&p, |s| prctl_state_op(s, a0, a1, a2, a3, a4)),
+            // Do not claim lifecycle controls were applied when they were not.
+            36 | 37 => Err(ENOSYS),
             _ => Err(EINVAL)
         },
         105 | 106 => { // setuid/setgid: only the existing corresponding identity is supported.
@@ -2907,7 +2951,7 @@ fn fork_clone(p: &Arc<Process>, f: &TrapFrame, flags: u64, newsp: u64, ptid: u64
     let child_space = child_space.ok_or(ENOMEM)?;
     let handles = p.handles.lock().clone();
     let c = process::register(p.pid, &p.name, child_space, handles);
-    let mut st = with(p, |s| s.clone()); st.clear_tids.clear(); st.robust_lists.clear(); st.thread_names.clear(); st.suspend_masks.clear(); st.alt_stacks.clear(); st.rtq.clear(); st.stopped = 0; st.report = None;
+    let mut st = with(p, |s| s.clone()); st.clear_tids.clear(); st.robust_lists.clear(); st.thread_names.clear(); st.suspend_masks.clear(); st.alt_stacks.clear(); st.rtq.clear(); st.stopped = 0; st.report = None; st.pdeathsig = 0;
     st.pgid = pgid_of(p); st.sid = sid_of(p);
     c.set_linux_personality(st);
     let cc = c.clone();
@@ -3037,6 +3081,8 @@ fn execve_with_fd(p: &Arc<Process>, f: &mut TrapFrame, path: String, fd_file: Op
     }
     let old = with(p, |s| s.clone());
     st.cwd = old.cwd; st.pgid = old.pgid; st.sid = old.sid; st.umask = old.umask;
+    st.no_new_privs = old.no_new_privs; st.cap_bset = old.cap_bset; st.pdeathsig = old.pdeathsig;
+    st.dumpable = old.dumpable; st.timer_slack_ns = old.timer_slack_ns; st.seccomp_mode = old.seccomp_mode;
     for (i, a) in old.acts.iter().enumerate() { if a.handler == 1 { st.acts[i].handler = 1; } } // ignored stays ignored
     { let mut t = p.handles.lock(); for fd in 0..256u64 { if old.cloexec[(fd / 64) as usize] & (1 << (fd % 64)) != 0 { let _ = t.remove(fd); } } }
     let root = space.root;
@@ -3115,6 +3161,201 @@ fn sigreturn(p: &Arc<Process>, f: &mut TrapFrame) -> Result<u64, i64> {
     f.rflags = (r.rflags & 0xCD5) | 0x202; // arithmetic flags + DF; IF on, IOPL 0
     sched::set_mask(abi::mask_to_native(mask));
     Ok(r.rax)
+}
+
+fn mmsghdr_layout(compat32: bool) -> (u64, u64) {
+    if compat32 { (32, 28) } else { (64, 56) }
+}
+
+fn mmsghdr_entry_addr(msgvec: u64, index: u64, compat32: bool) -> Result<u64, i64> {
+    if msgvec == 0 { return Err(EFAULT); }
+    let (stride, _) = mmsghdr_layout(compat32);
+    let off = index.checked_mul(stride).ok_or(EFAULT)?;
+    let entry = msgvec.checked_add(off).ok_or(EFAULT)?;
+    if !crate::mm::is_user_range(entry, stride) { return Err(EFAULT); }
+    Ok(entry)
+}
+
+fn parse_mmsg_timespec(raw: &[u8], compat32: bool) -> Result<u64, i64> {
+    let (sec, nsec) = if compat32 {
+        if raw.len() < 8 { return Err(EINVAL); }
+        (
+            i32::from_le_bytes(raw[0..4].try_into().unwrap()) as i64,
+            i32::from_le_bytes(raw[4..8].try_into().unwrap()) as i64,
+        )
+    } else {
+        if raw.len() < 16 { return Err(EINVAL); }
+        (
+            i64::from_le_bytes(raw[0..8].try_into().unwrap()),
+            i64::from_le_bytes(raw[8..16].try_into().unwrap()),
+        )
+    };
+    if sec < 0 || !(0..1_000_000_000).contains(&nsec) {
+        return Err(EINVAL);
+    }
+    Ok((sec as u64).saturating_mul(1000).saturating_add((nsec as u64) / 1_000_000))
+}
+
+fn ensure_socket_fd(p: &Process, fd: u64) -> Result<(), i64> {
+    let h = p.handles.lock().get(fd, 0).map_err(|_| EBADF)?;
+    if matches!(h.obj, Object::Socket(_)) { Ok(()) } else { Err(ENOTSOCK) }
+}
+
+fn sendmmsg_impl(p: &Arc<Process>, fd: u64, msgvec: u64, vlen_raw: u64, flags: u64) -> Result<u64, i64> {
+    ensure_socket_fd(p, fd)?;
+    let compat32 = with(p, |s| s.compat32);
+    let (_, msg_len_off) = mmsghdr_layout(compat32);
+    let vlen = (vlen_raw as u32 as u64).min(UIO_MAXIOV);
+    if vlen == 0 { return Ok(0); }
+    let mut sent = 0u64;
+    for i in 0..vlen {
+        let entry = match mmsghdr_entry_addr(msgvec, i, compat32) {
+            Ok(a) => a,
+            Err(e) => return if sent > 0 { Ok(sent) } else { Err(e) },
+        };
+        match crate::linux_net::dispatch(p, 46, [fd, entry, flags, 0, 0, 0]) {
+            Some(Ok(len)) => {
+                if let Err(e) = copy_out(p, entry + msg_len_off, &(len as u32).to_le_bytes()) {
+                    return if sent > 0 { Ok(sent) } else { Err(e) };
+                }
+                sent += 1;
+            }
+            Some(Err(e)) => return if sent > 0 { Ok(sent) } else { Err(e) },
+            None => return Err(ENOSYS),
+        }
+    }
+    Ok(sent)
+}
+
+fn recvmmsg_impl(p: &Arc<Process>, fd: u64, msgvec: u64, vlen_raw: u64, flags: u64, timeout_ptr: u64) -> Result<u64, i64> {
+    ensure_socket_fd(p, fd)?;
+    let compat32 = with(p, |s| s.compat32);
+    let (_, msg_len_off) = mmsghdr_layout(compat32);
+    let timeout_ms = if timeout_ptr != 0 {
+        let sz = if compat32 { 8 } else { 16 };
+        let b = copy_in(p, timeout_ptr, sz)?;
+        Some(parse_mmsg_timespec(&b, compat32)?)
+    } else {
+        None
+    };
+    let vlen = (vlen_raw as u32 as u64).min(UIO_MAXIOV);
+    if vlen == 0 { return Ok(0); }
+    let deadline = timeout_ms.map(|ms| crate::time::uptime_ms().saturating_add(ms));
+    let mut recvd = 0u64;
+    let mut cur_flags = flags;
+    for i in 0..vlen {
+        let entry = match mmsghdr_entry_addr(msgvec, i, compat32) {
+            Ok(a) => a,
+            Err(e) => return if recvd > 0 { Ok(recvd) } else { Err(e) },
+        };
+        let len = if let Some(dl) = deadline {
+            loop {
+                match crate::linux_net::dispatch(p, 47, [fd, entry, cur_flags | MSG_DONTWAIT, 0, 0, 0]) {
+                    Some(Ok(len)) => break len,
+                    Some(Err(EAGAIN)) => {
+                        if recvd > 0 { return Ok(recvd); }
+                        let now = crate::time::uptime_ms();
+                        if now >= dl { return Err(EAGAIN); }
+                        if interrupted() { return Err(EINTR); }
+                        sched::sleep_ms((dl - now).min(5));
+                    }
+                    Some(Err(e)) => return if recvd > 0 { Ok(recvd) } else { Err(e) },
+                    None => return Err(ENOSYS),
+                }
+            }
+        } else {
+            match crate::linux_net::dispatch(p, 47, [fd, entry, cur_flags, 0, 0, 0]) {
+                Some(Ok(len)) => len,
+                Some(Err(e)) => return if recvd > 0 { Ok(recvd) } else { Err(e) },
+                None => return Err(ENOSYS),
+            }
+        };
+        if let Err(e) = copy_out(p, entry + msg_len_off, &(len as u32).to_le_bytes()) {
+            return if recvd > 0 { Ok(recvd) } else { Err(e) };
+        }
+        recvd += 1;
+        if flags & MSG_WAITFORONE != 0 {
+            cur_flags |= MSG_DONTWAIT;
+        }
+    }
+    Ok(recvd)
+}
+
+fn prctl_state_op(st: &mut State, opt: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<u64, i64> {
+    match opt {
+        1 => { // PR_SET_PDEATHSIG
+            if a1 > 64 { return Err(EINVAL); }
+            st.pdeathsig = a1 as u32;
+            Ok(0)
+        }
+        2 => Ok(st.pdeathsig as u64), // PR_GET_PDEATHSIG
+        3 => Ok(st.dumpable as u64),  // PR_GET_DUMPABLE
+        4 => { // PR_SET_DUMPABLE
+            if a1 > 1 { return Err(EINVAL); }
+            st.dumpable = a1 as u8;
+            Ok(0)
+        }
+        23 => { // PR_CAPBSET_READ
+            if a1 > CAP_LAST_CAP { return Err(EINVAL); }
+            Ok((st.cap_bset >> a1) & 1)
+        }
+        29 => { // PR_SET_TIMERSLACK
+            st.timer_slack_ns = if (a1 as i64) <= 0 { DEFAULT_TIMER_SLACK_NS } else { a1 };
+            Ok(0)
+        }
+        30 => Ok(st.timer_slack_ns), // PR_GET_TIMERSLACK
+        38 => { // PR_SET_NO_NEW_PRIVS
+            if a1 != 1 || a2 != 0 || a3 != 0 || a4 != 0 { return Err(EINVAL); }
+            st.no_new_privs = true;
+            Ok(0)
+        }
+        39 => { // PR_GET_NO_NEW_PRIVS
+            if a1 != 0 || a2 != 0 || a3 != 0 || a4 != 0 { return Err(EINVAL); }
+            Ok(u64::from(st.no_new_privs))
+        }
+        _ => Err(EINVAL),
+    }
+}
+
+fn seccomp_action_avail(action: u32) -> Result<u64, i64> {
+    match action {
+        SECCOMP_RET_KILL_PROCESS | SECCOMP_RET_KILL_THREAD | SECCOMP_RET_ALLOW => Ok(0),
+        _ => Err(EOPNOTSUPP),
+    }
+}
+
+fn seccomp_op(st: &mut State, op: u64, flags: u64, args: u64, action: Option<u32>) -> Result<u64, i64> {
+    match op {
+        SECCOMP_SET_MODE_STRICT => {
+            if flags != 0 || args != 0 { return Err(EINVAL); }
+            st.seccomp_mode = 1;
+            Ok(0)
+        }
+        SECCOMP_SET_MODE_FILTER => {
+            if flags & !0x3f != 0 { return Err(EINVAL); }
+            if args == 0 { return Err(EFAULT); }
+            Err(ENOSYS)
+        }
+        SECCOMP_GET_ACTION_AVAIL => {
+            if flags != 0 { return Err(EINVAL); }
+            seccomp_action_avail(action.ok_or(EFAULT)?)
+        }
+        SECCOMP_GET_NOTIF_SIZES => {
+            if flags != 0 { return Err(EINVAL); }
+            Err(ENOSYS)
+        }
+        _ => Err(EINVAL),
+    }
+}
+
+fn seccomp_impl(p: &Process, op: u64, flags: u64, args: u64) -> Result<u64, i64> {
+    let action = if op == SECCOMP_GET_ACTION_AVAIL && flags == 0 && args != 0 {
+        let b = copy_in(p, args, 4)?;
+        Some(u32::from_le_bytes(b[..4].try_into().unwrap()))
+    } else {
+        None
+    };
+    with(p, |s| seccomp_op(s, op, flags, args, action))
 }
 
 /// Boot-time QEMU check of Linux `fstat` and `statx` across all 9 `process::Object` variants.
@@ -3426,6 +3667,101 @@ mod tests {
         assert_eq!(u64::from_le_bytes(sx[40..48].try_into().unwrap()), 10);
         assert_eq!(u64::from_le_bytes(sx[48..56].try_into().unwrap()), 1);
         assert_eq!(u64::from_le_bytes(sx[112..120].try_into().unwrap()), 1_700_000_000);
+    }
+
+    fn test_state() -> State {
+        State {
+            compat32: false, tls_base: 0, brk_start: 0, brk: 0,
+            cwd: String::from("/"), exe: String::from("/bin/test"), reported: Vec::new(), umask: 0o022,
+            thread_names: Vec::new(), clear_tids: Vec::new(), robust_lists: Vec::new(),
+            suspend_masks: Vec::new(), alt_stacks: Vec::new(), cloexec: [0; 4],
+            acts: [SigAct::default(); 65], rtq: Vec::new(), cmdline: Vec::new(), environ: Vec::new(),
+            pgid: 0, sid: 0, stopped: 0, report: None,
+            no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
+            timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0,
+        }
+    }
+
+    #[test]
+    fn dispatch32_maps_wave12_mmsg_prctl_seccomp() {
+        assert_eq!(translate_i386_syscall(172), Some(157)); // prctl
+        assert_eq!(translate_i386_syscall(337), Some(299)); // recvmmsg
+        assert_eq!(translate_i386_syscall(345), Some(307)); // sendmmsg
+        assert_eq!(translate_i386_syscall(354), Some(317)); // seccomp
+    }
+
+    #[test]
+    fn mmsghdr_bounds_and_timespec_validation() {
+        assert_eq!(mmsghdr_layout(false), (64, 56));
+        assert_eq!(mmsghdr_layout(true), (32, 28));
+        assert_eq!(mmsghdr_entry_addr(0, 0, false), Err(EFAULT));
+        assert_eq!(mmsghdr_entry_addr(0x1000_0000, u64::MAX, false), Err(EFAULT));
+        assert_eq!(mmsghdr_entry_addr(0x0000_7fff_ffff_ffe0, 0, false), Err(EFAULT));
+        assert_eq!(mmsghdr_entry_addr(0x4000_0000, 2, false), Ok(0x4000_0080));
+        assert_eq!(mmsghdr_entry_addr(0x4000_0000, 2, true), Ok(0x4000_0040));
+
+        let mut ts64 = [0u8; 16];
+        ts64[0..8].copy_from_slice(&2i64.to_le_bytes());
+        ts64[8..16].copy_from_slice(&500_000_000i64.to_le_bytes());
+        assert_eq!(parse_mmsg_timespec(&ts64, false), Ok(2500));
+        ts64[8..16].copy_from_slice(&1_000_000_000i64.to_le_bytes());
+        assert_eq!(parse_mmsg_timespec(&ts64, false), Err(EINVAL));
+        ts64[0..8].copy_from_slice(&(-1i64).to_le_bytes());
+        ts64[8..16].copy_from_slice(&0i64.to_le_bytes());
+        assert_eq!(parse_mmsg_timespec(&ts64, false), Err(EINVAL));
+
+        let mut ts32 = [0u8; 8];
+        ts32[0..4].copy_from_slice(&1i32.to_le_bytes());
+        ts32[4..8].copy_from_slice(&250_000_000i32.to_le_bytes());
+        assert_eq!(parse_mmsg_timespec(&ts32, true), Ok(1250));
+    }
+
+    #[test]
+    fn prctl_wave12_state_transitions() {
+        let mut st = test_state();
+        assert_eq!(prctl_state_op(&mut st, 39, 0, 0, 0, 0), Ok(0));
+        assert_eq!(prctl_state_op(&mut st, 38, 0, 0, 0, 0), Err(EINVAL));
+        assert_eq!(prctl_state_op(&mut st, 38, 1, 1, 0, 0), Err(EINVAL));
+        assert_eq!(prctl_state_op(&mut st, 38, 1, 0, 0, 0), Ok(0));
+        assert_eq!(prctl_state_op(&mut st, 39, 0, 0, 0, 0), Ok(1));
+
+        assert_eq!(prctl_state_op(&mut st, 23, 0, 0, 0, 0), Ok(1));
+        assert_eq!(prctl_state_op(&mut st, 23, 40, 0, 0, 0), Ok(1));
+        assert_eq!(prctl_state_op(&mut st, 23, 41, 0, 0, 0), Err(EINVAL));
+
+        assert_eq!(prctl_state_op(&mut st, 2, 0, 0, 0, 0), Ok(0));
+        assert_eq!(prctl_state_op(&mut st, 1, 15, 0, 0, 0), Ok(0));
+        assert_eq!(prctl_state_op(&mut st, 2, 0, 0, 0, 0), Ok(15));
+        assert_eq!(prctl_state_op(&mut st, 1, 65, 0, 0, 0), Err(EINVAL));
+
+        assert_eq!(prctl_state_op(&mut st, 3, 0, 0, 0, 0), Ok(1));
+        assert_eq!(prctl_state_op(&mut st, 4, 0, 0, 0, 0), Ok(0));
+        assert_eq!(prctl_state_op(&mut st, 3, 0, 0, 0, 0), Ok(0));
+        assert_eq!(prctl_state_op(&mut st, 4, 2, 0, 0, 0), Err(EINVAL));
+
+        assert_eq!(prctl_state_op(&mut st, 30, 0, 0, 0, 0), Ok(DEFAULT_TIMER_SLACK_NS));
+        assert_eq!(prctl_state_op(&mut st, 29, 123_456, 0, 0, 0), Ok(0));
+        assert_eq!(prctl_state_op(&mut st, 30, 0, 0, 0, 0), Ok(123_456));
+        assert_eq!(prctl_state_op(&mut st, 29, 0, 0, 0, 0), Ok(0));
+        assert_eq!(prctl_state_op(&mut st, 30, 0, 0, 0, 0), Ok(DEFAULT_TIMER_SLACK_NS));
+    }
+
+    #[test]
+    fn seccomp_honest_modes_and_errors() {
+        let mut st = test_state();
+        assert_eq!(seccomp_op(&mut st, SECCOMP_GET_ACTION_AVAIL, 0, 0x1000, Some(SECCOMP_RET_ALLOW)), Ok(0));
+        assert_eq!(seccomp_op(&mut st, SECCOMP_GET_ACTION_AVAIL, 0, 0x1000, Some(SECCOMP_RET_KILL_PROCESS)), Ok(0));
+        assert_eq!(seccomp_op(&mut st, SECCOMP_GET_ACTION_AVAIL, 0, 0x1000, Some(0x0005_0000)), Err(EOPNOTSUPP));
+        assert_eq!(seccomp_op(&mut st, SECCOMP_GET_ACTION_AVAIL, 1, 0x1000, Some(SECCOMP_RET_ALLOW)), Err(EINVAL));
+
+        assert_eq!(seccomp_op(&mut st, SECCOMP_SET_MODE_FILTER, 0, 0x1000, None), Err(ENOSYS));
+        assert_eq!(seccomp_op(&mut st, SECCOMP_SET_MODE_FILTER, 0x80, 0x1000, None), Err(EINVAL));
+        assert_eq!(seccomp_op(&mut st, SECCOMP_SET_MODE_FILTER, 0, 0, None), Err(EFAULT));
+
+        assert_eq!(seccomp_op(&mut st, SECCOMP_SET_MODE_STRICT, 1, 0, None), Err(EINVAL));
+        assert_eq!(seccomp_op(&mut st, SECCOMP_SET_MODE_STRICT, 0, 1, None), Err(EINVAL));
+        assert_eq!(seccomp_op(&mut st, SECCOMP_SET_MODE_STRICT, 0, 0, None), Ok(0));
+        assert_eq!(st.seccomp_mode, 1);
     }
 }
 

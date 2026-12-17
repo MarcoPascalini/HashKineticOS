@@ -1,5 +1,71 @@
 [
   {
+    "id": "LINUX64_SYS_299_RECVMMSG",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "recvmmsg",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(299:recvmmsg)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_307_SENDMMSG",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "sendmmsg",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(307:sendmmsg)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_317_SECCOMP",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "seccomp",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(317:seccomp)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
     "id": "LINUX64_SYS_0",
     "platform": "linux",
     "architecture": "x86_64",
@@ -1408,11 +1474,11 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_SYS_157",
+    "id": "LINUX64_SYS_157_PRCTL",
     "platform": "linux",
     "architecture": "x86_64",
     "module": "linux_x86_64",
-    "symbol": "syscall_157",
+    "symbol": "prctl",
     "symbol_type": "linux_syscall",
     "priority": "P0",
     "status": "IMPLEMENTED_PARTIAL",
@@ -1420,7 +1486,73 @@
       "kernel/src/linux.rs"
     ],
     "implementation_symbols": [
-      "linux::dispatch64(157)"
+      "linux::dispatch64(157:prctl)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_23",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "syscall_23",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(23)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_29",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "syscall_29",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(29)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_30",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "syscall_30",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(30)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -1443,6 +1575,28 @@
     ],
     "implementation_symbols": [
       "linux::dispatch64(38)"
+    ],
+    "abi_verified": false,
+    "semantic_behavior_verified": false,
+    "security_verified": false,
+    "concurrency_verified": false,
+    "integration_verified": false,
+    "real_world_verified": false
+  },
+  {
+    "id": "LINUX64_SYS_39",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "module": "linux_x86_64",
+    "symbol": "syscall_39",
+    "symbol_type": "linux_syscall",
+    "priority": "P0",
+    "status": "IMPLEMENTED_PARTIAL",
+    "implementation_files": [
+      "kernel/src/linux.rs"
+    ],
+    "implementation_symbols": [
+      "linux::dispatch64(39)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -1817,28 +1971,6 @@
     ],
     "implementation_symbols": [
       "linux::dispatch64(230)"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
-    "id": "LINUX64_SYS_39",
-    "platform": "linux",
-    "architecture": "x86_64",
-    "module": "linux_x86_64",
-    "symbol": "syscall_39",
-    "symbol_type": "linux_syscall",
-    "priority": "P0",
-    "status": "IMPLEMENTED_PARTIAL",
-    "implementation_files": [
-      "kernel/src/linux.rs"
-    ],
-    "implementation_symbols": [
-      "linux::dispatch64(39)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,
@@ -4158,28 +4290,6 @@
     "real_world_verified": false
   },
   {
-    "id": "LINUX64_NET_SYS_307",
-    "platform": "linux",
-    "architecture": "x86_64",
-    "module": "linux_net",
-    "symbol": "syscall_307",
-    "symbol_type": "linux_syscall",
-    "priority": "P0",
-    "status": "IMPLEMENTED_PARTIAL",
-    "implementation_files": [
-      "kernel/src/linux_net.rs"
-    ],
-    "implementation_symbols": [
-      "linux_net::dispatch(307)"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
     "id": "LINUX64_NET_SYS_48",
     "platform": "linux",
     "architecture": "x86_64",
@@ -4303,28 +4413,6 @@
     ],
     "implementation_symbols": [
       "linux_net::dispatch(271)"
-    ],
-    "abi_verified": false,
-    "semantic_behavior_verified": false,
-    "security_verified": false,
-    "concurrency_verified": false,
-    "integration_verified": false,
-    "real_world_verified": false
-  },
-  {
-    "id": "LINUX64_NET_SYS_23",
-    "platform": "linux",
-    "architecture": "x86_64",
-    "module": "linux_net",
-    "symbol": "syscall_23",
-    "symbol_type": "linux_syscall",
-    "priority": "P0",
-    "status": "IMPLEMENTED_PARTIAL",
-    "implementation_files": [
-      "kernel/src/linux_net.rs"
-    ],
-    "implementation_symbols": [
-      "linux_net::dispatch(23)"
     ],
     "abi_verified": false,
     "semantic_behavior_verified": false,

@@ -382,6 +382,161 @@ pub struct ConditionVariable32 {
     pub ptr: u32,
 }
 
+/// Windows x64 `JOBOBJECT_BASIC_LIMIT_INFORMATION` (64 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct JobobjectBasicLimitInformation64 {
+    pub per_process_user_time_limit: i64,
+    pub per_job_user_time_limit: i64,
+    pub limit_flags: u32,
+    pub minimum_working_set_size: u64,
+    pub maximum_working_set_size: u64,
+    pub active_process_limit: u32,
+    pub affinity: u64,
+    pub priority_class: u32,
+    pub scheduling_class: u32,
+}
+
+/// Windows x86 (Win32) `JOBOBJECT_BASIC_LIMIT_INFORMATION` (48 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct JobobjectBasicLimitInformation32 {
+    pub per_process_user_time_limit: i64,
+    pub per_job_user_time_limit: i64,
+    pub limit_flags: u32,
+    pub minimum_working_set_size: u32,
+    pub maximum_working_set_size: u32,
+    pub active_process_limit: u32,
+    pub affinity: u32,
+    pub priority_class: u32,
+    pub scheduling_class: u32,
+}
+
+/// Windows `IO_COUNTERS` (48 bytes, 8-byte aligned).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IoCounters {
+    pub read_operation_count: u64,
+    pub write_operation_count: u64,
+    pub other_operation_count: u64,
+    pub read_transfer_count: u64,
+    pub write_transfer_count: u64,
+    pub other_transfer_count: u64,
+}
+
+/// Windows x64 `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` (144 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct JobobjectExtendedLimitInformation64 {
+    pub basic_limit_information: JobobjectBasicLimitInformation64,
+    pub io_info: IoCounters,
+    pub process_memory_limit: u64,
+    pub job_memory_limit: u64,
+    pub peak_process_memory_used: u64,
+    pub peak_job_memory_used: u64,
+}
+
+/// Windows x86 (Win32) `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` (112 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct JobobjectExtendedLimitInformation32 {
+    pub basic_limit_information: JobobjectBasicLimitInformation32,
+    pub io_info: IoCounters,
+    pub process_memory_limit: u32,
+    pub job_memory_limit: u32,
+    pub peak_process_memory_used: u32,
+    pub peak_job_memory_used: u32,
+}
+
+/// Windows `SID_IDENTIFIER_AUTHORITY` (6 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SidIdentifierAuthority {
+    pub value: [u8; 6],
+}
+
+/// Windows `TOKEN_ELEVATION` (4 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TokenElevation {
+    pub token_is_elevated: u32,
+}
+
+/// Windows x64 `SID_AND_ATTRIBUTES` (16 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SidAndAttributes64 {
+    pub sid: u64,
+    pub attributes: u32,
+}
+
+/// Windows x86 (Win32) `SID_AND_ATTRIBUTES` (8 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SidAndAttributes32 {
+    pub sid: u32,
+    pub attributes: u32,
+}
+
+/// Windows x64 `TOKEN_USER` (16 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TokenUser64 {
+    pub user: SidAndAttributes64,
+}
+
+/// Windows x86 (Win32) `TOKEN_USER` (8 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TokenUser32 {
+    pub user: SidAndAttributes32,
+}
+
+/// Linux x86-64 `struct mmsghdr` (64 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mmsghdr64 {
+    pub msg_hdr: Msghdr64,
+    pub msg_len: u32,
+}
+
+/// Linux i386 / x32 `struct msghdr` (28 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Msghdr32 {
+    pub msg_name: u32,
+    pub msg_namelen: u32,
+    pub msg_iov: u32,
+    pub msg_iovlen: u32,
+    pub msg_control: u32,
+    pub msg_controllen: u32,
+    pub msg_flags: i32,
+}
+
+/// Linux i386 / x32 `struct mmsghdr` (32 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mmsghdr32 {
+    pub msg_hdr: Msghdr32,
+    pub msg_len: u32,
+}
+
+/// Linux x86-64 `struct sock_fprog` (16 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SockFprog64 {
+    pub len: u16,
+    pub filter: u64,
+}
+
+/// Linux i386 / x32 `struct sock_fprog` (8 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SockFprog32 {
+    pub len: u16,
+    pub filter: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -732,5 +887,164 @@ mod tests {
         assert_eq!(core::mem::align_of::<ConditionVariable64>(), 8);
         assert_eq!(offset_of!(ConditionVariable64, ptr), 0x00);
         assert_eq!(ConditionVariable64::default().ptr, 0);
+    }
+
+    #[test]
+    fn windows_job_object_limit_layouts_and_contract() {
+        assert_eq!(size_of::<IoCounters>(), 48);
+        assert_eq!(core::mem::align_of::<IoCounters>(), 8);
+        assert_eq!(offset_of!(IoCounters, read_operation_count), 0x00);
+        assert_eq!(offset_of!(IoCounters, write_operation_count), 0x08);
+        assert_eq!(offset_of!(IoCounters, other_operation_count), 0x10);
+        assert_eq!(offset_of!(IoCounters, read_transfer_count), 0x18);
+        assert_eq!(offset_of!(IoCounters, write_transfer_count), 0x20);
+        assert_eq!(offset_of!(IoCounters, other_transfer_count), 0x28);
+
+        assert_eq!(size_of::<JobobjectBasicLimitInformation32>(), 48);
+        assert_eq!(core::mem::align_of::<JobobjectBasicLimitInformation32>(), 8);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation32, per_process_user_time_limit), 0x00);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation32, per_job_user_time_limit), 0x08);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation32, limit_flags), 0x10);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation32, minimum_working_set_size), 0x14);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation32, maximum_working_set_size), 0x18);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation32, active_process_limit), 0x1c);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation32, affinity), 0x20);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation32, priority_class), 0x24);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation32, scheduling_class), 0x28);
+
+        assert_eq!(size_of::<JobobjectBasicLimitInformation64>(), 64);
+        assert_eq!(core::mem::align_of::<JobobjectBasicLimitInformation64>(), 8);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation64, per_process_user_time_limit), 0x00);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation64, per_job_user_time_limit), 0x08);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation64, limit_flags), 0x10);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation64, minimum_working_set_size), 0x18);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation64, maximum_working_set_size), 0x20);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation64, active_process_limit), 0x28);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation64, affinity), 0x30);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation64, priority_class), 0x38);
+        assert_eq!(offset_of!(JobobjectBasicLimitInformation64, scheduling_class), 0x3c);
+
+        assert_eq!(size_of::<JobobjectExtendedLimitInformation32>(), 112);
+        assert_eq!(core::mem::align_of::<JobobjectExtendedLimitInformation32>(), 8);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation32, basic_limit_information), 0x00);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation32, io_info), 0x30);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation32, process_memory_limit), 0x60);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation32, job_memory_limit), 0x64);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation32, peak_process_memory_used), 0x68);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation32, peak_job_memory_used), 0x6c);
+
+        assert_eq!(size_of::<JobobjectExtendedLimitInformation64>(), 144);
+        assert_eq!(core::mem::align_of::<JobobjectExtendedLimitInformation64>(), 8);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation64, basic_limit_information), 0x00);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation64, io_info), 0x40);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation64, process_memory_limit), 0x70);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation64, job_memory_limit), 0x78);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation64, peak_process_memory_used), 0x80);
+        assert_eq!(offset_of!(JobobjectExtendedLimitInformation64, peak_job_memory_used), 0x88);
+
+        let ext64 = JobobjectExtendedLimitInformation64 {
+            basic_limit_information: JobobjectBasicLimitInformation64 {
+                limit_flags: 0x0000_2000, // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                active_process_limit: 4,
+                ..Default::default()
+            },
+            job_memory_limit: 256 * 1024 * 1024,
+            ..Default::default()
+        };
+        assert_eq!(ext64.basic_limit_information.limit_flags, 0x2000);
+        assert_eq!(ext64.basic_limit_information.active_process_limit, 4);
+        assert_eq!(ext64.job_memory_limit, 256 * 1024 * 1024);
+    }
+
+    #[test]
+    fn windows_sid_and_token_layouts_and_contract() {
+        assert_eq!(size_of::<SidIdentifierAuthority>(), 6);
+        assert_eq!(core::mem::align_of::<SidIdentifierAuthority>(), 1);
+        assert_eq!(offset_of!(SidIdentifierAuthority, value), 0x00);
+        let nt_auth = SidIdentifierAuthority { value: [0, 0, 0, 0, 0, 5] };
+        assert_eq!(nt_auth.value[5], 5);
+
+        assert_eq!(size_of::<TokenElevation>(), 4);
+        assert_eq!(core::mem::align_of::<TokenElevation>(), 4);
+        assert_eq!(offset_of!(TokenElevation, token_is_elevated), 0x00);
+        assert_eq!(TokenElevation::default().token_is_elevated, 0);
+        assert_eq!(TokenElevation { token_is_elevated: 1 }.token_is_elevated, 1);
+
+        assert_eq!(size_of::<SidAndAttributes32>(), 8);
+        assert_eq!(core::mem::align_of::<SidAndAttributes32>(), 4);
+        assert_eq!(offset_of!(SidAndAttributes32, sid), 0x00);
+        assert_eq!(offset_of!(SidAndAttributes32, attributes), 0x04);
+
+        assert_eq!(size_of::<SidAndAttributes64>(), 16);
+        assert_eq!(core::mem::align_of::<SidAndAttributes64>(), 8);
+        assert_eq!(offset_of!(SidAndAttributes64, sid), 0x00);
+        assert_eq!(offset_of!(SidAndAttributes64, attributes), 0x08);
+
+        assert_eq!(size_of::<TokenUser32>(), 8);
+        assert_eq!(core::mem::align_of::<TokenUser32>(), 4);
+        assert_eq!(offset_of!(TokenUser32, user), 0x00);
+
+        assert_eq!(size_of::<TokenUser64>(), 16);
+        assert_eq!(core::mem::align_of::<TokenUser64>(), 8);
+        assert_eq!(offset_of!(TokenUser64, user), 0x00);
+
+        let tu64 = TokenUser64 {
+            user: SidAndAttributes64 {
+                sid: 0x0000_0123_4567_89A0,
+                attributes: 0,
+            },
+        };
+        assert_eq!(tu64.user.sid, 0x0000_0123_4567_89A0);
+        assert_eq!(tu64.user.attributes, 0);
+    }
+
+    #[test]
+    fn linux_mmsghdr_and_sock_fprog_layouts_and_contract() {
+        assert_eq!(size_of::<Mmsghdr64>(), 64);
+        assert_eq!(core::mem::align_of::<Mmsghdr64>(), 8);
+        assert_eq!(offset_of!(Mmsghdr64, msg_hdr), 0x00);
+        assert_eq!(offset_of!(Mmsghdr64, msg_len), 0x38);
+
+        assert_eq!(size_of::<Msghdr32>(), 28);
+        assert_eq!(core::mem::align_of::<Msghdr32>(), 4);
+        assert_eq!(offset_of!(Msghdr32, msg_name), 0x00);
+        assert_eq!(offset_of!(Msghdr32, msg_namelen), 0x04);
+        assert_eq!(offset_of!(Msghdr32, msg_iov), 0x08);
+        assert_eq!(offset_of!(Msghdr32, msg_iovlen), 0x0c);
+        assert_eq!(offset_of!(Msghdr32, msg_control), 0x10);
+        assert_eq!(offset_of!(Msghdr32, msg_controllen), 0x14);
+        assert_eq!(offset_of!(Msghdr32, msg_flags), 0x18);
+
+        assert_eq!(size_of::<Mmsghdr32>(), 32);
+        assert_eq!(core::mem::align_of::<Mmsghdr32>(), 4);
+        assert_eq!(offset_of!(Mmsghdr32, msg_hdr), 0x00);
+        assert_eq!(offset_of!(Mmsghdr32, msg_len), 0x1c);
+
+        assert_eq!(size_of::<SockFprog64>(), 16);
+        assert_eq!(core::mem::align_of::<SockFprog64>(), 8);
+        assert_eq!(offset_of!(SockFprog64, len), 0x00);
+        assert_eq!(offset_of!(SockFprog64, filter), 0x08);
+
+        assert_eq!(size_of::<SockFprog32>(), 8);
+        assert_eq!(core::mem::align_of::<SockFprog32>(), 4);
+        assert_eq!(offset_of!(SockFprog32, len), 0x00);
+        assert_eq!(offset_of!(SockFprog32, filter), 0x04);
+
+        let mmsg = Mmsghdr64 {
+            msg_hdr: Msghdr64 {
+                msg_iovlen: 2,
+                ..Default::default()
+            },
+            msg_len: 128,
+        };
+        assert_eq!(mmsg.msg_hdr.msg_iovlen, 2);
+        assert_eq!(mmsg.msg_len, 128);
+
+        let prog = SockFprog64 {
+            len: 4,
+            filter: 0x7fff_0000_1000,
+        };
+        assert_eq!(prog.len, 4);
+        assert_eq!(prog.filter, 0x7fff_0000_1000);
     }
 }
