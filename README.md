@@ -11,7 +11,7 @@ Start with a disposable virtual machine. The preview has been tested in QEMU. Ph
 
 HKOS is an ambitious, independent operating system project built to make computing more accessible, powerful and intelligent for everyone.
 
-It is being built by a single developer with an ambitious vision, while facing the challenges of daily dialysis. Despite these challenges, my commitment remains strong: to create an innovative operating system that is free and accessible to everyone.
+It is being built by me, a single developer with an ambitious vision, while facing the challenges of daily dialysis, being on a list for kidney transplant and multiple surgeries and keeping lights on for his dear family. Despite these challenges, my commitment remains strong: to create an innovative operating system that is free and accessible to everyone.
 
 Your donations help accelerate development, improve Windows and Linux application compatibility, expand hardware support and keep HKOS free and accessible.
 
@@ -21,7 +21,10 @@ Every contribution, regardless of its size, makes a difference.
 - **Bitcoin (BTC):** [bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5]
 - **Ethereum (ETH):** [0x1dC84D4A032B68055f8f9015807AEbb56ffD6Ee5]
 - **Ripple (XRP):** [rDbXhU7ufLun8UB6dT1uzu6dpe3txEAJ2k]
+- **Youtube Channel:** (https://youtube.com/@quantum-alchemy)
+- **LinkedIn:** (https://www.linkedin.com/in/pascalini/)
 
+For any software/mobile or development work in general mail me at marco@pascalini.com .
 Thank you for supporting the future of independent computing!
 
 ## Try it in a virtual machine
@@ -114,3 +117,23 @@ The DVD tests use the published preview folder and matching local build receipt.
 For a bug report, include the preview version, firmware mode, CPU and RAM allocation, steps to reproduce, expected result and actual result. For application issues include the architecture and program version. Remove credentials, private paths and personal data from logs before posting.
 
 See [LICENSE](LICENSE) for the repository license, [third-party notices](LICENSES.md) for component provenance and [offline notices](offline/LICENSES.txt) for the utility dependencies.
+
+## ❤️ Support HKOS Development
+
+HKOS is an ambitious, independent operating system project built to make computing more accessible, powerful and intelligent for everyone.
+
+It is being built by me, a single developer with an ambitious vision, while facing the challenges of daily dialysis, being on a list for kidney transplant and multiple surgeries and keeping lights on for his dear family. Despite these challenges, my commitment remains strong: to create an innovative operating system that is free and accessible to everyone.
+
+Your donations help accelerate development, improve Windows and Linux application compatibility, expand hardware support and keep HKOS free and accessible.
+
+Every contribution, regardless of its size, makes a difference.
+
+- **Stripe:** [![Support HKOS](https://img.shields.io/badge/Support%20HKOS-Stripe-635BFF?style=for-the-badge&logo=stripe&logoColor=white)](https://buy.stripe.com/8x214o2ojeJMfAj07X38400)
+- **Bitcoin (BTC):** [bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5]
+- **Ethereum (ETH):** [0x1dC84D4A032B68055f8f9015807AEbb56ffD6Ee5]
+- **Ripple (XRP):** [rDbXhU7ufLun8UB6dT1uzu6dpe3txEAJ2k]
+- **Youtube Channel:** (https://youtube.com/@quantum-alchemy)
+- **LinkedIn:** (https://www.linkedin.com/in/pascalini/)
+
+For any software/mobile or development work in general mail me at marco@pascalini.com .
+Thank you for supporting the future of independent computing!
