@@ -225,7 +225,7 @@ struct Desktop {
     press: (u64, i32, i32),
     drag: Option<(u32, i32, i32)>,
     last_click: (u64, i32, i32), selected_icon: Option<Icon>, multi_icons: Vec<Icon>, marquee: Option<(i32,i32)>,
-    dirty: bool, cursor_at: (i32, i32), cursor_under: [u32; CUR_W * CUR_H], full_due: u64, console_gen: u64, win32_gen: u64, wayland_gen: u64, clock: String,
+    dirty: bool, cursor_at: (i32, i32), cursor_under: [u32; CUR_W * CUR_H], full_due: u64, console_gen: u64, win32_gen: u64, presented_win32: Option<(u64, u64)>, wayland_gen: u64, clock: String,
     installer: Option<hkos_kernel::installer_ui::Wizard>,
     /// Kinetic Glass: sign-in screen (None once signed in), pre-blurred wallpaper, animation clocks.
     login: Option<super::login::Login>, backdrop: Vec<u32>, start_at: u64, hover_icon: Option<Icon>, can_lock: bool,
@@ -238,6 +238,13 @@ struct Desktop {
 /// What a Start menu hit target does.
 #[derive(Clone, PartialEq)]
 enum StartAct { App(App), Linux(usize), Recent(String), Cat(usize), Settings, Lock, Restart, Shutdown, SoftwareHome, MediaPlayer, SupportUs, Firefox, Thunderbird }
+impl StartAct {
+    fn launch_target(&self) -> bool {
+        matches!(self, Self::App(_) | Self::Linux(_) | Self::Recent(_) |
+            Self::SoftwareHome | Self::MediaPlayer | Self::SupportUs | Self::Firefox | Self::Thunderbird)
+    }
+}
+
 /// Taskbar / dock hit targets.
 #[derive(Clone, Copy, PartialEq)]
 enum Tb { Start, Search, Desk(usize), Overview, Pin(App), Win(u32), Net, Sound, Clock, Bell }
@@ -284,7 +291,7 @@ impl Desktop {
         let software_store = hkos_kernel::software_home::SoftwareHomeStore::with_default_catalog();
         let mut d = Desktop { display: None, w: w as i32, h: h as i32, wallpaper: wp.buf, canvas: Canvas::new(w, h), windows: Vec::new(), next_id: 1, desks: hkos_kernel::workspaces::Desks::new(), desk_at: 0, super_alone: false, mouse_mods: 0, desk_names: ws::default_names(), overview: None, restoring: false,
             mx: w as i32 / 2, my: h as i32 / 2, buttons: 0, context: None, file_clipboard: None, extractions:Vec::new(), desktop_folder: String::new(), desktop_entries: Vec::new(), desktop_selected: None, file_drag: None, start_open: false, start_hover: None, start_query: String::new(), start_sel: 0, start_recent: Vec::new(), start_cat: 0, logo_brand: super::brand::logo(48), logo_orb: super::brand::logo(34), press: (0, 0, 0), drag: None,
-            last_click: (0, -100, -100), selected_icon: None, multi_icons: Vec::new(), marquee: None, dirty: true, cursor_at: (0, 0), cursor_under: [0; CUR_W * CUR_H], full_due: 0, console_gen: 0, win32_gen: 0, wayland_gen: 0, clock: String::new(), installer: None,
+            last_click: (0, -100, -100), selected_icon: None, multi_icons: Vec::new(), marquee: None, dirty: true, cursor_at: (0, 0), cursor_under: [0; CUR_W * CUR_H], full_due: 0, console_gen: 0, win32_gen: 0, presented_win32: None, wayland_gen: 0, clock: String::new(), installer: None,
             login: Some(login), backdrop: bk.buf, start_at: 0, hover_icon: None, can_lock,
             hub_focus:0, frame_pressure:0, smart_hub_open: false, smart_hub: hkos_kernel::smart_hub::SmartHub::new(), smart_hub_query: String::new(),
             notif_open: false, notif_center, software_store, store_query: String::new(),
@@ -1528,13 +1535,25 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             return;
         }
         if self.start_open {
-            let n = self.start_layout().iter().filter(|(r, a)| r.3 == 34 && matches!(a, StartAct::App(_) | StartAct::Linux(_))).count();
+            // Navigate the same visible targets used by painting and hit testing.
+            // A partial last row clamps to its nearest column. Never launch a hidden result.
+            let layout = self.start_layout();
+            let targets = layout.iter().filter(|(_, a)| a.launch_target());
+            let last = targets.clone().count().saturating_sub(1);
+            let columns = if self.start_cat == 0 && self.start_query.is_empty() { 3 } else { 1 };
             match ev.key {
-                Key::Down => self.start_sel = (self.start_sel + 1).min(n.saturating_sub(1)),
-                Key::Up => self.start_sel = self.start_sel.saturating_sub(1),
+                Key::Home => self.start_sel = 0,
+                Key::End => self.start_sel = last,
+                Key::Right => self.start_sel = (self.start_sel + 1).min(last),
+                Key::Left => self.start_sel = self.start_sel.saturating_sub(1),
+                Key::Down if self.start_sel / columns < last / columns =>
+                    self.start_sel = (self.start_sel + columns).min(last),
+                Key::Up if self.start_sel >= columns => self.start_sel -= columns,
+                Key::F(6) => adjust_setting(11, if ev.shift { -1 } else { 1 }, None),
                 Key::Enter => {
-                    let list: Vec<StartAct> = self.start_layout().into_iter().filter(|(r, a)| r.3 == 34 && matches!(a, StartAct::App(_) | StartAct::Linux(_))).map(|e| e.1).collect();
-                    if let Some(a) = list.into_iter().nth(self.start_sel) { self.start_act(a); } else if let Some(a) = self.start_apps().get(self.start_sel).copied() { self.start_act(StartAct::App(a)); }
+                    if let Some((_, action)) = layout.into_iter().filter(|(_, a)| a.launch_target()).nth(self.start_sel) {
+                        self.start_act(action);
+                    }
                 }
                 Key::Backspace => { self.start_query.pop(); self.start_sel = 0; }
                 Key::Char(c) if (0x20..0x7f).contains(&c) && self.start_query.len() < 40 => { self.start_query.push(c as char); self.start_sel = 0; }
@@ -2041,7 +2060,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         let hub_r = self.smart_hub_rect();
         let notif_r = self.notif_drawer_rect();
         let c = &mut self.canvas;
-        if self.start_open { let e = if reduced { 256 } else { hkos_kernel::glass::ease_out(now.saturating_sub(self.start_at), 220) as i32 }; let dy = (256 - e) * 30 / 256; menu.1 += dy; c.set_clip(0, 0, w, h - TASKBAR_H); START_CAT.store(self.start_cat, Ordering::Relaxed); draw_start(c, menu, dy, &start_items, self.start_hover, &self.start_query, self.start_sel); c.reset_clip(); }
+        if self.start_open { let e = if reduced { 256 } else { hkos_kernel::glass::ease_out(now.saturating_sub(self.start_at), 220) as i32 }; let dy = (256 - e) * 30 / 256; menu.1 += dy; c.set_clip(0, 0, w, h - TASKBAR_H); draw_start(c, menu, dy, self.start_cat, &start_items, self.start_hover, &self.start_query, self.start_sel); c.reset_clip(); }
         if self.smart_hub_open {
             let (hx, hy, hw, hh) = hub_r;
             let light=reduced || self.frame_pressure>=8 || ap.blur==0;
@@ -2122,6 +2141,17 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         self.draw_display();
         self.place_cursor();
         fb::present(&self.canvas);
+        // Creation may precede the first focused frame by seconds on software displays.
+        let presented = self.focused().and_then(|w| match &w.kind {
+            Kind::Win32 { pid, hwnd } if !self.start_open && self.context.is_none() => Some((*pid, *hwnd)),
+            _ => None,
+        });
+        if self.presented_win32 != presented {
+            self.presented_win32 = presented;
+            if let Some((pid, hwnd)) = presented {
+                crate::kprintln!("HKOS_WIN_PRESENT pid={} hwnd={:#x}", pid, hwnd);
+            }
+        }
     }
 }
 
@@ -2658,46 +2688,53 @@ fn text_block(c: &mut Canvas, x: i32, y: i32, w: i32, s: &str, col: u32) {
 }
 
 /// Start menu launcher: user header with settings/restart/power, search, sections, pinned grid, recent files.
-fn draw_start(c: &mut Canvas, (x, y, w, h): R, dy: i32, items: &[(R, StartAct)], hover: Option<usize>, query: &str, sel: usize) {
+fn draw_start(c: &mut Canvas, (x, y, w, h): R, dy: i32, category: usize, items: &[(R, StartAct)], hover: Option<usize>, query: &str, sel: usize) {
     let ap = *APPEARANCE.lock();
-    kit::card(c, x, y, w, h, 22, ap.alpha().max(170), ap.blur as usize, true);
+    let (name, palette) = active_theme();
+    if palette == hkos_kernel::theme::MIDNIGHT {
+        kit::card(c, x, y, w, h, 22, ap.alpha().max(170), ap.blur as usize, true);
+    } else {
+        c.fill_rounded(x, y, w, h, [22; 4], palette.surface, 255);
+        c.stroke_rounded(x, y, w, h, 22, 2, palette.text, 255);
+    }
     // Avatar: gradient orb.
-    for r in (0..26).rev() { c.aa_disc(x + 46, y + 42, r, super::fb::lerp(KG_VIOLET, KG_CYAN, (r * 255 / 26) as u32)); }
+    for r in (0..26).rev() { c.aa_disc(x + 46, y + 42, r, super::fb::lerp(palette.accent2, palette.accent, (r * 255 / 26) as u32)); }
     c.aa_ring(x + 46, y + 42, 26, 1, 0xFFFFFF);
-    tx::draw_fit(c, x + 84, y + 22, "Local user", Face::Semibold, 18, KG_TEXT, w - 260);
-    tx::draw_fit(c, x + 84, y + 46, "Local Account", Face::Regular, 13, KG_MUTED, w - 260);
+    tx::draw_fit(c, x + 84, y + 22, "Local user", Face::Semibold, 18, palette.text, w - 260);
+    tx::draw_fit(c, x + 84, y + 46, &format!("F6  {}", name), Face::Regular, 13, palette.text2, w - 260);
     // Search field.
     let (sx, sy, sw, sh) = (x + 20, y + 84, w - 40, 42);
-    c.fill_rounded(sx, sy, sw, sh, [21; 4], 0xFFFFFF, 18); c.stroke_rounded(sx, sy, sw, sh, 21, 1, if query.is_empty() { 0x3B5C8A } else { KG_CYAN }, 220);
-    c.aa_ring(sx + 22, sy + 19, 6, 2, KG_TEXT); c.aa_line(sx + 26, sy + 23, sx + 30, sy + 27, KG_TEXT, 2);
+    c.fill_rounded(sx, sy, sw, sh, [21; 4], palette.text, 12); c.stroke_rounded(sx, sy, sw, sh, 21, 1, if query.is_empty() { palette.text2 } else { palette.accent }, 220);
+    c.aa_ring(sx + 22, sy + 19, 6, 2, palette.text); c.aa_line(sx + 26, sy + 23, sx + 30, sy + 27, palette.text, 2);
     let ty = sy + (sh - tx::line_h(Face::Regular, 14)) / 2;
-    if query.is_empty() { tx::draw_fit(c, sx + 42, ty, "Search apps, files and settings\u{2026}", Face::Regular, 14, KG_MUTED, sw - 60); }
-    else { let e = tx::draw_fit(c, sx + 42, ty, query, Face::Regular, 14, KG_TEXT, sw - 60); if (crate::time::uptime_ms() / 500) % 2 == 0 { c.fill(e + 1, ty + 2, 2, tx::line_h(Face::Regular, 14) - 4, KG_CYAN); } }
-    c.fill(x + 190, y + 146, 1, h - 166, 0x2A3A5C);
+    if query.is_empty() { tx::draw_fit(c, sx + 42, ty, "Search apps, files and settings\u{2026}", Face::Regular, 14, palette.text2, sw - 60); }
+    else { let e = tx::draw_fit(c, sx + 42, ty, query, Face::Regular, 14, palette.text, sw - 60); if (crate::time::uptime_ms() / 500) % 2 == 0 { c.fill(e + 1, ty + 2, 2, tx::line_h(Face::Regular, 14) - 4, palette.accent); } }
+    c.fill(x + 190, y + 146, 1, h - 166, palette.text2);
     let home = items.iter().any(|(_, a)| matches!(a, StartAct::Recent(_))) || items.iter().filter(|(r, a)| matches!(a, StartAct::App(_)) && r.3 == 72).count() > 0;
-    if home { tx::draw(c, x + 200, y + 146, "Pinned", Face::Semibold, 15, KG_TEXT); }
+    if home { tx::draw(c, x + 200, y + 146, "Pinned", Face::Semibold, 15, palette.text); }
     let mut list_i = 0usize; let mut recent_title = false; let mut any_app = false;
-    let cur_cat = items.iter().find_map(|(_, a)| if let StartAct::Cat(_) = a { None } else { None::<usize> });
-    let _ = cur_cat;
     for (k, (r, a)) in items.iter().enumerate() {
         let (rx, ry, rw, rh) = (r.0, r.1 + dy, r.2, r.3);
         let hv = hover == Some(k);
+        let on = a.launch_target() && list_i == sel;
+        if a.launch_target() { list_i += 1; }
+        if on { c.stroke_rounded(rx, ry, rw, rh, 10, 2, palette.text, 255); }
         match a {
             StartAct::Shutdown | StartAct::Restart | StartAct::Settings | StartAct::Lock => {
                 let (cx, cy) = (rx + rw / 2, ry + rh / 2);
-                c.aa_disc(cx, cy, rw / 2, if hv { 0x1E4A6E } else { 0x16304E }); c.aa_ring(cx, cy, rw / 2, 1, if hv { KG_CYAN } else { 0x3B5C8A });
+                c.aa_disc(cx, cy, rw / 2, if hv { palette.surface } else { palette.background }); c.aa_ring(cx, cy, rw / 2, 1, if hv { palette.accent } else { palette.text2 });
                 match a {
-                    StartAct::Shutdown => { c.aa_ring(cx, cy + 1, 8, 2, KG_TEXT); c.fill(cx - 4, cy - 10, 8, 6, if hv { 0x1E4A6E } else { 0x16304E }); c.fill(cx - 1, cy - 10, 2, 9, KG_TEXT); }
-                    StartAct::Restart => { c.aa_ring(cx, cy, 8, 2, KG_TEXT); c.fill(cx + 2, cy - 10, 8, 6, if hv { 0x1E4A6E } else { 0x16304E }); c.aa_line(cx + 2, cy - 9, cx + 7, cy - 6, KG_TEXT, 2); }
-                    StartAct::Settings => { c.aa_ring(cx, cy, 6, 2, KG_TEXT); for (ddx, ddy) in [(0, -9), (0, 9), (-9, 0), (9, 0), (-6, -6), (6, 6), (-6, 6), (6, -6)] { c.aa_disc(cx + ddx, cy + ddy, 2, KG_TEXT); } }
-                    _ => { c.fill_rounded(cx - 7, cy - 1, 14, 10, [2; 4], KG_TEXT, 255); c.aa_ring(cx, cy - 3, 5, 2, KG_TEXT); }
+                    StartAct::Shutdown => { c.aa_ring(cx, cy + 1, 8, 2, palette.text); c.fill(cx - 4, cy - 10, 8, 6, if hv { palette.surface } else { palette.background }); c.fill(cx - 1, cy - 10, 2, 9, palette.text); }
+                    StartAct::Restart => { c.aa_ring(cx, cy, 8, 2, palette.text); c.fill(cx + 2, cy - 10, 8, 6, if hv { palette.surface } else { palette.background }); c.aa_line(cx + 2, cy - 9, cx + 7, cy - 6, palette.text, 2); }
+                    StartAct::Settings => { c.aa_ring(cx, cy, 6, 2, palette.text); for (ddx, ddy) in [(0, -9), (0, 9), (-9, 0), (9, 0), (-6, -6), (6, 6), (-6, 6), (6, -6)] { c.aa_disc(cx + ddx, cy + ddy, 2, palette.text); } }
+                    _ => { c.fill_rounded(cx - 7, cy - 1, 14, 10, [2; 4], palette.text, 255); c.aa_ring(cx, cy - 3, 5, 2, palette.text); }
                 }
             }
             StartAct::Cat(i) => {
-                let on = false || (k as i32 >= 0 && is_cat_on(items, *i, query));
-                if on { c.fill_rounded(rx, ry, rw, rh, [12; 4], KG_CYAN, 80); c.stroke_rounded(rx, ry, rw, rh, 12, 1, KG_CYAN, 200); } else if hv { c.fill_rounded(rx, ry, rw, rh, [12; 4], 0xFFFFFF, 20); }
-                cat_glyph(c, *i, rx + 22, ry + rh / 2);
-                tx::draw_fit(c, rx + 44, ry + (rh - tx::line_h(Face::Regular, 15)) / 2, launcher::CATEGORIES[*i], Face::Regular, 15, if on { 0xFFFFFF } else { KG_TEXT }, rw - 52);
+                let on = category == *i && query.is_empty();
+                if on { c.fill_rounded(rx, ry, rw, rh, [12; 4], palette.accent, 40); c.stroke_rounded(rx, ry, rw, rh, 12, 1, palette.accent, 200); } else if hv { c.fill_rounded(rx, ry, rw, rh, [12; 4], 0xFFFFFF, 20); }
+                cat_glyph(c, palette.text, *i, rx + 22, ry + rh / 2);
+                tx::draw_fit(c, rx + 44, ry + (rh - tx::line_h(Face::Regular, 15)) / 2, launcher::CATEGORIES[*i], Face::Regular, 15, palette.text, rw - 52);
             }
             StartAct::SoftwareHome | StartAct::MediaPlayer | StartAct::SupportUs | StartAct::Firefox | StartAct::Thunderbird => {
                 any_app = true;
@@ -2711,57 +2748,51 @@ fn draw_start(c: &mut Canvas, (x, y, w, h): R, dy: i32, items: &[(R, StartAct)],
                 };
                 c.fill_rounded(tcx - tile / 2, ry, tile, tile, [12; 4], col, 255);
                 c.fill_rounded(tcx - tile / 2 + 1, ry + 1, tile - 2, 16, [11, 11, 0, 0], 0xFFFFFF, 30);
-                if hv { c.stroke_rounded(tcx - tile / 2 - 2, ry - 2, tile + 4, tile + 4, 14, 2, KG_CYAN, 255); }
+                if hv { c.stroke_rounded(tcx - tile / 2 - 2, ry - 2, tile + 4, tile + 4, 14, 2, palette.accent, 255); }
                 tx::draw_center(c, tcx, ry + (tile - tx::line_h(Face::Semibold, 15)) / 2, tile, tag, Face::Semibold, 15, 0xFFFFFF);
-                tx::draw_center(c, tcx, ry + tile + 6, rw - 4, label, Face::Regular, 13, KG_TEXT);
+                tx::draw_center(c, tcx, ry + tile + 6, rw - 4, label, Face::Regular, 13, palette.text);
             }
             StartAct::App(app) if rh == 72 => {
                 any_app = true;
                 let (tcx, tile) = (rx + rw / 2, 42);
                 c.fill_rounded(tcx - tile / 2, ry, tile, tile, [12; 4], app_color(*app), 255);
                 c.fill_rounded(tcx - tile / 2 + 1, ry + 1, tile - 2, 16, [11, 11, 0, 0], 0xFFFFFF, 30);
-                if hv { c.stroke_rounded(tcx - tile / 2 - 2, ry - 2, tile + 4, tile + 4, 14, 2, KG_CYAN, 255); }
+                if hv { c.stroke_rounded(tcx - tile / 2 - 2, ry - 2, tile + 4, tile + 4, 14, 2, palette.accent, 255); }
                 app_glyph_small_tile(c, *app, tcx, ry + tile / 2);
-                tx::draw_center(c, tcx, ry + tile + 6, rw - 4, app.short(), Face::Regular, 13, KG_TEXT);
+                tx::draw_center(c, tcx, ry + tile + 6, rw - 4, app.short(), Face::Regular, 13, palette.text);
             }
             StartAct::App(app) => {
                 any_app = true;
-                let on = list_i == sel; list_i += 1;
-                if on || hv { c.fill_rounded(rx, ry, rw, rh, [10; 4], KG_CYAN, if on { 60 } else { 32 }); }
+
+                if on || hv { c.fill_rounded(rx, ry, rw, rh, [10; 4], palette.accent, if on { 60 } else { 32 }); }
                 c.fill_rounded(rx + 8, ry + rh / 2 - 12, 24, 24, [7; 4], app_color(*app), 255);
-                tx::draw_fit(c, rx + 42, ry + (rh - tx::line_h(Face::Regular, 14)) / 2, app.name(), Face::Regular, 14, KG_TEXT, rw - 50);
+                tx::draw_fit(c, rx + 42, ry + (rh - tx::line_h(Face::Regular, 14)) / 2, app.name(), Face::Regular, 14, palette.text, rw - 50);
             }
             StartAct::Linux(i) => {
                 any_app = true;
-                let on = list_i == sel; list_i += 1;
-                if on || hv { c.fill_rounded(rx, ry, rw, rh, [10; 4], KG_CYAN, if on { 60 } else { 32 }); }
+
+                if on || hv { c.fill_rounded(rx, ry, rw, rh, [10; 4], palette.accent, if on { 60 } else { 32 }); }
                 let (iy, sz) = (ry + rh / 2 - 12, super::linux_apps::ICON_LIST as i32);
                 super::linux_apps::with(|apps| if let Some(a) = apps.get(*i) {
                     match &a.icon_list {
                         Some(px) => super::brand::blit_alpha(c, px, super::linux_apps::ICON_LIST, rx + 8, iy),
                         None => { c.fill_rounded(rx + 8, iy, sz, sz, [7; 4], a.color, 255); let l: String = a.entry.name.chars().take(1).collect::<String>().to_uppercase(); tx::draw_center(c, rx + 8 + sz / 2, iy + (sz - tx::line_h(Face::Semibold, 13)) / 2, sz, &l, Face::Semibold, 13, 0xFFFFFF); }
                     }
-                    tx::draw_fit(c, rx + 42, ry + (rh - tx::line_h(Face::Regular, 14)) / 2, &a.entry.name, Face::Regular, 14, KG_TEXT, rw - 50);
+                    tx::draw_fit(c, rx + 42, ry + (rh - tx::line_h(Face::Regular, 14)) / 2, &a.entry.name, Face::Regular, 14, palette.text, rw - 50);
                 });
             }
             StartAct::Recent(p) => {
-                if !recent_title { recent_title = true; tx::draw(c, rx, ry - 28, "Recent", Face::Semibold, 15, KG_TEXT); }
-                if hv { c.fill_rounded(rx - 6, ry, rw + 6, rh, [8; 4], KG_CYAN, 32); }
-                c.fill_rounded(rx, ry + 4, 18, 22, [3; 4], 0x38BDF8, 230); c.fill(rx + 4, ry + 11, 10, 1, KG_NAVY); c.fill(rx + 4, ry + 16, 10, 1, KG_NAVY);
-                tx::draw_fit(c, rx + 28, ry + (rh - tx::line_h(Face::Regular, 14)) / 2, p.rsplit('/').next().unwrap_or(p), Face::Regular, 14, KG_TEXT, rw - 32);
+                if !recent_title { recent_title = true; tx::draw(c, rx, ry - 28, "Recent", Face::Semibold, 15, palette.text); }
+                if hv { c.fill_rounded(rx - 6, ry, rw + 6, rh, [8; 4], palette.accent, 32); }
+                c.fill_rounded(rx, ry + 4, 18, 22, [3; 4], 0x38BDF8, 230); c.fill(rx + 4, ry + 11, 10, 1, palette.background); c.fill(rx + 4, ry + 16, 10, 1, palette.background);
+                tx::draw_fit(c, rx + 28, ry + (rh - tx::line_h(Face::Regular, 14)) / 2, p.rsplit('/').next().unwrap_or(p), Face::Regular, 14, palette.text, rw - 32);
             }
         }
     }
-    if !any_app { tx::draw_fit(c, x + 204, y + 150, "No matching apps", Face::Regular, 14, KG_MUTED, w - 220); }
+    if !any_app { tx::draw_fit(c, x + 204, y + 150, "No matching apps", Face::Regular, 14, palette.text2, w - 220); }
     let _ = (START_GREEN, ACCENT, ACCENT_DARK, WINDOW_BG);
 }
-/// The highlighted section: Home when the pinned grid is shown; otherwise the section whose filter matches the list.
-fn is_cat_on(items: &[(R, StartAct)], cat: usize, query: &str) -> bool {
-    let _ = items; START_CAT.load(Ordering::Relaxed) == cat && query.is_empty()
-}
-static START_CAT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
-fn cat_glyph(c: &mut Canvas, i: usize, cx: i32, cy: i32) {
-    let col = KG_TEXT;
+fn cat_glyph(c: &mut Canvas, col: u32, i: usize, cx: i32, cy: i32) {
     match i {
         0 => { c.aa_line(cx - 8, cy - 1, cx, cy - 8, col, 2); c.aa_line(cx, cy - 8, cx + 8, cy - 1, col, 2); c.stroke_rounded(cx - 6, cy - 2, 12, 10, 1, 2, col, 255); }
         1 => { for (dx, dy) in [(-7, -7), (1, -7), (-7, 1), (1, 1)] { c.stroke_rounded(cx + dx, cy + dy, 6, 6, 1, 2, col, 255); } }
@@ -2822,60 +2853,65 @@ fn net_glyph(c: &mut Canvas, cx: i32, cy: i32, col: u32) {
 fn isqrt_i(v: i32) -> i32 { if v <= 0 { 0 } else { let mut r = 0; while (r + 1) * (r + 1) <= v { r += 1; } r } }
 /// Settings rows: opacity, blur, text size (tall rows with a control below), then on/off switches.
 static ACTIVE_THEME: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
-const THEME_NAMES: [&str; 7] = ["Midnight", "Daylight", "High Contrast", "Aurora", "Sunset Kinetic", "Obsidian Gold", "Cyber Glass"];
+use hkos_kernel::theme::BUILTINS;
+fn active_theme() -> (&'static str, hkos_kernel::theme::Colors) {
+    BUILTINS[ACTIVE_THEME.load(Ordering::Relaxed) % BUILTINS.len()]
+}
 const SETTINGS_ROWS: usize = 12;
 fn settings_row_h(i: usize) -> i32 { if i < 3 { 58 } else { 40 } }
 fn settings_row_y(y: i32, i: usize) -> i32 { y + 76 + i.min(3) as i32 * 58 + i.saturating_sub(3) as i32 * 40 }
 fn draw_settings(c: &mut Canvas, x: i32, y: i32, w: i32, ih: i32, scroll: i32, row: usize) {
+    let (name, palette) = active_theme();
+    c.fill(x, y, w, ih, palette.surface);
     let ap = *APPEARANCE.lock();
     let total_h = settings_row_y(0, SETTINGS_ROWS) + 32;
     let max_scroll = (total_h - ih).max(0);
     let sy_off = scroll.clamp(0, max_scroll);
     let y0 = y - sy_off;
-    tx::draw(c, x + 20, y0 + 14, "Appearance & Themes", Face::Semibold, 22, KG_TEXT);
-    tx::draw_fit(c, x + 20, y0 + 46, "Glass, theme, text, taskbar, widgets, effects and sound. Scroll with mouse wheel.", Face::Regular, 12, KG_MUTED, w - 48);
+    tx::draw(c, x + 20, y0 + 14, "Appearance & Themes", Face::Semibold, 22, palette.text);
+    tx::draw_fit(c, x + 20, y0 + 46, "Glass, theme, text, taskbar, widgets, effects and sound. Scroll with mouse wheel.", Face::Regular, 12, palette.text2, w - 48);
     let labels = ["Window opacity", "Background blur", "Text size", "Animations", "Floating dock taskbar", "Desktop widgets", "Kinetic Focus (dim background windows)", "System sounds", "Developer mode (open terminal at sign-in)", "Hardware clock keeps local time (Windows dual-boot)", "Time zone", "Color theme"];
     let on = [ap.animations, ap.dock, ap.widgets, ap.focus, ap.sounds, ap.developer];
     for i in 0..SETTINGS_ROWS {
         let ry = settings_row_y(y0, i);
         if ry + settings_row_h(i) < y || ry > y + ih { continue; }
         let st = if i == row { kit::State::Focused } else { kit::State::Normal };
-        if i == row { c.fill_rounded(x + 10, ry - 6, w - 26, settings_row_h(i) - 4, [10; 4], KG_CYAN, 22); }
+        if i == row { c.fill_rounded(x + 10, ry - 6, w - 26, settings_row_h(i) - 4, [10; 4], palette.accent, 22); }
         if i == 11 {
-            let tname = THEME_NAMES[ACTIVE_THEME.load(Ordering::Relaxed) % THEME_NAMES.len()];
-            tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, KG_TEXT, w - 180);
-            let vw = tx::measure(tname, Face::Semibold, 14); tx::draw(c, x + w - 28 - vw, ry + 4, tname, Face::Semibold, 14, KG_CYAN);
+            let tname = name;
+            tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, palette.text, w - 180);
+            let vw = tx::measure(tname, Face::Semibold, 14); tx::draw(c, x + w - 28 - vw, ry + 4, tname, Face::Semibold, 14, palette.text);
             continue;
         }
         if i == 10 {
             let v = crate::drivers::rtc::CLOCK.lock().offset_text();
-            tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, KG_TEXT, w - 160);
-            let vw = tx::measure(&v, Face::Semibold, 14); tx::draw(c, x + w - 28 - vw, ry + 4, &v, Face::Semibold, 14, KG_TEXT);
+            tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, palette.text, w - 160);
+            let vw = tx::measure(&v, Face::Semibold, 14); tx::draw(c, x + w - 28 - vw, ry + 4, &v, Face::Semibold, 14, palette.text);
             continue;
         }
-        if i == 9 { tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, KG_TEXT, w - 110); kit::switch(c, x + w - 28 - 44, ry, crate::drivers::rtc::CLOCK.lock().rtc_local, st); continue; }
+        if i == 9 { tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, palette.text, w - 110); kit::themed_switch(c, palette, x + w - 28 - 44, ry, crate::drivers::rtc::CLOCK.lock().rtc_local, st); continue; }
         if i >= 3 {
-            tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, KG_TEXT, w - 110);
-            kit::switch(c, x + w - 28 - 44, ry, on[i - 3], st);
+            tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, palette.text, w - 110);
+            kit::themed_switch(c, palette, x + w - 28 - 44, ry, on[i - 3], st);
             continue;
         }
         let value = match i { 0 => format!("{}%", ap.opacity), 1 => format!("{} px", ap.blur), _ => format!("{}%", ap.text_scale) };
-        tx::draw_fit(c, x + 22, ry, labels[i], Face::Regular, 14, KG_TEXT, w - 160);
-        let vw = tx::measure(&value, Face::Semibold, 14); tx::draw(c, x + w - 28 - vw, ry, &value, Face::Semibold, 14, KG_TEXT);
+        tx::draw_fit(c, x + 22, ry, labels[i], Face::Regular, 14, palette.text, w - 160);
+        let vw = tx::measure(&value, Face::Semibold, 14); tx::draw(c, x + w - 28 - vw, ry, &value, Face::Semibold, 14, palette.text);
         let (sx, sw, sy) = (x + 22, w - 50, ry + 34);
         match i {
-            0 => kit::slider(c, sx, sy, sw, (ap.opacity as i32 - 40) * 1000 / 55, st),
-            1 => kit::slider(c, sx, sy, sw, ap.blur as i32 * 1000 / 16, st),
-            _ => { let n = hkos_kernel::appearance::SCALES.len() as i32; let seg = sw / n; for (k, sc) in hkos_kernel::appearance::SCALES.iter().enumerate() { let on = *sc == ap.text_scale; kit::button(c, sx + k as i32 * seg + 2, sy - 12, seg - 4, 24, &format!("{}%", sc), if on { kit::State::Selected } else { kit::State::Normal }); } }
+            0 => kit::slider(c, palette, sx, sy, sw, (ap.opacity as i32 - 40) * 1000 / 55, st),
+            1 => kit::slider(c, palette, sx, sy, sw, ap.blur as i32 * 1000 / 16, st),
+            _ => { let n = hkos_kernel::appearance::SCALES.len() as i32; let seg = sw / n; for (k, sc) in hkos_kernel::appearance::SCALES.iter().enumerate() { let on = *sc == ap.text_scale; kit::themed_button(c, palette, sx + k as i32 * seg + 2, sy - 12, seg - 4, 24, &format!("{}%", sc), if on { kit::State::Selected } else { kit::State::Normal }); } }
         }
     }
-    tx::draw_fit(c, x + 20, settings_row_y(y0, SETTINGS_ROWS) + 4, "Up/Down: choose  \u{2022}  Left/Right: change  \u{2022}  Wheel: scroll", Face::Regular, 12, KG_MUTED, w - 48);
+    tx::draw_fit(c, x + 20, settings_row_y(y0, SETTINGS_ROWS) + 4, "Up/Down: choose  \u{2022}  Left/Right: change  \u{2022}  Wheel: scroll", Face::Regular, 12, palette.text2, w - 48);
     if max_scroll > 0 {
         let track_h = (ih - 16).max(20);
         let thumb_h = (track_h * ih / total_h).clamp(24, track_h);
         let thumb_y = y + 8 + (track_h - thumb_h) * sy_off / max_scroll;
         c.fill_rounded(x + w - 10, y + 8, 5, track_h, [3; 4], 0xFFFFFF, 28);
-        c.fill_rounded(x + w - 10, thumb_y, 5, thumb_h, [3; 4], KG_CYAN, 180);
+        c.fill_rounded(x + w - 10, thumb_y, 5, thumb_h, [3; 4], palette.accent, 180);
     }
 }
 /// Change setting `row` one step (dir = -1 / +1) or set it from a click fraction 0..=1000.
@@ -2883,9 +2919,9 @@ fn adjust_setting(row: usize, dir: i32, click: Option<i32>) {
     use hkos_kernel::appearance::{SCALES, OPACITY, BLUR};
     if row == 11 {
         let cur = ACTIVE_THEME.load(Ordering::Relaxed);
-        let next = if dir < 0 { (cur + THEME_NAMES.len() - 1) % THEME_NAMES.len() } else { (cur + 1) % THEME_NAMES.len() };
+        let next = if dir < 0 { (cur + BUILTINS.len() - 1) % BUILTINS.len() } else { (cur + 1) % BUILTINS.len() };
         ACTIVE_THEME.store(next, Ordering::Relaxed);
-        let t = hkos_kernel::theme::Theme::by_name(THEME_NAMES[next]);
+        let t = hkos_kernel::theme::Theme::by_name(BUILTINS[next].0);
         super::widgets::notify("Theme changed", &t.name);
         return;
     }

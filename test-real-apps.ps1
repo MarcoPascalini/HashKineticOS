@@ -315,7 +315,7 @@ if ($Runtime) {
 $escapedPid = $null
 $bootErr = $null
 try {
-    Test-HkosBoot -EscapedPid ([ref]$escapedPid) -EscapeOnWindow $escapeTarget -Name 'real-apps' -Disk $disk -Cpus $Cpus -MemoryMB 1024 -TimeoutSeconds $TimeoutSeconds `
+    Test-HkosBoot -Profile $Profile -EscapedPid ([ref]$escapedPid) -EscapeOnWindow $escapeTarget -Name 'real-apps' -Disk $disk -Cpus $Cpus -MemoryMB 1024 -TimeoutSeconds $TimeoutSeconds `
         -Commands $cmds `
         -Markers @(
             'HKOS_FOREIGN_MOUNTED disk=1 partition=1 fs=FAT32 path=/mnt/disk1p1',

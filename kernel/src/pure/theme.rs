@@ -11,6 +11,22 @@ pub struct Colors {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Theme { pub name: String, pub version: u32, pub colors: Colors }
 
+/// Menu ordering is shared with the Appearance page. Rendering never parses names.
+pub const BUILTINS: [(&str, Colors); 7] = [
+    ("Midnight", MIDNIGHT), ("Daylight", DAYLIGHT), ("High Contrast", HIGH_CONTRAST),
+    ("Aurora", AURORA), ("Sunset Kinetic", SUNSET_KINETIC),
+    ("Obsidian Gold", OBSIDIAN_GOLD), ("Cyber Glass", CYBER_GLASS),
+];
+
+#[test]
+fn appearance_names_round_trip() {
+    for (name, palette) in BUILTINS {
+        assert_eq!(Theme::by_name(name).colors, palette);
+        assert!(is_accessible_contrast(palette.text, palette.surface), "{name}");
+        assert!(is_accessible_contrast(palette.text2, palette.surface), "{name}");
+    }
+}
+
 /// Kinetic Glass — Midnight (approved dark palette).
 pub const MIDNIGHT: Colors = Colors {
     background: 0x0B1220, surface: 0x142D48, accent: 0x06B6D4, accent2: 0x6354B8,
@@ -128,21 +144,55 @@ pub const WCAG_AA_UI_X10: u32 = 30;
 pub const WCAG_AA_NORMAL_X10: u32 = 45;
 pub const WCAG_AAA_NORMAL_X10: u32 = 70;
 
-/// Integer relative luminance approximation (0..=1000) for soft-float kernel use.
-pub fn luminance_permille(rgb: u32) -> u32 {
-    let r = (rgb >> 16) & 0xFF;
-    let g = (rgb >> 8) & 0xFF;
-    let b = rgb & 0xFF;
-    // Rec. 709 luma weights (2126, 7152, 722) scaled to 0..=1000.
-    (r * 2126 + g * 7152 + b * 722) / 2550
+// Linear sRGB, rounded to 16 bits. For x = channel / 255, use x / 12.92
+// through 0.04045 and ((x + 0.055) / 1.055)^2.4 above. No floating point at runtime.
+const LINEAR: [u16; 256] = [
+    0, 20, 40, 60, 80, 99, 119, 139, 159, 179, 199, 219,
+    241, 264, 288, 313, 340, 367, 396, 427, 458, 491, 526, 562,
+    599, 637, 677, 718, 761, 805, 851, 898, 947, 997, 1048, 1101,
+    1156, 1212, 1270, 1330, 1391, 1453, 1517, 1583, 1651, 1720, 1790, 1863,
+    1937, 2013, 2090, 2170, 2250, 2333, 2418, 2504, 2592, 2681, 2773, 2866,
+    2961, 3058, 3157, 3258, 3360, 3464, 3570, 3678, 3788, 3900, 4014, 4129,
+    4247, 4366, 4488, 4611, 4736, 4864, 4993, 5124, 5257, 5392, 5530, 5669,
+    5810, 5953, 6099, 6246, 6395, 6547, 6700, 6856, 7014, 7174, 7335, 7500,
+    7666, 7834, 8004, 8177, 8352, 8528, 8708, 8889, 9072, 9258, 9445, 9635,
+    9828, 10022, 10219, 10417, 10619, 10822, 11028, 11235, 11446, 11658, 11873, 12090,
+    12309, 12530, 12754, 12980, 13209, 13440, 13673, 13909, 14146, 14387, 14629, 14874,
+    15122, 15371, 15623, 15878, 16135, 16394, 16656, 16920, 17187, 17456, 17727, 18001,
+    18277, 18556, 18837, 19121, 19407, 19696, 19987, 20281, 20577, 20876, 21177, 21481,
+    21787, 22096, 22407, 22721, 23038, 23357, 23678, 24002, 24329, 24658, 24990, 25325,
+    25662, 26001, 26344, 26688, 27036, 27386, 27739, 28094, 28452, 28813, 29176, 29542,
+    29911, 30282, 30656, 31033, 31412, 31794, 32179, 32567, 32957, 33350, 33745, 34143,
+    34544, 34948, 35355, 35764, 36176, 36591, 37008, 37429, 37852, 38278, 38706, 39138,
+    39572, 40009, 40449, 40891, 41337, 41785, 42236, 42690, 43147, 43606, 44069, 44534,
+    45002, 45473, 45947, 46423, 46903, 47385, 47871, 48359, 48850, 49344, 49841, 50341,
+    50844, 51349, 51858, 52369, 52884, 53401, 53921, 54445, 54971, 55500, 56032, 56567,
+    57105, 57646, 58190, 58737, 59287, 59840, 60396, 60955, 61517, 62082, 62650, 63221,
+    63795, 64372, 64952, 65535,
+];
+
+fn luminance(rgb: u32) -> u32 {
+    let channel = |shift: u32| LINEAR[((rgb >> shift) & 255) as usize] as u32;
+    (channel(16) * 2126 + channel(8) * 7152 + channel(0) * 722 + 5000) / 10000
 }
 
-/// Integer contrast ratio * 10 (e.g. 45 == 4.5:1) between two 0xRRGGBB colors.
+pub fn luminance_permille(rgb: u32) -> u32 {
+    (luminance(rgb) * 1000 + 32767) / 65535
+}
+
+/// WCAG ratio in tenths, rounded down only after division.
 pub fn contrast_ratio_x10(fg: u32, bg: u32) -> u32 {
-    let l1 = luminance_permille(fg);
-    let l2 = luminance_permille(bg);
-    let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
-    ((hi + 50) * 10) / (lo + 50)
+    let a = luminance(fg) * 20 + 65535;
+    let b = luminance(bg) * 20 + 65535;
+    a.max(b) * 10 / a.min(b)
+}
+
+#[test]
+fn srgb_contrast_thresholds() {
+    assert_eq!(contrast_ratio_x10(0, 0xffffff), 210);
+    assert_eq!(luminance_permille(0x808080), 216);
+    assert!(is_accessible_contrast(0x767676, 0xffffff));
+    assert!(!is_accessible_contrast(0x777777, 0xffffff));
 }
 
 /// Returns true when `fg` on `bg` meets >= 4.5:1 accessible contrast (WCAG AA normal text).
@@ -175,11 +225,11 @@ impl Theme {
     pub fn by_name(name: &str) -> Theme {
         match name.trim().to_ascii_lowercase().as_str() {
             "daylight" | "light" => Theme::daylight(),
-            "high_contrast" | "high-contrast" | "hc" => Theme::high_contrast(),
+            "high contrast" | "high_contrast" | "high-contrast" | "hc" => Theme::high_contrast(),
             "aurora" => Theme::aurora(),
-            "sunset_kinetic" | "sunset-kinetic" | "sunset" => Theme::sunset_kinetic(),
-            "obsidian_gold" | "obsidian-gold" | "obsidian" => Theme::obsidian_gold(),
-            "cyber_glass" | "cyber-glass" | "cyber" => Theme::cyber_glass(),
+            "sunset kinetic" | "sunset_kinetic" | "sunset-kinetic" | "sunset" => Theme::sunset_kinetic(),
+            "obsidian gold" | "obsidian_gold" | "obsidian-gold" | "obsidian" => Theme::obsidian_gold(),
+            "cyber glass" | "cyber_glass" | "cyber-glass" | "cyber" => Theme::cyber_glass(),
             _ => Theme::midnight(),
         }
     }

@@ -22,25 +22,31 @@ pub fn card(c: &mut Canvas, x: i32, y: i32, w: i32, h: i32, r: i32, alpha: u32, 
     c.stroke_rounded(x, y, w, h, r, 1, if lit { CYAN } else { 0x2A4A72 }, if lit { 210 } else { 200 });
 }
 pub fn button(c: &mut Canvas, x: i32, y: i32, w: i32, h: i32, label: &str, s: State) {
-    let (e, a) = edge(s);
+    themed_button(c, T, x, y, w, h, label, s);
+}
+pub fn themed_button(c: &mut Canvas, p: hkos_kernel::theme::Colors, x: i32, y: i32, w: i32, h: i32, label: &str, s: State) {
+    let (e, a) = if s == State::Selected { (p.text, 255) } else { edge(s) };
     let fill = match s { State::Pressed => 70, State::Hover | State::Focused => 50, State::Disabled => 10, _ => 28 };
-    c.fill_rounded(x, y, w, h, [h / 2; 4], if s == State::Disabled { 0x334155 } else { CYAN }, fill);
-    c.stroke_rounded(x, y, w, h, h / 2, 1, e, a);
-    let col = if s == State::Disabled { MUTED } else { TEXT };
+    c.fill_rounded(x, y, w, h, [h / 2; 4], if s == State::Disabled { 0x334155 } else { p.accent }, fill);
+    c.stroke_rounded(x, y, w, h, h / 2, if s == State::Selected { 2 } else { 1 }, e, a);
+    let col = if s == State::Disabled { p.text2 } else { p.text };
     text::draw_center(c, x + w / 2, y + (h - text::line_h(Face::Semibold, 14)) / 2, w - 16, if s == State::Loading { "Working\u{2026}" } else { label }, Face::Semibold, 14, col);
 }
 /// Horizontal slider; `frac` 0..=1000.
-pub fn slider(c: &mut Canvas, x: i32, y: i32, w: i32, frac: i32, s: State) {
+pub fn slider(c: &mut Canvas, p: hkos_kernel::theme::Colors, x: i32, y: i32, w: i32, frac: i32, s: State) {
     let f = frac.clamp(0, 1000); let cx = x + 9 + (w - 18) * f / 1000;
-    c.fill_rounded(x, y - 3, w, 6, [3; 4], 0xFFFFFF, 30);
-    for i in 0..(cx - x) { c.fill(x + i, y - 2, 1, 4, super::fb::lerp(CYAN, VIOLET, (i * 255 / w.max(1)) as u32)); }
-    c.aa_disc(cx, y, 9, if s == State::Disabled { MUTED } else { 0xFFFFFF });
-    if matches!(s, State::Focused | State::Hover | State::Pressed) { c.aa_ring(cx, y, 12, 2, CYAN); }
+    c.fill_rounded(x, y - 3, w, 6, [3; 4], p.text, 30);
+    for i in 0..(cx - x) { c.fill(x + i, y - 2, 1, 4, super::fb::lerp(p.accent, p.accent2, (i * 255 / w.max(1)) as u32)); }
+    c.aa_disc(cx, y, 9, if s == State::Disabled { p.text2 } else { p.text });
+    if matches!(s, State::Focused | State::Hover | State::Pressed) { c.aa_ring(cx, y, 12, 2, p.accent); }
 }
 pub fn switch(c: &mut Canvas, x: i32, y: i32, on: bool, s: State) {
-    c.fill_rounded(x, y, 44, 24, [12; 4], if on { CYAN } else { 0x334155 }, if on { 200 } else { 255 });
-    if matches!(s, State::Focused | State::Hover) { c.stroke_rounded(x - 2, y - 2, 48, 28, 14, 2, CYAN, 200); }
-    c.aa_disc(if on { x + 32 } else { x + 12 }, y + 12, 9, 0xFFFFFF);
+    themed_switch(c, T, x, y, on, s);
+}
+pub fn themed_switch(c: &mut Canvas, p: hkos_kernel::theme::Colors, x: i32, y: i32, on: bool, s: State) {
+    c.fill_rounded(x, y, 44, 24, [12; 4], if on { p.accent } else { p.background }, if on { 200 } else { 255 });
+    if matches!(s, State::Focused | State::Hover) { c.stroke_rounded(x - 2, y - 2, 48, 28, 14, 2, p.accent, 200); }
+    c.aa_disc(if on { x + 32 } else { x + 12 }, y + 12, 9, if on { p.background } else { p.text });
 }
 pub fn progress(c: &mut Canvas, x: i32, y: i32, w: i32, frac256: i32) {
     c.fill_rounded(x, y, w, 6, [3; 4], 0xFFFFFF, 28);

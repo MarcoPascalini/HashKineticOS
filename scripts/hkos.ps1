@@ -232,7 +232,7 @@ function Test-HkosBoot {
                 $logged = $out.Length
             }
             $guestVerified = Test-HkosGuestProvenance $out $identity
-            if ($EscapeOnWindow -eq '/tmp/apps/dialog.exe' -and $escapeSent -and $out -match "(?m)^HKOS_MANAGED_EDITOR pid=$guestPid ") {
+            if ($EscapeOnWindow -eq '/tmp/apps/dialog.exe' -and $escapeSent -and $out -match "(?ms)^HKOS_MANAGED_EDITOR pid=$guestPid .*?^HKOS_WIN_PRESENT pid=$guestPid ") {
                 # Software-rendered guests can take several seconds to focus a new window.
                 Start-Sleep -Seconds 10
                 foreach ($key in 'h','k','backspace','i','esc') {
@@ -246,7 +246,7 @@ function Test-HkosBoot {
                 $started = [regex]::Match($out,"(?m)^HKOS_WIN_(?:EXEC|CLR_START) pid=(\d+) path=$exe ")
                 if ($started.Success) {
                     $guestPid=$started.Groups[1].Value
-                    if ($out -match "(?m)^HKOS_WIN_WINDOW pid=$guestPid " -and $out -notmatch "(?m)^HKOS_PROCESS_EXIT pid=$guestPid ") {
+                    if ($out -match "(?m)^HKOS_WIN_WINDOW pid=$guestPid " -and $out -match "(?m)^HKOS_WIN_PRESENT pid=$guestPid " -and $out -notmatch "(?m)^HKOS_PROCESS_EXIT pid=$guestPid ") {
                         Start-Sleep -Seconds 3
                         $shot=Join-Path $script:Root "build\$Name-before-escape.ppm"
                         Invoke-HkosMonitor $mon @("screendump `"$($shot.Replace('\', '/'))`"",'sendkey esc')
