@@ -6,8 +6,8 @@ use hkos_kernel::keymap::{Decoder, Key};
 use core::sync::atomic::{AtomicBool, Ordering};
 
 static DECODER: SpinLock<Decoder> = SpinLock::new(Decoder::new());
-struct Mouse { buf: [u8; 4], n: usize, packet: usize }
-static MOUSE: SpinLock<Mouse> = SpinLock::new(Mouse { buf: [0; 4], n: 0, packet: 3 });
+struct Mouse { buf: [u8; 4], n: usize, packet: usize, explorer: bool }
+static MOUSE: SpinLock<Mouse> = SpinLock::new(Mouse { buf: [0; 4], n: 0, packet: 3, explorer:false });
 pub static HAS_MOUSE: AtomicBool = AtomicBool::new(false);
 pub static HAS_KEYBOARD: AtomicBool = AtomicBool::new(false);
 
@@ -36,7 +36,16 @@ pub fn init(bsp_apic: u32) {
     if defaults {
         // IntelliMouse negotiation; standard mice remain in three-byte mode.
         let negotiated = [200u8, 100, 80].iter().all(|&rate| mouse_write(0xF3) && mouse_write(rate));
-        if negotiated && mouse_write(0xF2) && read() == Some(3) { MOUSE.lock().packet = 4; }
+        if negotiated && mouse_write(0xF2) {
+            let id=read();
+            if matches!(id,Some(3|4)){
+                let explorer=id==Some(4) || ([200u8,200,80].iter().all(|&rate|mouse_write(0xF3)&&mouse_write(rate))
+                    && mouse_write(0xF2) && read()==Some(4));
+                let mut m=MOUSE.lock();
+                m.packet=4;
+                m.explorer=explorer;
+            }
+        }
     }
     let mouse = defaults && mouse_write(0xF4);
     if mouse { cfg &= !0x20; }
@@ -90,7 +99,7 @@ fn mouse_byte(b: u8) {
         if f & 0xC0 != 0 { return; } // overflow
         let dx = m.buf[1] as i32 - if f & 0x10 != 0 { 256 } else { 0 };
         let dy = m.buf[2] as i32 - if f & 0x20 != 0 { 256 } else { 0 };
-        let wheel = if m.packet == 4 { -(m.buf[3] as i8 as i32) } else { 0 };
+        let wheel = if m.explorer { -(((m.buf[3]<<4) as i8 >> 4) as i32) } else if m.packet == 4 { -(m.buf[3] as i8 as i32) } else { 0 };
         drop(m);
         crate::ui::desktop::on_mouse_wheel(dx, -dy, f & 7, wheel);
     }

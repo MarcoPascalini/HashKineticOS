@@ -20,6 +20,9 @@ s1_go:
     movw $0x7c00, %sp
     sti
     movb %dl, 0x500
+    # El Torito loads the complete 65-sector loader (rounded to 17 CD blocks).
+    cmpl $0, optical_lba
+    jne stage2_entry
     movb $0x41, %ah
     movw $0x55aa, %bx
     int $0x13
@@ -52,6 +55,9 @@ s1_dap:
     .word 64
     .word 0x7e00, 0
     .quad 1
+    .ascii "HKCDLBA!"
+optical_lba:
+    .long 0
 
 .section .hkheader, "aw"
 .global hk_header
@@ -284,6 +290,17 @@ load_n:
     movl %eax, dap_lba
     movl $0, dap_lba+4
     pushal
+    cmpl $0, optical_lba
+    je 1f
+    # Payload offsets are 4 KiB aligned. Round the last transfer up to a
+    # CD block while copying only the requested bytes from the bounce buffer.
+    shrl $2, %eax
+    addl optical_lba, %eax
+    movl %eax, dap_lba
+    addw $3, %dx
+    shrw $2, %dx
+    movw %dx, dap_count
+1:
     movw $dap, %si
     movb $0x42, %ah
     movb 0x500, %dl

@@ -249,6 +249,10 @@ fn probe_controller(d: super::pci::Device) -> HdaControllerInfo {
         };
     };
 
+    // Some controllers signal SDI presence before or during CRST and do
+    // not reassert it after the write-one-to-clear below. These bits are
+    // hints only. Verify a responding audio function before reporting it.
+    let mut hints = r16(base, REG_STATESTS) & STATESTS_MASK;
     // Enter controller reset: clear GCTL.CRST and wait until CRST reads 0.
     let gctl = r32(base, REG_GCTL);
     w32(base, REG_GCTL, gctl & !GCTL_CRST);
@@ -257,6 +261,8 @@ fn probe_controller(d: super::pci::Device) -> HdaControllerInfo {
     let mut reset_ok = false;
     let mut statests = 0u16;
     if entered_reset {
+        hints |= r16(base, REG_STATESTS) & STATESTS_MASK;
+        crate::time::busy_wait_us(100);
         // Clear any stale codec state change bits before exiting reset.
         w16(base, REG_STATESTS, STATESTS_MASK);
         // Exit controller reset: set GCTL.CRST and wait until CRST reads 1.
@@ -275,8 +281,10 @@ fn probe_controller(d: super::pci::Device) -> HdaControllerInfo {
     let vmaj = r8(base, REG_VMAJ);
 
     let mut pcm_ready = false;
-    if reset_ok && (statests & STATESTS_MASK) != 0 && !PCM_READY.load(Ordering::Acquire) {
-        if let Some(dev) = init_pcm_device(base, gcap, statests) {
+    let candidates = if statests != 0 { statests } else { hints };
+    if reset_ok && candidates != 0 && !PCM_READY.load(Ordering::Acquire) {
+        if let Some(dev) = init_pcm_device(base, gcap, candidates) {
+            statests |= 1u16 << dev.cad;
             crate::kprintln!(
                 "HKOS_HDA pcm ready cad={} dac={} pin={} osd0={:#x}",
                 dev.cad,

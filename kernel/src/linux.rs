@@ -58,6 +58,7 @@ pub struct State { pub compat32: bool, pub tls_base: u64, pub brk_start: u64, pu
     pub rlimits: [(u64, u64); 16],
     pub personality: u32,
     pub itimers: [(u64, u64); 3],
+    pub membarrier_registered: u32,
 }
 const SPLICE_F_MOVE: u32 = 1;
 const SPLICE_F_NONBLOCK: u32 = 2;
@@ -802,7 +803,7 @@ fn build32(space: &mut AddressSpace, path: &str, image: &[u8], argv: &[String], 
         no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
         timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0,
         cpu_affinity: u64::MAX, rlimits: default_rlimits(),
-        personality: 0, itimers: [(0, 0); 3],
+        personality: 0, itimers: [(0, 0); 3], membarrier_registered: 0,
     };
     Ok((f, st, tls_base, img.interp))
 }
@@ -848,15 +849,15 @@ fn translate_i386_syscall(nr: u32) -> Option<u64> {
         238 => 200, 241 => 203, 242 => 204, 252 => 231, 254 => 213, 258 => 218,
         270 => 234, 291 => 253, 292 => 254, 293 => 255, 295 => 257, 296 => 258,
         298 => 260, 301 => 263, 302 => 264, 303 => 265, 304 => 266, 305 => 267,
-        306 => 268, 307 => 269, 313 => 275, 318 => 309, 322 => 283, 323 => 284,
+        306 => 268, 307 => 269, 313 => 275, 318 => 309, 321 => 282, 322 => 283, 323 => 284,
         327 => 289, 328 => 290, 329 => 291, 331 => 293, 332 => 294, 337 => 299,
         340 => 302, 344 => 306, 345 => 307, 353 => 316, 354 => 317, 355 => 318,
         356 => 319, 359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50,
         364 => 288, 365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44,
-        370 => 46, 371 => 45, 372 => 47, 373 => 48, 377 => 326, 383 => 332,
+        370 => 46, 371 => 45, 372 => 47, 373 => 48, 375 => 324, 377 => 326, 383 => 332,
         384 => 158, 386 => 334, 403 => 228, 407 => 230, 412 => 280, 413 => 270,
         414 => 271, 421 => 128, 422 => 202, 424 => 424, 434 => 434, 435 => 435,
-        436 => 436, 437 => 437, 439 => 439,
+        436 => 436, 437 => 437, 438 => 438, 439 => 439, 441 => 441,
         _ => return None,
     })
 }
@@ -1077,7 +1078,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &abi::Image, a
         no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
         timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0,
         cpu_affinity: u64::MAX, rlimits: default_rlimits(),
-        personality: 0, itimers: [(0, 0); 3] }))
+        personality: 0, itimers: [(0, 0); 3], membarrier_registered: 0 }))
 }
 
 fn with<R>(p: &Process, f: impl FnOnce(&mut State) -> R) -> R { f(p.linux.lock().as_mut().expect("linux state")) }
@@ -2237,10 +2238,14 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         273 => set_robust_list_impl(&p, a0, a1, false),
         274 => get_robust_list_impl(&p, a0, a1, a2, false),
         318 => { // getrandom (same entropy policy as native GETRANDOM)
-            if a2 & !3 != 0 { return Err(EINVAL); }
+            let fl = a2 as u32;
+            if fl & !7 != 0 || (fl & 6 == 6) { return Err(EINVAL); }
             if a1 == 0 { return Ok(0); }
             if !crate::random::try_recover() { return Err(EAGAIN); }
             let mut b = vec![0u8; a1.min(4096) as usize]; crate::random::fill(&mut b).map_err(|_| EAGAIN)?; copy_out(&p, a0, &b)?; Ok(b.len() as u64)
+        }
+        324 => { // membarrier(cmd, flags, cpu_id)
+            with(&p, |s| membarrier_exec(&mut s.membarrier_registered, a0 as u32, a1 as u32))
         }
         334 => Err(ENOSYS), // rseq: glibc continues without it
         221 => fadvise64_impl(&p, a0, a1, a2, a3), // fadvise64(fd, offset, len, advice)
@@ -2607,9 +2612,10 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
                 with(&p, |s| s.cloexec(fd, fl & 0x80000 != 0));
                 Ok(fd)
             } else {
-                let s = signalfd_of(&p, a0)?;
+                let fd = a0 as u32 as u64;
+                let s = signalfd_of(&p, fd)?;
                 s.as_any().downcast_ref::<crate::linux_tty::SignalFd>().ok_or(EINVAL)?.set_mask(mask);
-                Ok(a0)
+                Ok(fd)
             }
         }
         283 => { // timerfd_create(clockid, flags): TFD_NONBLOCK 0x800, TFD_CLOEXEC 0x80000
@@ -2622,7 +2628,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
         }
         286 => { // timerfd_settime(fd, flags, new_value*, old_value*)
             if a1 & !(1 | 2) != 0 { return Err(EINVAL); }
-            let t = timerfd_of(&p, a0)?;
+            let t = timerfd_of(&p, a0 as u32 as u64)?;
             let b = copy_in(&p, a2, 32)?;
             let int_ns = parse_timespec_ns(&b[0..16])?;
             let val_ns = parse_timespec_ns(&b[16..32])?;
@@ -2631,7 +2637,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             Ok(0)
         }
         287 => { // timerfd_gettime(fd, curr_value*)
-            let t = timerfd_of(&p, a0)?;
+            let t = timerfd_of(&p, a0 as u32 as u64)?;
             let (rem, int) = t.as_any().downcast_ref::<crate::linux_tty::TimerFd>().ok_or(EINVAL)?.gettime();
             copy_out(&p, a1, &encode_itimerspec(int, rem))?;
             Ok(0)
@@ -2655,9 +2661,12 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             ep.as_any().downcast_ref::<crate::linux_tty::Epoll>().ok_or(EINVAL)?.ctl(a1, a2, ev, data)
         }
         232 | 281 | 441 => { // epoll_wait(epfd, events, max, ms) / epoll_pwait(+sigmask) / epoll_pwait2(timespec, sigmask)
-            let ep = epoll_of(&p, a0)?; if a2 as i32 <= 0 || a2 > 4096 { return Err(EINVAL); }
+            let ep = epoll_of(&p, a0 as u32 as u64)?; if a2 as i32 <= 0 || a2 > 4096 { return Err(EINVAL); }
             let timeout = if n == 441 { if a3 == 0 { None } else { Some(timespec_ms(&p, a3)?) } } else { let t = a3 as i32; if t < 0 { None } else { Some(t as u64) } };
-            let mask = if n != 232 && a4 != 0 { Some(u64::from_le_bytes(copy_in(&p, a4, 8)?[..8].try_into().unwrap())) } else { None };
+            let mask = if n != 232 && a4 != 0 {
+                if a5 != 8 { return Err(EINVAL); }
+                Some(u64::from_le_bytes(copy_in(&p, a4, 8)?[..8].try_into().unwrap()))
+            } else { None };
             let old = sched::current_sig_mask(); if let Some(m) = mask { sched::set_mask(abi::mask_to_native(m)); }
             let end = timeout.map(|t| crate::time::uptime_ms().saturating_add(t));
             let e = ep.as_any().downcast_ref::<crate::linux_tty::Epoll>().ok_or(EINVAL)?;
@@ -2710,6 +2719,17 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             with(&p, |s| s.cloexec(fd, true));
             Ok(fd)
         }
+        438 => { // pidfd_getfd(pidfd, targetfd, flags)
+            if a2 as u32 != 0 { return Err(EINVAL); }
+            let s = pidfd_of(&p, a0 as u32 as u64)?;
+            let pfd = s.as_any().downcast_ref::<PidFd>().ok_or(EBADF)?;
+            let Some(target) = pfd.target.upgrade() else { return Err(-3); };
+            if target.pid != p.pid { process::authorize_control(&p, target.pid)?; }
+            let h = target.handles.lock().get(a1 as u32 as u64, RIGHT_TRANSFER)?;
+            let fd = p.handles.lock().insert(h)?;
+            with(&p, |s| s.cloexec(fd, true));
+            Ok(fd)
+        }
         _ => unsupported(&p, n),
     }
 }
@@ -2727,6 +2747,46 @@ fn inotify_of(p: &Process, fd: u64) -> Result<Arc<dyn crate::linux_tty::Special>
 }
 fn pidfd_of(p: &Process, fd: u64) -> Result<Arc<dyn crate::linux_tty::Special>, i64> {
     match p.handles.lock().get(fd, 0).map_err(|_| EBADF)?.obj { Object::Special(s) if s.as_any().is::<PidFd>() => Ok(s), _ => Err(EBADF) }
+}
+const MEMBARRIER_CMD_QUERY: u32 = 0;
+const MEMBARRIER_CMD_GLOBAL: u32 = 1 << 0;
+const MEMBARRIER_CMD_GLOBAL_EXPEDITED: u32 = 1 << 1;
+const MEMBARRIER_CMD_REGISTER_GLOBAL_EXPEDITED: u32 = 1 << 2;
+const MEMBARRIER_CMD_PRIVATE_EXPEDITED: u32 = 1 << 3;
+const MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED: u32 = 1 << 4;
+const MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE: u32 = 1 << 5;
+const MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE: u32 = 1 << 6;
+const MEMBARRIER_SUPPORTED_MASK: u32 = MEMBARRIER_CMD_GLOBAL
+    | MEMBARRIER_CMD_GLOBAL_EXPEDITED
+    | MEMBARRIER_CMD_REGISTER_GLOBAL_EXPEDITED
+    | MEMBARRIER_CMD_PRIVATE_EXPEDITED
+    | MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED
+    | MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE
+    | MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE;
+
+fn membarrier_exec(registered: &mut u32, cmd: u32, flags: u32) -> Result<u64, i64> {
+    if flags != 0 { return Err(EINVAL); }
+    match cmd {
+        MEMBARRIER_CMD_QUERY => Ok(MEMBARRIER_SUPPORTED_MASK as u64),
+        MEMBARRIER_CMD_GLOBAL | MEMBARRIER_CMD_GLOBAL_EXPEDITED | MEMBARRIER_CMD_REGISTER_GLOBAL_EXPEDITED => {
+            core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+            Ok(0)
+        }
+        MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED => {
+            *registered |= MEMBARRIER_CMD_PRIVATE_EXPEDITED;
+            Ok(0)
+        }
+        MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE => {
+            *registered |= MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE;
+            Ok(0)
+        }
+        MEMBARRIER_CMD_PRIVATE_EXPEDITED | MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE => {
+            if *registered & cmd == 0 { return Err(EPERM); }
+            core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+            Ok(0)
+        }
+        _ => Err(EINVAL),
+    }
 }
 fn parse_timespec_ns(b: &[u8]) -> Result<u64, i64> {
     let sec = i64::from_le_bytes(b[0..8].try_into().unwrap());
@@ -4625,7 +4685,7 @@ mod tests {
             no_new_privs: false, cap_bset: DEFAULT_CAP_BSET, pdeathsig: 0, dumpable: 1,
             timer_slack_ns: DEFAULT_TIMER_SLACK_NS, seccomp_mode: 0,
             cpu_affinity: u64::MAX, rlimits: default_rlimits(),
-            personality: 0, itimers: [(0, 0); 3],
+            personality: 0, itimers: [(0, 0); 3], membarrier_registered: 0,
         }
     }
 
@@ -5052,6 +5112,45 @@ mod tests {
         assert_eq!(translate_x32_syscall(537), Some(299)); // recvmmsg
         assert_eq!(translate_x32_syscall(538), Some(307)); // sendmmsg
         assert_eq!(translate_x32_syscall(545), Some(322)); // execveat
+    }
+
+    #[test]
+    fn w18_realapps_syscall_translations_and_helpers() {
+        // i386 translations for eventfd, timerfd, signalfd, epoll_pwait2, pidfd_getfd, membarrier, getrandom
+        assert_eq!(translate_i386_syscall(321), Some(282)); // signalfd
+        assert_eq!(translate_i386_syscall(322), Some(283)); // timerfd_create
+        assert_eq!(translate_i386_syscall(323), Some(284)); // eventfd
+        assert_eq!(translate_i386_syscall(327), Some(289)); // signalfd4
+        assert_eq!(translate_i386_syscall(355), Some(318)); // getrandom
+        assert_eq!(translate_i386_syscall(375), Some(324)); // membarrier
+        assert_eq!(translate_i386_syscall(438), Some(438)); // pidfd_getfd
+        assert_eq!(translate_i386_syscall(441), Some(441)); // epoll_pwait2
+
+        // x32 pass-through (< 512)
+        for nr in [282, 283, 284, 286, 287, 289, 318, 324, 438, 441] {
+            assert_eq!(translate_x32_syscall(nr), Some(nr));
+        }
+
+        // membarrier registration & validation
+        let mut reg = 0u32;
+        assert_eq!(membarrier_exec(&mut reg, MEMBARRIER_CMD_QUERY, 0), Ok(MEMBARRIER_SUPPORTED_MASK as u64));
+        assert_eq!(membarrier_exec(&mut reg, MEMBARRIER_CMD_QUERY, 1), Err(EINVAL));
+        assert_eq!(membarrier_exec(&mut reg, MEMBARRIER_CMD_GLOBAL, 0), Ok(0));
+        assert_eq!(membarrier_exec(&mut reg, MEMBARRIER_CMD_PRIVATE_EXPEDITED, 0), Err(EPERM));
+        assert_eq!(membarrier_exec(&mut reg, MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED, 0), Ok(0));
+        assert_eq!(membarrier_exec(&mut reg, MEMBARRIER_CMD_PRIVATE_EXPEDITED, 0), Ok(0));
+        assert_eq!(membarrier_exec(&mut reg, MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE, 0), Err(EPERM));
+        assert_eq!(membarrier_exec(&mut reg, MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE, 0), Ok(0));
+        assert_eq!(membarrier_exec(&mut reg, MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE, 0), Ok(0));
+        assert_eq!(membarrier_exec(&mut reg, 0x1000, 0), Err(EINVAL));
+
+        // 64-bit and 32-bit itimerspec encoding round-trip
+        let raw64 = encode_itimerspec(1_500_000_000, 2_250_000_000);
+        assert_eq!(parse_timespec_ns(&raw64[0..16]), Ok(1_500_000_000));
+        assert_eq!(parse_timespec_ns(&raw64[16..32]), Ok(2_250_000_000));
+        let raw32 = encode_itimerspec32(1_500_000_000, 2_250_000_000);
+        assert_eq!(parse_timespec32_ns(&raw32[0..8]), Ok(1_500_000_000));
+        assert_eq!(parse_timespec32_ns(&raw32[8..16]), Ok(2_250_000_000));
     }
 }
 

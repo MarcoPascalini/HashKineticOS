@@ -1,0 +1,15 @@
+[package]
+name = "hkos-offline"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2021"
+[workspace]
+[dependencies]
+time = { version = "=0.3.55", default-features = false }
+base64 = { version = "=0.22.1", default-features = false }
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+panic = "abort"
+codegen-units = 1

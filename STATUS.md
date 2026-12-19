@@ -1260,3 +1260,112 @@ Observed results on `master` after committing Wave 10 code (`1911266`: `ST-DESK-
 - `.\test-boot.ps1 -NoBuild`: **PASS** (`desktop screenshot 1280x800`, `boot-512-4`, `boot-nohpet`)
 - `.\test-userspace.ps1 -NoBuild`: **PASS** (`userspace`)
 - `.\test-storage.ps1 -NoBuild`: **PASS** (`storage-1`, `storage-2`, `storage-3`, `storage-4`, `storage-zero-header`, `storage-unknown-tail`, `storage-legacy-valid`, `storage-legacy-invalid`)
+
+### 2026-12-18 WinRAR 7.30 x64 — partial
+Three debug QEMU runs of test-real-apps.ps1 advanced WinRAR.exe -? through timer suppression disable, numeric main-image resource lookup and OLE STA startup. Final run stopped on user32!GetMenu (exit 3221225785). Installer /? still raised 0xc06d007f. Suite reported 4/10 and a log sharing error. No GUI or archive operation verified. Existing menu creation and mutation placeholders require real window/menu state. Named and external resources remain open.
+
+### 2026-12-18 Windows staged compatibility tests
+Debug QEMU build ab8da622d601f844c4b75c8846dcba73, test-real-apps.ps1 -WindowsStages -TimeoutSeconds 125 passed 5/5. Requires local staged Rar.exe and UnRAR.exe 7.30 x64, Windows SDK, rustc and Framework64 csc. The test compiles menu.exe, SumSquares.cs and dx11_probe.rs. The latter two retain the old report labels RealDotNetApp and RealDx11Demo.
+- Menu handle/state probe exited 0. Host menu_host.rs passed 21 tests including Wayland popup routing.
+- Rar.exe compressed sample.bin with -m3. UnRAR.exe extracted it, both exited 0. SHA-256 matched 46ce273f29d323b9629ce109ca51ec01a19f3c052f77cd404698e68ea87916c8.
+- Managed calculation printed 338350 once and exited 0. CIL subset only.
+- DXGI factory, D3D11 device/context, visible window and swap chain created. Three Present calls counted, test-only Present excluded. No game rendering or FPS verification.
+- Inventory comparison preserved all 2239 records. One host run dropped from 38.44 s to 17.81 s.
+Open gaps include GUI WinRAR CreateDialogIndirectParamW, installer DialogBoxParamW, inherited shell working directory, distinct creation/access timestamps, full .NET libraries, shader and game compatibility. Windows execution-state requests are tracked per thread. No automatic sleep policy was added.
+
+### 2026-12-18 WinRAR 7.30 x64 dialogs and bitmap support
+Debug QEMU build 4090426b7cfe9a251dce30070c1d6109. test-real-apps.ps1 -WindowsStages passed 5/5 and -WinRarOnly -NoBuild passed 3/3 with the menu test common to both. The Windows probe checks modal initialization, GetDlgItem/GetWindow, coordinate conversion, Tab and EndDialog. The host menu_host suite passed 22 tests.
+WinRAR.exe created test.rar and exited 0. UnRAR extracted the sample and exited 0. SHA-256 matched 5ae41df018ab1e2d5518e85a05ddc31f65c1e206dde60b44675864b6af329c57. Setup showed the license screen and returned 255 after QEMU Escape. This is a cancellation test only. The generic gap reporter also prints this expected nonzero status.
+Open limits include setup installation, interactive archive browsing, custom controls, exact dialog units, owner windows, complete GDI operations, broader .NET framework support, real game rendering and GPU performance. GDI+ stream decoding uses the bounded PNG reader. The DirectX probe presents three blank frames.
+
+### 2026-12-18 WinRAR archive list and common controls
+QEMU debug build 737c0b6a069242e4ecbb581883764735. Host menu_host 24/24. Export check passed (1051 entries). Guest test-real-apps.ps1 -WindowsStages 5/5, -WinRarOnly 3/3, with menu.exe shared by both suites. The PE probe covers numeric SID conversion and field pointers, directory change waits and rearming, number formatting, file info and image lists, combo items, nested subclasses, registered messages and list-view insert/read/delete.
+WinRAR.exe and the extraction verifier exited 0. Extracted sample SHA-256 b63585083c27a0e6d6abcaa6213e3de4498070452220fe086eb77bd0914c30e5. Installer cancellation exited 255. An earlier disposable VM acceptance attempt returned the installer error dialog. No completed installation observed.
+Separate manual QEMU test with WinRAR 7.30 x64 opening test.rar: WebView2 unavailable, blank foreground window. After delayed Escape and Alt+F4 input the final screenshot showed test.rar (evaluation copy), menus, sample.bin, sizes and CRC. The process did not return to shell within 140 seconds. No GUI extraction or reliable close verified.
+Limits include polled directory snapshots (transient changes can be missed), basic report lists without owner-data callbacks, logical icon handles, process-private recent paths and en-US number defaults. Program Files resolves to C:\home\user\Programs. No full framework or game coverage inferred from SumSquares or three blank D3D11 presents.
+
+### 2026-12-18 WinRAR 7.30 x64 installer and configuration helper
+Debug QEMU build eb1e9a66508567ed5a1c7a408d510725. Manual acceptance in a disposable guest only, no pre-created Programs directory. The installer created /home/user/Programs/WinRAR, started Uninstall.exe for setup and exited 0. Installed WinRAR.exe (3096360 bytes) matched the original SHA-256 3e0be90e34480de197968bd02b014c924bcb1b0a67a2a69ef9bef25e0db09ae1. The installed WinRAR.exe created installed.rar and the installed UnRAR.exe extracted installed-sample.bin, both exit 0. SHA-256 b63585083c27a0e6d6abcaa6213e3de4498070452220fe086eb77bd0914c30e5 matched the input. Clicking OK in setup reached the Done dialog. Enter closed it and the helper exited 0. The independent automated cancellation test still expects 255.
+Host menu_host 25/25, kernel-regressions 18/18. Guest -WindowsStages 5/5, -WinRarOnly 3/3 including the shared menu.exe probe. The probe tests extended drive paths, DOS attribute round trip, shell child working directory, waiting and exit code 42, plus dialog button state. Export check passed.
+Limits: extra DOS metadata is memory-only. New .exe files created by Windows programs beneath /home/user/Programs receive owner execute at creation. Shell launch is limited to open/default PE64 executables and does not provide elevation, generic document associations or full shell verbs. No reboot persistence, desktop integration, associations or uninstall verified. Setup completion panel has a blank area and some accelerator markers remain visible. Broader framework and game coverage remains open.
+
+### 2026-12-18 WinRAR desktop archive association and clean close
+Debug QEMU build cc5513a1cfcefa382e6c9e90178733cc. In a disposable VM, setup, its configuration helper, installed WinRAR creation and UnRAR extraction all exited 0. Extracted installed-sample.bin SHA-256 matched the input 496af7373c872e9a5edddaabd0b6ff678f3a4919b97be451a1b4447ee7ea6ce5. Refreshed desktop with F5 and double-clicked Desktop/installed.rar. The installed WinRAR launched as PID 8. After closing a blank foreground window with Alt+F4, the archive window showed the sample, size 9216, packed 3672. Another Alt+F4 exited 0. Previous build stopped on GetWindowPlacement.
+Host menu_host 26/26, prompt checks 4/4, exports current (1058 entries). Guest -WindowsStages 5/5, -WinRarOnly 3/3 including the shared PE test for placement round-trip and invalid size. Installer cancellation 255 expected.
+Automatic opening checks registered WinRAR file types and limits the executable to the first user's installed, user-owned, non-group/world-writable copy. Explorer and desktop share the handler. Explicit Open with WinRAR and ShellExecute archive dispatch have not been independently exercised. WebView2 unavailable, blank extra window remains. No GUI extraction, reboot persistence, full .NET framework or game rendering claim.
+
+### 2026-12-19 WinRAR context extraction and Windows report-list selection
+QEMU debug build ac5d058141656c3a2131758e5636c564. The disposable VM installed WinRAR 7.30 x64 and the installed copy created installed.rar. Twice invoked Extract to new folder from the desktop context menu. WinRAR PIDs 8 and 9 exited 0. Both Desktop/installed/installed-sample.bin and Desktop/installed (2)/installed-sample.bin matched input SHA-256 f0ee572dd132be701551a962e23931dc2627dc02a993059baf474bddc4dd9933. Explorer uses the same handler. Extraction runs the installed executable with overwrite disabled. A failure can leave partial files in its new directory.
+Host menu_host 27/27. Guest WindowsStages 5/5, WinRarOnly 3/3 including the shared menu.exe test for selecting a report row, reading selection state and clearing it. Host checks also cover keyboard scrolling and control-click. No claim for owner-data lists, selection notifications, extraction within WinRAR's own dialog, WebView2, archive isolation, persistence after reboot, full managed runtime or commercial games.
+
+### Managed arguments and Direct3D 11 pixel presentation
+Debug guest f7f26b50087873f93817aee4890d4332 passed WindowsStages 5/5 and WinRarOnly 3/3 including intentional installer cancellation (255). Managed host tests passed 5/5 and graphics 6/6.
+The C# console fixture exercises argument arrays, quoted arguments, UTF-16 string operations and loops. The Direct3D 11 probe obtains a swap chain texture and default render target view, clears and uploads padded RGBA rows, then checks four pixels per frame across three presents. Coverage is limited to this software rendering path. Full CLR, shader pipelines and game compatibility remain open.
+
+### DXGI resizing and managed string predicates
+Guest build 656261398b90288a58932e4e3e3b5653 passed WindowsStages 5/5 and WinRarOnly 3/3 including intentional installer cancellation. Managed and graphics host suites each passed 6/6.
+The D3D11 test checks live texture and view rejection, unsupported format rejection, resizing to 320x240, new texture dimensions, scaled edge pixels, four presents and restoring the window dimensions. ResizeBuffers supports two RGBA8 buffers, zero flags and dimensions through 4096 per axis. Fullscreen changes, shader execution and commercial games are outside this test.
+Managed String equality, inequality, static two-string Equals and IsNullOrEmpty are supported. SumSquares runs five times including quiet and help. This is a CIL subset.
+
+### DXGI output and borderless fullscreen
+QEMU build f9642ffcab809279766b8210b1785266 passed WindowsStages 5/5 and WinRarOnly 3/3 including intentional installer cancellation. Host UI 28/28, managed 6/6 and graphics 6/6.
+The DX11 guest probe verifies the containing output, display bounds, count and short-buffer handling, mode matching and fullscreen state transitions. The desktop scales the focused client and maps left and right clicks to the sampled coordinates. The host test checks this mapping. Visual fullscreen presentation was not captured.
+One active RGBA8 mode is exposed. Exclusive mode switching, ResizeTarget, vblank, gamma control, GPU acceleration and commercial game compatibility remain open.
+
+### D3D11 software triangle drawing
+QEMU build b3b8fd6bb9aec688099ccfba082e711e passed WindowsStages 5/5 and WinRarOnly 3/3 including intentional installer cancellation. Host graphics 8/8, UI 28/28 and managed 6/6.
+The Windows probe checks Draw and 16-bit DrawIndexed via two viewport regions, background pixels, Flush and bound target lifetime through ClearState. Host tests include 32-bit indices and invalid ranges. Standalone devices no longer allocate a redundant 640x480 swap chain.
+This is an HKOS software passthrough path. It expects one initialized vertex stream of float4 position and float4 RGBA, triangle list or strip, one viewport, no depth attachment and one RGBA8 back buffer target. It does not interpret shader bytecode or arbitrary input layouts. Out-of-frustum vertices reject the draw. Limits include 16 MiB per initialized buffer, 65536 vertices per draw and a conservative software work cap. No commercial games or GPU acceleration were tested.
+
+### Direct3D 11 streaming and compact input layouts
+QEMU build 5841571341699ecdaaa6bcffffbd1221 passed WindowsStages 5/5 and WinRarOnly 3/3 including intentional installer cancellation. Host graphics 9/9, UI 28/28 and managed 6/6.
+The PE probe maps dynamic vertex data with WRITE_DISCARD and WRITE_NO_OVERWRITE, rejects duplicate maps, copies to a default buffer and patches byte ranges without rebinding. It verifies independent original and copied colors and tests a compiled DXBC input signature with float3 POSITION and RGBA8 COLOR using Draw and DrawIndexed.
+Supported layouts use one per-vertex stream, POSITION float2/3/4 and COLOR float4 or RGBA8 UNORM with matching ISGN masks. This reads the signature only. Shader execution, general layouts, texture sampling, GPU acceleration and commercial game testing remain open.
+
+### Programmable DXBC subset, managed paths and Linux checks
+Guest build 18ecb1a8a84db48c68296ad87ac9ae53 passed WindowsStages 5/5, WinRarOnly 3/3 including intentional setup cancellation, and LinuxOnly 2/2 (BusyBox echo, basename, dirname and Debian Hello). Host graphics 12/12, managed 6/6 and UI 28/28.
+The software interpreter supports limited straight-line vertex and pixel shaders with arithmetic, masks, swizzles and dot products. The Windows probe checks transformed coverage, colors and grayscale using SDK-compiled shaders. No texture sampling, general shader compatibility or hardware acceleration claim.
+Managed System.IO.Path filename, stem and extension tests cover drive paths, POSIX paths and mixed separators. They do not establish full filesystem or CLR compatibility. The Start orb opening highlight uses existing frames and respects reduced motion. No physical mobile or legacy hardware testing.
+
+### Managed file reads and drive-relative paths
+Guest 3100c359bed251aedb3d6aaebd1ef87c passed WindowsStages 5/5, WinRarOnly 3/3 including setup cancellation and LinuxOnly 2/2. The seventh managed invocation checks File.Exists and reads the same file via POSIX, mixed DOS and relative names. File.ReadAllText accepts UTF-8 with optional BOM up to 65536 bytes, using parent credentials. Managed read failures stop evaluation. Full CLR exceptions and network paths remain open. Drive-relative names use the active directory on the current drive and root on other drives.
+
+### Managed writes and large reads
+Guest ace12c764d695de1c6dd8a6d4e3f2fac passed WindowsStages 5/5, WinRarOnly 3/3 including intentional setup cancellation, and LinuxOnly 2/2. BusyBox cp and sha256sum verified a guest copy against the host digest. Managed 7/7, graphics 12/12 and UI 28/28 host tests passed.
+Managed File.WriteAllText and AppendAllText write UTF-8 through parent credentials. ReadAllText uses 64 KiB chunks and detects UTF-8, UTF-16 and UTF-32 BOMs. The whole decoded string still needs memory. I/O errors stop execution and interrupted writes can leave partial files. SumSquares verifies overwrite, append and larger reads through multiple path styles. The title bar accent uses existing opening frames with reduced-motion fallback. No physical mobile or older hardware validation.
+
+### Managed binary files and adaptive resolution controls
+Guest 4a681b1479da7e0a22479fd32a63498a passed WindowsStages 5/5, WinRarOnly 3/3 including intentional setup cancellation, and LinuxOnly 2/2. Debian Hello and BusyBox ran. Guest copy and rename checksums matched the host. Managed 8/8, graphics 12/12 and UI 28/28 host tests passed.
+Managed Byte and Int32 arrays support indexed access, shared references and bounds checks. New array allocations have a cumulative 32 MiB interpreter budget. ReadAllBytes and WriteAllBytes use the existing credential-aware callbacks. The C# fixture round-trips 1024 bytes between DOS and POSIX names. The display settings dialog now adjusts its width and button geometry. Six widths checked arithmetically, physical touch devices untested. General CLR, GPU and Debian application coverage remains incomplete.
+
+### ByteScan and responsive Smart Hub
+Guest 8a491ac4ef2693ea9dca7e604061f87a passed WindowsStages 6/6, WinRarOnly 3/3 including intentional setup cancellation, and LinuxOnly 2/2. Nested Linux copies and rename checksums matched the source. Managed 9/9, graphics 12/12, UI 28/28 and Smart Hub 4/4 host checks passed.
+Added Int32 switch, shifts, bitwise operations, unsigned comparisons, division and remainder and two-string Path.Combine. ByteScan runs on Windows and HKOS with exact output comparison. Smart Hub uses a shared compact shortcut layout and hover accent. Physical touch devices, arbitrary CLR programs and commercial games remain unverified.
+
+### Int64 and adaptive desktop
+Guest ebbed4197469da1f1d186cdc18f54409 passed WindowsStages 6/6, WinRarOnly 3/3 including intentional setup cancellation, and LinuxOnly 2/2. Debian Hello and BusyBox ran. wc verified byte count after rename. Managed 10/10, graphics 12/12, UI 28/28 and Smart Hub 5/5 host checks passed.
+Added 64-bit integer operations, conversions and console output. ByteScan matched the Windows reference. Smart Hub supports keyboard focus across pinned actions. Slow frames reduce animation frequency and disable Hub blur. Physical device tests and end-to-end keyboard checks remain open. No universal .NET or Linux support claim.
+
+## Managed desktop dialogs
+
+HKOS now executes managed entry points in the registered child process. The CIL interpreter recognizes static WinForms and WPF MessageBox.Show calls with text, optional caption and optional button enum. The HKOS dialog blocks the caller until a selection and returns the numeric enum value. This is a limited intrinsic, without general WinForms or WPF framework loading, XAML or data binding.
+
+Run ./test-real-apps.ps1 -Forms and ./test-real-apps.ps1 -Wpf separately. Both compiled x64 probes passed in QEMU using OKCancel and Escape. Other overloads and button combinations were not exercised. WindowsStages passed 6/6, WinRarOnly 3/3 and LinuxOnly 2/2. Rebuild before using -NoBuild after applying this patch.
+
+## Managed editor and DXBC conditions
+
+The Forms and Wpf suites now also construct a single TextBox, attach it via Controls.Add or Content, run Application.Run and verify the edited text after Escape. Both x64 .NET Framework probes returned Ahi in QEMU using a 10-second focus delay. This is a bounded intrinsic for one single-line control, with HKOS-specific Escape handling. General event dispatch, designer code, arbitrary CLR objects, XAML and multi-control layout are outside this subset. The editor uses software rendering with redraws on edit and cursor movement. Physical devices have not been validated.
+
+Software DXBC adds EQ, GE, LT, NE and MOVC with lane mask tests. The LinuxOnly suite checks BusyBox dirname, realpath and expr in addition to the file-copy and dynamic ELF checks.
+
+## Managed runtime work queue and metadata
+
+Run ./test-real-apps.ps1 -Runtime with .NET Framework 4.x and the .NET 8 SDK installed. The suite compiles tools/RuntimeProbe.cs twice as x64 managed PE files, runs both inside HKOS, and requires expected type names, the completion marker and exit 0. Both targets passed in QEMU including explicit TaskAwaiter.OnCompleted. The WindowsStages regression passed 6/6. Run rustc --edition 2021 --test tools/clr_host.rs -o build/clr-host.exe followed by ./build/clr-host.exe for 14 host tests.
+
+This implements a CIL subset. Type names come from TypeRef and TypeDef metadata for simple types. Handles, static Int32 fields, static void delegates, cooperative Thread.Start/Join, Task.Run(Action), Wait, Delay, IsCompleted and explicit awaiter operations share one interpreter. Ready work polls every 32 top-level instructions and at selected waits. Logical workers run to completion unless they explicitly dispatch more work. This is not a parallel thread pool. Delays and sleeps accept 0 through 60000 ms and the per-interpreter job table currently holds at most 1024 entries including completed work. Unsupported calls or worker errors can end interpretation. General assembly loading, arbitrary generic method construction, managed exception unwinding, full reflection, JIT and CoreCLR hosting remain open. Rebuild after applying the patch before using -NoBuild.
+
+## Compiler-generated async Task and method reflection
+
+The Runtime suite now tests optimized x64 Framework and .NET 8 compiler output with nested async Task methods. The guest runs MoveNext synchronously to suspension, retains state-machine fields, resumes after two timer deadlines and completes the outer task. Type.GetMethod looks up declared public methods by name. Invocation supports unambiguous parameterless static void or string methods with null target and argument array. Missing names yield null and unsupported or ambiguous calls fail. The reflection probe checks method name, declaring type, returned string and a shared-field update.
+
+Both probes passed in HKOS QEMU. The Forms and Wpf suites and all six WindowsStages checks passed on the same rebuilt kernel. The CLR host suite now contains 16 tests. This subset assumes simple value-type machines and successful completion. It does not implement Task<T>, general async exceptions or finally handling, the full managed object model, parallel scheduling or arbitrary runtime dependencies. The previous queue and timer limits still apply. Rebuild before using -NoBuild.

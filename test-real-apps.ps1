@@ -2,7 +2,7 @@
 # Real-world application compatibility test: boots HKOS2 and runs staged unmodified
 # Linux static/dynamic ELF64, .NET, DirectX 11/Win32, WinRAR, and Total Commander
 # binaries from a FAT32 disk, reporting PASS/FAIL and missing DLLs/exports/syscalls.
-param([int]$TimeoutSeconds = 180, [int]$Cpus = 4, [string]$Profile = 'debug', [switch]$NoBuild)
+param([int]$TimeoutSeconds = 180, [int]$Cpus = 4, [string]$Profile = 'debug', [switch]$NoBuild, [switch]$WinRarOnly, [switch]$WindowsStages, [switch]$LinuxOnly,[switch]$Forms,[switch]$Wpf,[switch]$Runtime)
 . (Join-Path $PSScriptRoot 'scripts\hkos.ps1')
 if (!$NoBuild) { Build-Hkos $Profile }
 
@@ -14,13 +14,20 @@ if (!(Test-Path -LiteralPath $fixturesDir)) {
 $winrarInst = Get-ChildItem -LiteralPath $fixturesDir -Filter 'winrar-x64-*.exe' | Select-Object -First 1
 $tcmdInst = Get-ChildItem -LiteralPath $fixturesDir -Filter 'tcmd*x64.exe' | Select-Object -First 1
 
+$menuProbe=Join-Path $fixturesDir 'menu.exe'
+& rustc --edition 2021 -C panic=abort -C opt-level=s -C link-arg=/ENTRY:mainCRTStartup -C link-arg=/SUBSYSTEM:CONSOLE (Join-Path $script:Root 'tools/menu_probe.rs') -o $menuProbe
+if ($LASTEXITCODE -ne 0) { throw 'Menu probe compilation failed' }
+$dxProbe=Join-Path $fixturesDir 'dxcheck.exe'
+& rustc --edition 2021 -C panic=abort -C opt-level=s -C link-arg=/ENTRY:mainCRTStartup -C link-arg=/SUBSYSTEM:CONSOLE (Join-Path $script:Root 'tools/dx11_probe.rs') -o $dxProbe
+if ($LASTEXITCODE -ne 0) { throw 'DX11 probe compilation failed' }
 $required = @(
+    @{ Name = 'menu.exe'; Dos = 'MENU    EXE'; Path = $menuProbe },
     @{ Name = 'busybox';              Dos = 'BUSYBOX ELF';  Path = (Join-Path $fixturesDir 'busybox') },
     @{ Name = 'ld-linux-x86-64.so.2'; Dos = 'LDLINUX SO2';  Path = (Join-Path $fixturesDir 'ld-linux-x86-64.so.2') },
     @{ Name = 'libc.so.6';            Dos = 'LIBC    SO6';  Path = (Join-Path $fixturesDir 'libc.so.6') },
     @{ Name = 'hello.elf';            Dos = 'HELLO   ELF';  Path = (Join-Path $fixturesDir 'hello.elf') },
     @{ Name = 'RealDotNetApp.exe';    Dos = 'DOTNET  EXE';  Path = (Join-Path $fixturesDir 'RealDotNetApp.exe') },
-    @{ Name = 'RealDx11Demo.exe';     Dos = 'DX11DEMOEXE';  Path = (Join-Path $fixturesDir 'RealDx11Demo.exe') },
+    @{ Name = 'RealDx11Demo.exe';     Dos = 'DX11DEMOEXE';  Path = $dxProbe },
     @{ Name = 'UnRAR.exe';            Dos = 'UNRAR   EXE';  Path = (Join-Path $fixturesDir 'rar_ext\UnRAR.exe') },
     @{ Name = 'Rar.exe';              Dos = 'RAR     EXE';  Path = (Join-Path $fixturesDir 'rar_ext\Rar.exe') },
     @{ Name = 'WinRAR.exe';           Dos = 'WINRAR  EXE';  Path = (Join-Path $fixturesDir 'rar_ext\WinRAR.exe') },
@@ -29,6 +36,49 @@ $required = @(
     @{ Name = 'tcmd-installer';       Dos = 'TCMD_I  EXE';  Path = if ($tcmdInst) { $tcmdInst.FullName } else { '' } }
 )
 
+$focusedNames = @('menu.exe','WinRAR.exe','winrar-installer')
+$stageNames = @('menu.exe','Rar.exe','UnRAR.exe','RealDotNetApp.exe','bytescan.exe','RealDx11Demo.exe')
+if ($LinuxOnly) { $required=@($required | Where-Object { $_.Name -in @('busybox','hello.elf','ld-linux-x86-64.so.2','libc.so.6') }) }
+if (($WindowsStages -and $WinRarOnly) -or ($LinuxOnly -and ($WindowsStages -or $WinRarOnly))) { throw 'Choose one test suite' }
+if ($WindowsStages) {
+    $required = @($required | Where-Object { $_.Name -in $stageNames })
+    $required+=@{ Name='sample.txt'; Dos='SAMPLE  TXT'; Path=(Join-Path $script:Root 'tools/SumSquares.cs') }
+    $scanner=Join-Path $fixturesDir 'bytescan.exe'
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /optimize+ "/out:$scanner" (Join-Path $script:Root 'tools/ByteScan.cs')
+    if ($LASTEXITCODE -ne 0) {throw 'ByteScan compile failed'}
+    $expectedScan=@(& $scanner (Join-Path $script:Root 'tools') ByteScan.cs)
+    if ($LASTEXITCODE -ne 0 -or $expectedScan.Count -ne 4) {throw 'ByteScan reference failed'}
+    $required+=@{ Name='input.txt'; Dos='INPUT   TXT'; Path=(Join-Path $script:Root 'tools/ByteScan.cs') }
+    $required+=@{ Name='bytescan.exe'; Dos='BYTESCANEXE'; Path=$scanner }
+    $managed = Join-Path $fixturesDir 'SumSquares.exe'
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /optimize+ "/out:$managed" (Join-Path $script:Root 'tools/SumSquares.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Managed calculation compilation failed' }
+    ($required | Where-Object Name -eq 'RealDotNetApp.exe').Path = $managed
+}
+if ($WinRarOnly) { $required = @($required | Where-Object { $_.Name -in $focusedNames -or $_.Name -eq "UnRAR.exe" }) }
+$dialogTest=$Forms -or $Wpf
+if ($Runtime) {
+    if ($dialogTest -or $WindowsStages -or $LinuxOnly -or $WinRarOnly) {throw 'Choose one test suite'}
+    $runtimeExe=Join-Path $fixturesDir 'modern.exe'
+    $legacyExe=Join-Path $fixturesDir 'classic.exe'
+    $sdk=Get-ChildItem "$env:ProgramFiles\dotnet\sdk\8.*" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+    $ref=Get-ChildItem "$env:ProgramFiles\dotnet\packs\Microsoft.NETCore.App.Ref\8.*" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+    $references=@(Get-ChildItem "$($ref.FullName)\ref\net8.0\*.dll" | ForEach-Object {"/r:$($_.FullName)"})
+    & dotnet "$($sdk.FullName)\Roslyn\bincore\csc.dll" /nologo /nostdlib /target:exe /platform:x64 /optimize+ "/out:$runtimeExe" @references (Join-Path $script:Root 'tools/RuntimeProbe.cs')
+    if ($LASTEXITCODE -ne 0) {throw 'Runtime probe compilation failed'}
+    & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /optimize+ "/out:$legacyExe" (Join-Path $script:Root 'tools/RuntimeProbe.cs')
+    if ($LASTEXITCODE -ne 0) {throw 'Framework probe compilation failed'}
+    $required=@(@{Name='modern.exe';Dos='MODERN  EXE';Path=$runtimeExe},@{Name='classic.exe';Dos='CLASSIC EXE';Path=$legacyExe})
+}
+if ($dialogTest) {
+    if (($Forms -and $Wpf) -or $LinuxOnly -or $WindowsStages -or $WinRarOnly) {throw 'Choose one test suite'}
+    $fx="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+    $dialogExe=Join-Path $fixturesDir 'dialog.exe'
+    $refs=@(if ($Wpf) { @('/define:WPF','/r:System.Xaml.dll',"/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\WindowsBase.dll") } else { @('/r:System.Windows.Forms.dll') })
+    & "$fx\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ "/out:$dialogExe" @refs (Join-Path $script:Root 'tools/DialogProbe.cs')
+    if ($LASTEXITCODE -ne 0) {throw 'Dialog compilation failed'}
+    $required=@(@{Name='dialog.exe';Dos='DIALOG  EXE';Path=$dialogExe})
+}
 foreach ($item in $required) {
     if (!$item.Path -or !(Test-Path -LiteralPath $item.Path)) {
         throw "Missing staged fixture '$($item.Name)' at '$($item.Path)'"
@@ -112,6 +162,7 @@ def make_fat32_disk(out_path, items):
 make_fat32_disk(sys.argv[1], json.loads(sys.argv[2]))
 '@
 
+if ($dialogTest) {$manifestJson='['+$manifestJson+']'}
 & $script:Python -c $py $disk $manifestJson
 if ($LASTEXITCODE -ne 0) { throw 'Failed to generate real-apps FAT32 test disk' }
 
@@ -130,7 +181,22 @@ $cmds = @(
     'cp /mnt/disk1p1/BUSYBOX.ELF /tmp/apps/busybox',
     'chmod 755 /tmp/apps/busybox',
     '/tmp/apps/busybox echo HKOS_REAL_BUSYBOX_OK',
+    '/tmp/apps/busybox basename /home/user/sample.txt',
+    '/tmp/apps/busybox dirname /home/user/sample.txt',
+    '/tmp/apps/busybox cp /tmp/apps/busybox /tmp/apps/copy.bin',
+    '/tmp/apps/busybox sha256sum /tmp/apps/copy.bin',
+    '/tmp/apps/busybox mkdir /tmp/apps/nested',
+    '/tmp/apps/busybox cp /tmp/apps/copy.bin /tmp/apps/nested/check.bin',
+    '/tmp/apps/busybox sha256sum /tmp/apps/nested/../nested/check.bin',
+    '/tmp/apps/busybox mv /tmp/apps/copy.bin /tmp/apps/renamed.bin',
+    '/tmp/apps/busybox sha256sum /tmp/apps/./renamed.bin',
+    '/tmp/apps/busybox wc -c /tmp/apps/renamed.bin',
     'echo === END busybox ===',
+    'echo === RUN BusyBox paths and expr ===',
+    '/tmp/apps/busybox dirname /tmp/apps/nested/check.bin',
+    '/tmp/apps/busybox realpath /tmp/apps/nested/.././renamed.bin',
+    '/tmp/apps/busybox expr 113 + 204',
+    'echo === END BusyBox paths and expr ===',
 
     'echo === RUN hello.elf ===',
     'cp /mnt/disk1p1/HELLO.ELF /tmp/apps/hello.elf',
@@ -162,10 +228,21 @@ $cmds = @(
     '/tmp/apps/Rar.exe -?',
     'echo === END Rar.exe ===',
 
+    'echo === RUN menu.exe ===',
+    'cp /mnt/disk1p1/MENU.EXE /tmp/apps/menu.exe',
+    'chmod 755 /tmp/apps/menu.exe',
+    '/tmp/apps/menu.exe',
+    'echo === END menu.exe ===',
     'echo === RUN WinRAR.exe ===',
     'cp /mnt/disk1p1/WINRAR.EXE /tmp/apps/WinRAR.exe',
     'chmod 755 /tmp/apps/WinRAR.exe',
-    '/tmp/apps/WinRAR.exe -?',
+    'cp /mnt/disk1p1/MENU.EXE sample.bin',
+    '/tmp/apps/WinRAR.exe a -cfg- -inul -y test.rar sample.bin',
+    'cp /mnt/disk1p1/UNRAR.EXE /tmp/apps/verify.exe',
+    'chmod 755 /tmp/apps/verify.exe',
+    'mkdir verify',
+    '/tmp/apps/verify.exe e -y test.rar verify/',
+    'get-filehash verify/sample.bin',
     'echo === END WinRAR.exe ===',
 
     'echo === RUN winrar-installer ===',
@@ -190,9 +267,55 @@ $cmds = @(
     'echo HKOS_REAL_APPS_SUITE_END'
 )
 
+if ($LinuxOnly) {
+    $end=[array]::IndexOf($cmds,'echo === END hello.elf ===')
+    if ($end -lt 0) {throw 'Linux commands missing'}
+    $cmds=$cmds[0..$end]+@('echo HKOS_REAL_APPS_SUITE_END')
+}
+if ($WinRarOnly) {
+    $first = [array]::IndexOf($cmds,'echo === RUN menu.exe ===')
+    $last = [array]::IndexOf($cmds,'echo === END winrar-installer ===')
+    if ($first -lt 0 -or $last -lt $first) { throw 'WinRAR test commands missing' }
+    $cmds = @('mkdir /tmp/apps') + $cmds[$first..$last] + @('echo HKOS_REAL_APPS_SUITE_END')
+}
+if ($WindowsStages) {
+    $ordered = @('mkdir /tmp/apps','cp /mnt/disk1p1/SAMPLE.TXT /tmp/apps/sample.txt')
+    foreach ($appName in $stageNames) {
+        if ($appName -eq 'bytescan.exe'){
+            $ordered+=@('echo === RUN bytescan.exe ===','cp /mnt/disk1p1/BYTESCAN.EXE /tmp/apps/bytescan.exe','chmod 755 /tmp/apps/bytescan.exe','cp /mnt/disk1p1/INPUT.TXT /tmp/apps/input.txt','/tmp/apps/bytescan.exe /tmp/apps input.txt','echo === END bytescan.exe ===')
+            continue
+        }
+        $first=[array]::IndexOf($cmds,"echo === RUN $appName ===")
+        $last=[array]::IndexOf($cmds,"echo === END $appName ===")
+        if ($first -lt 0 -or $last -lt $first) { throw "Missing $appName commands" }
+        foreach ($line in $cmds[$first..$last]) {
+            switch ($line) {
+                '/tmp/apps/dotnet.exe' { $ordered += @('/tmp/apps/dotnet.exe','/tmp/apps/dotnet.exe 12 "two words"','/tmp/apps/dotnet.exe 7 seven','/tmp/apps/dotnet.exe 5 quiet','/tmp/apps/dotnet.exe --help','/tmp/apps/dotnet.exe --paths','/tmp/apps/dotnet.exe --read','/tmp/apps/dotnet.exe --write','/tmp/apps/dotnet.exe --binary') }
+                '/tmp/apps/Rar.exe -?' { $ordered += @('cp /mnt/disk1p1/MENU.EXE sample.bin','/tmp/apps/Rar.exe a -cfg- -m3 -y sample.rar sample.bin') }
+                '/tmp/apps/UnRAR.exe -?' { $ordered += @('mkdir extracted','/tmp/apps/UnRAR.exe e -y sample.rar extracted/','get-filehash extracted/sample.bin') }
+                default { $ordered += $line }
+            }
+        }
+    }
+    $cmds = $ordered + @('echo HKOS_REAL_APPS_SUITE_END')
+}
+$escapeTarget='/tmp/apps/winrar_inst.exe'
+if ($dialogTest) {
+    $escapeTarget='/tmp/apps/dialog.exe'
+    $cmds=@('mkdir /tmp/apps','cp /mnt/disk1p1/DIALOG.EXE /tmp/apps/dialog.exe','chmod 755 /tmp/apps/dialog.exe','/tmp/apps/dialog.exe','echo HKOS_REAL_APPS_SUITE_END')
+}
+if ($Runtime) {
+    $escapeTarget=''
+    $cmds=@('mkdir /tmp/apps')
+    foreach ($fixture in 'classic','modern') {
+        $cmds+=@("cp /mnt/disk1p1/$($fixture.ToUpperInvariant()).EXE /tmp/apps/$fixture.exe","chmod 755 /tmp/apps/$fixture.exe","/tmp/apps/$fixture.exe")
+    }
+    $cmds+='echo HKOS_REAL_APPS_SUITE_END'
+}
+$escapedPid = $null
 $bootErr = $null
 try {
-    Test-HkosBoot -Name 'real-apps' -Disk $disk -Cpus $Cpus -MemoryMB 1024 -TimeoutSeconds $TimeoutSeconds `
+    Test-HkosBoot -EscapedPid ([ref]$escapedPid) -EscapeOnWindow $escapeTarget -Name 'real-apps' -Disk $disk -Cpus $Cpus -MemoryMB 1024 -TimeoutSeconds $TimeoutSeconds `
         -Commands $cmds `
         -Markers @(
             'HKOS_FOREIGN_MOUNTED disk=1 partition=1 fs=FAT32 path=/mnt/disk1p1',
@@ -208,28 +331,81 @@ if (!(Test-Path -LiteralPath $logPath)) {
     throw "Serial log not found: $logPath"
 }
 $logText = Get-Content -Raw -LiteralPath $logPath
+if ($Runtime) {
+    if ($bootErr) {throw $bootErr}
+    foreach ($fixture in 'classic','modern') {
+        $section=[regex]::Match($logText,"(?ms)^HKOS_WIN_CLR_START pid=(\d+) path=/tmp/apps/$fixture\.exe .*?^HKOS_PROCESS_EXIT pid=\1 name=$fixture\.exe code=0\r?$")
+        if (!$section.Success -or $section.Value -notmatch '(?ms)^HKOS\.Tests\.RuntimeProbe\r?$.*^RuntimeProbe\r?$.*^HKOS\.Tests\r?$.*^System\.Int32\r?$.*^Report\r?$.*^HKOS\.Tests\.RuntimeProbe\r?$.*^HKOS_INVOKE_OK\r?$.*^HKOS_ASYNC_OK\r?$.*^HKOS_RUNTIME_OK\r?$') {throw "Runtime validation failed for $fixture"}
+        Write-Host "PASS $fixture reflection, thread, task and compiler-generated async"
+    }
+    return
+}
+if ($dialogTest) {
+    $framework=if ($Wpf){'WPF'}else{'WinForms'}
+    if ($bootErr -or !$escapedPid -or $logText -notmatch "(?m)^HKOS_EDITOR_OK" -or $logText -notmatch "HKOS_WIN_MSGBOX pid=$escapedPid caption=.$framework document" -or
+        $logText -notmatch "HKOS_WIN_MSGBOX_RESULT pid=$escapedPid 2" -or $logText -notmatch '(?m)^HKOS_MANAGED_CANCEL_OK\r?$' -or
+        $logText -notmatch "HKOS_PROCESS_EXIT pid=$escapedPid name=dialog.exe code=0") {throw "$framework modal test incomplete"}
+    Write-Host "PASS $framework dialog returned Cancel and editor keyboard round-trip passed"
+    return
+}
 
 $apps = @(
     @{ Name = 'busybox';           PassRegex = '(?m)^HKOS_REAL_BUSYBOX_OK\r?$' },
     @{ Name = 'hello.elf';         PassRegex = '(?m)^Hello, world!' },
     @{ Name = 'RealDotNetApp.exe'; PassRegex = '(?m)^HKOS_REAL_DOTNET_OK\r?$' },
-    @{ Name = 'RealDx11Demo.exe';  PassRegex = '(?m)^HKOS_REAL_DX11_GAME_OK\r?$' },
+    @{ Name = 'RealDx11Demo.exe';  PassRegex = '(?m)^HKOS_DX11_GRAY_OK\r?$' },
     @{ Name = 'UnRAR.exe';         PassRegex = 'UNRAR\s+[0-9]+\.[0-9]+' },
     @{ Name = 'Rar.exe';           PassRegex = 'RAR\s+[0-9]+\.[0-9]+' },
-    @{ Name = 'WinRAR.exe';        PassRegex = 'HKOS_WIN_EXEC.*WinRAR\.exe' },
-    @{ Name = 'winrar-installer';  PassRegex = 'HKOS_WIN_EXEC.*winrar_inst\.exe' },
+    @{ Name = 'menu.exe';          PassRegex = '(?m)^HKOS_PROCESS_EXIT pid=\d+ name=menu\.exe code=0\r?$' },
+    @{ Name = 'WinRAR.exe';        PassRegex = '(?m)^HKOS_PROCESS_EXIT pid=\d+ name=WinRAR\.exe code=0\r?$' },
+    @{ Name = 'winrar-installer';  PassRegex = '(?m)^HKOS_PROCESS_EXIT pid=\d+ name=winrar_inst\.exe code=255\r?$' },
     @{ Name = 'TOTALCMD64.EXE';    PassRegex = 'HKOS_WIN_EXEC.*TOTALCMD64\.EXE' },
     @{ Name = 'tcmd-installer';    PassRegex = 'HKOS_WIN_EXEC.*tcmd_inst\.exe' }
 )
 
 Write-Host ''
 Write-Host '================ REAL APPS COMPATIBILITY REPORT ================'
+if ($LinuxOnly) {
+    $apps=@($apps | Where-Object { $_.Name -in @('busybox','hello.elf') })
+    $apps+=@{Name='BusyBox paths and expr';PassRegex='(?ms)^/tmp/apps/nested\r?$.*^/tmp/apps/renamed\.bin\r?$.*^317\r?$'}
+    $busySize=(Get-Item (Join-Path $fixturesDir 'busybox')).Length
+    $busyHash=(Get-FileHash -Algorithm SHA256 (Join-Path $fixturesDir 'busybox')).Hash
+    ($apps | Where-Object Name -eq 'busybox').PassRegex='(?ms)^HKOS_REAL_BUSYBOX_OK\r?$.*^sample\.txt\r?$.*^/home/user\r?$.*^'+$busyHash+'\s+/tmp/apps/copy\.bin\r?$.*^'+$busyHash+'\s+/tmp/apps/nested/\.\./nested/check\.bin\r?$.*^'+$busyHash+'\s+/tmp/apps/\./renamed\.bin\r?$.*^\s*'+$busySize+'\s+/tmp/apps/renamed\.bin\r?$'
+}
+if ($WinRarOnly) { $apps = @($apps | Where-Object { $_.Name -in $focusedNames }) }
+if ($WindowsStages) {
+    $apps+=@{Name='bytescan.exe'; PassRegex='(?m)^'+($expectedScan -join '\r?\n')+'\r?$'}
+    $apps = foreach ($appName in $stageNames) { $apps | Where-Object Name -eq $appName }
+    ($apps | Where-Object Name -eq 'RealDotNetApp.exe').PassRegex = '(?m)^338350\r?$'
+    $expectedHash=(Get-FileHash -Algorithm SHA256 $menuProbe).Hash
+}
 $passed = 0
 foreach ($app in $apps) {
     $n = [regex]::Escape($app.Name)
     $m = [regex]::Match($logText, "(?s)=== RUN $n ===\r?\n(.*?)(?:=== END $n ===|\z)")
     $section = if ($m.Success) { $m.Groups[1].Value } else { '' }
     $isPass = $m.Success -and ($section -match $app.PassRegex) -and ($section -notmatch 'command not found|no such file|not an executable|HKOS_WIN_EXEC_REFUSED|HKOS_WIN_DEPENDENCY_REFUSED|HKOS_USER_FAULT|HKOS_WIN_MSGBOX|missing|unresolved|unimplemented|ENOSYS|failed|error|PANIC')
+    if ($WindowsStages) {
+        $exe = switch ($app.Name) { 'RealDotNetApp.exe' {'dotnet.exe'} 'RealDx11Demo.exe' {'dx11demo.exe'} default {$app.Name} }
+        $exitPattern='(?m)^HKOS_PROCESS_EXIT pid=\d+ name='+[regex]::Escape($exe)+' code=0\r?$'
+        $isPass = $m.Success -and ($section -match $exitPattern) -and ($section -match $app.PassRegex) -and ($section -notmatch 'HKOS_USER_FAULT|HKOS_WIN_UNIMPLEMENTED|HKOS_WIN_STOPPED|HKOS_WIN_MSGBOX|PANIC')
+        if ($app.Name -eq 'RealDotNetApp.exe') {
+            $isPass = $isPass -and ([regex]::Matches($section,$exitPattern).Count -eq 9) -and
+                ($section -match '(?ms)^338350\r?$.*^Result for two words\r?\n650\r?$.*^Result for seven\r?\n140\r?$.*^55\r?$.*^SumSquares number label\r?$.*^archive\.tar\.gz\r?\n\.gz\r?\nmixed\.case\r?$.*^HKOS_CLR_PATH_READ_OK\r?$.*^HKOS_CLR_WRITE_OK\r?$.*^HKOS_CLR_BINARY_OK\r?$') -and ($section -notmatch 'Result for quiet') -and
+                ($section -notmatch 'HKOS_WIN_CLR_FAILED|HKOS_WIN_CLR_INVALID')
+        }
+        if ($app.Name -eq 'UnRAR.exe') { $isPass = $isPass -and ($section -match "(?m)^$expectedHash\s+/home/user/extracted/sample\.bin") }
+    }
+    if ($app.Name -eq 'WinRAR.exe') {
+        $hash=(Get-FileHash -Algorithm SHA256 $menuProbe).Hash
+        $isPass = $isPass -and ($section -match '(?m)^HKOS_PROCESS_EXIT pid=\d+ name=verify\.exe code=0\r?$') -and ($section -match "(?m)^$hash\s+/home/user/verify/sample\.bin")
+    }
+    if ($app.Name -eq 'winrar-installer') {
+        # This test launches and cancels setup. It never accepts the license.
+        $isPass = $isPass -and !$bootErr -and ($escapedPid -match '^\d+$') -and
+            ($section -match "(?m)^HKOS_WIN_WINDOW pid=$escapedPid ") -and
+            ($section -match "(?m)^HKOS_PROCESS_EXIT pid=$escapedPid name=winrar_inst\.exe code=255\r?$")
+    }
     if ($isPass) { $passed++ }
     $status = if ($isPass) { 'PASS' } elseif ($m.Success) { 'FAIL' } else { 'NOT_REACHED' }
 
@@ -240,7 +416,13 @@ foreach ($app in $apps) {
             if ($trim -and !$gaps.Contains($trim)) { $gaps.Add($trim) }
         }
     }
-    Write-Host ("{0,-12} {1,-20}" -f $status, $app.Name)
+    $label = switch ($app.Name) {
+        'winrar-installer' { 'WinRAR installer launch and cancel' }
+        'RealDx11Demo.exe' { 'DX11 shaders, input layout, streaming, copy, Draw and DrawIndexed, pixel readback, resize, output and fullscreen' }
+        'RealDotNetApp.exe' { if ($WindowsStages) { 'SumSquares.exe' } else { $app.Name } }
+        default { $app.Name }
+    }
+    Write-Host ("{0,-12} {1,-20}" -f $status, $label)
     foreach ($g in ($gaps | Select-Object -First 8)) {
         Write-Host "    gap: $g"
     }
@@ -249,3 +431,9 @@ Write-Host "Summary: $passed / $($apps.Count) passed. Log: $logPath"
 if ($bootErr) {
     Write-Host "Boot/harness note: $bootErr"
 }
+
+if ($WinRarOnly -and ($bootErr -or $passed -ne $apps.Count)) { throw "WinRAR suite incomplete ($passed/$($apps.Count))" }
+
+if ($WindowsStages -and ($bootErr -or $passed -ne $stageNames.Count)) { throw "Windows stages incomplete ($passed/$($stageNames.Count))" }
+
+if ($LinuxOnly -and ($bootErr -or $passed -ne $apps.Count)) {throw 'Linux application tests incomplete'}

@@ -15,8 +15,10 @@ use alloc::{collections::{BTreeMap, VecDeque}, format, string::String, sync::Arc
 use core::sync::atomic::{AtomicU64, Ordering};
 use hkos_kernel::win32_gui::{self as g, Class, Msg, Obj};
 
+#[path="win_menu.rs"] mod menu;
 /// A top-level window as the desktop sees it.
-pub struct Shown { pub title: String, pub w: i32, pub h: i32, pub pixels: Vec<u32>, gen: u64 }
+pub struct Shown { pub title: String, pub w: i32, pub h: i32, pub pixels: Vec<u32>, fullscreen:bool, gen: u64 }
+pub(crate) static SHELL_REFRESH:core::sync::atomic::AtomicBool=core::sync::atomic::AtomicBool::new(false);
 static SHOWN: SpinLock<BTreeMap<(u64, u64), Shown>> = SpinLock::new(BTreeMap::new());
 static INPUT: SpinLock<BTreeMap<u64, VecDeque<Msg>>> = SpinLock::new(BTreeMap::new());
 static LAST_SIZE: SpinLock<BTreeMap<(u64, u64), (i32, i32)>> = SpinLock::new(BTreeMap::new());
@@ -24,7 +26,7 @@ static LAST_SIZE: SpinLock<BTreeMap<(u64, u64), (i32, i32)>> = SpinLock::new(BTr
 pub static GENERATION: AtomicU64 = AtomicU64::new(0);
 const RESIZE_MARK: u64 = 0xD35C_0000;
 const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400; const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410; const ERROR_CANNOT_FIND_WND_CLASS: u32 = 1407;
-const BUILTIN: [&str; 3] = ["button", "static", "edit"];
+const BUILTIN: [&str; 7] = ["syslistview32","button", "static", "edit","combobox","listbox","msctls_statusbar32"];
 const WM_GETTEXT: u32 = 0x000D;
 const WM_GETTEXTLENGTH: u32 = 0x000E;
 const EM_GETSEL: u32 = 0x00B0;
@@ -35,16 +37,35 @@ const ES_READONLY: u32 = 0x0800;
 
 // ---- Desktop side ----------------------------------------------------------------------------------
 pub fn list() -> Vec<(u64, u64, String, i32, i32)> { SHOWN.lock().iter().map(|(k, s)| (k.0, k.1, s.title.clone(), s.w, s.h)).collect() }
+pub fn fullscreen_size(pid:u64,hwnd:u64)->Option<(i32,i32)> {
+    SHOWN.lock().get(&(pid,hwnd)).filter(|s|s.fullscreen).map(|s|(s.w,s.h))
+}
 pub fn blit(pid: u64, hwnd: u64, f: impl FnOnce(&[u32], i32, i32)) { if let Some(s) = SHOWN.lock().get(&(pid, hwnd)) { f(&s.pixels, s.w, s.h); } }
 fn input(pid: u64, m: Msg) { let mut q = INPUT.lock(); let e = q.entry(pid).or_default(); if e.len() < 1024 { e.push_back(m); } }
 fn now() -> u32 { crate::time::uptime_ms() as u32 }
 /// Key press from the desktop: virtual key plus the character it types (0 for none).
-pub fn key(pid: u64, hwnd: u64, vk: u32, ch: u32) { input(pid, Msg { hwnd, message: g::WM_KEYDOWN, wparam: vk as u64, lparam: ((ch as u64) << 32) | 1, time: now(), ..Msg::default() }); }
+pub fn key(pid: u64, hwnd: u64, vk: u32, ch: u32, mods:u16) { input(pid, Msg { hwnd, message: g::WM_KEYDOWN, wparam: vk as u64, lparam: ((ch as u64) << 32) | ((mods as u64)<<16) | 1, time: now(), ..Msg::default() }); }
 pub fn click(pid: u64, hwnd: u64, x: i32, y: i32) {
     for m in [g::WM_LBUTTONDOWN, g::WM_LBUTTONUP] { input(pid, Msg { hwnd, message: m, wparam: if m == g::WM_LBUTTONDOWN { 1 } else { 0 }, lparam: g::make_lparam(x, y), time: now(), x, y }); }
 }
 pub fn right_click(pid: u64, hwnd: u64, x: i32, y: i32) {
     for m in [0x0204,0x0205] { input(pid,Msg { hwnd,message:m,wparam:if m==0x0204 {2} else {0},lparam:g::make_lparam(x,y),time:now(),x,y }); }
+}
+// Outer desktop rectangle, restored size and show state. A guest request
+// stays authoritative until the compositor consumes it on its next sync.
+type Placement=(i32,i32,i32,i32,u32);
+static PLACEMENT:SpinLock<BTreeMap<(u64,u64),(Placement,bool)>>=SpinLock::new(BTreeMap::new());
+pub fn sync_placement(pid:u64,h:u64,current:Placement)->Option<Placement>{
+    let mut positions=PLACEMENT.lock();
+    let entry=positions.entry((pid,h)).or_insert((current,false));
+    if entry.1 {entry.1=false;Some(entry.0)}else{entry.0=current;None}
+}
+fn window_placement(p:&Process,h:u64)->Option<Placement>{
+    let fallback=with(p,|s|{
+        let v=s.gui.wins.get(&h)?;
+        Some((v.x,v.y,v.w,v.h,if v.visible{1}else{0}))
+    })?;
+    Some(PLACEMENT.lock().get(&(p.pid,h)).map_or(fallback,|e|e.0))
 }
 pub fn close(pid: u64, hwnd: u64) { input(pid, Msg { hwnd, message: g::WM_CLOSE, time: now(), ..Msg::default() }); }
 pub fn resize(pid: u64, hwnd: u64, cw: i32, ch: i32) {
@@ -54,6 +75,7 @@ pub fn resize(pid: u64, hwnd: u64, cw: i32, ch: i32) {
 }
 /// The program ended: its windows leave the desktop.
 pub fn gone(pid: u64) {
+    PLACEMENT.lock().retain(|k,_|k.0!=pid);
     SHOWN.lock().retain(|k, _| k.0 != pid); INPUT.lock().remove(&pid); LAST_SIZE.lock().retain(|k, _| k.0 != pid);
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
@@ -64,7 +86,7 @@ pub fn reap() {
 }
 
 // ---- Publishing ------------------------------------------------------------------------------------
-fn publish(p: &Process) {
+pub(crate) fn publish(p: &Process) {
     let pid = p.pid;
     with(p, |s| {
         let gui = &s.gui; let mut shown = SHOWN.lock(); let mut changed = false;
@@ -72,12 +94,12 @@ fn publish(p: &Process) {
         shown.retain(|k, _| { let keep = k.0 != pid || tops.contains(&k.1); changed |= !keep; keep });
         for h in tops {
             let win = &gui.wins[&h];
-            let kids: Vec<&g::Win> = gui.wins.values().filter(|c| c.parent == h && c.visible).collect();
-            let gen = win.generation + kids.iter().map(|c| c.generation).sum::<u64>();
-            if shown.get(&(pid, h)).is_some_and(|x| x.gen == gen && x.title == win.title) { continue; }
-            let mut px = win.surface.clone();
-            for c in kids { for y in 0..c.h { let ty = c.y + y; if ty < 0 || ty >= win.h { continue; } for x in 0..c.w { let tx_ = c.x + x; if tx_ < 0 || tx_ >= win.w { continue; } px[(ty * win.w + tx_) as usize] = c.surface[(y * c.w + x) as usize]; } } }
-            shown.insert((pid, h), Shown { title: win.title.clone(), w: win.w, h: win.h, pixels: px, gen }); changed = true;
+            let gen=gui.surface_revision(h);
+            let fullscreen=w::dxgi_fullscreen(s,h);
+            if shown.get(&(pid, h)).is_some_and(|x| x.fullscreen==fullscreen && x.gen == gen && x.title == win.title) { continue; }
+            let mut px=gui.composite(h);
+            menu::paint(gui,h,&mut px);
+            shown.insert((pid, h), Shown { title: win.title.clone(), w: win.w, h: win.h, pixels: px, fullscreen, gen }); changed = true;
         }
         if changed { GENERATION.fetch_add(1, Ordering::Relaxed); }
     });
@@ -117,7 +139,74 @@ fn render_control(s: &mut w::State, hwnd: u64) {
     let win = s.gui.wins.get_mut(&hwnd).unwrap();
     let mut c = Canvas::new(0, 0); c.buf = core::mem::take(&mut win.surface); c.w = ww as usize; c.h = wh as usize; c.reset_clip();
     match cls.as_str() {
-        "button" => { c.fill(0, 0, ww, wh, 0xF4F6FA); c.fill_rounded(0, 0, ww, wh, [6; 4], 0x3B82F6, 255); let tw = tx::measure(&title, Face::Semibold, 13); tx::draw(&mut c, (ww - tw) / 2, (wh - tx::line_h(Face::Semibold, 13)) / 2, &title, Face::Semibold, 13, 0xFFFFFF); }
+        "button" if matches!(win.style&15,2..=7|9) => {
+            use crate::ui::kit;
+            let state=*s.gui.checks.get(&hwnd).unwrap_or(&0);
+            let fg=if win.style&0x08000000!=0{kit::MUTED}else{kit::TEXT};
+            let y=((wh-14)/2).max(0);
+            let group=win.style&15==7;
+            let radius=if matches!(win.style&15,4|9){7}else{3};
+            c.fill(0,0,ww,wh,kit::SURFACE);
+            if !group {
+                c.fill_rounded(0,y,14,14,[radius;4],fg,255);
+                c.fill_rounded(1,y+1,12,12,[radius-1;4],kit::SURFACE,255);
+                if state==1{c.fill_rounded(3,y+3,8,8,[radius.min(4);4],kit::CYAN,255);}
+                if state==2{c.fill(3,y+6,8,2,fg);}
+            }
+            let x=if group{4}else{18};
+            let caption=tx::fit(&g::caption(&title),Face::Regular,12,(ww-x).max(0));
+            tx::draw(&mut c,x,if group{0}else{y},&caption,Face::Regular,12,fg);
+        }
+        "button" => {
+            use crate::ui::kit;
+            let caption=tx::fit(&g::caption(&title),Face::Semibold,13,(ww-6).max(0));
+            let color=if win.style&0x08000000!=0{kit::MUTED}else{kit::CYAN};
+            c.fill(0,0,ww,wh,kit::SURFACE);
+            c.fill_rounded(0,0,ww,wh,[6;4],color,255);
+            let tw=tx::measure(&caption,Face::Semibold,13);
+            tx::draw(&mut c,(ww-tw)/2,(wh-tx::line_h(Face::Semibold,13))/2,&caption,Face::Semibold,13,kit::NAVY);
+        }
+        "syslistview32" => {
+            use crate::ui::kit;
+            c.fill(0,0,ww,wh,kit::SURFACE);
+            if let Some(report)=s.gui.reports.get(&hwnd){
+                let mut x=0;
+                for col in 0..report.columns.len().max(1){
+                    if x>=ww {break}
+                    let width=report.columns.get(col).map_or(ww,|v|v.1);
+                    let mut y=0;
+                    if let Some((header,_))=report.columns.get(col){
+                        let text=tx::fit(header,Face::Semibold,13,(width-8).max(0));
+                        tx::draw(&mut c,x+4,3,&text,Face::Semibold,13,kit::TEXT);
+                        y=22;
+                    }
+                    for (cells,_,state) in report.rows.iter().skip(report.first) {
+                        if y>=wh {break}
+                        if state&2!=0{c.fill(x,y,width.min(ww-x),20,kit::CYAN_DIM);}
+                        if let Some(value)=cells.get(col){
+                            let text=tx::fit(value,Face::Regular,13,(width-8).max(0));
+                            tx::draw(&mut c,x+4,y+2,&text,Face::Regular,13,kit::TEXT);
+                        }
+                        y+=20;
+                    }
+                    x+=width;
+                }
+            }
+        }
+        "combobox" | "listbox" => {
+            use crate::ui::kit;
+            c.fill(0,0,ww,wh,kit::SURFACE);
+            if cls=="combobox" {
+                tx::draw(&mut c,5,3,&title,Face::Regular,13,kit::TEXT);
+                tx::draw(&mut c,ww-16,3,"▼",Face::Regular,12,kit::CYAN);
+            } else if let Some(list)=s.gui.choices.get(&hwnd){
+                for (i,(line,_)) in list.items.iter().enumerate(){
+                    let top=i as i32*18;if top>=wh{break}
+                    if Some(i)==list.selected{c.fill(0,top,ww,18,kit::CYAN_DIM);}
+                    tx::draw(&mut c,4,top,line,Face::Regular,13,kit::TEXT);
+                }
+            }
+        }
         "edit" => {
             let masked;
             let shown = if win.style & ES_PASSWORD != 0 {
@@ -142,6 +231,16 @@ fn render_control(s: &mut w::State, hwnd: u64) {
     }
     let win = s.gui.wins.get_mut(&hwnd).unwrap(); win.surface = core::mem::take(&mut c.buf); win.generation += 1; win.invalid = false; let _ = hdc;
 }
+pub(crate) fn status_window(p:&Process,parent:u64,id:u64,style:u32,text:&str)->u64{
+    let h=with(p,|s|{
+        ensure_builtins(s);
+        let Some(win)=s.gui.wins.get(&parent)else{return 0};
+        let (w,y)=(win.w,(win.h-22).max(0));
+        let Ok(h)=s.gui.create("msctls_statusbar32",text,style|g::WS_CHILD,0,0,y,w,22,parent,id)else{return 0};
+        render_control(s,h);h
+    });
+    if h!=0{publish(p)}h
+}
 fn ensure_builtins(s: &mut w::State) {
     for n in BUILTIN.iter().chain(["#32770"].iter()) { if s.gui.class(n).is_none() { let _ = s.gui.register_class(Class { name: String::from(*n), wndproc: 0, style: 0, background: 16, extra: 0 }); } }
 }
@@ -150,14 +249,15 @@ fn ensure_builtins(s: &mut w::State) {
 fn drain(p: &Process) {
     let Some(q) = INPUT.lock().remove(&p.pid) else { return };
     with(p, |s| for mut m in q {
+        if menu::consume(&mut s.gui,m){continue}
         match m.message {
             g::WM_SIZE if m.wparam == RESIZE_MARK => { let (cw, ch) = ((m.lparam & 0xFFFF) as i32, ((m.lparam >> 16) & 0xFFFF) as i32); if s.gui.resize(m.hwnd, cw, ch) { m.wparam = 0; s.gui.post(m); } }
-            g::WM_KEYDOWN => { let ch = (m.lparam >> 32) as u32; if ch != 0 && s.gui.chars.len() < 256 { s.gui.chars.push_back((m.wparam as u32, ch)); } m.lparam = 1; let f = s.gui.focus; if f != 0 && s.gui.wins.contains_key(&f) { m.hwnd = f; } s.gui.post(m); }
+            g::WM_KEYDOWN => { s.modifiers=((m.lparam>>16)&28) as u16; let ch = (m.lparam >> 32) as u32; if ch != 0 && s.gui.chars.len() < 256 { s.gui.chars.push_back((m.wparam as u32, ch)); } m.lparam = 1; let f = s.gui.focus; if f != 0 && s.gui.wins.contains_key(&f) { m.hwnd = f; } s.gui.post(m); }
             g::WM_LBUTTONDOWN | g::WM_LBUTTONUP | 0x0204 | 0x0205 => {
                 // Hit-test children (top-most last created): buttons report WM_COMMAND to their parent.
                 let hit = s.gui.wins.values().filter(|c| c.parent == m.hwnd && c.visible && m.x >= c.x && m.y >= c.y && m.x < c.x + c.w && m.y < c.y + c.h).map(|c| (c.hwnd, c.x, c.y, c.class.to_ascii_lowercase(), c.id)).last();
                 match hit {
-                    Some((ch, _, _, cls, id)) if cls == "button" && matches!(m.message,g::WM_LBUTTONDOWN | g::WM_LBUTTONUP) => { if m.message == g::WM_LBUTTONUP { s.gui.post(Msg { hwnd: m.hwnd, message: g::WM_COMMAND, wparam: id & 0xFFFF, lparam: ch, time: m.time, ..Msg::default() }); } }
+                    Some((ch, _, _, cls, id)) if cls == "button" && matches!(m.message,g::WM_LBUTTONDOWN | g::WM_LBUTTONUP) => { if m.message == g::WM_LBUTTONUP && s.gui.activate_button(ch) { s.gui.post(Msg { hwnd: m.hwnd, message: g::WM_COMMAND, wparam: id & 0xFFFF, lparam: ch, time: m.time, ..Msg::default() }); } }
                     Some((ch, cx, cy, _, _)) => { s.gui.focus = ch; let (x, y) = (m.x - cx, m.y - cy); s.gui.post(Msg { hwnd: ch, lparam: g::make_lparam(x, y), x, y, ..m }); }
                     None => { s.gui.post(m); }
                 }
@@ -177,6 +277,18 @@ fn fire_timers(p: &Process) {
 fn wndproc(p: &Process, hwnd: u64) -> Option<u64> { with(p, |s| s.gui.wins.get(&hwnd).map(|x| x.wndproc)) }
 /// Calls the window procedure for (hwnd, msg) and returns its result to the API caller.
 fn send(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, lp: u64, wide: bool) -> Result<u64, i64> {
+    let pending=with(p,|s| s.gui.subclasses.get(&hwnd).map(|v|v.iter().map(|x|(x.0,x.1)).collect()).unwrap_or_default());
+    send_chain(p,f,hwnd,msg,wp,lp,wide,pending)
+}
+// Snapshot identities so callbacks can remove themselves or another layer during dispatch.
+pub(crate) fn send_chain(p:&Arc<Process>,f:&mut TrapFrame,hwnd:u64,msg:u32,wp:u64,lp:u64,wide:bool,mut pending:Vec<(u64,u64)>)->Result<u64,i64>{
+    while let Some((proc,id))=pending.pop(){
+        let data=with(p,|s|s.gui.subclasses.get(&hwnd)?.iter().find(|x|(x.0,x.1)==(proc,id)).map(|x|x.2));
+        if let Some(data)=data {
+            let steps=VecDeque::from([(proc,[hwnd,msg as u64,wp,lp])]);
+            return w::run(p,f,Cont::new(f,steps,Finish::Subclass{hwnd,wide,id,data,pending}));
+        }
+    }
     match wndproc(p, hwnd) {
         None => fail(p, ERROR_INVALID_WINDOW_HANDLE, 0),
         Some(0) => def_proc(p, f, hwnd, msg, wp, lp, wide),
@@ -186,11 +298,14 @@ fn send(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, lp: u
 fn destroy(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64) -> Result<u64, i64> {
     let order = with(p, |s| s.gui.destroy_order(hwnd));
     if order.is_empty() { return fail(p, ERROR_INVALID_WINDOW_HANDLE, 0); }
-    let steps: VecDeque<(u64, [u64; 4])> = order.iter().filter_map(|&h| wndproc(p, h).filter(|&x| x != 0).map(|pr| (pr, [h, g::WM_DESTROY as u64, 0, 0]))).collect();
-    with(p, |s| for h in &order { if let Some(x) = s.gui.wins.get_mut(h) { x.visible = false; } }); publish(p);
+    let mut steps: VecDeque<(u64, [u64; 4])> = order.iter().filter_map(|&h| wndproc(p, h).filter(|&x| x != 0).map(|pr| (pr, [h, g::WM_DESTROY as u64, 0, 0]))).collect();
+    with(p, |s| for h in &order {
+        if let Some((target,release))=s.drop_targets.remove(h){steps.push_back((release,[target,0,0,0]));}
+        if let Some(x) = s.gui.wins.get_mut(h) { x.visible = false; } }); publish(p);
     w::run(p, f, Cont::new(f, steps, Finish::Destroy(order)))
 }
 pub(crate) fn destroy_done(p: &Process, list: &[u64]) {
+    PLACEMENT.lock().retain(|k,_|k.0!=p.pid || !list.contains(&k.1));
     with(p, |s| { for h in list { s.edit_sel.remove(h); } s.gui.remove(list); });
     publish(p);
 }
@@ -264,7 +379,188 @@ fn edit_keydown(p: &Process, hwnd: u64, wp: u64) {
     }
 }
 
+// x64 LVITEM and LVCOLUMN use different pointer offsets.
+fn report_message(p:&Process,h:u64,msg:u32,wp:u64,lp:u64)->Result<u64,i64>{
+    let op=msg-0x1000;
+    let err=u32::MAX as u64;
+    let wide=matches!(op,75|76|77|95|115|116);
+    let mut state=None;
+    if op==43 {
+        if lp==0 || lp.checked_add(20).is_none(){return Ok(0)}
+        state=Some((get32(p,lp+12)?,get32(p,lp+16)?));
+    }
+    let insert=matches!(op,7|77);
+    let column=matches!(op,27|97);
+    let mut row=wp as u32 as usize;
+    let mut col=0usize;
+    let mut text=None;
+    let mut data=None;
+    let mut width=140;
+    if column || matches!(op,5|6|7|45|46|75|76|77|115|116) {
+        if lp==0 || lp.checked_add(48).is_none(){return Ok(if column||insert{err}else{0})}
+        let mask=get32(p,lp)?;
+        if column {
+            if mask&2!=0 {width=(get32(p,lp+8)? as i32).clamp(0,4096)}
+        }else{
+            if !matches!(op,45|46|115|116){row=get32(p,lp+4)? as usize}
+            col=get32(p,lp+8)? as usize;
+            if col>=64 {return Ok(if insert{err}else{0})}
+            if matches!(op,5|75){
+                let Some((flags,param))=with(p,|s|{
+                    let entry=s.gui.reports.get(&h)?.rows.get(row)?;
+                    Some((entry.2,entry.1))
+                })else{return Ok(0)};
+                if mask&8!=0{put32(p,lp+12,flags & get32(p,lp+16)?)?;}
+                if mask&4!=0{w::put64(p,lp+40,param)?;}
+                if mask&1==0{return Ok(1)}
+            }
+            if mask&8!=0 && matches!(op,6|7|76|77){state=Some((get32(p,lp+12)?,get32(p,lp+16)?));}
+            if mask&4!=0 && !matches!(op,5|45|46|75|115|116){data=Some(w::get64(p,lp+40)?)}
+        }
+        if matches!(op,5|45|75|115){
+            let cap=get32(p,lp+32)? as i32;
+            if cap<=0{return Ok(0)}
+            let value=with(p,|s|s.gui.reports.get(&h)?.rows.get(row)?.0.get(col).cloned()).unwrap_or_default();
+            let ptr=w::get64(p,lp+24)?;
+            if ptr==0{return Ok(0)}
+            let mut units=0;
+            let value:String=value.chars().take_while(|c|{
+                units+=if wide{c.len_utf16()}else{c.len_utf8()};units<cap as usize
+            }).collect();
+            let n=w::put_str(p,ptr,cap as u64,&value,wide)?.unwrap_or(0);
+            return Ok(if matches!(op,5|75){1}else{n})
+        }
+        if matches!(op,46|116) || mask & (if column{4}else{1})!=0 {
+            let ptr=w::get64(p,lp+if column{16}else{24})?;
+            if ptr==u64::MAX{return Ok(if column||insert{err}else{0})}
+            let value=if ptr==0{String::new()}else{cstr(p,ptr,wide||op==97)?};
+            if value.len()>4096{return Ok(if column||insert{err}else{0})}
+            text=Some(value);
+        }
+    }
+    Ok(with(p,|s|{
+        let Some(win)=s.gui.wins.get(&h) else{return 0};
+        let (single,height)=(win.style&4!=0,win.h);
+        let report=s.gui.reports.entry(h).or_default();
+        let result=match op{
+            4=>return report.rows.len() as u64,
+            8 if row<report.rows.len()=>{report.rows.remove(row);report.first=report.first.min(report.rows.len().saturating_sub(report.page(height)));1}
+            9=>{report.rows.clear();report.first=0;1}
+            12=>{
+                let mask=lp as u32 & 15;
+                let start=(wp as u32).wrapping_add(1) as usize;
+                return report.rows.iter().enumerate().skip(start).find(|(_,v)|v.2&mask==mask).map_or(u64::MAX,|(i,_)|i as u64)
+            }
+            19 if row<report.rows.len()=>{report.reveal(row,height);1}
+            39=>return report.first as u64,
+            40=>return report.page(height) as u64,
+            43=>{let Some((value,mask))=state else{return 0};report.state(row,value,mask,single) as u64}
+            44=>return report.rows.get(row).map_or(0,|v|(v.2&lp as u32) as u64),
+            50=>return report.rows.iter().filter(|v|v.2&2!=0).count() as u64,
+            27|97=>{
+                if report.columns.len()>=64{return err}
+                let at=row.min(report.columns.len());
+                report.columns.insert(at,(text.unwrap_or_default(),width));at as u64
+            }
+            29=>return report.columns.get(row).map_or(0,|v|v.1 as u64),
+            30 if row<report.columns.len()=>{report.columns[row].1=(lp as u16 as i16 as i32).clamp(0,4096);1}
+            6|7|46|76|77|116=>{
+                if insert {
+                    if report.rows.len()>=4096 || col!=0{return err}
+                    row=row.min(report.rows.len());
+                    report.rows.insert(row,(Vec::new(),0,0));
+                }
+                let Some((cells,param,_))=report.rows.get_mut(row) else{return 0};
+                if let Some(data)=data{*param=data}
+                if let Some(value)=text{
+                    if cells.len()<=col{cells.resize(col+1,String::new())}
+                    cells[col]=value;
+                }
+                if let Some((value,mask))=state{report.state(row,value,mask,single);}
+                if insert{row as u64}else{1}
+            }
+            _=>return 0
+        };
+        if let Some(win)=s.gui.wins.get_mut(&h){win.invalid=true}
+        result
+    }))
+}
 fn def_proc(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, lp: u64, wide: bool) -> Result<u64, i64> {
+    if matches!(msg,0xf0|0xf1|0xf2|0xf5) && with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|v|v.class.eq_ignore_ascii_case("button"))){
+        if msg==0xf5{
+            let command=with(p,|s|{
+                if !s.gui.activate_button(hwnd){return None}
+                let v=s.gui.wins.get(&hwnd)?;Some((v.parent,v.id))
+            });
+            if let Some((parent,id))=command{return send(p,f,parent,g::WM_COMMAND,id&65535,hwnd,wide)}
+        }else if msg==0xf1{
+            with(p,|s|{s.gui.check_button(hwnd,wp);render_control(s,hwnd);});
+        }else{return Ok(with(p,|s|*s.gui.checks.get(&hwnd).unwrap_or(&0) as u64))}
+        return Ok(0)
+    }
+    if matches!(msg,g::WM_LBUTTONDOWN|g::WM_KEYDOWN){
+        let changed=with(p,|s|{
+            let Some(win)=s.gui.wins.get(&hwnd) else{return false};
+            if win.style&0x08000000!=0{return false}
+            let Some(report)=s.gui.reports.get_mut(&hwnd) else{return false};
+            if !report.input(msg,wp,lp,win.h,win.style&4!=0){return false}
+            s.gui.focus=hwnd;
+            render_control(s,hwnd);
+            true
+        });
+        if changed{publish(p);return Ok(0)}
+    }
+    if (0x1000..=0x10ff).contains(&msg) && with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|win|win.class.eq_ignore_ascii_case("syslistview32"))){
+        return report_message(p,hwnd,msg,wp,lp)
+    }
+    if (0x401..=0x414).contains(&msg)&&with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|v|v.class.eq_ignore_ascii_case("msctls_statusbar32"))){
+        match msg{
+            0x401|0x40b if wp&0x1000==0=>{
+                let text=if lp==0{String::new()}else{cstr(p,lp,msg==0x40b)?};
+                with(p,|s|{
+                    let parts=&mut s.gui.choices.entry(hwnd).or_default().items;
+                    let i=(wp&255)as usize;
+                    if parts.len()<=i{parts.resize(i+1,Default::default())}
+                    parts[i].0=text;
+                    let title=parts.iter().map(|x|x.0.as_str()).collect::<Vec<_>>().join("   ");
+                    if let Some(win)=s.gui.wins.get_mut(&hwnd){win.title=title;}
+                    render_control(s,hwnd)
+                });
+                publish(p);return Ok(1)
+            }
+            0x404 if wp<=256=>{
+                let edges=copy_in(p,lp,wp*4)?;
+                with(p,|s|{let v=&mut s.gui.choices.entry(hwnd).or_default().items;
+                    v.resize(wp as usize,Default::default());
+                    for (item,b) in v.iter_mut().zip(edges.chunks_exact(4)){item.1=u32::from_le_bytes(b.try_into().unwrap())as u64}
+                });return Ok(1)
+            }
+            0x402|0x403|0x40c|0x40d=>{
+                let text=with(p,|s|s.gui.choices.get(&hwnd).and_then(|v|v.items.get((wp&255)as usize)).map(|e|e.0.clone()).unwrap_or_default());
+                let utf=msg>=0x40c;
+                let n=if utf{text.encode_utf16().count()}else{text.len()}as u64;
+                if matches!(msg,0x402|0x40d)&&lp!=0{let _=w::put_str(p,lp,n+1,&text,utf)?;}
+                return Ok(n)
+            }
+            _=>{}
+        }
+    }
+    if msg==0xc2 {
+        let insert=if lp==0{String::new()}else{cstr(p,lp,wide)?};
+        if let Some((text,caret))=with(p,|s|{
+            let win=s.gui.wins.get(&hwnd)?;
+            if !win.class.eq_ignore_ascii_case("edit")||win.title.len()+insert.len()>262144{return None}
+            let (start,end)=edit_sel_clamped(s,hwnd,win.title.chars().count());
+            Some((edit_replace(&win.title,start,end,&insert),start+insert.chars().count()))
+        }){edit_apply_change(p,hwnd,text,caret);}
+        return Ok(0)
+    }
+    if (0x140..=0x165).contains(&msg)||(0x180..=0x1b3).contains(&msg){
+        let combo=msg<0x180;
+        if with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|x|x.class.eq_ignore_ascii_case(if combo{"combobox"}else{"listbox"}))){
+            return choices(p,hwnd,msg,wp,lp,wide)
+        }
+    }
     match msg {
         g::WM_CLOSE => { destroy(p, f, hwnd)?; Ok(0) }
         g::WM_PAINT => { with(p, |s| { let builtin = s.gui.wins.get(&hwnd).is_some_and(|x| x.wndproc == 0); if builtin { render_control(s, hwnd); } else { s.gui.begin_paint(hwnd); } }); publish(p); Ok(0) }
@@ -323,23 +619,28 @@ fn def_proc(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, l
 }
 
 // ---- MessageBox ------------------------------------------------------------------------------------
-fn message_box(p: &Arc<Process>, text: &str, caption: &str, kind: u32) -> Result<u64, i64> {
+pub(crate) fn message_box(p: &Arc<Process>, text: &str, caption: &str, kind: u32) -> Result<u64, i64> {
     let (labels, ids): (&[&str], &[u64]) = match kind & 0xF { 1 => (&["OK", "Cancel"], &[1, 2]), 4 => (&["Yes", "No"], &[6, 7]), 3 => (&["Yes", "No", "Cancel"], &[6, 7, 2]), _ => (&["OK"], &[1]) };
     let cancel = *ids.last().unwrap();
     crate::kprintln!("HKOS_WIN_MSGBOX pid={} caption=\"{}\" text=\"{}\"", p.pid, caption, text.replace('\n', " "));
     if !crate::ui::desktop::active() { let _ = crate::linux::write_fd(p, 1, format!("[{}] {}\n", caption, text).as_bytes()); return Ok(ids[0]); }
-    let (bw, bh, mw) = (88, 30, 420); let lines = tx::wrap(text, Face::Regular, 14, mw - 40).len().max(1) as i32; let mh = 70 + lines * tx::line_h(Face::Regular, 14) + bh;
+    let screen=crate::ui::fb::size().map_or(1024,|v|v.0 as i32);
+    let mw=(screen-48).clamp(240,420);
+    let bw=((mw-40)/labels.len() as i32-10).min(88);
+    let bh=36; let lines = tx::wrap(text, Face::Regular, 14, mw - 40).len().max(1) as i32; let mh = 70 + lines * tx::line_h(Face::Regular, 14) + bh;
     let hwnd = with(p, |s| { ensure_builtins(s); s.gui.create("#32770", caption, g::WS_VISIBLE, 0, 0, 0, mw, mh, 0, 0) }).map_err(|_| -12i64)?;
     let btn = |i: usize| (mw - 20 - (labels.len() - i) as i32 * (bw + 10) + 10, mh - bh - 16);
     with(p, |s| { let win = s.gui.wins.get_mut(&hwnd).unwrap(); let mut c = Canvas::new(0, 0); c.buf = core::mem::take(&mut win.surface); c.w = mw as usize; c.h = mh as usize; c.reset_clip();
         c.fill(0, 0, mw, mh, 0xF4F6FA); tx::draw_wrapped(&mut c, 20, 20, mw - 40, mh - 60, text, Face::Regular, 14, 0x111827);
         for (i, l) in labels.iter().enumerate() { let (x, y) = btn(i); c.fill_rounded(x, y, bw, bh, [6; 4], if i == 0 { 0x3B82F6 } else { 0xE5E7EB }, 255); let tw = tx::measure(l, Face::Semibold, 13); tx::draw(&mut c, x + (bw - tw) / 2, y + (bh - tx::line_h(Face::Semibold, 13)) / 2, l, Face::Semibold, 13, if i == 0 { 0xFFFFFF } else { 0x111827 }); }
         win.surface = core::mem::take(&mut c.buf); win.generation += 1; win.invalid = false; });
+    crate::kprintln!("HKOS_WIN_WINDOW pid={} hwnd={:#x} title={:?}",p.pid,hwnd,caption);
     publish(p);
     let mut result = None;
     while result.is_none() {
         if crate::sched::current_killed() { result = Some(cancel); break; }
-        if let Some(q) = INPUT.lock().remove(&p.pid) {
+        let pending=INPUT.lock().remove(&p.pid);
+        if let Some(q) = pending {
             let mut keep = VecDeque::new();
             for m in q { if m.hwnd != hwnd { keep.push_back(m); continue; }
                 match m.message {
@@ -361,10 +662,45 @@ fn register(p: &Process, name: String, wndproc: u64, style: u32, bg: u64, extra:
     match r { Ok(atom) => Ok(atom as u64), Err(_) => fail(p, ERROR_CLASS_ALREADY_EXISTS, 0) }
 }
 
+#[path="win_dialog.rs"] pub(crate) mod dialog;
+fn screen_origin(gui:&g::Session,mut h:u64)->Option<(i32,i32)>{
+    let (mut x,mut y)=(0i32,0i32);
+    for _ in 0..=gui.wins.len(){
+        if h==0{return Some((x,y))}
+        let win=gui.wins.get(&h)?;
+        x=x.wrapping_add(win.x);y=y.wrapping_add(win.y);
+        if win.style&g::WS_CHILD==0{return Some((x,y))}
+        h=win.parent;
+    }
+    None
+}
+// Registered messages share a namespace for the lifetime of the desktop.
+static REGISTERED_MESSAGES:SpinLock<BTreeMap<String,u32>>=SpinLock::new(BTreeMap::new());
 // exports:user32
 pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     let wide = name.ends_with('W');
     Some((|| -> Result<u64, i64> { match name {
+        "RegisterWindowMessageA" | "RegisterWindowMessageW" => {
+            let label=cstr(p,a[0],wide)?;
+            if label.is_empty() || label.encode_utf16().count()>255 {return fail(p,87,0)}
+            let key=label.to_lowercase();
+            let mut messages=REGISTERED_MESSAGES.lock();
+            if let Some(id)=messages.get(&key){return Ok(*id as u64)}
+            if messages.len()>=0x4000 {drop(messages);return fail(p,8,0)}
+            let id=0xc000+messages.len() as u32;
+            messages.insert(key,id);
+            Ok(id as u64)
+        }
+        "IsChild" => Ok(with(p,|s|{
+            let mut h=a[1];
+            for _ in 0..s.gui.wins.len(){
+                let Some(win)=s.gui.wins.get(&h) else {break};
+                if win.style & 0x40000000==0 || win.parent==0 {break}
+                h=win.parent;
+                if h==a[0]{return 1}
+            }
+            0
+        })),
         "RegisterClassA" | "RegisterClassW" => { let b = copy_in(p, a[0], 72)?; let q = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
             let n = class_name(p, q(64), wide)?; register(p, n, q(8), u32::from_le_bytes(b[0..4].try_into().unwrap()), q(48), u32::from_le_bytes(b[20..24].try_into().unwrap())) }
         "RegisterClassExA" | "RegisterClassExW" => { let b = copy_in(p, a[0], 80)?; let q = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
@@ -377,6 +713,7 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let (parent, menu, param) = (arg(p, f, 8)?, arg(p, f, 9)?, arg(p, f, 11)?);
             let r = with(p, |s| { ensure_builtins(s); s.gui.create(&cls, &title, style, ex, v[0], v[1], v[2], v[3], parent, if style & g::WS_CHILD != 0 { menu } else { 0 }) });
             let h = match r { Ok(h) => h, Err(g::GuiError::NoClass) => return fail(p, ERROR_CANNOT_FIND_WND_CLASS, 0), Err(_) => return fail(p, 8, 0) };
+            if style & g::WS_CHILD == 0 && menu != 0 { with(p,|s|menu::op(&mut s.gui,"SetMenu",[h,menu,0,0])); }
             let proc_ = wndproc(p, h).unwrap_or(0);
             if proc_ == 0 { with(p, |s| render_control(s, h)); return Ok(create_done(p, h, 0)); }
             // CREATESTRUCT for WM_CREATE (80 bytes).
@@ -426,7 +763,84 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "InvalidateRect" | "InvalidateRgn" | "RedrawWindow" => { let ok = with(p, |s| s.gui.invalidate(a[0], name == "RedrawWindow" || a[2] != 0)); Ok(ok as u64) }
         "ValidateRect" => { with(p, |s| if let Some(x) = s.gui.wins.get_mut(&a[0]) { x.invalid = false; }); Ok(1) }
         "GetClientRect" => { let r = with(p, |s| s.gui.wins.get(&a[0]).map(|x| (x.w, x.h))); match r { Some((ww, hh)) => { write_rect(p, a[1], (0, 0, ww, hh))?; Ok(1) } None => fail(p, ERROR_INVALID_WINDOW_HANDLE, 0) } }
-        "GetWindowRect" => { let r = with(p, |s| s.gui.wins.get(&a[0]).map(|x| (x.x, x.y, x.w, x.h))); match r { Some((x, y, ww, hh)) => { write_rect(p, a[1], (x, y, x + ww, y + hh))?; Ok(1) } None => fail(p, ERROR_INVALID_WINDOW_HANDLE, 0) } }
+        "CopyRect" => {
+            if a[0]==0||a[1]==0{return Ok(0)}
+            let r=read_rect(p,a[1])?;write_rect(p,a[0],r)?;Ok(1)
+        }
+        "GetWindowPlacement" | "SetWindowPlacement" => {
+            let Some((x,y,width,height,show))=window_placement(p,a[0]) else{return fail(p,ERROR_INVALID_WINDOW_HANDLE,0)};
+            let ptr=a[1];
+            if ptr==0 || ptr.checked_add(44).is_none() || get32(p,ptr)?!=44{return fail(p,87,0)}
+            if name=="GetWindowPlacement" {
+                let fields=[44i32,0,show as i32,-1,-1,-1,-1,x,y,x.saturating_add(width),y.saturating_add(height)];
+                let mut bytes=[0u8;44];
+                for (offset,field) in fields.iter().enumerate(){bytes[offset*4..offset*4+4].copy_from_slice(&field.to_le_bytes());}
+                copy_out(p,ptr,&bytes)?;
+            }else{
+                let cmd=get32(p,ptr+8)?;
+                let (l,t,r,b)=read_rect(p,ptr+28)?;
+                let width=r.saturating_sub(l);
+                let height=b.saturating_sub(t);
+                if width<=0 || height<=0 || cmd>11{return fail(p,87,0)}
+                let state=match cmd{0=>0,2|6|7|11=>2,3=>3,_=>1};
+                let valid=with(p,|s|{
+                    let Some(v)=s.gui.wins.get_mut(&a[0]) else{return false};
+                    if v.parent!=0{return false}
+                    v.visible=state!=0;
+                    v.invalid=true;
+                    true
+                });
+                if !valid{return fail(p,87,0)}
+                PLACEMENT.lock().insert((p.pid,a[0]),((l,t,width,height,state),true));
+                publish(p);
+                GENERATION.fetch_add(1,Ordering::Relaxed);
+            }
+            Ok(1)
+        }
+        "IsIconic" | "IsZoomed" => Ok(window_placement(p,a[0]).is_some_and(|v|v.4==if name=="IsIconic"{2}else{3}) as u64),
+        "GetWindowRect" => {
+            let rect=with(p,|s|{
+                let win=s.gui.wins.get(&a[0])?;
+                let (x,y)=screen_origin(&s.gui,a[0])?;
+                Some((x,y,x.wrapping_add(win.w),y.wrapping_add(win.h)))
+            });
+            let Some(rect)=rect else{return fail(p,ERROR_INVALID_WINDOW_HANDLE,0)};
+            write_rect(p,a[1],rect)?;Ok(1)
+        }
+        "MapWindowPoints" | "ScreenToClient" | "ClientToScreen" => {
+            let (src,dst,ptr,n)=match name {
+                "ScreenToClient"=>(0,a[0],a[1],1),
+                "ClientToScreen"=>(a[0],0,a[1],1),
+                _=>(a[0],a[1],a[2],a[3] as u32 as u64)
+            };
+            if n>65536||ptr==0||n==0{return fail(p,87,0)}
+            let (Some((x,y)),Some((u,v)))=with(p,|s|(screen_origin(&s.gui,src),screen_origin(&s.gui,dst)))else{return fail(p,ERROR_INVALID_WINDOW_HANDLE,0)};
+            let (dx,dy)=(x.wrapping_sub(u),y.wrapping_sub(v));
+            let mut data=copy_in(p,ptr,n*8)?;
+            for (i,c) in data.chunks_exact_mut(4).enumerate(){
+                let val=i32::from_le_bytes(c[..].try_into().unwrap()).wrapping_add(if i%2==0{dx}else{dy});
+                c.copy_from_slice(&val.to_le_bytes());
+            }
+            copy_out(p,ptr,&data)?;
+            crate::sched::set_win_last_error(0);
+            Ok(if name=="MapWindowPoints"{(dx as u16 as u64)|((dy as u16 as u64)<<16)}else{1})
+        }
+        "CopyImage" => {
+            if a[1]!=0{return fail(p,50,0)}
+            let flags=arg(p,f,4)?;
+            Ok(with(p,|s|{
+                let Some(src)=s.gui.bitmaps.get(&a[0])else{return 0};
+                let width=if a[2]==0{src.w}else{a[2] as i32};
+                let height=if a[3]==0{src.h}else{a[3] as i32};
+                if flags&4!=0&&width==src.w&&height==src.h{return a[0]}
+                if !(1..=4096).contains(&width)||!(1..=4096).contains(&height)||width*height>8*1024*1024{return 0}
+                let mut out=Vec::new();
+                if out.try_reserve_exact((width*height)as usize).is_err(){return 0}
+                for y in 0..height{for x in 0..width{out.push(src.surface[((y*src.h/height)*src.w+x*src.w/width)as usize])}}
+                let h=s.gui.bitmap(width,height,out);
+                if h!=0&&flags&8!=0{s.gui.delete_object(a[0]);}h
+            }))
+        }
         "AdjustWindowRect" | "AdjustWindowRectEx" => Ok(1), // HKOS draws frames outside the client area
         "MoveWindow" | "SetWindowPos" => {
             let (x, y, ww, hh) = if name == "MoveWindow" { (a[1] as u32 as i32, a[2] as u32 as i32, a[3] as u32 as i32, arg(p, f, 4)? as u32 as i32) } else { (a[2] as u32 as i32, a[3] as u32 as i32, arg(p, f, 4)? as u32 as i32, arg(p, f, 5)? as u32 as i32) };
@@ -439,6 +853,35 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "GetWindowTextA" | "GetWindowTextW" => { let t = with(p, |s| s.gui.wins.get(&a[0]).map(|x| x.title.clone())).unwrap_or_default(); let cap = a[2] as u32 as u64; if cap == 0 { return Ok(0); }
             let t: String = t.chars().take(cap as usize - 1).collect(); match w::put_str(p, a[1], cap, &t, wide)? { Ok(n) => Ok(n), Err(_) => Ok(0) } }
         "GetWindowTextLengthA" | "GetWindowTextLengthW" => Ok(with(p, |s| s.gui.wins.get(&a[0]).map(|x| if wide { x.title.encode_utf16().count() } else { x.title.len() })).unwrap_or(0) as u64),
+        "DialogBoxParamW" | "DialogBoxParamA" | "DialogBoxIndirectParamW" | "DialogBoxIndirectParamA" | "CreateDialogParamW" | "CreateDialogParamA" | "CreateDialogIndirectParamW" | "CreateDialogIndirectParamA" => dialog::create(p,f,name,a),
+        "IsDialogMessageW" | "IsDialogMessageA" => {
+            let Some(msg)=g::decode_msg(&copy_in(p,a[1],48)?)else{return Ok(0)};
+            let Some(cmd)=with(p,|s|dialog::navigate(s,a[0],msg))else{return Ok(0)};
+            if cmd.hwnd==0{return Ok(1)}
+            let Some(proc)=wndproc(p,cmd.hwnd)else{return Ok(0)};
+            w::run(p,f,Cont::new(f,VecDeque::from([(proc,[cmd.hwnd,cmd.message as u64,cmd.wparam,cmd.lparam])]),Finish::Value(1)))
+        }
+        "EndDialog" => Ok(with(p,|s|{if let Some(d)=s.dialogs.get_mut(&a[0]){d.0=Some(a[1]);1}else{0}})),
+        "SendDlgItemMessageA" | "SendDlgItemMessageW" | "GetDlgItemTextA" | "GetDlgItemTextW" => {
+            let Some(h)=with(p,|s|s.gui.wins.values().find(|x|x.parent==a[0]&&x.id as u32==a[1] as u32).map(|x|x.hwnd))else{return fail(p,ERROR_INVALID_WINDOW_HANDLE,0)};
+            if name.starts_with("Get"){send(p,f,h,WM_GETTEXT,a[3],a[2],wide)}
+            else{let lp=arg(p,f,4)?;send(p,f,h,a[2] as u32,a[3],lp,wide)}
+        }
+        "GetComboBoxInfo" => {
+            let ptr=a[1];
+            if ptr==0||get32(p,ptr)?!=64{return fail(p,87,0)}
+            let Some((width,height,edit,list))=with(p,|s|{
+                let v=s.gui.wins.get(&a[0])?;
+                if !v.class.eq_ignore_ascii_case("combobox"){return None}
+                let child=|name:&str|s.gui.wins.values().find(|x|x.parent==a[0]&&x.class.eq_ignore_ascii_case(name)).map_or(0,|x|x.hwnd);
+                Some((v.w,v.h,child("edit"),child("listbox")))
+            })else{return fail(p,1400,0)};
+            let edge=(width-18).max(0);
+            write_rect(p,ptr+4,(0,0,edge,height))?;
+            write_rect(p,ptr+20,(edge,0,width,height))?;
+            put32(p,ptr+36,0)?;
+            w::put64(p,ptr+40,a[0])?;w::put64(p,ptr+48,edit)?;w::put64(p,ptr+56,list)?;Ok(1)
+        }
         "GetDlgItem" => Ok(with(p, |s| s.gui.wins.values().find(|x| x.parent == a[0] && x.id == a[1] & 0xFFFF).map(|x| x.hwnd)).unwrap_or(0)),
         "SetDlgItemTextA" | "SetDlgItemTextW" => { let h = with(p, |s| s.gui.wins.values().find(|x| x.parent == a[0] && x.id == a[1] & 0xFFFF).map(|x| x.hwnd)); match h { Some(h) => send(p, f, h, g::WM_SETTEXT, 0, a[2], wide), None => fail(p, ERROR_INVALID_WINDOW_HANDLE, 0) } }
         "GetDC" | "GetWindowDC" => Ok(with(p, |s| { let h = if a[0] == 0 { s.gui.shown().next().map(|x| x.hwnd).unwrap_or(0) } else { a[0] }; s.gui.get_dc(h).unwrap_or(0) })),
@@ -474,20 +917,105 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "SetPropA" | "SetPropW" => Ok(1),
         "IsWindow" => Ok(with(p, |s| s.gui.wins.contains_key(&a[0])) as u64),
         "IsWindowVisible" => Ok(with(p, |s| s.gui.wins.get(&a[0]).is_some_and(|x| x.visible)) as u64),
-        "IsWindowEnabled" | "EnableWindow" | "SetForegroundWindow" | "BringWindowToTop" | "SetActiveWindow" | "IsIconic" | "IsZoomed" | "FlashWindow" | "DrawMenuBar" | "ReleaseCapture" | "ScreenToClient" | "ClientToScreen" | "MessageBeep" => Ok(if matches!(name, "IsIconic" | "IsZoomed") { 0 } else { 1 }),
+        "IsWindowEnabled" | "EnableWindow" => Ok(with(p,|s|{
+            let Some(v)=s.gui.wins.get_mut(&a[0]) else{return 0};
+            let disabled=v.style&0x08000000!=0;
+            if name=="IsWindowEnabled"{return (!disabled) as u64}
+            if a[1] as u32==0 {v.style|=0x08000000}else{v.style&=!0x08000000}
+            v.invalid=true;
+            disabled as u64
+        })),
+        "CheckDlgButton" | "IsDlgButtonChecked" => Ok(with(p,|s|{
+            let Some(h)=s.gui.wins.values().find(|v|v.parent==a[0] && v.id as u32==a[1] as u32).map(|v|v.hwnd) else{return 0};
+            if name=="IsDlgButtonChecked"{return *s.gui.checks.get(&h).unwrap_or(&0) as u64}
+            if !s.gui.check_button(h,a[2]){return 0}
+            render_control(s,h);
+            1
+        })),
+        "CheckRadioButton" => Ok(with(p,|s|{
+            let ids:Vec<_>=s.gui.wins.values().filter(|v|v.parent==a[0] && (a[1] as u32..=a[2] as u32).contains(&(v.id as u32)) && v.class.eq_ignore_ascii_case("button")).map(|v|(v.hwnd,v.id)).collect();
+            for &(h,id) in &ids {s.gui.check_button(h,(id as u32==a[3] as u32) as u64);render_control(s,h);}
+            (!ids.is_empty()) as u64
+        })),
+        "SetForegroundWindow" | "BringWindowToTop" | "SetActiveWindow" | "FlashWindow" | "ReleaseCapture" | "MessageBeep" => Ok(1),
         "SetCapture" | "GetCapture" => Ok(0),
         "GetFocus" | "GetActiveWindow" | "GetForegroundWindow" => Ok(with(p, |s| s.gui.focus)),
         "SetFocus" => Ok(with(p, |s| { let old = s.gui.focus; if s.gui.wins.contains_key(&a[0]) { s.gui.focus = a[0]; } old })),
         "GetParent" => Ok(with(p, |s| s.gui.wins.get(&a[0]).map(|x| x.parent)).unwrap_or(0)),
         "GetDesktopWindow" => Ok(0x10000),
-        "FindWindowA" | "FindWindowW" => Ok(0),
-        "GetKeyState" | "GetAsyncKeyState" => Ok(0),
+        "FindWindowA" | "FindWindowW" | "FindWindowExA" | "FindWindowExW" => {
+            let (parent,after,cls,title)=if name.contains("Ex"){(a[0],a[1],a[2],a[3])}else{(0,0,a[0],a[1])};
+            let class=if cls==0{None}else{Some(class_name(p,cls,wide)?)};
+            let text=if title==0{None}else{Some(cstr(p,title,wide)?)};
+            Ok(with(p,|s|s.gui.wins.values().find(|v|v.parent==parent&&v.hwnd>after&&
+                class.as_ref().is_none_or(|x|x.eq_ignore_ascii_case(&v.class))&&text.as_ref().is_none_or(|x|x.eq_ignore_ascii_case(&v.title))).map_or(0,|v|v.hwnd)))
+        }
+        "GetKeyState" | "GetAsyncKeyState" => Ok(with(p,|s|if s.modifiers & match a[0]{16=>4,17=>8,18=>16,_=>0}!=0{0x8000}else{0})),
+        "LoadAcceleratorsW" | "LoadAcceleratorsA" => {
+            let (base,size,lang)=with(p,|s|(s.image_base,s.image_size,s.thread_locales.get(&crate::sched::current_tid()).copied().unwrap_or(0x409)));
+            if a[0]!=0&&a[0]!=base{return fail(p,1814,0)}
+            let Some(leaf)=w::resource_leaf(p,base,9,a[1],lang,wide)else{return fail(p,1814,0)};
+            let off=get32(p,leaf)? as u64;let len=get32(p,leaf+4)? as u64;
+            if len==0||len>32768||len%8!=0||off+len>size{return fail(p,13,0)}
+            if with(p,|s|s.accelerators.contains_key(&leaf)){return Ok(leaf)}
+            let bytes=copy_in(p,base+off,len)?;
+            let mut list=Vec::new();
+            for rec in bytes.chunks_exact(8){
+                let field=|i:usize|u16::from_le_bytes([rec[i],rec[i+1]]);
+                list.push((field(0),field(2),field(4)));
+                if field(0)&128!=0{break}
+            }
+            Ok(with(p,|s|{if s.accelerators.len()>=128{return 0}s.accelerators.insert(leaf,list);leaf}))
+        }
+        "TranslateAcceleratorW" | "TranslateAcceleratorA" => {
+            let Some(m)=g::decode_msg(&copy_in(p,a[2],48)?)else{return Ok(0)};
+            let command=with(p,|s|{
+                let table=s.accelerators.get(&a[1])?;
+                table.iter().find_map(|&(flags,key,id)|{
+                    let valid=if flags&1!=0{matches!(m.message,0x100|0x104)&&flags&28==s.modifiers}
+                        else{matches!(m.message,0x102|0x106)&&flags&16==s.modifiers&16};
+                    (valid&&m.wparam==key as u64).then_some(id)
+                })
+            });
+            let Some(id)=command else{return Ok(0)};
+            let Some(callback)=wndproc(p,a[0])else{return Ok(0)};
+            let step=(callback,[a[0],g::WM_COMMAND as u64,0x10000|id as u64,0]);
+            w::run(p,f,Cont::new(f,VecDeque::from([step]),Finish::Value(1)))
+        }
+        "GetWindow" => Ok(with(p,|s|{
+            let wins=&s.gui.wins;let Some(win)=wins.get(&a[0])else{return 0};
+            let mut siblings=wins.values().filter(|v|v.parent==win.parent);
+            match a[1] as u32{
+                0=>siblings.next(),1=>siblings.next_back(),
+                2=>siblings.find(|v|v.hwnd>win.hwnd),3=>siblings.rev().find(|v|v.hwnd<win.hwnd),
+                5=>wins.values().find(|v|v.parent==win.hwnd),6=>Some(win),_=>None
+            }.map_or(0,|v|v.hwnd)
+        })),
+        "GetClassNameA" | "GetClassNameW" => {
+            let Some(class)=with(p,|s|s.gui.wins.get(&a[0]).map(|v|v.class.clone()))else{return fail(p,1400,0)};
+            let cap=a[2] as i32;if cap<=0{return Ok(0)}
+            let mut n=0;let mut text=String::new();
+            for c in class.chars(){let k=if wide{c.len_utf16()}else{c.len_utf8()};if n+k>=cap as usize{break}text.push(c);n+=k;}
+            Ok(w::put_str(p,a[1],cap as u64,&text,wide)?.unwrap_or(0))
+        }
         "GetCursorPos" => { copy_out(p, a[0], &[0u8; 8])?; Ok(1) }
         "SetTimer" => { let id = if a[1] == 0 { 0x7000 + with(p, |s| s.gui.timers.len() as u64) } else { a[1] }; let ms = (a[2] as u32 as u64).clamp(10, 0x7FFF_FFFF);
             with(p, |s| { if s.gui.timers.len() < 256 { s.gui.timers.insert((a[0], id), (ms, crate::time::uptime_ms() + ms, a[3])); } }); Ok(id) }
         "KillTimer" => Ok(with(p, |s| s.gui.timers.remove(&(a[0], a[1])).is_some()) as u64),
         "GetMessageTime" => Ok(now() as u64),
-        "CreateMenu" | "CreatePopupMenu" => Ok(0x3_0000), "SetMenu" | "AppendMenuA" | "AppendMenuW" | "DestroyMenu" => Ok(1),
+        "CreateMenu" | "CreatePopupMenu" | "DestroyMenu" | "IsMenu" | "GetMenu" | "SetMenu" | "DrawMenuBar" | "GetSystemMenu" | "GetSubMenu" | "GetMenuItemID" | "GetMenuItemCount" | "EndMenu" | "RemoveMenu" | "DeleteMenu" | "GetMenuState" | "EnableMenuItem" | "CheckMenuItem" => {
+            let r=with(p,|s|menu::op(&mut s.gui,name,a));
+            if matches!(name,"DrawMenuBar"|"SetMenu"|"DestroyMenu"){publish(p)} Ok(r)
+        }
+        "LoadMenuW" | "LoadMenuA" => menu::load(p,a,wide),
+        "AppendMenuW" | "AppendMenuA" | "InsertMenuW" | "InsertMenuA" | "ModifyMenuW" | "ModifyMenuA" => menu::append(p,f,name,a),
+        "InsertMenuItemW" | "InsertMenuItemA" | "GetMenuItemInfoW" | "GetMenuItemInfoA" | "SetMenuItemInfoW" | "SetMenuItemInfoA" => menu::item_info(p,name,a),
+        "TrackPopupMenu" | "TrackPopupMenuEx" => menu::track(p,arg(p,f,if name=="TrackPopupMenu"{5}else{4})?,a),
+        "SetMenuInfo" => {
+            if get32(p,a[1])?!=40 || get32(p,a[1]+4)?!=0x10 {return fail(p,87,0)}
+            let style=get32(p,a[1]+8)?;
+            Ok(with(p,|s|{let m=&mut s.gui.menus;if !m.lists.contains_key(&a[0]){return 0}m.styles.insert(a[0],style);1}))
+        }
         "wsprintfA" | "wsprintfW" => { // cdecl varargs: (buf, fmt, ...), at most 1024 chars
             let fmtb: Vec<u8> = cstr(p, a[1], wide)?.into_bytes(); let mut args = crate::win_crt::CallArgs::new(p, f, 2);
             let out = hkos_kernel::win_fmt::format(&fmtb, &mut args); let s = String::from_utf8_lossy(&out[..out.len().min(1023)]).into_owned();
@@ -507,6 +1035,23 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
         "CreatePen" => Ok(with(p, |s| s.gui.add_object(Obj::Pen { color: g::colorref(a[2] as u32), width: (a[1] as u32 as i32).clamp(1, 64), null: a[0] as u32 == 5 }))),
         "CreateFontA" | "CreateFontW" => Ok(with(p, |s| s.gui.add_object(Obj::Font { height: a[0] as u32 as i32 }))),
         "CreateFontIndirectA" | "CreateFontIndirectW" => { let h = get32(p, a[0])? as i32; Ok(with(p, |s| s.gui.add_object(Obj::Font { height: h }))) }
+        "CreateCompatibleDC" => Ok(with(p,|s|if a[0]==0||s.gui.dcs.contains_key(&a[0]){s.gui.memory_dc()}else{0})),
+        "DeleteDC" => Ok(with(p,|s|s.gui.delete_dc(a[0])) as u64),
+        "CreateCompatibleBitmap" => Ok(with(p,|s|if s.gui.dcs.contains_key(&a[0]){s.gui.bitmap(a[1] as i32,a[2] as i32,Vec::new())}else{0})),
+        "GetObjectW" | "GetObjectA" => {
+            let Some((width,height))=with(p,|s|s.gui.bitmaps.get(&a[0]).map(|b|(b.w,b.h)))else{return Ok(0)};
+            if a[2]==0{return Ok(32)}
+            if (a[1] as i32)<32{return Ok(0)}
+            let mut info=[0u8;32];
+            for (i,n) in [0,width,height,width*4,1|(32<<16)].iter().enumerate(){info[4*i..4*i+4].copy_from_slice(&n.to_le_bytes());}
+            copy_out(p,a[2],&info)?;Ok(32)
+        }
+        "BitBlt" | "StretchBlt" => {
+            let h=arg(p,f,4)? as i32;let src=arg(p,f,5)?;let sx=arg(p,f,6)? as i32;let sy=arg(p,f,7)? as i32;
+            let (sw,sh,rop)=if name=="StretchBlt"{(arg(p,f,8)? as i32,arg(p,f,9)? as i32,arg(p,f,10)?)}else{(a[3] as i32,h,arg(p,f,8)?)};
+            if rop as u32!=0xcc0020{return fail(p,50,0)}
+            Ok(with(p,|s|s.gui.blit(a[0],[a[1] as i32,a[2] as i32,a[3] as i32,h],src,[sx,sy,sw,sh])) as u64)
+        }
         "SelectObject" => Ok(with(p, |s| s.gui.select(a[0], a[1]))),
         "DeleteObject" => Ok(with(p, |s| s.gui.delete_object(a[0])) as u64),
         "SetTextColor" | "SetBkColor" => { let c = g::colorref(a[1] as u32); let old = with(p, |s| s.gui.dcs.get_mut(&a[0]).map(|d| { let slot = if name == "SetTextColor" { &mut d.text } else { &mut d.bk }; core::mem::replace(slot, c) }));
@@ -532,3 +1077,124 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
 // end exports
+
+fn choices(p:&Process,h:u64,msg:u32,wp:u64,lp:u64,wide:bool)->Result<u64,i64>{
+    let idx=wp as u32 as usize;
+    let err=u64::MAX;
+    let len=|t:&str|if wide{t.encode_utf16().count()}else{t.len()};
+    if matches!(msg,0x148|0x189){
+        let Some(t)=with(p,|s|Some(s.gui.choices.get(&h)?.items.get(idx)?.0.clone()))else{return Ok(err)};
+        return Ok(w::put_str(p,lp,len(&t) as u64+1,&t,wide)?.unwrap_or(err))
+    }
+    let text=if matches!(msg,0x143|0x14a|0x180|0x181){cstr(p,lp,wide)?}else{String::new()};
+    let result=with(p,|s|{
+        let v=s.gui.choices.entry(h).or_default();
+        match msg{
+            0x143|0x14a|0x180|0x181=>{
+                if text.len()>4096||v.items.len()>=2048{return err}
+                let i=if matches!(msg,0x143|0x180)||idx==u32::MAX as usize{v.items.len()}else{idx};
+                if i>v.items.len(){return err}
+                if let Some(n)=v.selected.as_mut(){if *n>=i{*n+=1}}
+                v.items.insert(i,(text,0));i as u64
+            }
+            0x144|0x182=>{if idx>=v.items.len(){return err}v.items.remove(idx);v.selected=v.selected.and_then(|n|if n==idx{None}else{Some(n-usize::from(n>idx))});v.items.len()as u64}
+            0x145|0x18b=>v.items.len()as u64,
+            0x147|0x188=>v.selected.map_or(err,|i|i as u64),
+            0x149|0x18a=>v.items.get(idx).map_or(err,|e|len(&e.0)as u64),
+            0x14b|0x184=>{*v=Default::default();if let Some(w)=s.gui.wins.get_mut(&h){w.title.clear()}0}
+            0x14e|0x186=>{
+                if idx>=v.items.len()&&idx!=u32::MAX as usize{return err}
+                v.selected=(idx<v.items.len()).then_some(idx);
+                if let Some(win)=s.gui.wins.get_mut(&h){win.title=v.items.get(idx).map(|x|x.0.clone()).unwrap_or_default()}
+                v.selected.map_or(err,|i|i as u64)
+            }
+            0x14f=>{v.dropped=wp!=0;1}
+            0x157=>v.dropped as u64,
+            0x150|0x199=>v.items.get(idx).map_or(err,|x|x.1),
+            0x151|0x19a=>if let Some(e)=v.items.get_mut(idx){e.1=lp;0}else{err},
+            _=>err
+        }
+    });
+    if matches!(msg,0x143|0x14a|0x180|0x181|0x144|0x182|0x14b|0x184|0x14e|0x186){with(p,|s|render_control(s,h));}
+    Ok(result)
+}
+
+
+/// Single-line managed editor. Keep the insertion point on a UTF-8 boundary.
+pub(crate) fn managed_editor(p:&Arc<Process>, title:&str, initial:&str)->Option<String>{
+    if !crate::ui::desktop::active() || title.len()>512 || initial.len()>4096{return None}
+    let width=(crate::ui::fb::size()?.0 as i32-40).clamp(200,560);
+    let mut text=String::from(initial);
+    let mut caret=text.len();
+    let hwnd=with(p, |s| {
+        ensure_builtins(s);
+        s.gui.create("#32770",title,g::WS_VISIBLE,0,0,0,width,112,0,0)
+    }).ok()?;
+    crate::kprintln!("HKOS_MANAGED_EDITOR pid={} title={:?}",p.pid,title);
+    let mut dirty=true;
+    let mut done=false;
+    while !done && !crate::sched::current_killed(){
+        if dirty {
+            let mut start=caret;
+            let mut left=0;
+            for (i,ch) in text[..caret].char_indices().rev().take(128){
+                let dx=tx::measure(ch.encode_utf8(&mut [0;4]),Face::Regular,16);
+                if left+dx>width-60{break}
+                left+=dx;
+                start=i;
+            }
+            let mut end=caret;
+            for ch in text[caret..].chars().take(128){
+                let dx=tx::measure(ch.encode_utf8(&mut [0;4]),Face::Regular,16);
+                if left+dx>width-60{break}
+                left+=dx;
+                end+=ch.len_utf8();
+            }
+            with(p,|s|{
+                let Some(win)=s.gui.wins.get_mut(&hwnd) else{return};
+                let mut c=Canvas::new(0,0);
+                c.buf=core::mem::take(&mut win.surface);
+                c.w=width as usize;c.h=112;c.reset_clip();
+                c.fill(0,0,width,112,0xF1F5FB);
+                c.fill_rounded(14,14,width-28,48,[9;4],0x1558AC,255);
+                c.fill_rounded(16,16,width-32,44,[7;4],0xFFFFFF,255);
+                tx::draw(&mut c,26,27,&text[start..end],Face::Regular,16,0x112339);
+                c.fill(26+tx::measure(&text[start..caret],Face::Regular,16),25,2,25,0x1354B2);
+                tx::draw(&mut c,18,76,"Esc to close",Face::Semibold,14,0x254368);
+                win.surface=core::mem::take(&mut c.buf);
+                win.generation+=1;win.invalid=false;
+            });
+            publish(p);
+            dirty=false;
+        }
+        let pending=INPUT.lock().remove(&p.pid);
+        if let Some(q)=pending{
+            for m in q{
+                if m.hwnd!=hwnd {continue}
+                if m.message==g::WM_CLOSE {done=true;break}
+                if m.message!=g::WM_KEYDOWN{continue}
+                let prev=||text[..caret].char_indices().next_back().map_or(0,|(i,_)|i);
+                let next=||caret+text[caret..].chars().next().map_or(0,char::len_utf8);
+                match m.wparam{
+                    0x1b=>{done=true;break}
+                    0x24=>caret=0,
+                    0x23=>caret=text.len(),
+                    0x25=>caret=prev(),
+                    0x27=>caret=next(),
+                    8 if caret>0=>{caret=prev();text.remove(caret);}
+                    0x2e if caret<text.len()=>{text.remove(caret);}
+                    _=>{
+                        let Some(ch)=char::from_u32((m.lparam>>32) as u32) else{continue};
+                        if ch.is_control() || text.len()+ch.len_utf8()>4096{continue}
+                        text.insert(caret,ch);caret+=ch.len_utf8();
+                    }
+                }
+                dirty=true;
+            }
+        }
+        if !dirty && !done {crate::sched::sleep_ms(20);}
+    }
+    with(p,|s|s.gui.remove(&[hwnd]));
+    publish(p);
+    done.then_some(text)
+}

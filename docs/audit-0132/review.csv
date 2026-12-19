@@ -1,0 +1,44 @@
+﻿path,line,text
+compatibility/generate-inventory.ps1,84,"'STUBBED','BLOCKED_EXTERNAL','UNIMPLEMENTED'"
+compatibility/generate-inventory.ps1,636,"@{ sym = 'NtClose'; status = 'STUBBED'; fn = 'windows::CloseHandle' },"
+compatibility/generate-inventory.ps1,637,"@{ sym = 'NtAllocateVirtualMemory'; status = 'STUBBED'; fn = 'windows::VirtualAlloc' },"
+compatibility/generate-inventory.ps1,638,"@{ sym = 'NtFreeVirtualMemory'; status = 'STUBBED'; fn = 'windows::VirtualFree' },"
+compatibility/generate-inventory.ps1,639,"@{ sym = 'NtProtectVirtualMemory'; status = 'STUBBED'; fn = 'windows::VirtualProtect' },"
+compatibility/generate-inventory.ps1,640,"@{ sym = 'NtCreateFile'; status = 'STUBBED'; fn = 'windows::CreateFileW' },"
+compatibility/generate-inventory.ps1,641,"@{ sym = 'NtReadFile'; status = 'STUBBED'; fn = 'windows::ReadFile' },"
+compatibility/generate-inventory.ps1,642,"@{ sym = 'NtWriteFile'; status = 'STUBBED'; fn = 'windows::WriteFile' },"
+compatibility/generate-inventory.ps1,643,"@{ sym = 'NtCreateThreadEx'; status = 'STUBBED'; fn = 'windows::CreateThread' },"
+compatibility/generate-inventory.ps1,644,"@{ sym = 'NtTerminateProcess'; status = 'STUBBED'; fn = 'windows::ExitProcess' },"
+compatibility/generate-inventory.ps1,645,"@{ sym = 'NtWaitForSingleObject'; status = 'STUBBED'; fn = 'windows::WaitForSingleObject' },"
+compatibility/generate-inventory.ps1,1088,$drmStatus = if ($isHandled) { 'IMPLEMENTED_PARTIAL' } else { 'STUBBED' }
+compatibility/generate-inventory.ps1,1102,$dspStatus = if ($isHandled) { 'IMPLEMENTED_PARTIAL' } else { 'STUBBED' }
+compatibility/generate-report.ps1,37,STUBBED              = 0
+compatibility/generate-report.ps1,57,STUBBED              = 0
+compatibility/validate-inventory.ps1,144,"if ($rec.status -in @('UNIMPLEMENTED','STUBBED','BLOCKED_EXTERNAL','PROTOTYPE_ONLY') -and $rec.real_world_verified) {"
+ext4/src/casefold_unicode.rs,32,// FIXME: Inner NFD can be optimized:
+ext4/src/casefold_unicode.rs,48,// FIXME: Unclear if the inner NFD can be optimized here like in canonical_caseless_match.
+ext4/src/extent_mut.rs,120,"""extent_mut: multi-level tree mutation not yet supported"","
+ext4/src/extent_mut.rs,388,/// The root frame uses `block = 0` as a placeholder — root is recognised
+ext4/src/extent_mut.rs,1450,/// - `multi-level tree mutation not yet supported` on a node that isn't a leaf;
+ext4/src/transaction.rs,557,"/// via a stubbed superblock/inode, and verify the ReplayPlan names the"
+ext4/tests/native_ext4.rs,138,"if s.dead{return Err(Error::Corrupt(""simulated dead device""));}"
+ext4/tests/native_ext4.rs,139,"if s.cut==Some(s.events){s.dead=true;return Err(Error::Corrupt(""simulated sector/flush interruption""));}"
+kernel/src/linux.rs,1551,"// Reject non-zero trailing fields (set_tid, set_tid_size, cgroup) not yet supported."
+kernel/src/linux_proc.rs,20,/// Placeholder child used only for directory listings (name + type).
+kernel/src/pure/clr_runtime.rs,949,code.push(0x00); // placeholder offset
+kernel/src/pure/compat_mgr.rs,290,"notes: ""32-bit Linux ELF execution is not implemented."","
+kernel/src/pure/compat_mgr.rs,307,"notes: ""32-bit Windows PE requires WoW64 which is not implemented."","
+kernel/src/pure/dotnet_compat.rs,7,"//! - Honest P/Invoke & CoreCLR PAL contract table (no Wine, no stubbed claims)"
+kernel/src/pure/installer.rs,123,"/// Returns true when a disk serial is missing or a placeholder like ""(no serial reported)""."
+kernel/src/pure/research_exp.rs,16,"Simulated,"
+kernel/src/pure/research_exp.rs,39,"Self::BoundedPrefetch => Maturity::Simulated,"
+kernel/src/pure/research_exp.rs,272,"assert_eq!(ResearchFeature::BoundedPrefetch.maturity(), Maturity::Simulated);"
+kernel/src/win_user.rs,7,//! and STATIC/EDIT drawn by HKOS (EDIT is display-only today). The desktop owns top-level placement and size.
+kernel/src/windows.rs,11134,"// Header size placeholder: 4 stream headers (#~\0\0=8+4, #Strings\0\0\0\0=8+12, #US\0=8+4, #Blob\0\0\0=8+8)"
+tools/kernel-regressions/src/lib.rs,54,// Personality and console adapters are host-only; no guest execution is simulated.
+tools/ntfs-eval/main.rs,28,"fn event(&mut self) { if self.cut == Some(self.events) { std::panic::panic_any(""simulated power loss""); } self.events += 1; }"
+user/src/bin/sh.rs,126,"These are terminal shortcuts, not a PowerShell interpreter; PowerShell syntax and options are not implemented."
+user/src/lib.rs,247,"-21 => ""is a directory"", -22 => ""invalid argument"", -19 => ""no device"", -27 => ""file or transaction too large"", -28 => ""storage quota exceeded"", -38 => ""not implemented"", -110 => ""timed out"", -111 => ""connection refused"", -107 => ""not connected"", -32"
+kernel/src/pure/cabinet.rs,442,out.extend_from_slice(&0u32.to_le_bytes()); // cbCabinet placeholder
+kernel/src/pure/cabinet.rs,444,out.extend_from_slice(&0u32.to_le_bytes()); // coffFiles placeholder
+kernel/src/pure/cabinet.rs,473,out.extend_from_slice(&0u32.to_le_bytes()); // coffCabStart placeholder

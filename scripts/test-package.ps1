@@ -3,7 +3,7 @@
 param([int]$TimeoutSeconds = 120)
 . (Join-Path $PSScriptRoot 'hkos.ps1')
 $root = $script:Root
-$version = (Select-String -Path (Join-Path $root 'kernel\Cargo.toml') -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+$version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
 $package = Join-Path $root "dist\preview-$version"
 . (Join-Path $PSScriptRoot 'preview-integrity.ps1')
 Test-HkosPreviewIntegrity $package

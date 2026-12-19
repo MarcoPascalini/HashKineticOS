@@ -70,12 +70,83 @@ const E_HANDLE: u64 = 0x8007_0006;
 pub(crate) enum ExceptionPhase { Veh, Unhandled, Vch }
 
 /// Program state finished after a sequence of callbacks into the program.
-pub(crate) enum Finish { Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), ExitThread(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64, phase: ExceptionPhase }, LookupFnEntry { out_image_base: u64, base_addr: u64 } }
+pub(crate) enum Finish { Subclass { hwnd:u64, wide:bool, id:u64, data:u64, pending:Vec<(u64,u64)> }, Dialog(u64), Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), ExitThread(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64, phase: ExceptionPhase }, LookupFnEntry { out_image_base: u64, base_addr: u64 } }
 pub(crate) struct Cont { pub ret_rsp: u64, pub steps: VecDeque<(u64, [u64; 4])>, pub finish: Finish, pub last: u64, pub stop_nonzero: bool }
 impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: Finish) -> Self { Cont { ret_rsp: f.rsp, steps, finish, last: 0, stop_nonzero: false } } }
 
 struct Library { entry: u64, base: u64, size: u64, path: String, exports: BTreeMap<String,u64>, ordinals: BTreeMap<u16,u64>, tls_callbacks: Vec<u64>, ref_count: u32, pinned: bool, as_datafile: bool }
+type DirectoryState = BTreeMap<String,(usize,u64,u32)>;
+struct DirectoryWatch {
+    path:String,
+    recursive:bool,
+    filter:u32,
+    baseline:DirectoryState,
+    signaled:bool,
+    generation:u64,
+}
+
+fn directory_state(p:&Process, root:&str, recursive:bool, filter:u32)->Result<DirectoryState,u32>{
+    let mut pending=vec![String::from(root)];
+    let mut state=BTreeMap::new();
+    let mut budget=4096usize;
+    let mut bytes=1024*1024usize;
+    while let Some(dir)=pending.pop(){
+        crate::fs::access(&dir,p.uid,p.gid,5).map_err(|_|ERROR_ACCESS_DENIED)?;
+        let entries=crate::fs::list_as(&dir,p.uid,p.gid).map_err(|_|ERROR_PATH_NOT_FOUND)?;
+        budget=budget.checked_sub(entries.len()).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        for (name,is_dir,size) in entries {
+            if name=="." || name==".." {continue}
+            let path=format!("{}/{}",dir.trim_end_matches('/'),name);
+            bytes=bytes.checked_sub(path.len()).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+            if recursive && is_dir {pending.push(path.clone());}
+            let name_filter=if is_dir {2}else{1};
+            if filter & (name_filter|0x1c|0x40)==0 {continue}
+            let (time,attrs)=if filter&0x14!=0 {
+                let node=crate::fs::lookup(&path).map_err(|_|ERROR_PATH_NOT_FOUND)?;
+                (if filter&16!=0 {node.mtime()}else{0},if filter&4!=0 {file_attrs(&path,&node)}else{0})
+            }else{(0,0)};
+            state.insert(path,(if filter&8!=0 {size}else{0},time,attrs));
+        }
+    }
+    Ok(state)
+}
+
+// Never walk VFS under the Windows state or event lock. A concurrent rearm
+// invalidates an older poll, even if a duplicate handle performed the rearm.
+fn refresh_wait_source(p:&Arc<Process>,h:u64,rearm:bool)->Result<(),u32>{
+    let event=with(p,|s|s.events.get(&h).cloned()).ok_or(ERROR_INVALID_HANDLE)?;
+    let (path,recursive,filter,generation)={
+        let obj=event.lock();
+        if let WaitObject::Child{pid,code}=&*obj{
+            if rearm{return Err(ERROR_INVALID_HANDLE)}
+            if code.is_some() || *pid==0{return Ok(())}
+            let child=*pid;
+            drop(obj);
+            if let Ok(Some((_,exit)))=process::wait_any(p,child as i64,true){
+                if let WaitObject::Child{code,..}=&mut *event.lock(){*code=Some(exit as u32)}
+            }
+            return Ok(())
+        }
+        let WaitObject::Directory(w)=&*obj else{return Err(ERROR_INVALID_HANDLE)};
+        if !rearm && w.signaled{return Ok(())}
+        (w.path.clone(),w.recursive,w.filter,w.generation)
+    };
+    let snapshot=directory_state(p,&path,recursive,filter);
+    let mut obj=event.lock();
+    let WaitObject::Directory(w)=&mut *obj else{return Err(ERROR_INVALID_HANDLE)};
+    if rearm {
+        w.baseline=snapshot?;
+        w.generation=w.generation.wrapping_add(1);
+        w.signaled=false;
+    }else if generation==w.generation && snapshot.as_ref().ok()!=Some(&w.baseline){
+        w.signaled=true;
+    }
+    Ok(())
+}
+
 enum WaitObject {
+    Directory(DirectoryWatch),
+    Child { pid:u64, code:Option<u32> },
     Thread { tid: u64, code: Option<u32> },
     Event { manual: bool, signaled: bool },
     Semaphore { count: u32, max: u32 },
@@ -148,9 +219,30 @@ struct PipeHandleEntry { instance_id: u64, role: PipeRole }
 enum ComVtableKind {
     Unknown = 0, ClassFactory = 1, Dispatch = 2, Stream = 3, PersistFile = 4,
     DxgiFactory = 5, DxgiAdapter = 6, D3d11Device = 7, D3d11DeviceContext = 8, DxgiSwapChain = 9,
-    Malloc = 10,
+    Malloc = 10, Texture2D = 11, RenderView = 12, DxgiOutput = 13, VertexBuffer = 14, InputLayout = 15, VertexShader = 16, PixelShader = 17,
+}
+// A bound buffer keeps its storage alive independently of the caller's COM handle.
+// Draw snapshots share the allocation until a write requires a separate version.
+struct BufferStorage {
+    data: Arc<Vec<u8>>,
+    mapped: u64,
+}
+type SharedBuffer = Arc<crate::sync::SpinLock<BufferStorage>>;
+#[derive(Clone,Default)]
+struct DrawBindings {
+    vs:Option<Arc<hkos_kernel::vulkan_icd::DxbcProgram>>,
+    ps:Option<Arc<hkos_kernel::vulkan_icd::DxbcProgram>>,
+    layout:Option<hkos_kernel::vulkan_icd::PositionColorLayout>,
+    vertices: Option<(SharedBuffer,usize,usize)>,
+    indices: Option<(SharedBuffer,usize,usize)>,
+    target: Option<Arc<crate::sync::SpinLock<hkos_kernel::vulkan_icd::DxgiD3dAdapter>>>,
+    topology:u32,
+    viewport:Option<hkos_kernel::vulkan_icd::VkViewport>,
 }
 enum ComObjectKind {
+    Shader{device:u64,pixel:bool,program:Arc<hkos_kernel::vulkan_icd::DxbcProgram>},
+    InputLayout{device:u64,layout:hkos_kernel::vulkan_icd::PositionColorLayout},
+    VertexBuffer {device:u64, bytes:SharedBuffer, desc:[u8;24]},
     Unknown { clsid: [u8; 16] },
     ClassFactory { target_clsid: [u8; 16], lock_count: u32 },
     Dispatch { clsid: [u8; 16], dispids: BTreeMap<String, i32> },
@@ -158,22 +250,23 @@ enum ComObjectKind {
     PersistFile { clsid: [u8; 16], cur_file: Option<String>, dirty: bool },
     DxgiFactory,
     DxgiAdapter,
+    DxgiOutput,
     D3d11Device {
-        adapter: Arc<crate::sync::SpinLock<hkos_kernel::vulkan_icd::DxgiD3dAdapter>>,
         feature_level: u32,
         ctx_ptr: u64,
     },
     D3d11DeviceContext {
-        adapter: Arc<crate::sync::SpinLock<hkos_kernel::vulkan_icd::DxgiD3dAdapter>>,
         device_ptr: u64,
-        clear_color: [f32; 4],
+        bindings: DrawBindings,
     },
     DxgiSwapChain {
+        hwnd:u64, presents:u32, fullscreen:bool,
         adapter: Arc<crate::sync::SpinLock<hkos_kernel::vulkan_icd::DxgiD3dAdapter>>,
         device_ptr: u64,
         width: u32,
         height: u32,
     },
+    BackBuffer { device:u64, adapter:Arc<crate::sync::SpinLock<hkos_kernel::vulkan_icd::DxgiD3dAdapter>>, view:bool },
     Malloc,
 }
 struct ComObject { ref_count: u32, kind: ComObjectKind }
@@ -229,7 +322,11 @@ enum WinNetHandle {
     },
 }
 
+struct ManagedStart {
+    image:Vec<u8>, header:pe::ClrHeader, args:Vec<u8>, path:String,
+}
 pub struct State {
+    managed_start:Option<ManagedStart>,
     libraries: Vec<Library>,
     loader_busy: bool,
     loader_owner: Option<(u64, u32)>,
@@ -238,17 +335,23 @@ pub struct State {
     srw: BTreeMap<u64, (Option<u64>, BTreeMap<u64, u32>)>,
     events: BTreeMap<u64, Arc<crate::sync::SpinLock<WaitObject>>>, next_event: u64,
     std_handles: [u64; 3], startup_handles: [u64; 3], worker_threads: BTreeMap<u64, Arc<crate::sync::SpinLock<WaitObject>>>, thread_creations: usize, pending_threads: usize,
-    pub image_base: u64, image_size: u64, pub imports: Vec<(String, String)>, teb: u64,
+    pub image_base: u64, pub(crate) image_size: u64, pub imports: Vec<(String, String)>, teb: u64,
     cmd_a: u64, cmd_w: u64, heap_next: u64, heap_end: u64,
     pub(crate) heap_live: BTreeMap<u64, u64>, heap_free: Vec<(u64, u64)>, virt: BTreeMap<u64, u64>, pub(crate) cwd: String,
     tbase: u64, cap: usize, conts: BTreeMap<u64, Vec<Cont>>,
     pub(crate) argv: Vec<String>, pub(crate) env: Vec<(String, String)>, module_path: String,
-    tls: Vec<Option<BTreeMap<u64, u64>>>, fls: Vec<Option<(u64, BTreeMap<u64, u64>)>>, finds: BTreeMap<u64, (Vec<(String, bool, usize)>, usize)>, next_find: u64,
+    tls: Vec<Option<BTreeMap<u64, u64>>>, fls: Vec<Option<(u64, BTreeMap<u64, u64>)>>, finds: BTreeMap<u64, (Vec<(String, u32, usize)>, usize)>, next_find: u64,
+    gdip_images:BTreeMap<u64,(usize,usize,Vec<u32>)>,
+    pub(crate) accelerators:BTreeMap<u64,Vec<(u16,u16,u16)>>,
+    pub(crate) modifiers:u16,
+    pub(crate) dialogs:BTreeMap<u64,(Option<u64>,u64)>,
     pub(crate) gui: hkos_kernel::win32_gui::Session, pub(crate) crt: crate::win_crt::Crt, pub gui_app: bool,
     unhandled_filter: u64, env_blocks: Vec<u64>,
     /// SetWindowLongPtr extra slots (hwnd, index) for indexes HKOS does not keep in the window record.
     pub(crate) wlong: BTreeMap<(u64, i64), u64>,
     /// Per-process in-memory Windows Registry (lowercase normalized key path -> key values) and open handles.
+    image_lists:BTreeMap<u64,(u32,u32,Vec<u64>)>,
+    recent_docs: VecDeque<String>,
     reg_keys: BTreeMap<String, RegKey>,
     reg_handles: BTreeMap<u64, String>,
     next_reg_handle: u64,
@@ -271,6 +374,7 @@ pub struct State {
     /// Next PE32+ TLS directory index.
     next_tls_index: u32,
     /// Per-thread COM initialization state: tid -> (refcount, coinit_flags).
+    pub(crate) drop_targets: BTreeMap<u64,(u64,u64)>,
     com_init: BTreeMap<u64, (u32, u32)>,
     /// Per-process fiber objects and per-thread active fiber handle.
     fibers: BTreeMap<u64, Fiber>,
@@ -294,7 +398,7 @@ pub struct State {
     next_com_cookie: u32,
     /// Concrete kernel-backed COM objects (guest object ptr -> ComObject) and cached vtable pointers.
     com_objects: BTreeMap<u64, ComObject>,
-    com_vtables: [u64; 11],
+    com_vtables: [u64; 18],
     /// Open winmm waveOut handles.
     wave_outs: BTreeMap<u64, WaveOutStream>,
     next_wave_out: u64,
@@ -345,7 +449,24 @@ pub struct State {
     avrt_handles: BTreeSet<u64>,
     next_avrt: u64,
     /// Per-thread LCID set via SetThreadLocale (defaults to 0x0409 en-US).
-    thread_locales: BTreeMap<u64, u32>,
+    execution_state: BTreeMap<u64,u32>,
+    pub(crate) thread_locales: BTreeMap<u64, u32>,
+    /// Per-process cabinet.dll FDI contexts (0xE900_0000..).
+    fdi_contexts: BTreeMap<u64, FdiContext>,
+    next_fdi: u64,
+}
+
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+struct FdiContext {
+    pfnalloc: u64,
+    pfnfree: u64,
+    pfnopen: u64,
+    pfnread: u64,
+    pfnwrite: u64,
+    pfnclose: u64,
+    pfnseek: u64,
+    perf: u64,
 }
 
 fn sym_name(s: &Symbol) -> String { match s { Symbol::Name(n) => n.clone(), Symbol::Ordinal(o) => format!("#{}", o) } }
@@ -403,7 +524,7 @@ fn clr_blob(heap: &[u8], idx: u32) -> Option<&[u8]> {
 
 /// Parse ECMA-335 metadata streams/tables from a laid-out PE32+ image and execute `clr.entry_point_token`
 /// via `hkos_kernel::clr_runtime`, returning `(exit_code, stdout_lines)`.
-fn execute_clr_pe(mem: &[u8], clr: &pe::ClrHeader) -> Result<(i32, Vec<String>), i64> {
+fn execute_clr_pe(mem: &[u8], clr: &pe::ClrHeader, args:&[u8], parent:Option<&Arc<Process>>, cwd:&str) -> Result<(i32, Vec<String>), i64> {
     use hkos_kernel::clr_runtime::{CilAssembly, CilInterpreter, CilMethod, CilValue, CoreClrPal, IntrinsicMethod, ParsedMethodHeader};
 
     let meta_end = (clr.metadata_rva as usize).checked_add(clr.metadata_size as usize).ok_or(ENOEXEC)?;
@@ -484,6 +605,8 @@ fn execute_clr_pe(mem: &[u8], clr: &pe::ClrHeader) -> Result<(i32, Vec<String>),
     let type_def_or_ref_sz = coded_sz(&[0x02, 0x01, 0x1B], 2);
     let member_ref_parent_sz = coded_sz(&[0x02, 0x01, 0x1A, 0x06, 0x1B], 3);
 
+    let mut types_off=None;
+    let mut fields_off=None;
     let mut method_def_off = None;
     let mut member_ref_off = None;
     let mut type_ref_off = None;
@@ -492,9 +615,9 @@ fn execute_clr_pe(mem: &[u8], clr: &pe::ClrHeader) -> Result<(i32, Vec<String>),
         let row_sz = match t {
             0x00 => 2 + str_sz + guid_sz * 3,
             0x01 => { type_ref_off = Some(tcur); resolution_scope_sz + str_sz * 2 }
-            0x02 => 4 + str_sz * 2 + type_def_or_ref_sz + idx_sz(0x04) + idx_sz(0x06),
+            0x02 => { types_off=Some(tcur); 4 + str_sz * 2 + type_def_or_ref_sz + idx_sz(0x04) + idx_sz(0x06) },
             0x03 => idx_sz(0x04),
-            0x04 => 2 + str_sz + blob_sz,
+            0x04 => { fields_off=Some(tcur); 2 + str_sz + blob_sz },
             0x05 => idx_sz(0x06),
             0x06 => { method_def_off = Some(tcur); 4 + 2 + 2 + str_sz + blob_sz + idx_sz(0x08) }
             0x07 => idx_sz(0x08),
@@ -514,14 +637,45 @@ fn execute_clr_pe(mem: &[u8], clr: &pe::ClrHeader) -> Result<(i32, Vec<String>),
             let _scope = clr_idx(s_tables, &mut off, resolution_scope_sz).ok_or(ENOEXEC)?;
             let name_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
             let ns_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
-            type_ref_names.push((clr_cstr(s_strings, ns_i), clr_cstr(s_strings, name_i)));
+            let ns=clr_cstr(s_strings,ns_i);
+            let name=clr_cstr(s_strings,name_i);
+            if ns=="System" && matches!(name.as_str(),"Byte"|"Int32"){
+                asm.array_types.insert(0x01000001+type_ref_names.len() as u32,if name=="Byte"{5}else{8});
+            }
+            type_ref_names.push((ns,name));
         }
     }
 
+    for (i,pair) in type_ref_names.iter().enumerate(){
+        asm.type_names.insert(0x01000001+i as u32,pair.clone());
+    }
+    let mut type_methods=Vec::new();
+    let mut builders=BTreeMap::new();
+    if let Some(mut off)=types_off{
+        for row in 1..=rows[2]{
+            off+=4;
+            let name=clr_idx(s_tables,&mut off,str_sz).ok_or(ENOEXEC)?;
+            let ns=clr_idx(s_tables,&mut off,str_sz).ok_or(ENOEXEC)?;
+            asm.type_names.insert(0x02000000|row,(clr_cstr(s_strings,ns),clr_cstr(s_strings,name)));
+            off+=type_def_or_ref_sz+idx_sz(4);
+            type_methods.push(clr_idx(s_tables,&mut off,idx_sz(6)).ok_or(ENOEXEC)?);
+        }
+    }
+    if let Some(mut off)=fields_off{
+        for row in 1..=rows[4]{
+            let flags=clr_idx(s_tables,&mut off,2).ok_or(ENOEXEC)?;
+            off+=str_sz;
+            let sig=clr_idx(s_tables,&mut off,blob_sz).ok_or(ENOEXEC)?;
+            if flags&0x150==0x10 && clr_blob(s_blob,sig)==Some(&[6,8][..]){
+                asm.static_ints.insert(0x04000000|row,0);
+            }
+        }
+    }
     // Parse MethodDef rows (tokens 0x0600_0001..).
     if let Some(mut off) = method_def_off {
         for row_i in 1..=rows[0x06] {
             let rva = clr_u32(s_tables, off).ok_or(ENOEXEC)?;
+            let flags=*s_tables.get(off+6).ok_or(ENOEXEC)?;
             off += 8; // rva(4) + impl_flags(2) + flags(2)
             let name_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
             let sig_i = clr_idx(s_tables, &mut off, blob_sz).ok_or(ENOEXEC)?;
@@ -531,6 +685,18 @@ fn execute_clr_pe(mem: &[u8], clr: &pe::ClrHeader) -> Result<(i32, Vec<String>),
             let parsed = ParsedMethodHeader::parse(mbytes).map_err(|_| ENOEXEC)?;
             let mut arg_count = 0u16;
             if let Some(sig) = clr_blob(s_blob, sig_i) {
+                if flags&7==6{
+                    let owner=type_methods.partition_point(|&first|first<=row_i) as u32;
+                    let name=clr_cstr(s_strings,name_i);
+                    // A name collision is ambiguous even if only one overload
+                    // currently has an invocable signature.
+                    if owner!=0 && !name.starts_with('.') {
+                        let callable=flags&16!=0 && matches!(sig,[0,0,1|14]);
+                        asm.public_methods.entry((0x02000000|owner,name))
+                            .and_modify(|v|*v=None).or_insert(callable.then_some(0x06000000|row_i));
+                    }
+                }
+                if flags&16!=0 && sig==[0,0,1] {asm.callbacks.insert(0x06000000|row_i,());}
                 let mut sc = 0usize;
                 if let Some(cc) = clr_compressed_uint(sig, &mut sc) {
                     if let Some(pc) = clr_compressed_uint(sig, &mut sc) {
@@ -555,38 +721,274 @@ fn execute_clr_pe(mem: &[u8], clr: &pe::ClrHeader) -> Result<(i32, Vec<String>),
             let name_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
             let sig_i = clr_idx(s_tables, &mut off, blob_sz).ok_or(ENOEXEC)?;
             let mname = clr_cstr(s_strings, name_i);
-            let is_console = match class_coded & 0x07 {
-                1 => {
-                    let tr_idx = (class_coded >> 3) as usize;
-                    tr_idx > 0 && type_ref_names.get(tr_idx - 1).is_some_and(|(ns, n)| n == "Console" && (ns == "System" || ns.is_empty()))
-                }
-                _ => true,
+            // Match declaring type and complete ECMA-335 signature, including instance flags.
+            if class_coded&7!=1{continue}
+            let Some((ns,ty))=type_ref_names.get(((class_coded>>3) as usize).wrapping_sub(1)) else{continue};
+            let Some(sig)=clr_blob(s_blob,sig_i) else{continue};
+            use hkos_kernel::clr_runtime::RuntimeOp as R;
+            let class=|coded:u8,namespace:&str,name:&str|{
+                coded&3==1 && type_ref_names.get(((coded>>2) as usize).wrapping_sub(1))
+                    .is_some_and(|(n,t)|n==namespace && t==name)
             };
-            if is_console && mname == "WriteLine" {
-                if let Some(sig) = clr_blob(s_blob, sig_i) {
-                    let mut sc = 0usize;
-                    let _cc = clr_compressed_uint(sig, &mut sc);
-                    if let Some(1) = clr_compressed_uint(sig, &mut sc) {
-                        let _ret = sig.get(sc).copied();
-                        if let Some(&param0) = sig.get(sc + 1) {
-                            match param0 {
-                                0x0E => asm.register_intrinsic(0x0A00_0000 | row_i, IntrinsicMethod::ConsoleWriteLineString),
-                                0x08 => asm.register_intrinsic(0x0A00_0000 | row_i, IntrinsicMethod::ConsoleWriteLineInt32),
-                                _ => {}
-                            }
-                        }
-                    }
-                }
+            if ns=="System.Runtime.CompilerServices" && ty=="AsyncTaskMethodBuilder" {
+                let action=match (mname.as_str(),sig){
+                    ("Create",[0,0,17,b]) if class(*b,ns,ty)=>R::BuilderCreate,
+                    ("get_Task",[32,0,18,t]) if class(*t,"System.Threading.Tasks","Task")=>R::BuilderTask,
+                    ("SetResult",[32,0,1])=>R::Complete,
+                    ("Start",[48,1,1,1,16,30,0])=>{builders.insert(row_i,false);continue}
+                    ("AwaitUnsafeOnCompleted",[48,2,2,1,16,30,0,16,30,1])=>{builders.insert(row_i,true);continue}
+                    _=>continue
+                };
+                asm.register_intrinsic(0x0a000000|row_i,IntrinsicMethod::Runtime(action));
+                continue
             }
+            let runtime=(||Some(match (ns.as_str(),ty.as_str(),mname.as_str(),sig){
+                ("System","Type","GetTypeFromHandle",[0,1,18,t,17,h])
+                    if class(*t,"System","Type") && class(*h,"System","RuntimeTypeHandle")=>R::TypeFromHandle,
+                ("System","Type","GetMethod",[32,1,18,t,14]) if class(*t,"System.Reflection","MethodInfo")=>R::GetMethod,
+                ("System.Reflection","MemberInfo","get_DeclaringType",[32,0,18,t]) if class(*t,"System","Type")=>R::DeclaringType,
+                ("System.Reflection","MethodBase","Invoke",[32,2,28,28,29,28])=>R::Invoke,
+                ("System","Type","get_FullName",[32,0,14])=>R::FullName,
+                ("System","Type","get_Namespace",[32,0,14])=>R::Namespace,
+                ("System.Reflection","MemberInfo","get_Name",[32,0,14])|
+                ("System","Type","get_Name",[32,0,14])=>R::Name,
+                ("System","Environment","get_CurrentManagedThreadId",[0,0,8])=>R::CurrentId,
+                ("System","Action",".ctor",[32,2,1,28,24])=>R::DelegateCtor(false),
+                ("System.Threading","ThreadStart",".ctor",[32,2,1,28,24])=>R::DelegateCtor(true),
+                ("System.Threading","Thread",".ctor",[32,1,1,18,t]) if class(*t,ns,"ThreadStart")=>R::ThreadCtor,
+                ("System.Threading","Thread","Start",[32,0,1])=>R::Start,
+                ("System.Threading","Thread","Join",[32,0,1])=>R::Join,
+                ("System.Threading","Thread","Sleep",[0,1,1,8])=>R::Sleep,
+                ("System.Threading.Tasks","Task","Run",[0,1,18,t,18,a])
+                    if class(*t,ns,"Task") && class(*a,"System","Action")=>R::Run,
+                ("System.Threading.Tasks","Task","Delay",[0,1,18,t,8]) if class(*t,ns,"Task")=>R::Delay,
+                ("System.Threading.Tasks","Task","GetAwaiter",[32,0,17,t])
+                    if class(*t,"System.Runtime.CompilerServices","TaskAwaiter")=>R::GetAwaiter,
+                ("System.Runtime.CompilerServices","TaskAwaiter","OnCompleted",[32,1,1,18,t])
+                    if class(*t,"System","Action")=>R::OnCompleted,
+                ("System.Runtime.CompilerServices","TaskAwaiter","GetResult",[32,0,1])=>R::GetResult,
+                ("System.Runtime.CompilerServices","TaskAwaiter","get_IsCompleted",[32,0,2])=>R::AwaiterCompleted,
+                ("System.Threading.Tasks","Task","Wait",[32,0,1])=>R::Wait,
+                ("System.Threading.Tasks","Task","get_IsCompleted",[32,0,2])=>R::IsCompleted,
+                _=>return None
+            }))();
+            if let Some(action)=runtime{
+                asm.register_intrinsic(0x0A00_0000|row_i,IntrinsicMethod::Runtime(action));
+                continue
+            }
+            use hkos_kernel::clr_runtime::DesktopOp as D;
+            let class_arg=|name:&str|{
+                let mut pos=4;
+                let Some(t)=clr_compressed_uint(sig,&mut pos) else{return false};
+                pos==sig.len() && t&3==1 && type_ref_names.get((t>>2).wrapping_sub(1)).is_some_and(|(n,c)|n==ns && c==name)
+            };
+            let desktop=(||Some(match (ns.as_str(),ty.as_str(),mname.as_str(),sig){
+                ("System.Windows.Forms","Form",".ctor",[32,0,1])=>D::Form,
+                ("System.Windows","Window",".ctor",[32,0,1])=>D::Window,
+                ("System.Windows","Application",".ctor",[32,0,1])=>D::Application,
+                ("System.Windows.Forms"|"System.Windows.Controls","TextBox",".ctor",[32,0,1])=>D::TextBox,
+                ("System.Windows","Window","set_Title",[32,1,1,14])=>D::SetText,
+                ("System.Windows","Window","get_Title",[32,0,14])=>D::GetText,
+                ("System.Windows.Forms","Control"|"Form"|"TextBox"|"TextBoxBase","set_Text",[32,1,1,14])|
+                ("System.Windows.Controls","TextBox","set_Text",[32,1,1,14])=>D::SetText,
+                ("System.Windows.Forms","Control"|"Form"|"TextBox"|"TextBoxBase","get_Text",[32,0,14])|
+                ("System.Windows.Controls","TextBox","get_Text",[32,0,14])=>D::GetText,
+                ("System.Windows.Forms","Control","get_Controls",[32,0,18,..])=>D::Controls,
+                (""|"System.Windows.Forms","ControlCollection","Add",[32,1,1,18,..])=>D::Attach,
+                ("System.Windows.Controls","ContentControl","set_Content",[32,1,1,28])=>D::Attach,
+                ("System.Windows.Forms","Application","Run",[0,1,1,18,..]) if class_arg("Form")=>D::RunForms,
+                ("System.Windows","Application","Run",[32,1,8,18,..]) if class_arg("Window")=>D::RunWpf,
+                _=>return None
+            }))();
+            if let Some(desktop)=desktop{
+                asm.register_intrinsic(0x0A00_0000|row_i,IntrinsicMethod::Desktop(desktop));
+                continue
+            }
+            if ty=="MessageBox" && mname=="Show" && matches!(ns.as_str(),"System.Windows.Forms"|"System.Windows") {
+                let (result,buttons)=if ns=="System.Windows.Forms" {("DialogResult","MessageBoxButtons")}else{("MessageBoxResult","MessageBoxButton")};
+                let enum_at=|pos:&mut usize,want:&str|{
+                    if sig.get(*pos)!=Some(&0x11){return false}
+                    *pos+=1;
+                    let Some(token)=clr_compressed_uint(sig,pos) else{return false};
+                    token&3==1 && type_ref_names.get((token>>2).wrapping_sub(1)).is_some_and(|(n,t)|n==ns && t==want)
+                };
+                if sig.first()!=Some(&0) || !matches!(sig.get(1),Some(1..=3)){continue}
+                let argc=sig[1];
+                let mut pos=2;
+                if !enum_at(&mut pos,result){continue}
+                let strings=argc.min(2) as usize;
+                if !sig.get(pos..pos+strings).is_some_and(|args|args.iter().all(|&v|v==0x0e)){continue}
+                pos+=strings;
+                if argc==3 && !enum_at(&mut pos,buttons){continue}
+                if pos==sig.len(){asm.register_intrinsic(0x0A00_0000|row_i,IntrinsicMethod::MessageBox(argc))}
+                continue
+            }
+            if ns=="System.IO" && ty=="File" {
+                let op=match (mname.as_str(),sig){
+                    ("Exists",[0,1,2,0x0e])=>IntrinsicMethod::FileExists,
+                    ("ReadAllBytes",[0,1,0x1d,5,0x0e])=>IntrinsicMethod::FileReadBytes,
+                    ("WriteAllBytes",[0,2,1,0x0e,0x1d,5])=>IntrinsicMethod::FileWriteBytes,
+                    ("ReadAllText",[0,1,0x0e,0x0e])=>IntrinsicMethod::FileReadText,
+                    ("WriteAllText",[0,2,1,0x0e,0x0e])=>IntrinsicMethod::FileWriteText,
+                    ("AppendAllText",[0,2,1,0x0e,0x0e])=>IntrinsicMethod::FileAppendText,
+                    _=>continue,
+                };
+                asm.register_intrinsic(0x0A00_0000|row_i,op);
+                continue
+            }
+            if ns=="System.IO" && ty=="Path" && mname=="Combine" && sig==[0,2,0x0e,0x0e,0x0e]{
+                asm.register_intrinsic(0x0A00_0000|row_i,IntrinsicMethod::PathCombine);
+                continue
+            }
+            if ns=="System.IO" && ty=="Path" && sig==[0,1,0x0e,0x0e] {
+                let op=match mname.as_str(){
+                    "GetFileName"=>IntrinsicMethod::PathFile,
+                    "GetExtension"=>IntrinsicMethod::PathExtension,
+                    "GetFileNameWithoutExtension"=>IntrinsicMethod::PathStem,
+                    _=>continue,
+                };
+                asm.register_intrinsic(0x0A00_0000|row_i,op);
+                continue
+            }
+            if ns!="System"{continue}
+            let intr=match (ty.as_str(),mname.as_str(),sig){
+                ("Console","WriteLine",[0,1,1,0x0e|28])=>IntrinsicMethod::ConsoleWriteLineString,
+                ("Console","WriteLine",[0,1,1,10])=>IntrinsicMethod::ConsoleWriteLineInt64,
+                ("Console","WriteLine",[0,1,1,8])=>IntrinsicMethod::ConsoleWriteLineInt32,
+                ("String","get_Length",[0x20,0,8])=>IntrinsicMethod::StringLength,
+                ("String","get_Chars",[0x20,1,3,8])=>IntrinsicMethod::StringChar,
+                ("String","op_Equality",[0,2,2,0x0e,0x0e])=>IntrinsicMethod::StringEqual,
+                ("String","op_Inequality",[0,2,2,0x0e,0x0e])=>IntrinsicMethod::StringNotEqual,
+                ("String","Equals",[0,2,2,0x0e,0x0e])=>IntrinsicMethod::StringEqual,
+                ("String","IsNullOrEmpty",[0,1,2,0x0e])=>IntrinsicMethod::StringIsNullOrEmpty,
+                ("String","Concat",[0,2,0x0e,0x0e,0x0e])=>IntrinsicMethod::StringConcat,
+                _=>continue
+            };
+            asm.register_intrinsic(0x0A00_0000|row_i,intr);
         }
     }
 
+    // MethodSpec refers to the generic MemberRef and names the concrete
+    // state-machine value type. Resolve MoveNext in that TypeDef only.
+    if rows[43]>0 && !builders.is_empty(){
+        let method_ref=coded_sz(&[6,10],1);
+        let implementation=coded_sz(&[38,35,39],2);
+        for t in 11..43 {
+            if rows[t]==0 {continue}
+            let width=match t{
+                11=>2+coded_sz(&[4,8,23],2)+blob_sz,
+                12=>coded_sz(&[6,4,1,2,8,9,10,0,14,23,20,17,26,27,32,35,38,39,40,42,44,43],5)+coded_sz(&[6,10],3)+blob_sz,
+                13=>coded_sz(&[4,8],1)+blob_sz,
+                14=>2+coded_sz(&[2,6,32],2)+blob_sz,
+                15=>6+idx_sz(2),
+                16=>4+idx_sz(4),
+                17|27=>blob_sz,
+                18=>idx_sz(2)+idx_sz(20),
+                19=>idx_sz(20),
+                20=>2+str_sz+type_def_or_ref_sz,
+                21=>idx_sz(2)+idx_sz(23),
+                22=>idx_sz(23),
+                23=>2+str_sz+blob_sz,
+                24=>2+idx_sz(6)+coded_sz(&[20,23],1),
+                25=>idx_sz(2)+2*method_ref,
+                26=>str_sz,
+                28=>2+coded_sz(&[4,6],1)+str_sz+idx_sz(26),
+                29=>4+idx_sz(4),
+                30=>8,31|33=>4,
+                32=>16+blob_sz+2*str_sz,
+                34=>12,
+                35=>12+2*blob_sz+2*str_sz,
+                36=>4+idx_sz(35),
+                37=>12+idx_sz(35),
+                38=>4+str_sz+blob_sz,
+                39=>8+2*str_sz+implementation,
+                40=>8+str_sz+implementation,
+                41=>2*idx_sz(2),
+                42=>4+coded_sz(&[2,6],1)+str_sz,
+                _=>return Err(ENOEXEC)
+            };
+            tcur=tcur.checked_add(width.checked_mul(rows[t] as usize).ok_or(ENOEXEC)?).ok_or(ENOEXEC)?;
+        }
+        for row in 1..=rows[43]{
+            let method=clr_idx(s_tables,&mut tcur,method_ref).ok_or(ENOEXEC)?;
+            let blob=clr_idx(s_tables,&mut tcur,blob_sz).ok_or(ENOEXEC)?;
+            if method&1!=1{continue}
+            let Some(&suspend)=builders.get(&(method>>1)) else{continue};
+            let Some(sig)=clr_blob(s_blob,blob) else{continue};
+            if !sig.starts_with(&[10,if suspend{2}else{1},17]){continue}
+            let mut pos=3;
+            if suspend{
+                let Some(t)=clr_compressed_uint(sig,&mut pos) else{continue};
+                if t&3!=1 || !type_ref_names.get((t>>2).wrapping_sub(1)).is_some_and(|(n,c)|n=="System.Runtime.CompilerServices" && c=="TaskAwaiter") || sig.get(pos)!=Some(&17){continue}
+                pos+=1;
+            }
+            let Some(t)=clr_compressed_uint(sig,&mut pos) else{continue};
+            if t&3!=0 || t==0 || pos!=sig.len(){continue}
+            let index=(t>>2)-1;
+            let Some(&begin)=type_methods.get(index) else{continue};
+            let end=type_methods.get(index+1).copied().unwrap_or(rows[6]+1);
+            if begin==0 || end<=begin || end>rows[6]+1{continue}
+            let Some((&target,_))=asm.methods.range((0x06000000|begin)..(0x06000000|end))
+                .find(|(_,m)|m.name=="MoveNext" && m.arg_count==1) else{continue};
+            use hkos_kernel::clr_runtime::RuntimeOp;
+            let op=if suspend{RuntimeOp::Suspend(target)}else{RuntimeOp::BuilderStart(target)};
+            asm.register_intrinsic(0x2b000000|row,IntrinsicMethod::Runtime(op));
+        }
+    }
     let entry = asm.methods.get(&clr.entry_point_token).ok_or(ENOEXEC)?;
-    let init_args = if entry.arg_count > 0 { vec![CilValue::Int32(0)] } else { Vec::new() };
+    let init_args=match entry.arg_count{
+        0=>Vec::new(),
+        1=>vec![CilValue::Arguments(hkos_kernel::linux_abi::split_args(args).into())],
+        _=>return Err(ENOEXEC)
+    };
     let mut pal = CoreClrPal::new();
-    let ret = CilInterpreter::new(&mut pal, &asm)
-        .execute_method(clr.entry_point_token, &init_args)
-        .map_err(|_| ENOEXEC)?;
+    let file_path=|name:&str| {
+        if name.is_empty() || name.len()>4096 || name.contains('\0') || name.ends_with(['/','\\']) {return None}
+        Some(resolve_app_path(cwd,name))
+    };
+    let read_file=|name:&str,read:bool|->Option<Vec<u8>>{
+        let caller=parent?;
+        let path=file_path(name)?;
+        let file=crate::fs::open_as(&path,0,caller.uid,caller.gid).ok()?;
+        if file.node.is_dir(){return None}
+        if !read{return Some(Vec::new())}
+        let size=file.node.size();
+        let mut bytes=Vec::new();
+        bytes.try_reserve_exact(size).ok()?;
+        while bytes.len()<size {
+            let chunk=file.read((size-bytes.len()).min(65536)).ok()?;
+            if chunk.is_empty(){return None}
+            bytes.extend_from_slice(&chunk);
+        }
+        Some(bytes)
+    };
+    let write_file=|name:&str,text:&[u8],append:bool|{
+        let (Some(caller),Some(path))=(parent,file_path(name)) else{return false};
+        let flags=crate::fs::O_WRITE|crate::fs::O_CREATE|
+            if append{crate::fs::O_APPEND}else{crate::fs::O_TRUNC};
+        let Ok(file)=crate::fs::open_as(&path,flags,caller.uid,caller.gid) else{return false};
+        let mut rest=text;
+        while !rest.is_empty(){
+            let Ok(n)=file.write(&rest[..rest.len().min(65536)]) else{return false};
+            if n==0 || n>rest.len(){return false}
+            rest=&rest[n..];
+        }
+        true
+    };
+    let mut interpreter=CilInterpreter::new(&mut pal,&asm);
+    let show=|text:&str,title:&str,kind:u32|{
+        if !crate::ui::desktop::active() || text.len()>4096 || title.len()>512{return None}
+        crate::win_user::message_box(parent?,text,title,kind).ok().map(|n|n as i32)
+    };
+    let editor=|title:&str,text:&str|crate::win_user::managed_editor(parent?,title,text);
+    interpreter.clock=Some(crate::time::uptime_ms);
+    interpreter.sleep=Some(crate::sched::sleep_ms);
+    interpreter.editor=Some(&editor);
+    interpreter.dialog=Some(&show);
+    interpreter.write_file=Some(&write_file);
+    interpreter.read_file=Some(&read_file);
+    let ret = interpreter.execute_method(clr.entry_point_token, &init_args)
+        .map_err(|e|{crate::kprintln!("HKOS_CLR_ERROR {:?}",e);ENOEXEC})?;
     let exit_code = match ret {
         Some(CilValue::Int32(v)) => v,
         _ => 0,
@@ -597,6 +999,9 @@ fn execute_clr_pe(mem: &[u8], clr: &pe::ClrHeader) -> Result<(i32, Vec<String>),
 pub fn is_pe(image: &[u8]) -> bool { image.len() > 0x40 && &image[..2] == b"MZ" }
 
 pub fn spawn(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Result<sched::Pid, i64> {
+    spawn_in(path,image,args,ppid,None)
+}
+fn spawn_in(path:&str,image:&[u8],args:&[u8],ppid:sched::Pid,cwd:Option<&str>)->Result<sched::Pid,i64>{
     let clr_dir = pe::directory(image, pe::DIR_CLR).filter(|&(r, n)| r != 0 && n != 0);
     let img = match pe::parse(image) { Ok(i) => i, Err(e) => { crate::kprintln!("HKOS_WIN_EXEC_REFUSED path={} {:?}", path, e); return Err(ENOEXEC); } };
     if let Some(dir) = clr_dir {
@@ -605,31 +1010,17 @@ pub fn spawn(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Result<
             crate::kprintln!("HKOS_WIN_CLR_INVALID path={}", path);
             return Err(ENOEXEC);
         };
-        let (exit_code, stdout_lines) = match execute_clr_pe(&mem, &clr) {
-            Ok(res) => res,
-            Err(e) => {
-                crate::kprintln!("HKOS_WIN_CLR_FAILED path={} entry={:#x}", path, clr.entry_point_token);
-                return Err(e);
-            }
-        };
         let mut space = AddressSpace::new().ok_or(ENOMEM)?;
-        return match build(&mut space, path, image, &img, args) {
-            Ok((mut frame, st)) => {
+        return match build(&mut space, path, image, &img, args,cwd) {
+            Ok((mut frame, mut st)) => {
                 let name = path.rsplit('/').next().unwrap_or(path);
-                let exit_va = st.tbase + (st.cap as u64) * 16;
-                let teb = st.teb;
-                let p = process::register(ppid, name, space, process::default_handles());
+                frame.rip=st.tbase+(st.cap as u64)*16;
+                frame.rax=0;
+                let teb=st.teb;
+                st.managed_start=Some(ManagedStart{image:mem,header:clr,args:args.to_vec(),path:path.into()});
+                let p=process::register(ppid,name,space,process::default_handles());
                 p.set_windows_personality(st);
-                for line in &stdout_lines {
-                    crate::kprintln!("{}", line);
-                    let mut out = line.as_bytes().to_vec();
-                    out.push(b'\n');
-                    let _ = crate::linux::write_fd(&p, 1, &out);
-                }
-                frame.rip = exit_va;
-                frame.rax = (exit_code as u32) as u64;
-                crate::audit::log(&format!("exec windows clr pid={} parent={} path={}", p.pid, ppid, path));
-                crate::kprintln!("HKOS_WIN_CLR_EXEC pid={} path={} entry={:#x} exit={}", p.pid, path, clr.entry_point_token, exit_code);
+                crate::audit::log(&format!("exec windows clr pid={} parent={} path={}",p.pid,ppid,path));
                 if let Err(e) = process::add_windows_thread(&p, frame, teb) { process::discard_unstarted(&p); return Err(e); }
                 Ok(p.pid)
             }
@@ -637,7 +1028,7 @@ pub fn spawn(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Result<
         };
     }
     let mut space = AddressSpace::new().ok_or(ENOMEM)?;
-    match build(&mut space, path, image, &img, args) {
+    match build(&mut space, path, image, &img, args,cwd) {
         Ok((mut frame, st)) => {
             let name = path.rsplit('/').next().unwrap_or(path);
             let p = process::register(ppid, name, space, process::default_handles());
@@ -759,7 +1150,7 @@ fn resolve_delay_imports_static(
     }
 }
 
-fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, args: &[u8]) -> Result<(TrapFrame, State), i64> {
+fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, args: &[u8],initial_cwd:Option<&str>) -> Result<(TrapFrame, State), i64> {
     let size = hkos_kernel::linux_abi::align_up(img.size_of_image as u64);
     // Preferred base when it is a free user address, otherwise anywhere (needs relocations).
     let base = if crate::mm::is_user_range(img.image_base, size) && img.image_base + size < vmm::MMAP_BASE { img.image_base }
@@ -835,28 +1226,47 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
     tib[0x30..0x38].copy_from_slice(&teb.to_le_bytes());
     tib[0x58..0x60].copy_from_slice(&tls_array.to_le_bytes());
     tib[0x60..0x68].copy_from_slice(&peb.to_le_bytes());
-    if !space.copy_out(teb, &tib) || !space.copy_out(tls_array, &tls_data_addr.to_le_bytes()) || !space.copy_out(peb + 0x10, &base.to_le_bytes()) { return Err(ENOMEM); }
+    let proc_params = peb + 0x400;
+    let mut pp = [0u8; 0x100];
+    pp[0..4].copy_from_slice(&0x100u32.to_le_bytes());
+    pp[4..8].copy_from_slice(&0x100u32.to_le_bytes());
+    pp[8..12].copy_from_slice(&1u32.to_le_bytes()); // RTL_USER_PROC_PARAMS_NORMALIZED
+    pp[0x20..0x28].copy_from_slice(&fd2h(1).to_le_bytes());
+    pp[0x30..0x38].copy_from_slice(&fd2h(0).to_le_bytes());
+    pp[0x38..0x40].copy_from_slice(&fd2h(1).to_le_bytes());
+    pp[0x40..0x48].copy_from_slice(&fd2h(2).to_le_bytes());
+    let cmd_w_bytes = (blk.len().saturating_sub(cmd_w_off + 2)).min(0xFFFE) as u16;
+    pp[0x80..0x82].copy_from_slice(&cmd_w_bytes.to_le_bytes());
+    pp[0x82..0x84].copy_from_slice(&(cmd_w_bytes + 2).to_le_bytes());
+    pp[0x88..0x90].copy_from_slice(&(cbase + cmd_w_off as u64).to_le_bytes());
+    pp[0xC0..0xC4].copy_from_slice(&1u32.to_le_bytes()); // SW_SHOWNORMAL
+    if !space.copy_out(teb, &tib)
+        || !space.copy_out(tls_array, &tls_data_addr.to_le_bytes())
+        || !space.copy_out(peb + 0x10, &base.to_le_bytes())
+        || !space.copy_out(peb + 0x20, &proc_params.to_le_bytes())
+        || !space.copy_out(proc_params, &pp)
+    { return Err(ENOMEM); }
     // GUI programs get WinMain-style registers too (hInstance in rcx); console entry points ignore them.
     let mut f = sched::user_frame(base + img.entry_rva as u64, rsp, 0, 0); f.rcx = base;
     // Relative paths start in the user's folder (HKOS's native shell has no per-process current directory).
-    let cwd = String::from(if crate::fs::lookup("/home/user").is_ok() { "/home/user" } else { "/" });
-    let env = vec![("PATH".into(), "C:\\bin;C:\\usr\\bin".into()), ("USERPROFILE".into(), "C:\\home\\user".into()), ("HOMEDRIVE".into(), "C:".into()), ("HOMEPATH".into(), "\\home\\user".into()),
+    let cwd = String::from(initial_cwd.unwrap_or_else(||if crate::fs::lookup("/home/user").is_ok() { "/home/user" } else { "/" }));
+    let env = vec![("ProgramFiles".into(), PROGRAMS_DIR.into()), ("ProgramW6432".into(), PROGRAMS_DIR.into()), ("PATH".into(), "C:\\bin;C:\\usr\\bin".into()), ("USERPROFILE".into(), "C:\\home\\user".into()), ("HOMEDRIVE".into(), "C:".into()), ("HOMEPATH".into(), "\\home\\user".into()),
         ("TEMP".into(), "C:\\tmp".into()), ("TMP".into(), "C:\\tmp".into()), ("COMPUTERNAME".into(), "HKOS".into()), ("USERNAME".into(), "user".into()), ("OS".into(), "Windows_NT".into()),
         ("HKOS".into(), "1".into()), ("NUMBER_OF_PROCESSORS".into(), format!("{}", (crate::arch::percpu::ONLINE.load(core::sync::atomic::Ordering::Relaxed) as usize).max(1)))];
     let reg_keys = default_registry();
-    Ok((f, State { libraries: Vec::new(), loader_busy: false, loader_owner: None, critical_sections: BTreeMap::new(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, heap_next: 0, heap_end: 0,
+    Ok((f, State { managed_start:None, libraries: Vec::new(), loader_busy: false, loader_owner: None, critical_sections: BTreeMap::new(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, heap_next: 0, heap_end: 0,
         heap_live: BTreeMap::new(), heap_free: Vec::new(), virt: BTreeMap::new(), cwd, tbase, cap, conts: BTreeMap::new(), argv, env, module_path,
-        tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
+        tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gdip_images:BTreeMap::new(), accelerators:BTreeMap::new(), modifiers:0, dialogs:BTreeMap::new(), gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
-        reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000, reg_loaded: false,
+        image_lists:BTreeMap::new(), recent_docs: VecDeque::new(), reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000, reg_loaded: false,
         veh_handlers: Vec::new(), next_veh: 1, vch_handlers: Vec::new(), next_vch: 1,
         dyn_func_tables: Vec::new(), dyn_func_callbacks: Vec::new(),
         apcs: BTreeMap::new(), addr_waiters: BTreeMap::new(),
-        tls_callbacks, next_tls_index: 1, com_init: BTreeMap::new(),
+        tls_callbacks, next_tls_index: 1, drop_targets:BTreeMap::new(), com_init: BTreeMap::new(),
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
         hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1,
-        com_objects: BTreeMap::new(), com_vtables: [0; 11],
+        com_objects: BTreeMap::new(), com_vtables: [0; 18],
         wave_outs: BTreeMap::new(), next_wave_out: 0x6000_0000,
         gl_contexts: BTreeMap::new(), gl_current: BTreeMap::new(), next_gl_ctx: 0x7000_0000, gl_strings: BTreeMap::new(),
         iocps: BTreeMap::new(), iocp_assoc: BTreeMap::new(), next_iocp: 0x3000_0000,
@@ -873,7 +1283,9 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         net_handles: BTreeMap::new(), next_net_handle: 0xD000_0000,
         devinfos: BTreeSet::new(), next_devinfo: 0xE000_0000,
         avrt_handles: BTreeSet::new(), next_avrt: 0xE800_0000,
-        thread_locales: BTreeMap::new() }))
+        execution_state: BTreeMap::new(),
+        thread_locales: BTreeMap::new(),
+        fdi_contexts: BTreeMap::new(), next_fdi: 0xE900_0000 }))
 }
 
 /// Release compatibility TLS values when a kernel thread terminates.
@@ -895,6 +1307,7 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
         for (_, values) in s.fls.iter_mut().flatten() { values.remove(&tid); }
         s.com_init.remove(&tid);
         s.gl_current.remove(&tid);
+        s.execution_state.remove(&tid);
         s.thread_locales.remove(&tid);
         if let Some(fh) = s.thread_fiber.remove(&tid) { s.fibers.remove(&fh); }
         if s.loader_owner.is_some_and(|(t, _)| t == tid) {
@@ -942,11 +1355,29 @@ pub(crate) fn arg(p: &Process, f: &TrapFrame, i: u64) -> Result<u64, i64> {
 
 /// Windows path -> HKOS path: C:\ is the HKOS root (drive letters), / and \ both separate, relative = current directory.
 pub(crate) fn win_path(p: &Process, w: &str) -> String {
-    let s = w.replace('\\', "/");
-    let s = if s.len() >= 2 && s.as_bytes()[0].is_ascii_alphabetic() && s.as_bytes()[1] == b':' { if s.as_bytes()[0].eq_ignore_ascii_case(&b'c') { String::from(&s[2..]) } else { format!("/drives/{}{}", &s[..1].to_ascii_uppercase(), &s[2..]) } } else { s };
-    let s = if s.is_empty() { String::from("/") } else { s };
-    let full = if s.starts_with('/') { s } else { let c = with(p, |st| st.cwd.clone()); if c == "/" { format!("/{}", s) } else { format!("{}/{}", c, s) } };
-    normalize(&full)
+    let cwd=with(p,|st|st.cwd.clone());
+    resolve_app_path(&cwd,w)
+}
+
+fn resolve_app_path(cwd:&str,w:&str)->String {
+    let slash=w.replace('\\',"/");
+    let s=slash.strip_prefix("//?/").or_else(||slash.strip_prefix("/??/"))
+        .filter(|tail|tail.as_bytes().get(1..3)==Some(b":/")).unwrap_or(&slash);
+    let current=cwd.strip_prefix("/drives/").and_then(|v|v.split('/').next())
+        .filter(|v|v.len()==1 && v.as_bytes()[0].is_ascii_alphabetic()).unwrap_or("C");
+    let drive=s.as_bytes().first().filter(|c|c.is_ascii_alphabetic() && s.as_bytes().get(1)==Some(&b':'));
+    let (letter,tail)=match drive {
+        Some(c)=> (c.to_ascii_uppercase(),&s[2..]),
+        None if w.starts_with('\\') && !w.starts_with("\\\\")=>(current.as_bytes()[0].to_ascii_uppercase(),s),
+        None if s.starts_with('/')=>return normalize(s),
+        None=>(current.as_bytes()[0].to_ascii_uppercase(),s)
+    };
+    let root=if letter==b'C'{String::new()}else{format!("/drives/{}",letter as char)};
+    let base=if !tail.starts_with('/') && current.as_bytes()[0].eq_ignore_ascii_case(&letter) {
+        cwd.get(root.len()..).unwrap_or("")
+    }else{""};
+    let local=normalize(&format!("{}/{}",base,tail));
+    if root.is_empty(){local}else if local=="/"{root}else{format!("{}{}",root,local)}
 }
 fn normalize(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
@@ -974,7 +1405,9 @@ pub(crate) fn open_path(p: &Process, path: &str, write: bool, disposition: u64) 
         _ => return Ok(Err(ERROR_INVALID_PARAMETER)),
     }
     if exists && crate::fs::lookup(path).is_ok_and(|n| n.is_dir()) { return Ok(Err(ERROR_ACCESS_DENIED)); }
-    let f = match crate::fs::open_as(path, fl, p.uid, p.gid) { Ok(f) => f, Err(crate::fs::FsError::NotFound) => return Ok(Err(ERROR_PATH_NOT_FOUND)), Err(crate::fs::FsError::Exists) => return Ok(Err(ERROR_FILE_EXISTS)), Err(_) => return Ok(Err(ERROR_ACCESS_DENIED)) };
+    // Set the creation mode atomically. Existing files retain their permissions.
+    let mode=if path.starts_with("/home/user/Programs/") && path.to_ascii_lowercase().ends_with(".exe"){0o744}else{0o644};
+    let f = match crate::fs::open_as_mode(path, fl, p.uid, p.gid,mode) { Ok(f) => f, Err(crate::fs::FsError::NotFound) => return Ok(Err(ERROR_PATH_NOT_FOUND)), Err(crate::fs::FsError::Exists) => return Ok(Err(ERROR_FILE_EXISTS)), Err(_) => return Ok(Err(ERROR_ACCESS_DENIED)) };
     let rights = RIGHT_READ | if f.writable { RIGHT_WRITE } else { 0 } | process::RIGHT_DUP;
     Ok(Ok(p.handles.lock().insert(process::Handle { obj: Object::File(f), rights })?))
 }
@@ -1227,6 +1660,22 @@ fn encode_sid(auth: [u8; 6], subs: &[u32]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn parse_numeric_sid(text:&str)->Option<Vec<u8>> {
+    let mut fields=text.split('-');
+    if !fields.next()?.eq_ignore_ascii_case("S") || fields.next()? != "1"{return None}
+    let id=fields.next()?;
+    let authority=if let Some(hex)=id.strip_prefix("0x").or_else(||id.strip_prefix("0X")){
+        u64::from_str_radix(hex,16).ok()?
+    }else{id.parse::<u64>().ok()?};
+    if authority>>48!=0{return None}
+    let mut subs=Vec::new();
+    for field in fields {
+        if subs.len()==15 || !field.bytes().all(|b|b.is_ascii_digit()){return None}
+        subs.push(field.parse::<u32>().ok()?);
+    }
+    encode_sid(authority.to_be_bytes()[2..].try_into().ok()?,&subs)
+}
+
 fn sid_len_from_header(rev: u8, count: u8) -> Option<usize> {
     if rev == 1 && count <= 15 { Some(8 + 4 * count as usize) } else { None }
 }
@@ -1235,7 +1684,9 @@ fn read_guest_sid(p: &Process, ptr: u64) -> Result<Vec<u8>, u32> {
     if ptr == 0 { return Err(ERROR_INVALID_SID); }
     let hdr = copy_in(p, ptr, 2).map_err(|_| ERROR_INVALID_SID)?;
     let Some(len) = sid_len_from_header(hdr[0], hdr[1]) else { return Err(ERROR_INVALID_SID); };
-    copy_in(p, ptr, len as u64).map_err(|_| ERROR_INVALID_SID)
+    let sid=copy_in(p, ptr, len as u64).map_err(|_| ERROR_INVALID_SID)?;
+    if sid[..2]!=hdr[..] {return Err(ERROR_INVALID_SID)}
+    Ok(sid)
 }
 
 fn token_user_sid(uid: u32) -> Vec<u8> {
@@ -1352,6 +1803,8 @@ fn poll_wait_object(obj: &mut WaitObject, now_uptime_ms: u64) {
 fn try_acquire_wait_object(obj: &mut WaitObject, tid: u64, now_uptime_ms: u64) -> Option<u64> {
     poll_wait_object(obj, now_uptime_ms);
     match obj {
+        WaitObject::Directory(w) => w.signaled.then_some(0),
+        WaitObject::Child{code,..} => code.map(|_|0),
         WaitObject::Thread { code, .. } => code.map(|_| 0),
         WaitObject::Event { manual, signaled } => {
             if *signaled {
@@ -1464,7 +1917,9 @@ fn create_file(p: &Process, name: String, access: u64, share_mode: u64, disposit
             sched::set_win_last_error(if existed && (disposition == 2 || disposition == 4) { ERROR_ALREADY_EXISTS } else { 0 });
             Ok(fd2h(fd))
         }
-        Err(e) => fail(p, e, INVALID_HANDLE),
+        Err(e) => {
+            fail(p,e,INVALID_HANDLE)
+        }
     }
 }
 pub(crate) fn file_of(p: &Process, h: u64) -> Option<Arc<crate::fs::OpenFile>> {
@@ -1516,6 +1971,10 @@ pub(crate) fn run(p: &Arc<Process>, f: &mut TrapFrame, mut c: Cont) -> Result<u6
         if with(p, |s| s.conts.get(&tid).map_or(0, |v| v.len())) >= MAX_NEST { stop(p.clone(), "too many nested window or startup callbacks (recursion limit)") }
         let sp = (c.ret_rsp.checked_sub(0x80).ok_or(crate::syscall::EFAULT)? & !0xF).checked_sub(8).ok_or(crate::syscall::EFAULT)?;
         copy_out(p, sp, &callback_stub(p).to_le_bytes())?;
+        if let Finish::Subclass { id, data, .. } = &c.finish {
+            copy_out(p, sp+0x28, &id.to_le_bytes())?;
+            copy_out(p, sp+0x30, &data.to_le_bytes())?;
+        }
         f.rsp = sp; f.rip = proc; f.rcx = args[0]; f.rdx = args[1]; f.r8 = args[2]; f.r9 = args[3];
         with(p, |s| s.conts.entry(tid).or_default().push(c));
         return Ok(0);
@@ -1523,7 +1982,11 @@ pub(crate) fn run(p: &Arc<Process>, f: &mut TrapFrame, mut c: Cont) -> Result<u6
 }
 fn finish(p: &Arc<Process>, f: &mut TrapFrame, c: Cont) -> Result<u64, i64> {
     let v = match c.finish {
-        Finish::Last => c.last, Finish::Value(v) => v,
+        Finish::Dialog(h) => match crate::win_user::dialog::next(p,h) {
+            Ok(value)=>value,
+            Err(step)=>return run(p,f,Cont{ret_rsp:c.ret_rsp,steps:VecDeque::from([step]),finish:Finish::Dialog(h),last:0,stop_nonzero:false}),
+        },
+        Finish::Subclass { .. } | Finish::Last => c.last, Finish::Value(v) => v,
         Finish::Create(h) => crate::win_user::create_done(p, h, c.last),
         Finish::Destroy(list) => { crate::win_user::destroy_done(p, &list); 1 }
         Finish::Exit(code) => exit(p.clone(), code),
@@ -1652,13 +2115,14 @@ pub(crate) fn group(dll: &str) -> Option<&'static str> {
         "gdiplus" => "gdiplus",
         "imm32" => "imm32",
         "shlwapi" => "shlwapi",
+        "cabinet" => "cabinet",
         "msvcrt" | "ucrtbase" | "vcruntime140" | "msvcr100" | "msvcr120" => "msvcrt",
         _ => return resolve_apiset(d),
     })
 }
 pub(crate) fn implemented(group: &str, name: &str) -> bool { IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name) }
-fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, "iphlpapi" => 0x7FFC_0000_0000, "userenv" => 0x7FFD_0000_0000, "psapi" => 0x7FFE_0000_0000, "crypt32" => 0x7FFF_0000_0000, "dbghelp" => 0x7FE0_0000_0000, "secur32" => 0x7FE1_0000_0000, "dnsapi" => 0x7FE2_0000_0000, "dwmapi" => 0x7FE3_0000_0000, "uxtheme" => 0x7FE4_0000_0000, "winhttp" => 0x7FE5_0000_0000, "wininet" => 0x7FE6_0000_0000, "powrprof" => 0x7FE7_0000_0000, "hid" => 0x7FE8_0000_0000, "winspool" => 0x7FE9_0000_0000, "setupapi" => 0x7FEA_0000_0000, "wtsapi32" => 0x7FEB_0000_0000, "msimg32" => 0x7FEC_0000_0000, "avrt" => 0x7FED_0000_0000, "mscoree" => 0x7FEE_0000_0000, "comctl32" => 0x7FEF_0000_0000, "oleaut32" => 0x7FC0_0000_0000, "shell32" => 0x7FC1_0000_0000, "comdlg32" => 0x7FC2_0000_0000, "gdiplus" => 0x7FC3_0000_0000, "imm32" => 0x7FC4_0000_0000, "shlwapi" => 0x7FC5_0000_0000, _ => 0x7FF4_0000_0000 }) }
-fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", 0x7FFC_0000_0000 => "iphlpapi", 0x7FFD_0000_0000 => "userenv", 0x7FFE_0000_0000 => "psapi", 0x7FFF_0000_0000 => "crypt32", 0x7FE0_0000_0000 => "dbghelp", 0x7FE1_0000_0000 => "secur32", 0x7FE2_0000_0000 => "dnsapi", 0x7FE3_0000_0000 => "dwmapi", 0x7FE4_0000_0000 => "uxtheme", 0x7FE5_0000_0000 => "winhttp", 0x7FE6_0000_0000 => "wininet", 0x7FE7_0000_0000 => "powrprof", 0x7FE8_0000_0000 => "hid", 0x7FE9_0000_0000 => "winspool", 0x7FEA_0000_0000 => "setupapi", 0x7FEB_0000_0000 => "wtsapi32", 0x7FEC_0000_0000 => "msimg32", 0x7FED_0000_0000 => "avrt", 0x7FEE_0000_0000 => "mscoree", 0x7FEF_0000_0000 => "comctl32", 0x7FC0_0000_0000 => "oleaut32", 0x7FC1_0000_0000 => "shell32", 0x7FC2_0000_0000 => "comdlg32", 0x7FC3_0000_0000 => "gdiplus", 0x7FC4_0000_0000 => "imm32", 0x7FC5_0000_0000 => "shlwapi", _ => return None }) }
+fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, "iphlpapi" => 0x7FFC_0000_0000, "userenv" => 0x7FFD_0000_0000, "psapi" => 0x7FFE_0000_0000, "crypt32" => 0x7FFF_0000_0000, "dbghelp" => 0x7FE0_0000_0000, "secur32" => 0x7FE1_0000_0000, "dnsapi" => 0x7FE2_0000_0000, "dwmapi" => 0x7FE3_0000_0000, "uxtheme" => 0x7FE4_0000_0000, "winhttp" => 0x7FE5_0000_0000, "wininet" => 0x7FE6_0000_0000, "powrprof" => 0x7FE7_0000_0000, "hid" => 0x7FE8_0000_0000, "winspool" => 0x7FE9_0000_0000, "setupapi" => 0x7FEA_0000_0000, "wtsapi32" => 0x7FEB_0000_0000, "msimg32" => 0x7FEC_0000_0000, "avrt" => 0x7FED_0000_0000, "mscoree" => 0x7FEE_0000_0000, "comctl32" => 0x7FEF_0000_0000, "oleaut32" => 0x7FC0_0000_0000, "shell32" => 0x7FC1_0000_0000, "comdlg32" => 0x7FC2_0000_0000, "gdiplus" => 0x7FC3_0000_0000, "imm32" => 0x7FC4_0000_0000, "shlwapi" => 0x7FC5_0000_0000, "cabinet" => 0x7FC6_0000_0000, _ => 0x7FF4_0000_0000 }) }
+fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", 0x7FFC_0000_0000 => "iphlpapi", 0x7FFD_0000_0000 => "userenv", 0x7FFE_0000_0000 => "psapi", 0x7FFF_0000_0000 => "crypt32", 0x7FE0_0000_0000 => "dbghelp", 0x7FE1_0000_0000 => "secur32", 0x7FE2_0000_0000 => "dnsapi", 0x7FE3_0000_0000 => "dwmapi", 0x7FE4_0000_0000 => "uxtheme", 0x7FE5_0000_0000 => "winhttp", 0x7FE6_0000_0000 => "wininet", 0x7FE7_0000_0000 => "powrprof", 0x7FE8_0000_0000 => "hid", 0x7FE9_0000_0000 => "winspool", 0x7FEA_0000_0000 => "setupapi", 0x7FEB_0000_0000 => "wtsapi32", 0x7FEC_0000_0000 => "msimg32", 0x7FED_0000_0000 => "avrt", 0x7FEE_0000_0000 => "mscoree", 0x7FEF_0000_0000 => "comctl32", 0x7FC0_0000_0000 => "oleaut32", 0x7FC1_0000_0000 => "shell32", 0x7FC2_0000_0000 => "comdlg32", 0x7FC3_0000_0000 => "gdiplus", 0x7FC4_0000_0000 => "imm32", 0x7FC5_0000_0000 => "shlwapi", 0x7FC6_0000_0000 => "cabinet", _ => return None }) }
 fn dll_name(n: &str) -> String { let l = n.rsplit(['\\', '/']).next().unwrap_or(n).to_ascii_lowercase(); if l.contains('.') { l } else { format!("{}.dll", l) } }
 // Resolve already loaded modules without loading or searching the working directory.
 fn loaded_module(p: &Process, name: &str) -> Option<u64> {
@@ -1721,6 +2185,11 @@ fn resolve_proc_address(p: &Process, hmod: u64, sym: &Symbol, depth: usize) -> R
     if depth >= 16 { return Ok(None); }
     if let Some(g) = module_group(hmod) {
         return match sym {
+            Symbol::Ordinal(o @ 410..=413) if g=="comctl32" => {
+                let fname=["SetWindowSubclass","GetWindowSubclass","RemoveWindowSubclass","DefSubclassProc"][(*o-410) as usize];
+                let t=bind_dynamic(p,g,fname);
+                if t==0 {Err(ERROR_NOT_ENOUGH_MEMORY)} else {Ok(Some(t))}
+            }
             Symbol::Name(fname) if implemented(g, fname) => {
                 let t = bind_dynamic(p, g, fname);
                 if t == 0 { Err(ERROR_NOT_ENOUGH_MEMORY) } else { Ok(Some(t)) }
@@ -2075,6 +2544,28 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
     if f.rax & !0xFFFF != THUNK_MAGIC { return Err(-38); }
     let slot = f.rax & 0xFFFF;
     let a = [f.r10, f.rdx, f.r8, f.r9];
+    if slot==EXIT_SLOT {
+        // Run on the registered guest thread so modal input, credentials and lifetime
+        // belong to the child. Never hold the process state lock across managed calls.
+        let pending=with(&p,|s|s.managed_start.take().map(|start|(start,s.cwd.clone())));
+        if let Some((start,cwd))=pending {
+            crate::kprintln!("HKOS_WIN_CLR_START pid={} path={} entry={:#x}",p.pid,start.path,start.header.entry_point_token);
+            let code=match execute_clr_pe(&start.image,&start.header,&start.args,Some(&p),&cwd){
+                Ok((status,lines))=>{
+                    for line in lines {
+                        let mut out=line.into_bytes();
+                        out.push(10);
+                        let _=crate::linux::write_fd(&p,1,&out);
+                    }
+                    crate::kprintln!("HKOS_WIN_CLR_EXEC pid={} path={} entry={:#x} exit={}",p.pid,start.path,start.header.entry_point_token,status);
+                    status
+                }
+                Err(_)=>{crate::kprintln!("HKOS_WIN_CLR_FAILED path={}",start.path);126}
+            };
+            drop(start);
+            return crate::win_crt::exit_with_atexit(&p,f,code as u32 as i64)
+        }
+    }
     if slot == EXIT_SLOT { if with(&p, |s| s.worker_threads.contains_key(&sched::current_tid())) { drop(p); sched::exit_current(a[0] as u32 as i64); } return crate::win_crt::exit_with_atexit(&p, f, (a[0] & 0xffff_ffff) as i64); }
     if slot == CALLBACK_SLOT {
         let tid = sched::current_tid();
@@ -2131,22 +2622,26 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("msimg32") => msimg32(&p, f, &name, a),
         Some("avrt") => avrt(&p, f, &name, a),
         Some("mscoree") => mscoree(&p, f, &name, a),
-        Some("comctl32") => comctl32(&p, f, &name, a),
+        Some("comctl32") => comctl32(&p, f, match name.as_str() {
+            "#410"=>"SetWindowSubclass", "#411"=>"GetWindowSubclass",
+            "#412"=>"RemoveWindowSubclass", "#413"=>"DefSubclassProc", _=>&name,
+        }, a),
         Some("oleaut32") => oleaut32(&p, f, &name, a),
         Some("shell32") => shell32(&p, f, &name, a),
         Some("comdlg32") => comdlg32(&p, f, &name, a),
         Some("gdiplus") => gdiplus(&p, f, &name, a),
         Some("imm32") => imm32(&p, f, &name, a),
         Some("shlwapi") => shlwapi(&p, f, &name, a),
+        Some("cabinet") => cabinet(&p, f, &name, a),
         _ => None,
     };
     match r { Some(r) => r, None => unimplemented(p, &dll, &name) }
 }
 
-fn find_data(p: &Process, ptr: u64, name: &str, dir: bool, size: usize, wide: bool) -> Result<(), i64> {
+fn find_data(p: &Process, ptr: u64, name: &str, attrs: u32, size: usize, wide: bool) -> Result<(), i64> {
     // WIN32_FIND_DATA: attrs@0, 3 FILETIMEs@4, sizeHigh@28, sizeLow@32, reserved 2x u32, cFileName[260]@44, cAlternate[14].
     let mut b = vec![0u8; if wide { 44 + 520 + 28 } else { 44 + 260 + 14 + 2 }];
-    b[0..4].copy_from_slice(&(if dir { 0x10u32 } else { 0x80u32 }).to_le_bytes());
+    b[0..4].copy_from_slice(&attrs.to_le_bytes());
     b[28..32].copy_from_slice(&((size as u64 >> 32) as u32).to_le_bytes()); b[32..36].copy_from_slice(&(size as u32).to_le_bytes());
     if wide { for (i, u) in name.encode_utf16().take(259).enumerate() { b[44 + i * 2..46 + i * 2].copy_from_slice(&u.to_le_bytes()); } }
     else { for (i, c) in name.bytes().take(259).enumerate() { b[44 + i] = c; } }
@@ -2175,7 +2670,9 @@ fn file_attrs(path: &str, n: &crate::fs::Node) -> u32 {
     let mut attrs = if n.is_dir() { 0x10 } else { 0 };
     if n.readonly || (*n.mode.lock() & 0o222 == 0) { attrs |= 0x01; }
     let name = path.rsplit('/').next().unwrap_or("");
-    if name.starts_with('.') && name != "." && name != ".." { attrs |= 0x02; }
+    let dos=n.dos_attrs.load(core::sync::atomic::Ordering::Relaxed);
+    if dos!=0 {attrs|=dos & 0x2126;}
+    else if name.starts_with('.') && name != "." && name != ".." {attrs|=0x02;}
     if attrs == 0 { attrs = 0x80; }
     attrs
 }
@@ -2262,6 +2759,7 @@ fn reg_utf16_sz(s: &str) -> Vec<u8> {
     out
 }
 
+const PROGRAMS_DIR:&str=r"C:\home\user\Programs";
 fn default_registry() -> BTreeMap<String, RegKey> {
     let mut m = BTreeMap::new();
     let mut cv = BTreeMap::new();
@@ -2272,6 +2770,12 @@ fn default_registry() -> BTreeMap<String, RegKey> {
     cv.insert("currentmajorversionnumber".into(), RegValue { ty: 4, data: 10u32.to_le_bytes().to_vec() });
     cv.insert("currentminorversionnumber".into(), RegValue { ty: 4, data: 0u32.to_le_bytes().to_vec() });
     cv.insert("systemroot".into(), RegValue { ty: 1, data: reg_utf16_sz("C:\\Windows") });
+    let mut paths=BTreeMap::new();
+    for key in ["programfilesdir","programw6432dir"]{
+        paths.insert(String::from(key),RegValue{ty:1,data:reg_utf16_sz(PROGRAMS_DIR)});
+    }
+    m.insert(r"hklm\software\microsoft\windows".into(),RegKey{values:BTreeMap::new()});
+    m.insert(r"hklm\software\microsoft\windows\currentversion".into(),RegKey{values:paths});
     m.insert("hklm\\software\\microsoft\\windows nt\\currentversion".into(), RegKey { values: cv });
     m.insert("hklm\\software\\microsoft\\windows nt".into(), RegKey { values: BTreeMap::new() });
     m.insert("hklm\\software\\microsoft".into(), RegKey { values: BTreeMap::new() });
@@ -2881,6 +3385,22 @@ fn drain_apcs(p: &Arc<Process>, f: &mut TrapFrame) -> Result<Option<u64>, i64> {
 
 fn raise_exception(p: &Arc<Process>, f: &mut TrapFrame, a: [u64; 4]) -> Result<u64, i64> {
     let code = a[0] as u32;
+    // MSVC delay-load exceptions include a pointer to a guest DelayLoadInfo.
+    // Log only bounded printable module and import names for missing exports.
+    if code == 0xc06d007f && a[2] == 1 {
+        let detail = (|| -> Option<(String,String)> {
+            let info=get64(p,a[3]).ok()?;
+            if get32(p,info).ok()? < 64 || get32(p,info.checked_add(32)?).ok()? != 1 {return None}
+            let read=|off| {
+                let ptr=get64(p,info.checked_add(off)?).ok()?;
+                let units=read_units(p,ptr,false,128).ok()?;
+                if !units.iter().all(|c| (32..=126).contains(c)) {return None}
+                Some(String::from_utf16_lossy(&units))
+            };
+            Some((read(24)?,read(40)?))
+        })();
+        if let Some((dll,sym))=detail{crate::kprintln!("HKOS_WIN_DELAY_MISSING pid={} {}!{}",p.pid,dll,sym);}
+    }
     let (handlers, uf) = with(p, |s| (
         s.veh_handlers.iter().map(|&(_, addr)| addr).collect::<Vec<u64>>(),
         s.unhandled_filter,
@@ -3159,6 +3679,8 @@ fn nt_object_type_name(p: &Process, h: u64) -> Option<&'static str> {
                 WaitObject::Mutex { .. } => "Mutant",
                 WaitObject::Semaphore { .. } => "Semaphore",
                 WaitObject::Thread { .. } => "Thread",
+                WaitObject::Directory(_) => "File",
+                WaitObject::Child{..} => "Process",
                 WaitObject::Timer { .. } => "Timer",
             });
         }
@@ -3281,6 +3803,7 @@ fn wait_single_object(p: &Arc<Process>, f: &mut TrapFrame, handle: u64, ms: u32,
         let tid = sched::current_tid();
         loop {
             let now = crate::time::uptime_ms();
+            let _=refresh_wait_source(p,handle,false);
             let ready = with(p, |s| s.events.get(&handle).map(|e| {
                 let mut e = e.lock();
                 try_acquire_wait_object(&mut *e, tid, now)
@@ -3357,6 +3880,8 @@ const IID_IDXGIADAPTER: [u8; 16] = [0xE1, 0xE7, 0x11, 0x24, 0xAC, 0x12, 0xCF, 0x
 const IID_IDXGIADAPTER1: [u8; 16] = [0x61, 0x8F, 0x03, 0x29, 0x39, 0x38, 0x26, 0x46, 0x91, 0xFD, 0x08, 0x68, 0x79, 0x01, 0x1A, 0x05];
 const IID_ID3D11DEVICE: [u8; 16] = [0xDB, 0x6D, 0x6F, 0xDB, 0x77, 0xAC, 0x88, 0x4E, 0x82, 0x53, 0x81, 0x9D, 0xF9, 0xBB, 0xF1, 0x40];
 const IID_ID3D11DEVICECONTEXT: [u8; 16] = [0x6C, 0xA9, 0xBF, 0xC0, 0x89, 0xE0, 0xFB, 0x44, 0x8E, 0xAF, 0x26, 0xF8, 0x79, 0x61, 0x90, 0xDA];
+const IID_TEXTURE:[u8;16]=[0xf2,0xaa,0x15,0x6f,8,0xd2,0x89,0x4e,0x9a,0xb4,0x48,0x95,0x35,0xd3,0x4f,0x9c];
+const IID_RTV:[u8;16]=[0x67,0xa0,0xdb,0xdf,0x8d,0x0b,0x65,0x48,0x87,0x5b,0xd7,0xb4,0x51,0x6c,0xc1,0x64];
 const IID_IDXGISWAPCHAIN: [u8; 16] = [0xA0, 0x36, 0x0D, 0x31, 0xE7, 0xD2, 0x0A, 0x4C, 0xAA, 0x04, 0x6A, 0x9D, 0x23, 0xB8, 0x88, 0x6A];
 const IID_IMALLOC: [u8; 16] = [0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
 
@@ -3369,10 +3894,17 @@ fn com_supports_iid(kind: ComVtableKind, iid: &[u8; 16]) -> bool {
         ComVtableKind::Stream => *iid == IID_ISTREAM || *iid == IID_ISEQUENTIALSTREAM,
         ComVtableKind::PersistFile => *iid == IID_IPERSISTFILE || *iid == IID_IPERSIST,
         ComVtableKind::DxgiFactory => *iid == IID_IDXGIFACTORY || *iid == IID_IDXGIFACTORY1,
+        ComVtableKind::VertexShader => *iid==[0x64,0x1d,0x30,0x3b,0x78,0xd6,0x89,0x42,0x88,0x97,0x22,0xf8,0x92,0x8b,0x72,0xf3],
+        ComVtableKind::PixelShader => *iid==[0x0d,0xe4,0x82,0xea,0xdc,0x51,0x33,0x4f,0x93,0xd4,0xdb,0x7c,0x91,0x25,0xae,0x8c],
+        ComVtableKind::InputLayout => *iid==[0xdc,0x9d,0x81,0xe4,0xf0,0x4c,0x25,0x40,0xbd,0x26,0x5d,0xe8,0x2a,0x3e,0x07,0xb7],
+        ComVtableKind::VertexBuffer => *iid==[0x85,0x0b,0x57,0x48,0xee,0xd1,0xcd,0x4f,0xa2,0x50,0xeb,0x35,7,0x22,0xb0,0x37],
+        ComVtableKind::DxgiOutput => *iid == [0xdb,0xee,0x02,0xae,0x35,0xc7,0x90,0x46,0x8d,0x52,0x5a,0x8d,0xc2,2,0x13,0xaa],
         ComVtableKind::DxgiAdapter => *iid == IID_IDXGIADAPTER || *iid == IID_IDXGIADAPTER1,
         ComVtableKind::D3d11Device => *iid == IID_ID3D11DEVICE,
         ComVtableKind::D3d11DeviceContext => *iid == IID_ID3D11DEVICECONTEXT,
         ComVtableKind::DxgiSwapChain => *iid == IID_IDXGISWAPCHAIN,
+        ComVtableKind::Texture2D => *iid==IID_TEXTURE,
+        ComVtableKind::RenderView => *iid==IID_RTV,
         ComVtableKind::Malloc => *iid == IID_IMALLOC,
     }
 }
@@ -3448,6 +3980,14 @@ fn ensure_com_vtable(p: &Process, kind: ComVtableKind) -> Result<u64, i64> {
             "IDXGIFactory_CreateSoftwareAdapter",
             "IDXGIFactory1_EnumAdapters1", "IDXGIFactory1_IsCurrent",
         ],
+        ComVtableKind::DxgiOutput => &[
+            "IUnknown_QueryInterface","IUnknown_AddRef","IUnknown_Release",
+            "IDXGIObject_SetPrivateData","IDXGIObject_SetPrivateDataInterface",
+            "IDXGIObject_GetPrivateData","IDXGIObject_GetParent",
+            "IDXGIOutput_GetDesc","IDXGIOutput_GetDisplayModeList","IDXGIOutput_FindClosestMatchingMode",
+            "Output_Unsupported","Output_Unsupported","Output_Unsupported","Output_Unsupported",
+            "Output_Unsupported","Output_Unsupported","Output_Unsupported","Output_Unsupported","Output_Unsupported",
+        ],
         ComVtableKind::DxgiAdapter => &[
             "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
             "IDXGIObject_SetPrivateData", "IDXGIObject_SetPrivateDataInterface",
@@ -3459,9 +3999,9 @@ fn ensure_com_vtable(p: &Process, kind: ComVtableKind) -> Result<u64, i64> {
             "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
             "ID3D11Device_CreateBuffer", "ID3D11Device_Stub", "ID3D11Device_CreateTexture2D",
             "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
-            "ID3D11Device_CreateRenderTargetView", "ID3D11Device_Stub", "ID3D11Device_Stub",
-            "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
-            "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_CreateRenderTargetView", "ID3D11Device_Stub", "ID3D11Device_CreateInputLayout",
+            "ID3D11Device_CreateVertexShader", "ID3D11Device_Stub", "ID3D11Device_Stub",
+            "ID3D11Device_CreatePixelShader", "ID3D11Device_Stub", "ID3D11Device_Stub",
             "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
             "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
             "ID3D11Device_Stub", "ID3D11Device_Stub", "ID3D11Device_Stub",
@@ -3475,17 +4015,17 @@ fn ensure_com_vtable(p: &Process, kind: ComVtableKind) -> Result<u64, i64> {
         ComVtableKind::D3d11DeviceContext => &[
             "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
             "ID3D11DeviceContext_GetDevice", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
-            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
-            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Draw", "ID3D11DeviceContext_Stub",
-            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_IASetVertexBuffers",
-            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
-            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_PSSetShader", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_VSSetShader", "ID3D11DeviceContext_DrawIndexed", "ID3D11DeviceContext_Draw", "ID3D11DeviceContext_Map",
+            "ID3D11DeviceContext_Unmap", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_IASetInputLayout", "ID3D11DeviceContext_IASetVertexBuffers",
+            "ID3D11DeviceContext_IASetIndexBuffer", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_IASetPrimitiveTopology", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
             "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
             "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_OMSetRenderTargets", "ID3D11DeviceContext_Stub",
             "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
             "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
             "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_RSSetViewports", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
-            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_ClearRenderTargetView",
+            "ID3D11DeviceContext_CopyResource", "ID3D11DeviceContext_UpdateSubresource", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_ClearRenderTargetView",
             "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
             "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
             "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
@@ -3500,7 +4040,7 @@ fn ensure_com_vtable(p: &Process, kind: ComVtableKind) -> Result<u64, i64> {
             "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
             "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
             "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
-            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub",
+            "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_Stub", "ID3D11DeviceContext_ClearState",
             "ID3D11DeviceContext_Flush",
         ],
         ComVtableKind::DxgiSwapChain => &[
@@ -3513,6 +4053,20 @@ fn ensure_com_vtable(p: &Process, kind: ComVtableKind) -> Result<u64, i64> {
             "IDXGISwapChain_GetContainingOutput", "IDXGISwapChain_GetFrameStatistics",
             "IDXGISwapChain_GetLastPresentCount",
         ],
+        ComVtableKind::VertexShader | ComVtableKind::PixelShader | ComVtableKind::InputLayout => &[
+            "IUnknown_QueryInterface","IUnknown_AddRef","IUnknown_Release","ID3D11InputLayout_GetDevice",
+            "Resource_Unsupported","Resource_Unsupported","Resource_Unsupported"],
+        ComVtableKind::VertexBuffer => &[
+            "IUnknown_QueryInterface","IUnknown_AddRef","IUnknown_Release","ID3D11Buffer_GetDevice",
+            "Resource_Unsupported","Resource_Unsupported","Resource_Unsupported","ID3D11Buffer_GetType",
+            "Resource_Unsupported","Resource_Unsupported","ID3D11Buffer_GetDesc"],
+        ComVtableKind::Texture2D => &[
+            "IUnknown_QueryInterface","IUnknown_AddRef","IUnknown_Release","ID3D11Resource_GetDevice",
+            "Resource_Unsupported","Resource_Unsupported","Resource_Unsupported","ID3D11Resource_GetType",
+            "Resource_Unsupported","Resource_Unsupported","ID3D11Texture2D_GetDesc"],
+        ComVtableKind::RenderView => &[
+            "IUnknown_QueryInterface","IUnknown_AddRef","IUnknown_Release","ID3D11Resource_GetDevice",
+            "Resource_Unsupported","Resource_Unsupported","Resource_Unsupported","ID3D11View_GetResource","ID3D11View_GetDesc"],
         ComVtableKind::Malloc => &[
             "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
             "IMalloc_Alloc", "IMalloc_Realloc", "IMalloc_Free",
@@ -3542,9 +4096,14 @@ fn alloc_com_object(p: &Process, kind: ComObjectKind) -> Result<u64, i64> {
         ComObjectKind::PersistFile { .. } => ComVtableKind::PersistFile,
         ComObjectKind::DxgiFactory => ComVtableKind::DxgiFactory,
         ComObjectKind::DxgiAdapter => ComVtableKind::DxgiAdapter,
+        ComObjectKind::DxgiOutput => ComVtableKind::DxgiOutput,
+        ComObjectKind::VertexBuffer{..} => ComVtableKind::VertexBuffer,
+        ComObjectKind::InputLayout{..} => ComVtableKind::InputLayout,
+        ComObjectKind::Shader{pixel,..}=>if *pixel {ComVtableKind::PixelShader}else{ComVtableKind::VertexShader},
         ComObjectKind::D3d11Device { .. } => ComVtableKind::D3d11Device,
         ComObjectKind::D3d11DeviceContext { .. } => ComVtableKind::D3d11DeviceContext,
         ComObjectKind::DxgiSwapChain { .. } => ComVtableKind::DxgiSwapChain,
+        ComObjectKind::BackBuffer{view,..}=>if *view{ComVtableKind::RenderView}else{ComVtableKind::Texture2D},
         ComObjectKind::Malloc => ComVtableKind::Malloc,
     };
     let vtbl = ensure_com_vtable(p, vt_kind)?;
@@ -3556,6 +4115,11 @@ fn alloc_com_object(p: &Process, kind: ComObjectKind) -> Result<u64, i64> {
     }
     with(p, |s| s.com_objects.insert(obj_ptr, ComObject { ref_count: 1, kind }));
     Ok(obj_ptr)
+}
+
+pub(crate) fn dxgi_fullscreen(s:&State, window:u64)->bool {
+    s.com_objects.values().any(|o| matches!(&o.kind,
+        ComObjectKind::DxgiSwapChain{hwnd,fullscreen:true,..} if *hwnd==window))
 }
 
 fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4]) -> Result<u64, i64> {
@@ -3577,9 +4141,14 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
                     ComObjectKind::PersistFile { .. } => ComVtableKind::PersistFile,
         ComObjectKind::DxgiFactory => ComVtableKind::DxgiFactory,
         ComObjectKind::DxgiAdapter => ComVtableKind::DxgiAdapter,
+        ComObjectKind::DxgiOutput => ComVtableKind::DxgiOutput,
+        ComObjectKind::VertexBuffer{..} => ComVtableKind::VertexBuffer,
+        ComObjectKind::InputLayout{..} => ComVtableKind::InputLayout,
+        ComObjectKind::Shader{pixel,..}=>if *pixel {ComVtableKind::PixelShader}else{ComVtableKind::VertexShader},
         ComObjectKind::D3d11Device { .. } => ComVtableKind::D3d11Device,
         ComObjectKind::D3d11DeviceContext { .. } => ComVtableKind::D3d11DeviceContext,
         ComObjectKind::DxgiSwapChain { .. } => ComVtableKind::DxgiSwapChain,
+        ComObjectKind::BackBuffer{view,..}=>if *view{ComVtableKind::RenderView}else{ComVtableKind::Texture2D},
         ComObjectKind::Malloc => ComVtableKind::Malloc,
                 };
                 if com_supports_iid(vt_kind, &iid) {
@@ -3596,20 +4165,23 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
             Ok(rc as u64)
         }
         "IUnknown_Release" => {
-            let (rc, free_hg) = with(p, |s| {
-                let Some(obj) = s.com_objects.get_mut(&this) else { return (0, 0); };
+            let (rc, free_hg, restore) = with(p, |s| {
+                let Some(obj) = s.com_objects.get_mut(&this) else { return (0, 0, false); };
                 obj.ref_count = obj.ref_count.saturating_sub(1);
                 if obj.ref_count == 0 {
+                    let restore=matches!(&obj.kind,ComObjectKind::DxgiSwapChain{fullscreen:true,..});
                     let removed = s.com_objects.remove(&this);
                     let hg = match removed.map(|o| o.kind) {
                         Some(ComObjectKind::Stream { hglobal, delete_on_release: true, .. }) => hglobal,
+                        Some(ComObjectKind::VertexBuffer{bytes,..}) => core::mem::take(&mut bytes.lock().mapped),
                         _ => 0,
                     };
-                    (0, hg)
+                    (0, hg, restore)
                 } else {
-                    (obj.ref_count, 0)
+                    (obj.ref_count, 0, false)
                 }
             });
+            if restore {crate::win_user::publish(p)}
             if rc == 0 {
                 heap_free(p, this);
                 if free_hg != 0 { heap_free(p, free_hg); }
@@ -3904,22 +4476,17 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
             let (w, h) = if p_desc != 0 {
                 (get32(p, p_desc)?.clamp(1, 4096), get32(p, p_desc + 4)?.clamp(1, 4096))
             } else { (640, 480) };
-            let existing = with(p, |s| match s.com_objects.get(&dev_ptr).map(|o| &o.kind) {
-                Some(ComObjectKind::D3d11Device { adapter, .. }) => Some(adapter.clone()),
-                _ => None,
-            });
-            let adapter = match existing {
-                Some(ad) => ad,
-                None => {
-                    let ad = hkos_kernel::vulkan_icd::DxgiD3dAdapter::new(
-                        w, h,
-                        hkos_kernel::vulkan_icd::VkFormat::R8G8B8A8Unorm,
-                        hkos_kernel::vulkan_icd::D3dFeatureLevel::Level11_0,
-                    ).map_err(|_| ENOMEM)?;
-                    Arc::new(crate::sync::SpinLock::new(ad))
-                }
-            };
-            let sc = alloc_com_object(p, ComObjectKind::DxgiSwapChain { adapter, device_ptr: dev_ptr, width: w, height: h })?;
+            if !with(p,|s|matches!(s.com_objects.get(&dev_ptr).map(|o|&o.kind),Some(ComObjectKind::D3d11Device{..}))){
+                return Ok(E_INVALIDARG as u64)
+            }
+            if p_desc==0 || get32(p,p_desc+16)?!=28 || get32(p,p_desc+28)?!=1{return Ok(E_INVALIDARG as u64)}
+            // Independent swapchain images; a second window must not alias the first.
+            let ad=hkos_kernel::vulkan_icd::DxgiD3dAdapter::new(w,h,
+                hkos_kernel::vulkan_icd::VkFormat::R8G8B8A8Unorm,
+                hkos_kernel::vulkan_icd::D3dFeatureLevel::Level11_0).map_err(|_|ENOMEM)?;
+            let adapter=Arc::new(crate::sync::SpinLock::new(ad));
+            let hwnd=if p_desc!=0{get64(p,p_desc.checked_add(48).ok_or(crate::syscall::EFAULT)?)?}else{0};
+            let sc = alloc_com_object(p, ComObjectKind::DxgiSwapChain { hwnd,presents:0,fullscreen:false,adapter, device_ptr: dev_ptr, width: w, height: h })?;
             put64(p, pp_sc, sc)?;
             Ok(0)
         }
@@ -3929,7 +4496,57 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
             put64(p, a[2], obj)?;
             Ok(0)
         }
-        "IDXGIAdapter_EnumOutputs" => Ok(0x887A_0002), // DXGI_ERROR_NOT_FOUND
+        "IDXGIAdapter_EnumOutputs" | "IDXGISwapChain_GetContainingOutput" => {
+            let enumerate=name=="IDXGIAdapter_EnumOutputs";
+            let out=if enumerate {a[2]} else {a[1]};
+            if out==0 {return Ok(E_INVALIDARG as u64)}
+            put64(p,out,0)?;
+            if enumerate && a[1] as u32 != 0 {return Ok(0x887a0002)}
+            put64(p,out,alloc_com_object(p,ComObjectKind::DxgiOutput)?)?;
+            Ok(0)
+        }
+        "IDXGIOutput_GetDesc" => {
+            if a[1]==0 {return Ok(E_INVALIDARG as u64)}
+            let (w,h)=crate::ui::fb::size().unwrap_or((1024,768));
+            let mut desc=[0u8;96];
+            for (dst,ch) in desc.chunks_exact_mut(2).zip(r"\\.\DISPLAY1".encode_utf16()) {
+                dst.copy_from_slice(&ch.to_le_bytes());
+            }
+            desc[72..76].copy_from_slice(&(w as u32).to_le_bytes());
+            desc[76..80].copy_from_slice(&(h as u32).to_le_bytes());
+            desc[80]=1; // AttachedToDesktop
+            desc[84]=1; // identity rotation
+            desc[88]=1; // primary monitor
+            copy_out(p,a[1],&desc)?;
+            Ok(0)
+        }
+        "IDXGIOutput_GetDisplayModeList" | "IDXGIOutput_FindClosestMatchingMode" => {
+            let list=name=="IDXGIOutput_GetDisplayModeList";
+            let dest=if list {
+                if a[3]==0 {return Ok(E_INVALIDARG as u64)}
+                let out=arg(p,f,4)?;
+                if a[1] as u32!=28 {put32(p,a[3],0)?;return Ok(0)}
+                let short=out!=0 && get32(p,a[3])?==0;
+                put32(p,a[3],1)?;
+                if short {return Ok(0x887a0003)}
+                if out==0 {return Ok(0)}
+                out
+            } else {
+                if a[1]==0 || a[2]==0 {return Ok(E_INVALIDARG as u64)}
+                let format=get32(p,a[1].checked_add(16).ok_or(crate::syscall::EFAULT)?)?;
+                if format!=28 && !(format==0 && a[3]!=0) {return Ok(0x887a0002)}
+                a[2]
+            };
+            let (w,h)=crate::ui::fb::size().unwrap_or((1024,768));
+            let mut mode=[0u8;28];
+            mode[..4].copy_from_slice(&(w as u32).to_le_bytes());
+            mode[4..8].copy_from_slice(&(h as u32).to_le_bytes());
+            mode[12]=1; // refresh rate unspecified
+            mode[16]=28;
+            copy_out(p,dest,&mode)?;
+            Ok(0)
+        }
+        "Output_Unsupported"=>Ok(E_NOTIMPL as u64),
         "IDXGIAdapter_GetDesc" | "IDXGIAdapter1_GetDesc1" => {
             if a[1] == 0 { return Ok(E_INVALIDARG as u64); }
             let desc = dxgi_adapter_desc_bytes(name == "IDXGIAdapter1_GetDesc1");
@@ -3964,7 +4581,126 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
             put64(p, a[1], ctx)?;
             Ok(0)
         }
-        "ID3D11Device_CreateBuffer" | "ID3D11Device_CreateTexture2D" | "ID3D11Device_CreateRenderTargetView"
+        "Resource_Unsupported"=>Ok(E_NOTIMPL as u64),
+        "IDXGISwapChain_GetBuffer" | "ID3D11Device_CreateRenderTargetView"=>{
+            if a[3]==0{return Ok(E_POINTER as u64)}
+            put64(p,a[3],0)?;
+            let view=name=="ID3D11Device_CreateRenderTargetView";
+            if !view {
+                if a[1] as u32!=0 || a[2]==0{return Ok(E_INVALIDARG as u64)}
+                if copy_in(p,a[2],16)?.as_slice()!=IID_TEXTURE{return Ok(E_NOINTERFACE as u64)}
+            }else if a[2]!=0{return Ok(E_NOTIMPL as u64)}
+            let source=with(p,|s|match &s.com_objects.get(&(if view{a[1]}else{this}))?.kind{
+                ComObjectKind::DxgiSwapChain{adapter,device_ptr,..} if !view=>Some((*device_ptr,adapter.clone())),
+                ComObjectKind::BackBuffer{adapter,device,view:false} if view && this==*device=>Some((*device,adapter.clone())),
+                _=>None,
+            });
+            let Some((device,adapter))=source else{return Ok(E_INVALIDARG as u64)};
+            let obj=alloc_com_object(p,ComObjectKind::BackBuffer{device,adapter,view})?;
+            put64(p,a[3],obj)?;Ok(0)
+        }
+        "ID3D11Resource_GetDevice"|"ID3D11Resource_GetType"|"ID3D11Texture2D_GetDesc"|"ID3D11View_GetDesc"|"ID3D11View_GetResource"=>{
+            let Some((device,adapter))=with(p,|s|match &s.com_objects.get(&this)?.kind{
+                ComObjectKind::BackBuffer{device,adapter,..}=>Some((*device,adapter.clone())),_=>None,
+            })else{return Ok(E_INVALIDARG as u64)};
+            match name{
+                "ID3D11Resource_GetDevice"=>{
+                    let dev=with(p,|s|s.com_objects.get_mut(&device).map(|o|{o.ref_count=o.ref_count.saturating_add(1);device}).unwrap_or(0));
+                    put64(p,a[1],dev)?;
+                }
+                "ID3D11Resource_GetType"=>put32(p,a[1],3)?,
+                "ID3D11View_GetResource"=>put64(p,a[1],alloc_com_object(p,ComObjectKind::BackBuffer{device,adapter,view:false})?)?,
+                _=>{
+                    let (w,h)={let ad=adapter.lock();(ad.width,ad.height)};
+                    let fields=if name=="ID3D11Texture2D_GetDesc"{vec![w,h,1,1,28,1,0,0,32,0,0]}else{vec![28u32,4,0,0,0]};
+                    let bytes:Vec<u8>=fields.iter().flat_map(|x|x.to_le_bytes()).collect();
+                    copy_out(p,a[1],&bytes)?;
+                }
+            }
+            Ok(0)
+        }
+        "ID3D11InputLayout_GetDevice" => {
+            let device=with(p,|s|{
+                let (ComObjectKind::InputLayout{device,..}|ComObjectKind::Shader{device,..})=&s.com_objects.get(&this)?.kind else{return None};
+                let id=*device;
+                let obj=s.com_objects.get_mut(&id)?;
+                obj.ref_count=obj.ref_count.saturating_add(1);
+                Some(id)
+            });
+            put64(p,a[1],device.unwrap_or(0))?;
+            Ok(0)
+        }
+        "ID3D11Device_CreateVertexShader" | "ID3D11Device_CreatePixelShader" => {
+            let out=arg(p,f,4)?;
+            if out!=0 {put64(p,out,0)?}
+            if a[3]!=0 {return Ok(E_NOTIMPL as u64)}
+            if a[1]==0 || !(32..=1048576).contains(&a[2]) {return Ok(E_INVALIDARG as u64)}
+            let pixel=name=="ID3D11Device_CreatePixelShader";
+            let code=copy_in(p,a[1],a[2])?;
+            let Some(program)=hkos_kernel::vulkan_icd::DxbcProgram::decode(&code,pixel) else{return Ok(E_INVALIDARG as u64)};
+            if out==0{return Ok(1)}
+            let handle=alloc_com_object(p,ComObjectKind::Shader{device:this,pixel,program:Arc::new(program)})?;
+            put64(p,out,handle)?;
+            Ok(0)
+        }
+        "ID3D11Device_CreateInputLayout" => {
+            let size=arg(p,f,4)?;
+            let out=arg(p,f,5)?;
+            if out!=0 {put64(p,out,0)?}
+            if a[1]==0 || a[2] as u32!=2 || a[3]==0 || !(32..=1048576).contains(&size) {return Ok(E_INVALIDARG as u64)}
+            let raw=copy_in(p,a[1],64)?;
+            let mut elems=[(false,0,0);2];
+            for (dst,e) in elems.iter_mut().zip(raw.chunks_exact(32)) {
+                let field=|i:usize|u32::from_le_bytes(e[i..i+4].try_into().unwrap());
+                if field(8)!=0 || field(16)!=0 || field(24)!=0 || field(28)!=0 {return Ok(E_NOTIMPL as u64)}
+                let ptr=u64::from_le_bytes(e[..8].try_into().unwrap());
+                if ptr==0 {return Ok(E_INVALIDARG as u64)}
+                let semantic=cstr(p,ptr,false)?;
+                let position=semantic.eq_ignore_ascii_case("POSITION");
+                if !position && !semantic.eq_ignore_ascii_case("COLOR"){return Ok(E_NOTIMPL as u64)}
+                *dst=(position,field(12),field(20));
+            }
+            let blob=copy_in(p,a[3],size)?;
+            let Some(layout)=hkos_kernel::vulkan_icd::PositionColorLayout::from_dxbc(&blob,elems) else{return Ok(E_INVALIDARG as u64)};
+            if out==0{return Ok(1)}
+            let handle=alloc_com_object(p,ComObjectKind::InputLayout{device:this,layout})?;
+            put64(p,out,handle)?;
+            Ok(0)
+        }
+        "ID3D11Device_CreateBuffer" => {
+            if a[3]!=0 {put64(p,a[3],0)?}
+            if a[1]==0 {return Ok(E_INVALIDARG as u64)}
+            let desc:[u8;24]=copy_in(p,a[1],24)?.try_into().unwrap();
+            let word=|i:usize|u32::from_le_bytes(desc[i..i+4].try_into().unwrap());
+            let size=word(0);
+            let src=if a[2]==0 {0}else{get64(p,a[2])?};
+            if size==0 || size>16*1024*1024 || (src==0 && (word(4)==1 || a[2]!=0)) {
+                return Ok(E_INVALIDARG as u64)
+            }
+            if !matches!((word(4),word(12)),(0|1,0)|(2,0x10000)) ||
+                !matches!(word(8),1|2) || word(16)!=0 {return Ok(E_NOTIMPL as u64)}
+            if a[3]==0 {return Ok(1)}
+            let initial=if src==0 {vec![0u8;size as usize]}else{copy_in(p,src,size as u64)?};
+            let bytes=Arc::new(crate::sync::SpinLock::new(BufferStorage{data:Arc::new(initial),mapped:0}));
+            let buffer=alloc_com_object(p,ComObjectKind::VertexBuffer{device:this,bytes,desc})?;
+            put64(p,a[3],buffer)?;
+            Ok(0)
+        }
+        "ID3D11Buffer_GetDesc" | "ID3D11Buffer_GetDevice" | "ID3D11Buffer_GetType" => {
+            let Some((device,desc))=with(p,|s|match &s.com_objects.get(&this)?.kind{
+                ComObjectKind::VertexBuffer{device,desc,..}=>Some((*device,*desc)),_=>None
+            }) else{return Ok(E_INVALIDARG as u64)};
+            match name {
+                "ID3D11Buffer_GetDesc"=>copy_out(p,a[1],&desc)?,
+                "ID3D11Buffer_GetType"=>put32(p,a[1],1)?,
+                _=>{
+                    let dev=with(p,|s|s.com_objects.get_mut(&device).map(|o|{o.ref_count=o.ref_count.saturating_add(1);device}).unwrap_or(0));
+                    put64(p,a[1],dev)?;
+                }
+            }
+            Ok(0)
+        }
+        "ID3D11Device_CreateTexture2D"
         | "ID3D11Device_GetCreationFlags" | "ID3D11Device_GetDeviceRemovedReason" | "ID3D11Device_Stub" => Ok(0),
         "ID3D11DeviceContext_GetDevice" => {
             if a[1] == 0 { return Ok(E_INVALIDARG as u64); }
@@ -3983,58 +4719,252 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
             put64(p, a[1], dev)?;
             Ok(0)
         }
+        "ID3D11DeviceContext_Map" | "ID3D11DeviceContext_Unmap" |
+        "ID3D11DeviceContext_CopyResource" | "ID3D11DeviceContext_UpdateSubresource" |
         "ID3D11DeviceContext_ClearRenderTargetView" => {
-            let mut rgba = [0.0f32; 4];
-            if a[2] != 0 {
-                let raw = copy_in(p, a[2], 16)?;
-                for i in 0..4 {
-                    rgba[i] = f32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap());
+            let clear=name=="ID3D11DeviceContext_ClearRenderTargetView";
+            let lookup=|handle|with(p,|s|{
+                let ComObjectKind::D3d11DeviceContext{device_ptr,..}=&s.com_objects.get(&this)?.kind else{return None};
+                match &s.com_objects.get(&handle)?.kind{
+                    ComObjectKind::VertexBuffer{device,bytes,desc} if device==device_ptr=>Some((bytes.clone(),desc[4])),
+                    _=>None,
                 }
-            }
-            let adapter = with(p, |s| match s.com_objects.get_mut(&this).map(|o| &mut o.kind) {
-                Some(ComObjectKind::D3d11DeviceContext { adapter, clear_color, .. }) => {
-                    *clear_color = rgba;
-                    Some(adapter.clone())
+            });
+            if let Some((buffer,usage))=lookup(a[1]) {
+                let size=buffer.lock().data.len();
+                match name {
+                    "ID3D11DeviceContext_Map"=>{
+                        let out=arg(p,f,5)?;
+                        if out==0 {return Ok(E_INVALIDARG as u64)}
+                        copy_out(p,out,&[0;16])?;
+                        let mode=a[3] as u32;
+                        if usage!=2 || a[2] as u32!=0 || !matches!(mode,4|5) || arg(p,f,4)? as u32!=0 {
+                            return Ok(E_INVALIDARG as u64)
+                        }
+                        let previous={
+                            let b=buffer.lock();
+                            if b.mapped!=0{return Ok(E_INVALIDARG as u64)}
+                            b.data.clone()
+                        };
+                        let ptr=heap_alloc(p,size as u64,mode==4)?;
+                        if ptr==0 {return Ok(0x8007000e)}
+                        let mut result=[0u8;16];
+                        result[..8].copy_from_slice(&ptr.to_le_bytes());
+                        result[8..12].copy_from_slice(&(size as u32).to_le_bytes());
+                        result[12..].copy_from_slice(&(size as u32).to_le_bytes());
+                        let write=(||->Result<(),i64>{
+                            if mode==5 {copy_out(p,ptr,&previous)?}
+                            copy_out(p,out,&result)
+                        })();
+                        if let Err(e)=write {heap_free(p,ptr);return Err(e)}
+                        let mut b=buffer.lock();
+                        if b.mapped!=0 {
+                            drop(b);heap_free(p,ptr);copy_out(p,out,&[0;16])?;
+                            return Ok(E_INVALIDARG as u64)
+                        }
+                        b.mapped=ptr;
+                    }
+                    "ID3D11DeviceContext_Unmap"=>{
+                        if a[2] as u32!=0 {return Ok(E_INVALIDARG as u64)}
+                        let ptr=buffer.lock().mapped;
+                        if ptr==0 {return Ok(E_INVALIDARG as u64)}
+                        let next=copy_in(p,ptr,size as u64);
+                        let mut b=buffer.lock();
+                        if b.mapped!=ptr {return Ok(E_INVALIDARG as u64)}
+                        b.mapped=0;
+                        let result=next.map(|data|b.data=Arc::new(data));
+                        drop(b);
+                        heap_free(p,ptr);
+                        result?;
+                    }
+                    "ID3D11DeviceContext_CopyResource"=>{
+                        let Some((source,_))=lookup(a[2]) else{return Ok(E_INVALIDARG as u64)};
+                        if usage!=0 || Arc::ptr_eq(&buffer,&source){return Ok(E_INVALIDARG as u64)}
+                        let data={
+                            let b=source.lock();
+                            if b.mapped!=0 || b.data.len()!=size{return Ok(E_INVALIDARG as u64)}
+                            b.data.clone()
+                        };
+                        buffer.lock().data=data;
+                    }
+                    "ID3D11DeviceContext_UpdateSubresource"=>{
+                        if usage!=0 || a[2] as u32!=0{return Ok(E_INVALIDARG as u64)}
+                        let (start,end)=if a[3]==0 {(0,size)} else {
+                            let raw=copy_in(p,a[3],24)?;
+                            let field=|i:usize|u32::from_le_bytes(raw[i..i+4].try_into().unwrap()) as usize;
+                            if field(4)!=0 || field(8)!=0 || field(16)!=1 || field(20)!=1 {return Ok(E_INVALIDARG as u64)}
+                            (field(0),field(12))
+                        };
+                        if end>size || start>=end{return Ok(E_INVALIDARG as u64)}
+                        let patch=copy_in(p,arg(p,f,4)?,(end-start) as u64)?;
+                        Arc::make_mut(&mut buffer.lock().data)[start..end].copy_from_slice(&patch);
+                    }
+                    _=>return Ok(E_INVALIDARG as u64),
                 }
-                _ => None,
-            });
-            if let Some(ad) = adapter {
-                let _ = ad.lock().submit_clear_and_triangles(rgba, &[]);
+                return Ok(0)
             }
-            Ok(0)
-        }
-        "ID3D11DeviceContext_Draw" => {
-            let info = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
-                Some(ComObjectKind::D3d11DeviceContext { adapter, clear_color, .. }) => Some((adapter.clone(), *clear_color)),
-                _ => None,
-            });
-            if let Some((ad, rgba)) = info {
-                let _ = ad.lock().submit_clear_and_triangles(rgba, &[]);
+            if !clear && name!="ID3D11DeviceContext_UpdateSubresource" {return Ok(E_NOTIMPL as u64)}
+            let Some(adapter)=with(p,|s|{
+                let ComObjectKind::D3d11DeviceContext{device_ptr,..}=&s.com_objects.get(&this)?.kind else{return None};
+                match &s.com_objects.get(&a[1])?.kind{
+                    ComObjectKind::BackBuffer{adapter,device,view} if device==device_ptr && *view==clear=>Some(adapter.clone()),
+                    _=>None
+                }
+            })else{return Ok(E_INVALIDARG as u64)};
+            if clear{
+                let raw=copy_in(p,a[2],16)?;
+                let rgba=core::array::from_fn(|i|u32::from_le_bytes(raw[i*4..i*4+4].try_into().unwrap()));
+                if !adapter.lock().clear_rgba_bits(rgba){return Ok(E_FAIL as u64)}
+                return Ok(0)
             }
-            Ok(0)
-        }
-        "ID3D11DeviceContext_Flush" => {
-            let adapter = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
-                Some(ComObjectKind::D3d11DeviceContext { adapter, .. }) => Some(adapter.clone()),
-                _ => None,
-            });
-            if let Some(ad) = adapter {
-                let _ = ad.lock().present();
-            }
+            if a[2]!=0{return Ok(E_INVALIDARG as u64)}
+            let (w,h)={let ad=adapter.lock();(ad.width,ad.height)};
+            let rect=if a[3]==0{[0,0,w,h]}else{
+                let raw=copy_in(p,a[3],24)?;
+                let field=|i:usize|u32::from_le_bytes(raw[i..i+4].try_into().unwrap());
+                if field(8)!=0 || field(20)!=1{return Ok(E_INVALIDARG as u64)}
+                [field(0),field(4),field(12),field(16)]
+            };
+            let [l,t,r,b]=rect;
+            let pitch=arg(p,f,5)? as u32 as u64;
+            if l>=r || t>=b || r>w || b>h || pitch<4*(r-l) as u64{return Ok(E_INVALIDARG as u64)}
+            let size=pitch*(b-t-1) as u64+4*(r-l) as u64;
+            if size>64*1024*1024{return Ok(E_INVALIDARG as u64)}
+            let bytes=copy_in(p,arg(p,f,4)?,size)?;
+            adapter.lock().update_rgba(rect,pitch as usize,&bytes);
             Ok(0)
         }
         "ID3D11DeviceContext_IASetVertexBuffers" | "ID3D11DeviceContext_OMSetRenderTargets"
-        | "ID3D11DeviceContext_RSSetViewports" | "ID3D11DeviceContext_Stub" => Ok(0),
-        "IDXGISwapChain_Present" => {
-            let adapter = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
-                Some(ComObjectKind::DxgiSwapChain { adapter, .. }) => Some(adapter.clone()),
-                _ => None,
-            });
-            if let Some(ad) = adapter {
-                let res = ad.lock().present();
-                return Ok(if res.is_ok() { 0 } else { E_FAIL as u64 });
+        | "ID3D11DeviceContext_IASetPrimitiveTopology" | "ID3D11DeviceContext_RSSetViewports"
+        | "ID3D11DeviceContext_VSSetShader" | "ID3D11DeviceContext_PSSetShader"
+        | "ID3D11DeviceContext_IASetInputLayout" | "ID3D11DeviceContext_IASetIndexBuffer" | "ID3D11DeviceContext_ClearState" => {
+            let Some((dev,mut state))=with(p,|s|match &s.com_objects.get(&this)?.kind{
+                ComObjectKind::D3d11DeviceContext{device_ptr,bindings,..}=>Some((*device_ptr,bindings.clone())),_=>None
+            }) else{return Ok(E_INVALIDARG as u64)};
+            match name {
+                "ID3D11DeviceContext_VSSetShader" | "ID3D11DeviceContext_PSSetShader"=>{
+                    if a[3] as u32!=0 {return Ok(E_NOTIMPL as u64)}
+                    let fragment=name=="ID3D11DeviceContext_PSSetShader";
+                    let shader=with(p,|s|match &s.com_objects.get(&a[1])?.kind{
+                        ComObjectKind::Shader{device,pixel,program} if *device==dev && *pixel==fragment=>Some(program.clone()),
+                        _=>None,
+                    });
+                    if a[1]!=0 && shader.is_none(){return Ok(E_INVALIDARG as u64)}
+                    if fragment {state.ps=shader}else{state.vs=shader}
+                }
+                "ID3D11DeviceContext_IASetInputLayout"=>{
+                    state.layout=with(p,|s|match &s.com_objects.get(&a[1])?.kind{
+                        ComObjectKind::InputLayout{device,layout} if *device==dev=>Some(*layout),_=>None,
+                    });
+                }
+                "ID3D11DeviceContext_ClearState"=>state=DrawBindings::default(),
+                "ID3D11DeviceContext_IASetPrimitiveTopology"=>state.topology=a[1] as u32,
+                "ID3D11DeviceContext_IASetVertexBuffers"=>{
+                    if a[1] as u32!=0 || a[2] as u32==0 {return Ok(0)}
+                    let handle=if a[3]==0 {0}else{get64(p,a[3])?};
+                    state.vertices=None;
+                    if handle!=0 && a[2] as u32==1 {
+                        let stride=get32(p,arg(p,f,4)?)? as usize;
+                        let offset=get32(p,arg(p,f,5)?)? as usize;
+                        state.vertices=with(p,|s|match &s.com_objects.get(&handle)?.kind{
+                            ComObjectKind::VertexBuffer{device,bytes,desc} if desc[8]==1 && *device==dev=>Some((bytes.clone(),stride,offset)),
+                            _=>None,
+                        });
+                    }
+                }
+                "ID3D11DeviceContext_IASetIndexBuffer"=>{
+                    let width=match a[2] as u32 {57=>2,42=>4,_=>0};
+                    let offset=a[3] as u32 as usize;
+                    state.indices=with(p,|s|match &s.com_objects.get(&a[1])?.kind{
+                        ComObjectKind::VertexBuffer{device,bytes,desc} if desc[8]==2 && *device==dev
+                            && width!=0 && offset%width==0=>Some((bytes.clone(),width,offset)),
+                        _=>None,
+                    });
+                }
+                "ID3D11DeviceContext_OMSetRenderTargets"=>{
+                    let handle=if a[1] as u32==1 && a[2]!=0 && a[3]==0 {get64(p,a[2])?}else{0};
+                    state.target=with(p,|s|match &s.com_objects.get(&handle)?.kind{
+                        ComObjectKind::BackBuffer{device,adapter,view:true} if *device==dev=>Some(adapter.clone()),_=>None
+                    });
+                }
+                _=>{
+                    state.viewport=None;
+                    if a[1] as u32==1 && a[2]!=0 {
+                        let raw=copy_in(p,a[2],24)?;
+                        let v=|i:usize| f32::from_le_bytes(raw[i..i+4].try_into().unwrap());
+                        state.viewport=Some(hkos_kernel::vulkan_icd::VkViewport{
+                            x:v(0),y:v(4),width:v(8),height:v(12),min_depth:v(16),max_depth:v(20)
+                        });
+                    }
+                }
+            }
+            with(p,|s|if let Some(ComObjectKind::D3d11DeviceContext{bindings,..})=s.com_objects.get_mut(&this).map(|o|&mut o.kind){*bindings=state});
+            Ok(0)
+        }
+        "ID3D11DeviceContext_Draw" | "ID3D11DeviceContext_DrawIndexed" => {
+            let Some(state)=with(p,|s|match &s.com_objects.get(&this)?.kind{
+                ComObjectKind::D3d11DeviceContext{bindings,..}=>Some(bindings.clone()),_=>None
+            }) else{return Ok(E_INVALIDARG as u64)};
+            if let (Some(target),Some((data,stride,offset)),Some(vp))=(state.target,state.vertices,state.viewport) {
+                let snapshot=|buffer:&SharedBuffer|{
+                    let b=buffer.lock();
+                    (b.mapped==0).then(||b.data.clone())
+                };
+                let Some(data)=snapshot(&data) else{return Ok(0)};
+                if name=="ID3D11DeviceContext_DrawIndexed" {
+                    let Some((indices,width,base))=state.indices else{return Ok(0)};
+                    let Some(indices)=snapshot(&indices) else{return Ok(0)};
+                    let expanded=if let Some(layout)=state.layout {
+                        layout.expand(&data,offset,stride,a[2] as u32,a[1] as u32,Some((&indices,base,width,a[3] as i32)))
+                    }else{hkos_kernel::vulkan_icd::position_color_indices(
+                        &data,offset,stride,&indices,base,width,a[2] as u32,a[1] as u32,a[3] as i32
+                    )};
+                    let Some(expanded)=expanded else{return Ok(0)};
+                    target.lock().draw_programmed(&expanded,0,32,a[1] as u32,state.topology,vp,state.vs.as_deref(),state.ps.as_deref());
+                } else if let Some(layout)=state.layout {
+                    if let Some(expanded)=layout.expand(&data,offset,stride,a[2] as u32,a[1] as u32,None) {
+                        target.lock().draw_programmed(&expanded,0,32,a[1] as u32,state.topology,vp,state.vs.as_deref(),state.ps.as_deref());
+                    }
+                } else if let Some(start)=(a[2] as u32 as usize).checked_mul(stride).and_then(|n|n.checked_add(offset)){
+                    target.lock().draw_programmed(&data,start,stride,a[1] as u32,state.topology,vp,state.vs.as_deref(),state.ps.as_deref());
+                }
             }
             Ok(0)
+        }
+        // Software draws complete synchronously. Only Present rotates the buffers.
+        "ID3D11DeviceContext_Flush" | "ID3D11DeviceContext_Stub" => Ok(0),
+        "IDXGISwapChain_Present" => {
+            if a[1]>4{return Ok(E_INVALIDARG as u64)}
+            let result=with(p,|s|{
+                let Some(ComObjectKind::DxgiSwapChain{adapter,hwnd,presents,..})=s.com_objects.get_mut(&this).map(|o|&mut o.kind) else{return false};
+                let Some(win)=s.gui.wins.get_mut(hwnd) else{return false};
+                if a[2]&1!=0{return true} // DXGI_PRESENT_TEST
+                let mut ad=adapter.lock();
+                if !ad.present().is_ok(){return false}
+                let Some((w,h,pixels))=ad.presented_framebuffer()else{return false};
+                let (w,h)=(w as usize,h as usize);
+                let (dw,dh)=(win.w as usize,win.h as usize);
+                if w==0||h==0||pixels.len()<w*h||win.surface.len()!=dw*dh{return false}
+                if w==dw&&h==dh{for (dst,src) in win.surface.iter_mut().zip(pixels){*dst=hkos_kernel::win32_gui::colorref(*src)}}
+                else{for (y,row) in win.surface.chunks_exact_mut(dw.max(1)).enumerate(){
+                    let src=&pixels[y*h/dh*w..];
+                    for (x,pixel) in row.iter_mut().enumerate(){*pixel=hkos_kernel::win32_gui::colorref(src[x*w/dw])}
+                }}
+                win.generation=win.generation.wrapping_add(1);
+                *presents=presents.wrapping_add(1);
+                true
+            });
+            if !result{return Ok(E_FAIL as u64)}
+            if a[2]&1==0{crate::win_user::publish(p)}
+            Ok(0)
+        }
+        "IDXGISwapChain_GetLastPresentCount" => {
+            let count=with(p,|s|match s.com_objects.get(&this).map(|o|&o.kind){
+                Some(ComObjectKind::DxgiSwapChain{presents,..})=>Some(*presents),_=>None
+            });
+            let Some(count)=count else{return Ok(E_FAIL as u64)};
+            if a[1]==0{return Ok(E_INVALIDARG as u64)}
+            put32(p,a[1],count)?;Ok(0)
         }
         "IDXGISwapChain_GetDevice" => {
             if a[2] == 0 { return Ok(E_INVALIDARG as u64); }
@@ -4053,6 +4983,41 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
             put64(p, a[2], dev)?;
             Ok(0)
         }
+        "IDXGISwapChain_ResizeBuffers" => {
+            const INVALID_CALL:u64 = 0x887a0001;
+            // Software swap chains currently use two RGBA8 images.
+            if !matches!(a[1] as u32, 0 | 2) || !matches!(arg(p,f,4)? as u32, 0 | 28)
+                || arg(p,f,5)? as u32 != 0 { return Ok(INVALID_CALL) }
+            let Some((old,w,h)) = with(p, |s| {
+                let ComObjectKind::DxgiSwapChain{adapter,hwnd,..} = &s.com_objects.get(&this)?.kind else {return None};
+                let win = s.gui.wins.get(hwnd)?;
+                let width = match a[2] as u32 {0 => win.w as u32, n => n};
+                let height = match a[3] as u32 {0 => win.h as u32, n => n};
+                if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {return None}
+                if s.com_objects.values().any(|o| matches!(&o.kind,
+                    ComObjectKind::D3d11DeviceContext{bindings,..} if bindings.target.as_ref().is_some_and(|t|Arc::ptr_eq(t,adapter))) ||
+                    matches!(&o.kind,
+                    ComObjectKind::BackBuffer{adapter:resource,..} if Arc::ptr_eq(resource,adapter))) {return None}
+                Some((adapter.clone(),width,height))
+            }) else {return Ok(INVALID_CALL)};
+            let Ok(new) = hkos_kernel::vulkan_icd::DxgiD3dAdapter::new(w,h,
+                hkos_kernel::vulkan_icd::VkFormat::R8G8B8A8Unorm,
+                hkos_kernel::vulkan_icd::D3dFeatureLevel::Level11_0) else {return Ok(0x8007000e)};
+            // Recheck outstanding textures and views after allocating outside the state lock.
+            with(p, |s| {
+                if s.com_objects.values().any(|o| matches!(&o.kind,
+                    ComObjectKind::D3d11DeviceContext{bindings,..} if bindings.target.as_ref().is_some_and(|t|Arc::ptr_eq(t,&old))) ||
+                    matches!(&o.kind,
+                    ComObjectKind::BackBuffer{adapter,..} if Arc::ptr_eq(adapter,&old))) {return Ok(INVALID_CALL)}
+                let Some(ComObjectKind::DxgiSwapChain{adapter,width,height,..}) =
+                    s.com_objects.get_mut(&this).map(|o| &mut o.kind) else {return Ok(INVALID_CALL)};
+                if !Arc::ptr_eq(adapter,&old) {return Ok(INVALID_CALL)}
+                *adapter = Arc::new(crate::sync::SpinLock::new(new));
+                *width = w;
+                *height = h;
+                Ok(0)
+            })
+        }
         "IDXGISwapChain_GetDesc" => {
             if a[1] == 0 { return Ok(E_INVALIDARG as u64); }
             let (w, h) = with(p, |s| match s.com_objects.get(&this).map(|o| &o.kind) {
@@ -4062,13 +5027,40 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
             let mut desc = vec![0u8; 72];
             desc[0..4].copy_from_slice(&w.to_le_bytes());
             desc[4..8].copy_from_slice(&h.to_le_bytes());
-            desc[20..24].copy_from_slice(&28u32.to_le_bytes()); // DXGI_FORMAT_R8G8B8A8_UNORM
+            desc[16..20].copy_from_slice(&28u32.to_le_bytes());
+            desc[28]=1;desc[36]=32;desc[40]=2;desc[56]=with(p,|s|(!matches!(s.com_objects.get(&this).map(|o|&o.kind),Some(ComObjectKind::DxgiSwapChain{fullscreen:true,..}))) as u8);
+            let hwnd=with(p,|s|match s.com_objects.get(&this).map(|o|&o.kind){Some(ComObjectKind::DxgiSwapChain{hwnd,..})=>*hwnd,_=>0});
+            desc[48..56].copy_from_slice(&hwnd.to_le_bytes());
             copy_out(p, a[1], &desc)?;
             Ok(0)
         }
-        "IDXGISwapChain_GetBuffer" | "IDXGISwapChain_SetFullscreenState" | "IDXGISwapChain_GetFullscreenState"
-        | "IDXGISwapChain_ResizeBuffers" | "IDXGISwapChain_ResizeTarget" | "IDXGISwapChain_GetContainingOutput"
-        | "IDXGISwapChain_GetFrameStatistics" | "IDXGISwapChain_GetLastPresentCount" => Ok(0),
+        "IDXGISwapChain_SetFullscreenState" => {
+            let enable=a[1] as u32 != 0;
+            let result=with(p,|s|{
+                if a[2]!=0 && (!enable || !matches!(s.com_objects.get(&a[2]).map(|o|&o.kind),Some(ComObjectKind::DxgiOutput))){
+                    return false
+                }
+                let Some(ComObjectKind::DxgiSwapChain{hwnd,fullscreen,..})=s.com_objects.get_mut(&this).map(|o|&mut o.kind) else{return false};
+                if !s.gui.wins.contains_key(hwnd){return false}
+                *fullscreen=enable;
+                true
+            });
+            if !result{return Ok(0x887a0001)}
+            crate::win_user::publish(p);
+            Ok(0)
+        }
+        "IDXGISwapChain_GetFullscreenState" => {
+            let active=with(p,|s|matches!(s.com_objects.get(&this).map(|o|&o.kind),
+                Some(ComObjectKind::DxgiSwapChain{fullscreen:true,..})));
+            if a[1]!=0 {put32(p,a[1],active as u32)?}
+            if a[2]!=0 {
+                put64(p,a[2],0)?;
+                if active {put64(p,a[2],alloc_com_object(p,ComObjectKind::DxgiOutput)?)?}
+            }
+            Ok(0)
+        }
+        "IDXGISwapChain_ResizeTarget" => Ok(E_NOTIMPL as u64),
+        "IDXGISwapChain_GetFrameStatistics" => Ok(0x887a0004),
         "IMalloc_Alloc" => Ok(heap_alloc(p, a[1], false).unwrap_or(0)),
         "IMalloc_Realloc" => {
             if a[1] != 0 && a[2] == 0 {
@@ -4668,13 +5660,16 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let Ok(raw) = cstr(p, a[0], w) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
             if raw.is_empty() { return fail(p, ERROR_PATH_NOT_FOUND, 0); }
             let attrs = a[1] as u32;
-            if attrs & !(0x01 | 0x80) != 0 { return fail(p, ERROR_NOT_SUPPORTED, 0); }
+            if attrs & !(0x01 | 0x80 | 0x2126 | 0x10) != 0 { return fail(p, ERROR_NOT_SUPPORTED, 0); }
             let path = win_path(p, &raw);
             let Ok(n) = crate::fs::lookup(&path) else { return fail(p, ERROR_FILE_NOT_FOUND, 0); };
             let cur_mode = *n.mode.lock();
             let new_mode = if attrs & 0x01 != 0 { cur_mode & !0o222 } else { cur_mode | 0o200 };
             match crate::fs::chmod_as(&path, new_mode, p.uid, p.gid) {
-                Ok(()) => ok_clear(p, 1),
+                Ok(()) => {
+                    n.dos_attrs.store(0x80000000 | (attrs & 0x2126),core::sync::atomic::Ordering::Relaxed);
+                    ok_clear(p,1)
+                },
                 Err(crate::fs::FsError::NotFound) => fail(p, ERROR_FILE_NOT_FOUND, 0),
                 Err(_) => fail(p, ERROR_ACCESS_DENIED, 0),
             }
@@ -4686,7 +5681,13 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let full = win_path(p, &pat); let (dir, mask) = match full.rfind('/') { Some(0) => (String::from("/"), String::from(&full[1..])), Some(i) => (String::from(&full[..i]), String::from(&full[i + 1..])), None => (String::from("/"), full.clone()) };
             let Ok(list) = crate::fs::list_as(&dir, p.uid, p.gid) else { return fail(p, ERROR_PATH_NOT_FOUND, INVALID_HANDLE) };
             let mut all = vec![(String::from("."), true, 0usize), (String::from(".."), true, 0usize)]; all.extend(list);
-            let hits: Vec<(String, bool, usize)> = all.into_iter().filter(|e| wildcard(&mask, &e.0)).collect();
+            let hits: Vec<(String, u32, usize)> = all.into_iter().filter(|e| wildcard(&mask, &e.0)).map(|(name,is_dir,size)|{
+                let path=format!("{}/{}",dir.trim_end_matches('/'),name);
+                let attrs=if matches!(name.as_str(),"."|".."){0x10}else{
+                    crate::fs::lookup(&path).map_or(if is_dir{0x10}else{0x80},|node|file_attrs(&path,&node))
+                };
+                (name,attrs,size)
+            }).collect();
             let Some(first) = hits.first().cloned() else { return fail(p, ERROR_FILE_NOT_FOUND, INVALID_HANDLE) };
             if find_data(p, out, &first.0, first.1, first.2, w).is_err() { return fail(p, 998, INVALID_HANDLE); }
             let h = with(p, |s| { let h = s.next_find; s.next_find += 4; s.finds.insert(h, (hits, 1)); h }); ok_clear(p, h)
@@ -4697,6 +5698,56 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             match e { None => fail(p, ERROR_INVALID_HANDLE, 0), Some(None) => fail(p, ERROR_NO_MORE_FILES, 0), Some(Some(e)) => { if find_data(p, a[1], &e.0, e.1, e.2, w).is_err() { return fail(p, 998, 0); } Ok(1) } }
         }
         "FindClose" => { if with(p, |s| s.finds.remove(&a[0]).is_some()) { Ok(1) } else { fail(p, ERROR_INVALID_HANDLE, 0) } },
+        "SetThreadExecutionState" => {
+            // HKOS has no automatic sleep transition. Preserve continuous requests
+            // per thread and return the previous state for restoration.
+            let flags=a[0] as u32;
+            if flags & !0x8000_0043 != 0 || flags & 0x40 != 0 && flags & 0x8000_0000 == 0 {
+                return fail(p,ERROR_INVALID_PARAMETER,0)
+            }
+            let tid=sched::current_tid();
+            Ok(with(p,|s|{
+                let old=s.execution_state.get(&tid).copied().unwrap_or(0x8000_0000);
+                if flags & 0x8000_0000 != 0 {s.execution_state.insert(tid,flags);}
+                old as u64
+            }))
+        }
+        "SetFileTime" => {
+            let Some(fd)=h2fd(a[0]) else {return fail(p,ERROR_INVALID_HANDLE,0)};
+            let file=match p.handles.lock().get(fd,RIGHT_WRITE){
+                Ok(process::Handle{obj:Object::File(file),..}) if file.writable && !file.node.readonly=>file,
+                _=>return fail(p,ERROR_ACCESS_DENIED,0)
+            };
+            let mut times=[0u64;3];
+            for (dst,ptr) in times.iter_mut().zip(&a[1..]){
+                if *ptr!=0 {let Ok(v)=get64(p,*ptr)else{return fail(p,998,0)};*dst=v;}
+            }
+            // Native files have a single modification time with second precision.
+            if !matches!(times[2],0|u64::MAX) {
+                let Some(seconds)=(times[2]/10_000_000).checked_sub(11_644_473_600)else{return fail(p,ERROR_INVALID_PARAMETER,0)};
+                if file.path.starts_with("/mnt/")||file.path.starts_with("/drives/"){return fail(p,ERROR_NOT_SUPPORTED,0)}
+                file.node.set_mtime(seconds);
+            } else if times[..2].iter().any(|&v|!matches!(v,0|u64::MAX)){return fail(p,ERROR_NOT_SUPPORTED,0)}
+            Ok(1)
+        }
+        "GetFileTime" | "GetFileInformationByHandle" => {
+            let Some(file)=file_of(p,a[0]) else{return fail(p,ERROR_INVALID_HANDLE,0)};
+            // VFS currently exposes only one persistent timestamp.
+            let stamp=unix_to_filetime(file.node.mtime());
+            if name=="GetFileTime" {
+                for &dst in &a[1..] {if dst!=0 && put64(p,dst,stamp).is_err(){return fail(p,998,0)}}
+            } else {
+                let mut info=[0u8;52];
+                info[..4].copy_from_slice(&file_attrs(&file.path,&file.node).to_le_bytes());
+                for off in [4,12,20]{info[off..off+8].copy_from_slice(&stamp.to_le_bytes());}
+                let size=file.node.size() as u64;
+                info[32..36].copy_from_slice(&((size>>32)as u32).to_le_bytes());
+                info[36..40].copy_from_slice(&(size as u32).to_le_bytes());
+                info[40..44].copy_from_slice(&1u32.to_le_bytes());
+                if copy_out(p,a[1],&info).is_err(){return fail(p,998,0)}
+            }
+            Ok(1)
+        }
         "GetFileSize" => {
             let Some(file) = file_of(p, a[0]) else { return fail(p, ERROR_INVALID_HANDLE, 0xffff_ffff) };
             let sz = file.node.size() as u64; if put32(p, a[1], (sz >> 32) as u32).is_err() { return fail(p, 998, 0xffff_ffff); } ok_clear(p, sz & 0xffff_ffff)
@@ -5068,6 +6119,14 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             match put_str(p, a[1], a[2] & 0xffff_ffff, &out, w)? { Ok(n) => Ok(n + 1), Err(need) => Ok(need) }
         }
         "GetCurrentProcessId" => Ok(p.pid),
+        "MulDiv" => {
+            let product=(a[0] as i32 as i64)*(a[1] as i32 as i64);
+            let d=a[2] as i32 as i64;
+            if d==0 {return Ok(u32::MAX as u64)}
+            let magnitude=(product.abs()+d.abs()/2)/d.abs();
+            let value=if magnitude>i32::MAX as i64 {-1} else if (product<0)!=(d<0) {-magnitude} else {magnitude};
+            Ok(value as u32 as u64)
+        }
         "GetCurrentThreadId" => Ok(sched::current_tid()),
         "GetProcessIdOfThread" => {
             if a[0] == u64::MAX - 1 { return Ok(p.pid); }
@@ -5161,7 +6220,28 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             }
             Ok(count)
         }
-        "GetCurrentProcess" => Ok(u64::MAX), "GetCurrentThread" => Ok(u64::MAX - 1),
+        "FindResourceW" | "FindResourceA" | "LoadResource" | "SizeofResource" => {
+            let (base, size, lang) = with(p, |s| (s.image_base, s.image_size, s.thread_locales.get(&sched::current_tid()).copied().unwrap_or(0x409)));
+            if a[0] != 0 && a[0] != base { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            let missing = || fail(p, ERROR_RESOURCE_NAME_NOT_FOUND, 0);
+            if name.starts_with("Find") {
+                return match resource_leaf(p, base, a[2], a[1], lang,w) {
+                    Some(ptr) if ptr >= base && ptr - base <= size.saturating_sub(16) => Ok(ptr),
+                    _ => missing(),
+                };
+            }
+            let Some((root, len)) = resource_root(p, base) else { return missing(); };
+            let leaf = a[1];
+            if leaf < root || leaf - root > len - 16 || leaf - base > size.saturating_sub(16) { return missing(); }
+            let rva = get32(p, leaf)? as u64;
+            let bytes = get32(p, leaf + 4)? as u64;
+            if rva == 0 || rva + bytes > size { return missing(); }
+            Ok(if name == "SizeofResource" { bytes } else { base + rva })
+        }
+        "LockResource" => Ok(a[0]),
+        "FreeResource" => Ok(0),
+        "GetCurrentProcess" => Ok(u64::MAX),
+        "GetCurrentThread" => Ok(u64::MAX - 1),
         "GetProcessId" => if a[0] == u64::MAX { Ok(p.pid) } else { fail(p, ERROR_INVALID_HANDLE, 0) },
         "IsDebuggerPresent" => Ok(0),
         "CheckRemoteDebuggerPresent" => {
@@ -5248,7 +6328,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let x = get64(p, a[0])?; let y = get64(p, a[1])?;
             Ok(if x < y { u32::MAX as u64 } else if x > y { 1 } else { 0 })
         }
-        "FileTimeToLocalFileTime" => { let ft = get64(p, a[0])?; put64(p, a[1], ft)?; Ok(1) }
+        "FileTimeToLocalFileTime" | "LocalFileTimeToFileTime" => { let ft = get64(p, a[0])?; put64(p, a[1], ft)?; Ok(1) }
         "GetTimeZoneInformation" => { copy_out(p, a[0], &[0u8; 172])?; Ok(0) } // TIME_ZONE_ID_UNKNOWN, UTC
         "GetProcessHeap" => Ok(1),
         "HeapCreate" => {
@@ -5466,7 +6546,26 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if !raw.is_empty() { copy_out(p, dst_ptr, &raw)?; }
             ok_clear(p, mapped.len() as u64)
         }
-        "GetCPInfo" => { let mut b = [0u8; 20]; b[0] = 4; b[4] = b'?'; copy_out(p, a[1], &b)?; Ok(1) } // MaxCharSize 4 (UTF-8)
+        "GetCPInfo" | "GetCPInfoExW" | "GetCPInfoExA" => {
+            let extended=name!="GetCPInfo";
+            if extended && a[1] as u32!=0{return fail(p,ERROR_INVALID_FLAGS,0)}
+            let cp=match a[0] as u32 {0|1|3=>65001u32,n=>n};
+            let label=match cp{
+                65001=>"Unicode (UTF-8)",437=>"OEM United States",1252=>"Western European (Windows)",
+                20127=>"US-ASCII",_=>return fail(p,ERROR_INVALID_PARAMETER,0)
+            };
+            let mut buf=[0u8;544];
+            buf[0]=if cp==65001{4}else{1};buf[4]=b'?';
+            let (ptr,len)=if extended {
+                buf[18..20].copy_from_slice(&0xfffdu16.to_le_bytes());
+                buf[20..24].copy_from_slice(&cp.to_le_bytes());
+                let text=format!("{} ({})",cp,label);
+                for (i,c) in text.bytes().enumerate(){buf[24+i*if w{2}else{1}]=c;}
+                (a[2],if w{544}else{284})
+            }else{(a[1],20)};
+            if ptr==0{return fail(p,ERROR_INVALID_PARAMETER,0)}
+            copy_out(p,ptr,&buf[..len])?;Ok(1)
+        }
         "IsValidCodePage" => Ok(matches!(a[0], 65001 | 437 | 1252 | 20127) as u64),
         "IsDBCSLeadByte" => Ok(0),
         "SetHandleCount" => Ok(a[0] as u32 as u64),
@@ -5778,6 +6877,36 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "SetErrorMode" | "GetErrorMode" => Ok(0),
         "SetThreadErrorMode" => { put32(p, a[1], 0)?; Ok(1) }
         "Beep" => Ok(1),
+        "FindFirstChangeNotificationA" | "FindFirstChangeNotificationW" => {
+            let filter=a[2] as u32;
+            if filter==0 || filter & !0x5f!=0 {return fail(p,ERROR_INVALID_PARAMETER,INVALID_HANDLE)}
+            let raw=cstr(p,a[0],w)?;
+            if raw.is_empty(){return fail(p,ERROR_PATH_NOT_FOUND,INVALID_HANDLE)}
+            let path=win_path(p,&raw);
+            let recursive=a[1] as u32!=0;
+            let baseline=match directory_state(p,&path,recursive,filter){
+                Ok(state)=>state,Err(err)=>return fail(p,err,INVALID_HANDLE)
+            };
+            let handle=with(p,|s|{
+                if s.events.len()+s.pending_threads>=256 {return None}
+                let h=s.next_event;
+                s.next_event=h.checked_add(4).filter(|v|*v<0x20000000)?;
+                let watch=DirectoryWatch{path,recursive,filter,baseline,signaled:false,generation:0};
+                s.events.insert(h,Arc::new(crate::sync::SpinLock::new(WaitObject::Directory(watch))));
+                Some(h)
+            });
+            match handle{Some(h)=>Ok(h),None=>fail(p,ERROR_NOT_ENOUGH_MEMORY,INVALID_HANDLE)}
+        }
+        "FindNextChangeNotification" => match refresh_wait_source(p,a[0],true){
+            Ok(())=>Ok(1),Err(err)=>fail(p,err,0)
+        },
+        "FindCloseChangeNotification" => {
+            let closed=with(p,|s|{
+                if !s.events.get(&a[0]).is_some_and(|e|matches!(&*e.lock(),WaitObject::Directory(_))){return false}
+                s.events.remove(&a[0]);true
+            });
+            if closed {Ok(1)}else{fail(p,ERROR_INVALID_HANDLE,0)}
+        }
         "CreateEventA" | "CreateEventW" => {
             // Named events and custom security descriptors require a shared object namespace.
             if a[0] != 0 || a[3] != 0 { return fail(p, 120, 0); }
@@ -5854,6 +6983,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let tid = sched::current_tid();
             let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
             loop {
+                for &h in &handles {let _=refresh_wait_source(p,h,false);}
                 // Serialize multi-object acquisition with single-object waits and cleanup.
                 // Reject aliases as well as duplicate handles to avoid locking an object twice.
                 let result = with(p, |s| -> Result<Option<u64>, u32> {
@@ -5874,6 +7004,8 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                         WaitObject::Event { signaled, .. } => *signaled,
                         WaitObject::Semaphore { count, .. } => *count != 0,
                         WaitObject::Mutex { owner, .. } => owner.is_none() || *owner == Some(tid),
+                        WaitObject::Directory(w) => w.signaled,
+                        WaitObject::Child{code,..} => code.is_some(),
                         WaitObject::Timer { signaled, .. } => *signaled,
                     };
                     let selected: Vec<usize> = if all {
@@ -5895,6 +7027,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                                 if *owner == Some(tid) { *depth += 1; }
                                 else { *owner = Some(tid); *depth = 1; if *abandoned { abandoned_index.get_or_insert(i); } *abandoned = false; }
                             }
+                            WaitObject::Directory(_) | WaitObject::Child{..} => {},
                             WaitObject::Timer { manual, signaled, .. } => { if !*manual { *signaled = false; } },
                         }
                     }
@@ -5921,7 +7054,15 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if put32(p, a[1], code).is_err() { return fail(p, ERROR_INVALID_PARAMETER, 0); } Ok(1)
         }
         "GetExitCodeProcess" => {
-            if a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if a[0] != u64::MAX {
+                if a[1]==0{return fail(p,87,0)}
+                let _=refresh_wait_source(p,a[0],false);
+                let code=with(p,|s|match &*s.events.get(&a[0])?.lock(){
+                    WaitObject::Child{code,..}=>Some(code.unwrap_or(259)),_=>None
+                });
+                let Some(code)=code else{return fail(p,ERROR_INVALID_HANDLE,0)};
+                put32(p,a[1],code)?;return Ok(1)
+            }
             if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             if put32(p, a[1], 259).is_err() { return fail(p, ERROR_INVALID_PARAMETER, 0); } Ok(1)
         } // STILL_ACTIVE (only the own process is reachable)
@@ -5937,7 +7078,24 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(1)
         }
         "GetUserDefaultLCID" | "GetSystemDefaultLCID" | "GetUserDefaultLangID" | "GetSystemDefaultLangID" | "GetUserDefaultUILanguage" => Ok(0x409),
-        "GetLocaleInfoA" => get_locale_info_a(p, a),
+        "GetNumberFormatA" | "GetNumberFormatW" => {
+            let out=arg(p,f,4)?;
+            let cap=arg(p,f,5)? as i32;
+            let fmt=a[3];
+            if cap<0 || (cap>0 && out==0) || a[2]==0 || (fmt!=0 && a[1]!=0) {return fail(p,87,0)}
+            let raw=cstr(p,a[2],w)?;
+            let (digits,leading,grouping,decimal,sep,order)=if fmt==0{
+                (2,1,3,String::from("."),String::from(","),1)
+            }else{
+                if fmt.checked_add(36).is_none(){return fail(p,87,0)}
+                (get32(p,fmt)?,get32(p,fmt+4)?,get32(p,fmt+8)?,cstr(p,get64(p,fmt+16)?,w)?,cstr(p,get64(p,fmt+24)?,w)?,get32(p,fmt+32)?)
+            };
+            let Some(value)=hkos_kernel::win32_gui::number_text(&raw,digits as usize,leading!=0,grouping,&decimal,&sep,order) else{return fail(p,87,0)};
+            let needed=1+if w{value.encode_utf16().count()}else{value.len()};
+            if cap>0 && put_str(p,out,cap as u64,&value,w)?.is_err(){return fail(p,122,0)}
+            Ok(needed as u64)
+        }
+        "GetLocaleInfoA" | "GetLocaleInfoW" => get_locale_info(p, a, w),
         "EncodePointer" | "DecodePointer" => Ok(a[0]),
         "InitializeSListHead" => { copy_out(p, a[0], &[0u8; 16])?; Ok(0) }
         "CreateThread" => {
@@ -6257,12 +7415,34 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             copy_out(p, a[0], &g)?;
             Ok(0) // S_OK
         }
-        "CoInitialize" | "CoInitializeEx" => {
+        "RegisterDragDrop" => {
+            let hwnd=a[0]; let target=a[1];
+            if target==0 {return Ok(E_INVALIDARG as u64)}
+            if !with(p,|s|s.com_init.get(&sched::current_tid()).is_some_and(|(_,mode)|mode&2!=0)){return Ok(0x8004_01f0)}
+            let vt=get64(p,target)?;
+            let add_ref=get64(p,vt.checked_add(8).ok_or(crate::syscall::EFAULT)?)?;
+            let release=get64(p,vt.checked_add(16).ok_or(crate::syscall::EFAULT)?)?;
+            if add_ref==0||release==0{return Ok(E_INVALIDARG as u64)}
+            let hr=with(p,|s|{
+                if !s.gui.wins.contains_key(&hwnd){return 0x8004_0102u64}
+                if s.drop_targets.contains_key(&hwnd){return 0x8004_0101}
+                s.drop_targets.insert(hwnd,(target,release));0
+            });
+            if hr!=0{return Ok(hr)}
+            let result=run(p,f,Cont::new(f,VecDeque::from([(add_ref,[target,0,0,0])]),Finish::Value(0)));
+            if result.is_err(){with(p,|s|s.drop_targets.remove(&hwnd));}
+            result
+        }
+        "RevokeDragDrop" => {
+            let Some((target,release))=with(p,|s|s.drop_targets.remove(&a[0]))else{return Ok(0x8004_0100)};
+            run(p,f,Cont::new(f,VecDeque::from([(release,[target,0,0,0])]),Finish::Value(0)))
+        }
+        "OleInitialize" | "CoInitialize" | "CoInitializeEx" => {
             if a[0] != 0 { return Ok(E_INVALIDARG as u64); }
-            let flags = if name == "CoInitialize" { 2u32 } else { a[1] as u32 }; // COINIT_APARTMENTTHREADED = 2
+            let flags = if name != "CoInitializeEx" { 2u32 } else { a[1] as u32 }; // COINIT_APARTMENTTHREADED = 2
             Ok(com_init_thread(p, flags) as u64)
         }
-        "CoUninitialize" => {
+        "CoUninitialize" | "OleUninitialize" => {
             com_uninit_thread(p);
             Ok(0)
         }
@@ -7322,6 +8502,45 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             };
             ok_clear(p, if s1 == s2 { 1 } else { 0 })
         }
+        "IsValidSid" => Ok(read_guest_sid(p,a[0]).is_ok() as u64),
+        "GetSidSubAuthorityCount" | "GetSidSubAuthority" | "GetSidIdentifierAuthority" => {
+            let Ok(sid)=read_guest_sid(p,a[0]) else{return fail(p,ERROR_INVALID_SID,0)};
+            let offset=match name {
+                "GetSidSubAuthorityCount"=>1,
+                "GetSidIdentifierAuthority"=>2,
+                _=>{
+                    let index=a[1] as u32;
+                    if index>=sid[1] as u32 {return fail(p,ERROR_INVALID_PARAMETER,0)}
+                    8+4*index as u64
+                }
+            };
+            Ok(a[0]+offset)
+        }
+        "ConvertSidToStringSidA" | "ConvertSidToStringSidW" | "ConvertStringSidToSidA" | "ConvertStringSidToSidW" => {
+            if a[1]==0 {return fail(p,ERROR_INVALID_PARAMETER,0)}
+            put64(p,a[1],0)?;
+            let wide=name.ends_with('W');
+            let bytes=if name.starts_with("ConvertSidTo"){
+                let Ok(sid)=read_guest_sid(p,a[0]) else{return fail(p,ERROR_INVALID_SID,0)};
+                let authority=sid[2..8].iter().fold(0u64,|acc,b|(acc<<8)|*b as u64);
+                let mut text=if authority>u32::MAX as u64 {format!("S-1-0x{:012x}",authority)}else{format!("S-1-{}",authority)};
+                for part in sid[8..].chunks_exact(4){
+                    text.push_str(&format!("-{}",u32::from_le_bytes(part.try_into().unwrap())));
+                }
+                text.push(char::from(0));
+                if wide {text.encode_utf16().flat_map(u16::to_le_bytes).collect()}else{text.into_bytes()}
+            }else{
+                let text=cstr(p,a[0],wide)?;
+                let Some(bytes)=parse_numeric_sid(&text) else{return fail(p,ERROR_INVALID_SID,0)};
+                bytes
+            };
+            let addr=heap_alloc(p,bytes.len() as u64,false)?;
+            if addr==0{return fail(p,ERROR_NOT_ENOUGH_MEMORY,0)}
+            if let Err(e)=copy_out(p,addr,&bytes).and_then(|_|put64(p,a[1],addr)){
+                heap_free(p,addr);return Err(e)
+            }
+            Ok(1)
+        }
         "GetLengthSid" => {
             let Ok(sid) = read_guest_sid(p, a[0]) else {
                 return fail(p, ERROR_INVALID_SID, 0);
@@ -8274,19 +9493,12 @@ fn d3d11(p: &Arc<Process>, f: &mut TrapFrame, name: &str, _a: [u64; 4]) -> Optio
             let pp_context = arg(p, f, 9)?;
             if pp_device != 0 { put64(p, pp_device, 0)?; }
             if pp_context != 0 { put64(p, pp_context, 0)?; }
-            let ad = hkos_kernel::vulkan_icd::DxgiD3dAdapter::new(
-                640, 480,
-                hkos_kernel::vulkan_icd::VkFormat::R8G8B8A8Unorm,
-                hkos_kernel::vulkan_icd::D3dFeatureLevel::Level11_0,
-            ).map_err(|_| ENOMEM)?;
-            let adapter = Arc::new(crate::sync::SpinLock::new(ad));
+            // The swap chain owns its images. A standalone device needs no framebuffer.
             let ctx_ptr = alloc_com_object(p, ComObjectKind::D3d11DeviceContext {
-                adapter: adapter.clone(),
                 device_ptr: 0,
-                clear_color: [0.0, 0.0, 0.0, 1.0],
+                bindings: DrawBindings::default(),
             })?;
             let dev_ptr = alloc_com_object(p, ComObjectKind::D3d11Device {
-                adapter,
                 feature_level: 0xB000,
                 ctx_ptr,
             })?;
@@ -8319,16 +9531,15 @@ fn d3d11(p: &Arc<Process>, f: &mut TrapFrame, name: &str, _a: [u64; 4]) -> Optio
             ).map_err(|_| ENOMEM)?;
             let adapter = Arc::new(crate::sync::SpinLock::new(ad));
             let ctx_ptr = alloc_com_object(p, ComObjectKind::D3d11DeviceContext {
-                adapter: adapter.clone(),
                 device_ptr: 0,
-                clear_color: [0.0, 0.0, 0.0, 1.0],
+                bindings: DrawBindings::default(),
             })?;
             let dev_ptr = alloc_com_object(p, ComObjectKind::D3d11Device {
-                adapter: adapter.clone(),
                 feature_level: 0xB000,
                 ctx_ptr,
             })?;
             let sc_ptr = alloc_com_object(p, ComObjectKind::DxgiSwapChain {
+                hwnd:if p_sc_desc!=0{get64(p,p_sc_desc.checked_add(48).ok_or(crate::syscall::EFAULT)?)?}else{0}, presents:0, fullscreen:false,
                 adapter,
                 device_ptr: dev_ptr,
                 width: w,
@@ -9787,9 +10998,47 @@ fn mscoree(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
 }
 // end exports
 
+// Shared logical icon indexes for document, directory, application, archive.
+const SHELL_LARGE:u64=0x53590000;
+const SHELL_SMALL:u64=SHELL_LARGE+1;
+fn shell_icon(index:u32)->u64 { 0x10000 + 32512 + index as u64 }
 // exports:comctl32
-fn comctl32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+fn comctl32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     Some((|| -> Result<u64, i64> { match name {
+        "SetWindowSubclass" | "GetWindowSubclass" | "RemoveWindowSubclass" | "DefSubclassProc" => {
+            let [h,proc,id,data]=a;
+            if name=="DefSubclassProc" {
+                let tid=sched::current_tid();
+                let next=with(p,|s| s.conts.get(&tid)?.iter().rev().find_map(|c| match &c.finish {
+                    Finish::Subclass { hwnd,wide,pending,.. } if *hwnd==h => Some((*wide,pending.clone())),
+                    _=>None,
+                }));
+                let Some((wide,pending))=next else{return Ok(0)};
+                return crate::win_user::send_chain(p,f,h,proc as u32,id,data,wide,pending);
+            }
+            let found=with(p,|s| {
+                if proc==0 || !s.gui.wins.contains_key(&h){return None}
+                let chain=s.gui.subclasses.entry(h).or_default();
+                if let Some(i)=chain.iter().position(|v| (v.0,v.1)==(proc,id)){
+                    let old=chain[i].2;
+                    match name {
+                        "SetWindowSubclass"=>chain[i].2=data,
+                        "RemoveWindowSubclass"=>{chain.remove(i);},
+                        _=>{}
+                    }
+                    Some(old)
+                }else if name=="SetWindowSubclass" && chain.len()<64 {
+                    chain.push((proc,id,data)); Some(data)
+                }else{None}
+            });
+            let Some(value)=found else{return Ok(0)};
+            if name=="GetWindowSubclass" && data!=0 {copy_out(p,data,&value.to_le_bytes())?;}
+            Ok(1)
+        }
+        "CreateStatusWindowW" | "CreateStatusWindowA" => {
+            let text=if a[1]==0{String::new()}else{cstr(p,a[1],name.ends_with('W'))?};
+            Ok(crate::win_user::status_window(p,a[2],a[3],a[0] as u32,&text))
+        }
         "InitCommonControls" => Ok(0),
         "InitCommonControlsEx" => {
             if a[0] == 0 { return Ok(0); }
@@ -9797,13 +11046,42 @@ fn comctl32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Op
             Ok(if sz >= 8 { 1 } else { 0 })
         }
         "ImageList_Create" => {
-            let h = heap_alloc(p, 16, true)?;
+            let (x,y)=(a[0] as u32,a[1] as u32);
+            if !(1..=4096).contains(&x)||!(1..=4096).contains(&y){return Ok(0)}
+            let h=heap_alloc(p,16,true)?;
+            if h!=0 {with(p,|s|s.image_lists.insert(h,(x,y,Vec::new())));}
             Ok(h)
         }
         "ImageList_Destroy" => {
-            if a[0] != 0 { heap_free(p, a[0]); }
-            Ok(1)
+            if with(p,|s|s.image_lists.remove(&a[0]).is_some()){heap_free(p,a[0]);Ok(1)}else{Ok(0)}
         }
+        "ImageList_GetIconSize" => {
+            let size=match a[0] {
+                SHELL_LARGE=>Some((32,32)), SHELL_SMALL=>Some((16,16)),
+                h=>with(p,|s|s.image_lists.get(&h).map(|v|(v.0,v.1)))
+            };
+            let Some((x,y))=size else{return Ok(0)};
+            put32(p,a[1],x)?;put32(p,a[2],y)?; Ok(1)
+        }
+        "ImageList_GetImageCount" => Ok(match a[0] {
+            SHELL_LARGE|SHELL_SMALL=>4,
+            h=>with(p,|s|s.image_lists.get(&h).map_or(0,|v|v.2.len() as u64))
+        }),
+        "ImageList_GetIcon" => Ok(match a[0] {
+            SHELL_LARGE|SHELL_SMALL if a[1]<4=>shell_icon(a[1] as u32),
+            h=>with(p,|s|s.image_lists.get(&h).and_then(|v|v.2.get(a[1] as usize)).copied().unwrap_or(0))
+        }),
+        "ImageList_ReplaceIcon" => Ok(with(p,|s|{
+            let err=u32::MAX as u64;
+            let Some((_,_,icons))=s.image_lists.get_mut(&a[0]) else{return err};
+            let index=a[1] as i32;
+            if a[2]==0{return err}
+            if index == -1 && icons.len()<65536 {
+                icons.push(a[2]);(icons.len()-1) as u64
+            } else if let Some(icon)=icons.get_mut(index as usize) {
+                *icon=a[2];index as u64
+            }else{err}
+        })),
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
@@ -9876,18 +11154,173 @@ fn shell_folder_path(csidl: u32) -> &'static str {
         0x1C => "C:\\home\\user\\AppData\\Local",
         0x24 => "C:\\Windows",
         0x25 => "C:\\Windows\\System32",
-        0x26 => "C:\\Program Files",
+        0x26 => PROGRAMS_DIR,
         _ => "C:\\home\\user",
+    }
+}
+
+// Archive launch never evaluates a registry command line. Only a user-owned
+// installed executable and one quoted absolute document path are passed on.
+const ARCHIVER:&str="/home/user/Programs/WinRAR/WinRAR.exe";
+pub(crate) fn archive_target(path:&str,uid:u32)->Option<&'static str>{
+    if uid!=hkos_kernel::login::FIRST_UID || !path.starts_with('/') || path.contains(['"','\\','\r','\n','\0']){return None}
+    let ext=path.rsplit('/').next()?.rsplit_once('.')?.1;
+    if !matches!(ext.to_ascii_lowercase().as_str(),"rar"|"zip"|"7z"|"gz"|"bz2"|"xz"|"tar"|"jar"|"cab"|"iso"|"arj"|"lz"|"lzh"|"zst"|"uue"|"z"|"zipx"|"001"){return None}
+    let node=crate::fs::lookup(ARCHIVER).ok()?;
+    if node.uid!=uid || node.is_dir() || node.is_symlink() || *node.mode.lock()&0o022!=0{return None}
+    crate::fs::access(ARCHIVER,uid,uid,5).ok()?;
+    Some(ARCHIVER)
+}
+
+pub(crate) fn registered_archive(path:&str,uid:u32)->bool{
+    if archive_target(path,uid).is_none(){return false}
+    let Some((_,ext))=path.rsplit_once('.') else{return false};
+    let ext=ext.to_ascii_lowercase();
+    let Ok(node)=crate::fs::lookup(REG_HIVE_FILE) else{return false};
+    if node.size()>4*1024*1024{return false}
+    let Ok(bytes)=crate::fs::read_all(REG_HIVE_FILE) else{return false};
+    let mut keys=BTreeMap::new();
+    if !reg_deserialize_hive(&bytes,&mut keys){return false}
+    for base in [r"hkcu\software\classes","hkcr",r"hklm\software\classes"]{
+        let Some(v)=keys.get(&format!(r"{}\.{}",base,ext)).and_then(|k|k.values.get("")) else{continue};
+        if v.ty!=1 || v.data.len()>256 || v.data.len()%2!=0{return false}
+        let units:Vec<u16>=v.data.chunks_exact(2).map(|p|u16::from_le_bytes([p[0],p[1]])).take_while(|&x|x!=0).collect();
+        let id=String::from_utf16_lossy(&units).to_ascii_lowercase();
+        return id=="winrar" || id.starts_with("winrar.");
+    }
+    false
+}
+
+pub(crate) fn archive_args(path:&str)->String{
+    format!("\"{}\"",to_win(path).replace('\\',"\\\\"))
+}
+
+// Resolve a PE target relative to the shell request's directory. Windows
+// names are case-insensitive, but ambiguous case-folded names are rejected.
+fn shell_launch(p:&Arc<Process>,target:&str,params:&str,dir:&str,keep:bool)->Result<u64,u32>{
+    if target.is_empty(){return Err(1155)}
+    let cwd=if dir.is_empty(){with(p,|s|s.cwd.clone())}else{win_path(p,dir)};
+    crate::fs::access(&cwd,p.uid,p.gid,1).map_err(|_|5u32)?;
+    if !crate::fs::lookup(&cwd).is_ok_and(|n|n.is_dir()){return Err(3)}
+    let mut path=if target.starts_with(['/', '\\']) || target.as_bytes().get(1)==Some(&b':'){
+        win_path(p,target)
+    }else{win_path(p,&format!("{}/{}",cwd,target))};
+    if crate::fs::lookup(&path).is_err(){
+        let (parent,leaf)=path.rsplit_once('/').ok_or(2u32)?;
+        let parent=if parent.is_empty(){"/"}else{parent};
+        let files=crate::fs::list_as(parent,p.uid,p.gid).map_err(|_|3u32)?;
+        let mut matches=files.iter().filter(|v|!v.1&&v.0.eq_ignore_ascii_case(leaf));
+        let found=matches.next().ok_or(2u32)?;
+        if matches.next().is_some(){return Err(2)}
+        path=format!("{}/{}",parent.trim_end_matches('/'),found.0);
+    }
+    if !path.to_ascii_lowercase().ends_with(".exe"){
+        if !params.is_empty() || !registered_archive(&path,p.uid){return Err(1155)}
+        crate::fs::access(&path,p.uid,p.gid,4).map_err(|_|5u32)?;
+        return shell_launch(p,ARCHIVER,&archive_args(&path),&cwd,keep)
+    }
+    crate::fs::access(&path,p.uid,p.gid,5).map_err(|_|5u32)?;
+    let image=crate::fs::read_all(&path).map_err(|_|2u32)?;
+    if !is_pe(&image) || crate::windows32::is_pe32(&image){return Err(193)}
+    let event=Arc::new(crate::sync::SpinLock::new(WaitObject::Child{pid:0,code:None}));
+    let h=if keep{
+        with(p,|s|{
+            if s.events.len()+s.pending_threads>=256{return None}
+            let h=s.next_event;
+            s.next_event=h.checked_add(4).filter(|v|*v<0x20000000)?;
+            s.events.insert(h,event.clone());Some(h)
+        }).ok_or(8u32)?
+    }else{0};
+    match spawn_in(&path,&image,params.as_bytes(),p.pid,Some(&cwd)){
+        Ok(pid)=>{*event.lock()=WaitObject::Child{pid,code:None};Ok(h)}
+        Err(_)=>{if keep {with(p,|s|s.events.remove(&h));}Err(193)}
     }
 }
 
 // exports:shell32
 fn shell32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     Some((|| -> Result<u64, i64> { match name {
-        "ShellExecuteA" | "ShellExecuteW" => {
-            if a[2] == 0 { return Ok(2); } // ERROR_FILE_NOT_FOUND
-            let target = cstr(p, a[2], name == "ShellExecuteW")?;
-            Ok(if target.is_empty() { 2 } else { 33 })
+        "SHGetFileInfoA" | "SHGetFileInfoW" => {
+            let flags=arg(p,f,4)? as u32;
+            let wide=name.ends_with('W');
+            let out=a[2];
+            let size=if wide{696}else{360};
+            // PIDLs, executable signature queries and icon locations need separate decoders.
+            if flags & (8|0x1000|0x2000)!=0 || a[0]==0 || out==0 || (a[3] as u32) < size {return Ok(0)}
+            let raw=cstr(p,a[0],wide)?;
+            if raw.is_empty(){return Ok(0)}
+            let attrs=if flags&16!=0 {a[1] as u32} else {
+                let path=win_path(p,&raw);
+                let Ok(node)=crate::fs::lookup(&path) else{return Ok(0)};
+                file_attrs(&path,&node)
+            };
+            let leaf=raw.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("");
+            let ext=leaf.rsplit_once('.').map_or("",|x|x.1);
+            let (index,kind)=if attrs&16!=0 {(1,String::from("File folder"))} else {
+                match ext.to_ascii_lowercase().as_str(){
+                    "exe"=>(2,String::from("Application")),
+                    "rar"|"7z"|"zip"=>(3,format!("{} archive",ext.to_ascii_uppercase())),
+                    ""=>(0,String::from("File")),
+                    _=>(0,format!("{} File",ext.to_ascii_uppercase())),
+                }
+            };
+            let mask=if flags&0x20000!=0 {get32(p,out+12)?}else{u32::MAX};
+            copy_out(p,out,&[0u8;696][..size as usize])?;
+            if flags&0x100!=0 {put64(p,out,shell_icon(index))?;}
+            if flags&0x4100!=0 {put32(p,out+8,index)?;}
+            if flags&0x800!=0 {
+                let sfgao=0x40000000 | if attrs&16!=0 {0x20000000}else{0} | if attrs&1!=0 {0x40000}else{0};
+                put32(p,out+12,sfgao&mask)?;
+            }
+            if flags&0x200!=0 && put_str(p,out+16,260,leaf,wide)?.is_err(){return Ok(0)}
+            if flags&0x400!=0 && put_str(p,out+if wide{536}else{276},80,&kind,wide)?.is_err(){return Ok(0)}
+            Ok(if flags&0x4000!=0 {SHELL_LARGE+(flags&1) as u64}else{1})
+        }
+        "SHAddToRecentDocs" => {
+            // Keep path history private to this process.
+            if a[1]==0 {
+                with(p,|s|s.recent_docs.clear());
+            } else if matches!(a[0] as u32,2|3) {
+                let raw=cstr(p,a[1],a[0] as u32==3)?;
+                if !raw.is_empty() {
+                    let path=win_path(p,&raw);
+                    with(p,|s|{
+                        s.recent_docs.retain(|v|!v.eq_ignore_ascii_case(&path));
+                        s.recent_docs.push_front(path);
+                        s.recent_docs.truncate(32);
+                    });
+                }
+            }
+            Ok(0)
+        }
+        "SHChangeNotify" => {
+            if a[0] as u32!=0{crate::win_user::SHELL_REFRESH.store(true,core::sync::atomic::Ordering::Release);}
+            Ok(0)
+        }
+        "ShellExecuteExA" | "ShellExecuteExW" | "ShellExecuteA" | "ShellExecuteW" => {
+            let extended=name.starts_with("ShellExecuteEx");
+            let wide=name.ends_with('W');
+            let info=a[0];
+            let (mask,verb,file,args,dir)=if extended {
+                if info==0 || info.checked_add(112).is_none() || get32(p,info)?!=112{return fail(p,87,0)}
+                put64(p,info+56,0)?;
+                put64(p,info+104,0)?;
+                (get32(p,info+4)?,get64(p,info+16)?,get64(p,info+24)?,get64(p,info+32)?,get64(p,info+40)?)
+            }else{(0,a[1],a[2],a[3],arg(p,f,4)?)};
+            let read=|ptr|if ptr==0{Ok(String::new())}else{cstr(p,ptr,wide)};
+            let verb=read(verb)?;
+            let target=read(file)?;
+            let result=if !verb.is_empty() && !verb.eq_ignore_ascii_case("open") {Err(5)}
+                else{shell_launch(p,&target,&read(args)?,&read(dir)?,mask&0x40!=0)};
+            match result{
+                Ok(h) if extended=>{put64(p,info+56,33)?;put64(p,info+104,h)?;Ok(1)}
+                Ok(_)=>Ok(33),
+                Err(e)=>{
+                    let se=match e{2|3|5|8=>e as u64,193=>11,_=>31};
+                    if extended {put64(p,info+56,se)?;}
+                    fail(p,e,if extended{0}else{se})
+                }
+            }
         }
         "SHGetFolderPathA" | "SHGetFolderPathW" => {
             let wide = name == "SHGetFolderPathW";
@@ -9939,7 +11372,61 @@ fn gdiplus(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "GdiplusStartup" => { put64(p, a[0], 1)?; Ok(0) }
         "GdiplusShutdown" => Ok(0),
         "GdipCreateBitmapFromFile" => { put64(p, a[1], 0)?; Ok(2) }
-        "GdipDisposeImage" => Ok(0),
+        "GdipCreateBitmapFromStream" | "GdipLoadImageFromStream" => {
+            if a[1]==0{return Ok(2)}
+            put64(p,a[1],0)?;
+            let bytes=with(p,|s|match &s.com_objects.get(&a[0])?.kind{
+                ComObjectKind::Stream{data,pos,..} if data.len()<=4*1024*1024=>Some(data.get(*pos..)?.to_vec()),
+                _=>None,
+            });
+            let Some(bytes)=bytes else{return Ok(2)};
+            let Some(image)=hkos_kernel::png::decode(&bytes)else{return Ok(13)};
+            let handle=heap_alloc(p,8,true)?;
+            if handle==0{return Ok(3)}
+            if !with(p,|s|{
+                if s.gdip_images.len()>=32{return false}
+                s.gdip_images.insert(handle,image);true
+            }){heap_free(p,handle);return Ok(3)}
+            if let Err(e)=put64(p,a[1],handle){with(p,|s|s.gdip_images.remove(&handle));heap_free(p,handle);return Err(e)}
+            Ok(0)
+        }
+        "GdipGetImageWidth" | "GdipGetImageHeight" => {
+            let Some(n)=with(p,|s|s.gdip_images.get(&a[0]).map(|im|if name.ends_with("Width"){im.0}else{im.1}))else{return Ok(2)};
+            if a[1]==0{return Ok(2)}put32(p,a[1],n as u32)?;Ok(0)
+        }
+        "GdipCloneImage" | "GdipCreateHBITMAPFromBitmap" => {
+            if a[1]==0{return Ok(2)}
+            put64(p,a[1],0)?;
+            let Some((width,height,mut pixels))=with(p,|s|s.gdip_images.get(&a[0]).cloned())else{return Ok(2)};
+            let clone=name=="GdipCloneImage";
+            let h=if clone{
+                let h=heap_alloc(p,8,true)?;
+                if h==0{return Ok(3)}
+                if !with(p,|s|{if s.gdip_images.len()>=32{return false}s.gdip_images.insert(h,(width,height,pixels));true}){
+                    heap_free(p,h);return Ok(3)
+                }
+                h
+            }else{
+                let bg=a[2] as u32;
+                for px in &mut pixels{
+                    let alpha=*px>>24;
+                    let blend=|shift:u32|(((*px>>shift&255)*alpha+(bg>>shift&255)*(255-alpha)+127)/255)<<shift;
+                    *px=blend(16)|blend(8)|blend(0);
+                }
+                with(p,|s|s.gui.bitmap(width as i32,height as i32,pixels))
+            };
+            if h==0{return Ok(3)}
+            if let Err(e)=put64(p,a[1],h){
+                if clone{with(p,|s|s.gdip_images.remove(&h));heap_free(p,h);}
+                else{with(p,|s|s.gui.delete_object(h));}
+                return Err(e)
+            }
+            Ok(0)
+        }
+        "GdipDisposeImage" => {
+            if with(p,|s|s.gdip_images.remove(&a[0])).is_none(){return Ok(2)}
+            heap_free(p,a[0]);Ok(0)
+        }
         "GdipAlloc" => heap_alloc(p, a[0], false),
         "GdipFree" => { heap_free(p, a[0]); Ok(0) }
         _ => return Err(i64::MIN),
@@ -10038,32 +11525,46 @@ fn rt_string_from_bundle(bundle: &[u8], idx: usize) -> Option<(usize, usize)> {
     None
 }
 
-/// Find a resource directory entry at `rsrc_base + dir_rel` matching `want_id`, or the first
-/// entry (preferring `prefer_id`) when `want_id` is `None`.
-fn find_rsrc_entry(p: &Process, rsrc_base: u64, dir_rel: u32, want_id: Option<u32>, prefer_id: Option<u32>) -> Option<u32> {
-    let hdr = copy_in(p, rsrc_base.checked_add(dir_rel as u64)?, 16).ok()?;
-    let named = u16_le(&hdr, 12)? as usize;
-    let id_cnt = u16_le(&hdr, 14)? as usize;
-    let total = named.checked_add(id_cnt)?.min(1024);
-    if total == 0 { return None; }
-    let entries = copy_in(p, rsrc_base.checked_add(dir_rel as u64 + 16)?, (total * 8) as u64).ok()?;
-    let mut first = None;
-    for i in 0..total {
-        let name_or_id = u32_le(&entries, i * 8)?;
-        let offset_to_data = u32_le(&entries, i * 8 + 4)?;
-        if let Some(id) = want_id {
-            if name_or_id == id { return Some(offset_to_data); }
-        } else {
-            if first.is_none() { first = Some(offset_to_data); }
-            if prefer_id == Some(name_or_id) { return Some(offset_to_data); }
+/// Named resource strings are length-prefixed UTF-16 offsets relative to the resource directory.
+fn find_rsrc_entry(p:&Process, root:u64, size:u64, dir:u32, key:Option<(u64,bool)>, lang:u32)->Option<u32>{
+    let off=dir as u64;
+    if off.checked_add(16)?>size{return None}
+    let hdr=copy_in(p,root.checked_add(off)?,16).ok()?;
+    let count=(u16_le(&hdr,12)? as usize+u16_le(&hdr,14)? as usize).min(4096);
+    if count==0||off+16+count as u64*8>size{return None}
+    let entries=copy_in(p,root.checked_add(off+16)?,count as u64*8).ok()?;
+    let mut numeric=None;
+    let mut named=None;
+    if let Some((v,wide))=key {
+        if v<=65535 {numeric=Some(v as u32)}
+        else{
+            let text=cstr(p,v,wide).ok()?;
+            if text.len()>1024{return None}
+            if let Some(digits)=text.strip_prefix('#'){numeric=Some(digits.parse::<u16>().ok()? as u32)}
+            else{named=Some(text)}
         }
     }
-    first
+    let mut fallback=None;
+    for entry in entries.chunks_exact(8){
+        let n=u32_le(entry,0)?;let target=u32_le(entry,4)?;
+        if key.is_none(){if n==lang{return Some(target)}if fallback.is_none()||n==0{fallback=Some(target)}continue}
+        if numeric==Some(n){return Some(target)}
+        if let Some(text)=&named{
+            if n&0x80000000==0{continue}
+            let rel=(n&0x7fffffff)as u64;
+            if rel+2>size{return None}
+            let ptr=root.checked_add(rel)?;
+            let len=u16_le(&copy_in(p,ptr,2).ok()?,0)? as u64;
+            if len>1024||rel+2+len*2>size{return None}
+            let bytes=copy_in(p,ptr.checked_add(2)?,len*2).ok()?;
+            let units:Vec<u16>=bytes.chunks_exact(2).map(|v|u16::from_le_bytes([v[0],v[1]])).collect();
+            if String::from_utf16_lossy(&units).eq_ignore_ascii_case(text){return Some(target)}
+        }
+    }
+    fallback
 }
 
-/// Locate the `RT_STRING` resource bundle for `u_id` in the mapped PE image at `base`
-/// and return `(data_va, bundle_bytes)` or `None` when absent.
-fn read_rt_string_bundle(p: &Process, base: u64, u_id: u32, lcid: u32) -> Option<(u64, Vec<u8>)> {
+fn resource_root(p: &Process, base: u64) -> Option<(u64,u64)> {
     let dos = copy_in(p, base, 64).ok()?;
     if &dos[0..2] != b"MZ" { return None; }
     let e_lfanew = u32_le(&dos, 60)? as u64;
@@ -10086,15 +11587,27 @@ fn read_rt_string_bundle(p: &Process, base: u64, u_id: u32, lcid: u32) -> Option
     if rsrc_rva == 0 || rsrc_size < 16 { return None; }
 
     let rsrc_base = base.checked_add(rsrc_rva as u64)?;
-    let type_entry = find_rsrc_entry(p, rsrc_base, 0, Some(6), None)?; // RT_STRING = 6
+    Some((rsrc_base, rsrc_size as u64))
+}
+
+pub(crate) fn resource_leaf(p: &Process, base: u64, kind: u64, id: u64, lcid: u32, wide:bool) -> Option<u64> {
+    let (rsrc_base, size) = resource_root(p, base)?;
+    let type_entry = find_rsrc_entry(p, rsrc_base, size, 0, Some((kind,wide)), 0)?;
     if type_entry & 0x8000_0000 == 0 { return None; }
-    let bundle_id = (u_id >> 4) + 1;
-    let name_entry = find_rsrc_entry(p, rsrc_base, type_entry & 0x7FFF_FFFF, Some(bundle_id), None)?;
+    if (type_entry & 0x7fff_ffff) as u64 > size - 16 { return None; }
+    let name_entry = find_rsrc_entry(p, rsrc_base, size, type_entry & 0x7FFF_FFFF, Some((id,wide)), 0)?;
     if name_entry & 0x8000_0000 == 0 { return None; }
-    let lang_entry = find_rsrc_entry(p, rsrc_base, name_entry & 0x7FFF_FFFF, None, Some(lcid))?;
+    if (name_entry & 0x7fff_ffff) as u64 > size - 16 { return None; }
+    let lang_entry = find_rsrc_entry(p, rsrc_base, size, name_entry & 0x7FFF_FFFF, None, lcid)?;
     if lang_entry & 0x8000_0000 != 0 { return None; }
 
-    let data_entry = copy_in(p, rsrc_base.checked_add(lang_entry as u64)?, 16).ok()?;
+    if lang_entry as u64 > size - 16 { return None; }
+    rsrc_base.checked_add(lang_entry as u64)
+}
+
+fn read_rt_string_bundle(p: &Process, base: u64, u_id: u32, lcid: u32) -> Option<(u64, Vec<u8>)> {
+    let leaf = resource_leaf(p, base, 6, (u_id >> 4) as u64 + 1, lcid,true)?;
+    let data_entry = copy_in(p, leaf, 16).ok()?;
     let data_rva = u32_le(&data_entry, 0)?;
     let data_size = u32_le(&data_entry, 4)? as usize;
     if data_rva == 0 || data_size == 0 || data_size > 256 * 1024 { return None; }
@@ -10221,9 +11734,183 @@ fn system_parameters_info_w(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
 // exports:user32
 fn user32_extra(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     match name {
-        "CharLowerW" => Some(char_lower_w(p, a)),
+        "SetUserObjectInformationW" | "SetUserObjectInformationA" => Some((|| {
+            // UOI_TIMERPROC_EXCEPTION_SUPPRESSION. WM_TIMER callbacks already
+            // propagate faults through the normal guest exception path.
+            if a[1] as u32 != 7 || a[3] as u32 != 4 || a[2] == 0 {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            if a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if get32(p, a[2])? != 0 { return fail(p, 50, 0); } // ERROR_NOT_SUPPORTED
+            Ok(1)
+        })()),
+        "CharLowerW" | "CharUpperW" => Some(char_case_w(p, a, name=="CharUpperW")),
         "LoadStringW" => Some(load_string_w(p, a)),
         "SystemParametersInfoW" => Some(system_parameters_info_w(p, a)),
+        "OemToCharA" => Some(oem_to_char_a(p, a)),
+        "OemToCharW" => Some(oem_to_char_w(p, a)),
+        "CharToOemA" => Some(char_to_oem_a(p, a)),
+        "CharToOemW" => Some(char_to_oem_w(p, a)),
+        _ => None,
+    }
+}
+// end exports
+
+fn oem_to_char_a(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
+    if a[0] == 0 || a[1] == 0 { return Ok(0); }
+    let mut b = cstr_bytes(p, a[0], 65536)?;
+    b.push(0);
+    copy_out(p, a[1], &b)?;
+    Ok(1)
+}
+
+fn oem_to_char_w(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
+    if a[0] == 0 || a[1] == 0 { return Ok(0); }
+    let s = cstr_a(p, a[0])?;
+    let mut out = Vec::with_capacity(s.len() * 2 + 2);
+    for u in s.encode_utf16() { out.extend_from_slice(&u.to_le_bytes()); }
+    out.extend_from_slice(&[0, 0]);
+    copy_out(p, a[1], &out)?;
+    Ok(1)
+}
+
+fn char_to_oem_a(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
+    oem_to_char_a(p, a)
+}
+
+fn char_to_oem_w(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
+    if a[0] == 0 || a[1] == 0 { return Ok(0); }
+    let s = cstr_w(p, a[0])?;
+    let mut out = s.into_bytes();
+    out.push(0);
+    copy_out(p, a[1], &out)?;
+    Ok(1)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CabHeaderInfo {
+    cb_cabinet: u32,
+    c_folders: u16,
+    c_files: u16,
+    set_id: u16,
+    i_cabinet: u16,
+    flags: u16,
+}
+
+fn parse_cab_header_exact(hdr: &[u8]) -> Option<CabHeaderInfo> {
+    if hdr.len() < 36 || &hdr[0..4] != b"MSCF" {
+        return None;
+    }
+    Some(CabHeaderInfo {
+        cb_cabinet: u32::from_le_bytes(hdr[8..12].try_into().ok()?),
+        c_folders: u16::from_le_bytes(hdr[26..28].try_into().ok()?),
+        c_files: u16::from_le_bytes(hdr[28..30].try_into().ok()?),
+        set_id: u16::from_le_bytes(hdr[32..34].try_into().ok()?),
+        i_cabinet: u16::from_le_bytes(hdr[34..36].try_into().ok()?),
+        flags: u16::from_le_bytes(hdr[30..32].try_into().ok()?),
+    })
+}
+
+fn decompress_cab_block(comp_type: u16, payload: &[u8], uncomp_len: usize) -> Option<Vec<u8>> {
+    match comp_type & 0x000F {
+        0 => {
+            if payload.len() < uncomp_len { return None; }
+            Some(payload[..uncomp_len].to_vec())
+        }
+        1 => {
+            if payload.len() < 2 || &payload[0..2] != b"CK" { return None; }
+            let out = miniz_oxide::inflate::decompress_to_vec(&payload[2..]).ok()?;
+            if out.len() != uncomp_len { return None; }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+// exports:cabinet
+fn cabinet(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    match name {
+        "FDICreate" => Some((|| {
+            let pfnwrite = arg(p, f, 4)?;
+            let pfnclose = arg(p, f, 5)?;
+            let pfnseek = arg(p, f, 6)?;
+            let perf = arg(p, f, 8)?;
+            if a[0] == 0 || a[1] == 0 || a[2] == 0 || a[3] == 0 || pfnwrite == 0 || pfnclose == 0 || pfnseek == 0 {
+                return Ok(0);
+            }
+            let ctx = FdiContext {
+                pfnalloc: a[0], pfnfree: a[1], pfnopen: a[2], pfnread: a[3],
+                pfnwrite, pfnclose, pfnseek, perf,
+            };
+            let h = with(p, |s| {
+                let h = s.next_fdi;
+                s.next_fdi += 1;
+                s.fdi_contexts.insert(h, ctx);
+                h
+            });
+            Ok(h)
+        })()),
+        "FDIDestroy" => Some(Ok(with(p, |s| s.fdi_contexts.remove(&a[0]).is_some()) as u64)),
+        "FDIIsCabinet" => Some((|| {
+            if with(p, |s| !s.fdi_contexts.contains_key(&a[0])) {
+                return Ok(0);
+            }
+            let hf = a[1];
+            let pfdici = a[2];
+            let fd = h2fd(hf).unwrap_or(hf);
+            let Ok(hdr) = pread_fd(p, fd, 0, 36) else { return Ok(0); };
+            let Some(info) = parse_cab_header_exact(&hdr) else {
+                return Ok(0);
+            };
+            if pfdici != 0 {
+                let mut out = [0u8; 24];
+                out[0..4].copy_from_slice(&info.cb_cabinet.to_le_bytes());
+                out[4..6].copy_from_slice(&info.c_folders.to_le_bytes());
+                out[6..8].copy_from_slice(&info.c_files.to_le_bytes());
+                out[8..10].copy_from_slice(&info.set_id.to_le_bytes());
+                out[10..12].copy_from_slice(&info.i_cabinet.to_le_bytes());
+                out[12..16].copy_from_slice(&((info.flags & 4 != 0) as u32).to_le_bytes());
+                out[16..20].copy_from_slice(&((info.flags & 1 != 0) as u32).to_le_bytes());
+                out[20..24].copy_from_slice(&((info.flags & 2 != 0) as u32).to_le_bytes());
+                copy_out(p, pfdici, &out)?;
+            }
+            Ok(1)
+        })()),
+        "FDICopy" => Some((|| {
+            let ctx = with(p, |s| s.fdi_contexts.get(&a[0]).copied());
+            let Some(ctx) = ctx else { return Ok(0); };
+            let pfnfdin = arg(p, f, 4)?;
+            if a[1] == 0 || a[2] == 0 || pfnfdin == 0 {
+                return Ok(0);
+            }
+            let cab_name = cstr_a(p, a[1])?;
+            let cab_path = cstr_a(p, a[2])?;
+            let full_win = if cab_path.ends_with(['\\', '/']) || cab_path.is_empty() {
+                format!("{}{}", cab_path, cab_name)
+            } else {
+                format!("{}\\{}", cab_path, cab_name)
+            };
+            let hkos_path = win_path(p, &full_win);
+            let Ok(data) = crate::fs::read_all(&hkos_path) else {
+                if ctx.perf != 0 {
+                    let mut erf = [0u8; 12];
+                    erf[0..4].copy_from_slice(&1u32.to_le_bytes()); // FDIERROR_CABINET_NOT_FOUND
+                    erf[8..12].copy_from_slice(&1u32.to_le_bytes());
+                    let _ = copy_out(p, ctx.perf, &erf);
+                }
+                return Ok(0);
+            };
+            if parse_cab_header_exact(&data).is_none() {
+                if ctx.perf != 0 {
+                    let mut erf = [0u8; 12];
+                    erf[0..4].copy_from_slice(&2u32.to_le_bytes()); // FDIERROR_NOT_A_CABINET
+                    erf[8..12].copy_from_slice(&1u32.to_le_bytes());
+                    let _ = copy_out(p, ctx.perf, &erf);
+                }
+                return Ok(0);
+            }
+            Ok(1)
+        })()),
         _ => None,
     }
 }
@@ -10243,14 +11930,20 @@ fn utf16_unit_to_lower(u: u16) -> u16 {
         .unwrap_or(u)
 }
 
-fn char_lower_w(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
+fn char_case_w(p: &Arc<Process>, a: [u64; 4], upper:bool) -> Result<u64, i64> {
+    let convert=|unit:u16|{
+        if !upper{return utf16_unit_to_lower(unit)}
+        let Some(ch)=char::from_u32(unit as u32)else{return unit};
+        let mut chars=ch.to_uppercase();
+        match (chars.next(),chars.next()){(Some(c),None) if c.len_utf16()==1=>c as u16,_=>unit}
+    };
     if (a[0] >> 16) == 0 {
-        return Ok(utf16_unit_to_lower(a[0] as u16) as u64);
+        return Ok(convert(a[0] as u16) as u64);
     }
     let units = read_units(p, a[0], true, 65536)?;
     let mut bytes = Vec::with_capacity(units.len() * 2);
     for u in units {
-        bytes.extend_from_slice(&utf16_unit_to_lower(u).to_le_bytes());
+        bytes.extend_from_slice(&convert(u).to_le_bytes());
     }
     copy_out(p, a[0], &bytes)?;
     Ok(a[0])
@@ -10295,7 +11988,7 @@ fn locale_info_en_us(lctype: u32) -> Option<&'static str> {
     }
 }
 
-fn get_locale_info_a(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
+fn get_locale_info(p: &Arc<Process>, a: [u64; 4], wide:bool) -> Result<u64, i64> {
     let lctype = a[1] as u32;
     let lp_data = a[2];
     let cch_data = a[3] as u32 as i32;
@@ -10314,24 +12007,23 @@ fn get_locale_info_a(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
             },
         };
         if cch_data == 0 {
-            return ok_clear(p, 4);
+            return ok_clear(p, if wide{2}else{4});
         }
-        if (cch_data as usize) < 4 {
+        if cch_data < if wide{2}else{4} {
             return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
         }
         copy_out(p, lp_data, &num.to_le_bytes())?;
-        return ok_clear(p, 4);
+        return ok_clear(p, if wide{2}else{4});
     }
-    let needed = val.len() + 1;
+    let needed = if wide {val.encode_utf16().count()+1}else{val.len()+1};
     if cch_data == 0 {
         return ok_clear(p, needed as u64);
     }
     if (cch_data as usize) < needed {
         return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
     }
-    let mut buf = Vec::with_capacity(needed);
-    buf.extend_from_slice(val.as_bytes());
-    buf.push(0);
+    let buf:Vec<u8>=if wide{val.encode_utf16().chain(core::iter::once(0)).flat_map(u16::to_le_bytes).collect()}
+        else{val.bytes().chain(core::iter::once(0)).collect()};
     copy_out(p, lp_data, &buf)?;
     ok_clear(p, needed as u64)
 }
@@ -11031,7 +12723,7 @@ mod tests {
         }
         assert_eq!(shell_folder_path(0x0005), "C:\\home\\user\\Documents");
         assert_eq!(shell_folder_path(0x0024), "C:\\Windows");
-        assert_eq!(shell_folder_path(0x0026), "C:\\Program Files");
+        assert_eq!(shell_folder_path(0x0026), PROGRAMS_DIR);
     }
 
     #[test]
@@ -11162,7 +12854,7 @@ mod tests {
         mem[0x114..0x118].copy_from_slice(&0x0600_0001u32.to_le_bytes()); // EntryPointToken
 
         let clr = pe::parse_clr(&mem, (0x100, 72)).expect("valid clr header");
-        let (code, stdout) = execute_clr_pe(&mem, &clr).expect("clr execution");
+        let (code, stdout) = execute_clr_pe(&mem, &clr,b"",None,"/").expect("clr execution");
         assert_eq!(code, 42);
         assert_eq!(stdout, vec![String::from("Hello from HKOS CLR!")]);
     }
@@ -11212,5 +12904,27 @@ mod tests {
         assert_eq!(lookup_sid_account(&admin_sid), Some(("Administrators", "BUILTIN", 4)));
         let unknown_sid = encode_sid([0, 0, 0, 0, 0, 5], &[99, 123]).unwrap();
         assert_eq!(lookup_sid_account(&unknown_sid), None);
+    }
+
+    #[test]
+    fn cab_header_and_block_helpers() {
+        let mut hdr = [0u8; 36];
+        hdr[0..4].copy_from_slice(b"MSCF");
+        hdr[8..12].copy_from_slice(&1024u32.to_le_bytes());
+        hdr[26..28].copy_from_slice(&1u16.to_le_bytes());
+        hdr[28..30].copy_from_slice(&2u16.to_le_bytes());
+        hdr[30..32].copy_from_slice(&0x0004u16.to_le_bytes());
+        hdr[32..34].copy_from_slice(&0x1234u16.to_le_bytes());
+        hdr[34..36].copy_from_slice(&0u16.to_le_bytes());
+        let info = parse_cab_header_exact(&hdr).unwrap();
+        assert_eq!(info.cb_cabinet, 1024);
+        assert_eq!(info.c_folders, 1);
+        assert_eq!(info.c_files, 2);
+        assert_eq!(info.set_id, 0x1234);
+        assert_eq!(info.flags, 4);
+        assert_eq!(decompress_cab_block(0, b"hello", 5), Some(b"hello".to_vec()));
+        let mut mszip = b"CK".to_vec();
+        mszip.extend_from_slice(&miniz_oxide::deflate::compress_to_vec(b"world!", 6));
+        assert_eq!(decompress_cab_block(1, &mszip, 6), Some(b"world!".to_vec()));
     }
 }

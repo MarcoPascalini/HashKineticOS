@@ -294,3 +294,49 @@ mod tests {
         );
     }
 }
+
+/// Shared by drawing and pointer dispatch, including landscape layouts.
+pub fn pinned_rect(panel:(i32,i32,i32,i32), index:usize)->(i32,i32,i32,i32) {
+    let (x,y,w,h)=panel;
+    let cols=if w<440 && h>=272 {2}else{3};
+    let width=(w-36)/cols;
+    let pitch=((h-146)/(6/cols)).clamp(24,52);
+    (x+18+index as i32%cols*width,y+138+index as i32/cols*pitch,width-6,pitch-5)
+}
+
+#[test]
+fn shortcuts_fit_and_do_not_overlap(){
+    for (w,h) in [(280,304),(320,304),(440,250),(560,250),(560,220)] {
+        for i in 0..6 {
+            let (x,y,a,b)=pinned_rect((0,0,w,h),i);
+            assert!(x>=0 && y>=0 && x+a<=w && y+b<=h);
+            for j in 0..i {
+                let (u,v,c,d)=pinned_rect((0,0,w,h),j);
+                assert!(x+a<=u || u+c<=x || y+b<=v || v+d<=y);
+            }
+        }
+    }
+}
+
+/// Zero selects the query field.
+pub fn next_focus(current:usize,step:i32,count:usize)->usize {
+    (current as i32+step).rem_euclid(count as i32+1) as usize
+}
+pub fn frame_pressure(previous:u8,elapsed_ms:u64)->u8 {
+    match elapsed_ms {
+        34.. =>previous.saturating_add(4).min(16),
+        0..=19=>previous.saturating_sub(1),
+        _=>previous,
+    }
+}
+#[test]
+fn keyboard_wrap_and_frame_recovery(){
+    assert_eq!(next_focus(0,-1,6),6);
+    assert_eq!(next_focus(6,1,6),0);
+    assert_eq!(next_focus(1,2,6),3);
+    let mut p=frame_pressure(frame_pressure(0,40),50);
+    assert_eq!(p,8);
+    assert_eq!(frame_pressure(p,25),8);
+    for _ in 0..8 {p=frame_pressure(p,10)}
+    assert_eq!(p,0);
+}

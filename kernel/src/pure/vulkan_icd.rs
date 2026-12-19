@@ -1129,6 +1129,7 @@ impl VulkanIcd {
                                 vertex_count,
                                 vp,
                                 active_scissor,
+                                None,
                             );
                             self.total_draws += 1;
                             self.total_triangles += tris;
@@ -1297,6 +1298,7 @@ fn rasterize_draw(
     vertex_count: u32,
     vp: VkViewport,
     scissor: Option<VkRect2D>,
+    pixel:Option<&DxbcProgram>,
 ) -> u64 {
     let stride = pipe.vertex_stride.max(32);
     let read_vert = |idx: u32| -> Option<RasterVertex> {
@@ -1315,7 +1317,7 @@ fn rasterize_draw(
                     read_vert(first_vertex + i + 1),
                     read_vert(first_vertex + i + 2),
                 ) {
-                    rasterize_triangle(img, pipe, v0, v1, v2, vp, scissor);
+                    rasterize_triangle(img, pipe, v0, v1, v2, vp, scissor, pixel);
                     tris += 1;
                 }
                 i += 3;
@@ -1334,7 +1336,7 @@ fn rasterize_draw(
                     read_vert(first_vertex + b),
                     read_vert(first_vertex + c),
                 ) {
-                    rasterize_triangle(img, pipe, v0, v1, v2, vp, scissor);
+                    rasterize_triangle(img, pipe, v0, v1, v2, vp, scissor, pixel);
                     tris += 1;
                 }
                 i += 1;
@@ -1385,6 +1387,7 @@ fn rasterize_triangle(
     v2: RasterVertex,
     vp: VkViewport,
     scissor: Option<VkRect2D>,
+    pixel:Option<&DxbcProgram>,
 ) {
     let (x0, y0, z0) = ndc_to_screen(v0, vp);
     let (x1, y1, z1) = ndc_to_screen(v1, vp);
@@ -1454,6 +1457,9 @@ fn rasterize_triangle(
                 let b = w0 * v0.b + w1 * v1.b + w2 * v2.b;
                 let a = w0 * v0.a + w1 * v1.a + w2 * v2.a;
 
+                let [r,g,b,a]=if let Some(ps)=pixel {
+                    ps.run([r,g,b,a],[0.;4])[0]
+                }else{[r,g,b,a]};
                 img.pixels[idx] = pack_pixel(
                     img.format,
                     float_to_u8(r),
@@ -1654,6 +1660,97 @@ impl DxgiD3dAdapter {
             }
         }
         res
+    }
+
+    /// Software passthrough path for interleaved float4 position and float4 RGBA.
+    /// Draw into the acquired image, preserving prior clears and earlier draws.
+    pub fn draw_position_color(&mut self, data:&[u8], offset:usize, stride:usize,
+        count:u32, topology:u32, viewport:VkViewport) -> bool {
+        self.draw_programmed(data,offset,stride,count,topology,viewport,None,None)
+    }
+
+    pub fn draw_programmed(&mut self, data:&[u8], offset:usize, stride:usize,
+        count:u32, topology:u32, viewport:VkViewport, vertex:Option<&DxbcProgram>,
+        pixel:Option<&DxbcProgram>) -> bool {
+        let topology = match topology {
+            4 => VkPrimitiveTopology::TriangleList,
+            5 => VkPrimitiveTopology::TriangleStrip,
+            _ => return false,
+        };
+        if count<3 || count>65536 || !(32..=2048).contains(&stride) {return false}
+        let Some(end)=offset.checked_add((count as usize-1)*stride+32) else{return false};
+        if end>data.len(){return false}
+        let vp=viewport;
+        if ![vp.x,vp.y,vp.width,vp.height,vp.min_depth,vp.max_depth].iter().all(|v|v.is_finite() && v.abs()<=32768.0)
+            || vp.width<=0.0 || vp.height<=0.0 || vp.min_depth<0.0 || vp.max_depth>1.0 || vp.min_depth>vp.max_depth {return false}
+        // Bound worst-case software work for a single synchronous kernel call.
+        let triangles=if topology==VkPrimitiveTopology::TriangleList {count/3} else {count-2};
+        if triangles as u64*self.width as u64*self.height as u64>64*1024*1024 {return false}
+        let mut transformed=Vec::new();
+        if vertex.is_some() && transformed.try_reserve_exact(count as usize*32).is_err(){return false}
+        if let Some(ps)=pixel {
+            let area=(vp.width.min(self.width as f32) as u64+1) * (vp.height.min(self.height as f32) as u64+1);
+            if area*triangles as u64*ps.ops.len() as u64>16*1024*1024{return false}
+        }
+        for bytes in data[offset..end].chunks(stride) {
+            let Some(v)=RasterVertex::from_bytes(&bytes[..32]) else{return false};
+            let v=if let Some(vs)=vertex {
+                let [[x,y,z,w],[r,g,b,a]]=vs.run([v.x,v.y,v.z,v.w],[v.r,v.g,v.b,v.a]);
+                let result=RasterVertex{x,y,z,w,r,g,b,a};
+                transformed.extend_from_slice(&result.to_bytes());
+                result
+            }else{v};
+            if ![v.x,v.y,v.z,v.w,v.r,v.g,v.b,v.a].iter().all(|f| f.is_finite())
+                || v.w<=0.000001 || v.x.abs()>v.w || v.y.abs()>v.w || v.z<0.0 || v.z>v.w {return false}
+        }
+        let Some(id)=self.swapchain_images.get(self.active_image_index as usize) else{return false};
+        let Some(image)=self.icd.images.get_mut(id) else{return false};
+        let (data,offset,stride)=if vertex.is_some(){(transformed.as_slice(),0,32)}else{(data,offset,stride)};
+        let pipe=VkGraphicsPipelineCreateInfo{
+            vertex_stride:stride, topology, cull_mode:VkCullMode::None,
+            depth_test_enable:false, depth_write_enable:false, blend_enable:false,
+            ..Default::default()
+        };
+        let screen=VkViewport{y:vp.y+vp.height,height:-vp.height,..vp};
+        rasterize_draw(image,&pipe,data,offset,0,count,screen,None,pixel)>0
+    }
+
+    /// Clear the current software back buffer without allocating a command buffer.
+    pub fn clear_rgba_bits(&mut self, bits: [u32; 4]) -> bool {
+        // Convert IEEE-754 to UNORM8 without depending on kernel floating point state.
+        fn unorm(x: u32) -> u8 {
+            if x >> 31 != 0 || x > 0x7f800000 { return 0; }
+            if x >= 0x3f800000 { return 255; }
+            let exponent = x >> 23;
+            if exponent < 118 { return 0; }
+            let shift = 150 - exponent;
+            let scaled = ((x & 0x7fffff) | 0x800000) as u64 * 255;
+            ((scaled + (1u64 << (shift - 1))) >> shift) as u8
+        }
+        let Some(id) = self.swapchain_images.get(self.active_image_index as usize) else { return false };
+        let Some(image) = self.icd.images.get_mut(id) else { return false };
+        image.clear_color(bits.map(unorm));
+        true
+    }
+
+    /// Upload RGBA8 rows into the active image. A box uses exclusive right/bottom.
+    pub fn update_rgba(&mut self,rect:[u32;4],pitch:usize,src:&[u8])->bool{
+        let [left,top,right,bottom]=rect;
+        if left>=right || top>=bottom || right>self.width || bottom>self.height{return false}
+        let width=(right-left) as usize;
+        let height=(bottom-top) as usize;
+        if pitch<width*4 || (height-1).checked_mul(pitch).and_then(|v|v.checked_add(width*4)).map_or(true,|n|n>src.len()){return false}
+        let Some(id)=self.swapchain_images.get(self.active_image_index as usize) else{return false};
+        let Some(image)=self.icd.images.get_mut(id) else{return false};
+        if image.format!=VkFormat::R8G8B8A8Unorm || image.width!=self.width || image.height!=self.height{return false}
+        for row in 0..height {
+            let start=(row+top as usize)*self.width as usize+left as usize;
+            let source=&src[row*pitch..row*pitch+width*4];
+            for (dst,bytes) in image.pixels[start..start+width].iter_mut().zip(source.chunks_exact(4)){
+                *dst=u32::from_le_bytes(bytes.try_into().unwrap());
+            }
+        }
+        true
     }
 
     pub fn presented_framebuffer(&self) -> Option<(u32, u32, &[u32])> {
@@ -1950,5 +2047,434 @@ mod tests {
         let (_, _, pixels) = icd.read_image_pixels(img).unwrap();
         let black = pack_pixel(VkFormat::R8G8B8A8Unorm, 0, 0, 0, 255);
         assert!(pixels.iter().all(|&p| p == black));
+    }
+}
+
+#[test]
+fn pitched_backbuffer_upload(){
+    let mut ad=DxgiD3dAdapter::new(4,3,VkFormat::R8G8B8A8Unorm,D3dFeatureLevel::Level11_0).unwrap();
+    let data=[1,2,3,255,4,5,6,255,0,0,0,0,7,8,9,255,10,11,12,255];
+    assert!(!ad.update_rgba([1,1,3,3],12,&data[..19]));
+    assert!(!ad.update_rgba([1,1,5,3],12,&data));
+    assert!(!ad.update_rgba([1,1,3,3],7,&data));
+    assert!(ad.update_rgba([1,1,3,3],12,&data));
+    assert!(ad.present().is_ok());
+    let (_,_,pixels)=ad.presented_framebuffer().unwrap();
+    assert_eq!((pixels[0],pixels[5],pixels[10]),(0,0xff030201,0xff0c0b0a));
+}
+
+#[test]
+fn clear_active_rgba_image() {
+    let mut ad = DxgiD3dAdapter::new(8, 8, VkFormat::R8G8B8A8Unorm, D3dFeatureLevel::Level11_0).unwrap();
+    for _ in 0..3 {
+        assert!(ad.clear_rgba_bits([0xbf800000,0x3f000000,0x3f800000,0x7fc00000]));
+        assert!(ad.present().is_ok());
+        assert_eq!(ad.presented_framebuffer().unwrap().2, &[0x00ff8000;64]);
+    }
+}
+
+#[test]
+fn software_position_color_draw() {
+    let mut ad=DxgiD3dAdapter::new(32,32,VkFormat::R8G8B8A8Unorm,D3dFeatureLevel::Level11_0).unwrap();
+    let vp=VkViewport{x:0.,y:0.,width:32.,height:32.,min_depth:0.,max_depth:1.};
+    let mut data=vec![0u8;4];
+    for (x,y) in [(-1.,1.),(1.,1.),(-1.,-1.),(1.,-1.)] {
+        data.extend_from_slice(&RasterVertex{x,y,z:0.,w:1.,r:1.,g:0.,b:0.,a:1.}.to_bytes());
+    }
+    assert!(ad.clear_rgba_bits([0,0,0x3f800000,0x3f800000]));
+    assert!(!ad.draw_position_color(&data,usize::MAX,32,3,4,vp));
+    assert!(!ad.draw_position_color(&data[..99],4,32,3,4,vp));
+    assert!(ad.draw_position_color(&data,4,32,3,4,vp));
+    assert!(ad.present().is_ok());
+    let pixels=ad.presented_framebuffer().unwrap().2;
+    assert_eq!(pixels[33],0xff0000ff);
+    assert_eq!(pixels[1023],0xffff0000);
+    assert!(ad.draw_position_color(&data,4,32,4,5,vp));
+    assert!(ad.present().is_ok());
+    assert_eq!(ad.presented_framebuffer().unwrap().2[1023],0xff0000ff);
+}
+
+/// Validate all vertex fetches before touching the destination image.
+pub fn position_color_indices(vertices:&[u8], offset:usize, stride:usize, indices:&[u8],
+    base:usize, width:usize, first:u32, count:u32, bias:i32) -> Option<Vec<u8>> {
+    if !(3..=65536).contains(&count) || !(32..=2048).contains(&stride) || !matches!(width,2|4){return None}
+    let start=base.checked_add((first as usize).checked_mul(width)?)?;
+    let range=indices.get(start..start.checked_add(count as usize*width)?)?;
+    let mut out=Vec::new();
+    out.try_reserve_exact(count as usize*32).ok()?;
+    for bytes in range.chunks_exact(width) {
+        let index=if width==2 {u16::from_le_bytes(bytes.try_into().ok()?) as u32}
+            else {u32::from_le_bytes(bytes.try_into().ok()?)};
+        let vertex=usize::try_from(index as i64+bias as i64).ok()?;
+        let pos=offset.checked_add(vertex.checked_mul(stride)?)?;
+        out.extend_from_slice(vertices.get(pos..pos.checked_add(32)?)?);
+    }
+    Some(out)
+}
+
+#[test]
+fn indexed_position_color_ranges() {
+    let mut bytes=[0u8;108];
+    bytes[4]=1;bytes[40]=2;bytes[76]=3;
+    let ids=[0,0,0,0,3,0,1,0,2,0];
+    let v=position_color_indices(&bytes,4,36,&ids,2,2,1,3,-1).unwrap();
+    assert_eq!([v[0],v[32],v[64]],[3,1,2]);
+    assert!(position_color_indices(&bytes,4,36,&ids,2,2,1,3,-2).is_none());
+    assert!(position_color_indices(&bytes,4,36,&ids,2,2,1,4,0).is_none());
+    let wide=[2,0,0,0,1,0,0,0,0,0,0,0];
+    assert_eq!(position_color_indices(&bytes,4,36,&wide,0,4,0,3,0).unwrap()[0],3);
+    assert!(position_color_indices(&bytes,4,36,&wide,usize::MAX,4,1,3,0).is_none());
+}
+
+/// Two per-vertex inputs in slot zero, resolved against a DXBC ISGN chunk.
+#[derive(Clone,Copy)]
+pub struct PositionColorLayout {
+    position:usize,
+    components:usize,
+    color:usize,
+    packed:bool,
+}
+
+impl PositionColorLayout {
+    pub fn from_dxbc(blob:&[u8], elements:[(bool,u32,u32);2])->Option<Self>{
+        fn word(b:&[u8],i:usize)->Option<usize>{
+            Some(u32::from_le_bytes(b.get(i..i.checked_add(4)?)?.try_into().ok()?) as usize)
+        }
+        if blob.get(..4)?!=b"DXBC" || word(blob,24)?!=blob.len(){return None}
+        let count=word(blob,28)?;
+        if count>64 || elements[0].0==elements[1].0 {return None}
+        let mut signature=None;
+        for i in 0..count {
+            let at=word(blob,32+4*i)?;
+            let chunk=blob.get(at..)?;
+            let data=chunk.get(8..8usize.checked_add(word(chunk,4)?)?)?;
+            if chunk.get(..4)?==b"ISGN" {signature=Some(data)}
+        }
+        let sig=signature?;
+        if word(sig,0)?!=2 || word(sig,4)?!=8{return None}
+        let mut layout=Self{position:0,components:0,color:0,packed:false};
+        let mut next=0;
+        for (is_position,format,offset) in elements {
+            let at=if offset==u32::MAX {next} else {offset as usize};
+            let size=match (is_position,format){
+                (true,2)=>16,(true,6)=>12,(true,16)=>8,(false,2)=>16,(false,28)=>4,_=>return None,
+            };
+            next=at.checked_add(size)?;
+            if next>2048 || at%4!=0 {return None}
+            let semantic:&[u8]=if is_position {b"POSITION"}else{b"COLOR"};
+            let mut found=false;
+            for k in [8,32] {
+                let text=sig.get(word(sig,k)?..)?.split(|b|*b==0).next()?;
+                if !text.eq_ignore_ascii_case(semantic){continue}
+                let mask=if is_position {(1u8<<(size/4))-1} else {15};
+                if word(sig,k+4)?!=0 || word(sig,k+8)?!=0 || word(sig,k+12)?!=3 || *sig.get(k+20)?!=mask {return None}
+                found=true;
+            }
+            if !found{return None}
+            if is_position {layout.position=at;layout.components=size/4}
+            else {layout.color=at;layout.packed=size==4}
+        }
+        Some(layout)
+    }
+
+    pub fn expand(&self, bytes:&[u8], offset:usize, stride:usize, first:u32, count:u32,
+        indices:Option<(&[u8],usize,usize,i32)>)->Option<Vec<u8>> {
+        if !(3..=65536).contains(&count) || stride>2048 ||
+            self.position+self.components*4>stride || self.color+if self.packed {4}else{16}>stride {return None}
+        let mut result=Vec::new();
+        result.try_reserve_exact(count as usize*32).ok()?;
+        for i in 0..count {
+            let n=first.checked_add(i)? as usize;
+            let index=if let Some((ids,base,width,bias))=indices {
+                let pos=base.checked_add(n.checked_mul(width)?)?;
+                let id=ids.get(pos..pos.checked_add(width)?)?;
+                let raw=match width {
+                    2=>u16::from_le_bytes(id.try_into().ok()?) as u32,
+                    4=>u32::from_le_bytes(id.try_into().ok()?),_=>return None,
+                };
+                usize::try_from(raw as i64+bias as i64).ok()?
+            }else{n};
+            let vertex=bytes.get(offset.checked_add(index.checked_mul(stride)?)?..)?;
+            result.extend_from_slice(vertex.get(self.position..self.position+self.components*4)?);
+            if self.components==2 {result.extend_from_slice(&0u32.to_le_bytes())}
+            if self.components<4 {result.extend_from_slice(&1f32.to_le_bytes())}
+            if self.packed {
+                for &c in vertex.get(self.color..self.color+4)? {
+                    result.extend_from_slice(&(c as f32/255.0).to_le_bytes());
+                }
+            }else{result.extend_from_slice(vertex.get(self.color..self.color+16)?)}
+        }
+        Some(result)
+    }
+}
+
+#[test]
+fn compact_layout_fetches() {
+    let layout=PositionColorLayout{position:4,components:3,color:0,packed:true};
+    let mut bytes=[0u8;48];
+    bytes[0]=255;bytes[18]=255;
+    let v=layout.expand(&bytes,0,16,0,3,None).unwrap();
+    assert_eq!(&v[12..16],&1f32.to_le_bytes());
+    assert_eq!(&v[16..20],&1f32.to_le_bytes());
+    let ids=[1,0,0,0,2,0];
+    let v=layout.expand(&bytes,0,16,0,3,Some((&ids,0,2,0))).unwrap();
+    assert_eq!(&v[24..28],&1f32.to_le_bytes());
+    assert!(layout.expand(&bytes,0,12,0,3,None).is_none());
+    assert!(layout.expand(&bytes,0,16,1,3,None).is_none());
+    assert!(PositionColorLayout::from_dxbc(b"DXBC",[(true,6,0),(false,28,12)]).is_none());
+}
+
+type Float4 = [f32; 4];
+
+#[derive(Clone, Copy)]
+enum ShaderSource {
+    Literal(Float4),
+    Register(usize, u8),
+}
+
+struct ShaderOp {
+    opcode: u32,
+    dest: usize,
+    mask: u8,
+    saturate: bool,
+    sources: [ShaderSource; 3],
+}
+
+/// Decoded once at shader creation. Register slots 0..2 are inputs, 2..4
+/// are outputs and the remaining eight are local temporaries.
+pub struct DxbcProgram {
+    ops: Vec<ShaderOp>,
+}
+
+impl DxbcProgram {
+    pub fn decode(blob: &[u8], pixel: bool) -> Option<Self> {
+        fn word(bytes: &[u8], at: usize) -> Option<usize> {
+            Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize)
+        }
+        if blob.get(..4)? != b"DXBC" || word(blob, 24)? != blob.len() {
+            return None;
+        }
+        let n = word(blob, 28)?;
+        if n > 64 {
+            return None;
+        }
+        let mut code = None;
+        for i in 0..n {
+            let chunk = blob.get(word(blob, 32 + 4 * i)?..)?;
+            let bytes = chunk.get(8..8usize.checked_add(word(chunk, 4)?)?)?;
+            if matches!(chunk.get(..4)?, b"SHEX" | b"SHDR") {
+                if code.is_some() || bytes.len() % 4 != 0 || bytes.len() > 16384 {
+                    return None;
+                }
+                code = Some(bytes);
+            }
+        }
+        let code = code?;
+        let version = word(code, 0)?;
+        if version >> 16 != (!pixel) as usize
+            || !matches!(version & 65535, 0x40 | 0x41 | 0x50)
+            || word(code, 4)? != code.len() / 4
+        {
+            return None;
+        }
+        let words: Vec<u32> = code
+            .chunks_exact(4)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+            .collect();
+        Self::instructions(&words[2..], pixel)
+    }
+
+    fn instructions(mut code: &[u32], pixel: bool) -> Option<Self> {
+        let mut ops = Vec::new();
+        let mut temps = 0;
+        let mut output = [0u8; 2];
+        while let Some(&token) = code.first() {
+            let len = ((token >> 24) & 127) as usize;
+            if len == 0 || token >> 31 != 0 {
+                return None;
+            }
+            let body = code.get(1..len)?;
+            code = &code[len..];
+            let opcode = token & 0x7ff;
+            match opcode {
+                62 if body.is_empty()
+                    && code.is_empty()
+                    && output[0] == 15
+                    && (pixel || output[1] == 15) =>
+                {
+                    return Some(Self { ops })
+                }
+                106 if body.is_empty() => continue, // global flags
+                104 if body.len() == 1 && body[0] <= 8 => {
+                    temps = body[0];
+                    continue;
+                }
+                95 if !pixel && body.len() == 2 && body[1] < 2 => continue,
+                98 if pixel && body.len() == 2 && body[1] == 0 && (token >> 11) & 15 == 2 => {
+                    continue
+                }
+                101 if body.len() == 2 && body[1] == if pixel { 0 } else { 1 } => continue,
+                103 if !pixel && body.len() == 3 && body[1] == 0 && body[2] == 1 => continue,
+                _ => {}
+            }
+            if ops.len() >= 32 || token & 0x00ff_d800 != 0 {
+                return None;
+            }
+            let arity = match opcode {
+                54 => 1,
+                0 | 14..=17 | 24 | 29 | 49 | 51 | 52 | 56 | 57 => 2,
+                50 | 55 => 3,
+                _ => return None,
+            };
+            let mut args = body.iter().copied();
+            let dst = args.next()?;
+            if dst & !0x0000_f0f0 != 0x0010_0002 {
+                return None;
+            }
+            let mask = ((dst >> 4) & 15) as u8;
+            let index = args.next()?;
+            let dest = match (dst >> 12) & 15 {
+                0 if index < temps => 4 + index as usize,
+                2 if index < if pixel { 1 } else { 2 } => {
+                    output[index as usize] |= mask;
+                    2 + index as usize
+                }
+                _ => return None,
+            };
+            let mut sources = [ShaderSource::Literal([0.; 4]); 3];
+            for src in &mut sources[..arity] {
+                let t = args.next()?;
+                *src = match t {
+                    0x4001 => ShaderSource::Literal([f32::from_bits(args.next()?); 4]),
+                    0x4002 => {
+                        let mut v = [0.; 4];
+                        for c in &mut v {
+                            *c = f32::from_bits(args.next()?)
+                        }
+                        ShaderSource::Literal(v)
+                    }
+                    _ if t & !0xfffc == 0x100002 => {
+                        let i = args.next()?;
+                        let slot = match (t >> 12) & 15 {
+                            0 if i < temps => 4 + i as usize,
+                            1 if i < if pixel { 1 } else { 2 } => i as usize,
+                            _ => return None,
+                        };
+                        let swizzle = match (t >> 2) & 3 {
+                            1 => (t >> 4) as u8,
+                            2 => (((t >> 4) & 3) * 85) as u8,
+                            _ => return None,
+                        };
+                        ShaderSource::Register(slot, swizzle)
+                    }
+                    _ => return None,
+                }
+            }
+            if args.next().is_some() {
+                return None;
+            }
+            ops.push(ShaderOp {
+                opcode,
+                dest,
+                mask,
+                saturate: token & 0x2000 != 0,
+                sources,
+            });
+        }
+        None
+    }
+
+    fn run(&self, first: Float4, second: Float4) -> [Float4; 2] {
+        let mut regs = [[0.; 4]; 12];
+        regs[0] = first;
+        regs[1] = second;
+        for op in &self.ops {
+            let [a, b, c] = op.sources.map(|source| match source {
+                ShaderSource::Literal(v) => v,
+                ShaderSource::Register(n, s) => {
+                    core::array::from_fn(|i| regs[n][((s >> (2 * i)) & 3) as usize])
+                }
+            });
+            // DP2, DP3 and DP4 broadcast one scalar to the enabled lanes.
+            let dot = match op.opcode {
+                15 => a[0]*b[0]+a[1]*b[1],
+                16 => a[0]*b[0]+a[1]*b[1]+a[2]*b[2],
+                17 => a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3],
+                _ => 0.0,
+            };
+            for i in 0..4 {
+                if op.mask & (1 << i) == 0 {
+                    continue;
+                }
+                let value = match op.opcode {
+                    0 => a[i] + b[i],
+                    14 => a[i] / b[i],
+                    15..=17 => dot,
+                    // DXBC comparisons produce a full bit mask. MOVC tests bits,
+                    // including the sign bit of negative zero.
+                    24 | 29 | 49 | 57 => {
+                        let yes = match op.opcode {
+                            24 => a[i] == b[i],
+                            29 => a[i] >= b[i],
+                            49 => a[i] < b[i],
+                            _ => a[i] != b[i],
+                        };
+                        f32::from_bits(if yes { u32::MAX } else { 0 })
+                    }
+                    55 => if a[i].to_bits()!=0 { b[i] } else { c[i] },
+                    50 => a[i] * b[i] + c[i],
+                    51 => a[i].min(b[i]),
+                    52 => a[i].max(b[i]),
+                    56 => a[i] * b[i],
+                    _ => a[i],
+                };
+                regs[op.dest][i] = if op.saturate {
+                    value.clamp(0., 1.)
+                } else {
+                    value
+                };
+            }
+        }
+        [regs[2], regs[3]]
+    }
+}
+
+#[test]
+fn shader_arithmetic_and_rejection() {
+    let mut code = [0x05000036, 0x1020f2, 0, 0x101c66, 0, 0x0100003e];
+    let ps = DxbcProgram::instructions(&code, true).unwrap();
+    assert_eq!(ps.run([1., 2., 3., 4.], [0.; 4])[0], [3., 2., 1., 4.]);
+    code[4] = 99;
+    assert!(DxbcProgram::instructions(&code, true).is_none());
+    code[4] = 0;
+    for len in 0..code.len() {
+        assert!(DxbcProgram::instructions(&code[..len], true).is_none())
+    }
+    code[0] = 0;
+    assert!(DxbcProgram::instructions(&code, true).is_none());
+    assert!(DxbcProgram::decode(b"DXBC", false).is_none());
+}
+
+#[test]
+fn shader_dot_and_division() {
+    for (opcode, expected) in [(15,5.),(16,14.),(17,30.),(14,1.)] {
+        let words=[0x07000000|opcode,0x1020f2,0,0x101e46,0,0x101e46,0,0x0100003e];
+        let ps=DxbcProgram::instructions(&words,true).unwrap();
+        assert_eq!(ps.run([1.,2.,3.,4.],[0.;4])[0],[expected;4]);
+    }
+}
+
+#[test]
+fn shader_comparison_and_conditional_lanes() {
+    for (opcode, expected) in [(24,[0.,1.,0.,0.]),(29,[0.,1.,1.,0.]),
+                               (49,[1.,0.,0.,0.]),(57,[1.,0.,1.,1.])] {
+        let words = [
+            0x02000068,1,
+            0x07000000|opcode,0x1000f2,0,0x101e46,0,0x4001,0,
+            0x09000037,0x1020f2,0,0x100e46,0,0x4001,1f32.to_bits(),0x4001,0,
+            0x0100003e
+        ];
+        let ps=DxbcProgram::instructions(&words,true).unwrap();
+        assert_eq!(ps.run([-1.,0.,1.,f32::NAN],[0.;4])[0],expected);
     }
 }

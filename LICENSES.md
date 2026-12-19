@@ -1,6 +1,6 @@
 # License and provenance
 
-Repository license has not yet been selected. The Rust toolchain, QEMU and firmware are third-party development dependencies; their versions and redistribution obligations require an audit before packaging. The native ext4 port contains attributed third-party MIT source as listed below.
+The repository includes the Apache License 2.0 in LICENSE. See offline/LICENSES.txt for the offline utility dependencies. The Rust toolchain, QEMU and firmware are third-party development dependencies; their versions and redistribution obligations require an audit before packaging. The native ext4 port contains attributed third-party MIT source as listed below.
 
 ## Third-party crates (compiled into the kernel)
 - `font8x8` 0.3.1 (MIT) — public-domain-derived 8x8 bitmap font used by the desktop renderer.

@@ -1,4 +1,4 @@
-param([ValidateSet('debug','release')][string]$Profile='release',[switch]$NoBuild,[string]$Version='',[string]$BiosImage='')
+param([ValidateSet('debug','release')][string]$Profile='release',[switch]$NoBuild,[string]$Version='',[string]$BiosImage='',[string]$DvdExtras='')
 $ErrorActionPreference='Stop'
 if ([string]::IsNullOrWhiteSpace($Version)) {
     $vf = Join-Path $PSScriptRoot 'VERSION'
@@ -9,7 +9,7 @@ if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$') { throw '
 Push-Location $PSScriptRoot
 try {
     if (!$NoBuild) { Build-Hkos $Profile }
-    $esp = New-HkosEsp 'esp-iso' $Profile
+    $esp = New-HkosEsp "esp-iso-$Version" $Profile
     $iso = Join-Path $PSScriptRoot "build\HashKineticOS-$Version-live.iso"
     $biosImg = $null
     if (![string]::IsNullOrWhiteSpace($BiosImage)) {
@@ -22,21 +22,16 @@ try {
         }
         $biosImg = $biosItem.FullName
     } else {
-        $biosCandidates = @(
-            (Join-Path (Split-Path -Parent $esp) 'hkos-bios.img'),
-            (Join-Path (Split-Path -Parent $iso) 'hkos-bios.img'),
-            (Join-Path $PSScriptRoot "build\hkos-bios-$Profile.img"),
-            (Join-Path $PSScriptRoot 'build\hkos-bios.img'),
-            (Join-Path $PSScriptRoot "dist\preview-$Version\hkos-bios.img")
-        ) | Select-Object -Unique
-        $biosImg = $biosCandidates | Where-Object {
-            (Test-Path -LiteralPath $_ -PathType Leaf) -and ((Get-Item -LiteralPath $_).Length -gt 0)
-        } | Select-Object -First 1
+        $biosImg = New-HkosBiosImage "hkos-bios-$Profile-$Version" $Profile
     }
-    $mkisoArgs = @('run', '--release', '--', '--esp', $esp, '--output', $iso, '--label', 'HASHKINETICOS', '--uefi')
+    $mkisoArgs = @('run', '--release','--target-dir',(Join-Path $PSScriptRoot 'build/mkiso-target'), '--', '--esp', $esp, '--output', $iso, '--label', 'HASHKINETICOS', '--uefi')
     if ($biosImg) { $mkisoArgs += @('--bios', $biosImg) }
     $mkisoArgs += '--verify'
     Invoke-Cargo (Join-Path $PSScriptRoot 'tools\mkiso') $mkisoArgs
+    $dvdArgs = @((Join-Path $PSScriptRoot 'scripts/finalize-dvd.py'),$iso)
+    if ($DvdExtras) { $dvdArgs += (Resolve-Path -LiteralPath $DvdExtras).Path }
+    & $script:Python @dvdArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Optical boot finalization failed' }
     $isoSize = (Get-Item -LiteralPath $iso).Length
     if ($isoSize -gt 4700000000) {
         Remove-Item -LiteralPath $iso -Force -ErrorAction SilentlyContinue

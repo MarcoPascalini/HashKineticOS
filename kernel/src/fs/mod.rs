@@ -77,6 +77,9 @@ pub struct Node {
     pub gid: u32,
     pub mode: SpinLock<u16>,
     pub mtime: SpinLock<u64>,
+    // Volatile DOS metadata. The high bit distinguishes explicit NORMAL from
+    // the default dot-file convention. Permissions remain in the native mode.
+    pub dos_attrs: core::sync::atomic::AtomicU32,
     pub seals: SpinLock<Option<u32>>,
 }
 /// Symbolic links are file nodes whose contents are the target path and whose mode carries
@@ -215,14 +218,14 @@ impl Node {
 static ROOT: SpinLock<Option<Arc<Node>>> = SpinLock::new(None);
 fn root() -> Arc<Node> { ROOT.lock().as_ref().unwrap().clone() }
 fn new_dir(readonly: bool) -> Arc<Node> {
-    Arc::new(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o755 }), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) })
+    Arc::new(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o755 }), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
 }
 fn new_file(data: Vec<u8>, readonly: bool) -> Arc<Node> {
     let size = data.len();
-    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: data, backing: None, secondary: None, loaded: true, size_hint: size })), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o644 }), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) })
+    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: data, backing: None, secondary: None, loaded: true, size_hint: size })), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o644 }), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
 }
 pub fn lazy_file(ino: u32, size: usize) -> Arc<Node> {
-    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false, uid: 1000, gid: 1000, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) })
+    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false, uid: 1000, gid: 1000, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -271,8 +274,8 @@ fn insert(path: &str, node: Arc<Node>, system: bool) -> Result<Arc<Node>, FsErro
 }
 pub fn mkdir(path: &str) -> Result<(), FsError> { insert(path, new_dir(false), false).map(|_| ()) }
 fn owned(mut n: Node, uid: u32, gid: u32) -> Arc<Node> { n.uid = uid; n.gid = gid; Arc::new(n) }
-fn new_dir_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o755), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) }, uid, gid) }
-fn new_file_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: None, secondary: None, loaded: true, size_hint: 0 })), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) }, uid, gid) }
+fn new_dir_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o755), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) }, uid, gid) }
+fn new_file_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: None, secondary: None, loaded: true, size_hint: 0 })), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) }, uid, gid) }
 /// Create a symbolic link owned by the caller (checked like file creation).
 pub fn symlink_as(path: &str, target: &str, uid: u32, gid: u32) -> Result<(), FsError> {
     if target.is_empty() || target.len() > 4095 || target.contains('\0') { return Err(FsError::Invalid); }
@@ -335,7 +338,7 @@ pub fn add_lazy_file(path: &str, ino: u32, size: usize, mode: u16, uid: u32, gid
         return Err(FsError::Exists);
     }
     let node = Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false,
-        uid: if mode == 0 { 1000 } else { uid }, gid: if mode == 0 { 1000 } else { gid }, mode: SpinLock::new(if mode == 0 { 0o644 } else { mode & (0o777 | MODE_SYMLINK) }), mtime: SpinLock::new(now_ts()), seals: SpinLock::new(None) });
+        uid: if mode == 0 { 1000 } else { uid }, gid: if mode == 0 { 1000 } else { gid }, mode: SpinLock::new(if mode == 0 { 0o644 } else { mode & (0o777 | MODE_SYMLINK) }), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) });
     insert(path, node, true).map(|_| ())
 }
 pub fn read_all(path: &str) -> Result<Vec<u8>, FsError> {
@@ -496,7 +499,7 @@ pub fn copy_controlled_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: b
             gid: 0,
             mode: SpinLock::new(mode),
             mtime: SpinLock::new(now_ts()),
-            seals: SpinLock::new(None),
+            dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None),
         }, uid, gid)
     } else {
         let node = new_file_as(uid, gid);

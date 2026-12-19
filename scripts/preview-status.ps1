@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot; $resultPath = Join-Path $root 'build\package-test-result.json'
-$version = (Select-String -Path (Join-Path $root 'kernel\Cargo.toml') -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+$version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
 $package = Join-Path $root "dist\preview-$version"
 . (Join-Path $PSScriptRoot 'preview-integrity.ps1')
 Test-HkosPreviewIntegrity $package

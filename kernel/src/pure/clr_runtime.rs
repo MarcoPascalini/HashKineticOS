@@ -444,9 +444,14 @@ impl CoreClrPal {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CilValue {
+    Runtime(RuntimeValue),
+    Desktop(usize),
+    Bytes(alloc::rc::Rc<core::cell::RefCell<Vec<u8>>>),
+    Integers(alloc::rc::Rc<core::cell::RefCell<Vec<i32>>>),
     Int32(i32),
     Int64(i64),
     String(String),
+    Arguments(alloc::sync::Arc<[String]>),
     Null,
 }
 
@@ -463,7 +468,7 @@ impl CilValue {
         match self {
             Self::Int32(v) => *v != 0,
             Self::Int64(v) => *v != 0,
-            Self::String(_) => true,
+            Self::Runtime(_) | Self::Desktop(_) | Self::String(_) | Self::Arguments(_) | Self::Bytes(_) | Self::Integers(_) => true,
             Self::Null => false,
         }
     }
@@ -471,13 +476,18 @@ impl CilValue {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CilError {
+    DialogUnavailable,
+    FileReadFailed, FileWriteFailed,
     TruncatedMethodHeader,
     InvalidOpcode(u16),
     StackUnderflow,
     InvalidLocalIndex(u16),
     InvalidArgIndex(u16),
+    IndexOutOfRange,
+    ResourceLimit,
     InvalidBranchTarget,
     DivisionByZero,
+    ArithmeticOverflow,
     TypeMismatch,
     UnknownStringToken(u32),
     UnknownMethodToken(u32),
@@ -540,6 +550,19 @@ impl<'a> ParsedMethodHeader<'a> {
 pub enum IntrinsicMethod {
     ConsoleWriteLineString,
     ConsoleWriteLineInt32,
+    ConsoleWriteLineInt64,
+    StringLength,
+    StringChar,
+    MessageBox(u8),
+    Desktop(DesktopOp),
+    Runtime(RuntimeOp),
+    FileReadBytes, FileWriteBytes,
+    FileExists, FileReadText, FileWriteText, FileAppendText,
+    PathCombine, PathFile, PathExtension, PathStem,
+    StringConcat,
+    StringEqual,
+    StringNotEqual,
+    StringIsNullOrEmpty,
 }
 
 #[derive(Debug, Clone)]
@@ -553,6 +576,11 @@ pub struct CilMethod {
 /// Metadata + IL container for executing ECMA-335 CIL methods on `CoreClrPal`.
 #[derive(Debug, Default)]
 pub struct CilAssembly {
+    pub type_names:BTreeMap<u32,(String,String)>,
+    pub static_ints:BTreeMap<u32,i32>,
+    pub callbacks:BTreeMap<u32,()>,
+    pub public_methods:BTreeMap<(u32,String),Option<u32>>,
+    pub array_types:BTreeMap<u32,u8>,
     pub user_strings: BTreeMap<u32, String>,
     pub intrinsics: BTreeMap<u32, IntrinsicMethod>,
     pub methods: BTreeMap<u32, CilMethod>,
@@ -577,9 +605,28 @@ impl CilAssembly {
 }
 
 /// Clean-room ECMA-335 CIL bytecode interpreter.
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub enum DesktopOp { Form, Window, Application, TextBox, SetText, GetText, Controls, Attach, RunForms, RunWpf }
+struct DesktopObject { kind:DesktopOp, text:String, child:Option<usize> }
+
+#[path="clr_work.rs"]
+mod work;
+pub use work::{RuntimeOp,RuntimeValue};
+
 pub struct CilInterpreter<'a> {
+    pub clock:Option<fn()->u64>,
+    pub sleep:Option<fn(u64)>,
+    fields:BTreeMap<u32,i32>,
+    jobs:Vec<work::Job>,
+    machines:Vec<BTreeMap<u32,CilValue>>,
+    objects:Vec<DesktopObject>,
+    pub editor:Option<&'a dyn Fn(&str,&str)->Option<String>>,
+    pub dialog:Option<&'a dyn Fn(&str,&str,u32)->Option<i32>>,
+    pub write_file:Option<&'a dyn Fn(&str,&[u8],bool)->bool>,
+    pub read_file:Option<&'a dyn Fn(&str,bool)->Option<Vec<u8>>>,
     pub pal: &'a mut CoreClrPal,
     pub assembly: &'a CilAssembly,
+    array_budget:usize,
     pub max_steps: usize,
     pub max_depth: usize,
 }
@@ -589,18 +636,29 @@ impl<'a> CilInterpreter<'a> {
         Self {
             pal,
             assembly,
+            clock:None,sleep:None,fields:assembly.static_ints.clone(),jobs:Vec::new(),machines:Vec::new(),
+            dialog:None,editor:None,objects:Vec::new(),
+            write_file:None,
+            read_file:None,
+            array_budget:32*1024*1024,
             max_steps: 100_000,
             max_depth: 64,
         }
     }
 
+    fn check_awaiter(&self,token:u32)->Result<(),CilError>{
+        if self.assembly.type_names.get(&token).is_some_and(|(ns,t)|ns=="System.Runtime.CompilerServices" && t=="TaskAwaiter"){Ok(())}
+        else{Err(CilError::TypeMismatch)}
+    }
     pub fn execute_method(
         &mut self,
         method_token: u32,
         args: &[CilValue],
     ) -> Result<Option<CilValue>, CilError> {
         let mut steps = 0usize;
-        self.exec_frame(method_token, args, 0, &mut steps)
+        let result=self.exec_frame(method_token, args, 0, &mut steps)?;
+        self.finish_threads(&mut steps)?;
+        Ok(result)
     }
 
     fn exec_frame(
@@ -625,14 +683,53 @@ impl<'a> CilInterpreter<'a> {
 
         while pc < code.len() {
             *steps += 1;
+            if stack.len()>1024 || self.pal.stdout_lines().len()>1024 {return Err(CilError::ResourceLimit)}
             if *steps > self.max_steps {
                 return Err(CilError::StepLimitExceeded);
             }
 
+            if depth==0 && *steps%32==0 && !self.jobs.is_empty(){self.poll_worker(depth,steps)?}
             let op = code[pc];
             pc += 1;
 
             match op {
+                0x21=>{
+                    let lo=read_u32(code,&mut pc)? as u64;
+                    let hi=read_u32(code,&mut pc)? as u64;
+                    stack.push(CilValue::Int64(((hi<<32)|lo) as i64));
+                }
+                0x6a | 0x6e=>{
+                    let n=match stack.pop(){
+                        Some(CilValue::Int32(v)) if op==0x6e=>v as u32 as i64,
+                        Some(CilValue::Int32(v))=>v as i64,
+                        Some(CilValue::Int64(v))=>v,
+                        _=>return Err(CilError::TypeMismatch)
+                    };
+                    stack.push(CilValue::Int64(n));
+                }
+                0x65 | 0x66 if matches!(stack.last(),Some(CilValue::Int64(_)))=>{
+                    let Some(CilValue::Int64(n))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                    stack.push(CilValue::Int64(if op==0x65{n.wrapping_neg()}else{!n}));
+                }
+                0x58..=0x64 if stack.len()>=2 && matches!(stack[stack.len()-2],CilValue::Int64(_))=>{
+                    let b=match stack.pop(){
+                        Some(CilValue::Int64(v))=>v,
+                        Some(CilValue::Int32(v)) if op>=0x62=>v as i64,
+                        _=>return Err(CilError::TypeMismatch)
+                    };
+                    let Some(CilValue::Int64(a))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                    if (0x5b..=0x5e).contains(&op) && b==0{return Err(CilError::DivisionByZero)}
+                    let value=match op{
+                        0x58=>a.wrapping_add(b),0x59=>a.wrapping_sub(b),0x5a=>a.wrapping_mul(b),
+                        0x5b=>a.checked_div(b).ok_or(CilError::ArithmeticOverflow)?,
+                        0x5c=>((a as u64)/(b as u64)) as i64,0x5d=>a.wrapping_rem(b),
+                        0x5e=>((a as u64)%(b as u64)) as i64,
+                        0x5f=>a&b,0x60=>a|b,0x61=>a^b,
+                        0x62=>a.wrapping_shl(b as u32),0x63=>a.wrapping_shr(b as u32),
+                        _=>(a as u64).wrapping_shr(b as u32) as i64
+                    };
+                    stack.push(CilValue::Int64(value));
+                }
                 0x00 => {} // nop
                 // ldarg.0 .. ldarg.3
                 0x02..=0x05 => {
@@ -672,6 +769,42 @@ impl<'a> CilInterpreter<'a> {
                     stack.push(val.clone());
                 }
                 // stloc.s
+                0x12 => {
+                    let i=read_u8(code,&mut pc)? as usize;
+                    let v=locals.get_mut(i).ok_or(CilError::InvalidLocalIndex(i as u16))?;
+                    if code.get(pc..pc+2)==Some(&[0xfe,0x15][..]){
+                        pc+=2;
+                        let token=read_u32(code,&mut pc)?;
+                        self.check_awaiter(token)?;
+                        *v=CilValue::Null;
+                        continue
+                    }
+                    if matches!(v,CilValue::Int32(0)|CilValue::Null){
+                        if self.machines.len()>=1024{return Err(CilError::ResourceLimit)}
+                        *v=CilValue::Runtime(RuntimeValue::Machine(self.machines.len()));
+                        self.machines.push(BTreeMap::new());
+                    }
+                    if !matches!(v,CilValue::Runtime(RuntimeValue::Machine(_)|RuntimeValue::Awaiter(_)|RuntimeValue::Builder(_))){return Err(CilError::TypeMismatch)}
+                    stack.push(v.clone());
+                }
+                0x7b..=0x7d=>{
+                    let token=read_u32(code,&mut pc)?;
+                    if token>>24!=4{return Err(CilError::TypeMismatch)}
+                    let value=if op==0x7d{Some(stack.pop().ok_or(CilError::StackUnderflow)?)}else{None};
+                    let Some(CilValue::Runtime(RuntimeValue::Machine(id)))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                    if op==0x7c && code.get(pc..pc+2)==Some(&[0xfe,0x15][..]){
+                        pc+=2;
+                        self.check_awaiter(read_u32(code,&mut pc)?)?;
+                        self.machines.get_mut(id).ok_or(CilError::TypeMismatch)?.remove(&token);
+                        continue
+                    }
+                    let fields=self.machines.get_mut(id).ok_or(CilError::TypeMismatch)?;
+                    if let Some(v)=value{
+                        if fields.len()>=64 && !fields.contains_key(&token){return Err(CilError::ResourceLimit)}
+                        if !matches!(v,CilValue::Int32(_)|CilValue::Int64(_)|CilValue::Runtime(_)|CilValue::Null){return Err(CilError::TypeMismatch)}
+                        fields.insert(token,v);
+                    }else{stack.push(fields.get(&token).ok_or(CilError::TypeMismatch)?.clone())}
+                }
                 0x13 => {
                     let idx = read_u8(code, &mut pc)? as usize;
                     let val = stack.pop().ok_or(CilError::StackUnderflow)?;
@@ -702,15 +835,256 @@ impl<'a> CilInterpreter<'a> {
                 0x26 => {
                     stack.pop().ok_or(CilError::StackUnderflow)?;
                 }
-                // call
-                0x28 => {
+                0x8d => {
+                    let token=read_u32(code,&mut pc)?;
+                    let n=stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()? as usize;
+                    macro_rules! array {
+                        ($kind:ident,$zero:expr)=>{{
+                            let cost=n.checked_mul(core::mem::size_of_val(&$zero)).ok_or(CilError::ResourceLimit)?;
+                            self.array_budget=self.array_budget.checked_sub(cost).ok_or(CilError::ResourceLimit)?;
+                            let mut v=Vec::new();
+                            v.try_reserve_exact(n).map_err(|_|CilError::ResourceLimit)?;
+                            v.resize(n,$zero);
+                            CilValue::$kind(alloc::rc::Rc::new(core::cell::RefCell::new(v)))
+                        }};
+                    }
+                    if n>i32::MAX as usize{return Err(CilError::ResourceLimit)}
+                    stack.push(match self.assembly.array_types.get(&token){
+                        Some(5)=>array!(Bytes,0u8),
+                        Some(8)=>array!(Integers,0i32),
+                        _=>return Err(CilError::TypeMismatch)
+                    });
+                }
+                0x8e => {
+                    let len=match stack.pop(){
+                        Some(CilValue::Arguments(a))=>a.len(),
+                        Some(CilValue::Bytes(a))=>a.borrow().len(),
+                        Some(CilValue::Integers(a))=>a.borrow().len(),
+                        _=>return Err(CilError::TypeMismatch)
+                    };
+                    stack.push(CilValue::Int32(len as i32));
+                }
+                0xd2=>{
+                    let n=stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?;
+                    stack.push(CilValue::Int32(n as u8 as i32));
+                }
+                0x90 | 0x91 | 0x94 | 0x95 | 0x9c | 0x9e=>{
+                    let store=matches!(op,0x9c|0x9e);
+                    let value=if store {stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?}else{0};
+                    let i=stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()? as usize;
+                    match stack.pop(){
+                        Some(CilValue::Bytes(a)) if matches!(op,0x90|0x91|0x9c)=>{
+                            let mut data=a.borrow_mut();
+                            let cell=data.get_mut(i).ok_or(CilError::IndexOutOfRange)?;
+                            if store {*cell=value as u8}else{stack.push(CilValue::Int32(if op==0x90{*cell as i8 as i32}else{*cell as i32}))}
+                        }
+                        Some(CilValue::Integers(a)) if matches!(op,0x94|0x95|0x9e)=>{
+                            let mut data=a.borrow_mut();
+                            let cell=data.get_mut(i).ok_or(CilError::IndexOutOfRange)?;
+                            if store {*cell=value}else{stack.push(CilValue::Int32(*cell))}
+                        }
+                        _=>return Err(CilError::TypeMismatch)
+                    }
+                }
+                0x9a => {
+                    let i=stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?;
+                    let Some(CilValue::Arguments(args))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                    stack.push(CilValue::String(args.get(i as usize).ok_or(CilError::IndexOutOfRange)?.clone()));
+                }
+                0x69 => {
+                    let n=stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?;
+                    stack.push(CilValue::Int32(n));
+                }
+                0x14 => stack.push(CilValue::Null),
+                // call and the supported instance calls on sealed System.String
+                0xd0 => {
+                    let token=read_u32(code,&mut pc)?;
+                    if !self.assembly.type_names.contains_key(&token){return Err(CilError::TypeMismatch)}
+                    stack.push(CilValue::Runtime(RuntimeValue::Handle(token)));
+                }
+                0x7e | 0x80 => {
+                    let token=read_u32(code,&mut pc)?;
+                    let slot=self.fields.get_mut(&token).ok_or(CilError::TypeMismatch)?;
+                    if op==0x7e {stack.push(CilValue::Int32(*slot))}
+                    else if let Some(CilValue::Int32(v))=stack.pop(){*slot=v}
+                    else{return Err(CilError::TypeMismatch)}
+                }
+                0x28 | 0x6f | 0x73 => {
                     let token = read_u32(code, &mut pc)?;
                     if let Some(intr) = self.assembly.intrinsics.get(&token) {
+                        if let IntrinsicMethod::Runtime(action)=intr {
+                            self.invoke_runtime(*action,op,&mut stack,depth,steps)?;
+                            continue;
+                        }
+                        if (op==0x73)!=matches!(intr,IntrinsicMethod::Desktop(DesktopOp::Form|DesktopOp::Window|DesktopOp::Application|DesktopOp::TextBox)){return Err(CilError::TypeMismatch)}
+                        if op==0x6f && !matches!(intr,IntrinsicMethod::Desktop(_)|IntrinsicMethod::StringLength|IntrinsicMethod::StringChar){
+                            return Err(CilError::TypeMismatch);
+                        }
                         match intr {
+                            IntrinsicMethod::StringLength | IntrinsicMethod::StringChar => {
+                                let index=if matches!(intr,IntrinsicMethod::StringChar){
+                                    Some(stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()? as usize)
+                                }else{None};
+                                let Some(CilValue::String(value))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                                let n=match index{
+                                    None=>value.encode_utf16().count() as i32,
+                                    Some(i)=>value.encode_utf16().nth(i).ok_or(CilError::IndexOutOfRange)? as i32,
+                                };
+                                stack.push(CilValue::Int32(n));
+                            }
+                            IntrinsicMethod::StringEqual | IntrinsicMethod::StringNotEqual => {
+                                let mut take = || match stack.pop() {
+                                    Some(v @ (CilValue::String(_) | CilValue::Null)) => Ok(v),
+                                    _ => Err(CilError::TypeMismatch),
+                                };
+                                let right = take()?;
+                                let equal = take()? == right;
+                                let negate = matches!(intr, IntrinsicMethod::StringNotEqual);
+                                stack.push(CilValue::Int32((equal ^ negate) as i32));
+                            }
+                            IntrinsicMethod::StringIsNullOrEmpty => {
+                                let empty = match stack.pop() {
+                                    Some(CilValue::Null) => true,
+                                    Some(CilValue::String(s)) => s.is_empty(),
+                                    _ => return Err(CilError::TypeMismatch),
+                                };
+                                stack.push(CilValue::Int32(empty as i32));
+                            }
+                            IntrinsicMethod::Runtime(_)=>return Err(CilError::TypeMismatch),
+                            IntrinsicMethod::Desktop(action)=>{
+                                use DesktopOp::*;
+                                let object=|v:Option<CilValue>|match v {
+                                    Some(CilValue::Desktop(i)) if i<self.objects.len()=>Ok(i),
+                                    _=>Err(CilError::TypeMismatch),
+                                };
+                                match *action {
+                                    kind @ (Form|Window|Application|TextBox)=>{
+                                        if self.objects.len()>=1024{return Err(CilError::TypeMismatch)}
+                                        stack.push(CilValue::Desktop(self.objects.len()));
+                                        self.objects.push(DesktopObject{kind,text:String::new(),child:None});
+                                    }
+                                    SetText=>{
+                                        let text=match stack.pop(){Some(CilValue::String(s)) if s.len()<=4096=>s,Some(CilValue::Null)=>String::new(),_=>return Err(CilError::TypeMismatch)};
+                                        let id=object(stack.pop())?;
+                                        self.objects[id].text=text;
+                                    }
+                                    GetText|Controls=>{
+                                        let id=object(stack.pop())?;
+                                        stack.push(if *action==Controls{CilValue::Desktop(id)}else{CilValue::String(self.objects[id].text.clone())});
+                                    }
+                                    Attach=>{
+                                        let child=object(stack.pop())?;
+                                        let id=object(stack.pop())?;
+                                        if !matches!(self.objects[id].kind,Window|Form)||self.objects[child].kind!=TextBox||self.objects[id].child.is_some(){return Err(CilError::TypeMismatch)}
+                                        self.objects[id].child=Some(child);
+                                    }
+                                    RunForms|RunWpf=>{
+                                        let id=object(stack.pop())?;
+                                        let wpf=*action==RunWpf;
+                                        if self.objects[id].kind!=(if wpf{Window}else{Form}) || (wpf && self.objects[object(stack.pop())?].kind!=Application){return Err(CilError::TypeMismatch)}
+                                        let child=self.objects[id].child.ok_or(CilError::TypeMismatch)?;
+                                        let edited=self.editor.and_then(|f|f(&self.objects[id].text,&self.objects[child].text)).ok_or(CilError::DialogUnavailable)?;
+                                        self.objects[child].text=edited;
+                                        if wpf{stack.push(CilValue::Int32(0))}
+                                    }
+                                }
+                            }
+                            IntrinsicMethod::MessageBox(argc)=>{
+                                let argc=*argc;
+                                let kind=if argc==3 {stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()? as u32}else{0};
+                                if !matches!(kind,0|1|3|4){return Err(CilError::TypeMismatch)}
+                                let mut string=||match stack.pop(){
+                                    Some(CilValue::String(v))=>Ok(v),
+                                    Some(CilValue::Null)=>Ok(String::new()),
+                                    _=>Err(CilError::TypeMismatch),
+                                };
+                                let title=if argc>=2 {string()?}else{String::new()};
+                                let text=string()?;
+                                let result=self.dialog.and_then(|show|show(&text,&title,kind)).ok_or(CilError::DialogUnavailable)?;
+                                stack.push(CilValue::Int32(result));
+                            }
+                            IntrinsicMethod::FileReadBytes=>{
+                                let Some(CilValue::String(path))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                                let data=self.read_file.and_then(|open|open(&path,true)).ok_or(CilError::FileReadFailed)?;
+                                stack.push(CilValue::Bytes(alloc::rc::Rc::new(core::cell::RefCell::new(data))));
+                            }
+                            IntrinsicMethod::FileWriteBytes=>{
+                                let Some(CilValue::Bytes(data))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                                let Some(CilValue::String(path))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                                if !self.write_file.is_some_and(|write|write(&path,&data.borrow(),false)){
+                                    return Err(CilError::FileWriteFailed)
+                                }
+                            }
+                            IntrinsicMethod::FileWriteText | IntrinsicMethod::FileAppendText=>{
+                                let text=match stack.pop(){
+                                    Some(CilValue::String(text))=>text,
+                                    Some(CilValue::Null)=>String::new(),
+                                    _=>return Err(CilError::TypeMismatch)
+                                };
+                                let Some(CilValue::String(path))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                                let append=matches!(intr,IntrinsicMethod::FileAppendText);
+                                if !self.write_file.is_some_and(|write|write(&path,text.as_bytes(),append)){
+                                    return Err(CilError::FileWriteFailed)
+                                }
+                            }
+                            IntrinsicMethod::FileExists | IntrinsicMethod::FileReadText=>{
+                                let read=matches!(intr,IntrinsicMethod::FileReadText);
+                                let result=match stack.pop(){
+                                    Some(CilValue::String(path))=>self.read_file.and_then(|open|open(&path,read)),
+                                    Some(CilValue::Null) if !read=>None,
+                                    _=>return Err(CilError::TypeMismatch)
+                                };
+                                stack.push(if read {CilValue::String(result.as_deref().and_then(decode_file_text).ok_or(CilError::FileReadFailed)?)}
+                                    else{CilValue::Int32(result.is_some() as i32)});
+                            }
+                            IntrinsicMethod::PathCombine=>{
+                                let Some(CilValue::String(child))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                                let Some(CilValue::String(mut base))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                                if base.is_empty() || child.starts_with(['/','\\']) || child.as_bytes().get(1)==Some(&b':'){
+                                    base=child;
+                                } else if !child.is_empty(){
+                                    if !base.ends_with(['/','\\',':']){
+                                        base.push(if base.starts_with('/') {'/'}else{'\\'});
+                                    }
+                                    base.push_str(&child);
+                                }
+                                stack.push(CilValue::String(base));
+                            }
+                            IntrinsicMethod::PathFile | IntrinsicMethod::PathExtension | IntrinsicMethod::PathStem=>{
+                                let value=match stack.pop(){
+                                    Some(CilValue::Null)=>CilValue::Null,
+                                    Some(CilValue::String(path))=>{
+                                        let file=path.rsplit(['/','\\',':']).next().unwrap_or("");
+                                        let dot=file.rfind('.').unwrap_or(file.len());
+                                        let part=match intr {
+                                            IntrinsicMethod::PathStem=>&file[..dot],
+                                            IntrinsicMethod::PathExtension if dot+1<file.len()=>&file[dot..],
+                                            IntrinsicMethod::PathExtension=>"",
+                                            _=>file,
+                                        };
+                                        CilValue::String(String::from(part))
+                                    }
+                                    _=>return Err(CilError::TypeMismatch)
+                                };
+                                stack.push(value);
+                            }
+                            IntrinsicMethod::StringConcat=>{
+                                let mut take_string=||match stack.pop(){
+                                    Some(CilValue::String(s))=>Ok(s),
+                                    Some(CilValue::Null)=>Ok(String::new()),
+                                    _=>Err(CilError::TypeMismatch)
+                                };
+                                let right=take_string()?;
+                                let mut left=take_string()?;
+                                if left.len().saturating_add(right.len())>65536{return Err(CilError::ResourceLimit)}
+                                left.push_str(&right);
+                                stack.push(CilValue::String(left));
+                            }
                             IntrinsicMethod::ConsoleWriteLineString => {
                                 let v = stack.pop().ok_or(CilError::StackUnderflow)?;
                                 match v {
                                     CilValue::String(s) => self.pal.pal_console_write_line(&s),
+                                    CilValue::Runtime(_) | CilValue::Desktop(_) | CilValue::Bytes(_) | CilValue::Integers(_) | CilValue::Arguments(_) => return Err(CilError::TypeMismatch),
                                     CilValue::Null => self.pal.pal_console_write_line(""),
                                     CilValue::Int32(n) => {
                                         self.pal.pal_console_write_line(&n.to_string())
@@ -720,12 +1094,17 @@ impl<'a> CilInterpreter<'a> {
                                     }
                                 }
                             }
+                            IntrinsicMethod::ConsoleWriteLineInt64 => {
+                                let Some(CilValue::Int64(v))=stack.pop() else{return Err(CilError::TypeMismatch)};
+                                self.pal.pal_console_write_line(&v.to_string());
+                            }
                             IntrinsicMethod::ConsoleWriteLineInt32 => {
                                 let v = stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?;
                                 self.pal.pal_console_write_line(&format!("{v}"));
                             }
                         }
-                    } else if let Some(callee) = self.assembly.methods.get(&token) {
+                    } else if op!=0x28 {return Err(CilError::UnknownMethodToken(token))}
+                    else if let Some(callee) = self.assembly.methods.get(&token) {
                         let argc = callee.arg_count as usize;
                         if stack.len() < argc {
                             return Err(CilError::StackUnderflow);
@@ -744,7 +1123,13 @@ impl<'a> CilInterpreter<'a> {
                     return Ok(stack.pop());
                 }
                 // br.s
-                0x2B => {
+                0x2B | 0xde => {
+                    if op==0xde {
+                        // Only the normal completion/suspension exits of async
+                        // frames are handled. Never bypass ordinary finally blocks.
+                        if !matches!(args.first(),Some(CilValue::Runtime(RuntimeValue::Machine(_)))){return Err(CilError::InvalidOpcode(op as u16))}
+                        stack.clear();
+                    }
                     let off = read_u8(code, &mut pc)? as i8 as isize;
                     pc = branch_target(pc, off, code.len())?;
                 }
@@ -765,7 +1150,13 @@ impl<'a> CilInterpreter<'a> {
                     }
                 }
                 // br
-                0x38 => {
+                0x38 | 0xdd => {
+                    if op==0xdd {
+                        // Only the normal completion/suspension exits of async
+                        // frames are handled. Never bypass ordinary finally blocks.
+                        if !matches!(args.first(),Some(CilValue::Runtime(RuntimeValue::Machine(_)))){return Err(CilError::InvalidOpcode(op as u16))}
+                        stack.clear();
+                    }
                     let off = read_i32(code, &mut pc)? as isize;
                     pc = branch_target(pc, off, code.len())?;
                 }
@@ -785,7 +1176,53 @@ impl<'a> CilInterpreter<'a> {
                         pc = branch_target(pc, off, code.len())?;
                     }
                 }
+                // Short and long comparison branches, signed and unsigned int32.
+                0x2e..=0x37 | 0x3b..=0x44 => {
+                    let (kind,offset)=if op<0x38 {(op,read_u8(code,&mut pc)? as i8 as isize)}
+                        else{(op-13,read_i32(code,&mut pc)? as isize)};
+                    let (a,b)=match (stack.pop(),stack.pop()){
+                        (Some(CilValue::Int64(b)),Some(CilValue::Int64(a)))=>(a,b),
+                        (Some(CilValue::Int32(b)),Some(CilValue::Int32(a)))=>(a as i64,b as i64),
+                        _=>return Err(CilError::TypeMismatch)
+                    };
+                    let take=match kind {
+                        0x2e=>a==b,0x2f=>a>=b,0x30=>a>b,0x31=>a<=b,0x32=>a<b,0x33=>a!=b,
+                        0x34=>a as u64>=b as u64,0x35=>a as u64>b as u64,
+                        0x36=>a as u64<=b as u64,_=>(a as u64)<b as u64,
+                    };
+                    if take{pc=branch_target(pc,offset,code.len())?;}
+                }
                 // add
+                0x45 => {
+                    let count=read_u32(code,&mut pc)? as usize;
+                    let index=stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()? as usize;
+                    if count>(code.len()-pc)/4 {return Err(CilError::InvalidBranchTarget)}
+                    let end=pc+count*4;
+                    if index<count {
+                        let mut entry=pc+index*4;
+                        let delta=read_i32(code,&mut entry)? as isize;
+                        pc=branch_target(end,delta,code.len())?;
+                    }else{pc=end}
+                }
+                0x5c..=0x64 => {
+                    let b=stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?;
+                    let a=stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?;
+                    if op<=0x5e && b==0{return Err(CilError::DivisionByZero)}
+                    let n=match op {
+                        0x5c=>((a as u32)/(b as u32)) as i32,
+                        0x5d=>a.wrapping_rem(b),
+                        0x5e=>((a as u32)%(b as u32)) as i32,
+                        0x5f=>a&b,0x60=>a|b,0x61=>a^b,
+                        0x62=>a.wrapping_shl(b as u32),
+                        0x63=>a.wrapping_shr(b as u32),
+                        _=>(a as u32).wrapping_shr(b as u32) as i32,
+                    };
+                    stack.push(CilValue::Int32(n));
+                }
+                0x65 | 0x66=>{
+                    let n=stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?;
+                    stack.push(CilValue::Int32(if op==0x65 {n.wrapping_neg()}else{!n}));
+                }
                 0x58 => {
                     let b = stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?;
                     let a = stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?;
@@ -810,7 +1247,7 @@ impl<'a> CilInterpreter<'a> {
                     if b == 0 {
                         return Err(CilError::DivisionByZero);
                     }
-                    stack.push(CilValue::Int32(a.wrapping_div(b)));
+                    stack.push(CilValue::Int32(a.checked_div(b).ok_or(CilError::ArithmeticOverflow)?));
                 }
                 // ldstr
                 0x72 => {
@@ -825,11 +1262,22 @@ impl<'a> CilInterpreter<'a> {
                 // Two-byte 0xFE prefix (ceq, cgt, clt)
                 0xFE => {
                     let op2 = read_u8(code, &mut pc)?;
-                    let b = stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?;
-                    let a = stack.pop().ok_or(CilError::StackUnderflow)?.as_i32()?;
+                    if op2==6 {
+                        let token=read_u32(code,&mut pc)?;
+                        if !self.assembly.callbacks.contains_key(&token){return Err(CilError::UnknownMethodToken(token))}
+                        stack.push(CilValue::Runtime(RuntimeValue::Pointer(token)));
+                        continue
+                    }
+                    let (a,b)=match (stack.pop(),stack.pop()){
+                        (Some(CilValue::Int64(b)),Some(CilValue::Int64(a)))=>(a,b),
+                        (Some(CilValue::Int32(b)),Some(CilValue::Int32(a)))=>(a as i64,b as i64),
+                        _=>return Err(CilError::TypeMismatch)
+                    };
                     let res = match op2 {
                         0x01 => i32::from(a == b), // ceq
                         0x02 => i32::from(a > b),  // cgt
+                        0x03 => i32::from((a as u64) > b as u64),
+                        0x05 => i32::from((a as u64) < b as u64),
                         0x04 => i32::from(a < b),  // clt
                         _ => return Err(CilError::InvalidOpcode(0xFE00 | (op2 as u16))),
                     };
@@ -1040,4 +1488,96 @@ mod tests {
         let err = CilInterpreter::new(&mut pal, &asm).execute_method(2, &[]);
         assert_eq!(err, Err(CilError::DivisionByZero));
     }
+}
+
+#[cfg(test)]
+mod argument_tests {
+    use super::*;
+    fn run(code:&[u8])->Result<Option<CilValue>,CilError>{
+        let mut pal=CoreClrPal::new();
+        let mut asm=CilAssembly::new();
+        asm.add_method(1,CilMethod{name:"Main".into(),arg_count:1,local_count:0,code:code.to_vec()});
+        asm.array_types.insert(10,5);
+        asm.array_types.insert(11,8);
+        asm.register_intrinsic(2,IntrinsicMethod::StringLength);
+        asm.register_intrinsic(3,IntrinsicMethod::StringChar);
+        asm.register_intrinsic(4,IntrinsicMethod::StringEqual);
+        asm.register_intrinsic(5,IntrinsicMethod::StringNotEqual);
+        asm.register_intrinsic(6,IntrinsicMethod::StringIsNullOrEmpty);
+        let args=CilValue::Arguments(vec![String::from("a🚀")].into());
+        CilInterpreter::new(&mut pal,&asm).execute_method(1,&[args])
+    }
+    #[test]
+    fn array_aliases_and_bounds(){
+        for (token,load,store,n) in [(10,0x91,0x9c,255),(11,0x94,0x9e,-1)]{
+            assert_eq!(run(&[0x17,0x8d,token,0,0,0,0x25,0x16,0x15,store,0x16,load,0x2a]),Ok(Some(CilValue::Int32(n))));
+            assert_eq!(run(&[0x17,0x8d,token,0,0,0,0x15,load,0x2a]),Err(CilError::IndexOutOfRange));
+        }
+    }
+    #[test]
+    fn managed_args_and_utf16(){
+        assert_eq!(run(&[2,0x8e,0x69,0x2a]),Ok(Some(CilValue::Int32(1))));
+        assert_eq!(run(&[2,0x16,0x9a,0x6f,2,0,0,0,0x2a]),Ok(Some(CilValue::Int32(3))));
+        assert_eq!(run(&[2,0x16,0x9a,0x17,0x6f,3,0,0,0,0x2a]),Ok(Some(CilValue::Int32(0xd83d))));
+        assert_eq!(run(&[2,0x15,0x9a,0x2a]),Err(CilError::IndexOutOfRange));
+    }
+    #[test]
+    fn string_comparison_and_null(){
+        assert_eq!(run(&[2,0x16,0x9a,2,0x16,0x9a,0x28,4,0,0,0,0x2a]),Ok(Some(CilValue::Int32(1))));
+        assert_eq!(run(&[2,0x16,0x9a,0x14,0x28,5,0,0,0,0x2a]),Ok(Some(CilValue::Int32(1))));
+        assert_eq!(run(&[0x14,0x28,6,0,0,0,0x2a]),Ok(Some(CilValue::Int32(1))));
+    }
+    #[test]
+    fn switch_and_integer_operations(){
+        for (opcode,result) in [(0x63,-1),(0x64,i32::MAX),(0x61,-2),(0x5d,0)]{
+            assert_eq!(run(&[0x15,0x17,opcode,0x2a]),Ok(Some(CilValue::Int32(result))));
+        }
+        assert_eq!(run(&[0x17,0x16,0x5e,0x2a]),Err(CilError::DivisionByZero));
+        assert_eq!(run(&[0x16,0x45,1,0,0,0,2,0,0,0,0x16,0x2a,0x17,0x2a]),Ok(Some(CilValue::Int32(1))));
+        assert_eq!(run(&[0x16,0x45,1,0,0,0]),Err(CilError::InvalidBranchTarget));
+    }
+    #[test]
+    fn wide_integer_ops(){
+        assert_eq!(run(&[0x15,0x6e,0x17,0x6a,0x58,0x2a]),Ok(Some(CilValue::Int64(1i64<<32))));
+        assert_eq!(run(&[0x17,0x6a,0x1f,40,0x62,0x17,0x6a,0xfe,2,0x2a]),Ok(Some(CilValue::Int32(1))));
+        assert_eq!(run(&[0x17,0x6a,0x16,0x6a,0x5b,0x2a]),Err(CilError::DivisionByZero));
+    }
+    #[test]
+    fn signed_and_unsigned_branches(){
+        assert_eq!(run(&[0x15,0x16,0x32,2,0x16,0x2a,0x17,0x2a]),Ok(Some(CilValue::Int32(1))));
+        assert_eq!(run(&[0x15,0x16,0x44,2,0,0,0,0x16,0x2a,0x17,0x2a]),Ok(Some(CilValue::Int32(0))));
+    }
+}
+
+/// Decode text files with the BOM detection used by File.ReadAllText.
+pub fn decode_file_text(bytes:&[u8])->Option<String>{
+    if bytes.starts_with(&[0xff,0xfe,0,0]) || bytes.starts_with(&[0,0,0xfe,0xff]){
+        let mut words=bytes[4..].chunks_exact(4);
+        let mut out=String::new();
+        for word in &mut words {
+            let raw=word.try_into().ok()?;
+            let n=if bytes[0]==0xff {u32::from_le_bytes(raw)} else {u32::from_be_bytes(raw)};
+            out.push(char::from_u32(n).unwrap_or(char::REPLACEMENT_CHARACTER));
+        }
+        if !words.remainder().is_empty(){out.push(char::REPLACEMENT_CHARACTER)}
+        return Some(out)
+    }
+    if bytes.starts_with(&[0xfe,0xff]) || bytes.starts_with(&[0xff,0xfe]){
+        let words=bytes[2..].chunks_exact(2).map(|w|if bytes[0]==0xff{
+            u16::from_le_bytes([w[0],w[1]])
+        }else{u16::from_be_bytes([w[0],w[1]])});
+        let mut out:String=char::decode_utf16(words).map(|c|c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect();
+        if bytes.len()%2!=0{out.push(char::REPLACEMENT_CHARACTER)}
+        return Some(out)
+    }
+    Some(String::from_utf8_lossy(bytes.strip_prefix(&[0xef,0xbb,0xbf]).unwrap_or(bytes)).into_owned())
+}
+
+#[test]
+fn managed_text_encodings(){
+    for bytes in [&[0xef,0xbb,0xbf,65][..],&[0xfe,0xff,0,65],&[0xff,0xfe,65,0],
+        &[0,0,0xfe,0xff,0,0,0,65],&[0xff,0xfe,0,0,65,0,0,0]]{
+        assert_eq!(decode_file_text(bytes).as_deref(),Some("A"));
+    }
+    assert_eq!(decode_file_text(&[0xff,0xfe,0x3d,0xd8,0x80,0xde]).as_deref(),Some("🚀"));
 }

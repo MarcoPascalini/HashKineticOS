@@ -1,0 +1,8 @@
+Offline tools for HKOS - no network needed
+/bin/offline cal 2026 12          Monthly calendar, Monday first
+/bin/offline calc 12 x 7          Integer math with + - x / %
+/bin/offline read /etc/motd       Print a text file
+/bin/offline count /etc/motd      Count newlines, words and bytes
+/bin/offline encode Hello         Encode short text as Base64
+/bin/offline decode SGVsbG8=      Decode Base64
+Licenses and credits are in /etc/offline-licenses.txt

@@ -39,7 +39,7 @@ mod shell_native_pipeline;
 #[path = "../shell_posix.rs"]
 mod shell_posix;
 
-const HELP: &str = "Built-in commands:
+const HELP: &str = "Offline apps: /bin/offline help (calendar, calculator, text and Base64 tools)\nBuilt-in commands:
   posixlist PROGRAM ; PROGRAM   native command list (&&, ||, &; comments; $?; simple built-ins)
   posixlisttest                command-list parser regression
   posixpipetest                pipeline status, binary streaming and broken pipe tests

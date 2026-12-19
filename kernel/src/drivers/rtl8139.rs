@@ -40,14 +40,17 @@ impl Nic {
 }
 
 pub fn init_pci(d: super::pci::Device) -> Option<Nic> {
-    let bar = super::pci::read32(d.bus, d.dev, d.func, 0x10); if bar & 1 == 0 { return None; }
+    let bar = super::pci::read32(d.bus, d.dev, d.func, 0x10); if bar & 1 == 0 || bar & !3 == 0 || bar & !3 > 0xff00 { return None; }
     let io = (bar & !3) as u16;
     let cmd = super::pci::read32(d.bus, d.dev, d.func, 0x04); super::pci::write32(d.bus, d.dev, d.func, 0x04, cmd | 0x5);
-    let rx = frame::alloc_order(2)?; let t = (frame::alloc()?, frame::alloc()?);
-    if rx + 16384 > 1 << 32 || t.0 >> 32 != 0 || t.1 >> 32 != 0 { crate::kprintln!("HKOS_NIC rtl8139 needs buffers below 4 GiB"); return None; }
     unsafe {
         outb(io + 0x52, 0); outb(io + CR, 0x10);
         for _ in 0..1_000_000 { if inb(io + CR) & 0x10 == 0 { break; } core::hint::spin_loop(); }
+        if inb(io+CR)&0x10!=0{return None}
+    }
+    let rx = frame::alloc_order(2)?; let t = (frame::alloc()?, frame::alloc()?);
+    if rx + 16384 > 1 << 32 || t.0 >> 32 != 0 || t.1 >> 32 != 0 { crate::kprintln!("HKOS_NIC rtl8139 needs buffers below 4 GiB"); return None; }
+    unsafe {
         core::ptr::write_bytes(phys_to_virt(rx) as *mut u8, 0, 16384);
         outw(io + 0x3C, 0); outl(io + 0x08, u32::MAX); outl(io + 0x0C, u32::MAX);
     }

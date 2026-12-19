@@ -41,7 +41,12 @@ pub struct WaylandSurfaceInfo {
     pub generation: u64,
 }
 
+#[path="popup_position.rs"] mod popup_position;
+use popup_position::Position;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct Popup { parent:u32, surface:u32, x:i32,y:i32,role:u32 }
 pub struct WaylandSurfaceEntry {
+    popup:Option<Popup>,
     pub title: String,
     pub app_id: String,
     pub width: u32,
@@ -80,6 +85,7 @@ pub fn snapshot_surfaces() -> Vec<WaylandSurfaceInfo> {
     WAYLAND_SURFACES
         .lock()
         .iter()
+        .filter(|(_,e)|e.popup.is_none())
         .map(|(&(conn_id, surface_id), e)| WaylandSurfaceInfo {
             conn_id,
             surface_id,
@@ -102,7 +108,25 @@ pub fn surface_pixels<F: FnOnce(&[u32], u32, u32)>(conn_id: u64, surface_id: u32
     if entry.width == 0 || entry.height == 0 || entry.pixels.len() < expected {
         return false;
     }
-    f(&entry.pixels[..expected], entry.width, entry.height);
+    let mut overlays:Vec<_>=map.iter().filter_map(|(&(cid,_),e)|{
+        let popup=e.popup?;
+        (cid==conn_id&&popup.parent==surface_id).then_some((popup,e))
+    }).collect();
+    if overlays.is_empty(){f(&entry.pixels[..expected],entry.width,entry.height);return true}
+    overlays.sort_by_key(|(_,e)|e.generation);
+    let mut pixels=entry.pixels[..expected].to_vec();
+    for (popup,e) in overlays {
+        let start=popup.x.max(0) as usize;
+        let skip=popup.x.saturating_neg().max(0) as usize;
+        let count=(entry.width as usize).saturating_sub(start).min((e.width as usize).saturating_sub(skip));
+        if count==0{continue}
+        for (row,line) in e.pixels.chunks_exact(e.width.max(1) as usize).enumerate(){
+            let y=popup.y as i64+row as i64;if y<0||y>=entry.height as i64{continue}
+            let dst=y as usize*entry.width as usize+start;
+            pixels[dst..dst+count].copy_from_slice(&line[skip..skip+count]);
+        }
+    }
+    f(&pixels, entry.width, entry.height);
     true
 }
 
@@ -190,10 +214,10 @@ enum WireObject {
     Surface,
     Region,
     XdgWmBase,
-    XdgPositioner,
+    XdgPositioner(Position),
     XdgSurface { surface_id: WlObjectId },
     XdgToplevel,
-    XdgPopup,
+    XdgPopup(Popup),
     Seat,
     Pointer,
     Keyboard,
@@ -209,6 +233,7 @@ struct WaylandState {
     surface_xdg: BTreeMap<WlObjectId, u32>,
     pointer_ids: Vec<u32>,
     keyboard_ids: Vec<u32>,
+    last_pointer: Option<(u32,i32,i32)>,
     pointer_focus: Option<u32>,
     keyboard_focus: Option<u32>,
     rx_buf: Vec<u8>,
@@ -231,6 +256,7 @@ impl WaylandState {
             surface_xdg: BTreeMap::new(),
             pointer_ids: Vec::new(),
             keyboard_ids: Vec::new(),
+            last_pointer: None,
             pointer_focus: None,
             keyboard_focus: None,
             rx_buf: Vec::new(),
@@ -262,12 +288,12 @@ impl WaylandState {
             WireObject::Surface => self.handle_surface(obj_id, opcode, payload, out),
             WireObject::Region => self.handle_region(obj_id, opcode, out),
             WireObject::XdgWmBase => self.handle_xdg_wm_base(obj_id, opcode, payload, out),
-            WireObject::XdgPositioner => self.handle_xdg_positioner(obj_id, opcode, out),
+            WireObject::XdgPositioner(pos) => self.handle_xdg_positioner(obj_id, opcode, payload, pos, out),
             WireObject::XdgSurface { surface_id } => {
                 self.handle_xdg_surface(obj_id, surface_id, opcode, payload, out)
             }
             WireObject::XdgToplevel => self.handle_xdg_toplevel(obj_id, opcode, payload, out),
-            WireObject::XdgPopup => self.handle_xdg_popup(obj_id, opcode, out),
+            WireObject::XdgPopup(pop) => self.handle_xdg_popup(obj_id, opcode, pop, out),
             WireObject::Seat => self.handle_seat(obj_id, opcode, payload, out),
             WireObject::Pointer => self.handle_pointer(obj_id, opcode, out),
             WireObject::Keyboard => self.handle_keyboard(obj_id, opcode, out),
@@ -539,9 +565,13 @@ impl WaylandState {
                                     .map(|tl| (tl.title.clone(), tl.app_id.clone()))
                                     .unwrap_or_default();
                                 let gen = bump_generation();
-                                WAYLAND_SURFACES.lock().insert(
+                                let popup=self.wire_objs.values().find_map(|o|match o{WireObject::XdgPopup(pop) if pop.surface==obj_id=>Some(*pop),_=>None});
+                                let mut map=WAYLAND_SURFACES.lock();
+                                if let Some(pop)=popup{if let Some(parent)=map.get_mut(&(self.conn_id,pop.parent)){parent.generation=gen}}
+                                map.insert(
                                     (self.conn_id, obj_id),
                                     WaylandSurfaceEntry {
+                                        popup,
                                         title,
                                         app_id,
                                         width: buf.width,
@@ -593,7 +623,7 @@ impl WaylandState {
             1 => {
                 // xdg_wm_base::create_positioner(id: new_id)
                 let Some(id) = read_u32(payload, &mut off) else { return; };
-                self.wire_objs.insert(id, WireObject::XdgPositioner);
+                self.wire_objs.insert(id, WireObject::XdgPositioner(Position::default()));
             }
             2 => {
                 // xdg_wm_base::get_xdg_surface(id: new_id, surface: object)
@@ -613,11 +643,19 @@ impl WaylandState {
         }
     }
 
-    fn handle_xdg_positioner(&mut self, obj_id: u32, opcode: u16, out: &mut Vec<u8>) {
-        if opcode == 0 {
-            self.wire_objs.remove(&obj_id);
-            emit_delete_id(out, obj_id);
+    fn handle_xdg_positioner(&mut self, obj_id:u32,opcode:u16,payload:&[u8],mut pos:Position,out:&mut Vec<u8>){
+        let mut off=0;
+        let mut read=||read_i32(payload,&mut off);
+        match opcode {
+            0=>{self.wire_objs.remove(&obj_id);emit_delete_id(out,obj_id);return}
+            1|6=>{let (Some(x),Some(y))=(read(),read())else{return};if opcode==1{pos.size=[x,y]}else{pos.offset=[x,y]}}
+            2=>{let (Some(x),Some(y),Some(w),Some(h))=(read(),read(),read(),read())else{return};pos.rect=[x,y,w,h]}
+            3=>pos.anchor=read().unwrap_or(-1),
+            4=>pos.gravity=read().unwrap_or(-1),
+            5=>pos.adjust=read().unwrap_or(0),
+            _=>return
         }
+        self.wire_objs.insert(obj_id,WireObject::XdgPositioner(pos));
     }
 
     fn handle_xdg_surface(
@@ -651,7 +689,23 @@ impl WaylandState {
             2 => {
                 // xdg_surface::get_popup(id: new_id, ...)
                 let Some(pop_id) = read_u32(payload, &mut off) else { return; };
-                self.wire_objs.insert(pop_id, WireObject::XdgPopup);
+                let Some(parent_id)=read_u32(payload,&mut off)else{return};
+                let Some(pos_id)=read_u32(payload,&mut off)else{return};
+                let Some(&WireObject::XdgSurface{surface_id:parent})=self.wire_objs.get(&parent_id)else{return};
+                let Some(&WireObject::XdgPositioner(pos))=self.wire_objs.get(&pos_id)else{return};
+                if parent==surface_id||self.wire_objs.contains_key(&pop_id){return}
+                let (bounds,ancestor)={
+                    let map=WAYLAND_SURFACES.lock();
+                    let Some(e)=map.get(&(self.conn_id,parent.0))else{return};
+                    ([e.width as i32,e.height as i32],e.popup)
+                };
+                let Some(rect)=pos.place(bounds)else{return};
+                let mut pop=Popup{parent:parent.0,surface:surface_id.0,x:rect[0],y:rect[1],role:pop_id};
+                if let Some(a)=ancestor{pop.parent=a.parent;pop.x=pop.x.saturating_add(a.x);pop.y=pop.y.saturating_add(a.y)}
+                self.wire_objs.insert(pop_id,WireObject::XdgPopup(pop));
+                let bytes:Vec<u8>=rect.into_iter().flat_map(i32::to_le_bytes).collect();
+                push_msg(out,pop_id,0,&bytes);
+                emit_xdg_surface_configure(out,obj_id,self.alloc_serial());
             }
             4 => {
                 // xdg_surface::ack_configure(serial: uint)
@@ -716,8 +770,11 @@ impl WaylandState {
         }
     }
 
-    fn handle_xdg_popup(&mut self, obj_id: u32, opcode: u16, out: &mut Vec<u8>) {
+    fn handle_xdg_popup(&mut self, obj_id: u32, opcode: u16, pop:Popup, out: &mut Vec<u8>) {
         if opcode == 0 {
+            let mut map=WAYLAND_SURFACES.lock();
+            map.remove(&(self.conn_id,pop.surface));
+            if let Some(parent)=map.get_mut(&(self.conn_id,pop.parent)){parent.generation=bump_generation()}
             self.wire_objs.remove(&obj_id);
             emit_delete_id(out, obj_id);
         }
@@ -770,7 +827,29 @@ impl WaylandState {
         }
     }
 
-    fn emit_input(&mut self, ev: PendingInput, out: &mut Vec<u8>) {
+    fn emit_input(&mut self, mut ev: PendingInput, out: &mut Vec<u8>) {
+        if let InputEventKind::PointerMotion{x,y}=ev.kind{self.last_pointer=Some((ev.surface_id,x,y))}
+        if let Some((parent,x,y))=self.last_pointer.filter(|p|p.0==ev.surface_id){
+            let mut map=WAYLAND_SURFACES.lock();
+            let mut overlays:Vec<_>=map.iter().filter_map(|(&(cid,_),e)|{
+                let p=e.popup?;
+                (cid==self.conn_id&&p.parent==parent).then_some((e.generation,p,e.width,e.height))
+            }).collect();
+            overlays.sort_by_key(|v|v.0);
+            for (_,p,w,h) in overlays.into_iter().rev(){
+                let dx=x.saturating_sub(p.x);let dy=y.saturating_sub(p.y);
+                if dx>=0&&dy>=0&&(dx as u32)<w&&(dy as u32)<h{
+                    if matches!(ev.kind,InputEventKind::PointerMotion{..}){ev.kind=InputEventKind::PointerMotion{x:dx,y:dy}}
+                    if !matches!(ev.kind,InputEventKind::Key{..}){ev.surface_id=p.surface}
+                    break
+                }
+                if matches!(ev.kind,InputEventKind::PointerButton{pressed:true,..}){
+                    push_msg(out,p.role,1,&[]);
+                    map.remove(&(self.conn_id,p.surface));
+                    if let Some(e)=map.get_mut(&(self.conn_id,parent)){e.generation=bump_generation()}
+                }
+            }
+        }
         let time_ms = crate::time::uptime_ms() as u32;
         match ev.kind {
             InputEventKind::PointerMotion { x, y } => {

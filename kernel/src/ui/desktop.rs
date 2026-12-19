@@ -92,7 +92,7 @@ struct Overview { goal: String, rename: Option<(usize, String)>, drag: Option<(u
 enum Ov { Goal, Organize, Tile(usize), Name(usize), Win(usize, usize), Close }
 
 #[derive(Clone)]
-enum ContextAction { Open(String, bool), Run(String), Properties(String), Refresh(u32, String), Computer, Resolution, Settings, ChangeTheme, Terminal, ProcessManager, Icon(Icon), NewWindow(u32), Close(u32), DriveInfo(usize), DetachDrive(hkos_kernel::drive_letters::Volume), Copy(String), Paste(u32, String), NewFolder(u32, String), Delete(u32, String, String, bool), Minimize(u32), SystemInfo, Network, Duplicate(u32, String, String), MoveFile(u32, String), NetworkInfo, SelectParent(u32, String), Transfers, PauseTransfers, ResumeTransfers, CancelTransfers }
+enum ContextAction { Extract(String), Archive(String), Open(String, bool), Run(String), Properties(String), Refresh(u32, String), Computer, Resolution, Settings, ChangeTheme, Terminal, ProcessManager, Icon(Icon), NewWindow(u32), Close(u32), DriveInfo(usize), DetachDrive(hkos_kernel::drive_letters::Volume), Copy(String), Paste(u32, String), NewFolder(u32, String), Delete(u32, String, String, bool), Minimize(u32), SystemInfo, Network, Duplicate(u32, String, String), MoveFile(u32, String), NetworkInfo, SelectParent(u32, String), Transfers, PauseTransfers, ResumeTransfers, CancelTransfers }
 struct ContextMenu { x: i32, y: i32, row_h: i32, selected: usize, items: Vec<(&'static str, ContextAction)> }
 fn session_uid() -> u32 { crate::process::SESSION_UID.load(Ordering::Relaxed) }
 fn session_home(uid: u32) -> String {
@@ -216,6 +216,7 @@ struct Desktop {
     /// Desktop names (saved with window assignments in DESKTOPS_FILE); overview state when open.
     desk_names: [String; WS], overview: Option<Overview>, restoring: bool,
     mx: i32, my: i32, buttons: u8, context: Option<ContextMenu>, file_clipboard: Option<(u32, String)>,
+    extractions: Vec<(alloc::sync::Arc<crate::process::Process>,String)>,
     desktop_folder: String, desktop_entries: Vec<(String, bool, usize)>, desktop_selected: Option<usize>, file_drag: Option<(String, i32, i32)>,
     start_open: bool, start_hover: Option<usize>, start_query: String, start_sel: usize, start_recent: Vec<String>, start_cat: usize,
     /// HKOS mark pre-scaled for the top-left brand (48 px) and the Start orb (34 px).
@@ -228,7 +229,7 @@ struct Desktop {
     installer: Option<hkos_kernel::installer_ui::Wizard>,
     /// Kinetic Glass: sign-in screen (None once signed in), pre-blurred wallpaper, animation clocks.
     login: Option<super::login::Login>, backdrop: Vec<u32>, start_at: u64, hover_icon: Option<Icon>, can_lock: bool,
-    smart_hub_open: bool, smart_hub: hkos_kernel::smart_hub::SmartHub, smart_hub_query: String,
+    hub_focus:usize, frame_pressure:u8, smart_hub_open: bool, smart_hub: hkos_kernel::smart_hub::SmartHub, smart_hub_query: String,
     notif_open: bool, notif_center: hkos_kernel::notifications::NotificationCenter,
     software_store: hkos_kernel::software_home::SoftwareHomeStore, store_query: String,
     media_player: hkos_kernel::media_player::YouTubePlayer,
@@ -282,10 +283,10 @@ impl Desktop {
         notif_center.push("hkos", "Welcome to HashKineticOS", "Press Super+Space for Smart Hub or click Start.", hkos_kernel::notifications::NotifPriority::Info, 0);
         let software_store = hkos_kernel::software_home::SoftwareHomeStore::with_default_catalog();
         let mut d = Desktop { display: None, w: w as i32, h: h as i32, wallpaper: wp.buf, canvas: Canvas::new(w, h), windows: Vec::new(), next_id: 1, desks: hkos_kernel::workspaces::Desks::new(), desk_at: 0, super_alone: false, mouse_mods: 0, desk_names: ws::default_names(), overview: None, restoring: false,
-            mx: w as i32 / 2, my: h as i32 / 2, buttons: 0, context: None, file_clipboard: None, desktop_folder: String::new(), desktop_entries: Vec::new(), desktop_selected: None, file_drag: None, start_open: false, start_hover: None, start_query: String::new(), start_sel: 0, start_recent: Vec::new(), start_cat: 0, logo_brand: super::brand::logo(48), logo_orb: super::brand::logo(34), press: (0, 0, 0), drag: None,
+            mx: w as i32 / 2, my: h as i32 / 2, buttons: 0, context: None, file_clipboard: None, extractions:Vec::new(), desktop_folder: String::new(), desktop_entries: Vec::new(), desktop_selected: None, file_drag: None, start_open: false, start_hover: None, start_query: String::new(), start_sel: 0, start_recent: Vec::new(), start_cat: 0, logo_brand: super::brand::logo(48), logo_orb: super::brand::logo(34), press: (0, 0, 0), drag: None,
             last_click: (0, -100, -100), selected_icon: None, multi_icons: Vec::new(), marquee: None, dirty: true, cursor_at: (0, 0), cursor_under: [0; CUR_W * CUR_H], full_due: 0, console_gen: 0, win32_gen: 0, wayland_gen: 0, clock: String::new(), installer: None,
             login: Some(login), backdrop: bk.buf, start_at: 0, hover_icon: None, can_lock,
-            smart_hub_open: false, smart_hub: hkos_kernel::smart_hub::SmartHub::new(), smart_hub_query: String::new(),
+            hub_focus:0, frame_pressure:0, smart_hub_open: false, smart_hub: hkos_kernel::smart_hub::SmartHub::new(), smart_hub_query: String::new(),
             notif_open: false, notif_center, software_store, store_query: String::new(),
             media_player: hkos_kernel::media_player::YouTubePlayer::with_default_playlist() };
         // The terminal opens at sign-in only in developer mode (Settings); otherwise from Start or the dock.
@@ -394,6 +395,21 @@ impl Desktop {
                 let (ww, wh) = ((cw + 4).min(self.w - 40), (ch + TITLE_H + 8).min(self.h - TASKBAR_H - 40)); w.w = ww; w.h = wh;
                 w.x = ((self.w - ww) / 2).max(0); w.y = ((self.h - TASKBAR_H - wh) / 2).max(0);
             }
+        }
+        for w in &mut self.windows {
+            let Kind::Win32{pid,hwnd}=w.kind else{continue};
+            let (x,y,width,height)=w.restore.unwrap_or((w.x,w.y,w.w,w.h));
+            let show=if w.minimized{2}else if w.restore.is_some(){3}else{1};
+            let Some((x,y,width,height,requested))=crate::win_user::sync_placement(pid,hwnd,(x,y,width,height,show)) else{continue};
+            let max_h=(self.h-TASKBAR_H).max(TITLE_H+10);
+            let width=width.clamp(120,self.w.max(120));
+            let height=height.clamp(TITLE_H+10,max_h);
+            let normal=(x.clamp(0,(self.w-width).max(0)),y.clamp(0,max_h-height),width,height);
+            w.minimized=requested==2;
+            w.restore=(requested==3).then_some(normal);
+            (w.x,w.y,w.w,w.h)=if requested==3{(0,0,self.w,max_h)}else{normal};
+            crate::win_user::resize(pid,hwnd,w.w-4,w.h-TITLE_H-8);
+            self.dirty=true;
         }
         if self.windows.len() != before { self.dirty = true; }
     }
@@ -625,7 +641,8 @@ Chromium rendering is not available yet.".into()); },
         if top { if let Some(w) = self.windows.iter_mut().find(|w| w.id == id) { w.minimized = true; } } else { self.focus(id); }
     }
     fn smart_hub_rect(&self) -> R {
-        let (w, h) = (560.min(self.w - 40), 250.min(self.h - TASKBAR_H - 40));
+        let w=560.min(self.w-40);
+        let h=(if w<440 {304}else{250}).min(self.h-TASKBAR_H-40);
         ((self.w - w) / 2, ((self.h - TASKBAR_H - h) / 2).max(24), w, h)
     }
     fn notif_drawer_rect(&self) -> R {
@@ -633,6 +650,7 @@ Chromium rendering is not available yet.".into()); },
         (self.w - w - 16, self.h - TASKBAR_H - h - 12, w, h)
     }
     fn toggle_smart_hub(&mut self) {
+        self.hub_focus=0;
         self.smart_hub_open = !self.smart_hub_open;
         self.smart_hub.open = self.smart_hub_open;
         if self.smart_hub_open {
@@ -735,6 +753,8 @@ Chromium rendering is not available yet.".into()); },
     }
     fn context_action(&mut self, a: ContextAction) {
         match a {
+            ContextAction::Extract(p) => self.extract_archive(&p),
+            ContextAction::Archive(p) => self.open_archive(&p),
             ContextAction::Open(p, dir) => if dir { self.open_files(&p); } else { self.view_file(&p); },
             ContextAction::Run(p) => { let u=session_uid(); let result=crate::fs::access(&p,u,u,5).map_err(|e| e.errno()).and_then(|_| crate::process::spawn(&p,b"",0)); if let Err(e)=result { self.open_text("Cannot run application",format!("{}: error {}",p,e)); } },
             ContextAction::Properties(p) => { let u = session_uid(); let body = crate::fs::stat_as(&p,u,u).unwrap_or_else(|e| format!("{:?}",e)); self.open_text("Properties",body); },
@@ -848,7 +868,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             if let Kind::Win32 { pid, hwnd } = w.kind { if ry >= TITLE_H { crate::win_user::right_click(pid,hwnd,x-w.x-2,ry-TITLE_H); return; } }
             match &w.kind {
                 Kind::Files { path, entries, selected } => {
-                    if let Some(row) = file_hit(ry,w.h,*selected,entries.len()) { if row > 0 { let (name,dir,_) = &entries[row-1]; let p = format!("{}/{}",path.trim_end_matches('/'),name); items.push(("Open",ContextAction::Open(p.clone(),*dir))); if !*dir { items.push(("Run application",ContextAction::Run(p.clone()))); } items.push((if *dir { "Copy folder" } else { "Copy file" },ContextAction::Copy(p.clone()))); if !crate::fs::lookup(path).is_ok_and(|n| n.readonly) && !crate::fs::lookup(&p).is_ok_and(|n| n.readonly) { items.push((if *dir { "Duplicate folder" } else { "Duplicate file" },ContextAction::Duplicate(id,path.clone(),p.clone()))); items.push(("Delete",ContextAction::Delete(id,path.clone(),p.clone(),*dir))); } if *dir && self.file_clipboard.as_ref().is_some_and(|(u,_)| *u == session_uid()) { items.push(("Paste into folder",ContextAction::Paste(id,p.clone()))); } items.push(("Properties",ContextAction::Properties(p))); } }
+                    if let Some(row) = file_hit(ry,w.h,*selected,entries.len()) { if row > 0 { let (name,dir,_) = &entries[row-1]; let p = format!("{}/{}",path.trim_end_matches('/'),name); items.push(("Open",ContextAction::Open(p.clone(),*dir))); if !*dir && crate::windows::archive_target(&p,session_uid()).is_some(){items.push(("Open with WinRAR",ContextAction::Archive(p.clone())));items.push(("Extract to new folder",ContextAction::Extract(p.clone())));} if !*dir { items.push(("Run application",ContextAction::Run(p.clone()))); } items.push((if *dir { "Copy folder" } else { "Copy file" },ContextAction::Copy(p.clone()))); if !crate::fs::lookup(path).is_ok_and(|n| n.readonly) && !crate::fs::lookup(&p).is_ok_and(|n| n.readonly) { items.push((if *dir { "Duplicate folder" } else { "Duplicate file" },ContextAction::Duplicate(id,path.clone(),p.clone()))); items.push(("Delete",ContextAction::Delete(id,path.clone(),p.clone(),*dir))); } if *dir && self.file_clipboard.as_ref().is_some_and(|(u,_)| *u == session_uid()) { items.push(("Paste into folder",ContextAction::Paste(id,p.clone()))); } items.push(("Properties",ContextAction::Properties(p))); } }
                     if !crate::fs::lookup(path).is_ok_and(|n| n.readonly) { if self.file_clipboard.as_ref().is_some_and(|(u,_)| *u == session_uid()) { items.push(("Paste",ContextAction::Paste(id,path.clone()))); items.push(("Move copied file here",ContextAction::MoveFile(id,path.clone()))); } items.push(("New folder",ContextAction::NewFolder(id,path.clone()))); } items.push(("Refresh",ContextAction::Refresh(id,path.clone()))); items.push(("Folder properties",ContextAction::Properties(path.clone()))); if path.starts_with('/') && path != "/" { items.push(("Parent folder",ContextAction::SelectParent(id,path.clone()))); } items.push(("File transfers",ContextAction::Transfers)); items.push(("Pause my transfers",ContextAction::PauseTransfers)); items.push(("Resume my transfers",ContextAction::ResumeTransfers)); items.push(("Cancel my transfers",ContextAction::CancelTransfers));
                 }
                 Kind::ThisPc { selected } => { if ry >= TITLE_H+PC_TOP && ry < w.h-30 { let row = ((ry-TITLE_H-PC_TOP)/PC_ROW) as usize + drive_first(*selected,crate::fs::foreign::drives().len(),w.h); if let Some(d) = crate::fs::foreign::drives().get(row) { if let Some(p) = &d.vol.path { items.push(("Open drive",ContextAction::Open(p.clone(),true))); if d.vol.writable && self.file_clipboard.as_ref().is_some_and(|(u,_)| *u == session_uid()) { items.push(("Paste into drive",ContextAction::Paste(0,p.clone()))); } } items.push(("Drive properties",ContextAction::DriveInfo(row))); if d.vol.disk != usize::MAX && d.vol.fs == "HKFS2" && d.vol.path.is_some() && !d.vol.writable && crate::process::SESSION_ADMIN.load(Ordering::SeqCst) { items.push(("Detach volume",ContextAction::DetachDrive(d.vol.clone()))); } } } }
@@ -861,7 +881,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             if !self.desktop_folder.is_empty() {
                 if let Some(i) = self.desktop_hit(x,y) { if let Some(p) = self.desktop_item(i) {
                     let dir = self.desktop_entries[i].1; self.desktop_selected = Some(i);
-                    items.push(("Open item",ContextAction::Open(p.clone(),dir))); items.push(("Copy",ContextAction::Copy(p.clone())));
+                    items.push(("Open item",ContextAction::Open(p.clone(),dir))); if !dir && crate::windows::archive_target(&p,session_uid()).is_some(){items.push(("Open with WinRAR",ContextAction::Archive(p.clone())));items.push(("Extract to new folder",ContextAction::Extract(p.clone())));} items.push(("Copy",ContextAction::Copy(p.clone())));
                     if dir && self.file_clipboard.as_ref().is_some_and(|(u,_)| *u == session_uid()) { items.push(("Paste into folder",ContextAction::Paste(0,p.clone()))); }
                     items.push(("Delete item",ContextAction::Delete(0,self.desktop_folder.clone(),p,dir)));
                 } }
@@ -882,16 +902,13 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         self.press = (now, x, y);
         // Smart Hub overlay: click pinned action or close on outside click.
         if self.smart_hub_open {
-            let (hx, hy, hw, _hh) = self.smart_hub_rect();
-            if inside(self.smart_hub_rect(), x, y) {
+            let panel=self.smart_hub_rect();
+            if inside(panel, x, y) {
+                self.hub_focus=0;
                 let actions = self.smart_hub.pinned_actions();
-                let cols = 3i32;
-                let cw = (hw - 36) / cols;
                 let mut picked = None;
-                for (i, act) in actions.iter().enumerate() {
-                    let ax = hx + 18 + (i as i32 % cols) * cw;
-                    let ay = hy + 138 + (i as i32 / cols) * 44;
-                    if inside((ax, ay, cw - 8, 36), x, y) { picked = Some(act.target); break; }
+                for (i,act) in actions.iter().enumerate(){
+                    if inside(hkos_kernel::smart_hub::pinned_rect(panel,i),x,y){picked=Some(act.target);break}
                 }
                 if let Some(target) = picked { self.launch_hub_target(target); }
                 self.dirty = true;
@@ -1274,6 +1291,81 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         self.open_text(&format!("Compatibility Notice - {}", file_name), body);
         super::widgets::notify("Compatibility notice", &format!("{}: {}", file_name, diag.component));
     }
+    fn extract_archive(&mut self,path:&str){
+        let uid=session_uid();
+        let Some(exe)=crate::windows::archive_target(path,uid) else{return};
+        if self.extractions.len()>=8 {
+            self.open_text("Extraction busy",String::from("Wait for a running extraction to finish."));return
+        }
+        let Some((parent,leaf))=path.rsplit_once('/') else{return};
+        if path.contains(['*','?',':']) || crate::fs::access(path,uid,uid,4).is_err(){
+            self.open_text("Cannot read archive",String::from(path));return
+        }
+        let base=leaf.rsplit_once('.').map_or(leaf,|v|v.0);
+        let base=if matches!(base,""|"."|".."){"Archive"}else{base};
+        // Reserve a private destination atomically. Never merge with an existing directory.
+        let mut destination=None;
+        for n in 1..=100 {
+            let folder=if n==1{format!("{}/{}",parent,base)}else{format!("{}/{} ({})",parent,base,n)};
+            match crate::fs::mkdir_as_mode(&folder,uid,uid,0o700){
+                Ok(())=>{destination=Some(folder);break}
+                Err(crate::fs::FsError::Exists)=>continue,
+                Err(_)=>break
+            }
+        }
+        let Some(folder)=destination else{
+            self.open_text("Cannot extract",String::from("Cannot create a new folder next to this archive."));return
+        };
+        let args=format!("x -cfg- -inul -o- -y {} {}",crate::windows::archive_args(path),
+            crate::windows::archive_args(&format!("{}/",folder)));
+        match crate::process::spawn(exe,args.as_bytes(),0){
+            Ok(pid)=>{
+                if let Some(process)=crate::process::get(pid){
+                    self.extractions.push((process,folder));
+                    super::widgets::notify("Extracting archive",leaf);
+                }else{
+                    self.refresh_desktop();
+                    self.open_text("Check extraction result",folder);
+                }
+            }
+            Err(code)=>{
+                let _=crate::fs::remove_typed_as(&folder,uid,uid,true);
+                self.open_text("Cannot start WinRAR",format!("Launch error {}",code));
+            }
+        }
+    }
+
+    fn poll_extractions(&mut self){
+        for i in (0..self.extractions.len()).rev(){
+            let code=match *self.extractions[i].0.state.lock(){
+                crate::process::PState::Running=>continue,
+                crate::process::PState::Exited(code)=>code,
+            };
+            let (process,folder)=self.extractions.swap_remove(i);
+            if process.uid!=session_uid(){continue}
+            self.refresh_desktop();
+            let parent=folder.rsplit_once('/').map_or("/",|v|if v.0.is_empty(){"/"}else{v.0});
+            let ids:Vec<u32>=self.windows.iter().filter(|w|matches!(&w.kind,Kind::Files{path,..} if path==parent)).map(|w|w.id).collect();
+            for id in ids{self.navigate(id,parent)}
+            if code==0 {
+                super::widgets::notify("Archive extracted",&folder);
+                self.open_files(&folder);
+            }else{
+                self.open_text("Extraction incomplete",format!("WinRAR exited with code {}. Files already extracted remain in {}.",code,folder));
+            }
+            self.dirty=true;
+        }
+    }
+    fn open_archive(&mut self,path:&str){
+        let uid=session_uid();
+        let Some(exe)=crate::windows::archive_target(path,uid) else{
+            self.open_text("Cannot open archive",String::from("WinRAR is unavailable for this account."));return
+        };
+        let args=crate::windows::archive_args(path);
+        let result=crate::fs::access(path,uid,uid,4).map_err(|e|e.errno())
+            .and_then(|_|crate::process::spawn(exe,args.as_bytes(),0));
+        if let Err(e)=result{self.open_text("Cannot open archive",format!("{} (error {})",path,e));}
+    }
     fn view_file(&mut self, path: &str) {
         let uid = session_uid();
         let result = crate::fs::open_as(path, 0, uid, uid).and_then(|f| {
@@ -1284,6 +1376,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         });
         let data = match result { Ok(v) => v, Err(e) => { self.open_text("Cannot open file", format!("{}: {:?}", path, e)); return; } };
         let truncated = data.len() > 16384;
+        if crate::windows::registered_archive(path,uid){self.open_archive(path);return}
         let slice = &data[..data.len().min(16384)];
         let fmt = hkos_kernel::compat_diag::detect_format(slice);
         match fmt {
@@ -1402,7 +1495,25 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if self.smart_hub_open {
             match ev.key {
                 Key::Escape => { self.smart_hub_open = false; self.smart_hub.open = false; }
-                Key::Backspace => { self.smart_hub_query.pop(); }
+                Key::Tab | Key::Left | Key::Right | Key::Up | Key::Down => {
+                    let (_,_,w,h)=self.smart_hub_rect();
+                    let cols=if w<440 && h>=272 {2}else{3};
+                    let delta=match ev.key {
+                        Key::Tab if ev.shift=>-1,
+                        Key::Left=>-1,
+                        Key::Up if self.hub_focus<=cols=>-(self.hub_focus as i32),
+                        Key::Up=>-(cols as i32),
+                        Key::Down if self.hub_focus!=0=>cols as i32,
+                        _=>1,
+                    };
+                    self.hub_focus=hkos_kernel::smart_hub::next_focus(self.hub_focus,delta,self.smart_hub.pinned_actions().len());
+                }
+                Key::Enter if self.hub_focus>0=>{
+                    if let Some(action)=self.smart_hub.pinned_actions().get(self.hub_focus-1){
+                        self.launch_hub_target(action.target);
+                    }
+                }
+                Key::Backspace => { self.hub_focus=0;self.smart_hub_query.pop(); }
                 Key::Enter => {
                     let q = self.smart_hub_query.clone();
                     if let Some(intent) = self.smart_hub.submit(&q) {
@@ -1410,7 +1521,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                         self.launch_hub_intent(intent);
                     }
                 }
-                Key::Char(c) if (0x20..0x7f).contains(&c) && self.smart_hub_query.len() < 120 => { self.smart_hub_query.push(c as char); }
+                Key::Char(c) if (0x20..0x7f).contains(&c) && self.smart_hub_query.len() < 120 => { self.hub_focus=0;self.smart_hub_query.push(c as char); }
                 _ => {}
             }
             self.dirty = true;
@@ -1451,7 +1562,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if let Kind::Win32 { pid, hwnd } = self.windows[top].kind {
             let (vk, ch): (u32, u32) = match ev.key { Key::Char(c) => (hkos_kernel::win32_gui::vk_for_char(c), c as u32), Key::Enter => (0x0D, 13), Key::Escape => (0x1B, 27), Key::Backspace => (0x08, 8), Key::Tab => (0x09, 9),
                 Key::Home => (0x24, 0), Key::End => (0x23, 0), Key::Delete => (0x2E, 0), Key::PageUp => (0x21, 0), Key::PageDown => (0x22, 0), Key::Left => (0x25, 0), Key::Up => (0x26, 0), Key::Right => (0x27, 0), Key::Down => (0x28, 0), Key::F(n) => (0x6F + n as u32, 0), _ => (0, 0) };
-            if vk != 0 { crate::win_user::key(pid, hwnd, vk, ch); }
+            if vk != 0 { crate::win_user::key(pid, hwnd, vk, ch, 4*ev.shift as u16 + 8*ev.ctrl as u16 + 16*ev.alt as u16); }
             return;
         }
         if let Kind::Wayland { conn_id, surface_id } = self.windows[top].kind {
@@ -1612,6 +1723,13 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if let Some(p) = open_drive { let id = self.windows[top].id; self.navigate(id, &p); }
     }
 
+    fn fullscreen_client(&self)->Option<(u64,u64,(i32,i32))>{
+        if self.start_open || self.context.is_some() || self.drag.is_some() || self.login.is_some()
+            || self.overview.is_some() || self.display.is_some() || self.smart_hub_open || self.notif_open {return None}
+        let Kind::Win32{pid,hwnd}=self.focused()?.kind else{return None};
+        Some((pid,hwnd,crate::win_user::fullscreen_size(pid,hwnd)?))
+    }
+
     fn mouse(&mut self, dx: i32, dy: i32, b: u8, wheel: i32) {
         self.mx = (self.mx + dx).clamp(0, self.w - 1); self.my = (self.my + dy).clamp(0, self.h - 1);
         let old_buttons = self.buttons;
@@ -1641,6 +1759,13 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             if pressed && !(my >= self.h - TASKBAR_H && self.taskbar_layout().iter().any(|(r, _)| inside(*r, mx, my))) { self.overview_press(mx, my); }
             else if pressed { self.click(mx, my); }
             if released { self.overview_release(mx, my); }
+            return;
+        }
+        if let Some((pid,hwnd,size))=self.fullscreen_client(){
+            if let Some((x,y))=hkos_kernel::win32_gui::output_point((self.mx,self.my),(self.w,self.h),size){
+                if pressed {crate::win_user::click(pid,hwnd,x,y)}
+                if right {crate::win_user::right_click(pid,hwnd,x,y)}
+            }
             return;
         }
         if !self.start_open && self.context.is_none() && self.drag.is_none() && crate::console::mouse_reporting() {
@@ -1773,6 +1898,13 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
 
     fn draw(&mut self) {
         let (w, h) = (self.w, self.h);
+        if let Some((pid,hwnd,_))=self.fullscreen_client(){
+            let mut drawn=false;
+            crate::win_user::blit(pid,hwnd,|px,pw,ph|{
+                drawn=hkos_kernel::win32_gui::output_blit(&mut self.canvas.buf,(w as usize,h as usize),px,(pw as usize,ph as usize));
+            });
+            if drawn {self.place_cursor();fb::present(&self.canvas);return}
+        }
         let bar = self.taskbar_layout(); let dock = appearance().dock; let dock_r = self.dock_rect();
         let start_items = if self.start_open { self.start_layout() } else { Vec::new() };
         let pin_win: Vec<Option<u32>> = DOCK_PINS.iter().map(|a| self.app_window(*a)).collect();
@@ -1811,6 +1943,13 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let moved; let win = if e < 256 { let m = Window { id: win.id, title: win.title.clone(), kind: win.kind.clone(), x: win.x, y: win.y + (256 - e) * 18 / 256, w: win.w, h: win.h, minimized: false, restore: None, born: win.born, scroll: win.scroll }; moved = m; &moved } else { win };
             if matches!(win.kind, Kind::Installer) { if let Some(wz) = self.installer.as_ref() { draw_installer(c, win, focused, wz); continue; } }
             draw_window(c, win, focused, None, &self.software_store, &self.store_query, &self.media_player);
+            // Follow the existing opening animation without scheduling extra frames.
+            if focused && !reduced && e<256 && win.w>=160 {
+                let width=(win.w/5).clamp(32,112);
+                let left=win.x+12+(win.w-width-24)*e/256;
+                c.reset_clip();
+                c.fill_rounded(left,win.y+TITLE_H-3,width,2,[1;4],KG_CYAN,(200*(256-e)/256) as u32);
+            }
         }
         if let Some((src,x,y)) = &self.file_drag {
             if (self.mx-*x).abs().max((self.my-*y).abs()) >= 6 {
@@ -1840,7 +1979,15 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                     let r = bw.min(bh) / 2;
                     c.soft_shadow(cx - r, cy - r, 2 * r, 2 * r, r, 6, 100);
                     c.aa_disc(cx, cy, r, 0x0B1A33); c.aa_ring(cx, cy, r, 2, if self.start_open || hover { 0xFFFFFF } else { KG_CYAN }); c.aa_ring(cx, cy, r - 3, 1, KG_VIOLET);
-                    if self.start_open { c.aa_disc(cx, cy, r - 4, 0x123A5C); }
+                    if self.start_open {
+                        c.aa_disc(cx, cy, r - 4, 0x123A5C);
+                        // Reuse the menu opening frames. No idle redraws or GPU dependency.
+                        let elapsed=now.saturating_sub(self.start_at);
+                        if !reduced && elapsed<220 && r>=15 {
+                            let phase=hkos_kernel::glass::ease_out(elapsed,220) as i32;
+                            c.aa_ring(cx,cy,r-11+phase*8/256,1,KG_CYAN);
+                        }
+                    }
                     super::brand::blit_alpha(c, &self.logo_orb, 34, cx - 17, cy - 17);
                 }
                 Tb::Desk(i) => {
@@ -1897,17 +2044,19 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if self.start_open { let e = if reduced { 256 } else { hkos_kernel::glass::ease_out(now.saturating_sub(self.start_at), 220) as i32 }; let dy = (256 - e) * 30 / 256; menu.1 += dy; c.set_clip(0, 0, w, h - TASKBAR_H); START_CAT.store(self.start_cat, Ordering::Relaxed); draw_start(c, menu, dy, &start_items, self.start_hover, &self.start_query, self.start_sel); c.reset_clip(); }
         if self.smart_hub_open {
             let (hx, hy, hw, hh) = hub_r;
-            kit::card(c, hx, hy, hw, hh, 20, ap.alpha().max(185), (ap.blur as usize).max(6), true);
+            let light=reduced || self.frame_pressure>=8 || ap.blur==0;
+            kit::card(c,hx,hy,hw,hh,20,if light{255}else{ap.alpha().max(185)},if light{0}else{ap.blur as usize},true);
             tx::draw(c, hx + 20, hy + 14, "Smart Hub  (Super+Space)", Face::Semibold, 15, KG_CYAN);
             let (sx, sy, sw, sh) = (hx + 18, hy + 42, hw - 36, 40);
             c.fill_rounded(sx, sy, sw, sh, [14; 4], 0xFFFFFF, 20);
             c.stroke_rounded(sx, sy, sw, sh, 14, 1, KG_CYAN, 230);
+            if self.hub_focus==0 {c.stroke_rounded(sx,sy,sw,sh,14,2,KG_CYAN,255);}
             let ty = sy + (sh - tx::line_h(Face::Regular, 14)) / 2;
             if self.smart_hub_query.is_empty() {
                 tx::draw_fit(c, sx + 14, ty, "Search apps, files, https://, ?ai, @contact, =calc\u{2026}", Face::Regular, 14, KG_MUTED, sw - 28);
             } else {
                 let end_x = tx::draw_fit(c, sx + 14, ty, &self.smart_hub_query, Face::Regular, 14, KG_TEXT, sw - 28);
-                if (now / 500) % 2 == 0 { c.fill(end_x + 2, ty + 2, 2, tx::line_h(Face::Regular, 14) - 4, KG_CYAN); }
+                if self.hub_focus==0 && (reduced || (now / 500) % 2 == 0) { c.fill(end_x + 2, ty + 2, 2, tx::line_h(Face::Regular, 14) - 4, KG_CYAN); }
             }
             let intent_label = match self.smart_hub.classify_query(&self.smart_hub_query) {
                 Some(hkos_kernel::smart_hub::HubIntent::LaunchApp(a)) => format!("Intent: Launch App \u{203a} {}", a),
@@ -1921,15 +2070,18 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             };
             tx::draw_fit(c, hx + 20, hy + 94, &intent_label, Face::Regular, 13, 0xCFEFFF, hw - 40);
             tx::draw(c, hx + 20, hy + 116, "Pinned", Face::Semibold, 13, KG_MUTED);
-            let cols = 3i32;
-            let cw = (hw - 36) / cols;
-            for (i, act) in self.smart_hub.pinned_actions().iter().enumerate() {
-                let ax = hx + 18 + (i as i32 % cols) * cw;
-                let ay = hy + 138 + (i as i32 / cols) * 44;
-                let hv = inside((ax, ay, cw - 8, 36), mx, my);
-                c.fill_rounded(ax, ay, cw - 8, 36, [10; 4], if hv { KG_CYAN } else { 0xFFFFFF }, if hv { 55 } else { 18 });
-                c.stroke_rounded(ax, ay, cw - 8, 36, 10, 1, if hv { KG_CYAN } else { 0x2A3A5C }, 220);
-                tx::draw_fit(c, ax + 10, ay + 9, act.label, Face::Regular, 13, KG_TEXT, cw - 28);
+            for (i,act) in self.smart_hub.pinned_actions().iter().enumerate(){
+                let rect=hkos_kernel::smart_hub::pinned_rect(hub_r,i);
+                let (ax,ay,aw,ah)=rect;
+                let hv=inside(rect,mx,my);
+                c.fill_rounded(ax,ay,aw,ah,[10;4],if hv {KG_CYAN}else{0xFFFFFF},if hv {55}else{18});
+                c.stroke_rounded(ax,ay,aw,ah,10,1,if hv {KG_CYAN}else{0x2A3A5C},220);
+                if self.hub_focus==i+1 {
+                    c.stroke_rounded(ax,ay,aw,ah,10,2,0xffffff,255);
+                    c.fill_rounded(ax+3,ay+5,3,ah-10,[1;4],KG_CYAN,255);
+                }
+                if hv {c.fill_rounded(ax+3,ay+5,3,ah-10,[1;4],KG_CYAN,235);}
+                tx::draw_fit(c,ax+10,ay+(ah-tx::line_h(Face::Regular,13))/2,act.label,Face::Regular,13,KG_TEXT,aw-18);
             }
         }
         if self.notif_open {
@@ -2822,6 +2974,7 @@ extern "C" fn desktop_thread(_: u64) {
     d.dirty = false;
     if d.login.is_some() { crate::kprintln!("HKOS_LOGIN_READY"); }
     let mut login_ready_reported = d.login.is_some();
+    let mut next_animation=0u64;
     let mut last_blink = 0u64; let mut last_sec = 0u64; let mut was_animating = false; let mut packages_gen = 0;
     #[cfg(feature = "gfx-perf-test")]
     let (mut full_frames, mut pointer_frames, mut hover_changes, mut metric_second) = (0u64, 0u64, 0u64, 0u64);
@@ -2848,7 +3001,7 @@ extern "C" fn desktop_thread(_: u64) {
                 None => break
             }
         }
-        if d.login.is_none() { d.sync_win32(); d.sync_wayland(); d.poll_transfers();
+        if d.login.is_none() { d.sync_win32(); d.sync_wayland(); d.poll_transfers(); d.poll_extractions();
             if d.windows.iter().any(|w| w.title == "File transfers (live)") {
                 let summary = transfer_summary(session_uid());
                 for w in &mut d.windows { if w.title == "File transfers (live)" {
@@ -2857,6 +3010,7 @@ extern "C" fn desktop_thread(_: u64) {
             }
         }
         let pg = super::programs::GENERATION.load(Ordering::Relaxed); if pg != packages_gen { packages_gen = pg; d.dirty = true; }
+        if crate::win_user::SHELL_REFRESH.swap(false,Ordering::AcqRel){d.refresh_desktop();d.dirty=true;}
         let wg = crate::win_user::GENERATION.load(Ordering::Relaxed); if wg != d.win32_gen { d.win32_gen = wg; d.dirty = true; }
         let wlg = crate::wayland_srv::GENERATION.load(Ordering::Relaxed); if wlg != d.wayland_gen { d.wayland_gen = wlg; d.dirty = true; }
         let gen = crate::console::GENERATION.load(Ordering::Relaxed);
@@ -2865,18 +3019,26 @@ extern "C" fn desktop_thread(_: u64) {
         let clock = format!("{:02}:{:02}", t.hour, t.minute);
         if clock != d.clock { d.clock = clock; d.dirty = true; }
         // Animations keep drawing; one more frame lands the final resting state even when a frame was slow.
-        let anim = d.animating(); if anim || was_animating { d.dirty = true; } was_animating = anim;
+        let anim=d.animating();
+        let clock=crate::time::uptime_ms();
+        if anim && (!was_animating || clock>=next_animation) {
+            d.dirty=true;
+            next_animation=clock.saturating_add(if d.frame_pressure>=8 {50}else{16});
+        } else if !anim && was_animating {d.dirty=true}
+        was_animating=anim;
         // Idle desktop: nothing redraws unless something changed; live widgets refresh every 2 s.
         let sec = crate::time::uptime_ms() / 2000; if sec != last_sec { last_sec = sec; let tm = d.windows.iter().any(|w| matches!(w.kind, Kind::TaskMgr { .. })); if tm { tm_sample(); } if d.login.is_none() && (appearance().widgets || tm) { d.dirty = true; } }
         let blink = crate::time::uptime_ms() / 500;
-        if blink != last_blink { last_blink = blink; if d.display.is_some() || d.login.is_some() || d.focused().is_some_and(|w| matches!(w.kind, Kind::Terminal)) { d.dirty = true; } }
+        if blink != last_blink { last_blink = blink; if (d.smart_hub_open && d.hub_focus==0 && !d.smart_hub_query.is_empty() && !Desktop::reduced()) || d.display.is_some() || d.login.is_some() || d.focused().is_some_and(|w| matches!(w.kind, Kind::Terminal)) { d.dirty = true; } }
         if d.installer.as_ref().is_some_and(|w| w.scanning) { if let Some(v) = SCAN_RESULT.lock().take() { let w = d.installer.as_mut().unwrap(); w.disks = v; w.esp_sectors = *SCAN_ESP.lock(); w.bios_sectors = if *SCAN_BIOS.lock() { Some(hkos_kernel::installer::BIOS_BOOT_SECTORS) } else { None }; w.scanning = false; d.dirty = true; } }
         if let Some((p, pct, done, err)) = INSTALL_STATE.lock().take() { if let Some(w) = d.installer.as_mut() { w.progress = p; if pct > 0 || !done { w.pct = pct; } if done { w.running = false; w.note = err; } d.dirty = true; } }
         let now = crate::time::uptime_ms();
         if d.full_due != 0 && now >= d.full_due { d.dirty = true; }
         #[cfg(feature = "gfx-perf-test")]
         { if d.dirty { full_frames += 1; } else if d.cursor_at != (d.mx, d.my) { pointer_frames += 1; } }
-        if d.dirty { d.dirty = false; d.full_due = 0; d.draw(); } else { d.move_cursor(); }
+        if d.dirty { d.dirty = false; d.full_due = 0; d.draw();
+            d.frame_pressure=hkos_kernel::smart_hub::frame_pressure(d.frame_pressure,crate::time::uptime_ms().saturating_sub(now));
+        } else { d.move_cursor(); }
         if !login_ready_reported && d.login.is_some() {
             login_ready_reported = true;
             crate::kprintln!("HKOS_LOGIN_READY");
@@ -3444,7 +3606,7 @@ impl Desktop {
         let selected=modes.iter().position(|m|*m==(self.w as usize,self.h as usize)).unwrap_or(0);
         self.display=Some(DisplayDialog{modes,selected,preview:None,error:""}); self.start_open=false;self.drag=None;self.dirty=true;
     }
-    fn display_rect(&self)->R { let h=if self.display.as_ref().is_some_and(|d|d.preview.is_some()){174}else{(174 + self.display.as_ref().map_or(0, |d| d.modes.len() as i32)*23).min(self.h-20).max(330.min(self.h-20))}; ((self.w-420)/2,(self.h-h)/2,420,h) }
+    fn display_rect(&self)->R { let h=if self.display.as_ref().is_some_and(|d|d.preview.is_some()){174}else{(174 + self.display.as_ref().map_or(0, |d| d.modes.len() as i32)*23).min(self.h-20).max(330.min(self.h-20))}; {let w=(self.w-16).clamp(1,420);((self.w-w)/2,(self.h-h)/2,w,h)} }
     fn display_dimensions(&mut self,w:usize,h:usize) { *TERM_SELECTION.lock() = None; self.marquee = None; self.w=w as i32;self.h=h as i32;self.mx=self.mx.clamp(0,self.w-1);self.my=self.my.clamp(0,self.h-1);self.dirty=true; }
     fn display_apply(&mut self) {
         let Some(mut d)=self.display.take() else{return;};
@@ -3484,18 +3646,18 @@ impl Desktop {
         match key {Key::Escape=>self.display_finish(false),Key::Enter=>self.display_apply(),Key::Up=>{d.selected=d.selected.saturating_sub(1);},Key::Down=>{d.selected=(d.selected+1).min(d.modes.len().saturating_sub(1));},_=>{}} self.dirty=true;
     }
     fn display_click(&mut self,x:i32,y:i32) {
-        let (a,b,_,h)=self.display_rect();let Some(d)=self.display.as_mut() else{return;};
-        if inside((a+24,b+h-44,176,30),x,y){if d.preview.is_some(){self.display_finish(true);}else{self.display_apply();}return;}
-        if inside((a+220,b+h-44,176,30),x,y){self.display_finish(false);return;}
+        let (a,b,w,h)=self.display_rect();let bw=(w-60)/2;let Some(d)=self.display.as_mut() else{return;};
+        if inside((a+24,b+h-44,bw,36),x,y){if d.preview.is_some(){self.display_finish(true);}else{self.display_apply();}return;}
+        if inside((a+36+bw,b+h-44,bw,36),x,y){self.display_finish(false);return;}
         let rows=((h-132)/23).max(1) as usize; let first=d.selected.saturating_add(1).saturating_sub(rows);
-        if d.preview.is_none() && inside((a+24,b+56,372,d.modes.len().saturating_sub(first).min(rows) as i32*23),x,y){d.selected=first+((y-b-56)/23) as usize;self.dirty=true;}
+        if d.preview.is_none() && inside((a+24,b+56,w-48,d.modes.len().saturating_sub(first).min(rows) as i32*23),x,y){d.selected=first+((y-b-56)/23) as usize;self.dirty=true;}
     }
     fn draw_display(&mut self) {
-        let (x,y,w,h)=self.display_rect();let Some(d)=self.display.as_ref() else{return;};let c=&mut self.canvas;c.reset_clip();c.tint(0,0,self.w,self.h,0,100);c.fill_rounded(x,y,w,h,[12;4],0x142D48,255);c.stroke_rounded(x,y,w,h,12,1,KG_CYAN,255);
-        c.text_scaled(x+24,y+12,if d.preview.is_some(){"Keep this resolution?"}else{"Set resolution"},KG_TEXT,2);
-        if let Some(p)=&d.preview {let left=p.deadline.saturating_sub(crate::time::uptime_ms());c.text(x+24,y+55,&format!("{} x {} - reverting in {} seconds",self.w,self.h,left.div_ceil(1000)),KG_TEXT);c.fill(x+24,y+88,372,5,0x334155);c.fill(x+24,y+88,(372*left.min(10000)/10000) as i32,5,KG_CYAN);}
-        else {let rows=((h-132)/23).max(1) as usize; let first=d.selected.saturating_add(1).saturating_sub(rows); for (i,(mw,mh)) in d.modes.iter().enumerate().skip(first).take(rows){let yy=y+56+(i-first) as i32*23;if i==d.selected{c.fill(x+24,yy,372,23,0x245477);}c.text(x+34,yy+3,&format!("{} x {}{}",mw,mh,if (*mw,*mh)==(self.w as usize,self.h as usize){" (current)"}else{""}),KG_TEXT);}if d.modes.len() <= 3 { let yy=y+56+d.modes.len() as i32*23+8; c.text(x+24,yy,crate::drivers::display::backend_name(),KG_TEXT); tx::draw_fit(c,x+24,yy+22,crate::drivers::display::probe_reason(),Face::Regular,14,0xFFB080,372); }tx::draw_fit(c,x+24,y+h-69,if d.error.is_empty() && d.modes.len()>3 { "Use arrow keys or mouse wheel to browse modes" } else { d.error },Face::Regular,14,0xFFB080,372);}
-        for (bx,label) in [(x+24,if d.preview.is_some(){"OK - Keep"}else{"Apply"}),(x+220,if d.preview.is_some(){"Revert"}else{"Cancel"})]{c.fill_rounded(bx,y+h-44,176,30,[5;4],0x245477,255);c.text(bx+12,y+h-37,label,KG_TEXT);}
+        let (x,y,w,h)=self.display_rect();let bw=(w-60)/2;let Some(d)=self.display.as_ref() else{return;};let c=&mut self.canvas;c.reset_clip();c.tint(0,0,self.w,self.h,0,100);c.fill_rounded(x,y,w,h,[12;4],0x142D48,255);c.stroke_rounded(x,y,w,h,12,1,KG_CYAN,255);
+        tx::draw_fit(c,x+24,y+12,if d.preview.is_some(){"Keep this resolution?"}else{"Set resolution"},Face::Semibold,19,KG_TEXT,w-48);
+        if let Some(p)=&d.preview {let left=p.deadline.saturating_sub(crate::time::uptime_ms());tx::draw_fit(c,x+24,y+55,&format!("{} x {} - revert in {}s",self.w,self.h,left.div_ceil(1000)),Face::Regular,14,KG_TEXT,w-48);c.fill(x+24,y+88,w-48,5,0x334155);c.fill(x+24,y+88,((w-48) as u64*left.min(10000)/10000) as i32,5,KG_CYAN);}
+        else {let rows=((h-132)/23).max(1) as usize; let first=d.selected.saturating_add(1).saturating_sub(rows); for (i,(mw,mh)) in d.modes.iter().enumerate().skip(first).take(rows){let yy=y+56+(i-first) as i32*23;if i==d.selected{c.fill(x+24,yy,w-48,23,0x245477);}c.text(x+34,yy+3,&format!("{} x {}{}",mw,mh,if (*mw,*mh)==(self.w as usize,self.h as usize){" (current)"}else{""}),KG_TEXT);}if d.modes.len() <= 3 { let yy=y+56+d.modes.len() as i32*23+8; c.text(x+24,yy,crate::drivers::display::backend_name(),KG_TEXT); tx::draw_fit(c,x+24,yy+22,crate::drivers::display::probe_reason(),Face::Regular,14,0xFFB080,w-48); }tx::draw_fit(c,x+24,y+h-69,if d.error.is_empty() && d.modes.len()>3 { "Use arrow keys or mouse wheel to browse modes" } else { d.error },Face::Regular,14,0xFFB080,w-48);}
+        for (bx,label) in [(x+24,if d.preview.is_some(){"OK - Keep"}else{"Apply"}),(x+36+bw,if d.preview.is_some(){"Revert"}else{"Cancel"})]{c.fill_rounded(bx,y+h-44,bw,36,[5;4],0x245477,255);tx::draw_fit(c,bx+8,y+h-37,label,Face::Regular,14,KG_TEXT,bw-16);}
     }
 }
 

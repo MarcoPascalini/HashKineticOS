@@ -11,7 +11,7 @@ $script:Firmware = if ($env:HKOS_FIRMWARE) { $env:HKOS_FIRMWARE } else { 'C:\Pro
 # A bare prompt can be followed by asynchronous persistence telemetry before polling.
 # Only this known kernel record is allowed; never accept arbitrary command output.
 function Get-HkosReadyPrompt([string]$Output, [int]$ConsumedOffset) {
-    $pattern = '(?m)^/[^\r\n>\x1b]*[>$] (?=(?:(?:HKOS_PERSIST_SYNC_FAILED read failed\r?\n)?HKOS_PERSIST_SYNC changes=[0-9]+\r?\n)*\z)'
+    $pattern = '(?m)^/[^\r\n>\x1b]*[>$] (?=(?:(?:(?:HKOS_PERSIST_SYNC_FAILED read failed\r?\n)?HKOS_PERSIST_SYNC changes=[0-9]+|HKOS_DESKTOPS_SAVED ok=(?:true|false) windows=[0-9]+)\r?\n)*\z)'
     $match = [regex]::Match($Output, $pattern)
     if ($match.Success -and $match.Index -ge $ConsumedOffset) { return $match }
     return $null
@@ -176,7 +176,7 @@ function Test-HkosGuestProvenance([string]$Output, $Identity) {
 # HKOS_PANIC (unless expected) or timeout. Optionally type serial input lines.
 function Test-HkosBoot {
     param([string]$Name, [string[]]$Markers, [int]$TimeoutSeconds = 90, [int]$MemoryMB = 512, [int]$Cpus = 4,
-          [string]$Profile = 'debug', [switch]$AllowPanic, [string[]]$Commands = @(), [switch]$Screenshot, [string]$Disk = '', [ValidateSet('ide','nvme')][string]$DiskBus = 'ide', [switch]$Net, [string]$CpuModel = '', [string[]]$ExtraArgs = @(), [switch]$Bios, [string]$Machine = 'q35')
+          [string]$Profile = 'debug', [switch]$AllowPanic, [string[]]$Commands = @(), [switch]$Screenshot, [string]$Disk = '', [ValidateSet('ide','nvme')][string]$DiskBus = 'ide', [switch]$Net, [string]$CpuModel = '', [string[]]$ExtraArgs = @(), [switch]$Bios, [string]$Machine = 'q35', [string]$EscapeOnWindow = '', [ref]$EscapedPid, [string]$OpticalIso='')
     if (!(Test-Path -LiteralPath $script:Qemu)) { throw "QEMU not found: $script:Qemu (set HKOS_QEMU)" }
     if (!$Bios -and !(Test-Path -LiteralPath $script:Firmware)) { throw "UEFI firmware not found: $script:Firmware (set HKOS_FIRMWARE)" }
     $receipt = Join-Path $script:Root "build\kernel-$Profile-identity.json"
@@ -186,13 +186,21 @@ function Test-HkosBoot {
     if ($identity.id -notmatch '^[0-9a-f]{32}$' -or $identity.profile -ne $Profile -or (Get-FileHash -LiteralPath $kernelFile -Algorithm SHA256).Hash -ne $identity.kernelSha256) { throw 'Kernel build identity receipt mismatch; rebuild without -NoBuild' }
     if ($identity.sourceSha256 -notmatch '^[0-9a-f]{64}$' -or (Get-HkosSourceFingerprint) -cne $identity.sourceSha256) { throw 'Source fingerprint mismatch; rebuild without -NoBuild' }
     $esp = ''; $biosImg = '' 
-    if ($Bios) { $biosImg = New-HkosBiosImage "$Name-bios" $Profile } else { $esp = New-HkosEsp "$Name-esp" $Profile }
+    if ($OpticalIso) {
+        $OpticalIso=(Resolve-Path -LiteralPath $OpticalIso).Path
+    } elseif ($Bios) { $biosImg = New-HkosBiosImage "$Name-bios" $Profile } else { $esp = New-HkosEsp "$Name-esp" $Profile }
     $log = Join-Path $script:Root "build\$Name.log"; $err = Join-Path $script:Root "build\$Name-qemu-error.log"
     if (Test-Path $log) { Remove-Item $log }
     $oldShot = Join-Path $script:Root "build\$Name.ppm"
     if (Test-Path -LiteralPath $oldShot) { Remove-Item -LiteralPath $oldShot }
     $port = Get-FreePort; $mon = Get-FreePort
-    $a = (Get-QemuArgs $esp $MemoryMB $Cpus $Disk -Net:$Net -CpuModel $CpuModel -ExtraArgs $ExtraArgs -BiosImage $biosImg -Machine $Machine -DiskBus $DiskBus) + @('-display', 'none', '-serial', "tcp:127.0.0.1:$port,server=on,wait=on", '-monitor', "tcp:127.0.0.1:$mon,server=on,wait=off")
+    if ($OpticalIso) {
+        $a=@('-machine',$Machine,'-m',"$MemoryMB",'-smp',"$Cpus",'-net','none','-boot','d','-cdrom',"`"$OpticalIso`"",'-no-reboot') + $ExtraArgs
+        if (!$Bios) { $a+=@('-drive',"if=pflash,format=raw,readonly=on,file=`"$script:Firmware`"") }
+    } else {
+        $a = Get-QemuArgs $esp $MemoryMB $Cpus $Disk -Net:$Net -CpuModel $CpuModel -ExtraArgs $ExtraArgs -BiosImage $biosImg -Machine $Machine -DiskBus $DiskBus
+    }
+    $a += @('-display', 'none', '-serial', "tcp:127.0.0.1:$port,server=on,wait=on", '-monitor', "tcp:127.0.0.1:$mon,server=on,wait=off")
     $sp = @{ FilePath = $script:Qemu; ArgumentList = $a; PassThru = $true; RedirectStandardError = $err }
     if (($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows) { $sp.WindowStyle = 'Hidden' }
     $p = Start-Process @sp
@@ -204,10 +212,49 @@ function Test-HkosBoot {
         $missing = $Markers
         $needsLogin = $Commands.Count -gt 0 -or $Screenshot -or (($Markers -join " ") -match "HKOS_LOGIN_OK|HKOS_USER_MODE_OK|HKOS_USER_INIT_STARTED")
         $stream = $client.GetStream(); $buf = New-Object byte[] 65536; $sb = [System.Text.StringBuilder]::new(); $sent = 0; $promptOffset = 0; $loginSent = $false; $confirmationSent = $false; $loginAttempts = 0; $nextLogin = [datetime]::MinValue
+        $logged = 0
+        $escapeSent = $false
         while ((Get-Date) -lt $deadline) {
             while ($stream.DataAvailable) { $n = $stream.Read($buf, 0, $buf.Length); [void]$sb.Append([System.Text.Encoding]::ASCII.GetString($buf, 0, $n)) }
-            $out = $sb.ToString(); Set-Content -LiteralPath $log -Value $out -Encoding ascii
+            $out = $sb.ToString()
+            if ($out.Length -gt $logged) {
+                $chunk = [Text.Encoding]::ASCII.GetBytes($out.Substring($logged))
+                for ($retry = 0; ; $retry++) {
+                    try {
+                        $writer = [IO.File]::Open($log,[IO.FileMode]::Append,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite)
+                        break
+                    } catch [IO.IOException] {
+                        if ($retry -ge 20) { throw }
+                        Start-Sleep -Milliseconds 25
+                    }
+                }
+                try { $writer.Write($chunk,0,$chunk.Length) } finally { $writer.Dispose() }
+                $logged = $out.Length
+            }
             $guestVerified = Test-HkosGuestProvenance $out $identity
+            if ($EscapeOnWindow -eq '/tmp/apps/dialog.exe' -and $escapeSent -and $out -match "(?m)^HKOS_MANAGED_EDITOR pid=$guestPid ") {
+                # Software-rendered guests can take several seconds to focus a new window.
+                Start-Sleep -Seconds 10
+                foreach ($key in 'h','k','backspace','i','esc') {
+                    Invoke-HkosMonitor $mon @("sendkey $key")
+                    Start-Sleep -Milliseconds 650
+                }
+                $EscapeOnWindow=''
+            }
+            if ($EscapeOnWindow -and !$escapeSent -and $guestVerified) {
+                $exe = [regex]::Escape($EscapeOnWindow)
+                $started = [regex]::Match($out,"(?m)^HKOS_WIN_(?:EXEC|CLR_START) pid=(\d+) path=$exe ")
+                if ($started.Success) {
+                    $guestPid=$started.Groups[1].Value
+                    if ($out -match "(?m)^HKOS_WIN_WINDOW pid=$guestPid " -and $out -notmatch "(?m)^HKOS_PROCESS_EXIT pid=$guestPid ") {
+                        Start-Sleep -Seconds 3
+                        $shot=Join-Path $script:Root "build\$Name-before-escape.ppm"
+                        Invoke-HkosMonitor $mon @("screendump `"$($shot.Replace('\', '/'))`"",'sendkey esc')
+                        $escapeSent=$true
+                        if ($null -ne $EscapedPid) { $EscapedPid.Value = $guestPid }
+                    }
+                }
+            }
             if ($out -match 'HKOS_[A-Z_]*ERROR') { throw "Guest reported an error. See $log" }
             if (!$AllowPanic -and $out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT') { throw "Guest panicked. See $log" }
             # Persistent test disks use the normal password UI, never an auth bypass.
@@ -277,7 +324,7 @@ function Test-HkosBoot {
 # UEFI live-USB raw image (GPT + FAT32 ESP) from the built loader, kernel and initramfs.
 function New-HkosLiveUsb([string]$Name = 'hkos-live-usb', [string]$Profile = 'debug', [int]$SizeMiB = 128) {
     $img = Join-Path $script:Root "build\$Name.img"
-    Invoke-Cargo (Join-Path $script:Root 'tools\mkliveusb') @('run', '--quiet', '--release', '--',
+    Invoke-Cargo (Join-Path $script:Root 'tools\mkliveusb') @('run', '--quiet', '--release','--target-dir',(Join-Path $script:Root 'build/mkliveusb-target'), '--',
         (Join-Path $script:Root "target\x86_64-unknown-uefi\$Profile\hkos-boot.efi"),
         (Join-Path $script:Root "kernel\target\x86_64-unknown-none\$Profile\hkos-kernel"),
         (Join-Path $script:Root 'build\initramfs.tar'), $img, "$SizeMiB") | Out-Host

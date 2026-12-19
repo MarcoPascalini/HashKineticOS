@@ -16,8 +16,7 @@ shows the serial log. Click inside QEMU to capture the mouse; Ctrl+Alt+G release
 ## Live USB (real PC, UEFI)
 `hkos-live-usb.img` is a raw disk image. Write it to a USB stick you can erase
 with Rufus (choose **DD image mode**) or balenaEtcher; this erases the stick.
-Boot the PC from the stick through its UEFI boot menu. HKOS runs from memory and
-does not touch internal disks. Secure Boot must be off (HKOS is not signed yet).
+Boot the PC from the stick through its UEFI boot menu. Use a disposable machine with important drives disconnected. Secure Boot must be off (HKOS is not signed yet).
 Tested so far only in QEMU as a USB 3 stick; real PCs are untested.
 
 ## What you can try
@@ -26,7 +25,11 @@ Tested so far only in QEMU as a USB 3 stick; real PCs are untested.
 - In Terminal type `help`.
 
 ## Limitations
-Networking is off in this preview launcher, files are not kept between runs, and
-no Windows, Linux or macOS applications run yet. Foreign disks (NTFS, ext4, Btrfs,
-XFS) are read-only. `BUILD-INFO.txt` names the exact source revision and toolchain.
+Networking is off in this launcher. Treat live sessions as temporary. Selected Windows, Linux and managed test applications run. General binary compatibility and foreign filesystem writes remain experimental. `BUILD-INFO.txt` names the exact source revision and toolchain.
 Problems: see `TROUBLESHOOTING.md`.
+
+## Offline tools and boot media
+
+Boot the live ISO as an optical disc under x86-64 UEFI or BIOS. Use the separate raw USB image for a USB drive. In the terminal run /bin/offline help to find the calculator, calendar, file reader, counter and Base64 converter. The toolkit is a standalone Linux ELF. TOOLS.ZIP on the optical disc contains the executable, source and notices. Additional DVD archives are ordinary ISO files for external access. They are not auto-installed.
+
+Build releases with ./scripts/package.ps1. Optional ZIP archives in the project dvd directory use unique eight-character or shorter ASCII names (letters, digits and underscore). TOOLS.ZIP is reserved. The DVD limit is 4,700,000,000 bytes including boot images and padding. Use multiple ZIPs for data above the single-extent size limit. Boot-critical files must fit the separate 32 MiB initramfs buffer.

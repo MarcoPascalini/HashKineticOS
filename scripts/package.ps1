@@ -5,6 +5,8 @@
 $root = $script:Root
 $verFile = Join-Path $root 'VERSION'
 $version = if (Test-Path $verFile) { (Get-Content -LiteralPath $verFile -Raw).Trim() } else { (Select-String -Path (Join-Path $root 'kernel\Cargo.toml') -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value }
+if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$') {throw 'Invalid release version'}
+if ($env:HKOS_LINUX_TEST_ROOT) {throw 'Test-only root cannot be published'}
 Build-Hkos 'release'
 $destination = Join-Path $root "dist\preview-$version"
 Publish-HkosPreview -Destination $destination -Prepare {
@@ -14,14 +16,30 @@ New-Item -ItemType Directory -Force -Path $boot | Out-Null
 Copy-Item (Join-Path $root 'target\x86_64-unknown-uefi\release\hkos-boot.efi') (Join-Path $boot 'BOOTX64.EFI') -Force
 Copy-Item (Join-Path $root 'kernel\target\x86_64-unknown-none\release\hkos-kernel') (Join-Path $stage 'esp\HKOSKERNEL') -Force
 Copy-Item (Join-Path $root 'build\initramfs.tar') (Join-Path $stage 'esp\INITRAMFS') -Force
-$biosImg = New-HkosBiosImage 'hkos-bios-release' 'release'
+$biosImg = New-HkosBiosImage "hkos-bios-release-$version" 'release'
 Copy-Item $biosImg (Join-Path $stage 'hkos-bios.img') -Force
-$usbImg = New-HkosLiveUsb 'hkos-live-usb-release' 'release'
+$usbImg = New-HkosLiveUsb "hkos-live-usb-release-$version" 'release'
 Copy-Item $usbImg (Join-Path $stage 'hkos-live-usb.img') -Force
 Copy-Item (Join-Path $root 'scripts\preview-run.ps1') (Join-Path $stage 'run.ps1') -Force
 Copy-Item (Join-Path $root 'scripts\preview-readme.md') (Join-Path $stage 'README.md') -Force
 Copy-Item (Join-Path $root 'scripts\preview-troubleshooting.md') (Join-Path $stage 'TROUBLESHOOTING.md') -Force
 Copy-Item (Join-Path $root 'scripts\preview-start.cmd') (Join-Path $stage 'Start-HKOS.cmd') -Force
+$isoName="HashKineticOS-$version-live.iso"
+$extras=Join-Path $stage 'dvd-data'
+New-Item -ItemType Directory -Path $extras | Out-Null
+if (Test-Path -LiteralPath (Join-Path $root 'dvd')) {
+    Get-ChildItem -LiteralPath (Join-Path $root 'dvd') -Filter '*.zip' -File | ForEach-Object {
+        if ($_.Name -ieq 'TOOLS.ZIP') {throw 'TOOLS.ZIP is reserved'}
+        Copy-Item -LiteralPath $_.FullName -Destination $extras
+    }
+}
+& $script:Python (Join-Path $root 'scripts/offline-archive.py') $extras
+if ($LASTEXITCODE -ne 0) {throw 'Offline archive failed'}
+& (Join-Path $root 'build-iso.ps1') -Profile release -NoBuild -Version $version -BiosImage $biosImg -DvdExtras $extras
+foreach ($item in $isoName,"$isoName.sha256") {
+    Copy-Item -LiteralPath (Join-Path $root "build/$item") -Destination $stage
+}
+Remove-Item -LiteralPath $extras -Recurse -Force
 $rev = 'unavailable (archive or no commit)'
 $dirty = 'unknown'
 if (Get-Command git -ErrorAction SilentlyContinue) {
@@ -40,7 +58,7 @@ if ((Get-FileHash -LiteralPath (Join-Path $stage 'esp/HKOSKERNEL') -Algorithm SH
 $rustc = try { (& rustc --version) } catch { 'unknown' }
 Set-Content -LiteralPath (Join-Path $stage 'BUILD-INFO.txt') -Encoding ascii -Value @("HashKineticOS $version development preview", "git revision: $rev", "git status: $dirty", "source sha256: $($identity.sourceSha256)", "kernel build id: $($identity.id)", "toolchain: $rustc (pinned in rust-toolchain.toml)", "built: $((Get-Date).ToUniversalTime().ToString('o'))")
 Copy-Item (Join-Path $root 'scripts\preview-integrity.ps1') (Join-Path $stage 'preview-integrity.ps1') -Force
-$sums = foreach ($f in 'esp/EFI/BOOT/BOOTX64.EFI', 'esp/HKOSKERNEL', 'esp/INITRAMFS', 'hkos-bios.img', 'hkos-live-usb.img', 'run.ps1', 'Start-HKOS.cmd', 'BUILD-INFO.txt', 'README.md', 'TROUBLESHOOTING.md', 'preview-integrity.ps1') { "$((Get-FileHash -LiteralPath (Join-Path $stage $f) -Algorithm SHA256).Hash.ToLowerInvariant())  $f" }
+$sums = foreach ($f in 'esp/EFI/BOOT/BOOTX64.EFI', 'esp/HKOSKERNEL', 'esp/INITRAMFS', 'hkos-bios.img', 'hkos-live-usb.img', 'run.ps1', 'Start-HKOS.cmd', 'BUILD-INFO.txt', 'README.md', 'TROUBLESHOOTING.md', 'preview-integrity.ps1', $isoName, "$isoName.sha256") { "$((Get-FileHash -LiteralPath (Join-Path $stage $f) -Algorithm SHA256).Hash.ToLowerInvariant())  $f" }
 Set-Content -LiteralPath (Join-Path $stage 'SHA256SUMS.txt') -Value $sums -Encoding ascii
 . (Join-Path $root 'scripts\preview-integrity.ps1')
 Test-HkosPreviewIntegrity $stage

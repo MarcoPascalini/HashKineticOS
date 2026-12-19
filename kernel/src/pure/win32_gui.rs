@@ -60,7 +60,23 @@ pub struct Win {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuiError { ClassExists, NoClass, TooMany, BadSize, NoWindow }
 
+#[path="menus.rs"] pub mod menus;
+#[path="bitmap_dc.rs"] mod bitmap_dc;
+#[derive(Default)]
+pub struct Choice {pub items:Vec<(String,u64)>,pub selected:Option<usize>,pub dropped:bool}
+#[derive(Default)]
+pub struct ReportList {
+    pub columns:Vec<(String,i32)>,
+    pub rows:Vec<(Vec<String>,u64,u32)>,
+    pub first:usize,
+}
 pub struct Session {
+    pub checks:BTreeMap<u64,u8>,
+    pub reports:BTreeMap<u64,ReportList>,
+    pub subclasses: BTreeMap<u64,Vec<(u64,u64,u64)>>,
+    pub choices:BTreeMap<u64,Choice>,
+    pub bitmaps:BTreeMap<u64,Win>, defaults:BTreeMap<u64,u64>,
+    pub menus: menus::Menus,
     pub classes: BTreeMap<String, Class>, pub wins: BTreeMap<u64, Win>, pub queue: VecDeque<Msg>, pub quit: Option<i32>,
     pub objects: BTreeMap<u64, Obj>, pub dcs: BTreeMap<u64, Dc>, next_hwnd: u64, next_obj: u64, pub focus: u64,
     /// Characters waiting for TranslateMessage: (virtual key, character) in arrival order.
@@ -77,7 +93,7 @@ fn stock(i: u64) -> Option<Obj> {
 
 impl Default for Session { fn default() -> Self { Self::new() } }
 impl Session {
-    pub fn new() -> Self { Self { classes: BTreeMap::new(), wins: BTreeMap::new(), queue: VecDeque::new(), quit: None, objects: BTreeMap::new(), dcs: BTreeMap::new(), next_hwnd: 0x10010, next_obj: 0x20000, focus: 0, chars: VecDeque::new(), timers: BTreeMap::new() } }
+    pub fn new() -> Self { Self { checks:BTreeMap::new(), reports:BTreeMap::new(), subclasses:BTreeMap::new(), choices:BTreeMap::new(),bitmaps:BTreeMap::new(),defaults:BTreeMap::new(),menus: menus::Menus::default(), classes: BTreeMap::new(), wins: BTreeMap::new(), queue: VecDeque::new(), quit: None, objects: BTreeMap::new(), dcs: BTreeMap::new(), next_hwnd: 0x10010, next_obj: 0x20000, focus: 0, chars: VecDeque::new(), timers: BTreeMap::new() } }
     pub fn register_class(&mut self, c: Class) -> Result<u16, GuiError> {
         let key = c.name.to_ascii_lowercase(); if self.classes.contains_key(&key) { return Err(GuiError::ClassExists); }
         if self.classes.len() >= 512 { return Err(GuiError::TooMany); }
@@ -108,7 +124,7 @@ impl Session {
         while let Some(h) = st.pop() { out.push(h); for c in self.wins.values().filter(|w| w.parent == h) { st.push(c.hwnd); } }
         out
     }
-    pub fn remove(&mut self, hwnds: &[u64]) { for h in hwnds { self.wins.remove(h); self.dcs.retain(|_, d| d.hwnd != *h); self.timers.retain(|k, _| k.0 != *h); if self.focus == *h { self.focus = 0; } } }
+    pub fn remove(&mut self, hwnds: &[u64]) { for h in hwnds { self.menus.remove_window(*h); self.choices.remove(h); self.subclasses.remove(h); self.reports.remove(h); self.checks.remove(h); self.wins.remove(h); self.dcs.retain(|_, d| d.hwnd != *h); self.timers.retain(|k, _| k.0 != *h); if self.focus == *h { self.focus = 0; } } }
     pub fn post(&mut self, m: Msg) -> bool { if self.queue.len() >= MAX_QUEUE { return false; } self.queue.push_back(m); true }
     pub fn post_quit(&mut self, code: i32) { self.quit = Some(code); }
     /// GetMessage/PeekMessage order: posted messages, then WM_QUIT, then WM_PAINT for an invalid window.
@@ -149,18 +165,25 @@ impl Session {
     }
     pub fn add_object(&mut self, o: Obj) -> u64 { if self.objects.len() >= MAX_OBJECTS { return 0; } let h = self.next_obj; self.next_obj += 4; self.objects.insert(h, o); h }
     pub fn object(&self, h: u64) -> Option<Obj> { if h & STOCK_BASE != 0 && h < STOCK_BASE + 32 { stock(h & 0xFF) } else { self.objects.get(&h).copied() } }
-    pub fn delete_object(&mut self, h: u64) -> bool { if h & STOCK_BASE != 0 { return true; } self.objects.remove(&h).is_some() }
+    pub fn delete_object(&mut self, h: u64) -> bool { if h & STOCK_BASE != 0 { return true; } if self.bitmaps.contains_key(&h){
+        if self.dcs.values().any(|d|d.hwnd==h)||self.defaults.values().any(|&b|b==h){return false}
+        return self.bitmaps.remove(&h).is_some()
+    } self.objects.remove(&h).is_some() }
     /// A brush handle may also be a system color index + 1 (COLOR_WINDOW+1 etc.), as WNDCLASS.hbrBackground allows.
     pub fn brush_color(&self, h: u64) -> Option<u32> {
         if h == 0 { return None; } if h <= 31 { return Some(sys_color(h as u32 - 1)); }
         match self.object(h)? { Obj::Brush(c) => Some(c), _ => None }
     }
     pub fn select(&mut self, hdc: u64, obj: u64) -> u64 {
+        if self.bitmaps.contains_key(&obj){
+            if !self.defaults.contains_key(&hdc)||self.dcs.iter().any(|(&h,d)|h!=hdc&&d.hwnd==obj)||self.defaults.iter().any(|(&h,&b)|b==obj&&h!=hdc){return 0}
+            return core::mem::replace(&mut self.dcs.get_mut(&hdc).unwrap().hwnd,obj)
+        }
         let Some(o) = self.object(obj) else { return 0 }; let Some(dc) = self.dcs.get_mut(&hdc) else { return 0 };
         let slot = match o { Obj::Brush(_) | Obj::NullBrush => &mut dc.brush, Obj::Pen { .. } => &mut dc.pen, Obj::Font { .. } => &mut dc.font };
         core::mem::replace(slot, obj)
     }
-    fn target(&mut self, hdc: u64) -> Option<(Dc, &mut Win)> { let dc = self.dcs.get(&hdc)?.clone(); let w = self.wins.get_mut(&dc.hwnd)?; w.generation += 1; Some((dc, w)) }
+    fn target(&mut self, hdc: u64) -> Option<(Dc, &mut Win)> { let dc = self.dcs.get(&hdc)?.clone(); let w = self.wins.get_mut(&dc.hwnd).or_else(||self.bitmaps.get_mut(&dc.hwnd))?; w.generation += 1; Some((dc, w)) }
     pub fn fill_rect(&mut self, hdc: u64, r: (i32, i32, i32, i32), brush: u64) -> bool {
         let Some(c) = self.brush_color(brush) else { return false }; let Some((_, w)) = self.target(hdc) else { return false };
         let (ww, hh) = (w.w, w.h); fill(&mut w.surface, ww, hh, r.0, r.1, r.2 - r.0, r.3 - r.1, c); true
@@ -177,7 +200,7 @@ impl Session {
         true
     }
     pub fn set_pixel(&mut self, hdc: u64, x: i32, y: i32, c: u32) -> bool { let Some((_, w)) = self.target(hdc) else { return false }; if x >= 0 && y >= 0 && x < w.w && y < w.h { w.surface[(y * w.w + x) as usize] = c; } true }
-    pub fn get_pixel(&self, hdc: u64, x: i32, y: i32) -> Option<u32> { let w = self.wins.get(&self.dcs.get(&hdc)?.hwnd)?; if x >= 0 && y >= 0 && x < w.w && y < w.h { Some(w.surface[(y * w.w + x) as usize]) } else { None } }
+    pub fn get_pixel(&self, hdc: u64, x: i32, y: i32) -> Option<u32> { let key=self.dcs.get(&hdc)?.hwnd;let w=self.wins.get(&key).or_else(||self.bitmaps.get(&key))?; if x >= 0 && y >= 0 && x < w.w && y < w.h { Some(w.surface[(y * w.w + x) as usize]) } else { None } }
     pub fn move_to(&mut self, hdc: u64, x: i32, y: i32) -> Option<(i32, i32)> { let d = self.dcs.get_mut(&hdc)?; Some(core::mem::replace(&mut d.pos, (x, y))) }
     /// LineTo with the selected pen (Bresenham, end point excluded as in GDI).
     pub fn line_to(&mut self, hdc: u64, x1: i32, y1: i32) -> bool {
@@ -277,4 +300,268 @@ mod tests {
         let m1 = s.next((h1, WM_USER, WM_USER + 5), true, 10).unwrap();
         assert_eq!((m1.hwnd, m1.message), (h1, WM_USER + 1));
     }
+}
+
+/// Decimal-string arithmetic keeps Windows file sizes exact without kernel floating point.
+pub fn number_text(raw:&str, digits:usize, leading:bool, grouping:u32, decimal:&str, sep:&str, order:u32)->Option<String>{
+    if digits>9 || order>4 || (grouping>9 && grouping!=32) || raw.len()>4096 || decimal.len()>16 || sep.len()>16{return None}
+    let unsigned=raw.strip_prefix('-').unwrap_or(raw);
+    let (whole,frac)=unsigned.split_once('.').unwrap_or((unsigned,""));
+    if whole.len()+frac.len()==0 || !whole.bytes().chain(frac.bytes()).all(|b|b.is_ascii_digit()){return None}
+    let mut buffer=vec![b'0'];
+    buffer.extend_from_slice(whole.trim_start_matches('0').as_bytes());
+    buffer.extend(frac.bytes().chain(core::iter::repeat(b'0')).take(digits));
+    if frac.as_bytes().get(digits).is_some_and(|b|*b>=b'5'){
+        for b in buffer.iter_mut().rev(){
+            if *b!=b'9'{*b+=1;break}
+            *b=b'0';
+        }
+    }
+    let negative=raw.starts_with('-') && buffer.iter().any(|b|*b!=b'0');
+    let split=buffer.len()-digits;
+    let mut result=String::new();
+    if negative {result.push_str(match order{0=>"(",1=>"-",2=>"- ",_=>""});}
+    let skip=if buffer[0]!=b'0'{0}else if split>1 || (!leading && digits>0){1}else{0};
+    for i in skip..split {
+        let left=split-i;
+        if i>skip && match grouping{0=>false,32=>left>=3 && (left-3)%2==0,n=>left%n as usize==0}{result.push_str(sep);}
+        result.push(buffer[i] as char);
+    }
+    if digits>0 {result.push_str(decimal);result.extend(buffer[split..].iter().map(|b|*b as char));}
+    if negative {result.push_str(match order{0=>")",3=>"-",4=>" -",_=>""});}
+    Some(result)
+}
+
+#[test]
+fn decimal_formats(){
+    assert_eq!(number_text("999.999",2,true,3,".",",",1).as_deref(),Some("1,000.00"));
+    assert_eq!(number_text("-12345678.5",0,true,32,".",",",0).as_deref(),Some("(1,23,45,679)"));
+    assert_eq!(number_text("-.01",2,false,0,","," ",4).as_deref(),Some(",01 -"));
+    assert_eq!(number_text("1.2.3",2,true,0,".","",1),None);
+}
+
+impl Session {
+    // Depth-first paint order, clipped at every ancestor. Use a work list so
+    // untrusted guest nesting cannot overflow the kernel stack.
+    pub fn composite(&self, root:u64)->Vec<u32>{
+        let Some(top)=self.wins.get(&root) else{return Vec::new()};
+        let mut pixels=top.surface.clone();
+        let mut stack=vec![(root,0i32,0i32,0,0,top.w,top.h)];
+        let mut visited=0;
+        while let Some((id,x,y,left,up,right,bottom))=stack.pop(){
+            visited+=1;
+            if visited>self.wins.len(){break}
+            if id!=root {
+                let child=&self.wins[&id];
+                for row in up..bottom {
+                    let src=((row-y)*child.w+left-x) as usize;
+                    let dest=(row*top.w+left) as usize;
+                    let width=(right-left) as usize;
+                    pixels[dest..dest+width].copy_from_slice(&child.surface[src..src+width]);
+                }
+            }
+            for child in self.wins.values().rev().filter(|w|w.visible && w.parent==id && w.hwnd!=root){
+                let cx=x.saturating_add(child.x);
+                let cy=y.saturating_add(child.y);
+                let l=left.max(cx);
+                let t=up.max(cy);
+                let r=right.min(cx.saturating_add(child.w));
+                let b=bottom.min(cy.saturating_add(child.h));
+                if l<r && t<b {stack.push((child.hwnd,cx,cy,l,t,r,b));}
+            }
+        }
+        pixels
+    }
+
+    pub fn surface_revision(&self,root:u64)->u64 {
+        let mut hash=self.menus.revision;
+        for win in self.wins.values().filter(|w|w.hwnd==root || w.parent!=0){
+            for value in [win.hwnd,win.parent,win.generation,win.x as u64,win.y as u64,win.visible as u64] {
+                hash=(hash^value).wrapping_mul(1099511628211);
+            }
+        }
+        hash
+    }
+}
+
+#[test]
+fn nested_clip_and_move(){
+    let mut s=Session::new();
+    s.register_class(Class{name:"panel".into(),wndproc:0,style:0,background:0,extra:0}).unwrap();
+    let top=s.create("panel","",WS_VISIBLE,0,0,0,6,6,0,0).unwrap();
+    let mid=s.create("panel","",WS_VISIBLE|WS_CHILD,0,2,2,3,3,top,0).unwrap();
+    let inner=s.create("panel","",WS_VISIBLE|WS_CHILD,0,-1,1,6,4,mid,0).unwrap();
+    s.wins.get_mut(&inner).unwrap().surface.fill(42);
+    let pixels=s.composite(top);
+    assert_eq!(pixels.iter().filter(|x|**x==42).count(),6);
+    assert_eq!(pixels[20],42);
+    let before=s.surface_revision(top);
+    s.wins.get_mut(&inner).unwrap().x=i32::MAX;
+    assert_ne!(before,s.surface_revision(top));
+    assert!(!s.composite(top).contains(&42));
+}
+
+impl Session {
+    pub fn check_button(&mut self, h:u64, value:u64)->bool {
+        let Some(win)=self.wins.get_mut(&h) else{return false};
+        if !win.class.eq_ignore_ascii_case("button"){return false}
+        let max=match win.style&15 {2|3|4|9=>1,5|6=>2,_=>0};
+        self.checks.insert(h,value.min(max) as u8);
+        win.invalid=true;
+        true
+    }
+    pub fn activate_button(&mut self,h:u64)->bool{
+        let Some(win)=self.wins.get(&h) else{return false};
+        if win.style&0x08000000!=0 || !win.class.eq_ignore_ascii_case("button"){return false}
+        let current=*self.checks.get(&h).unwrap_or(&0) as u64;
+        match win.style&15 {
+            3=>self.check_button(h,1-current.min(1)),
+            6=>self.check_button(h,(current+1)%3),
+            9=>{
+                let parent=win.parent;
+                let siblings:Vec<_>=self.wins.values().filter(|v|v.parent==parent).map(|v|(v.hwnd,v.style)).collect();
+                let mut start=0;
+                for (idx,&(id,style)) in siblings.iter().enumerate(){
+                    if id>h{break}
+                    if style&0x20000!=0 {start=idx}
+                }
+                for (idx,&(id,style)) in siblings.iter().enumerate().skip(start){
+                    if idx>start && style&0x20000!=0{break}
+                    if matches!(style&15,4|9){self.check_button(id,(id==h) as u64);}
+                }
+                true
+            }
+            7=>false,
+            _=>true
+        }
+    }
+}
+#[test]
+fn automatic_button_groups(){
+    let mut s=Session::new();
+    s.register_class(Class{name:"button".into(),wndproc:0,style:0,background:0,extra:0}).unwrap();
+    let mut add=|style|s.create("button","",style,0,0,0,20,20,0,0).unwrap();
+    let a=add(0x20009);let b=add(9);let c=add(0x20009);let d=add(6);let off=add(0x08000003);
+    for id in [a,c,b,d,d]{assert!(s.activate_button(id));}
+    assert_eq!((s.checks[&a],s.checks[&b],s.checks[&c],s.checks[&d]),(0,1,1,2));
+    assert!(!s.activate_button(off));
+    assert!(s.activate_button(d));assert_eq!(s.checks[&d],0);
+}
+
+/// Remove accelerator markers for display only. Preserve escaped ampersands.
+pub fn caption(raw:&str)->String{
+    let mut out=String::with_capacity(raw.len());
+    let mut chars=raw.chars().peekable();
+    while let Some(c)=chars.next(){
+        if c!='&'{out.push(c)}
+        else if chars.peek()==Some(&'&'){chars.next();out.push('&')}
+    }
+    out
+}
+#[test]
+fn accelerator_caption(){
+    assert_eq!(caption("E&xit && &Help"),"Exit & Help");
+    assert_eq!(caption("&&&Run"),"&Run");
+    assert_eq!(caption("A&&B"),"A&B");
+}
+
+impl ReportList {
+    pub fn page(&self,height:i32)->usize{
+        ((height-if self.columns.is_empty(){0}else{22})/20).max(1) as usize
+    }
+    pub fn reveal(&mut self,row:usize,height:i32){
+        let page=self.page(height);
+        self.first=self.first.min(row).max((row+1).saturating_sub(page)).min(self.rows.len().saturating_sub(page));
+    }
+    pub fn state(&mut self,index:usize,value:u32,mask:u32,single:bool)->bool{
+        if index>=self.rows.len() && index!=u32::MAX as usize{return false}
+        let unique=1 | if single{2}else{0};
+        if index==u32::MAX as usize && mask&value&unique!=0{return false}
+        for (i,(_,_,flags)) in self.rows.iter_mut().enumerate(){
+            if i==index || index==u32::MAX as usize {*flags=(*flags & !mask)|(value&mask)}
+            else {*flags &= !(mask&value&unique)}
+        }
+        true
+    }
+    pub fn input(&mut self,msg:u32,key:u64,lp:u64,height:i32,single:bool)->bool{
+        if self.rows.is_empty(){return false}
+        let last=self.rows.len()-1;
+        let focus=self.rows.iter().position(|v|v.2&1!=0);
+        let row=if msg==WM_LBUTTONDOWN {
+            let y=(lp>>16) as i16 as i32-if self.columns.is_empty(){0}else{22};
+            if y<0{return false}
+            let i=self.first+(y/20)as usize;
+            if i>last{return self.state(u32::MAX as usize,0,3,single)}
+            i
+        }else if msg==WM_KEYDOWN {
+            match key{
+                0x24=>0,0x23=>last,
+                0x26=>focus.unwrap_or(0).saturating_sub(1),
+                0x28=>focus.map_or(0,|v|(v+1).min(last)),
+                0x21=>focus.unwrap_or(0).saturating_sub(self.page(height)),
+                0x22=>(focus.unwrap_or(0)+self.page(height)).min(last),
+                0x20=>focus.unwrap_or(0),
+                _=>return false,
+            }
+        }else{return false};
+        let toggle=!single && ((msg==WM_LBUTTONDOWN && key&8!=0) || (msg==WM_KEYDOWN && key==32));
+        if !toggle{self.state(u32::MAX as usize,0,2,single);}
+        let value=if toggle && self.rows[row].2&2!=0{1}else{3};
+        self.reveal(row,height);
+        self.state(row,value,3,single)
+    }
+}
+#[test]
+fn report_selection_and_scroll(){
+    let mut list=ReportList::default();
+    list.columns.push(("Name".into(),100));
+    list.rows.resize(12,Default::default());
+    assert!(!list.input(WM_LBUTTONDOWN,1,10<<16,82,false));
+    assert!(list.input(WM_LBUTTONDOWN,1,43<<16,82,false));
+    assert_eq!(list.rows[1].2,3);
+    list.input(WM_LBUTTONDOWN,9,65<<16,82,false);
+    assert_eq!((list.rows[1].2,list.rows[2].2),(2,3));
+    list.input(WM_KEYDOWN,0x23,0,82,false);
+    assert_eq!((list.first,list.rows[11].2),(9,3));
+    assert_eq!(list.rows.iter().filter(|v|v.2&2!=0).count(),1);
+    assert!(!list.state(12,2,2,true));
+    list.state(0,2,2,true);
+    assert_eq!(list.rows[11].2,1);
+}
+
+/// Borderless output uses the same sampling rule for presentation and hit testing.
+pub fn output_point(pos:(i32,i32), screen:(i32,i32), client:(i32,i32))->Option<(i32,i32)> {
+    let (x,y)=pos;
+    let (w,h)=screen;
+    let (cw,ch)=client;
+    if x<0 || y<0 || x>=w || y>=h || cw<=0 || ch<=0 {return None}
+    Some(((x as i64*cw as i64/w as i64) as i32,(y as i64*ch as i64/h as i64) as i32))
+}
+
+pub fn output_blit(dst:&mut [u32], screen:(usize,usize), src:&[u32], client:(usize,usize))->bool {
+    let (w,h)=screen;
+    let (cw,ch)=client;
+    if w==0 || h==0 || cw==0 || ch==0 || w.checked_mul(h)!=Some(dst.len())
+        || cw.checked_mul(ch)!=Some(src.len()) {return false}
+    if screen==client {dst.copy_from_slice(src);return true}
+    for (y,row) in dst.chunks_exact_mut(w).enumerate() {
+        let start=(y*ch/h)*cw;
+        let line=&src[start..start+cw];
+        for (x,pixel) in row.iter_mut().enumerate(){*pixel=line[x*cw/w]}
+    }
+    true
+}
+
+#[test]
+fn scaled_output_matches_pointer() {
+    let src=[1,2,3,4,5,6];
+    let mut dst=[0;35];
+    assert!(output_blit(&mut dst,(7,5),&src,(3,2)));
+    for y in 0..5 {for x in 0..7 {
+        let (u,v)=output_point((x,y),(7,5),(3,2)).unwrap();
+        assert_eq!(dst[(y*7+x) as usize],src[(v*3+u) as usize]);
+    }}
+    assert_eq!((dst[0],dst[34]),(1,6));
+    assert!(!output_blit(&mut dst,(7,0),&src,(3,2)));
+    assert_eq!(output_point((7,0),(7,5),(3,2)),None);
 }

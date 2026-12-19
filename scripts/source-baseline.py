@@ -2,6 +2,7 @@
 """Read-only source inventory; output to stdout, never modify repository files."""
 import argparse
 import hashlib
+import os
 import json
 from pathlib import Path
 
@@ -11,7 +12,11 @@ EXCLUDED = {'.git', 'target', 'build', 'out', '__pycache__', '.venv', 'node_modu
 
 def inventory():
     entries = []
-    for path in sorted(ROOT.rglob('*')):
+    paths = []
+    for base, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in EXCLUDED and not (Path(base) / d).is_symlink()]
+        paths.extend(Path(base) / f for f in files)
+    for path in sorted(paths):
         rel = path.relative_to(ROOT)
         if any(part in EXCLUDED for part in rel.parts) or path.is_symlink():
             continue
