@@ -1406,4 +1406,190 @@ mod tests {
         // Windows attrs ARE preserved on FAT32
         assert_eq!(plan.mapped.win_attrs, WIN_ATTR_READONLY | WIN_ATTR_ARCHIVE);
     }
+
+    #[test]
+    fn hkux_05_18_provider_registry_attach_network_ro_and_safe_eject() {
+        let mut reg = NamespaceProviderRegistry::new();
+        reg.attach(NamespaceProvider {
+            id: "usb-1".into(),
+            label: "USB Flash".into(),
+            mount_point: "/mnt/usb1".into(),
+            kind: ProviderKind::RemovableUsb,
+            status: ProviderStatus::Online,
+            read_only: false,
+            total_bytes: Some(16 * (1u64 << 30)),
+            free_bytes: Some(8 * (1u64 << 30)),
+            active_transfers: 0,
+        });
+        reg.attach(NamespaceProvider {
+            id: "smb-ro".into(),
+            label: "NAS Archive".into(),
+            mount_point: "/mnt/nas".into(),
+            kind: ProviderKind::NetworkSmb,
+            status: ProviderStatus::Online,
+            read_only: true,
+            total_bytes: None,
+            free_bytes: None,
+            active_transfers: 0,
+        });
+        reg.attach(NamespaceProvider {
+            id: "saved-docs".into(),
+            label: "Recent Docs".into(),
+            mount_point: "virtual://recent-docs".into(),
+            kind: ProviderKind::VirtualSavedView,
+            status: ProviderStatus::Online,
+            read_only: true,
+            total_bytes: None,
+            free_bytes: None,
+            active_transfers: 0,
+        });
+
+        // Unknown capacity is honestly reported as unknown (never fake free space).
+        assert_eq!(reg.get("smb-ro").unwrap().capacity_label(), "Unknown capacity");
+        assert_eq!(reg.can_write("smb-ro"), Err(ProviderError::ReadOnly));
+        assert_eq!(reg.can_write("usb-1"), Ok(()));
+
+        // Network disconnect -> Offline/Stale blocks access; reconnect restores Online.
+        assert!(reg.set_status("smb-ro", ProviderStatus::Offline));
+        assert_eq!(reg.get("smb-ro").unwrap().status, ProviderStatus::Offline);
+        assert!(reg.set_status("smb-ro", ProviderStatus::Online));
+        assert_eq!(reg.get("smb-ro").unwrap().status, ProviderStatus::Online);
+
+        // Active transfer blocks safe eject until transfer completes.
+        assert!(reg.begin_transfer("usb-1"));
+        assert_eq!(reg.safe_eject("usb-1"), Err(ProviderError::ActiveTransfersBlockEject(1)));
+        assert!(reg.end_transfer("usb-1"));
+        assert_eq!(reg.safe_eject("usb-1"), Ok(()));
+        assert!(reg.get("usb-1").is_none());
+
+        // Virtual saved view cannot be ejected.
+        assert_eq!(reg.safe_eject("saved-docs"), Err(ProviderError::NotEjectable));
+    }
+}
+
+// ============================================================================
+// HKUX-05-18: Capability-Aware Namespace Provider Registry
+// ============================================================================
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderKind {
+    Local,
+    RemovableUsb,
+    RemovableOptical,
+    NetworkSmb,
+    NetworkNfs,
+    NetworkVBoxSf,
+    VirtualSavedView,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderStatus {
+    Online,
+    Offline,
+    Stale,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderError {
+    NotFound,
+    ReadOnly,
+    OfflineOrStale,
+    ActiveTransfersBlockEject(u32),
+    NotEjectable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamespaceProvider {
+    pub id: String,
+    pub label: String,
+    pub mount_point: String,
+    pub kind: ProviderKind,
+    pub status: ProviderStatus,
+    pub read_only: bool,
+    pub total_bytes: Option<u64>,
+    pub free_bytes: Option<u64>,
+    pub active_transfers: u32,
+}
+
+impl NamespaceProvider {
+    pub fn capacity_label(&self) -> String {
+        match (self.free_bytes, self.total_bytes) {
+            (Some(free), Some(total)) => format!("{} / {} free", free, total),
+            _ => String::from("Unknown capacity"),
+        }
+    }
+
+    pub const fn is_ejectable(&self) -> bool {
+        matches!(
+            self.kind,
+            ProviderKind::RemovableUsb
+                | ProviderKind::RemovableOptical
+                | ProviderKind::NetworkSmb
+                | ProviderKind::NetworkNfs
+                | ProviderKind::NetworkVBoxSf
+        )
+    }
+}
+
+/// Registry of Local, Removable, Network, and Virtual Explorer providers (`HKUX-05-18`).
+#[derive(Clone, Debug, Default)]
+pub struct NamespaceProviderRegistry {
+    providers: Vec<NamespaceProvider>,
+}
+
+impl NamespaceProviderRegistry {
+    pub fn new() -> Self { Self { providers: Vec::new() } }
+
+    pub fn attach(&mut self, provider: NamespaceProvider) {
+        self.providers.retain(|p| p.id != provider.id);
+        self.providers.push(provider);
+    }
+
+    pub fn get(&self, id: &str) -> Option<&NamespaceProvider> {
+        self.providers.iter().find(|p| p.id == id)
+    }
+
+    pub fn list(&self) -> &[NamespaceProvider] { &self.providers }
+
+    pub fn set_status(&mut self, id: &str, status: ProviderStatus) -> bool {
+        let Some(p) = self.providers.iter_mut().find(|p| p.id == id) else { return false };
+        p.status = status;
+        true
+    }
+
+    pub fn begin_transfer(&mut self, id: &str) -> bool {
+        let Some(p) = self.providers.iter_mut().find(|p| p.id == id && p.status == ProviderStatus::Online) else { return false };
+        p.active_transfers = p.active_transfers.saturating_add(1);
+        true
+    }
+
+    pub fn end_transfer(&mut self, id: &str) -> bool {
+        let Some(p) = self.providers.iter_mut().find(|p| p.id == id) else { return false };
+        p.active_transfers = p.active_transfers.saturating_sub(1);
+        true
+    }
+
+    pub fn can_write(&self, id: &str) -> Result<(), ProviderError> {
+        let p = self.get(id).ok_or(ProviderError::NotFound)?;
+        if p.status != ProviderStatus::Online {
+            return Err(ProviderError::OfflineOrStale);
+        }
+        if p.read_only {
+            return Err(ProviderError::ReadOnly);
+        }
+        Ok(())
+    }
+
+    /// Safely eject/detach a removable or network provider, blocking if transfers are in flight.
+    pub fn safe_eject(&mut self, id: &str) -> Result<(), ProviderError> {
+        let idx = self.providers.iter().position(|p| p.id == id).ok_or(ProviderError::NotFound)?;
+        if !self.providers[idx].is_ejectable() {
+            return Err(ProviderError::NotEjectable);
+        }
+        if self.providers[idx].active_transfers > 0 {
+            return Err(ProviderError::ActiveTransfersBlockEject(self.providers[idx].active_transfers));
+        }
+        self.providers.remove(idx);
+        Ok(())
+    }
 }

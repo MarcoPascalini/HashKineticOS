@@ -2090,4 +2090,164 @@ mod tests {
         assert!(fl10.request(GraphicsApi::Direct3D12, D3dFeatureLevel::Fl12_0).is_err());
         assert_eq!(fl10.unsupported_log().len(), 1);
     }
+
+    #[test]
+    fn hk_21_01_game_session_hotplug_alt_tab_drift_and_p95_p99() {
+        let mut gs = GameSessionController::new(100, 20).unwrap();
+        assert!(gs.on_gamepad_hotplug(1));
+        assert!(gs.on_gamepad_hotplug(2));
+        assert_eq!(gs.connected_gamepads(), &[1, 2]);
+        assert!(gs.on_gamepad_disconnect(1));
+        assert_eq!(gs.connected_gamepads(), &[2]);
+
+        gs.enter_fullscreen();
+        gs.set_mouse_capture(true);
+        gs.set_raw_input(true);
+        assert!(gs.fullscreen() && gs.mouse_captured() && gs.raw_input_enabled());
+
+        // Alt+Tab releases mouse capture and exits fullscreen cleanly.
+        gs.on_alt_tab();
+        assert!(!gs.fullscreen() && !gs.mouse_captured() && !gs.focused());
+
+        // Audio drift bounds check.
+        assert!(gs.record_audio_drift_ms(-8));
+        assert!(!gs.record_audio_drift_ms(25));
+        assert_eq!(gs.max_audio_drift_ms(), 25);
+
+        // Bounded frame-time ring p95/p99/1%-low calculation.
+        for _ in 0..94 {
+            gs.record_frame_us(16_667);
+        }
+        for _ in 0..5 {
+            gs.record_frame_us(25_000);
+        }
+        gs.record_frame_us(50_000);
+        let m = gs.pacing_metrics().unwrap();
+        assert_eq!(m.samples, 100);
+        assert_eq!(m.p50_us, 16_667);
+        assert_eq!(m.p95_us, 25_000);
+        assert_eq!(m.p99_us, 50_000);
+        assert_eq!(m.one_percent_low_fps_x100, 2000);
+        assert_eq!(m.max_audio_drift_ms, 25);
+    }
+}
+
+// ============================================================================
+// HK-21-01: Game Session Presentation, Input Hotplug & Frame Pacing Controller
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GamePacingMetrics {
+    pub samples: usize,
+    pub p50_us: u32,
+    pub p95_us: u32,
+    pub p99_us: u32,
+    pub one_percent_low_fps_x100: u32,
+    pub max_audio_drift_ms: i32,
+}
+
+/// Unifies gamepad hotplug, mouse capture/raw input, fullscreen Alt+Tab handoff,
+/// audio drift bounds, and p95/p99/1%-low frame pacing metrics (`HK-21-01`).
+#[derive(Debug, Clone)]
+pub struct GameSessionController {
+    gamepads: Vec<u32>,
+    mouse_captured: bool,
+    raw_input_enabled: bool,
+    fullscreen: bool,
+    focused: bool,
+    audio_drift_bound_ms: i32,
+    max_audio_drift_ms: i32,
+    frame_ring: Vec<u32>,
+    ring_cap: usize,
+    ring_cursor: usize,
+}
+
+impl GameSessionController {
+    pub fn new(ring_cap: usize, audio_drift_bound_ms: i32) -> Result<Self, DxError> {
+        if ring_cap == 0 || ring_cap > 4096 || audio_drift_bound_ms <= 0 {
+            return Err(DxError::InvalidCapacity);
+        }
+        Ok(Self {
+            gamepads: Vec::new(),
+            mouse_captured: false,
+            raw_input_enabled: false,
+            fullscreen: false,
+            focused: true,
+            audio_drift_bound_ms,
+            max_audio_drift_ms: 0,
+            frame_ring: Vec::with_capacity(ring_cap),
+            ring_cap,
+            ring_cursor: 0,
+        })
+    }
+
+    pub fn on_gamepad_hotplug(&mut self, id: u32) -> bool {
+        if self.gamepads.contains(&id) || self.gamepads.len() >= 8 {
+            return false;
+        }
+        self.gamepads.push(id);
+        true
+    }
+
+    pub fn on_gamepad_disconnect(&mut self, id: u32) -> bool {
+        let before = self.gamepads.len();
+        self.gamepads.retain(|&g| g != id);
+        self.gamepads.len() != before
+    }
+
+    pub fn connected_gamepads(&self) -> &[u32] { &self.gamepads }
+    pub fn mouse_captured(&self) -> bool { self.mouse_captured }
+    pub fn raw_input_enabled(&self) -> bool { self.raw_input_enabled }
+    pub fn fullscreen(&self) -> bool { self.fullscreen }
+    pub fn focused(&self) -> bool { self.focused }
+    pub fn max_audio_drift_ms(&self) -> i32 { self.max_audio_drift_ms }
+
+    pub fn set_mouse_capture(&mut self, captured: bool) { self.mouse_captured = captured && self.focused; }
+    pub fn set_raw_input(&mut self, enabled: bool) { self.raw_input_enabled = enabled; }
+    pub fn enter_fullscreen(&mut self) { self.fullscreen = true; self.focused = true; }
+
+    /// Safe Alt+Tab handoff: immediately releases mouse capture and restores windowed state.
+    pub fn on_alt_tab(&mut self) {
+        self.fullscreen = false;
+        self.mouse_captured = false;
+        self.focused = false;
+    }
+
+    pub fn record_audio_drift_ms(&mut self, drift_ms: i32) -> bool {
+        let abs_d = drift_ms.saturating_abs();
+        if abs_d > self.max_audio_drift_ms {
+            self.max_audio_drift_ms = abs_d;
+        }
+        abs_d <= self.audio_drift_bound_ms
+    }
+
+    pub fn record_frame_us(&mut self, frame_us: u32) {
+        let v = frame_us.max(1);
+        if self.frame_ring.len() < self.ring_cap {
+            self.frame_ring.push(v);
+        } else {
+            self.frame_ring[self.ring_cursor] = v;
+        }
+        self.ring_cursor = (self.ring_cursor + 1) % self.ring_cap;
+    }
+
+    pub fn pacing_metrics(&self) -> Option<GamePacingMetrics> {
+        if self.frame_ring.is_empty() {
+            return None;
+        }
+        let mut sorted = self.frame_ring.clone();
+        sorted.sort_unstable();
+        let n = sorted.len();
+        let p50_us = sorted[n / 2];
+        let p95_us = sorted[((n * 95) / 100).min(n - 1)];
+        let p99_us = sorted[((n * 99) / 100).min(n - 1)];
+        Some(GamePacingMetrics {
+            samples: n,
+            p50_us,
+            p95_us,
+            p99_us,
+            one_percent_low_fps_x100: fps_x100_from_us(p99_us),
+            max_audio_drift_ms: self.max_audio_drift_ms,
+        })
+    }
 }
