@@ -1329,11 +1329,18 @@
         "kernel/src/pure/wm_registry.rs"
       ],
       "commit": "8098cff",
-      "tests": [],
-      "screenshots": [],
+      "tests": [
+        "scripts/test-mixed-desktop.ps1 -Profile release (10/10 PASS: simultaneous Native + PE32 + Wayland coexistence, focus handoff & reclamation)",
+        "docs/hkos-ui/reports/ui/mixed-desktop/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/mixed-desktop/mixed-1-coexistence.png",
+        "docs/hkos-ui/reports/ui/mixed-desktop/mixed-2-after-wayland-exit.png",
+        "docs/hkos-ui/reports/ui/mixed-desktop/mixed-3-after-pe32-dismiss.png"
+      ],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Unified cross-ABI move/resize/snap/group/a11y_bounds_snapshot landed & unit-tested; held pending upstream deps."
+      "notes": "Unified cross-ABI move/resize/snap/group/a11y_bounds_snapshot unit-tested & live simultaneous Native+PE32+Wayland mixed-desktop verified (10/10 PASS, f839b86); held at implemented_unverified pending upstream DAG deps."
     },
     "HKUX-05-01": {
       "status": "verified",
@@ -1436,11 +1443,17 @@
         "kernel/src/ui/explorer_ui.rs"
       ],
       "commit": "9365367",
-      "tests": [],
-      "screenshots": [],
+      "tests": [
+        "scripts/test-explorer-a11y-smart.ps1 -Profile release (26/26 PASS)",
+        "docs/hkos-ui/reports/ui/m05-m07/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m05-m07/screenshots/m05-explorer-properties.png",
+        "docs/hkos-ui/reports/ui/m05-m07/screenshots/m05-disk-manager.png"
+      ],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Explorer PropertiesSummary (single & multi-select totals, POSIX mode/owner/mtime, SHA-256, FsCapabilities, cross-FS MetadataLossWarning) & 680px top-pill polish landed & verified (881/881 + full test-hkux); held pending upstream dep HKUX-05-12."
+      "notes": "Explorer PropertiesSummary, Disk Manager, and Transfer Center live-verified in QEMU (26/26 PASS, 5cbc628); held at implemented_unverified pending upstream DAG dep HKUX-05-12."
     },
     "HKUX-05-06": {
       "status": "implemented_unverified",
@@ -2025,12 +2038,17 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-explorer-a11y-smart.ps1 -Profile release (26/26 PASS)",
+        "docs/hkos-ui/reports/ui/m05-m07/summary.json"
       ],
-      "screenshots": [],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m05-m07/screenshots/m06-a11y-perapp-osk.png",
+        "docs/hkos-ui/reports/ui/m05-m07/screenshots/m06-a11y-emergency-reset.png"
+      ],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Live F8 Accessibility & Diagnostics window with emergency reset rendered in PNG; awaiting DAG deps 06-10/06-12."
+      "notes": "Live F8 Accessibility, High Contrast, Per-App Target, OSK routing & Emergency Reset verified in QEMU (26/26 PASS, 5cbc628); held at implemented_unverified pending upstream DAG deps 06-10/06-11/06-12/06-14."
     },
     "HKUX-07-01": {
       "status": "implemented_unverified",
@@ -2043,14 +2061,22 @@
       "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-explorer-a11y-smart.ps1 -Profile release (26/26 PASS)",
+        "docs/hkos-ui/reports/ui/m05-m07/summary.json"
       ],
-      "screenshots": [],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m05-m07/screenshots/m07-smart-tab0-search.png",
+        "docs/hkos-ui/reports/ui/m05-m07/screenshots/m07-smart-tab1-folders-org.png",
+        "docs/hkos-ui/reports/ui/m05-m07/screenshots/m07-smart-tab2-graph-versions.png",
+        "docs/hkos-ui/reports/ui/m05-m07/screenshots/m07-smart-tab3-clipboard.png",
+        "docs/hkos-ui/reports/ui/m05-m07/screenshots/m07-smart-tab4-timemachine.png"
+      ],
       "blockers": [],
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
+      "notes": "Live 5-tab F9 Smart Explorer (Search, Folders/Org, Graph/Versions, Clipboard, Time Machine) verified in QEMU (26/26 PASS, 5cbc628); held at implemented_unverified pending upstream M05 DAG deps 05-15/05-17."
     },
     "HKUX-07-02": {
       "status": "implemented_unverified",
