@@ -2130,6 +2130,158 @@ mod tests {
         assert_eq!(m.one_percent_low_fps_x100, 2000);
         assert_eq!(m.max_audio_drift_ms, 25);
     }
+
+    #[test]
+    fn hk_21_02_launcher_auth_cloud_conflict_and_honest_drm_anticheat_refusal() {
+        let mut policy = LauncherBoundaryPolicy::new();
+        assert_eq!(
+            policy.evaluate_launch(true, DrmOrAntiCheatKind::None),
+            LaunchBoundaryVerdict::RefusedAuthRequired
+        );
+        policy.sign_in("authorized-store", 0xABCD_1234);
+        assert_eq!(
+            policy.evaluate_launch(true, DrmOrAntiCheatKind::UserSpaceTokenOnly),
+            LaunchBoundaryVerdict::Allowed
+        );
+        // Kernel anti-cheat & unsupported hardware DRM are honestly refused without circumvention.
+        assert_eq!(
+            policy.evaluate_launch(true, DrmOrAntiCheatKind::KernelAntiCheat),
+            LaunchBoundaryVerdict::RefusedUnsupported {
+                reason: "Kernel-mode anti-cheat is unsupported on HKOS; no circumvention attempted",
+                circumvention_attempted: false,
+            }
+        );
+        assert_eq!(
+            policy.evaluate_launch(false, DrmOrAntiCheatKind::UnsupportedHardwareDrm),
+            LaunchBoundaryVerdict::RefusedUnsupported {
+                reason: "Unsupported hardware DRM; no circumvention attempted",
+                circumvention_attempted: false,
+            }
+        );
+        // Cloud-save conflict resolution modes.
+        assert_eq!(
+            LauncherBoundaryPolicy::resolve_cloud_save_conflict(5, 7, CloudSaveConflictChoice::KeepLocal),
+            CloudSaveDecision::UseLocal(5)
+        );
+        assert_eq!(
+            LauncherBoundaryPolicy::resolve_cloud_save_conflict(5, 7, CloudSaveConflictChoice::KeepCloud),
+            CloudSaveDecision::UseCloud(7)
+        );
+        assert_eq!(
+            LauncherBoundaryPolicy::resolve_cloud_save_conflict(5, 7, CloudSaveConflictChoice::KeepBoth),
+            CloudSaveDecision::KeepBothCopies { local_rev: 5, cloud_rev: 7 }
+        );
+        policy.sign_out();
+        assert_eq!(policy.auth_state(), &StorefrontAuthState::SignedOut);
+    }
+}
+
+// ============================================================================
+// HK-21-02: Authorized Launcher, Cloud-Save Conflicts & Honest DRM/Anti-Cheat Boundary
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StorefrontAuthState {
+    SignedOut,
+    Authorized { provider: String, account_hash: u64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloudSaveConflictChoice {
+    KeepLocal,
+    KeepCloud,
+    KeepBoth,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloudSaveDecision {
+    UseLocal(u64),
+    UseCloud(u64),
+    KeepBothCopies { local_rev: u64, cloud_rev: u64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrmOrAntiCheatKind {
+    None,
+    UserSpaceTokenOnly,
+    KernelAntiCheat,
+    UnsupportedHardwareDrm,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchBoundaryVerdict {
+    Allowed,
+    RefusedAuthRequired,
+    RefusedUnsupported {
+        reason: &'static str,
+        circumvention_attempted: bool,
+    },
+}
+
+/// Enforces authorized storefront sessions, explicit cloud-save conflict resolution,
+/// and honest refusal of unsupported kernel anti-cheat/DRM without circumvention (`HK-21-02`).
+#[derive(Debug, Clone)]
+pub struct LauncherBoundaryPolicy {
+    auth: StorefrontAuthState,
+    pub overlay_enabled: bool,
+}
+
+impl Default for LauncherBoundaryPolicy {
+    fn default() -> Self { Self::new() }
+}
+
+impl LauncherBoundaryPolicy {
+    pub fn new() -> Self {
+        Self { auth: StorefrontAuthState::SignedOut, overlay_enabled: false }
+    }
+
+    pub fn auth_state(&self) -> &StorefrontAuthState { &self.auth }
+
+    pub fn sign_in(&mut self, provider: &str, account_hash: u64) {
+        self.auth = StorefrontAuthState::Authorized {
+            provider: String::from(provider),
+            account_hash,
+        };
+    }
+
+    pub fn sign_out(&mut self) {
+        self.auth = StorefrontAuthState::SignedOut;
+        self.overlay_enabled = false;
+    }
+
+    pub fn evaluate_launch(&self, requires_auth: bool, protection: DrmOrAntiCheatKind) -> LaunchBoundaryVerdict {
+        match protection {
+            DrmOrAntiCheatKind::KernelAntiCheat => {
+                return LaunchBoundaryVerdict::RefusedUnsupported {
+                    reason: "Kernel-mode anti-cheat is unsupported on HKOS; no circumvention attempted",
+                    circumvention_attempted: false,
+                };
+            }
+            DrmOrAntiCheatKind::UnsupportedHardwareDrm => {
+                return LaunchBoundaryVerdict::RefusedUnsupported {
+                    reason: "Unsupported hardware DRM; no circumvention attempted",
+                    circumvention_attempted: false,
+                };
+            }
+            DrmOrAntiCheatKind::None | DrmOrAntiCheatKind::UserSpaceTokenOnly => {}
+        }
+        if requires_auth && self.auth == StorefrontAuthState::SignedOut {
+            return LaunchBoundaryVerdict::RefusedAuthRequired;
+        }
+        LaunchBoundaryVerdict::Allowed
+    }
+
+    pub const fn resolve_cloud_save_conflict(
+        local_rev: u64,
+        cloud_rev: u64,
+        choice: CloudSaveConflictChoice,
+    ) -> CloudSaveDecision {
+        match choice {
+            CloudSaveConflictChoice::KeepLocal => CloudSaveDecision::UseLocal(local_rev),
+            CloudSaveConflictChoice::KeepCloud => CloudSaveDecision::UseCloud(cloud_rev),
+            CloudSaveConflictChoice::KeepBoth => CloudSaveDecision::KeepBothCopies { local_rev, cloud_rev },
+        }
+    }
 }
 
 // ============================================================================

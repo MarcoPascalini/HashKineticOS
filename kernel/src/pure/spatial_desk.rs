@@ -1100,4 +1100,142 @@ mod tests {
         assert!(!bud.evaluate(flags, AmbientConditions { software_renderer: true, ..Default::default() }).enabled);
         assert!(!bud.evaluate(flags, AmbientConditions { frame_time_us: 15_000, ..Default::default() }).enabled);
     }
+
+    #[test]
+    fn hkux_08_07_experimental_gate_records_and_clean_classic_restore() {
+        assert_eq!(EXPERIMENTAL_GATE_RECORDS.len(), 6);
+        for rec in EXPERIMENTAL_GATE_RECORDS {
+            assert!(!rec.default_opt_in, "{} must default off", rec.feature_id);
+            assert!(!rec.hypothesis.is_empty() && !rec.privacy_note.is_empty() && !rec.fallback_behavior.is_empty());
+            assert!(!rec.supported_abis.is_empty());
+            assert!(rec.ram_budget_kib > 0 && rec.gpu_budget_us > 0);
+        }
+
+        let mut flags = ExperimentalFlags {
+            infinite_canvas: true,
+            cross_app_docking: true,
+            live_portals: true,
+            adaptive_tiling: true,
+            context_modes: true,
+            ambient_fx: true,
+        };
+        let mut ctx = ContextModeEngine::new();
+        ctx.apply_mode(flags, ContextMode::Gaming).unwrap();
+        assert_eq!(ctx.active_mode(), ContextMode::Gaming);
+
+        let report = disable_all_and_restore_classic(&mut flags, &mut ctx);
+        assert!(report.flags_cleared && report.ambient_disabled);
+        assert_eq!(report.restored_mode, ContextMode::Classic);
+        assert_eq!(report.leaked_state_count, 0);
+        assert_eq!(flags, ExperimentalFlags::all_off());
+        assert_eq!(ctx.active_mode(), ContextMode::Classic);
+    }
+}
+
+// ============================================================================
+// HKUX-08-07: Experimental Gate Record & Clean Return to Classic Shell
+// ============================================================================
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExperimentalGateRecord {
+    pub feature_id: &'static str,
+    pub hypothesis: &'static str,
+    pub supported_abis: &'static [WindowAbi],
+    pub privacy_note: &'static str,
+    pub ram_budget_kib: u32,
+    pub gpu_budget_us: u32,
+    pub default_opt_in: bool,
+    pub fallback_behavior: &'static str,
+}
+
+const ALL_ABIS: &[WindowAbi] = &[WindowAbi::Native, WindowAbi::Pe32, WindowAbi::Pe32Plus, WindowAbi::Elf64, WindowAbi::Elf32];
+
+pub const EXPERIMENTAL_GATE_RECORDS: &[ExperimentalGateRecord] = &[
+    ExperimentalGateRecord {
+        feature_id: "HKUX-08-01",
+        hypothesis: "Infinite 2D spatial canvas improves multi-project orientation",
+        supported_abis: ALL_ABIS,
+        privacy_note: "Local geometry only; zero cloud telemetry",
+        ram_budget_kib: 4096,
+        gpu_budget_us: 4000,
+        default_opt_in: false,
+        fallback_behavior: "Standard paged virtual workspaces",
+    },
+    ExperimentalGateRecord {
+        feature_id: "HKUX-08-02",
+        hypothesis: "2.5D depth stacks improve window layering legibility",
+        supported_abis: ALL_ABIS,
+        privacy_note: "Protected windows render zero-pixel placeholder",
+        ram_budget_kib: 4096,
+        gpu_budget_us: 4000,
+        default_opt_in: false,
+        fallback_behavior: "Flat 2D Kinetic Glass Z-order",
+    },
+    ExperimentalGateRecord {
+        feature_id: "HKUX-08-03",
+        hypothesis: "Spatial Explorer clusters clarify large directories",
+        supported_abis: ALL_ABIS,
+        privacy_note: "Respects VFS permissions and /home/.hkos exclusion",
+        ram_budget_kib: 2048,
+        gpu_budget_us: 3000,
+        default_opt_in: false,
+        fallback_behavior: "Virtualized 2D Details/List Explorer",
+    },
+    ExperimentalGateRecord {
+        feature_id: "HKUX-08-04",
+        hypothesis: "Radial quick-action menu speeds pointer/touch commands",
+        supported_abis: ALL_ABIS,
+        privacy_note: "Local session actions only",
+        ram_budget_kib: 512,
+        gpu_budget_us: 1500,
+        default_opt_in: false,
+        fallback_behavior: "Classic keyboard-accessible context menu",
+    },
+    ExperimentalGateRecord {
+        feature_id: "HKUX-08-05",
+        hypothesis: "Explicit context modes reduce manual window rearrangement",
+        supported_abis: ALL_ABIS,
+        privacy_note: "No background screen scraping; explicit rules only",
+        ram_budget_kib: 512,
+        gpu_budget_us: 1000,
+        default_opt_in: false,
+        fallback_behavior: "ContextMode::Classic",
+    },
+    ExperimentalGateRecord {
+        feature_id: "HKUX-08-06",
+        hypothesis: "Budget-capped ambient effects add visual polish on AC GPU systems",
+        supported_abis: ALL_ABIS,
+        privacy_note: "Pure procedural shaders/pixels; zero network access",
+        ram_budget_kib: 2048,
+        gpu_budget_us: DEFAULT_AMBIENT_FRAME_BUDGET_US,
+        default_opt_in: false,
+        fallback_behavior: "Static wallpaper (paused on battery/software/reduced-motion)",
+    },
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassicRestoreReport {
+    pub flags_cleared: bool,
+    pub restored_mode: ContextMode,
+    pub ambient_disabled: bool,
+    pub leaked_state_count: usize,
+}
+
+/// Disable every experimental M08 flag and return cleanly to the stable classic shell (`HKUX-08-07`).
+pub fn disable_all_and_restore_classic(
+    flags: &mut ExperimentalFlags,
+    ctx: &mut ContextModeEngine,
+) -> ClassicRestoreReport {
+    *flags = ExperimentalFlags::all_off();
+    ctx.set_opt_out(true);
+    let ambient = AmbientFxBudget::default().evaluate(*flags, AmbientConditions::default());
+    let leaked = usize::from(*flags != ExperimentalFlags::all_off())
+        + usize::from(ctx.active_mode() != ContextMode::Classic)
+        + usize::from(ambient.enabled);
+    ClassicRestoreReport {
+        flags_cleared: *flags == ExperimentalFlags::all_off(),
+        restored_mode: ctx.active_mode(),
+        ambient_disabled: !ambient.enabled,
+        leaked_state_count: leaked,
+    }
 }
