@@ -259,6 +259,164 @@ impl AutoUpdateChecker {
     }
 }
 
+// ============================================================================
+// HK-24-02: Rollback Journal, Rescue Boot, Revoked Packages & Export Consent
+// ============================================================================
+
+pub const MAX_ROLLBACK_JOURNAL_ENTRIES: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StageFault {
+    Interrupted,
+    CorruptImage,
+    DiskFull,
+    RevokedPackage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JournalEntry {
+    StagingStarted { target_slot: u8, version: Version, expected_bytes: u64 },
+    StagingVerified { target_slot: u8, version: Version },
+    Committed { active_slot: u8, version: Version },
+    RolledBack { active_slot: u8, failed_version: Version, fault: StageFault },
+}
+
+/// Denylist of revoked package versions or image SHA-256 hashes (`HK-24-02`).
+#[derive(Clone, Debug, Default)]
+pub struct RevokedPackageList {
+    versions: alloc::vec::Vec<Version>,
+    hashes: alloc::vec::Vec<[u8; 32]>,
+}
+
+impl RevokedPackageList {
+    pub fn new() -> Self { Self::default() }
+    pub fn revoke_version(&mut self, v: Version) { if !self.versions.contains(&v) { self.versions.push(v); } }
+    pub fn revoke_hash(&mut self, h: [u8; 32]) { if !self.hashes.contains(&h) { self.hashes.push(h); } }
+    pub fn is_revoked(&self, v: Version, sha256: &[u8; 32]) -> bool {
+        self.versions.contains(&v) || self.hashes.iter().any(|h| crate::crypto::ct_eq(h, sha256))
+    }
+}
+
+/// Bounded update rollback journal handling disk-full, corrupt image, revoked package, and interruption recovery (`HK-24-02`).
+#[derive(Clone, Debug)]
+pub struct RollbackJournal {
+    active_slot: u8,
+    active_version: Version,
+    pending: Option<(u8, Version)>,
+    entries: alloc::vec::Vec<JournalEntry>,
+}
+
+impl RollbackJournal {
+    pub fn new(active_slot: u8, active_version: Version) -> Self {
+        Self { active_slot: active_slot & 1, active_version, pending: None, entries: alloc::vec::Vec::new() }
+    }
+
+    fn push(&mut self, e: JournalEntry) {
+        if self.entries.len() >= MAX_ROLLBACK_JOURNAL_ENTRIES {
+            self.entries.remove(0);
+        }
+        self.entries.push(e);
+    }
+
+    pub fn active_slot(&self) -> u8 { self.active_slot }
+    pub fn active_version(&self) -> Version { self.active_version }
+    pub fn entries(&self) -> &[JournalEntry] { &self.entries }
+
+    /// Begin staging an update; leaves `pending = Some(...)` so an interruption can be cleanly rolled back.
+    pub fn begin_stage(&mut self, target_slot: u8, version: Version, expected_bytes: u64) {
+        self.pending = Some((target_slot & 1, version));
+        self.push(JournalEntry::StagingStarted { target_slot: target_slot & 1, version, expected_bytes });
+    }
+
+    /// Verify and stage image with revocation, disk-space, and SHA-256 checks; rolls back cleanly on any fault.
+    pub fn complete_stage(
+        &mut self,
+        target_slot: u8,
+        version: Version,
+        expected_sha256: &[u8; 32],
+        image: &[u8],
+        free_bytes: u64,
+        revoked: &RevokedPackageList,
+    ) -> Result<(), StageFault> {
+        let slot = target_slot & 1;
+        if self.pending.is_none() {
+            self.begin_stage(slot, version, image.len() as u64);
+        }
+        if revoked.is_revoked(version, expected_sha256) {
+            self.pending = None;
+            self.push(JournalEntry::RolledBack { active_slot: self.active_slot, failed_version: version, fault: StageFault::RevokedPackage });
+            return Err(StageFault::RevokedPackage);
+        }
+        if (image.len() as u64) > free_bytes {
+            self.pending = None;
+            self.push(JournalEntry::RolledBack { active_slot: self.active_slot, failed_version: version, fault: StageFault::DiskFull });
+            return Err(StageFault::DiskFull);
+        }
+        let actual = crate::crypto::sha256(image);
+        if !crate::crypto::ct_eq(&actual, expected_sha256) {
+            self.pending = None;
+            self.push(JournalEntry::RolledBack { active_slot: self.active_slot, failed_version: version, fault: StageFault::CorruptImage });
+            return Err(StageFault::CorruptImage);
+        }
+        self.push(JournalEntry::StagingVerified { target_slot: slot, version });
+        self.active_slot = slot;
+        self.active_version = version;
+        self.pending = None;
+        self.push(JournalEntry::Committed { active_slot: slot, version });
+        Ok(())
+    }
+
+    /// Recover from a power loss / interrupted staging transaction by rolling back to `active_slot`.
+    pub fn recover_interrupted(&mut self) -> Option<Version> {
+        let (_, failed_version) = self.pending.take()?;
+        self.push(JournalEntry::RolledBack {
+            active_slot: self.active_slot,
+            failed_version,
+            fault: StageFault::Interrupted,
+        });
+        Some(failed_version)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BootMode { Normal, Rescue }
+
+/// Triggers rescue boot after repeated consecutive boot failures without losing rollback state (`HK-24-02`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RescueBootGuard {
+    pub rescue_threshold: u8,
+    pub consecutive_failures: u8,
+}
+
+impl RescueBootGuard {
+    pub const fn new(rescue_threshold: u8) -> Self {
+        Self { rescue_threshold: if rescue_threshold == 0 { 1 } else { rescue_threshold }, consecutive_failures: 0 }
+    }
+
+    pub fn record_boot_failure(&mut self) -> BootMode {
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        if self.consecutive_failures >= self.rescue_threshold { BootMode::Rescue } else { BootMode::Normal }
+    }
+
+    pub fn confirm_boot_ok(&mut self) { self.consecutive_failures = 0; }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportConsentError { ConsentRequired }
+
+/// Gate diagnostic report export on explicit user consent and always strip PII (`HK-24-02`).
+pub fn export_diagnostics_with_consent(user_consented: bool, raw_lines: &[&str]) -> Result<String, ExportConsentError> {
+    if !user_consented {
+        return Err(ExportConsentError::ConsentRequired);
+    }
+    let mut out = String::from("HKOS Sanitized Diagnostic Export (user_consented=true)\n");
+    for l in raw_lines.iter().take(128) {
+        out.push_str(&crate::boot_log::redact_pii(l));
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 #[cfg(test)] mod tests {
     use super::*;
     use ed25519_dalek::{SigningKey, Signer};
@@ -428,5 +586,48 @@ impl AutoUpdateChecker {
         let mut zero_sz = valid;
         zero_sz.size_bytes = 0;
         assert_eq!(checker.evaluate(&zero_sz), Err(AutoUpdateError::InvalidSize));
+    }
+
+    #[test] fn hk_24_02_rollback_journal_faults_revocation_rescue_and_consent() {
+        let mut j = RollbackJournal::new(0, Version(1, 0, 0));
+        let mut revoked = RevokedPackageList::new();
+        revoked.revoke_version(Version(1, 0, 1));
+        let img = b"signed-kernel-payload";
+        let sha = crate::crypto::sha256(img);
+
+        // 1. Revoked package refused and rolled back.
+        assert_eq!(j.complete_stage(1, Version(1, 0, 1), &sha, img, 1024, &revoked), Err(StageFault::RevokedPackage));
+        assert_eq!((j.active_slot(), j.active_version()), (0, Version(1, 0, 0)));
+
+        // 2. Disk-full fault rolls back cleanly without switching slot.
+        assert_eq!(j.complete_stage(1, Version(1, 1, 0), &sha, img, 4, &revoked), Err(StageFault::DiskFull));
+        assert_eq!(j.active_slot(), 0);
+
+        // 3. Corrupt staged image rolls back cleanly.
+        assert_eq!(j.complete_stage(1, Version(1, 1, 0), &sha, b"corrupt-payload-bytes", 1024, &revoked), Err(StageFault::CorruptImage));
+        assert_eq!(j.active_slot(), 0);
+
+        // 4. Interrupted signed update recovers cleanly to prior slot.
+        j.begin_stage(1, Version(1, 1, 0), img.len() as u64);
+        assert_eq!(j.recover_interrupted(), Some(Version(1, 1, 0)));
+        assert_eq!(j.active_slot(), 0);
+
+        // 5. Clean signed update commits to slot 1.
+        assert_eq!(j.complete_stage(1, Version(1, 1, 0), &sha, img, 1024, &revoked), Ok(()));
+        assert_eq!((j.active_slot(), j.active_version()), (1, Version(1, 1, 0)));
+
+        // 6. Rescue-boot guard triggers after repeated boot failures and resets on healthy boot.
+        let mut rescue = RescueBootGuard::new(3);
+        assert_eq!(rescue.record_boot_failure(), BootMode::Normal);
+        assert_eq!(rescue.record_boot_failure(), BootMode::Normal);
+        assert_eq!(rescue.record_boot_failure(), BootMode::Rescue);
+        rescue.confirm_boot_ok();
+        assert_eq!(rescue.consecutive_failures, 0);
+
+        // 7. Diagnostic export requires explicit user consent and strips PII.
+        assert_eq!(export_diagnostics_with_consent(false, &["user=alice"]), Err(ExportConsentError::ConsentRequired));
+        let exported = export_diagnostics_with_consent(true, &["/home/alice/log.txt 10.0.0.5 token=abc"]).unwrap();
+        assert!(!exported.contains("alice") && !exported.contains("10.0.0.5") && !exported.contains("abc"));
+        assert!(exported.contains("/home/<redacted>/log.txt") && exported.contains("<ip-redacted>"));
     }
 }

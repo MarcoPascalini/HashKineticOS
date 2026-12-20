@@ -278,6 +278,192 @@ pub fn validate_controller_disk(
     ControllerSafety::Supported
 }
 
+// --- HK-19-01: Disk identity, 512e/4Kn geometry, scheme validation & exclusive mutation tokens ---
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SectorMode {
+    Native512,
+    Emulated512e,
+    Native4Kn,
+    Unsupported,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SectorGeometry {
+    pub logical_bytes: u32,
+    pub physical_bytes: u32,
+    pub total_sectors: u64,
+}
+
+impl SectorGeometry {
+    pub const fn classify(&self) -> SectorMode {
+        match (self.logical_bytes, self.physical_bytes) {
+            (512, 512) => SectorMode::Native512,
+            (512, 4096) => SectorMode::Emulated512e,
+            (4096, 4096) => SectorMode::Native4Kn,
+            _ => SectorMode::Unsupported,
+        }
+    }
+
+    pub fn capacity_bytes(&self) -> Option<u64> {
+        if self.classify() == SectorMode::Unsupported || self.total_sectors == 0 {
+            return None;
+        }
+        self.total_sectors.checked_mul(self.logical_bytes as u64)
+    }
+
+    pub fn is_physical_aligned(&self, lba: u64) -> bool {
+        if self.classify() == SectorMode::Unsupported {
+            return false;
+        }
+        let ratio = (self.physical_bytes / self.logical_bytes) as u64;
+        ratio > 0 && lba % ratio == 0
+    }
+
+    /// Checked byte offset & length for an inclusive `[first_lba, last_lba]` extent (supports 4 TiB / 8 TiB+ without overflow).
+    pub fn lba_range_bytes(&self, first_lba: u64, last_lba: u64) -> Option<(u64, u64)> {
+        let count = partition_sectors(first_lba, last_lba, self.total_sectors)?;
+        let start = first_lba.checked_mul(self.logical_bytes as u64)?;
+        let len = count.checked_mul(self.logical_bytes as u64)?;
+        start.checked_add(len)?;
+        Some((start, len))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartitionScheme {
+    GptWithProtectiveMbr,
+    MbrPrimary,
+    MbrExtended { container_first_lba: u64, container_last_lba: u64 },
+}
+
+/// Validate partition extents under GPT+protective-MBR, MBR primary, or MBR extended container rules (`HK-19-01`).
+pub fn validate_scheme_extents(
+    scheme: PartitionScheme,
+    extents: &[PartitionExtent],
+    geom: &SectorGeometry,
+) -> PartitionHealth {
+    if geom.classify() == SectorMode::Unsupported || geom.total_sectors == 0 {
+        return PartitionHealth::OutOfBounds(0);
+    }
+    let min_usable = match scheme {
+        PartitionScheme::GptWithProtectiveMbr => {
+            if geom.logical_bytes == 4096 { 6 } else { 34 }
+        }
+        PartitionScheme::MbrPrimary => 1,
+        PartitionScheme::MbrExtended { container_first_lba, container_last_lba } => {
+            if partition_sectors(container_first_lba, container_last_lba, geom.total_sectors).is_none() {
+                return PartitionHealth::OutOfBounds(0);
+            }
+            container_first_lba
+        }
+    };
+    let max_usable = match scheme {
+        PartitionScheme::GptWithProtectiveMbr => {
+            let reserve = if geom.logical_bytes == 4096 { 5 } else { 33 };
+            geom.total_sectors.saturating_sub(reserve + 1)
+        }
+        PartitionScheme::MbrPrimary => geom.total_sectors.saturating_sub(1),
+        PartitionScheme::MbrExtended { container_last_lba, .. } => container_last_lba,
+    };
+    for p in extents {
+        if p.first_lba > p.last_lba {
+            return PartitionHealth::InvalidRange(p.id);
+        }
+        if p.first_lba < min_usable || p.last_lba > max_usable {
+            return PartitionHealth::OutOfBounds(p.id);
+        }
+        if !geom.is_physical_aligned(p.first_lba) {
+            return PartitionHealth::Misaligned(p.id);
+        }
+    }
+    validate_partition_table(extents, geom.total_sectors, false)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MutationToken {
+    pub serial: alloc::string::String,
+    pub capacity_bytes: u64,
+    pub generation: u64,
+    pub owner_id: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MutationError {
+    NotExclusive,
+    OwnerMismatch,
+    StaleGeneration,
+    IdentityMismatch,
+    CapacityMismatch,
+}
+
+/// Stable disk identity binding requiring exclusive ownership and current generation for mutations (`HK-19-01`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiskTargetBinding {
+    pub serial: alloc::string::String,
+    pub capacity_bytes: u64,
+    pub generation: u64,
+    pub exclusive_owner: Option<u64>,
+}
+
+impl DiskTargetBinding {
+    pub fn new(serial: &str, capacity_bytes: u64) -> Self {
+        Self {
+            serial: alloc::string::String::from(serial),
+            capacity_bytes,
+            generation: 1,
+            exclusive_owner: None,
+        }
+    }
+
+    pub fn acquire_exclusive(&mut self, owner_id: u64) -> Result<MutationToken, MutationError> {
+        if owner_id == 0 {
+            return Err(MutationError::NotExclusive);
+        }
+        if let Some(cur) = self.exclusive_owner {
+            if cur != owner_id {
+                return Err(MutationError::NotExclusive);
+            }
+        }
+        self.exclusive_owner = Some(owner_id);
+        Ok(MutationToken {
+            serial: self.serial.clone(),
+            capacity_bytes: self.capacity_bytes,
+            generation: self.generation,
+            owner_id,
+        })
+    }
+
+    pub fn release_exclusive(&mut self, owner_id: u64) -> bool {
+        if self.exclusive_owner == Some(owner_id) {
+            self.exclusive_owner = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn bump_generation(&mut self) {
+        self.generation = self.generation.saturating_add(1);
+    }
+
+    pub fn verify_token(&self, token: &MutationToken) -> Result<(), MutationError> {
+        if self.serial != token.serial {
+            return Err(MutationError::IdentityMismatch);
+        }
+        if self.capacity_bytes != token.capacity_bytes {
+            return Err(MutationError::CapacityMismatch);
+        }
+        if self.generation != token.generation {
+            return Err(MutationError::StaleGeneration);
+        }
+        match self.exclusive_owner {
+            None => Err(MutationError::NotExclusive),
+            Some(o) if o != token.owner_id => Err(MutationError::OwnerMismatch),
+            Some(_) => Ok(()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,5 +573,45 @@ mod tests {
         assert_eq!(validate_controller_disk(ControllerKind::IdePiix4, 512, false, 65536), ControllerSafety::FlushRequired);
         assert_eq!(validate_controller_disk(ControllerKind::Unknown, 512, true, 65536), ControllerSafety::UnsupportedController);
         assert_eq!(validate_controller_disk(ControllerKind::Nvme, 512, true, 0), ControllerSafety::UnsupportedController);
+    }
+
+    #[test] fn hk_19_01_sparse_4tib_8tib_512e_4kn_and_exclusive_tokens() {
+        // 4 TiB 512e disk and 8 TiB 4Kn disk without LBA/byte overflow.
+        let tib4 = 4u64 * (1u64 << 40);
+        let tib8 = 8u64 * (1u64 << 40);
+        let g512e = SectorGeometry { logical_bytes: 512, physical_bytes: 4096, total_sectors: tib4 / 512 };
+        let g4kn = SectorGeometry { logical_bytes: 4096, physical_bytes: 4096, total_sectors: tib8 / 4096 };
+        assert_eq!(g512e.classify(), SectorMode::Emulated512e);
+        assert_eq!(g4kn.classify(), SectorMode::Native4Kn);
+        assert_eq!(g512e.capacity_bytes(), Some(tib4));
+        assert_eq!(g4kn.capacity_bytes(), Some(tib8));
+
+        let high_4t = PartitionExtent { id: 1, first_lba: g512e.total_sectors - 2048, last_lba: g512e.total_sectors - 64 };
+        assert_eq!(validate_scheme_extents(PartitionScheme::GptWithProtectiveMbr, &[high_4t], &g512e), PartitionHealth::Healthy);
+        let (off4, len4) = g512e.lba_range_bytes(high_4t.first_lba, high_4t.last_lba).unwrap();
+        assert!(off4 > (3u64 << 40) && len4 > 0);
+
+        let high_8t = PartitionExtent { id: 2, first_lba: g4kn.total_sectors - 1024, last_lba: g4kn.total_sectors - 16 };
+        assert_eq!(validate_scheme_extents(PartitionScheme::GptWithProtectiveMbr, &[high_8t], &g4kn), PartitionHealth::Healthy);
+        let (off8, len8) = g4kn.lba_range_bytes(high_8t.first_lba, high_8t.last_lba).unwrap();
+        assert!(off8 > (7u64 << 40) && len8 > 0);
+
+        // Extended MBR container bounds check.
+        let ext_ok = PartitionExtent { id: 5, first_lba: 2048, last_lba: 4095 };
+        let ext_oob = PartitionExtent { id: 6, first_lba: 4096, last_lba: 9000 };
+        let scheme = PartitionScheme::MbrExtended { container_first_lba: 2048, container_last_lba: 8191 };
+        assert_eq!(validate_scheme_extents(scheme, &[ext_ok], &g512e), PartitionHealth::Healthy);
+        assert_eq!(validate_scheme_extents(scheme, &[ext_oob], &g512e), PartitionHealth::OutOfBounds(6));
+
+        // Exclusive ownership + generation fencing.
+        let mut target = DiskTargetBinding::new("NVME-SN-8T-001", tib8);
+        let tok1 = target.acquire_exclusive(10).unwrap();
+        assert_eq!(target.acquire_exclusive(20), Err(MutationError::NotExclusive));
+        assert_eq!(target.verify_token(&tok1), Ok(()));
+        target.bump_generation();
+        assert_eq!(target.verify_token(&tok1), Err(MutationError::StaleGeneration));
+        assert!(target.release_exclusive(10));
+        let tok2 = target.acquire_exclusive(20).unwrap();
+        assert_eq!(target.verify_token(&tok2), Ok(()));
     }
 }
