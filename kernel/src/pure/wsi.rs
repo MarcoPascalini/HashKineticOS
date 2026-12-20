@@ -390,6 +390,287 @@ impl WsiSwapchain {
     }
 }
 
+// ============================================================================
+// HKUX-02-13: Foreign App GPU, Fullscreen & Device-Loss Arbitration
+// ============================================================================
+
+/// Maximum concurrent swapchains tracked by `FullscreenArbiter`.
+pub const MAX_ARBITER_SWAPCHAINS: usize = 64;
+
+/// Originating ABI / graphics API stack of a swapchain surface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwapchainClientKind {
+    Native,
+    Win32Dxgi,
+    LinuxWaylandVulkan,
+}
+
+/// Honest GPU feature-level classification (never claims unsupported HW 3D / RT).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GpuFeatureLevel {
+    SoftwareFb,
+    Virtio2d,
+    D3d11Software,
+    Vulkan13Software,
+    Hardware3dUnsupported,
+    RayTracingUnsupported,
+}
+
+impl GpuFeatureLevel {
+    pub const fn is_supported(self) -> bool {
+        matches!(
+            self,
+            Self::SoftwareFb | Self::Virtio2d | Self::D3d11Software | Self::Vulkan13Software
+        )
+    }
+
+    pub const fn diagnostic(self) -> &'static str {
+        match self {
+            Self::SoftwareFb => "Software linear framebuffer active",
+            Self::Virtio2d => "VirtIO-GPU 2D scanout active",
+            Self::D3d11Software => "D3D11 software adapter active",
+            Self::Vulkan13Software => "Vulkan 1.3 clean-room software ICD active",
+            Self::Hardware3dUnsupported => "Hardware 3D GPU acceleration is unsupported on this host",
+            Self::RayTracingUnsupported => "Hardware ray tracing is unsupported on this host",
+        }
+    }
+}
+
+/// Emergency shell shortcuts that MUST remain routable even during exclusive fullscreen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmergencyShellKey {
+    AltTab,
+    CtrlEsc,
+    Super,
+}
+
+/// Key routing decision returned by `FullscreenArbiter::route_key`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArbiterKeyRoute {
+    ShellEmergency(EmergencyShellKey),
+    FullscreenApp(SurfaceId),
+    DesktopCompositor,
+}
+
+/// Compositor effect policy chosen by the arbiter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompositorEffectPolicy {
+    Normal,
+    BypassForFullscreen,
+    ReducedSoftwareFallback,
+}
+
+/// Active presentation backend state after optional GPU device-loss recovery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArbiterBackend {
+    Active,
+    SoftwareFallback { device_loss_count: u32 },
+}
+
+/// Tracked swapchain entry inside `FullscreenArbiter`.
+#[derive(Clone, Debug)]
+pub struct RegisteredSwapchain {
+    pub surface: SurfaceId,
+    pub client: SwapchainClientKind,
+    pub feature_level: GpuFeatureLevel,
+    pub fullscreen: bool,
+    pub focused: bool,
+    pub swapchain: WsiSwapchain,
+}
+
+/// Summary produced when recovering from a GPU device-loss event without killing apps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceLossReport {
+    pub recovered_to_software: bool,
+    pub invalidated_surfaces: Vec<SurfaceId>,
+    pub killed_apps: usize,
+    pub device_loss_count: u32,
+}
+
+/// Arbitrates concurrent Native + Win32/DXGI + Linux/Wayland/Vulkan swapchains,
+/// fullscreen effect bypass, guaranteed emergency key escape, and GPU device-loss recovery.
+#[derive(Clone, Debug)]
+pub struct FullscreenArbiter {
+    backend: ArbiterBackend,
+    swapchains: Vec<RegisteredSwapchain>,
+    unsupported_reports: Vec<(SurfaceId, GpuFeatureLevel, &'static str)>,
+}
+
+impl Default for FullscreenArbiter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FullscreenArbiter {
+    pub const fn new() -> Self {
+        Self {
+            backend: ArbiterBackend::Active,
+            swapchains: Vec::new(),
+            unsupported_reports: Vec::new(),
+        }
+    }
+
+    pub const fn backend(&self) -> ArbiterBackend {
+        self.backend
+    }
+
+    pub fn unsupported_feature_reports(&self) -> &[(SurfaceId, GpuFeatureLevel, &'static str)] {
+        &self.unsupported_reports
+    }
+
+    pub fn get(&self, surface: SurfaceId) -> Option<&RegisteredSwapchain> {
+        self.swapchains.iter().find(|s| s.surface == surface)
+    }
+
+    pub fn get_mut(&mut self, surface: SurfaceId) -> Option<&mut RegisteredSwapchain> {
+        self.swapchains.iter_mut().find(|s| s.surface == surface)
+    }
+
+    /// Register a swapchain for a Native, Win32/DXGI, or Linux/Wayland/Vulkan client.
+    /// Rejects unsupported feature levels honestly and records a diagnostic entry.
+    pub fn register_swapchain(
+        &mut self,
+        surface: SurfaceId,
+        client: SwapchainClientKind,
+        feature_level: GpuFeatureLevel,
+        config: SwapchainConfig,
+    ) -> Result<(), WsiError> {
+        if !feature_level.is_supported() {
+            if self.unsupported_reports.len() < MAX_ARBITER_SWAPCHAINS {
+                self.unsupported_reports
+                    .push((surface, feature_level, feature_level.diagnostic()));
+            }
+            return Err(WsiError::InvalidConfig);
+        }
+        if self.swapchains.len() >= MAX_ARBITER_SWAPCHAINS
+            || self.swapchains.iter().any(|s| s.surface == surface)
+        {
+            return Err(WsiError::InvalidConfig);
+        }
+        let swapchain = WsiSwapchain::new(config)?;
+        self.swapchains.push(RegisteredSwapchain {
+            surface,
+            client,
+            feature_level,
+            fullscreen: false,
+            focused: false,
+            swapchain,
+        });
+        Ok(())
+    }
+
+    pub fn unregister_swapchain(&mut self, surface: SurfaceId) -> bool {
+        if let Some(pos) = self.swapchains.iter().position(|s| s.surface == surface) {
+            self.swapchains[pos].swapchain.destroy();
+            self.swapchains.remove(pos);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn request_fullscreen(
+        &mut self,
+        surface: SurfaceId,
+        focused: bool,
+    ) -> Result<CompositorEffectPolicy, WsiError> {
+        if !self.swapchains.iter().any(|s| s.surface == surface) {
+            return Err(WsiError::SurfaceDestroyed);
+        }
+        for entry in &mut self.swapchains {
+            if entry.surface == surface {
+                entry.fullscreen = true;
+                entry.focused = focused;
+            } else {
+                entry.fullscreen = false;
+                if focused {
+                    entry.focused = false;
+                }
+            }
+        }
+        Ok(self.effect_policy())
+    }
+
+    pub fn exit_fullscreen(&mut self, surface: SurfaceId) -> Result<CompositorEffectPolicy, WsiError> {
+        let entry = self
+            .swapchains
+            .iter_mut()
+            .find(|s| s.surface == surface)
+            .ok_or(WsiError::SurfaceDestroyed)?;
+        entry.fullscreen = false;
+        Ok(self.effect_policy())
+    }
+
+    pub fn effect_policy(&self) -> CompositorEffectPolicy {
+        if self.swapchains.iter().any(|s| s.fullscreen && s.focused) {
+            CompositorEffectPolicy::BypassForFullscreen
+        } else if matches!(self.backend, ArbiterBackend::SoftwareFallback { .. }) {
+            CompositorEffectPolicy::ReducedSoftwareFallback
+        } else {
+            CompositorEffectPolicy::Normal
+        }
+    }
+
+    /// Route keyboard input while guaranteeing emergency shell keys (`Alt+Tab`, `Ctrl+Esc`, `Super`)
+    /// always escape fullscreen without trapping the user.
+    pub fn route_key(&mut self, emergency: Option<EmergencyShellKey>) -> ArbiterKeyRoute {
+        if let Some(key) = emergency {
+            for entry in &mut self.swapchains {
+                if entry.fullscreen {
+                    entry.focused = false;
+                }
+            }
+            return ArbiterKeyRoute::ShellEmergency(key);
+        }
+        if let Some(fs) = self.swapchains.iter().find(|s| s.fullscreen && s.focused) {
+            ArbiterKeyRoute::FullscreenApp(fs.surface)
+        } else {
+            ArbiterKeyRoute::DesktopCompositor
+        }
+    }
+
+    /// Recover from GPU device loss by switching to software fallback and marking all swapchains
+    /// `OutOfDate` for graceful client recreation without killing any app or hanging the compositor.
+    pub fn on_gpu_device_loss(&mut self) -> DeviceLossReport {
+        let count = match self.backend {
+            ArbiterBackend::Active => 1,
+            ArbiterBackend::SoftwareFallback { device_loss_count } => {
+                device_loss_count.saturating_add(1)
+            }
+        };
+        self.backend = ArbiterBackend::SoftwareFallback { device_loss_count: count };
+        let mut invalidated = Vec::with_capacity(self.swapchains.len());
+        for entry in &mut self.swapchains {
+            entry.fullscreen = false;
+            entry.focused = false;
+            entry.feature_level = GpuFeatureLevel::SoftwareFb;
+            entry.swapchain.mark_out_of_date();
+            invalidated.push(entry.surface);
+        }
+        DeviceLossReport {
+            recovered_to_software: true,
+            invalidated_surfaces: invalidated,
+            killed_apps: 0,
+            device_loss_count: count,
+        }
+    }
+
+    /// Recreate an invalidated swapchain after device loss or resize.
+    pub fn recreate_after_loss(
+        &mut self,
+        surface: SurfaceId,
+        new_config: SwapchainConfig,
+    ) -> Result<(), WsiError> {
+        let entry = self
+            .swapchains
+            .iter_mut()
+            .find(|s| s.surface == surface)
+            .ok_or(WsiError::SurfaceDestroyed)?;
+        entry.swapchain.recreate(new_config)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,5 +813,79 @@ mod tests {
         assert_eq!(sc.acquire_next_image(), Err(WsiError::SurfaceDestroyed));
         assert_eq!(sc.queue_present(0, &[]), Err(WsiError::SurfaceDestroyed));
         assert_eq!(sc.recreate(base_config(PresentMode::Fifo)), Err(WsiError::SurfaceDestroyed));
+    }
+
+    #[test]
+    fn hkux_02_13_fullscreen_arbiter_concurrent_abis_emergency_keys_and_device_loss() {
+        let mut arb = FullscreenArbiter::new();
+
+        // Unsupported feature levels rejected honestly and recorded
+        let bad_cfg = SwapchainConfig {
+            surface: SurfaceId(99),
+            width: 1280,
+            height: 720,
+            image_count: 3,
+            present_mode: PresentMode::Fifo,
+        };
+        assert_eq!(
+            arb.register_swapchain(
+                SurfaceId(99),
+                SwapchainClientKind::Win32Dxgi,
+                GpuFeatureLevel::RayTracingUnsupported,
+                bad_cfg,
+            ),
+            Err(WsiError::InvalidConfig)
+        );
+        assert_eq!(arb.unsupported_feature_reports().len(), 1);
+        assert_eq!(arb.unsupported_feature_reports()[0].1, GpuFeatureLevel::RayTracingUnsupported);
+
+        // Register concurrent Native + Win32/DXGI + Linux/Wayland/Vulkan swapchains
+        let clients = [
+            (SurfaceId(1), SwapchainClientKind::Native, GpuFeatureLevel::SoftwareFb),
+            (SurfaceId(2), SwapchainClientKind::Win32Dxgi, GpuFeatureLevel::D3d11Software),
+            (SurfaceId(3), SwapchainClientKind::LinuxWaylandVulkan, GpuFeatureLevel::Vulkan13Software),
+        ];
+        for (sid, kind, level) in clients {
+            let mut cfg = base_config(PresentMode::Fifo);
+            cfg.surface = sid;
+            arb.register_swapchain(sid, kind, level, cfg).unwrap();
+        }
+        assert_eq!(arb.effect_policy(), CompositorEffectPolicy::Normal);
+
+        // Focused fullscreen on Win32/DXGI bypasses expensive compositor effects
+        assert_eq!(
+            arb.request_fullscreen(SurfaceId(2), true),
+            Ok(CompositorEffectPolicy::BypassForFullscreen)
+        );
+        assert_eq!(arb.route_key(None), ArbiterKeyRoute::FullscreenApp(SurfaceId(2)));
+
+        // Emergency switcher keys ALWAYS escape fullscreen
+        for key in [EmergencyShellKey::AltTab, EmergencyShellKey::CtrlEsc, EmergencyShellKey::Super] {
+            assert_eq!(arb.request_fullscreen(SurfaceId(2), true), Ok(CompositorEffectPolicy::BypassForFullscreen));
+            assert_eq!(arb.route_key(Some(key)), ArbiterKeyRoute::ShellEmergency(key));
+            assert_eq!(arb.effect_policy(), CompositorEffectPolicy::Normal);
+            assert_eq!(arb.route_key(None), ArbiterKeyRoute::DesktopCompositor);
+        }
+
+        // GPU device loss recovers safely to software fallback with 0 killed apps
+        let report = arb.on_gpu_device_loss();
+        assert!(report.recovered_to_software);
+        assert_eq!(report.killed_apps, 0);
+        assert_eq!(report.device_loss_count, 1);
+        assert_eq!(report.invalidated_surfaces, alloc::vec![SurfaceId(1), SurfaceId(2), SurfaceId(3)]);
+        assert_eq!(arb.effect_policy(), CompositorEffectPolicy::ReducedSoftwareFallback);
+
+        // All 3 apps recreate their swapchains cleanly on software fallback and present
+        for (sid, _, _) in clients {
+            assert!(arb.get(sid).unwrap().swapchain.is_out_of_date());
+            let mut cfg = base_config(PresentMode::Fifo);
+            cfg.surface = sid;
+            arb.recreate_after_loss(sid, cfg).unwrap();
+            let entry = arb.get_mut(sid).unwrap();
+            let idx = entry.swapchain.acquire_next_image().unwrap();
+            entry.swapchain.queue_present(idx, &[]).unwrap();
+            assert!(entry.swapchain.advance_vsync().is_ok());
+            assert_eq!(entry.swapchain.images()[idx as usize].state, SwapchainImageState::Presenting);
+        }
     }
 }
