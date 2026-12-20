@@ -333,6 +333,7 @@ try {
     $escapedPids = @{}
     $dxShotTaken = $false
     $cmdSentAt = Get-Date
+    $lastPromptNudge = [datetime]::MinValue
 
     while ((Get-Date) -lt $deadline) {
         while ($stream.DataAvailable) {
@@ -390,6 +391,16 @@ try {
 
         $ready = Get-HkosReadyPrompt $out $promptOffset
         $completed = $null -ne $ready
+        if (!$completed -and $sent -lt $cmds.Count -and $out.Length -gt $promptOffset) {
+            # Background GUI apps (e.g. 7zFM.exe) can emit HKOS_WIN_PRESENT repaints after `/home/user> `,
+            # hiding the bare prompt from Get-HkosReadyPrompt. Send a bare CR to refresh the prompt.
+            $tail = $out.Substring($promptOffset)
+            if ($tail -match '(?m)^/[^\r\n>\x1b]*[>$] ' -and ((Get-Date) - $lastPromptNudge).TotalSeconds -ge 3) {
+                $cr = [System.Text.Encoding]::ASCII.GetBytes("`r")
+                $stream.Write($cr, 0, $cr.Length)
+                $lastPromptNudge = Get-Date
+            }
+        }
         if ($sent -lt $cmds.Count -and $completed) {
             # Give background GUI apps up to 6s to present before advancing to the next section.
             $prevCmd = if ($sent -gt 0) { $cmds[$sent - 1] } else { '' }
