@@ -1,11 +1,11 @@
 {
     "schema_version":  1,
-    "generated_utc":  "2026-12-20T07:14:08Z",
-    "profile":  "debug",
-    "git_head":  "517bad4",
+    "generated_utc":  "2026-12-20T07:32:36Z",
+    "profile":  "release",
+    "git_head":  "18e5a96",
     "counts":  {
-                   "suites_total":  8,
-                   "suites_passed":  6,
+                   "suites_total":  9,
+                   "suites_passed":  7,
                    "suites_failed":  0,
                    "suites_blocked_external":  2
                },
@@ -15,53 +15,53 @@
                        "category":  "DX11",
                        "command":  "rustc --test tools/dx_shader_host.rs",
                        "status":  "PASS",
-                       "duration_sec":  3.75,
+                       "duration_sec":  2.22,
                        "detail":  "Passed"
                    },
                    {
                        "id":  "compat-e2e",
                        "category":  "Cross-ABI",
-                       "command":  "test-compat-e2e.ps1 -Profile debug -NoBuild",
+                       "command":  "test-compat-e2e.ps1 -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  24.26,
+                       "duration_sec":  23.42,
                        "detail":  "Passed"
                    },
                    {
                        "id":  "foreign-surfaces",
                        "category":  "Cross-ABI-GUI",
-                       "command":  "scripts/test-foreign-surfaces.ps1 -Profile debug -NoBuild",
+                       "command":  "scripts/test-foreign-surfaces.ps1 -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  50.58,
+                       "duration_sec":  45.04,
                        "detail":  "Passed"
                    },
                    {
                        "id":  "real-apps-runtime",
                        "category":  "DotNet",
-                       "command":  "test-real-apps.ps1 -Runtime -Profile debug -NoBuild",
+                       "command":  "test-real-apps.ps1 -Runtime -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  22.53,
+                       "duration_sec":  24.06,
                        "detail":  "Passed"
                    },
                    {
                        "id":  "real-apps-forms",
                        "category":  "DotNet-WinForms",
-                       "command":  "test-real-apps.ps1 -Forms -Profile debug -NoBuild",
+                       "command":  "test-real-apps.ps1 -Forms -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  40.45,
+                       "duration_sec":  40.82,
                        "detail":  "Passed"
                    },
                    {
                        "id":  "real-apps-wpf",
                        "category":  "DotNet-WPF",
-                       "command":  "test-real-apps.ps1 -Wpf -Profile debug -NoBuild",
+                       "command":  "test-real-apps.ps1 -Wpf -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  53.69,
+                       "duration_sec":  40.62,
                        "detail":  "Passed"
                    },
                    {
                        "id":  "real-apps-windows-stages",
                        "category":  "Windows-First",
-                       "command":  "test-real-apps.ps1 -WindowsStages -Profile debug -NoBuild",
+                       "command":  "test-real-apps.ps1 -WindowsStages -Profile release -NoBuild",
                        "status":  "BLOCKED_EXTERNAL",
                        "duration_sec":  0,
                        "detail":  "Missing external fixtures: Rar.exe, UnRAR.exe"
@@ -69,10 +69,18 @@
                    {
                        "id":  "real-apps-linux-only",
                        "category":  "Linux",
-                       "command":  "test-real-apps.ps1 -LinuxOnly -Profile debug -NoBuild",
+                       "command":  "test-real-apps.ps1 -LinuxOnly -Profile release -NoBuild",
                        "status":  "BLOCKED_EXTERNAL",
                        "duration_sec":  0,
                        "detail":  "Missing external fixtures: busybox, hello.elf, ld-linux-x86-64.so.2, libc.so.6"
+                   },
+                   {
+                       "id":  "dotnet-host-probe",
+                       "category":  "DotNet-Host-Diagnostic",
+                       "command":  "scripts/test-dotnet-host.ps1 -Profile release",
+                       "status":  "PASS",
+                       "duration_sec":  26.49,
+                       "detail":  "Passed"
                    }
                ],
     "tickets":  {

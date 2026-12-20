@@ -158,8 +158,8 @@ if ($missingLin.Count -eq 0) {
 
 # 9. Optional Microsoft .NET host diagnostic probe (HKUX-04-20)
 if ($IncludeDotNetHost) {
-    $suites += Invoke-QaSuite -Id 'dotnet-host-probe' -Category 'DotNet-Host-Diagnostic' -CommandLabel 'scripts/test-dotnet-host.ps1' -Action {
-        & (Join-Path $script:Root 'scripts\test-dotnet-host.ps1') -TimeoutSeconds $TimeoutSeconds
+    $suites += Invoke-QaSuite -Id 'dotnet-host-probe' -Category 'DotNet-Host-Diagnostic' -CommandLabel "scripts/test-dotnet-host.ps1 -Profile $Profile" -Action {
+        & (Join-Path $script:Root 'scripts\test-dotnet-host.ps1') -Profile $Profile -TimeoutSeconds $TimeoutSeconds
     }
 }
 
