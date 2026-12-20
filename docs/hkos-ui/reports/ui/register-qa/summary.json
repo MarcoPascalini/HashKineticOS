@@ -1,8 +1,8 @@
 {
     "schema_version":  1,
-    "generated_utc":  "2026-12-20T07:56:57Z",
+    "generated_utc":  "2026-12-20T10:05:31Z",
     "profile":  "release",
-    "git_head":  "11b749e",
+    "git_head":  "ad76b95",
     "counts":  {
                    "suites_total":  9,
                    "suites_passed":  9,
@@ -15,7 +15,7 @@
                        "category":  "DX11",
                        "command":  "rustc --test tools/dx_shader_host.rs",
                        "status":  "PASS",
-                       "duration_sec":  2.17,
+                       "duration_sec":  4.56,
                        "detail":  "Passed"
                    },
                    {
@@ -23,7 +23,7 @@
                        "category":  "Cross-ABI",
                        "command":  "test-compat-e2e.ps1 -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  47.85,
+                       "duration_sec":  54.93,
                        "detail":  "Passed"
                    },
                    {
@@ -31,7 +31,7 @@
                        "category":  "Cross-ABI-GUI",
                        "command":  "scripts/test-foreign-surfaces.ps1 -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  70.27,
+                       "duration_sec":  80.39,
                        "detail":  "Passed"
                    },
                    {
@@ -39,7 +39,7 @@
                        "category":  "DotNet",
                        "command":  "test-real-apps.ps1 -Runtime -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  50.01,
+                       "duration_sec":  61.84,
                        "detail":  "Passed"
                    },
                    {
@@ -47,7 +47,7 @@
                        "category":  "DotNet-WinForms",
                        "command":  "test-real-apps.ps1 -Forms -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  64.89,
+                       "duration_sec":  71.21,
                        "detail":  "Passed"
                    },
                    {
@@ -55,7 +55,7 @@
                        "category":  "DotNet-WPF",
                        "command":  "test-real-apps.ps1 -Wpf -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  67.42,
+                       "duration_sec":  76.02,
                        "detail":  "Passed"
                    },
                    {
@@ -63,7 +63,7 @@
                        "category":  "Windows-First",
                        "command":  "test-real-apps.ps1 -WindowsStages -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  59.33,
+                       "duration_sec":  79.02,
                        "detail":  "Passed"
                    },
                    {
@@ -71,7 +71,7 @@
                        "category":  "Linux",
                        "command":  "test-real-apps.ps1 -LinuxOnly -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  65.37,
+                       "duration_sec":  96.53,
                        "detail":  "Passed"
                    },
                    {
@@ -79,7 +79,7 @@
                        "category":  "DotNet-Host-Diagnostic",
                        "command":  "scripts/test-dotnet-host.ps1 -Profile release",
                        "status":  "PASS",
-                       "duration_sec":  61.19,
+                       "duration_sec":  88.73,
                        "detail":  "Passed"
                    }
                ],

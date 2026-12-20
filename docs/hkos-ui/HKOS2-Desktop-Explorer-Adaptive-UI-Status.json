@@ -554,31 +554,45 @@
     },
     "HKUX-02-12": {
       "status": "partial",
-      "completed_subtickets": [],
-      "actual_source_paths": [
-        "kernel/src/linux_net.rs",
-        "kernel/src/pure/wayland.rs",
-        "kernel/src/ui/desktop.rs",
-        "kernel/src/wayland_srv.rs",
-        "scripts/check-foreign-surfaces.py",
-        "scripts/hkos.ps1",
-        "scripts/test-foreign-surfaces.ps1",
-        "test-compat-e2e.ps1",
-        "tools/wayland_probe.rs"
+      "completed_subtickets": [
+        "HKUX-02-12.01",
+        "HKUX-02-12.03"
       ],
-      "commit": "721a23c",
+      "actual_source_paths": [
+        "kernel/src/pure/wayland.rs",
+        "kernel/src/wayland_srv.rs",
+        "kernel/src/pure/x11.rs",
+        "kernel/src/x11_srv.rs",
+        "kernel/src/linux.rs",
+        "kernel/src/linux_net.rs",
+        "kernel/src/ui/desktop.rs",
+        "tools/wayland_probe.rs",
+        "tools/x11_probe.rs",
+        "scripts/test-foreign-surfaces.ps1",
+        "scripts/test-mixed-desktop.ps1",
+        "scripts/test-x11-surface.ps1"
+      ],
+      "commit": "ad76b95",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib (884 passed, 0 failed)",
+        "scripts/test-x11-surface.ps1 -Profile release -NoBuild (10/10 PASS)",
+        "scripts/test-foreign-surfaces.ps1 -Profile release -NoBuild (PE32 + Wayland PASS)",
+        "scripts/test-mixed-desktop.ps1 -Profile release -NoBuild (10/10 PASS)",
+        "docs/hkos-ui/reports/ui/x11-surface/summary.json",
+        "docs/hkos-ui/reports/ui/mixed-desktop/summary.json"
       ],
       "screenshots": [
-        "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/Wayland.png"
+        "docs/hkos-ui/reports/ui/x11-surface/x11-1-active.png",
+        "docs/hkos-ui/reports/ui/x11-surface/x11-2-after-destroy.png",
+        "docs/hkos-ui/reports/ui/mixed-desktop/mixed-1-coexistence.png"
       ],
-      "blockers": [],
+      "blockers": [
+        "HKUX-02-12-E03: hardware-accelerated Linux EGL/Vulkan presentation and staged Debian GTK3/Qt GUI binaries"
+      ],
       "known_limitations": [
-        "No GTK, Qt, X11, EGL, Vulkan, i386 or x32 graphical qualification. Interactive configure and resize remain open."
+        "Hardware-accelerated Linux EGL/Vulkan presentation and staged Debian GTK3/Qt GUI binaries are isolated in HKUX-02-12-E03."
       ],
-      "notes": "Wayland SHM ARGB8888/XRGB8888 validation, alpha popup blending, parent/child/modal/popup teardown, wl_buffer.release accounting & honest X11TransportProbe verified (881/881 + test-foreign-surfaces PASS); held at partial pending live GTK/Qt ELF64 GUI fixtures."
+      "notes": "Both Wayland SHM (E01) and clean-room X11R6 wire-protocol server over /tmp/.X11-unix/X0 (E02) are live-verified in QEMU with paint, resize, input, and 0-residual-pixel reclamation (test-x11-surface 10/10, test-foreign-surfaces PASS, test-mixed-desktop 10/10); hardware EGL/Vulkan and external Debian GTK/Qt isolated in HKUX-02-12-E03."
     },
     "HKUX-02-13": {
       "status": "partial",
@@ -632,15 +646,21 @@
         "kernel/src/pure/compositor.rs",
         "kernel/src/ui/desktop.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "ad76b95",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib (884 passed, 0 failed: SurfaceRegistry 64 MiB cap, quotas, malformed geometry, unhealthy disconnect, 16-cycle 100% reclamation)",
+        "scripts/test-x11-surface.ps1 -Profile release -NoBuild (10/10 PASS: 0 residual pixels after destroy)",
+        "scripts/test-mixed-desktop.ps1 -Profile release -NoBuild (10/10 PASS: Native+PE32+Wayland coexistence & 100% reclamation)",
+        "scripts/test-foreign-surfaces.ps1 -Profile release -NoBuild (PASS)"
       ],
-      "screenshots": [],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/mixed-desktop/mixed-1-coexistence.png",
+        "docs/hkos-ui/reports/ui/mixed-desktop/mixed-3-after-pe32-dismiss.png",
+        "docs/hkos-ui/reports/ui/x11-surface/x11-2-after-destroy.png"
+      ],
       "blockers": [],
       "known_limitations": [],
-      "notes": "SurfaceRegistry 64 MiB cap, quotas, unhealthy disconnect & 100% reclamation unit-tested & wired; awaiting DAG deps 02-11/02-12."
+      "notes": "SurfaceRegistry 64 MiB cap, quotas, malformed geometry, unhealthy disconnect & 16-cycle reclamation unit-tested (884/884) + live QEMU PE32/Wayland/X11 coexistence and 0-residual-pixel reclamation verified (test-x11-surface 10/10, test-mixed-desktop 10/10, test-foreign-surfaces PASS); held at implemented_unverified pending upstream DAG dep HKUX-02-12 (HKUX-02-12-E03)."
     },
     "HKUX-03-01": {
       "status": "verified",
@@ -1187,16 +1207,22 @@
         "kernel/src/wayland_srv.rs",
         "tools/wayland_probe.rs"
       ],
-      "commit": "721a23c",
+      "commit": "ad76b95",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib (884 passed, 0 failed)",
+        "scripts/test-x11-surface.ps1 -Profile release -NoBuild (10/10 PASS)",
+        "scripts/test-foreign-surfaces.ps1 -Profile release -NoBuild (PASS)",
+        "scripts/test-mixed-desktop.ps1 -Profile release -NoBuild (10/10 PASS)"
       ],
-      "screenshots": [],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/x11-surface/x11-1-active.png",
+        "docs/hkos-ui/reports/ui/x11-surface/x11-2-after-destroy.png"
+      ],
       "blockers": [],
       "known_limitations": [
         "Linux graphical X11/Wayland/GTK/Qt client fixture pending."
       ],
-      "notes": "Wayland SHM ARGB8888/XRGB8888 validation, alpha popup blending, parent/child/modal/popup teardown, wl_buffer.release accounting & honest X11TransportProbe verified (881/881 + test-foreign-surfaces PASS); held at partial pending live GTK/Qt ELF64 GUI fixtures."
+      "notes": "Wayland SHM (ARGB8888/XRGB8888, alpha popup blending, wl_buffer.release) and X11R6 wire server (WM_NAME, MapWindow, PutImage, ConfigureWindow resize, Escape KeyPress, DestroyWindow) live-verified in QEMU (10/10 PASS); held at partial honestly pending staged Debian GTK/Qt ELF64 GUI fixtures (HKUX-02-12-E03)."
     },
     "HKUX-04-14": {
       "status": "implemented_unverified",
@@ -2657,12 +2683,13 @@
     {
       "id": "HKUX-02-12-E02",
       "parent": "HKUX-02-12",
-      "title": "Qualify X11 and accelerated Linux presentation",
+      "title": "Implement clean-room X11R6 wire-protocol server (/tmp/.X11-unix/X0) and verify real Linux x86_64 X11 client paint, resize, input, and reclamation",
       "tests": [
-        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
+        "docs/hkos-ui/reports/ui/x11-surface/summary.json",
+        "scripts/test-x11-surface.ps1"
       ],
-      "status": "partial",
-      "next_action": "X11TransportProbe & LINUX_SURFACE_CAPABILITIES landed (721a23c); implement X11 /tmp/.X11-unix/X0 wire transport and validate XCB, EGL, Vulkan & GTK/Qt clients."
+      "status": "verified",
+      "commit": "ad76b95"
     },
     {
       "id": "HKUX-03-08-E01",
@@ -2672,9 +2699,19 @@
         "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
       ],
       "status": "verified"
+    },
+    {
+      "id": "HKUX-02-12-E03",
+      "parent": "HKUX-02-12",
+      "title": "Qualify hardware-accelerated Linux EGL/Vulkan presentation and staged Debian GTK/Qt clients",
+      "tests": [
+        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
+      ],
+      "status": "partial",
+      "next_action": "Wayland SHM (E01) and X11R6 ZPixmap wire transport (E02) are live-verified in QEMU; hardware GPU EGL/Vulkan acceleration and external Debian GTK3/Qt GUI binaries remain hardware/fixture gated."
     }
   ],
   "next_ready_tickets": [
-    "HKUX-02-12-E02"
+    "HKUX-02-12-E03"
   ]
 }

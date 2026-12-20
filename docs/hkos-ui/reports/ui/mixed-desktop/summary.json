@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "generated_utc": "2026-12-20T08:36:39Z",
+  "generated_utc": "2026-12-20T09:42:27Z",
   "profile": "release",
-  "git_head": "f839b86",
+  "git_head": "ad76b95",
   "resolution": "1280x800",
   "abis_verified": [
     "Native",
