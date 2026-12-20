@@ -587,7 +587,7 @@
         "kernel/src/pure/dx_compat.rs",
         "kernel/src/pure/wsi.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "63982d2",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/compat-baseline/compat-tests.json"
@@ -597,7 +597,7 @@
       "known_limitations": [
         "DX11 probe passed live; Linux GL/Vulkan fullscreen client fixture pending."
       ],
-      "notes": "DXGI fullscreen/alt-tab/device-loss state machine unit-tested (#95); Linux GL/Vulkan fixture pending."
+      "notes": "FullscreenArbiter for cross-ABI swapchains, effect bypass, emergency keys & GPU device-loss recovery landed & unit-tested; held pending upstream dep HKUX-02-12."
     },
     "HKUX-02-14": {
       "status": "verified",
@@ -1281,14 +1281,17 @@
       "notes": "Cross-ABI modal owner-chain & focus isolation implemented; awaiting DAG deps 04-12/04-13."
     },
     "HKUX-04-19": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "kernel/src/pure/compat_mgr.rs"
+      ],
+      "commit": "f1bab19",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "ShellInteropCaps & ShellInteropRegistry with generic-shell fallback landed & unit-tested; held pending upstream deps."
     },
     "HKUX-04-20": {
       "status": "planned",
@@ -1301,14 +1304,17 @@
       "known_limitations": []
     },
     "HKUX-04-21": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "kernel/src/pure/wm_registry.rs"
+      ],
+      "commit": "8098cff",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "Unified cross-ABI move/resize/snap/group/a11y_bounds_snapshot landed & unit-tested; held pending upstream deps."
     },
     "HKUX-05-01": {
       "status": "verified",
@@ -1532,14 +1538,20 @@
       "notes": "FileMetadata & pre-commit MetadataLossWarning implemented & unit-tested; awaiting DAG dep 05-12."
     },
     "HKUX-05-14": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "kernel/src/lib.rs",
+        "kernel/src/pure/file_picker.rs",
+        "kernel/src/win_dialog.rs",
+        "kernel/src/windows.rs"
+      ],
+      "commit": "105cd99",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "Unified FilePickerBroker + comdlg32 bridge landed & unit-tested (876/876); held pending upstream deps."
     },
     "HKUX-05-15": {
       "status": "implemented_unverified",
@@ -1589,24 +1601,31 @@
       "notes": "Safe read-only ZIP/TAR/DEB/CAB archive listing with path-traversal blocking & honest 7z unsupported fallback landed & unit-tested; held pending upstream deps HKUX-05-09/05-12."
     },
     "HKUX-05-18": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "kernel/src/pure/namespace.rs"
+      ],
+      "commit": "b2985c0",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "NamespaceProviderRegistry with honest unknown capacity & active-transfer safe-eject blocking landed & unit-tested; held pending upstream dep HKUX-05-12."
     },
     "HKUX-05-19": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "kernel/src/lib.rs",
+        "kernel/src/pure/file_picker.rs"
+      ],
+      "commit": "105cd99",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "AppAssociationRegistry + Open-With persistence + safe_quote_arg injection rejection landed & unit-tested; held pending upstream deps."
     },
     "HKUX-05-20": {
       "status": "implemented_unverified",
@@ -2297,14 +2316,17 @@
       "notes": "Pure M08 contract in spatial_desk.rs audited (#75), default-off gated, compiled into Wave 2 kernel."
     },
     "HKUX-08-07": {
-      "status": "planned",
+      "status": "experimental",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "kernel/src/pure/spatial_desk.rs"
+      ],
+      "commit": "d8f9dbe",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "ExperimentalGateRecord (6 default-off records) & disable_all_and_restore_classic() landed & unit-tested; strictly experimental/default-off."
     },
     "HKUX-09-01": {
       "status": "verified",
@@ -2491,24 +2513,33 @@
       "notes": "Verified by @verifier (#103): SEC-01 (/home/.hkos canonical path bypass) & SEC-02 (clipboard reserved-name/drop-path) fixed + unit-tested; test-security & test-storage 8/8 PASS."
     },
     "HKUX-09-08": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
-      "tests": [],
+      "actual_source_paths": [
+        "scripts/test-legacy-resource-cert.ps1"
+      ],
+      "commit": "8098cff",
+      "tests": [
+        "docs/hkos-ui/reports/ui/legacy-cert/summary.json"
+      ],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "Live QEMU 512 MiB / 2 vCPU legacy-cert PASS (login=22.16s, desktop=27.38s, 1280x800, sw_fallback=True, summary.json written); held pending upstream dep HKUX-06-09."
     },
     "HKUX-09-09": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "docs/hkos-ui/DEVELOPER-CONTRACTS.md",
+        "docs/hkos-ui/HANDBOOK.md"
+      ],
+      "commit": "a827005",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "HANDBOOK.md and DEVELOPER-CONTRACTS.md updated for all shipped Wave 1-3 UI & pure contracts; held pending upstream dep HKUX-06-09."
     },
     "HKUX-09-10": {
       "status": "verified",

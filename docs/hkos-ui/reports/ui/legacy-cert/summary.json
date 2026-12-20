@@ -1,0 +1,21 @@
+﻿{
+    "ticket":  "HKUX-09-08",
+    "status":  "PASS",
+    "profile":  "release",
+    "memory_mb":  512,
+    "vcpus":  2,
+    "accelerator":  "tcg",
+    "boot_to_login_s":  22.16,
+    "boot_to_desktop_s":  27.38,
+    "desktop_resolution":  "1280x800",
+    "software_fallback_detected":  true,
+    "guest_provenance_ok":  true,
+    "screenshot_ppm":  "D:\\Proiecte-AI\\MadOS\\build\\legacy-cert-release-512-2-desktop.ppm",
+    "hardware_not_run":  {
+                             "physical_bare_metal_gpu":  "NOT RUN (QEMU TCG software framebuffer only)",
+                             "physical_touch_pen_digitizer":  "NOT RUN (no physical touch/pen hardware attached)",
+                             "physical_battery_sensor":  "NOT RUN (no physical ACPI battery sensor in QEMU)",
+                             "physical_multi_monitor_scanout":  "NOT RUN (single virtual GOP output in QEMU)"
+                         },
+    "timestamp_utc":  "2026-12-20T04:11:28.8499045Z"
+}

@@ -18,7 +18,7 @@
       "work": "Pin source, toolchain, kernel, firmware and fixture hashes. Isolate scratch disks and boot with and without hardware acceleration.",
       "acceptance": "Reject mismatched IDs. Capture serial, screenshots, CPU, peak RAM and boot times over five cold runs.",
       "dependencies": [],
-      "status": "Open",
+      "status": "verified_qemu_1_trial",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -30,7 +30,9 @@
       "rank": 1,
       "sequence": 335,
       "wave": "Wave A",
-      "suggested_owner": "release/qa"
+      "suggested_owner": "release/qa",
+      "commit": "5252297",
+      "notes": "scripts/test-release-baseline.ps1 live QEMU PASS (Trial 1/1 login=22.14s desktop=27.39s 1280x800 -> docs/hkos-ui/reports/baseline/repro-baseline.json)."
     },
     {
       "id": "HK-24-01",
@@ -175,7 +177,7 @@
       "dependencies": [
         "HK-18-02"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -187,7 +189,9 @@
       "rank": 6,
       "sequence": 340,
       "wave": "Wave B",
-      "suggested_owner": "drivers-pnp"
+      "suggested_owner": "drivers-pnp",
+      "commit": "51c70bf",
+      "notes": "DeviceSetupManager offline driver staging & retry in pure/hw_fallback.rs (876/876 tests)."
     },
     {
       "id": "HK-18-04",
@@ -199,7 +203,7 @@
       "dependencies": [
         "HK-18-03"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -211,7 +215,9 @@
       "rank": 7,
       "sequence": 341,
       "wave": "Wave B",
-      "suggested_owner": "drivers-pnp"
+      "suggested_owner": "drivers-pnp",
+      "commit": "51c70bf",
+      "notes": "DeviceSetupManager transactional staging + real I/O verify before Ready & rollback in pure/hw_fallback.rs."
     },
     {
       "id": "HK-18-05",
@@ -223,7 +229,7 @@
       "dependencies": [
         "HK-18-04"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -235,7 +241,9 @@
       "rank": 8,
       "sequence": 342,
       "wave": "Wave B",
-      "suggested_owner": "drivers-pnp"
+      "suggested_owner": "drivers-pnp",
+      "commit": "51c70bf",
+      "notes": "DeviceSetupManager hotplug/unplug mid-install recovery & suspend/resume quiesce in pure/hw_fallback.rs."
     },
     {
       "id": "HK-18-06",
@@ -247,7 +255,7 @@
       "dependencies": [
         "HK-18-04"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -259,7 +267,9 @@
       "rank": 9,
       "sequence": 343,
       "wave": "Wave B",
-      "suggested_owner": "drivers-pnp"
+      "suggested_owner": "drivers-pnp",
+      "commit": "51c70bf",
+      "notes": "DeviceSetupManager failed I/O rollback to previous_driver in pure/hw_fallback.rs."
     },
     {
       "id": "HK-18-07",
@@ -272,7 +282,7 @@
         "HK-18-05",
         "HK-18-06"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -284,7 +294,9 @@
       "rank": 10,
       "sequence": 344,
       "wave": "Wave B",
-      "suggested_owner": "ui-desktop/drivers-pnp"
+      "suggested_owner": "ui-desktop/drivers-pnp",
+      "commit": "51c70bf",
+      "notes": "DeviceSetupManager keyboard-accessible panel_rows/select_next/select_prev state in pure/hw_fallback.rs."
     },
     {
       "id": "HK-17-05",
@@ -348,7 +360,7 @@
         "HK-24-01",
         "HK-19-03"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -360,7 +372,9 @@
       "rank": 39,
       "sequence": 373,
       "wave": "Wave C",
-      "suggested_owner": "pkg"
+      "suggested_owner": "pkg",
+      "commit": "845f364",
+      "notes": "TransactionalPkgStage atomic multi-package staging & reverse-order rollback in pure/hkpkg.rs (hkos-user + hkos-kernel clean, 876/876 tests)."
     },
     {
       "id": "HK-20-02",
@@ -373,7 +387,7 @@
         "HK-20-01",
         "HK-10-04"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -385,7 +399,9 @@
       "rank": 40,
       "sequence": 374,
       "wave": "Wave C",
-      "suggested_owner": "pkg/win-compat"
+      "suggested_owner": "pkg/win-compat",
+      "commit": "c1340dd",
+      "notes": "WinSetupTransaction MSI/EXE consent/dep/upgrade/uninstall & atomic rollback in pure/universal_installer.rs (876/876 tests)."
     },
     {
       "id": "HK-20-03",
@@ -398,7 +414,7 @@
         "HK-20-01",
         "HK-11-03"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -410,7 +426,9 @@
       "rank": 41,
       "sequence": 375,
       "wave": "Wave C",
-      "suggested_owner": "pkg/linux-compat"
+      "suggested_owner": "pkg/linux-compat",
+      "commit": "c1340dd",
+      "notes": "DebTransaction Debian version/Provides/Conflicts/phases/desktop-entry & rollback in pure/debpkg.rs (876/876 tests)."
     },
     {
       "id": "HK-21-01",
@@ -423,7 +441,7 @@
         "HK-14-02",
         "HK-15-02"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -434,7 +452,9 @@
       "rank": 42,
       "sequence": 376,
       "wave": "Wave C",
-      "suggested_owner": "graphics/gaming"
+      "suggested_owner": "graphics/gaming",
+      "commit": "b2985c0",
+      "notes": "GameSessionController hotplug, Alt+Tab capture release, audio drift & p95/p99/1%-low pacing in pure/dx_compat.rs (876/876 tests)."
     },
     {
       "id": "HK-21-02",
@@ -446,7 +466,7 @@
       "dependencies": [
         "HK-21-01"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -457,7 +477,9 @@
       "rank": 168,
       "sequence": 502,
       "wave": "Wave C",
-      "suggested_owner": "graphics/gaming"
+      "suggested_owner": "graphics/gaming",
+      "commit": "d8f9dbe",
+      "notes": "LauncherBoundaryPolicy storefront auth, cloud-save conflict & honest DRM/anti-cheat refusal in pure/dx_compat.rs (876/876 tests)."
     },
     {
       "id": "UX-QA-03",
