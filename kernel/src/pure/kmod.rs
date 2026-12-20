@@ -1136,3 +1136,253 @@ mod tests {
         );
     }
 }
+
+/// Bus-specific physical/logical topology location for deterministic device instance IDs (`HK-18-01`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BusLocation {
+    Pci { segment: u16, bus: u8, device: u8, function: u8 },
+    Usb { host_bus: u8, port_route: Vec<u8>, interface: u8 },
+    Storage { controller_id: String, channel: u16, lun: u16 },
+    Acpi { hid: String, uid: String },
+    Virtual { kind: String, index: u32 },
+}
+
+impl BusLocation {
+    pub fn canonical_path(&self) -> String {
+        match self {
+            Self::Pci { segment, bus, device, function } => {
+                alloc::format!("PCI\\SEG{:04X}\\{:02X}:{:02X}.{:X}", segment, bus, device, function)
+            }
+            Self::Usb { host_bus, port_route, interface } => {
+                let mut route = String::new();
+                for (i, p) in port_route.iter().enumerate() {
+                    if i > 0 { route.push('.'); }
+                    route.push_str(&alloc::format!("{}", p));
+                }
+                if route.is_empty() { route.push('0'); }
+                alloc::format!("USB\\BUS{:02X}\\PORT{}\\IF{:02X}", host_bus, route, interface)
+            }
+            Self::Storage { controller_id, channel, lun } => {
+                alloc::format!("STOR\\{}\\CH{}\\LUN{}", controller_id.to_ascii_uppercase(), channel, lun)
+            }
+            Self::Acpi { hid, uid } => {
+                alloc::format!("ACPI\\{}\\{}", hid.to_ascii_uppercase(), uid)
+            }
+            Self::Virtual { kind, index } => {
+                alloc::format!("VIRT\\{}\\{}", kind.to_ascii_uppercase(), index)
+            }
+        }
+    }
+}
+
+/// Discovery input used to derive a stable, collision-free device instance ID (`HK-18-01`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceIdentityInput {
+    pub location: BusLocation,
+    pub parent_id: Option<String>,
+    pub vendor_id: u16,
+    pub device_id: u16,
+    pub subsys_vendor_id: u16,
+    pub subsys_device_id: u16,
+    pub class: u8,
+    pub subclass: u8,
+    pub prog_if: u8,
+    pub revision: u8,
+    pub serial: Option<String>,
+    pub capabilities: Vec<String>,
+}
+
+/// Discovered device node tracked across cold boot, removal, and replug (`HK-18-01`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceInstance {
+    pub instance_id: String,
+    pub parent_id: Option<String>,
+    pub location: BusLocation,
+    pub vendor_id: u16,
+    pub device_id: u16,
+    pub subsys_vendor_id: u16,
+    pub subsys_device_id: u16,
+    pub class: u8,
+    pub subclass: u8,
+    pub prog_if: u8,
+    pub revision: u8,
+    pub serial: Option<String>,
+    pub capabilities: Vec<String>,
+    pub present: bool,
+    pub removal_generation: u64,
+    pub active_driver: Option<String>,
+    pub previous_driver: Option<String>,
+}
+
+/// Deterministic device discovery registry with stable instance IDs, removal generations,
+/// and driver bind/rollback tracking (`HK-18-01`).
+#[derive(Default, Clone, Debug)]
+pub struct DeviceDiscoveryRegistry {
+    devices: BTreeMap<String, DeviceInstance>,
+}
+
+impl DeviceDiscoveryRegistry {
+    pub fn new() -> Self {
+        Self { devices: BTreeMap::new() }
+    }
+
+    /// Compute a stable instance ID distinguishing identical hardware by bus topology and serial.
+    pub fn compute_instance_id(input: &DeviceIdentityInput) -> String {
+        let base = alloc::format!(
+            "{}#VID_{:04X}&PID_{:04X}&REV_{:02X}",
+            input.location.canonical_path(),
+            input.vendor_id,
+            input.device_id,
+            input.revision
+        );
+        if let Some(ref sn) = input.serial {
+            let clean: String = sn
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .take(48)
+                .collect();
+            if !clean.is_empty() {
+                return alloc::format!("{}&SN_{}", base, clean);
+            }
+        }
+        base
+    }
+
+    /// Attach or replug a discovered device, returning `(instance_id, current_generation)`.
+    pub fn attach(&mut self, input: DeviceIdentityInput) -> (String, u64) {
+        let id = Self::compute_instance_id(&input);
+        if let Some(existing) = self.devices.get_mut(&id) {
+            if !existing.present {
+                existing.present = true;
+                existing.removal_generation = existing.removal_generation.saturating_add(1);
+            }
+            existing.parent_id = input.parent_id;
+            existing.capabilities = input.capabilities;
+            return (id, existing.removal_generation);
+        }
+        let rec = DeviceInstance {
+            instance_id: id.clone(),
+            parent_id: input.parent_id,
+            location: input.location,
+            vendor_id: input.vendor_id,
+            device_id: input.device_id,
+            subsys_vendor_id: input.subsys_vendor_id,
+            subsys_device_id: input.subsys_device_id,
+            class: input.class,
+            subclass: input.subclass,
+            prog_if: input.prog_if,
+            revision: input.revision,
+            serial: input.serial,
+            capabilities: input.capabilities,
+            present: true,
+            removal_generation: 1,
+            active_driver: None,
+            previous_driver: None,
+        };
+        self.devices.insert(id.clone(), rec);
+        (id, 1)
+    }
+
+    /// Mark a device removed and bump its removal generation so stale references fail.
+    pub fn detach(&mut self, instance_id: &str) -> Option<u64> {
+        let dev = self.devices.get_mut(instance_id)?;
+        if dev.present {
+            dev.present = false;
+            dev.removal_generation = dev.removal_generation.saturating_add(1);
+        }
+        Some(dev.removal_generation)
+    }
+
+    pub fn is_generation_current(&self, instance_id: &str, generation: u64) -> bool {
+        self.devices
+            .get(instance_id)
+            .is_some_and(|d| d.present && d.removal_generation == generation)
+    }
+
+    pub fn get(&self, instance_id: &str) -> Option<&DeviceInstance> {
+        self.devices.get(instance_id)
+    }
+
+    pub fn present_devices(&self) -> Vec<&DeviceInstance> {
+        self.devices.values().filter(|d| d.present).collect()
+    }
+
+    /// Bind a driver only if `(instance_id, generation)` is current; records prior driver for rollback.
+    pub fn bind_driver(&mut self, instance_id: &str, generation: u64, driver: &str) -> Result<(), BrokerError> {
+        let dev = self.devices.get_mut(instance_id).ok_or(BrokerError::NotBound)?;
+        if !dev.present || dev.removal_generation != generation {
+            return Err(BrokerError::NotBound);
+        }
+        if dev.active_driver.as_deref() != Some(driver) {
+            dev.previous_driver = dev.active_driver.take();
+            dev.active_driver = Some(String::from(driver));
+        }
+        Ok(())
+    }
+
+    /// Roll back a bound device to its previously known-good driver.
+    pub fn rollback_driver(&mut self, instance_id: &str, generation: u64) -> Result<String, BrokerError> {
+        let dev = self.devices.get_mut(instance_id).ok_or(BrokerError::NotBound)?;
+        if !dev.present || dev.removal_generation != generation {
+            return Err(BrokerError::NotBound);
+        }
+        let prev = dev.previous_driver.take().ok_or(BrokerError::NoRollbackTarget)?;
+        dev.active_driver = Some(prev.clone());
+        Ok(prev)
+    }
+}
+
+#[cfg(test)]
+mod hk_18_01_tests {
+    use super::*;
+
+    fn mk_usb(port: Vec<u8>, serial: Option<&str>) -> DeviceIdentityInput {
+        DeviceIdentityInput {
+            location: BusLocation::Usb { host_bus: 1, port_route: port, interface: 0 },
+            parent_id: Some(String::from("PCI\\SEG0000\\00:14.0")),
+            vendor_id: 0x046D,
+            device_id: 0xC52B,
+            subsys_vendor_id: 0,
+            subsys_device_id: 0,
+            class: 0x03,
+            subclass: 0x01,
+            prog_if: 0x02,
+            revision: 0x12,
+            serial: serial.map(String::from),
+            capabilities: alloc::vec![String::from("hid"), String::from("wakeup")],
+        }
+    }
+
+    #[test]
+    fn identical_devices_get_distinct_stable_instance_ids_and_replug_bumps_generation() {
+        let mut reg = DeviceDiscoveryRegistry::new();
+        let (id_a, gen_a1) = reg.attach(mk_usb(alloc::vec![1, 2], Some("SN-001")));
+        let (id_b, gen_b1) = reg.attach(mk_usb(alloc::vec![1, 3], Some("SN-002")));
+        let (id_c, gen_c1) = reg.attach(mk_usb(alloc::vec![1, 4], None));
+        let (id_d, gen_d1) = reg.attach(mk_usb(alloc::vec![1, 5], None));
+
+        assert_ne!(id_a, id_b);
+        assert_ne!(id_c, id_d);
+        assert_eq!((gen_a1, gen_b1, gen_c1, gen_d1), (1, 1, 1, 1));
+        assert_eq!(reg.present_devices().len(), 4);
+
+        // Bind & upgrade driver, then rollback cleanly.
+        reg.bind_driver(&id_a, gen_a1, "usbhid_safe").unwrap();
+        reg.bind_driver(&id_a, gen_a1, "logitech_native").unwrap();
+        assert_eq!(reg.get(&id_a).unwrap().active_driver.as_deref(), Some("logitech_native"));
+        assert_eq!(reg.rollback_driver(&id_a, gen_a1).unwrap(), "usbhid_safe");
+        assert_eq!(reg.get(&id_a).unwrap().active_driver.as_deref(), Some("usbhid_safe"));
+
+        // Unplug invalidates gen_a1; replug preserves id_a with incremented generation.
+        let gen_removed = reg.detach(&id_a).unwrap();
+        assert_eq!(gen_removed, 2);
+        assert!(!reg.is_generation_current(&id_a, gen_a1));
+        assert_eq!(reg.bind_driver(&id_a, gen_a1, "stale_drv"), Err(BrokerError::NotBound));
+
+        let (id_a_replug, gen_a_replug) = reg.attach(mk_usb(alloc::vec![1, 2], Some("SN-001")));
+        assert_eq!(id_a_replug, id_a);
+        assert_eq!(gen_a_replug, 3);
+        assert!(reg.is_generation_current(&id_a, gen_a_replug));
+        assert!(!reg.is_generation_current(&id_a, gen_a1));
+    }
+}

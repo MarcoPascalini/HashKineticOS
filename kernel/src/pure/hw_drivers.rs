@@ -1051,4 +1051,221 @@ mod tests {
         assert_eq!(gp.left_y, -10);
         assert_eq!(gp.left_trigger, 255);
     }
+
+    #[test]
+    fn hk_18_02_deterministic_driver_ranking_and_tie_breaking() {
+        let q = DriverRankQuery {
+            vendor_id: 0x10EC,
+            device_id: 0x8168,
+            subsys_vendor_id: 0x1043,
+            subsys_device_id: 0x200F,
+            class: 0x02,
+            subclass: 0x00,
+            prog_if: 0x00,
+        };
+        let rules = alloc::vec![
+            RankedDriverRule {
+                driver_name: String::from("nic_safe_fallback"),
+                version: (1, 0, 0),
+                track_priority: 3,
+                signed_verified: true,
+                vendor_id: None,
+                device_id: None,
+                subsys_vendor_id: None,
+                subsys_device_id: None,
+                class: Some(0x02),
+                subclass: None,
+                prog_if: None,
+                is_safe_fallback: true,
+            },
+            RankedDriverRule {
+                driver_name: String::from("eth_class_compat"),
+                version: (2, 0, 0),
+                track_priority: 3,
+                signed_verified: true,
+                vendor_id: None,
+                device_id: None,
+                subsys_vendor_id: None,
+                subsys_device_id: None,
+                class: Some(0x02),
+                subclass: Some(0x00),
+                prog_if: Some(0x00),
+                is_safe_fallback: false,
+            },
+            RankedDriverRule {
+                driver_name: String::from("asus_subsys_nic"),
+                version: (1, 5, 0),
+                track_priority: 2,
+                signed_verified: true,
+                vendor_id: Some(0x10EC),
+                device_id: None,
+                subsys_vendor_id: Some(0x1043),
+                subsys_device_id: Some(0x200F),
+                class: Some(0x02),
+                subclass: None,
+                prog_if: None,
+                is_safe_fallback: false,
+            },
+            RankedDriverRule {
+                driver_name: String::from("r8169_exact_v1"),
+                version: (1, 2, 0),
+                track_priority: 2,
+                signed_verified: true,
+                vendor_id: Some(0x10EC),
+                device_id: Some(0x8168),
+                subsys_vendor_id: None,
+                subsys_device_id: None,
+                class: None,
+                subclass: None,
+                prog_if: None,
+                is_safe_fallback: false,
+            },
+            RankedDriverRule {
+                driver_name: String::from("r8169_exact_subsys"),
+                version: (1, 1, 0),
+                track_priority: 2,
+                signed_verified: true,
+                vendor_id: Some(0x10EC),
+                device_id: Some(0x8168),
+                subsys_vendor_id: Some(0x1043),
+                subsys_device_id: Some(0x200F),
+                class: None,
+                subclass: None,
+                prog_if: None,
+                is_safe_fallback: false,
+            },
+        ];
+
+        let ranked = rank_driver_candidates(&q, &rules);
+        let names: Vec<&str> = ranked.iter().map(|r| r.driver_name.as_str()).collect();
+        assert_eq!(
+            names,
+            alloc::vec![
+                "r8169_exact_subsys",
+                "r8169_exact_v1",
+                "asus_subsys_nic",
+                "eth_class_compat",
+                "nic_safe_fallback",
+            ]
+        );
+        assert_eq!(ranked[0].tier, MatchTier::ExactHwid);
+        assert_eq!(ranked[2].tier, MatchTier::SubsystemMatch);
+        assert_eq!(ranked[3].tier, MatchTier::ClassCompatible);
+        assert_eq!(ranked[4].tier, MatchTier::SafeFallback);
+
+        // Input order independence (determinism check).
+        let mut rev_rules = rules.clone();
+        rev_rules.reverse();
+        assert_eq!(rank_driver_candidates(&q, &rev_rules), ranked);
+        assert_eq!(select_best_driver(&q, &rev_rules).unwrap().driver_name, "r8169_exact_subsys");
+    }
+}
+
+// ============================================================================
+// HK-18-02: Deterministic Driver Ranking Table
+// ============================================================================
+
+/// Match specificity tier: `ExactHwid > SubsystemMatch > ClassCompatible > SafeFallback`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MatchTier {
+    SafeFallback = 1,
+    ClassCompatible = 2,
+    SubsystemMatch = 3,
+    ExactHwid = 4,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DriverRankQuery {
+    pub vendor_id: u16,
+    pub device_id: u16,
+    pub subsys_vendor_id: u16,
+    pub subsys_device_id: u16,
+    pub class: u8,
+    pub subclass: u8,
+    pub prog_if: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RankedDriverRule {
+    pub driver_name: String,
+    pub version: (u16, u16, u16),
+    pub track_priority: u8,
+    pub signed_verified: bool,
+    pub vendor_id: Option<u16>,
+    pub device_id: Option<u16>,
+    pub subsys_vendor_id: Option<u16>,
+    pub subsys_device_id: Option<u16>,
+    pub class: Option<u8>,
+    pub subclass: Option<u8>,
+    pub prog_if: Option<u8>,
+    pub is_safe_fallback: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RankedDriverDecision {
+    pub driver_name: String,
+    pub tier: MatchTier,
+    pub subsys_exact: bool,
+    pub signed_verified: bool,
+    pub track_priority: u8,
+    pub version: (u16, u16, u16),
+}
+
+impl RankedDriverRule {
+    pub fn evaluate(&self, q: &DriverRankQuery) -> Option<RankedDriverDecision> {
+        if self.vendor_id.is_some_and(|v| v != q.vendor_id)
+            || self.device_id.is_some_and(|d| d != q.device_id)
+            || self.subsys_vendor_id.is_some_and(|sv| sv != q.subsys_vendor_id)
+            || self.subsys_device_id.is_some_and(|sd| sd != q.subsys_device_id)
+            || self.class.is_some_and(|c| c != q.class)
+            || self.subclass.is_some_and(|sc| sc != q.subclass)
+            || self.prog_if.is_some_and(|pi| pi != q.prog_if)
+        {
+            return None;
+        }
+        let subsys_exact = self.subsys_vendor_id.is_some() && self.subsys_device_id.is_some();
+        let tier = if self.is_safe_fallback {
+            MatchTier::SafeFallback
+        } else if self.vendor_id.is_some() && self.device_id.is_some() {
+            MatchTier::ExactHwid
+        } else if subsys_exact || (self.vendor_id.is_some() && self.class.is_some()) {
+            MatchTier::SubsystemMatch
+        } else {
+            MatchTier::ClassCompatible
+        };
+        Some(RankedDriverDecision {
+            driver_name: self.driver_name.clone(),
+            tier,
+            subsys_exact,
+            signed_verified: self.signed_verified,
+            track_priority: self.track_priority,
+            version: self.version,
+        })
+    }
+}
+
+/// Rank all matching driver rules deterministically (independent of input slice order).
+pub fn rank_driver_candidates(
+    query: &DriverRankQuery,
+    rules: &[RankedDriverRule],
+) -> Vec<RankedDriverDecision> {
+    let mut out: Vec<RankedDriverDecision> = rules.iter().filter_map(|r| r.evaluate(query)).collect();
+    out.sort_by(|a, b| {
+        b.tier
+            .cmp(&a.tier)
+            .then_with(|| b.subsys_exact.cmp(&a.subsys_exact))
+            .then_with(|| b.signed_verified.cmp(&a.signed_verified))
+            .then_with(|| b.track_priority.cmp(&a.track_priority))
+            .then_with(|| b.version.cmp(&a.version))
+            .then_with(|| a.driver_name.cmp(&b.driver_name))
+    });
+    out
+}
+
+/// Return the single highest-ranked driver candidate for `query`, if any.
+pub fn select_best_driver(
+    query: &DriverRankQuery,
+    rules: &[RankedDriverRule],
+) -> Option<RankedDriverDecision> {
+    rank_driver_candidates(query, rules).into_iter().next()
 }
