@@ -5,7 +5,7 @@
 
 HashKineticOS is a free, open-source x86-64 operating system built in Rust. It boots its own kernel and runs native HKOS applications alongside selected Windows and Linux programs.
 
-**Preview 0.1.40** · [Try it in a VM](#try-it-in-a-virtual-machine) · [See the desktop](#desktop-tour) · [Check compatibility](#compatibility) · [Support development](https://buy.stripe.com/8x214o2ojeJMfAj07X38400)
+**Preview 0.1.40** · [Try it in a VM](#try-it-in-a-virtual-machine) · [See the desktop](#desktop-tour) · [Check compatibility](#compatibility) · [Support development](#become-a-founding-supporter)
 
 [![HKOS desktop with the Start menu open, a centered dock and quick controls on the right](docs/hkos-ui/reports/ui/wave2/hkux/screenshots/menu.png)](docs/hkos-ui/reports/ui/wave2/hkux/screenshots/menu.png)
 
@@ -40,15 +40,38 @@ These small test programs show how the three environments share the screen. The 
 
 **Help shape the next preview.** Star [HashKineticOS on GitHub](https://github.com/MarcoPascalini/HashKineticOS), [report an app you tried](https://github.com/MarcoPascalini/HashKineticOS/issues) or [fund the next round of testing](https://buy.stripe.com/8x214o2ojeJMfAj07X38400). A useful report includes the app version, what you tried and what happened.
 
-## ❤️ Support HKOS Development
+## Become a Founding Supporter
 
-HKOS is an ambitious, independent operating system project built to make computing more accessible, powerful and intelligent for everyone.
+**Imagine opening HKOS years from now and seeing your name among the people who helped make it possible.**
 
-It is being built by me, a single developer with an ambitious vision, while facing the challenges of daily dialysis, being on a list for kidney transplant and multiple surgeries and keeping lights on for his dear family. Despite these challenges, my commitment remains strong: to create an innovative operating system that is free and accessible to everyone.
+I’m building HashKineticOS independently, one line of code at a time. My dream is to create a free operating system where people can use their Windows and Linux applications together on one desktop.
 
-Your donations help accelerate development, improve Windows and Linux application compatibility, expand hardware support and keep HKOS free and accessible.
+I’m also undergoing daily dialysis, waiting for a kidney transplant, facing multiple surgeries and supporting my family. Every contribution gives me more time to work on HKOS, test applications and bring more hardware to life.
 
-Every contribution, regardless of its size, makes a difference.
+**HKOS will always remain free and open source.** Everyone gets the same access to drivers, application compatibility, security updates, performance improvements and accessibility features.
+
+[❤️ Support HKOS on Stripe](https://buy.stripe.com/8x214o2ojeJMfAj07X38400) · [Other ways to contribute](#ways-to-support-hkos)
+
+### Donation tiers
+
+I’m planning a Founders Hall inside HKOS, where supporters can choose to appear by name or alias. You can also stay anonymous. Donation amounts will be private by default.
+
+> **Program status** — Donations are open today. The tiers and benefits below are proposed and aren’t available yet. The plan is to count contributions cumulatively so smaller donations can add up over time.
+
+| Total donated | Tier | Planned recognition and benefits |
+| ---: | --- | --- |
+| €1+ | 💙 Supporter | Your name or alias in the community credits |
+| €10+ | 🥉 Bronze | Bronze badge and an exclusive wallpaper |
+| €25+ | 🥈 Silver | Silver badge, wallpaper collection and profile customization |
+| €50+ | 🥇 Gold | Gold badge, exclusive desktop theme and supporter certificate |
+| €100+ | 💎 Platinum | Animated theme, personalized About screen and permanent credits |
+| €250+ | 🚀 Pioneer | Founding supporter status, exclusive boot animation and roadmap voting |
+| €500+ | ⭐ Founder | Dedicated Founders Hall entry, custom desktop branding and early preview access |
+| €1,000+ | 👑 Visionary | Prominent permanent recognition, a personal message and website profile |
+| €2,500+ | 🏛️ Patron | Company logo, sponsor profile and acknowledgment in release notes |
+| €5,000+ | 🌍 Legacy Sponsor | Permanent founding partner recognition and a dedicated sponsor page |
+
+### Ways to support HKOS
 
 - **Stripe:** [![Support HKOS](https://img.shields.io/badge/Support%20HKOS-Stripe-635BFF?style=for-the-badge&logo=stripe&logoColor=white)](https://buy.stripe.com/8x214o2ojeJMfAj07X38400)
 - **Bitcoin (BTC):** [bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5]
@@ -151,22 +174,6 @@ For a bug report, include the preview version, firmware mode, CPU and RAM alloca
 
 See [LICENSE](LICENSE) for the repository license, [third-party notices](LICENSES.md) for component provenance and [offline notices](offline/LICENSES.txt) for the utility dependencies.
 
-## ❤️ Support HKOS Development
+## Support HKOS development
 
-HKOS is an ambitious, independent operating system project built to make computing more accessible, powerful and intelligent for everyone.
-
-It is being built by me, a single developer with an ambitious vision, while facing the challenges of daily dialysis, being on a list for kidney transplant and multiple surgeries and keeping lights on for his dear family. Despite these challenges, my commitment remains strong: to create an innovative operating system that is free and accessible to everyone.
-
-Your donations help accelerate development, improve Windows and Linux application compatibility, expand hardware support and keep HKOS free and accessible.
-
-Every contribution, regardless of its size, makes a difference.
-
-- **Stripe:** [![Support HKOS](https://img.shields.io/badge/Support%20HKOS-Stripe-635BFF?style=for-the-badge&logo=stripe&logoColor=white)](https://buy.stripe.com/8x214o2ojeJMfAj07X38400)
-- **Bitcoin (BTC):** [bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5]
-- **Ethereum (ETH):** [0x1dC84D4A032B68055f8f9015807AEbb56ffD6Ee5]
-- **Ripple (XRP):** [rDbXhU7ufLun8UB6dT1uzu6dpe3txEAJ2k]
-- **Youtube Channel:** (https://youtube.com/@quantum-alchemy)
-- **LinkedIn:** (https://www.linkedin.com/in/pascalini/)
-
-For any software/mobile or development work in general mail me at marco@pascalini.com .
-Thank you for supporting the future of independent computing!
+If you’d like to help me keep building HKOS, [make a donation](https://buy.stripe.com/8x214o2ojeJMfAj07X38400) or [explore the planned supporter tiers](#donation-tiers). Thank you for being part of this project.
