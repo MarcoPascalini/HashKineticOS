@@ -10,13 +10,14 @@ pub use crate::win_prefix::DpiAwareness;
 pub const WM_NULL: u32 = 0; pub const WM_CREATE: u32 = 1; pub const WM_DESTROY: u32 = 2; pub const WM_MOVE: u32 = 3;
 pub const WM_SIZE: u32 = 5; pub const WM_ACTIVATE: u32 = 6; pub const WM_SETFOCUS: u32 = 7; pub const WM_KILLFOCUS: u32 = 8;
 pub const WM_SETTEXT: u32 = 0x0C; pub const WM_PAINT: u32 = 0x0F; pub const WM_CLOSE: u32 = 0x10; pub const WM_QUIT: u32 = 0x12;
-pub const WM_ERASEBKGND: u32 = 0x14; pub const WM_SHOWWINDOW: u32 = 0x18; pub const WM_SETTINGCHANGE: u32 = 0x1A;
+pub const WM_ERASEBKGND: u32 = 0x14; pub const WM_SYSCOLORCHANGE: u32 = 0x15; pub const WM_SHOWWINDOW: u32 = 0x18; pub const WM_SETTINGCHANGE: u32 = 0x1A;
 pub const WM_NCCREATE: u32 = 0x81; pub const WM_NCDESTROY: u32 = 0x82;
 pub const WM_KEYDOWN: u32 = 0x100; pub const WM_KEYUP: u32 = 0x101; pub const WM_CHAR: u32 = 0x102; pub const WM_DEADCHAR: u32 = 0x103;
 pub const WM_SYSKEYDOWN: u32 = 0x104; pub const WM_SYSKEYUP: u32 = 0x105; pub const WM_COMMAND: u32 = 0x111;
 pub const WM_TIMER: u32 = 0x113; pub const WM_MOUSEMOVE: u32 = 0x200; pub const WM_LBUTTONDOWN: u32 = 0x201; pub const WM_LBUTTONUP: u32 = 0x202;
 pub const WM_RBUTTONDOWN: u32 = 0x204; pub const WM_RBUTTONUP: u32 = 0x205; pub const WM_MOUSEWHEEL: u32 = 0x20A;
-pub const WM_CAPTURECHANGED: u32 = 0x215; pub const WM_DPICHANGED: u32 = 0x2E0; pub const WM_USER: u32 = 0x400;
+pub const WM_CAPTURECHANGED: u32 = 0x215; pub const WM_DPICHANGED: u32 = 0x2E0; pub const WM_THEMECHANGED: u32 = 0x031A; pub const WM_USER: u32 = 0x400;
+pub const SPI_GETHIGHCONTRAST: u32 = 0x0042; pub const HCF_HIGHCONTRASTON: u32 = 0x0000_0001;
 pub const WS_CHILD: u32 = 0x4000_0000; pub const WS_VISIBLE: u32 = 0x1000_0000; pub const WS_DISABLED: u32 = 0x0800_0000;
 pub const WS_POPUP: u32 = 0x8000_0000; pub const WS_BORDER: u32 = 0x0080_0000; pub const WS_CAPTION: u32 = 0x00C0_0000;
 pub const WS_THICKFRAME: u32 = 0x0004_0000;
@@ -43,6 +44,22 @@ pub const MAX_WINDOWS: usize = 256; pub const MAX_QUEUE: usize = 4096; pub const
 pub fn colorref(c: u32) -> u32 { ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF) }
 /// GetSysColor values HKOS reports (Kinetic Glass light client area), indexed by COLOR_*.
 pub fn sys_color(i: u32) -> u32 { match i { 5 | 15 => 0xF4F6FA, 8 | 18 => 0x111827, 13 => 0x3B82F6, 14 => 0xFFFFFF, 1 | 2 => 0x1C2A44, _ => 0xE5E7EB } }
+
+/// Theme-backed GetSysColor values (`0xRRGGBB`) derived from active `theme::Colors` (`HKUX-06-10`).
+pub fn sys_color_for_theme(i: u32, pal: crate::theme::Colors) -> u32 {
+    match i {
+        0 | 3 | 12 | 15 => pal.control_bg(), // SCROLLBAR, INACTIVECAPTION, APPWORKSPACE, BTNFACE
+        1 | 4 | 5 => pal.surface,            // DESKTOP, MENU, WINDOW
+        2 | 10 | 13 => pal.accent,           // ACTIVECAPTION, ACTIVEBORDER, HIGHLIGHT
+        6 | 20 => pal.border(true),          // WINDOWFRAME, BTNHIGHLIGHT
+        7 | 8 | 18 => pal.text,              // MENUTEXT, WINDOWTEXT, BTNTEXT
+        9 | 14 => pal.on_accent(),           // CAPTIONTEXT, HIGHLIGHTTEXT
+        11 | 16 => pal.border(false),        // INACTIVEBORDER, BTNSHADOW
+        17 | 19 => pal.text2,                // GRAYTEXT, INACTIVECAPTIONTEXT
+        26 => pal.accent2,                   // HOTLIGHT
+        _ => pal.control_bg(),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Msg { pub hwnd: u64, pub message: u32, pub wparam: u64, pub lparam: u64, pub time: u32, pub x: i32, pub y: i32 }
@@ -892,6 +909,18 @@ impl Session {
     }
 
     /// Notify a window of a monitor DPI change. Posts `WM_DPICHANGED` only for `PerMonitorV2` apps.
+    /// Broadcast theme/system-color change messages to `hwnd` without mutating client pixels (`HKUX-06-10`).
+    pub fn notify_theme_change(&mut self, hwnd: u64, dark: bool, high_contrast: bool, accent: u32, now: u32) -> bool {
+        if !self.wins.contains_key(&hwnd) {
+            return false;
+        }
+        let flags = ((high_contrast as u64) << 1) | (dark as u64);
+        self.post(Msg { hwnd, message: WM_SYSCOLORCHANGE, wparam: flags, lparam: accent as u64, time: now, ..Msg::default() });
+        self.post(Msg { hwnd, message: WM_THEMECHANGED, wparam: flags, lparam: accent as u64, time: now, ..Msg::default() });
+        self.post(Msg { hwnd, message: WM_SETTINGCHANGE, wparam: SPI_GETHIGHCONTRAST as u64, lparam: 0, time: now, ..Msg::default() });
+        true
+    }
+
     pub fn notify_dpi_changed(
         &mut self,
         hwnd: u64,
@@ -1359,5 +1388,27 @@ mod hkux_win32_tests {
         assert!(s.queue.is_empty());
         assert_eq!(s.focus, 0);
         assert_eq!(s.capture, 0);
+    }
+
+    #[test]
+    fn hkux_06_10_theme_sys_color_and_broadcast_never_mutates_client_pixels() {
+        let midnight = crate::theme::MIDNIGHT;
+        let daylight = crate::theme::DAYLIGHT;
+        let hc = crate::theme::HIGH_CONTRAST;
+        assert_eq!(sys_color_for_theme(5, midnight), midnight.surface);
+        assert_eq!(sys_color_for_theme(8, midnight), midnight.text);
+        assert_eq!(sys_color_for_theme(13, daylight), daylight.accent);
+        assert_eq!(sys_color_for_theme(14, daylight), daylight.on_accent());
+        assert_eq!(sys_color_for_theme(5, hc), hc.surface);
+        assert_ne!(sys_color_for_theme(5, midnight), sys_color_for_theme(5, daylight));
+
+        let (mut s, h) = mk_session();
+        // Paint a known app-owned client pixel and verify theme broadcast never overwrites it
+        s.wins.get_mut(&h).unwrap().surface[0] = 0x0012_3456;
+        assert!(s.notify_theme_change(h, false, true, hc.accent, 777));
+        assert_eq!(s.wins[&h].surface[0], 0x0012_3456);
+        let msgs: Vec<u32> = s.queue.iter().map(|m| m.message).collect();
+        assert_eq!(msgs, vec![WM_SYSCOLORCHANGE, WM_THEMECHANGED, WM_SETTINGCHANGE]);
+        assert!(!s.notify_theme_change(0xDEAD, true, false, 0, 778));
     }
 }

@@ -1892,4 +1892,61 @@ mod tests {
         assert!(!diag.screen_reader_enabled && !diag.osk_visible);
         assert_eq!(tree.active_modal(), None);
     }
+
+    #[test]
+    fn hkux_06_14_voice_dictation_vs_command_execution_split() {
+        // Dictation NEVER executes commands even when transcript matches a command verb
+        for auth in [VoiceAuth::Unverified, VoiceAuth::Authorized] {
+            for phrase in ["close", "open start", "zoom in", "quick settings"] {
+                assert_eq!(
+                    route_voice_input(VoiceMode::Dictation, auth, phrase),
+                    Ok(VoiceOutcome::InsertText(String::from(phrase)))
+                );
+            }
+        }
+        // Command mode strictly requires Authorized auth
+        assert_eq!(
+            route_voice_input(VoiceMode::Command, VoiceAuth::Unverified, "open start"),
+            Err(A11yError::UnauthorizedCommand)
+        );
+        assert_eq!(
+            route_voice_input(VoiceMode::Command, VoiceAuth::Authorized, "open start"),
+            Ok(VoiceOutcome::ExecuteAction(UiAction::OpenStart))
+        );
+        assert_eq!(
+            route_voice_input(VoiceMode::Command, VoiceAuth::Authorized, "close"),
+            Ok(VoiceOutcome::ExecuteAction(UiAction::Dismiss))
+        );
+        assert_eq!(
+            route_voice_input(VoiceMode::Command, VoiceAuth::Authorized, "unknown verb"),
+            Err(A11yError::NotFound)
+        );
+        assert_eq!(
+            route_voice_input(VoiceMode::Dictation, VoiceAuth::Authorized, "   "),
+            Err(A11yError::InvalidRange)
+        );
+    }
+
+    #[test]
+    fn hkux_06_12_per_app_override_respects_user_a11y_priority() {
+        let mut reg = PerAppVisualRegistry::new();
+        reg.set_override(PerAppVisualOverride {
+            app_id: String::from("terminal"),
+            scale_permille: Some(1500),
+            reduced_motion: Some(true),
+            disable_transparency: Some(true),
+            high_contrast: Some(true),
+        });
+        // Default user -> per-app override can tighten a11y & boost scale
+        let default_user = VisualA11y::default();
+        let eff_term = reg.resolve("terminal", &default_user);
+        assert_eq!(eff_term.text_scale_permille, 1500);
+        assert!(eff_term.high_contrast && eff_term.reduced_motion && eff_term.disable_transparency);
+
+        // Removing override restores user baseline
+        assert!(reg.remove_override("terminal"));
+        let eff_after = reg.resolve("terminal", &default_user);
+        assert_eq!(eff_after.text_scale_permille, 1000);
+        assert!(!eff_after.high_contrast && !eff_after.reduced_motion);
+    }
 }

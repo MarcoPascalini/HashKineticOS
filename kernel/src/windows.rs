@@ -11714,6 +11714,25 @@ fn system_parameters_info_w(p: &Arc<Process>, a: [u64; 4]) -> Result<u64, i64> {
             copy_out(p, pv_param, &build_logfont_w(-12))?;
             ok_clear(p, 1)
         }
+        0x0042 => { // SPI_GETHIGHCONTRAST (HKUX-06-10)
+            if pv_param == 0 || (ui_param != 0 && ui_param < 16) {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let caller_cb = get32(p, pv_param)?;
+            if caller_cb != 0 && caller_cb != 16 {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let mut hc = [0u8; 16];
+            hc[0..4].copy_from_slice(&16u32.to_le_bytes());
+            let flags = if crate::ui::kit::active_colors().is_high_contrast() {
+                hkos_kernel::win32_gui::HCF_HIGHCONTRASTON
+            } else {
+                0
+            };
+            hc[4..8].copy_from_slice(&flags.to_le_bytes());
+            copy_out(p, pv_param, &hc)?;
+            ok_clear(p, 1)
+        }
         0x0048 => { // SPI_GETANIMATION
             if pv_param == 0 || (ui_param != 0 && ui_param < 8) {
                 return fail(p, ERROR_INVALID_PARAMETER, 0);

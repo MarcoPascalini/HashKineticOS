@@ -9,13 +9,22 @@ use super::text::{self as tx, Face};
 use alloc::{format, string::String};
 use hkos_kernel::accessibility::{
     A11yBounds, A11yDiagnostics, A11yNode, A11yNodeId, A11yRole, A11yTree, AdaptiveUserMode,
-    AudiencePreset, KeyboardNav, OnScreenKeyboard, OskLayout, ScreenReaderEngine,
-    UserComplexityMode, VisualA11y,
+    AudiencePreset, KeyboardNav, OnScreenKeyboard, OskLayout, PerAppVisualOverride,
+    PerAppVisualRegistry, ScreenReaderEngine, UserComplexityMode, VisualA11y,
 };
 use hkos_kernel::keymap::{Key, KeyEvent};
 use hkos_kernel::theme::Colors;
 
-pub const A11Y_ROWS: usize = 9;
+pub const A11Y_ROWS: usize = 11;
+pub const A11Y_ROW_TOP: i32 = 62;
+pub const A11Y_ROW_STEP: i32 = 34;
+
+const PER_APP_TARGETS: [(&str, &str); 4] = [
+    ("terminal", "Terminal"),
+    ("explorer", "Explorer"),
+    ("win32", "Win32 Apps"),
+    ("wayland", "Wayland Apps"),
+];
 
 pub struct A11yHost {
     pub tree: A11yTree,
@@ -24,6 +33,9 @@ pub struct A11yHost {
     pub visual: VisualA11y,
     pub osk: OnScreenKeyboard,
     pub adaptive: AdaptiveUserMode,
+    pub per_app: PerAppVisualRegistry,
+    pub per_app_target: usize,
+    pub per_app_preset: [u8; 4],
     pub reset_count: u32,
     pub selected: usize,
     pub last_spoken: String,
@@ -36,10 +48,11 @@ impl A11yHost {
         let _ = tree.insert_node(A11yNode::new(A11yNodeId(1), A11yRole::Window, String::from("Accessibility & Adaptive UI"), A11yBounds::new(120, 40, 620, 520)), None);
         for (idx, name) in [
             "Screen Reader Overlay", "High Contrast Mode", "Text Scale", "Reduced Motion",
-            "Magnifier", "On-Screen Keyboard (OSK)", "Adaptive Complexity Mode", "Audience Preset", "Emergency Reset",
+            "Magnifier", "On-Screen Keyboard (OSK)", "Adaptive Complexity Mode", "Audience Preset",
+            "Per-App Target", "Per-App Visual Override", "Emergency Reset",
         ].iter().enumerate() {
-            let role = if idx == 8 { A11yRole::Button } else { A11yRole::ToggleButton };
-            let _ = tree.insert_node(A11yNode::new(A11yNodeId(10 + idx as u32), role, String::from(*name), A11yBounds::new(140, 110 + idx as i32 * 40, 560, 34)), Some(A11yNodeId(1)));
+            let role = if idx == 10 { A11yRole::Button } else { A11yRole::ToggleButton };
+            let _ = tree.insert_node(A11yNode::new(A11yNodeId(10 + idx as u32), role, String::from(*name), A11yBounds::new(140, 100 + idx as i32 * 34, 560, 30)), Some(A11yNodeId(1)));
         }
         let _ = tree.set_focus(Some(A11yNodeId(10)));
         Self {
@@ -49,6 +62,9 @@ impl A11yHost {
             visual: VisualA11y::default(),
             osk: OnScreenKeyboard::default(),
             adaptive: AdaptiveUserMode::for_preset(UserComplexityMode::Standard, AudiencePreset::Default),
+            per_app: PerAppVisualRegistry::new(),
+            per_app_target: 0,
+            per_app_preset: [0; 4],
             reset_count: 0,
             selected: 0,
             last_spoken: String::from("Ready — press Enter/Space to toggle, E for Emergency Reset"),
@@ -125,11 +141,64 @@ impl A11yHost {
                 sc = Some(self.adaptive.recommended_scale_permille / 10);
                 self.last_spoken = format!("Audience Preset: {:?} ({}%)", next, self.adaptive.recommended_scale_permille / 10);
             }
+            8 => {
+                self.per_app_target = (self.per_app_target + 1) % PER_APP_TARGETS.len();
+                let (app_id, app_label) = PER_APP_TARGETS[self.per_app_target];
+                let eff = self.per_app.resolve(app_id, &self.visual);
+                self.last_spoken = format!(
+                    "Per-App Target: {} (effective {}%, HC={}, RM={})",
+                    app_label, eff.text_scale_permille / 10, eff.high_contrast, eff.reduced_motion
+                );
+            }
+            9 => {
+                let t = self.per_app_target;
+                let (app_id, app_label) = PER_APP_TARGETS[t];
+                let next_p = (self.per_app_preset[t] + 1) % 4;
+                self.per_app_preset[t] = next_p;
+                match next_p {
+                    0 => { self.per_app.remove_override(app_id); }
+                    1 => self.per_app.set_override(PerAppVisualOverride {
+                        app_id: String::from(app_id),
+                        scale_permille: Some(1500),
+                        reduced_motion: None,
+                        disable_transparency: None,
+                        high_contrast: None,
+                    }),
+                    2 => self.per_app.set_override(PerAppVisualOverride {
+                        app_id: String::from(app_id),
+                        scale_permille: Some(1250),
+                        reduced_motion: Some(true),
+                        disable_transparency: Some(true),
+                        high_contrast: Some(true),
+                    }),
+                    _ => self.per_app.set_override(PerAppVisualOverride {
+                        app_id: String::from(app_id),
+                        scale_permille: Some(2000),
+                        reduced_motion: Some(true),
+                        disable_transparency: Some(true),
+                        high_contrast: Some(true),
+                    }),
+                }
+                let eff = self.per_app.resolve(app_id, &self.visual);
+                crate::kprintln!(
+                    "HKOS_A11Y_PER_APP app={} eff_scale={} eff_hc={} eff_rm={}",
+                    app_id, eff.text_scale_permille / 10, eff.high_contrast, eff.reduced_motion
+                );
+                self.last_spoken = format!(
+                    "{}: {}% HC:{} RM:{} (user priority)",
+                    app_label,
+                    eff.text_scale_permille / 10,
+                    if eff.high_contrast { "On" } else { "Off" },
+                    if eff.reduced_motion { "On" } else { "Off" }
+                );
+            }
             _ => {
                 let diag = A11yDiagnostics::emergency_reset(
                     &mut self.visual, &mut self.kbd, &mut self.reader, &mut self.osk, &mut self.tree, &mut self.reset_count,
                 );
                 self.adaptive = AdaptiveUserMode::for_preset(UserComplexityMode::Standard, AudiencePreset::Default);
+                self.per_app = PerAppVisualRegistry::new();
+                self.per_app_preset = [0; 4];
                 hc = Some(false); sc = Some(100); rm = Some(false);
                 self.last_spoken = format!("Emergency Reset #{} complete", diag.emergency_reset_count);
                 crate::kprintln!("HKOS_A11Y_EMERGENCY_RESET count={}", diag.emergency_reset_count);
@@ -143,7 +212,7 @@ impl A11yHost {
             Key::Up => { self.selected = self.selected.saturating_sub(1); self.announce_selected(); (None, None, None) }
             Key::Down => { self.selected = (self.selected + 1).min(A11Y_ROWS - 1); self.announce_selected(); (None, None, None) }
             Key::Enter | Key::Char(b' ') | Key::Left | Key::Right => self.activate_row(self.selected, screen_h),
-            Key::Char(b'e') | Key::Char(b'E') => self.activate_row(8, screen_h),
+            Key::Char(b'e') | Key::Char(b'E') => self.activate_row(10, screen_h),
             Key::Char(b'k') | Key::Char(b'K') => self.activate_row(5, screen_h),
             Key::Char(b's') | Key::Char(b'S') => self.activate_row(0, screen_h),
             _ => (None, None, None),
@@ -155,8 +224,16 @@ impl A11yHost {
         let ipal = GalleryHost::icon_palette(pal);
         brand::draw_icon(c, IconId::StatusInfo, 22, x + 18, y + 14, &ipal);
         tx::draw(c, x + 48, y + 12, "Accessibility & Adaptive UI", Face::Semibold, 20, pal.text);
-        let tts = format!("A11yTree: 10 nodes | Offline TTS: {:?}", self.reader.provider);
-        tx::draw_fit(c, x + 18, y + 40, &tts, Face::Regular, 12, pal.text2, w - 36);
+        let tts = format!("A11yTree: 12 nodes | Offline TTS: {:?}", self.reader.provider);
+        tx::draw_fit(c, x + 18, y + 38, &tts, Face::Regular, 12, pal.text2, w - 36);
+        let (app_id, app_label) = PER_APP_TARGETS[self.per_app_target];
+        let eff = self.per_app.resolve(app_id, &self.visual);
+        let ov_desc = format!(
+            "{}% HC:{} RM:{}",
+            eff.text_scale_permille / 10,
+            if eff.high_contrast { "On" } else { "Off" },
+            if eff.reduced_motion { "On" } else { "Off" }
+        );
         let rows: [(&str, String, Option<bool>); A11Y_ROWS] = [
             ("Screen Reader Overlay (S)", String::new(), Some(self.reader.enabled)),
             ("High Contrast Mode", String::new(), Some(self.visual.high_contrast)),
@@ -166,22 +243,24 @@ impl A11yHost {
             ("On-Screen Keyboard (K)", String::new(), Some(self.osk.visible)),
             ("Adaptive Complexity Mode", format!("{:?} (hit >= {}dp)", self.adaptive.complexity, self.adaptive.min_hit_target_dp), None),
             ("Audience Preset", format!("{:?}", self.adaptive.audience), None),
+            ("Per-App Target", String::from(app_label), None),
+            ("Per-App Visual Override", ov_desc, None),
             ("Emergency Reset (E)", format!("Resets: {}", self.reset_count), None),
         ];
         for (i, (label, val, sw)) in rows.iter().enumerate() {
-            let ry = y + 66 + i as i32 * 38;
-            if ry + 34 > y + h - 44 { break; }
+            let ry = y + A11Y_ROW_TOP + i as i32 * A11Y_ROW_STEP;
+            if ry + 30 > y + h - 42 { break; }
             let st = if i == self.selected { State::Focused } else { State::Normal };
-            if i == self.selected { c.fill_rounded(x + 12, ry - 3, w - 24, 34, [8; 4], pal.accent, 26); }
-            if i == 8 {
-                kit::themed_button(c, pal, x + 18, ry, w - 36, 28, &format!("Emergency Accessibility Reset (E)  [{}]", self.reset_count), st);
+            if i == self.selected { c.fill_rounded(x + 12, ry - 2, w - 24, 30, [8; 4], pal.accent, 26); }
+            if i == 10 {
+                kit::themed_button(c, pal, x + 18, ry, w - 36, 26, &format!("Emergency Accessibility Reset (E)  [{}]", self.reset_count), st);
             } else if let Some(on) = *sw {
-                tx::draw_fit(c, x + 20, ry + 5, label, Face::Regular, 14, pal.text, w - 96);
-                kit::themed_switch(c, pal, x + w - 66, ry + 2, on, st);
+                tx::draw_fit(c, x + 20, ry + 4, label, Face::Regular, 14, pal.text, w - 96);
+                kit::themed_switch(c, pal, x + w - 66, ry + 1, on, st);
             } else {
-                tx::draw_fit(c, x + 20, ry + 5, label, Face::Regular, 14, pal.text, w - 220);
+                tx::draw_fit(c, x + 20, ry + 4, label, Face::Regular, 14, pal.text, w - 220);
                 let vw = tx::measure(val, Face::Semibold, 13);
-                tx::draw(c, x + w - 24 - vw, ry + 6, val, Face::Semibold, 13, pal.accent);
+                tx::draw(c, x + w - 24 - vw, ry + 5, val, Face::Semibold, 13, pal.accent);
             }
         }
         // Live Speech / Diagnostics status strip
@@ -229,16 +308,19 @@ impl A11yHost {
         }
     }
 
-    pub fn click_osk(&mut self, mx: i32, my: i32, sw: i32, sh: i32) -> bool {
-        if !self.osk.visible { return false; }
+    /// Handle a click on the On-Screen Keyboard. Returns `(consumed, optional_key_event)` so
+    /// `desktop.rs` routes typed OSK keys directly into the focused window's input queue (`HKUX-06-14`).
+    pub fn click_osk(&mut self, mx: i32, my: i32, sw: i32, sh: i32) -> (bool, Option<KeyEvent>) {
+        if !self.osk.visible { return (false, None); }
         let b = self.osk.bounds(sw, sh - 72);
         let (ox, oy, ow, oh) = (b.x + 80.min(sw / 10), b.y, (b.width - 160.min(sw / 5)).max(320), b.height.min(184));
-        if mx < ox || mx >= ox + ow || my < oy || my >= oy + oh { return false; }
+        if mx < ox || mx >= ox + ow || my < oy || my >= oy + oh { return (false, None); }
         let rows: [&[&str]; 3] = [
             &["Q","W","E","R","T","Y","U","I","O","P"],
             &["A","S","D","F","G","H","J","K","L","BKSP"],
             &["SHIFT","Z","X","C","V","B","N","M","SPACE","HIDE"],
         ];
+        let mut emitted = None;
         let ri = ((my - oy - 36) / 46) as usize;
         if let Some(rkeys) = rows.get(ri) {
             let n = rkeys.len() as i32;
@@ -246,14 +328,23 @@ impl A11yHost {
             match rkeys[ci] {
                 "HIDE" => self.osk.hide(),
                 "SHIFT" => self.osk.shift = !self.osk.shift,
-                "BKSP" => { self.osk_typed.pop(); }
-                "SPACE" => if self.osk_typed.len() < 40 { self.osk_typed.push(' '); },
+                "BKSP" => {
+                    self.osk_typed.pop();
+                    emitted = Some(KeyEvent { key: Key::Backspace, pressed: true, shift: false, ctrl: false, alt: false, super_key: false });
+                }
+                "SPACE" => {
+                    if self.osk_typed.len() < 40 { self.osk_typed.push(' '); }
+                    emitted = Some(KeyEvent { key: Key::Char(b' '), pressed: true, shift: false, ctrl: false, alt: false, super_key: false });
+                }
                 s => if let Some(ch) = s.chars().next() {
                     let typed = self.osk.type_char(ch.to_ascii_lowercase());
                     if self.osk_typed.len() < 40 { self.osk_typed.push(typed); }
+                    if typed.is_ascii() {
+                        emitted = Some(KeyEvent { key: Key::Char(typed as u8), pressed: true, shift: typed.is_ascii_uppercase(), ctrl: false, alt: false, super_key: false });
+                    }
                 }
             }
         }
-        true
+        (true, emitted)
     }
 }

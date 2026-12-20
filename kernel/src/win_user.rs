@@ -61,6 +61,20 @@ pub fn notify_dpi_change(pid: u64, hwnd: u64, new_dpi: u32) {
     let d = new_dpi.clamp(g::DEFAULT_DPI, 384) as u64;
     input(pid, Msg { hwnd, message: g::WM_DPICHANGED, wparam: (d << 16) | d, time: now(), ..Msg::default() });
 }
+/// Broadcast theme/high-contrast changes (`WM_SYSCOLORCHANGE`, `WM_THEMECHANGED`, `WM_SETTINGCHANGE`)
+/// to all shown Win32 top-level HWNDs without repainting app-owned client pixels (`HKUX-06-10`).
+pub fn notify_theme_change(dark: bool, hc: bool, accent: u32) {
+    let targets: Vec<(u64, u64)> = SHOWN.lock().keys().copied().collect();
+    if targets.is_empty() { return; }
+    let flags = ((hc as u64) << 1) | (dark as u64);
+    let t = now();
+    for &(pid, hwnd) in &targets {
+        input(pid, Msg { hwnd, message: g::WM_SYSCOLORCHANGE, wparam: flags, lparam: accent as u64, time: t, ..Msg::default() });
+        input(pid, Msg { hwnd, message: g::WM_THEMECHANGED, wparam: flags, lparam: accent as u64, time: t, ..Msg::default() });
+        input(pid, Msg { hwnd, message: g::WM_SETTINGCHANGE, wparam: g::SPI_GETHIGHCONTRAST as u64, lparam: 0, time: t, ..Msg::default() });
+    }
+    crate::kprintln!("HKOS_WIN32_THEME_SYNC windows={} dark={} hc={} accent={:#08x}", targets.len(), dark, hc, accent);
+}
 pub fn click(pid: u64, hwnd: u64, x: i32, y: i32) {
     for m in [g::WM_LBUTTONDOWN, g::WM_LBUTTONUP] { input(pid, Msg { hwnd, message: m, wparam: if m == g::WM_LBUTTONDOWN { 1 } else { 0 }, lparam: g::make_lparam(x, y), time: now(), x, y }); }
 }
@@ -1057,7 +1071,7 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "SetCursor" | "DestroyCursor" | "DestroyIcon" => Ok(0),
         "ShowCursor" => Ok(1),
         "GetSystemMetrics" => { let (sw, sh) = crate::ui::fb::size().unwrap_or((1024, 768)); Ok(match a[0] { 0 | 16 => sw as u64, 1 => sh as u64, 17 => (sh as u64).saturating_sub(48), 4 => 34, 5 | 6 | 32 | 33 => 1, 11 | 12 => 32, 49 | 50 => 16, _ => 0 }) }
-        "GetSysColor" => Ok({ let c = g::sys_color(a[0] as u32); (((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)) as u64 }),
+        "GetSysColor" => Ok({ let c = g::sys_color_for_theme(a[0] as u32, crate::ui::kit::active_colors()); (((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)) as u64 }),
         "GetSysColorBrush" => Ok(a[0] + 1),
         "SetWindowLongPtrA" | "SetWindowLongPtrW" | "SetWindowLongA" | "SetWindowLongW" | "GetWindowLongPtrA" | "GetWindowLongPtrW" | "GetWindowLongA" | "GetWindowLongW" => {
             let set = name.starts_with("Set"); let idx = a[1] as u32 as i32 as i64; let v = if name.contains("Ptr") { a[2] } else { a[2] as u32 as i32 as i64 as u64 };

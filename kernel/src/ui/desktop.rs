@@ -1208,8 +1208,8 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 return;
             }
             if matches!(w.kind, Kind::Accessibility) {
-                let row = ((ry - TITLE_H - 66) / 38) as usize;
-                if ry >= TITLE_H + 66 && row < super::a11y_ui::A11Y_ROWS {
+                let row = ((ry - TITLE_H - super::a11y_ui::A11Y_ROW_TOP) / super::a11y_ui::A11Y_ROW_STEP) as usize;
+                if ry >= TITLE_H + super::a11y_ui::A11Y_ROW_TOP && row < super::a11y_ui::A11Y_ROWS {
                     let hints = self.a11y.activate_row(row, self.h);
                     self.apply_a11y_hints(hints);
                 }
@@ -2458,7 +2458,12 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if self.start_open { let (mx, my) = (self.mx, self.my); self.start_hover = self.start_layout().iter().position(|(r, _)| inside(*r, mx, my)); }
         self.hover_icon = desktop_icons().iter().copied().find(|&i| { let (ix, iy) = icon_pos(i, self.w, self.h); self.window_at(self.mx, self.my).is_none() && self.mx >= ix && self.mx < ix + 72 && self.my >= iy && self.my < iy + 76 });
         if pressed {
-            if self.a11y.click_osk(self.mx, self.my, self.w, self.h) { self.dirty = true; return; }
+            let (osk_hit, osk_ev) = self.a11y.click_osk(self.mx, self.my, self.w, self.h);
+            if osk_hit {
+                if let Some(ev) = osk_ev { self.key(ev); }
+                self.dirty = true;
+                return;
+            }
             self.file_drag = None;
             *TERM_SELECTION.lock() = None;
             self.click(self.mx, self.my);
@@ -3682,7 +3687,9 @@ impl hkos_kernel::appearance::SettingsStore for KernelSettingsStore {
 fn apply_user_settings_live(s: &hkos_kernel::appearance::UserSettings) {
     let idx = hkos_kernel::theme::index_by_name(&s.theme);
     ACTIVE_THEME.store(idx, Ordering::Relaxed);
-    kit::set_active_colors(s.active_colors());
+    let pal = s.active_colors();
+    kit::set_active_colors(pal);
+    crate::win_user::notify_theme_change(!pal.is_light(), pal.is_high_contrast(), pal.accent);
     let loc = hkos_kernel::typography::Locale::parse(&s.locale).unwrap_or(hkos_kernel::typography::Locale::En);
     tx::set_locale(loc);
     apply_appearance(s.appearance, false);
