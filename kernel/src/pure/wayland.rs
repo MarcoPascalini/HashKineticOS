@@ -22,6 +22,21 @@ pub enum WlInterface {
     DataDevice,
     XdgDecorationManager,
     XdgToplevelDecoration,
+    XdgPopup,
+}
+
+/// Supported `wl_shm` pixel formats (`ARGB8888` = 0, `XRGB8888` = 1).
+pub const WL_SHM_FORMAT_ARGB8888: u32 = 0;
+pub const WL_SHM_FORMAT_XRGB8888: u32 = 1;
+
+/// Returns `true` only for pixel formats genuinely composited by HKOS (`ARGB8888`, `XRGB8888`).
+pub const fn is_supported_shm_format(format: u32) -> bool {
+    format == WL_SHM_FORMAT_ARGB8888 || format == WL_SHM_FORMAT_XRGB8888
+}
+
+/// Returns `true` when the `wl_shm` format carries per-pixel alpha.
+pub const fn shm_format_has_alpha(format: u32) -> bool {
+    format == WL_SHM_FORMAT_ARGB8888
 }
 
 pub const MAX_SURFACE_DAMAGE_RECTS: usize = 32;
@@ -123,6 +138,7 @@ pub enum WlError {
     InvalidSerial,
     AlreadyMapped,
     NotFound,
+    UnsupportedFormat,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,6 +180,9 @@ impl WlShmPool {
         stride: u32,
         format: u32,
     ) -> Result<WlBuffer, WlError> {
+        if !is_supported_shm_format(format) {
+            return Err(WlError::UnsupportedFormat);
+        }
         if width == 0 || height == 0 {
             return Err(WlError::InvalidBounds);
         }
@@ -517,6 +536,18 @@ impl WlSeat {
     }
 }
 
+/// Pure state for an `xdg_popup` owned by a parent surface (`HKUX-04-13`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct XdgPopupState {
+    pub id: WlObjectId,
+    pub surface_id: WlObjectId,
+    pub parent_surface_id: WlObjectId,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Debug, Clone)]
 pub struct WlServer {
     next_id: u32,
@@ -525,6 +556,7 @@ pub struct WlServer {
     pub buffers: BTreeMap<WlObjectId, WlBuffer>,
     pub surfaces: BTreeMap<WlObjectId, WlSurface>,
     pub toplevels: BTreeMap<WlObjectId, XdgToplevel>,
+    pub popups: BTreeMap<WlObjectId, XdgPopupState>,
     pub seat: WlSeat,
     pub accounting: BufferAccounting,
     pub max_buffer_bytes: usize,
@@ -546,6 +578,7 @@ impl WlServer {
             buffers: BTreeMap::new(),
             surfaces: BTreeMap::new(),
             toplevels: BTreeMap::new(),
+            popups: BTreeMap::new(),
             seat: WlSeat::new(WlObjectId(4), 256),
             accounting: BufferAccounting::default(),
             max_buffer_bytes: DEFAULT_MAX_CLIENT_BUFFER_BYTES,
@@ -645,8 +678,98 @@ impl WlServer {
         if self.seat.keyboard_focus == Some(surface_id) {
             self.seat.keyboard_focus = None;
         }
+        let _ = self.dismiss_popups_for_parent(surface_id);
+        let own_popups: Vec<WlObjectId> = self
+            .popups
+            .values()
+            .filter(|p| p.surface_id == surface_id)
+            .map(|p| p.id)
+            .collect();
+        for pid in own_popups {
+            self.destroy_popup(pid);
+        }
         let surf = self.surfaces.remove(&surface_id)?;
-        surf.committed_buffer.filter(|id| self.buffers.contains_key(id))
+        let released = surf.committed_buffer.filter(|id| self.buffers.contains_key(id));
+        if released.is_some() {
+            self.accounting.released = self.accounting.released.saturating_add(1);
+        }
+        released
+    }
+
+    /// Destroy an `xdg_toplevel`, clearing parent/modal links on child toplevels
+    /// and dismissing any child popups owned by its surface.
+    pub fn destroy_toplevel(&mut self, toplevel_id: WlObjectId) -> Option<XdgToplevel> {
+        self.objects.remove(&toplevel_id);
+        for other in self.toplevels.values_mut() {
+            if other.parent == Some(toplevel_id) {
+                other.parent = None;
+                other.modal = false;
+            }
+        }
+        let tl = self.toplevels.remove(&toplevel_id)?;
+        let _ = self.dismiss_popups_for_parent(tl.surface_id);
+        Some(tl)
+    }
+
+    /// Create an `xdg_popup` owned by `parent_surface_id` (rejecting self-parenting or unknown surfaces).
+    pub fn create_popup(
+        &mut self,
+        surface_id: WlObjectId,
+        parent_surface_id: WlObjectId,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    ) -> Result<WlObjectId, WlError> {
+        if surface_id == parent_surface_id
+            || !self.surfaces.contains_key(&surface_id)
+            || !self.surfaces.contains_key(&parent_surface_id)
+        {
+            return Err(WlError::InvalidObject);
+        }
+        if width == 0 || height == 0 {
+            return Err(WlError::InvalidBounds);
+        }
+        let id = self.alloc_id(WlInterface::XdgPopup)?;
+        self.popups.insert(
+            id,
+            XdgPopupState {
+                id,
+                surface_id,
+                parent_surface_id,
+                x,
+                y,
+                width,
+                height,
+            },
+        );
+        Ok(id)
+    }
+
+    pub fn destroy_popup(&mut self, popup_id: WlObjectId) -> Option<XdgPopupState> {
+        self.objects.remove(&popup_id);
+        self.popups.remove(&popup_id)
+    }
+
+    /// Dismiss and remove all popups owned (directly or transitively) by `parent_surface_id`.
+    pub fn dismiss_popups_for_parent(&mut self, parent_surface_id: WlObjectId) -> Vec<WlObjectId> {
+        let mut dismissed = Vec::new();
+        let mut frontier = alloc::vec![parent_surface_id];
+        while let Some(cur_parent) = frontier.pop() {
+            let children: Vec<(WlObjectId, WlObjectId)> = self
+                .popups
+                .values()
+                .filter(|p| p.parent_surface_id == cur_parent)
+                .map(|p| (p.id, p.surface_id))
+                .collect();
+            for (pid, child_surf) in children {
+                self.objects.remove(&pid);
+                self.popups.remove(&pid);
+                dismissed.push(pid);
+                frontier.push(child_surf);
+            }
+        }
+        dismissed
     }
 
     /// Associate a transient or modal parent toplevel (rejecting self-parenting and cycles).
@@ -946,6 +1069,115 @@ impl WlDataDevice {
     }
 }
 
+// ============================================================================
+// HKUX-02-12-E02: Honest X11 Transport Probe & Linux Surface Capability Matrix
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportCapabilityStatus {
+    Supported,
+    UnavailableHonest,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinuxSurfaceCapability {
+    pub name: &'static str,
+    pub status: TransportCapabilityStatus,
+    pub detail: &'static str,
+}
+
+pub const LINUX_SURFACE_CAPABILITIES: &[LinuxSurfaceCapability] = &[
+    LinuxSurfaceCapability {
+        name: "wayland-shm",
+        status: TransportCapabilityStatus::Supported,
+        detail: "AF_UNIX /run/user/1000/wayland-0 with SCM_RIGHTS memfd ARGB8888/XRGB8888 buffers",
+    },
+    LinuxSurfaceCapability {
+        name: "xdg-shell",
+        status: TransportCapabilityStatus::Supported,
+        detail: "xdg_wm_base v2, xdg_toplevel configure/ack/resize, xdg_popup + xdg_positioner",
+    },
+    LinuxSurfaceCapability {
+        name: "xdg-decoration",
+        status: TransportCapabilityStatus::Supported,
+        detail: "zxdg_decoration_manager_v1 SSD/CSD negotiation",
+    },
+    LinuxSurfaceCapability {
+        name: "x11-unix-socket",
+        status: TransportCapabilityStatus::UnavailableHonest,
+        detail: "No X11 wire server or XWayland daemon at /tmp/.X11-unix/X0; use native Wayland SHM",
+    },
+    LinuxSurfaceCapability {
+        name: "linux-dmabuf-egl",
+        status: TransportCapabilityStatus::UnavailableHonest,
+        detail: "Hardware DMA-BUF/EGL zero-copy requires native 3D GPU driver; use wl_shm software path",
+    },
+    LinuxSurfaceCapability {
+        name: "vulkan-wsi-hw",
+        status: TransportCapabilityStatus::UnavailableHonest,
+        detail: "Hardware Vulkan WSI acceleration unavailable; software fallback only",
+    },
+];
+
+/// Honest probe/descriptor of Linux GUI transport and acceleration capabilities (`HKUX-02-12-E02`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct X11TransportProbe {
+    pub wayland_socket_path: &'static str,
+    pub x11_socket_path: &'static str,
+    pub wayland_shm_supported: bool,
+    pub xdg_toplevel_supported: bool,
+    pub xdg_decoration_ssd_supported: bool,
+    pub x11_wire_server_available: bool,
+    pub xwayland_bridge_available: bool,
+    pub egl_dmabuf_hw_accel_available: bool,
+    pub vulkan_wsi_hw_accel_available: bool,
+    pub capabilities: &'static [LinuxSurfaceCapability],
+}
+
+impl X11TransportProbe {
+    pub const fn hkos_default() -> Self {
+        Self {
+            wayland_socket_path: "/run/user/1000/wayland-0",
+            x11_socket_path: "/tmp/.X11-unix/X0",
+            wayland_shm_supported: true,
+            xdg_toplevel_supported: true,
+            xdg_decoration_ssd_supported: true,
+            x11_wire_server_available: false,
+            xwayland_bridge_available: false,
+            egl_dmabuf_hw_accel_available: false,
+            vulkan_wsi_hw_accel_available: false,
+            capabilities: LINUX_SURFACE_CAPABILITIES,
+        }
+    }
+
+    /// Honestly probe whether an X11 wire transport socket is reachable.
+    pub const fn probe_x11_socket(&self, socket_present: bool) -> Result<(), &'static str> {
+        if self.x11_wire_server_available && socket_present {
+            Ok(())
+        } else {
+            Err("X11 wire server / XWayland unavailable on /tmp/.X11-unix/X0; run with Wayland SHM backend")
+        }
+    }
+
+    pub fn capability(&self, name: &str) -> Option<&'static LinuxSurfaceCapability> {
+        self.capabilities.iter().find(|c| c.name == name)
+    }
+
+    pub fn is_supported(&self, name: &str) -> bool {
+        matches!(
+            self.capability(name).map(|c| c.status),
+            Some(TransportCapabilityStatus::Supported)
+        )
+    }
+
+    pub fn is_honestly_unavailable(&self, name: &str) -> bool {
+        matches!(
+            self.capability(name).map(|c| c.status),
+            Some(TransportCapabilityStatus::UnavailableHonest)
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1150,5 +1382,129 @@ mod tests {
         // Duplicate protocol log is deduplicated.
         let _ = srv.record_unsupported_protocol("zwp_linux_dmabuf_v1", 4);
         assert_eq!(srv.unsupported_protocols.len(), 1);
+    }
+
+    #[test]
+    fn hkux_02_12_configure_resize_damage_commit_release_teardown() {
+        let mut srv = WlServer::new();
+        srv.pools.insert(WlObjectId(10), WlShmPool::new(WlObjectId(10), 2 * 1024 * 1024));
+
+        // Unsupported format is rejected cleanly with accounting increment.
+        assert_eq!(
+            srv.import_buffer(WlObjectId(10), WlObjectId(11), 0, 64, 64, 256, 0xDEAD_BEEF),
+            Err(WlError::UnsupportedFormat)
+        );
+        assert_eq!(srv.accounting.rejected, 1);
+        assert!(is_supported_shm_format(WL_SHM_FORMAT_ARGB8888));
+        assert!(is_supported_shm_format(WL_SHM_FORMAT_XRGB8888));
+        assert!(shm_format_has_alpha(WL_SHM_FORMAT_ARGB8888));
+        assert!(!shm_format_has_alpha(WL_SHM_FORMAT_XRGB8888));
+
+        // Repeated configure -> resize -> damage -> commit -> buffer release -> teardown cycles leak nothing.
+        for cycle in 0..8u32 {
+            let surf = srv.create_surface().unwrap();
+            let tl = srv.create_toplevel(surf).unwrap();
+
+            let s0 = srv.toplevels.get_mut(&tl).unwrap().configure(320, 180).unwrap();
+            assert_eq!(srv.toplevels.get_mut(&tl).unwrap().ack_configure(s0), Ok(()));
+
+            let b1 = WlObjectId(100 + cycle * 2);
+            let b2 = WlObjectId(101 + cycle * 2);
+            srv.import_buffer(WlObjectId(10), b1, 0, 320, 180, 1280, WL_SHM_FORMAT_XRGB8888).unwrap();
+            srv.surfaces.get_mut(&surf).unwrap().attach(Some(b1));
+            srv.surfaces.get_mut(&surf).unwrap().damage(DamageRect { x: 0, y: 0, width: 160, height: 90 });
+            assert_eq!(srv.commit_surface(surf), Ok(None));
+            assert_eq!(
+                srv.surfaces.get_mut(&surf).unwrap().take_committed_damage(),
+                alloc::vec![DamageRect { x: 0, y: 0, width: 160, height: 90 }]
+            );
+
+            // Resize configure -> ack -> new ARGB8888 buffer commit releases b1.
+            let s1 = srv
+                .toplevels
+                .get_mut(&tl)
+                .unwrap()
+                .configure_with_states(640, 360, alloc::vec![XdgToplevelState::Resizing, XdgToplevelState::Activated])
+                .unwrap();
+            assert_eq!(srv.toplevels.get_mut(&tl).unwrap().ack_configure(s1), Ok(()));
+            srv.import_buffer(WlObjectId(10), b2, 230_400, 640, 360, 2560, WL_SHM_FORMAT_ARGB8888).unwrap();
+            srv.surfaces.get_mut(&surf).unwrap().attach(Some(b2));
+            srv.surfaces.get_mut(&surf).unwrap().damage(DamageRect { x: 0, y: 0, width: 320, height: 360 });
+            srv.surfaces.get_mut(&surf).unwrap().damage(DamageRect { x: 320, y: 0, width: 320, height: 360 });
+            assert_eq!(srv.commit_surface(surf), Ok(Some(b1)));
+            assert_eq!(
+                srv.surfaces.get(&surf).unwrap().committed_damage_bounds(),
+                Some(DamageRect { x: 0, y: 0, width: 640, height: 360 })
+            );
+
+            // Destroy surface releases b2 and increments released accounting; destroying both buffers leaves 0 live.
+            assert!(srv.destroy_toplevel(tl).is_some());
+            assert_eq!(srv.destroy_surface(surf), Some(b2));
+            assert!(srv.destroy_buffer(b1));
+            assert!(srv.destroy_buffer(b2));
+        }
+
+        assert_eq!(srv.accounting.live_buffers, 0);
+        assert_eq!(srv.accounting.live_bytes, 0);
+        assert_eq!(srv.accounting.released, 16);
+        assert!(srv.surfaces.is_empty());
+        assert!(srv.toplevels.is_empty());
+        assert!(srv.popups.is_empty());
+    }
+
+    #[test]
+    fn hkux_04_13_decoration_negotiation_modal_transient_popup_teardown() {
+        let mut srv = WlServer::new();
+        let parent_s = srv.create_surface().unwrap();
+        let child_s = srv.create_surface().unwrap();
+        let popup_s = srv.create_surface().unwrap();
+        let sub_popup_s = srv.create_surface().unwrap();
+
+        let parent_tl = srv.create_toplevel(parent_s).unwrap();
+        let child_tl = srv.create_toplevel(child_s).unwrap();
+        assert_eq!(
+            srv.toplevels.get_mut(&parent_tl).unwrap().negotiate_decoration(None, true),
+            DecorationMode::ServerSide
+        );
+        assert_eq!(
+            srv.toplevels.get_mut(&child_tl).unwrap().negotiate_decoration(Some(DecorationMode::ClientSide), true),
+            DecorationMode::ClientSide
+        );
+
+        // Modal child + nested popups under parent_s.
+        srv.set_toplevel_parent(child_tl, Some(parent_tl), true).unwrap();
+        assert_eq!(srv.active_modal_child(parent_tl), Some(child_tl));
+        let p1 = srv.create_popup(popup_s, parent_s, 10, 20, 120, 80).unwrap();
+        let p2 = srv.create_popup(sub_popup_s, popup_s, 100, 20, 90, 60).unwrap();
+        assert_eq!(srv.create_popup(popup_s, popup_s, 0, 0, 10, 10), Err(WlError::InvalidObject));
+        assert_eq!(srv.popups.len(), 2);
+
+        // Destroying parent toplevel clears child's parent/modal link and transitively dismisses p1 & p2.
+        assert!(srv.destroy_toplevel(parent_tl).is_some());
+        let child = srv.toplevels.get(&child_tl).unwrap();
+        assert_eq!(child.parent, None);
+        assert!(!child.modal);
+        assert!(!srv.popups.contains_key(&p1));
+        assert!(!srv.popups.contains_key(&p2));
+        assert!(srv.popups.is_empty());
+    }
+
+    #[test]
+    fn hkux_02_12_e02_x11_transport_probe_honest_capabilities() {
+        let probe = X11TransportProbe::hkos_default();
+        assert_eq!(probe.wayland_socket_path, "/run/user/1000/wayland-0");
+        assert_eq!(probe.x11_socket_path, "/tmp/.X11-unix/X0");
+        assert!(probe.wayland_shm_supported && probe.xdg_toplevel_supported && probe.xdg_decoration_ssd_supported);
+        assert!(!probe.x11_wire_server_available && !probe.xwayland_bridge_available);
+        assert!(!probe.egl_dmabuf_hw_accel_available && !probe.vulkan_wsi_hw_accel_available);
+
+        assert!(probe.is_supported("wayland-shm"));
+        assert!(probe.is_supported("xdg-shell"));
+        assert!(probe.is_supported("xdg-decoration"));
+        assert!(probe.is_honestly_unavailable("x11-unix-socket"));
+        assert!(probe.is_honestly_unavailable("linux-dmabuf-egl"));
+        assert!(probe.is_honestly_unavailable("vulkan-wsi-hw"));
+        assert!(probe.probe_x11_socket(false).is_err());
+        assert!(probe.probe_x11_socket(true).is_err());
     }
 }

@@ -17,8 +17,9 @@ use alloc::{
 };
 use core::sync::atomic::{AtomicU64, Ordering};
 use hkos_kernel::wayland::{
-    BufferAccounting, DamageRect, DecorationMode, WlInterface, WlObjectId, WlServer, WlShmPool,
-    WlSurface, XdgToplevel, XdgToplevelState,
+    shm_format_has_alpha, BufferAccounting, DamageRect, DecorationMode, WlInterface, WlObjectId,
+    WlServer, WlShmPool, WlSurface, XdgToplevel, XdgToplevelState, WL_SHM_FORMAT_ARGB8888,
+    WL_SHM_FORMAT_XRGB8888,
 };
 
 pub const WAYLAND_SOCKET_PATH: &str = "/run/user/1000/wayland-0";
@@ -53,6 +54,7 @@ pub struct WaylandSurfaceEntry {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u32>,
+    pub has_alpha: bool,
     pub damage: Vec<DamageRect>,
     pub decoration: DecorationMode,
     pub parent_surface: Option<u32>,
@@ -137,7 +139,13 @@ pub fn surface_pixels<F: FnOnce(&[u32], u32, u32)>(conn_id: u64, surface_id: u32
         for (row,line) in e.pixels.chunks_exact(e.width.max(1) as usize).enumerate(){
             let y=popup.y as i64+row as i64;if y<0||y>=entry.height as i64{continue}
             let dst=y as usize*entry.width as usize+start;
-            pixels[dst..dst+count].copy_from_slice(&line[skip..skip+count]);
+            if !e.has_alpha {
+                pixels[dst..dst+count].copy_from_slice(&line[skip..skip+count]);
+            } else {
+                for i in 0..count {
+                    pixels[dst + i] = blend_src_over(pixels[dst + i], line[skip + i]);
+                }
+            }
         }
     }
     f(&pixels, entry.width, entry.height);
@@ -177,6 +185,14 @@ pub fn surface_parent(conn_id: u64, surface_id: u32) -> Option<u32> {
         .lock()
         .get(&(conn_id, surface_id))
         .and_then(|e| e.parent_surface)
+}
+
+/// Query whether a committed Wayland surface carries per-pixel alpha (`ARGB8888`).
+pub fn surface_has_alpha(conn_id: u64, surface_id: u32) -> bool {
+    WAYLAND_SURFACES
+        .lock()
+        .get(&(conn_id, surface_id))
+        .is_some_and(|e| e.has_alpha)
 }
 
 /// Request a compositor-driven `xdg_toplevel::configure` + `xdg_surface::configure` round-trip.
@@ -260,9 +276,6 @@ const GLOBAL_XDG_DECORATION: u32 = 5;
 const WL_SEAT_CAP_POINTER: u32 = 1;
 const WL_SEAT_CAP_KEYBOARD: u32 = 2;
 
-const WL_SHM_FORMAT_ARGB8888: u32 = 0;
-const WL_SHM_FORMAT_XRGB8888: u32 = 1;
-
 const WL_DISPLAY_ID: u32 = 1;
 const WL_DISPLAY_ERR_INVALID_OBJECT: u32 = 0;
 const WL_DISPLAY_ERR_INVALID_METHOD: u32 = 1;
@@ -339,6 +352,33 @@ impl WaylandState {
         let s = self.next_serial;
         self.next_serial = self.next_serial.wrapping_add(1).max(1);
         s
+    }
+
+    fn dismiss_child_popups(&mut self, parent_surface: u32, out: &mut Vec<u8>) {
+        let mut stale: Vec<(u32, u32)> = Vec::new();
+        for (&wire_id, obj) in &self.wire_objs {
+            if let WireObject::XdgPopup(pop) = *obj {
+                if pop.parent == parent_surface || pop.surface == parent_surface {
+                    stale.push((wire_id, pop.surface));
+                }
+            }
+        }
+        if stale.is_empty() {
+            return;
+        }
+        let mut map = WAYLAND_SURFACES.lock();
+        let mut removed_any = false;
+        for (role_id, pop_surf) in stale {
+            self.wire_objs.remove(&role_id);
+            push_msg(out, role_id, 1, &[]); // xdg_popup::popup_done
+            emit_delete_id(out, role_id);
+            if map.remove(&(self.conn_id, pop_surf)).is_some() {
+                removed_any = true;
+            }
+        }
+        if removed_any {
+            bump_generation();
+        }
     }
 
     fn handle_packet(&mut self, obj_id: u32, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
@@ -584,6 +624,13 @@ impl WaylandState {
             0 => {
                 // wl_surface::destroy()
                 self.wire_objs.remove(&obj_id);
+                if self.pointer_focus == Some(obj_id) {
+                    self.pointer_focus = None;
+                }
+                if self.keyboard_focus == Some(obj_id) {
+                    self.keyboard_focus = None;
+                }
+                self.dismiss_child_popups(obj_id, out);
                 if let Some(buf) = self.server.destroy_surface(surf_id) {
                     emit_buffer_release(out, buf.0);
                 }
@@ -684,6 +731,7 @@ impl WaylandState {
                                         width: buf.width,
                                         height: buf.height,
                                         pixels,
+                                        has_alpha: shm_format_has_alpha(buf.format),
                                         damage,
                                         decoration,
                                         parent_surface,
@@ -693,8 +741,11 @@ impl WaylandState {
                             }
                         }
                     }
-                } else if WAYLAND_SURFACES.lock().remove(&(self.conn_id, obj_id)).is_some() {
-                    bump_generation();
+                } else {
+                    self.dismiss_child_popups(obj_id, out);
+                    if WAYLAND_SURFACES.lock().remove(&(self.conn_id, obj_id)).is_some() {
+                        bump_generation();
+                    }
                 }
 
                 if let Some(prev) = released_buf {
@@ -837,14 +888,8 @@ impl WaylandState {
             0 => {
                 // xdg_toplevel::destroy()
                 self.wire_objs.remove(&obj_id);
-                self.server.objects.remove(&wl_id);
-                for other in self.server.toplevels.values_mut() {
-                    if other.parent == Some(wl_id) {
-                        other.parent = None;
-                        other.modal = false;
-                    }
-                }
-                if let Some(tl) = self.server.toplevels.remove(&wl_id) {
+                if let Some(tl) = self.server.destroy_toplevel(wl_id) {
+                    self.dismiss_child_popups(tl.surface_id.0, out);
                     if WAYLAND_SURFACES
                         .lock()
                         .remove(&(self.conn_id, tl.surface_id.0))
@@ -1344,6 +1389,21 @@ impl Drop for WaylandConn {
             bump_generation();
         }
     }
+}
+
+fn blend_src_over(dst: u32, src: u32) -> u32 {
+    let a = (src >> 24) & 0xFF;
+    if a == 0xFF {
+        return src;
+    }
+    if a == 0 {
+        return dst;
+    }
+    let inv = 255 - a;
+    let r = (((src >> 16) & 0xFF) * a + ((dst >> 16) & 0xFF) * inv + 127) / 255;
+    let g = (((src >> 8) & 0xFF) * a + ((dst >> 8) & 0xFF) * inv + 127) / 255;
+    let b = ((src & 0xFF) * a + (dst & 0xFF) * inv + 127) / 255;
+    0xFF00_0000 | (r << 16) | (g << 8) | b
 }
 
 fn read_shm_pixels(h: &Handle, buf: &hkos_kernel::wayland::WlBuffer) -> Option<Vec<u32>> {
