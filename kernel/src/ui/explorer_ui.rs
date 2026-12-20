@@ -74,7 +74,7 @@ impl ExplorerHost {
             properties: None,
             disk_mgr: hkos_kernel::installer_ui::DiskManagerModel::new(Vec::new()),
             last_recycled: None,
-            status_note: String::from("Ctrl+N: Folder | F5: Copy | Del: Trash | Ctrl+Z: Restore | F6: Preview | F1: Disks"),
+            status_note: String::from("P: Props | F1: Disks | F4: Queue | F5: Copy | F6: Preview | Del: Trash | R: Restore"),
         }
     }
 
@@ -131,8 +131,85 @@ impl ExplorerHost {
         ));
     }
 
+    pub fn toggle_properties(&mut self, full_path: &str, is_dir: bool) {
+        self.show_disks = false;
+        self.show_properties = !self.show_properties;
+        if self.show_properties {
+            self.load_properties(full_path, is_dir);
+            if let Some(prop) = &self.properties {
+                let has_sha = prop.single_item.as_ref().is_some_and(|i| i.sha256_hex.is_some());
+                self.status_note = format!(
+                    "Properties: {} ({} warnings)",
+                    full_path,
+                    prop.metadata_warnings.len()
+                );
+                crate::kprintln!(
+                    "HKOS_EXPLORER_PROPERTIES visible=true path={} items={} sha256={} warnings={}",
+                    full_path,
+                    prop.item_count,
+                    has_sha,
+                    prop.metadata_warnings.len()
+                );
+            }
+        } else {
+            self.status_note = String::from("Properties panel closed");
+            crate::kprintln!("HKOS_EXPLORER_PROPERTIES visible=false");
+        }
+    }
+
+    pub fn toggle_disks(&mut self) {
+        self.show_disks = !self.show_disks;
+        if self.show_disks {
+            self.show_properties = false;
+            self.show_preview = false;
+            let drives = crate::fs::foreign::drives();
+            let mut managed = Vec::new();
+            for (idx, d) in drives.iter().enumerate() {
+                let part = hkos_kernel::installer_ui::DiskPartitionInfo {
+                    index: d.vol.part as u32,
+                    name: d.letter.map(|c| format!("{}:", c)).unwrap_or_else(|| format!("vol-{}", idx)),
+                    fs_label: d.vol.fs.clone(),
+                    first_lba: 0,
+                    sectors: d.vol.sectors,
+                    mount_path: d.vol.path.clone(),
+                    writable: d.vol.writable,
+                };
+                managed.push(hkos_kernel::installer_ui::ManagedDisk {
+                    disk_index: idx,
+                    serial: format!("hkos-vol-{}", idx),
+                    capacity_bytes: d.vol.sectors.saturating_mul(512),
+                    generation: 1,
+                    table: hkos_kernel::installer_ui::PartitionTableKind::Gpt,
+                    live_medium: d.vol.disk == usize::MAX,
+                    disposable_confirmed: false,
+                    partitions: vec![part],
+                });
+            }
+            self.disk_mgr.set_disks(managed);
+            self.status_note = format!("Disk Manager: {} volumes inspected (read-only)", drives.len());
+            crate::kprintln!(
+                "HKOS_EXPLORER_DISKS visible=true drives={} managed_disks={}",
+                drives.len(),
+                self.disk_mgr.disks().len()
+            );
+        } else {
+            self.status_note = String::from("Disk Manager closed");
+            crate::kprintln!("HKOS_EXPLORER_DISKS visible=false");
+        }
+    }
+
+    pub fn toggle_transfers(&mut self) {
+        self.show_transfers = !self.show_transfers;
+        crate::kprintln!(
+            "HKOS_EXPLORER_TRANSFERS visible={} jobs={}",
+            self.show_transfers,
+            self.transfers.jobs().len()
+        );
+    }
+
     pub fn load_preview(&mut self, full_path: &str, is_dir: bool) {
         self.preview_title = String::from(full_path.rsplit('/').next().unwrap_or(full_path));
+        crate::kprintln!("HKOS_EXPLORER_PREVIEW path={} is_dir={} title={}", full_path, is_dir, self.preview_title);
         if is_dir {
             self.preview_body = format!("Directory: {}\nUse double-click or Enter to open.", full_path);
             return;

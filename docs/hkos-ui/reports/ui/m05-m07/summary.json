@@ -1,0 +1,108 @@
+﻿{
+    "suite":  "m05-m07-live-ui",
+    "status":  "PASS",
+    "profile":  "release",
+    "desktop_resolution":  "1280x800",
+    "guest_provenance_ok":  true,
+    "tickets_exercised":  [
+                              "HKUX-05-05",
+                              "HKUX-05-06",
+                              "HKUX-05-07",
+                              "HKUX-05-10",
+                              "HKUX-05-12",
+                              "HKUX-05-15",
+                              "HKUX-06-10",
+                              "HKUX-06-12",
+                              "HKUX-06-14",
+                              "HKUX-06-16",
+                              "HKUX-07-01",
+                              "HKUX-07-02",
+                              "HKUX-07-03",
+                              "HKUX-07-04",
+                              "HKUX-07-05",
+                              "HKUX-07-06",
+                              "HKUX-07-07",
+                              "HKUX-07-08",
+                              "HKUX-07-09",
+                              "HKUX-07-10"
+                          ],
+    "checks":  {
+                   "m05_mkdir":  true,
+                   "m05_persona":  true,
+                   "m05_transfers":  true,
+                   "m05_properties":  true,
+                   "m05_disks":  true,
+                   "m06_screen_reader":  true,
+                   "m06_high_contrast":  true,
+                   "m06_per_app":  true,
+                   "m06_osk_visible":  true,
+                   "m06_osk_key_routed":  true,
+                   "m06_emergency_reset":  true,
+                   "m07_index":  true,
+                   "m07_exclusion":  true,
+                   "m07_tab1":  true,
+                   "m07_folder_created":  true,
+                   "m07_org_plan":  true,
+                   "m07_org_confirmed":  true,
+                   "m07_tab2":  true,
+                   "m07_tab3":  true,
+                   "m07_clipboard_pin":  true,
+                   "m07_clipboard_paste":  true,
+                   "m07_tab4":  true,
+                   "m07_groups":  true,
+                   "m07_timemachine_capture":  true,
+                   "m07_timemachine_preview":  true,
+                   "m07_timemachine_applied":  true
+               },
+    "failed_checks":  [
+
+                      ],
+    "screenshots":  [
+                        {
+                            "name":  "m05-explorer-properties",
+                            "path":  "docs/hkos-ui/reports/ui/m05-m07/screenshots/m05-explorer-properties.png",
+                            "dimensions":  "1280x800"
+                        },
+                        {
+                            "name":  "m05-disk-manager",
+                            "path":  "docs/hkos-ui/reports/ui/m05-m07/screenshots/m05-disk-manager.png",
+                            "dimensions":  "1280x800"
+                        },
+                        {
+                            "name":  "m06-a11y-perapp-osk",
+                            "path":  "docs/hkos-ui/reports/ui/m05-m07/screenshots/m06-a11y-perapp-osk.png",
+                            "dimensions":  "1280x800"
+                        },
+                        {
+                            "name":  "m06-a11y-emergency-reset",
+                            "path":  "docs/hkos-ui/reports/ui/m05-m07/screenshots/m06-a11y-emergency-reset.png",
+                            "dimensions":  "1280x800"
+                        },
+                        {
+                            "name":  "m07-smart-tab0-search",
+                            "path":  "docs/hkos-ui/reports/ui/m05-m07/screenshots/m07-smart-tab0-search.png",
+                            "dimensions":  "1280x800"
+                        },
+                        {
+                            "name":  "m07-smart-tab1-folders-org",
+                            "path":  "docs/hkos-ui/reports/ui/m05-m07/screenshots/m07-smart-tab1-folders-org.png",
+                            "dimensions":  "1280x800"
+                        },
+                        {
+                            "name":  "m07-smart-tab2-graph-versions",
+                            "path":  "docs/hkos-ui/reports/ui/m05-m07/screenshots/m07-smart-tab2-graph-versions.png",
+                            "dimensions":  "1280x800"
+                        },
+                        {
+                            "name":  "m07-smart-tab3-clipboard",
+                            "path":  "docs/hkos-ui/reports/ui/m05-m07/screenshots/m07-smart-tab3-clipboard.png",
+                            "dimensions":  "1280x800"
+                        },
+                        {
+                            "name":  "m07-smart-tab4-timemachine",
+                            "path":  "docs/hkos-ui/reports/ui/m05-m07/screenshots/m07-smart-tab4-timemachine.png",
+                            "dimensions":  "1280x800"
+                        }
+                    ],
+    "timestamp_utc":  "2026-12-20T07:27:54.2893274Z"
+}

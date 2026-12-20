@@ -2137,7 +2137,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if matches!(self.windows[top].kind, Kind::Files { .. }) {
             let uid = session_uid();
             match ev.key {
-                Key::F(1) => { self.explorer_ui.show_disks = !self.explorer_ui.show_disks; self.dirty = true; return; }
+                Key::F(1) => { self.explorer_ui.toggle_disks(); self.dirty = true; return; }
                 Key::F(2) => { self.explorer_ui.cycle_persona(); self.dirty = true; return; }
                 Key::F(3) => {
                     let sec = session_documents(uid);
@@ -2147,7 +2147,19 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                     self.dirty = true;
                     return;
                 }
-                Key::F(4) => { self.explorer_ui.show_transfers = !self.explorer_ui.show_transfers; self.dirty = true; return; }
+                Key::F(4) => { self.explorer_ui.toggle_transfers(); self.dirty = true; return; }
+                Key::Char(b'p' | b'P') if !ev.ctrl => {
+                    let (full, is_dir) = if let Kind::Files { path, entries, selected } = &self.windows[top].kind {
+                        if *selected > 0 {
+                            if let Some((nm, dir, _)) = entries.get(*selected - 1) {
+                                (if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) }, *dir)
+                            } else { (path.clone(), true) }
+                        } else { (path.clone(), true) }
+                    } else { (String::from("/"), true) };
+                    self.explorer_ui.toggle_properties(&full, is_dir);
+                    self.dirty = true;
+                    return;
+                }
                 Key::F(6) => {
                     self.explorer_ui.show_disks = false;
                     self.explorer_ui.show_preview = !self.explorer_ui.show_preview;
@@ -2335,18 +2347,20 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 match ev.key {
                     Key::Down | Key::Right => {
                         *selected = (*selected + 1).min(n - 1);
-                        if self.explorer_ui.show_preview && *selected > 0 {
+                        if *selected > 0 && (self.explorer_ui.show_preview || self.explorer_ui.show_properties) {
                             let (nm, dir, _) = &entries[*selected - 1];
                             let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
-                            self.explorer_ui.load_preview(&full, *dir);
+                            if self.explorer_ui.show_preview { self.explorer_ui.load_preview(&full, *dir); }
+                            if self.explorer_ui.show_properties { self.explorer_ui.load_properties(&full, *dir); }
                         }
                     }
                     Key::Up | Key::Left => {
                         *selected = selected.saturating_sub(1);
-                        if self.explorer_ui.show_preview && *selected > 0 {
+                        if *selected > 0 && (self.explorer_ui.show_preview || self.explorer_ui.show_properties) {
                             let (nm, dir, _) = &entries[*selected - 1];
                             let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
-                            self.explorer_ui.load_preview(&full, *dir);
+                            if self.explorer_ui.show_preview { self.explorer_ui.load_preview(&full, *dir); }
+                            if self.explorer_ui.show_properties { self.explorer_ui.load_properties(&full, *dir); }
                         }
                     }
                     Key::Home => *selected = 0, Key::End => *selected = n - 1,

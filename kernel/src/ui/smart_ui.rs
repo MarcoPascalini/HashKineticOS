@@ -253,6 +253,12 @@ impl SmartHost {
                     "Preview #{}: {} mapped, {} missing docs, {} foreign-RAM notes",
                     cid, plan.mapped_windows.len(), plan.missing_documents.len(), plan.unsupported_memory_notes.len()
                 );
+                crate::kprintln!(
+                    "HKOS_TIMEMACHINE_PREVIEW id={} mapped={} missing={}",
+                    cid,
+                    plan.mapped_windows.len(),
+                    plan.missing_documents.len()
+                );
                 self.restore_preview = Some(plan);
             }
             Err(e) => self.status = format!("Restore preview error: {:?}", e),
@@ -268,6 +274,11 @@ impl SmartHost {
             .map(|(d, _, r)| (d.title.clone(), r.x, r.y, r.width as i32, r.height as i32))
             .collect();
         self.status = format!("Applied Time Machine #{} layout ({} windows)", plan.checkpoint_id, self.pending_restore_rects.len());
+        crate::kprintln!(
+            "HKOS_TIMEMACHINE_APPLIED id={} windows={}",
+            plan.checkpoint_id,
+            self.pending_restore_rects.len()
+        );
     }
 
     fn toggle_exclusion(&mut self, uid: u32) {
@@ -281,6 +292,11 @@ impl SmartHost {
         }
         self.excl_idx = (self.excl_idx + 1) % EXTRA_EXCLUSIONS.len();
         self.run_search(uid);
+        crate::kprintln!(
+            "HKOS_SMART_EXCLUSION target={} count={}",
+            target,
+            self.index.exclusions().len()
+        );
     }
 
     fn propose_org_plan(&mut self, uid: u32, home: &str) {
@@ -290,6 +306,7 @@ impl SmartHost {
         match OrganizerAndDedup::propose_by_type(id, &self.index, uid, &root) {
             Ok(plan) => {
                 self.status = format!("Dry-run plan #{}: {} actions (awaiting Confirm/Cancel)", id, plan.actions.len());
+                crate::kprintln!("HKOS_SMART_ORG_PLAN id={} actions={}", id, plan.actions.len());
                 self.org_plan = Some(plan);
             }
             Err(e) => self.status = format!("Organizer dry-run failed: {:?}", e),
@@ -306,6 +323,7 @@ impl SmartHost {
             Ok(actions) => {
                 let undo = OrganizerAndDedup::undo_moves(plan);
                 self.status = format!("Approved plan #{}: {} steps ({} reversible undo moves)", plan.plan_id, actions.len(), undo.len());
+                crate::kprintln!("HKOS_SMART_ORG_CONFIRMED id={} steps={} undo={}", plan.plan_id, actions.len(), undo.len());
             }
             Err(e) => self.status = format!("Plan execution error: {:?}", e),
         }
@@ -326,6 +344,7 @@ impl SmartHost {
                 Ok(_) => self.status = format!("Restored v{} to alternate path {}", latest.version_id, dest),
                 Err(_) => self.status = format!("Planned restore v{} -> {} (read-only VFS)", latest.version_id, dest),
             }
+            crate::kprintln!("HKOS_SMART_VERSION_RESTORE path={} version={} dest={}", path, latest.version_id, dest);
         }
     }
 
@@ -485,6 +504,17 @@ impl SmartHost {
             Key::Tab => {
                 self.tab = (self.tab + 1) % 5;
                 if self.tab == 4 { self.refresh_workspace_tools(reg); }
+                crate::kprintln!("HKOS_SMART_TAB tab={}", self.tab);
+            }
+            Key::F(2) if self.tab == 0 => self.toggle_exclusion(uid),
+            Key::F(2) if self.tab == 3 => {
+                let clips = self.clip_history.search(uid, &self.query, crate::time::uptime_ms()).unwrap_or_default();
+                if let Some(it) = clips.get(self.selected_clip) {
+                    let next_pin = !it.pinned;
+                    let _ = self.clip_history.pin(uid, it.id, next_pin);
+                    self.status = format!("Clipboard #{} {}", it.id, if next_pin { "pinned" } else { "unpinned" });
+                    crate::kprintln!("HKOS_SMART_CLIPBOARD action=pin id={} pinned={}", it.id, next_pin);
+                }
             }
             Key::F(5) => self.refresh_from_vfs(uid, home),
             Key::Up => match self.tab {
@@ -511,10 +541,33 @@ impl SmartHost {
                 if let Some(hit) = self.last_hits.get(self.selected_hit) {
                     self.pending_open_path = Some(hit.path.clone());
                     self.status = format!("Opening {} ({:?})", hit.path, hit.provenance);
+                    crate::kprintln!("HKOS_SMART_OPEN path={} hits={}", hit.path, self.last_hits.len());
                 }
             }
+            Key::Enter if self.tab == 3 => {
+                let clips = self.clip_history.search(uid, &self.query, crate::time::uptime_ms()).unwrap_or_default();
+                if let Some(it) = clips.get(self.selected_clip) {
+                    let text = String::from_utf8_lossy(&it.payload).into_owned();
+                    self.pending_paste = Some(text);
+                    self.status = format!("Copied clipboard #{} to active clipboard", it.id);
+                    crate::kprintln!("HKOS_SMART_CLIPBOARD action=paste id={}", it.id);
+                }
+            }
+            Key::Char(b'n' | b'N') if self.tab == 1 => {
+                let id = self.folders.create("Recent Rust (.rs)", SearchFilter { file_type: Some(String::from("rs")), ..SearchFilter::default() }, true);
+                self.status = format!("Created virtual Smart Folder #{} (source files untouched)", id);
+                crate::kprintln!("HKOS_SMART_FOLDER_CREATED id={} count={}", id, self.folders.list().len());
+            }
+            Key::Char(b'd' | b'D') if self.tab == 1 => self.propose_org_plan(uid, home),
+            Key::Char(b'a' | b'A') if self.tab == 1 => self.confirm_org_plan(),
             Key::Char(b'c' | b'C') if self.tab == 4 => self.capture_checkpoint(reg),
             Key::Char(b'p' | b'P') if self.tab == 4 => self.preview_restore_selected(1280, 800),
+            Key::Char(b'a' | b'A') if self.tab == 4 => self.apply_restore_preview(),
+            Key::Char(b'g' | b'G') if self.tab == 4 => {
+                self.refresh_workspace_tools(reg);
+                self.status = format!("Proposed {} semantic groups & {} recall hits", self.proposed_groups.len(), self.recall_hits.len());
+                crate::kprintln!("HKOS_SMART_GROUPS groups={} recall={}", self.proposed_groups.len(), self.recall_hits.len());
+            }
             Key::Char(b'r' | b'R') if self.tab == 2 => self.restore_selected_version_alt(uid),
             Key::Backspace if self.tab == 0 || self.tab == 3 => {
                 self.query.pop();

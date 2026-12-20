@@ -96,6 +96,7 @@ impl A11yHost {
                 self.visual.high_contrast = !self.visual.high_contrast;
                 hc = Some(self.visual.high_contrast);
                 self.last_spoken = format!("High Contrast: {}", if self.visual.high_contrast { "On" } else { "Off" });
+                crate::kprintln!("HKOS_A11Y_HIGH_CONTRAST enabled={}", self.visual.high_contrast);
             }
             2 => {
                 let next = match self.visual.text_scale_permille {
@@ -145,6 +146,7 @@ impl A11yHost {
                 self.per_app_target = (self.per_app_target + 1) % PER_APP_TARGETS.len();
                 let (app_id, app_label) = PER_APP_TARGETS[self.per_app_target];
                 let eff = self.per_app.resolve(app_id, &self.visual);
+                crate::kprintln!("HKOS_A11Y_PER_APP_TARGET app={}", app_id);
                 self.last_spoken = format!(
                     "Per-App Target: {} (effective {}%, HC={}, RM={})",
                     app_label, eff.text_scale_permille / 10, eff.high_contrast, eff.reduced_motion
@@ -215,6 +217,9 @@ impl A11yHost {
             Key::Char(b'e') | Key::Char(b'E') => self.activate_row(10, screen_h),
             Key::Char(b'k') | Key::Char(b'K') => self.activate_row(5, screen_h),
             Key::Char(b's') | Key::Char(b'S') => self.activate_row(0, screen_h),
+            Key::Char(b'h') | Key::Char(b'H') => self.activate_row(1, screen_h),
+            Key::Char(b't') | Key::Char(b'T') => self.activate_row(8, screen_h),
+            Key::Char(b'p') | Key::Char(b'P') => self.activate_row(9, screen_h),
             _ => (None, None, None),
         }
     }
@@ -344,6 +349,9 @@ impl A11yHost {
                     }
                 }
             }
+        }
+        if let Some(ev) = emitted {
+            crate::kprintln!("HKOS_A11Y_OSK_KEY key={:?} typed_len={}", ev.key, self.osk_typed.len());
         }
         (true, emitted)
     }
