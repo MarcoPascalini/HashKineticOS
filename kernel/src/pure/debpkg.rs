@@ -186,4 +186,184 @@ mod tests {
         assert_eq!(parse_depends("libc6 (~> 1)"), None);
         assert_eq!(parse_depends("libc6 (>= 2.34"), None);
     }
+
+    #[test] fn hk_20_03_deb_transaction_provides_conflicts_phases_desktop_and_rollback() {
+        let mut tx = DebTransaction::new();
+        let libc = DebPackageSpec {
+            name: "libc6".into(),
+            version: "2.38-1".into(),
+            provides: alloc::vec!["c-runtime".into()],
+            depends: Vec::new(),
+            conflicts: Vec::new(),
+            breaks: Vec::new(),
+            desktop_entry: None,
+            triggers: Vec::new(),
+        };
+        assert_eq!(tx.install_or_upgrade(libc, None), Ok(()));
+
+        let app = DebPackageSpec {
+            name: "nano".into(),
+            version: "7.2-1".into(),
+            provides: alloc::vec!["editor".into()],
+            depends: alloc::vec![
+                ("libc6".into(), Some((Rel::Ge, "2.34".into()))),
+                ("c-runtime".into(), None),
+            ],
+            conflicts: Vec::new(),
+            breaks: Vec::new(),
+            desktop_entry: Some("/usr/share/applications/nano.desktop".into()),
+            triggers: alloc::vec!["update-desktop-database".into()],
+        };
+        // Script failure at PostInst atomically rolls back.
+        assert_eq!(tx.install_or_upgrade(app.clone(), Some(DebPhase::PostInst)), Err(DebTxError::ScriptFailed(DebPhase::PostInst)));
+        assert!(!tx.is_installed("nano"));
+        assert!(!tx.desktop_entries().contains_key("nano"));
+
+        // Clean install runs PreInst -> Unpack -> PostInst -> Trigger and registers desktop entry.
+        assert_eq!(tx.install_or_upgrade(app, None), Ok(()));
+        assert!(tx.is_installed("nano"));
+        assert_eq!(tx.desktop_entries().get("nano").map(String::as_str), Some("/usr/share/applications/nano.desktop"));
+
+        // Conflict against virtual Provides ("editor") is rejected.
+        let rival = DebPackageSpec {
+            name: "vim-tiny".into(),
+            version: "9.0-1".into(),
+            provides: Vec::new(),
+            depends: Vec::new(),
+            conflicts: alloc::vec!["editor".into()],
+            breaks: Vec::new(),
+            desktop_entry: None,
+            triggers: Vec::new(),
+        };
+        assert_eq!(tx.install_or_upgrade(rival, None), Err(DebTxError::Conflict("editor".into())));
+
+        // Removal runs PreRm -> PostRm and removes desktop entry.
+        assert_eq!(tx.remove("nano"), Ok(()));
+        assert!(!tx.is_installed("nano"));
+        assert!(tx.desktop_entries().is_empty());
+    }
+}
+
+// ============================================================================
+// HK-20-03: Transactional Debian Package Lifecycle
+// ============================================================================
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DebPhase { PreInst, Unpack, PostInst, Trigger, PreRm, PostRm }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DebTxError {
+    InvalidVersion,
+    Conflict(String),
+    Breaks(String),
+    MissingDep(String),
+    ScriptFailed(DebPhase),
+    NotInstalled,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DebPackageSpec {
+    pub name: String,
+    pub version: String,
+    pub provides: Vec<String>,
+    pub depends: Vec<(String, Option<(Rel, String)>)>,
+    pub conflicts: Vec<String>,
+    pub breaks: Vec<String>,
+    pub desktop_entry: Option<String>,
+    pub triggers: Vec<String>,
+}
+
+/// Isolated Debian package transaction engine with virtual Provides, Conflicts/Breaks,
+/// maintainer script phases, triggers, desktop entries, and atomic rollback (`HK-20-03`).
+#[derive(Clone, Debug, Default)]
+pub struct DebTransaction {
+    installed: alloc::collections::BTreeMap<String, DebPackageSpec>,
+    desktop_entries: alloc::collections::BTreeMap<String, String>,
+    phase_log: Vec<(String, DebPhase)>,
+}
+
+impl DebTransaction {
+    pub fn new() -> Self { Self::default() }
+    pub fn is_installed(&self, name: &str) -> bool { self.installed.contains_key(name) }
+    pub fn desktop_entries(&self) -> &alloc::collections::BTreeMap<String, String> { &self.desktop_entries }
+    pub fn phase_log(&self) -> &[(String, DebPhase)] { &self.phase_log }
+
+    fn has_target(&self, name: &str, ignore: &str) -> bool {
+        self.installed.values().any(|p| p.name != ignore && (p.name == name || p.provides.iter().any(|v| v == name)))
+    }
+
+    pub fn install_or_upgrade(
+        &mut self,
+        spec: DebPackageSpec,
+        fail_at_phase: Option<DebPhase>,
+    ) -> Result<(), DebTxError> {
+        if compare(&spec.version, &spec.version).is_none() {
+            return Err(DebTxError::InvalidVersion);
+        }
+        // Check Conflicts & Breaks both ways (including virtual Provides).
+        for c in &spec.conflicts {
+            if self.has_target(c, &spec.name) {
+                return Err(DebTxError::Conflict(c.clone()));
+            }
+        }
+        for b in &spec.breaks {
+            if self.has_target(b, &spec.name) {
+                return Err(DebTxError::Breaks(b.clone()));
+            }
+        }
+        for other in self.installed.values() {
+            if other.name == spec.name { continue; }
+            if other.conflicts.iter().any(|c| c == &spec.name || spec.provides.contains(c)) {
+                return Err(DebTxError::Conflict(other.name.clone()));
+            }
+            if other.breaks.iter().any(|b| b == &spec.name || spec.provides.contains(b)) {
+                return Err(DebTxError::Breaks(other.name.clone()));
+            }
+        }
+        // Check Depends against installed package versions or virtual Provides.
+        for (dep, constraint) in &spec.depends {
+            let ok = if let Some(inst) = self.installed.get(dep) {
+                constraint.as_ref().map_or(true, |c| satisfies(&inst.version, c))
+            } else {
+                constraint.is_none() && self.has_target(dep, &spec.name)
+            };
+            if !ok {
+                return Err(DebTxError::MissingDep(dep.clone()));
+            }
+        }
+
+        let snap_inst = self.installed.clone();
+        let snap_desk = self.desktop_entries.clone();
+        let snap_log = self.phase_log.clone();
+
+        let phases = [DebPhase::PreInst, DebPhase::Unpack, DebPhase::PostInst, DebPhase::Trigger];
+        for ph in phases {
+            if ph == DebPhase::Trigger && spec.triggers.is_empty() { continue; }
+            if fail_at_phase == Some(ph) {
+                self.installed = snap_inst;
+                self.desktop_entries = snap_desk;
+                self.phase_log = snap_log;
+                return Err(DebTxError::ScriptFailed(ph));
+            }
+            self.phase_log.push((spec.name.clone(), ph));
+            if ph == DebPhase::Unpack {
+                if let Some(ref de) = spec.desktop_entry {
+                    self.desktop_entries.insert(spec.name.clone(), de.clone());
+                }
+                self.installed.insert(spec.name.clone(), spec.clone());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn remove(&mut self, name: &str) -> Result<(), DebTxError> {
+        if !self.installed.contains_key(name) {
+            return Err(DebTxError::NotInstalled);
+        }
+        self.phase_log.push((String::from(name), DebPhase::PreRm));
+        self.installed.remove(name);
+        self.desktop_entries.remove(name);
+        self.phase_log.push((String::from(name), DebPhase::PostRm));
+        Ok(())
+    }
 }

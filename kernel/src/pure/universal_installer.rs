@@ -1020,4 +1020,198 @@ mod tests {
             }
         );
     }
+
+    #[test]
+    fn hk_20_02_win_setup_msi_exe_consent_deps_upgrade_uninstall_and_rollback() {
+        let mut tx = WinSetupTransaction::new();
+        tx.add_runtime("vcrt140");
+        tx.set_registry("HKLM\\Software\\Microsoft\\NET", "8.0");
+
+        let m1 = WinSetupManifest {
+            product_id: "acme-app".into(),
+            version: "1.0.0".into(),
+            format: WinSetupFormat::Msi,
+            requires_elevation: true,
+            requires_license_ack: true,
+            required_runtimes: vec!["vcrt140".into()],
+            required_reg_keys: vec!["HKLM\\Software\\Microsoft\\NET".into()],
+            files: vec![
+                ("C:\\Program Files\\Acme\\app.exe".into(), b"v1".to_vec()),
+                ("C:\\Program Files\\Acme\\readme.txt".into(), b"doc".to_vec()),
+            ],
+            reg_writes: vec![("HKLM\\Software\\Acme\\Version".into(), "1.0.0".into())],
+        };
+
+        // Elevation & license gates enforced.
+        assert_eq!(tx.execute(WinSetupOp::Install, &m1, WinSetupConsent { elevated: false, license_accepted: true }, None), Err(WinSetupError::ElevationRequired));
+        assert_eq!(tx.execute(WinSetupOp::Install, &m1, WinSetupConsent { elevated: true, license_accepted: false }, None), Err(WinSetupError::LicenseConsentRequired));
+
+        let ok_consent = WinSetupConsent { elevated: true, license_accepted: true };
+        // Missing runtime refused.
+        let mut missing_rt = m1.clone();
+        missing_rt.required_runtimes.push("dx11-redist".into());
+        assert_eq!(tx.execute(WinSetupOp::Install, &missing_rt, ok_consent, None), Err(WinSetupError::MissingRuntime("dx11-redist".into())));
+
+        // Interrupted install rolls back completely.
+        assert_eq!(tx.execute(WinSetupOp::Install, &m1, ok_consent, Some(1)), Err(WinSetupError::InterruptedRolledBack));
+        assert!(!tx.is_installed("acme-app"));
+        assert!(!tx.files.contains_key("C:\\Program Files\\Acme\\app.exe"));
+
+        // Clean install succeeds.
+        assert_eq!(tx.execute(WinSetupOp::Install, &m1, ok_consent, None), Ok(()));
+        assert_eq!(tx.installed_version("acme-app"), Some("1.0.0"));
+
+        // Interrupted upgrade rolls back to v1.0.0 cleanly.
+        let mut m2 = m1.clone();
+        m2.version = "2.0.0".into();
+        m2.format = WinSetupFormat::Exe;
+        m2.files[0].1 = b"v2".to_vec();
+        m2.reg_writes[0].1 = "2.0.0".into();
+        assert_eq!(tx.execute(WinSetupOp::Upgrade, &m2, ok_consent, Some(1)), Err(WinSetupError::InterruptedRolledBack));
+        assert_eq!(tx.installed_version("acme-app"), Some("1.0.0"));
+        assert_eq!(tx.files.get("C:\\Program Files\\Acme\\app.exe").map(Vec::as_slice), Some(b"v1".as_slice()));
+
+        // Clean upgrade -> v2.0.0, then uninstall cleans files & registry.
+        assert_eq!(tx.execute(WinSetupOp::Upgrade, &m2, ok_consent, None), Ok(()));
+        assert_eq!(tx.installed_version("acme-app"), Some("2.0.0"));
+        assert_eq!(tx.execute(WinSetupOp::Uninstall, &m2, ok_consent, None), Ok(()));
+        assert!(!tx.is_installed("acme-app"));
+        assert!(!tx.files.contains_key("C:\\Program Files\\Acme\\app.exe"));
+        assert!(!tx.registry.contains_key("HKLM\\Software\\Acme\\Version"));
+    }
+}
+
+// ============================================================================
+// HK-20-02: Windows MSI/EXE Setup Transaction & Rollback
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WinSetupFormat { Msi, Exe }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WinSetupOp { Install, Upgrade, Uninstall }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WinSetupConsent {
+    pub elevated: bool,
+    pub license_accepted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WinSetupError {
+    ElevationRequired,
+    LicenseConsentRequired,
+    MissingRuntime(String),
+    MissingRegistryKey(String),
+    AlreadyInstalled,
+    NotInstalled,
+    InterruptedRolledBack,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WinSetupManifest {
+    pub product_id: String,
+    pub version: String,
+    pub format: WinSetupFormat,
+    pub requires_elevation: bool,
+    pub requires_license_ack: bool,
+    pub required_runtimes: Vec<String>,
+    pub required_reg_keys: Vec<String>,
+    pub files: Vec<(String, Vec<u8>)>,
+    pub reg_writes: Vec<(String, String)>,
+}
+
+/// Transactional Windows MSI/EXE setup & removal engine with consent gates and full rollback (`HK-20-02`).
+#[derive(Debug, Default, Clone)]
+pub struct WinSetupTransaction {
+    products: BTreeMap<String, (String, Vec<String>, Vec<String>)>,
+    runtimes: alloc::collections::BTreeSet<String>,
+    pub files: BTreeMap<String, Vec<u8>>,
+    pub registry: BTreeMap<String, String>,
+}
+
+impl WinSetupTransaction {
+    pub fn new() -> Self { Self::default() }
+    pub fn add_runtime(&mut self, name: &str) { self.runtimes.insert(String::from(name)); }
+    pub fn set_registry(&mut self, k: &str, v: &str) { self.registry.insert(String::from(k), String::from(v)); }
+    pub fn is_installed(&self, id: &str) -> bool { self.products.contains_key(id) }
+    pub fn installed_version(&self, id: &str) -> Option<&str> { self.products.get(id).map(|p| p.0.as_str()) }
+
+    pub fn execute(
+        &mut self,
+        op: WinSetupOp,
+        m: &WinSetupManifest,
+        consent: WinSetupConsent,
+        fail_after_writes: Option<usize>,
+    ) -> Result<(), WinSetupError> {
+        if m.requires_elevation && !consent.elevated {
+            return Err(WinSetupError::ElevationRequired);
+        }
+        if matches!(op, WinSetupOp::Install | WinSetupOp::Upgrade) && m.requires_license_ack && !consent.license_accepted {
+            return Err(WinSetupError::LicenseConsentRequired);
+        }
+        match op {
+            WinSetupOp::Install => {
+                if self.products.contains_key(&m.product_id) {
+                    return Err(WinSetupError::AlreadyInstalled);
+                }
+            }
+            WinSetupOp::Upgrade | WinSetupOp::Uninstall => {
+                if !self.products.contains_key(&m.product_id) {
+                    return Err(WinSetupError::NotInstalled);
+                }
+            }
+        }
+        if matches!(op, WinSetupOp::Install | WinSetupOp::Upgrade) {
+            for rt in &m.required_runtimes {
+                if !self.runtimes.contains(rt) {
+                    return Err(WinSetupError::MissingRuntime(rt.clone()));
+                }
+            }
+            for rk in &m.required_reg_keys {
+                if !self.registry.contains_key(rk) {
+                    return Err(WinSetupError::MissingRegistryKey(rk.clone()));
+                }
+            }
+        }
+        let snap_products = self.products.clone();
+        let snap_files = self.files.clone();
+        let snap_reg = self.registry.clone();
+
+        if op == WinSetupOp::Uninstall {
+            if let Some((_, flist, rlist)) = self.products.remove(&m.product_id) {
+                for f in flist { self.files.remove(&f); }
+                for r in rlist { self.registry.remove(&r); }
+            }
+            return Ok(());
+        }
+
+        let mut writes = 0usize;
+        let mut flist = Vec::new();
+        for (p, data) in &m.files {
+            if fail_after_writes == Some(writes) {
+                self.products = snap_products;
+                self.files = snap_files;
+                self.registry = snap_reg;
+                return Err(WinSetupError::InterruptedRolledBack);
+            }
+            self.files.insert(p.clone(), data.clone());
+            flist.push(p.clone());
+            writes += 1;
+        }
+        let mut rlist = Vec::new();
+        for (k, v) in &m.reg_writes {
+            if fail_after_writes == Some(writes) {
+                self.products = snap_products;
+                self.files = snap_files;
+                self.registry = snap_reg;
+                return Err(WinSetupError::InterruptedRolledBack);
+            }
+            self.registry.insert(k.clone(), v.clone());
+            rlist.push(k.clone());
+            writes += 1;
+        }
+        self.products.insert(m.product_id.clone(), (m.version.clone(), flist, rlist));
+        Ok(())
+    }
 }
