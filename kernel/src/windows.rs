@@ -11388,12 +11388,10 @@ fn shell32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opti
 // end exports
 
 // exports:comdlg32
-fn comdlg32(_p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+fn comdlg32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     Some((|| -> Result<u64, i64> { match name {
-        "GetOpenFileNameA" | "GetOpenFileNameW" | "GetSaveFileNameA" | "GetSaveFileNameW" => {
-            let _ = a[0];
-            Ok(0)
-        }
+        "GetOpenFileNameA" | "GetOpenFileNameW" => crate::win_user::dialog::comdlg_open_save(p, a[0], false),
+        "GetSaveFileNameA" | "GetSaveFileNameW" => crate::win_user::dialog::comdlg_open_save(p, a[0], true),
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
