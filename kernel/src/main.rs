@@ -18,6 +18,7 @@ mod syscall;
 mod linux;
 mod linux_net;
 mod wayland_srv;
+mod x11_srv;
 mod linux_proc;
 mod linux_tty;
 mod windows;

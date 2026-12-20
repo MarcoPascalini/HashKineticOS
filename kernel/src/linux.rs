@@ -554,6 +554,16 @@ pub(crate) fn pipe_write(p: &Process, e: &PipeEnd, data: &[u8]) -> Result<u64, i
     Ok(done as u64)
 }
 
+/// Non-blocking kernel-side write into a pipe (used by compositor tasks without a user `Process`).
+pub(crate) fn pipe_try_write(e: &PipeEnd, data: &[u8]) -> usize {
+    if e.pipe.rclosed.load(Ordering::Acquire) { return 0; }
+    let mut b = e.pipe.buf.lock();
+    let room = PIPE_CAP.saturating_sub(b.len());
+    let n = room.min(data.len());
+    if n > 0 { b.extend(&data[..n]); drop(b); e.pipe.readers.wake_all(); }
+    n
+}
+
 fn prot_of(flags: u32) -> u8 { (if flags & 4 != 0 { PROT_R } else { 0 }) | (if flags & 2 != 0 { PROT_W } else { 0 }) | (if flags & 1 != 0 { PROT_X } else { 0 }) }
 
 /// Map every PT_LOAD of `img` at `bias` with exactly its own protection.

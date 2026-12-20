@@ -81,7 +81,7 @@ fn wait_input(ms: u64) {
 }
 
 #[derive(Clone, PartialEq)]
-enum Kind { Terminal, SysInfo, Installer, Settings { row: usize }, ControlGallery, Accessibility, SmartExplorer, Files { path: String, entries: Vec<(String, bool, usize)>, selected: usize }, ThisPc { selected: usize }, Text { body: String }, Updates { status: String, result: String }, Network { form: hkos_kernel::netcfg::Form }, Win32 { pid: u64, hwnd: u64 }, Wayland { conn_id: u64, surface_id: u32 }, TaskMgr { selected: u64, jobs: bool, job: Option<crate::process::DesktopJobToken>, confirm: Option<crate::process::DesktopJobToken> }, Programs, SupportUs, SoftwareHome, MediaPlayer }
+enum Kind { Terminal, SysInfo, Installer, Settings { row: usize }, ControlGallery, Accessibility, SmartExplorer, Files { path: String, entries: Vec<(String, bool, usize)>, selected: usize }, ThisPc { selected: usize }, Text { body: String }, Updates { status: String, result: String }, Network { form: hkos_kernel::netcfg::Form }, Win32 { pid: u64, hwnd: u64 }, Wayland { conn_id: u64, surface_id: u32 }, X11 { conn_id: u64, window_id: u32 }, TaskMgr { selected: u64, jobs: bool, job: Option<crate::process::DesktopJobToken>, confirm: Option<crate::process::DesktopJobToken> }, Programs, SupportUs, SoftwareHome, MediaPlayer }
 struct Window { id: u32, title: String, kind: Kind, x: i32, y: i32, w: i32, h: i32, minimized: bool, protected: bool, restore: Option<(i32, i32, i32, i32)>, born: u64, scroll: i32 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -229,7 +229,7 @@ struct Desktop {
     drag: Option<(u32, i32, i32)>,
     last_click: (u64, i32, i32), selected_icon: Option<Icon>, multi_icons: Vec<Icon>, marquee: Option<(i32,i32)>,
     snip: Option<R>, snip_anchor: Option<(i32,i32)>, capture_pending: Option<R>,
-    dirty: bool, cursor_at: (i32, i32), cursor_under: [u32; CUR_W * CUR_H], full_due: u64, console_gen: u64, win32_gen: u64, presented_win32: Option<(u64, u64)>, wayland_gen: u64, clock: String,
+    dirty: bool, cursor_at: (i32, i32), cursor_under: [u32; CUR_W * CUR_H], full_due: u64, console_gen: u64, win32_gen: u64, presented_win32: Option<(u64, u64)>, wayland_gen: u64, x11_gen: u64, clock: String,
     installer: Option<hkos_kernel::installer_ui::Wizard>,
     /// Kinetic Glass: sign-in screen (None once signed in), pre-blurred wallpaper, animation clocks.
     login: Option<super::login::Login>, backdrop: Vec<u32>, start_at: u64, hover_icon: Option<Icon>, can_lock: bool,
@@ -337,7 +337,7 @@ impl Desktop {
         crate::kprintln!("HKOS_WM_REGISTRY_OK");
         let mut d = Desktop { display: None, w: w as i32, h: h as i32, wallpaper: wp.buf, canvas: Canvas::new(w, h), windows: Vec::new(), next_id: 1, desks: hkos_kernel::workspaces::Desks::new(), desk_at: 0, super_alone: false, mouse_mods: 0, desk_names: ws::default_names(), overview: None, restoring: false,
             mx: w as i32 / 2, my: h as i32 / 2, buttons: 0, context: None, file_clipboard: None, extractions:Vec::new(), desktop_folder: String::new(), desktop_entries: Vec::new(), desktop_selected: None, file_drag: None, start_open: false, start_hover: None, start_query: String::new(), start_sel: 0, start_recent: Vec::new(), start_cat: 0, logo_brand: super::brand::logo(48), logo_orb: super::brand::logo(34), press: (0, 0, 0), drag: None,
-            last_click: (0, -100, -100), selected_icon: None, multi_icons: Vec::new(), marquee: None, snip: None, snip_anchor: None, capture_pending: None, dirty: true, cursor_at: (0, 0), cursor_under: [0; CUR_W * CUR_H], full_due: 0, console_gen: 0, win32_gen: 0, presented_win32: None, wayland_gen: 0, clock: String::new(), installer: None,
+            last_click: (0, -100, -100), selected_icon: None, multi_icons: Vec::new(), marquee: None, snip: None, snip_anchor: None, capture_pending: None, dirty: true, cursor_at: (0, 0), cursor_under: [0; CUR_W * CUR_H], full_due: 0, console_gen: 0, win32_gen: 0, presented_win32: None, wayland_gen: 0, x11_gen: 0, clock: String::new(), installer: None,
             login: Some(login), backdrop: bk.buf, start_at: 0, hover_icon: None, can_lock,
             hub_focus:0, frame_pressure:0, smart_hub_open: false, smart_hub: hkos_kernel::smart_hub::SmartHub::new(), smart_hub_query: String::new(),
             notif_open: false, notif_center, software_store, store_query: String::new(),
@@ -372,6 +372,7 @@ impl Desktop {
             Kind::Network { .. } => ("My Network".to_string(), 720, 670),
             Kind::Win32 { .. } => ("Windows program".to_string(), 644, 420 + TITLE_H + 8),
             Kind::Wayland { .. } => ("Wayland App".to_string(), 644, 420 + TITLE_H + 8),
+            Kind::X11 { .. } => ("X11 App".to_string(), 644, 420 + TITLE_H + 8),
             Kind::TaskMgr { .. } => ("Task Manager".to_string(), 640, 480),
             Kind::Programs => ("Add/Remove Programs".to_string(), 780, 640),
             Kind::SupportUs => ("Support Us".to_string(), 620, 440),
@@ -401,6 +402,7 @@ impl Desktop {
             Kind::Network { .. } => ("My Network".to_string(), 720, 670),
             Kind::Win32 { .. } => ("Windows program".to_string(), 644, 420 + TITLE_H + 8),
             Kind::Wayland { .. } => ("Wayland App".to_string(), 644, 420 + TITLE_H + 8),
+            Kind::X11 { .. } => ("X11 App".to_string(), 644, 420 + TITLE_H + 8),
             Kind::TaskMgr { .. } => ("Task Manager".to_string(), 640, 480),
             Kind::Programs => ("Add/Remove Programs".to_string(), 780, 640),
             Kind::SupportUs => ("Support Us".to_string(), 620, 440),
@@ -476,6 +478,7 @@ impl Desktop {
                     if crate::win_user::is_pe32(*pid, *hwnd) { WindowAbi::Pe32 } else { WindowAbi::Pe32Plus },
                 ),
                 Kind::Wayland { .. } => ("wayland.app", WindowAbi::Elf64),
+                Kind::X11 { .. } => ("x11.app", WindowAbi::Elf64),
                 _ => ("hkos.app", WindowAbi::Native),
             };
             (w.id, app_id, w.title.clone(), abi, w.x, w.y, w.w, w.h, w.minimized, desk)
@@ -531,6 +534,13 @@ impl Desktop {
         if let Some(Kind::Win32 { pid, hwnd }) = self.windows.iter().find(|w| w.id == id).map(|w| w.kind.clone()) { crate::win_user::close(pid, hwnd); return; }
         if let Some(Kind::Wayland { conn_id, surface_id }) = self.windows.iter().find(|w| w.id == id).map(|w| w.kind.clone()) {
             crate::wayland_srv::close_surface(conn_id, surface_id);
+            self.windows.retain(|w| w.id != id);
+            self.dirty = true;
+            self.save_layout();
+            return;
+        }
+        if let Some(Kind::X11 { conn_id, window_id }) = self.windows.iter().find(|w| w.id == id).map(|w| w.kind.clone()) {
+            crate::x11_srv::close_surface(conn_id, window_id);
             self.windows.retain(|w| w.id != id);
             self.dirty = true;
             self.save_layout();
@@ -613,6 +623,50 @@ impl Desktop {
                 continue;
             }
             self.open(Kind::Wayland { conn_id: s.conn_id, surface_id: s.surface_id });
+            if let Some(w) = self.windows.last_mut() {
+                w.title = title;
+                w.w = target_w;
+                w.h = target_h;
+                w.x = ((self.w - target_w) / 2).max(0);
+                w.y = ((self.h - TASKBAR_H - target_h) / 2).max(0);
+            }
+        }
+        if self.windows.len() != before {
+            self.dirty = true;
+        }
+    }
+
+    /// Mirrors mapped X11 client windows into native desktop windows (open, retitle, resize, close).
+    fn sync_x11(&mut self) {
+        let list = crate::x11_srv::snapshot_surfaces();
+        let before = self.windows.len();
+        self.windows.retain(|w| match w.kind {
+            Kind::X11 { conn_id, window_id } => {
+                list.iter().any(|s| s.conn_id == conn_id && s.window_id == window_id)
+            }
+            _ => true,
+        });
+        for s in list {
+            let title = if !s.title.is_empty() {
+                s.title.clone()
+            } else {
+                format!("X11 Window #{}", s.window_id)
+            };
+            let target_w = (s.width as i32 + 4).clamp(160, (self.w - 40).max(160));
+            let target_h = (s.height as i32 + TITLE_H + 8).clamp(120, (self.h - TASKBAR_H - 40).max(120));
+            if let Some(w) = self.windows.iter_mut().find(|w| w.kind == Kind::X11 { conn_id: s.conn_id, window_id: s.window_id }) {
+                if w.title != title {
+                    w.title = title;
+                    self.dirty = true;
+                }
+                if w.restore.is_none() && (w.w != target_w || w.h != target_h) {
+                    w.w = target_w;
+                    w.h = target_h;
+                    self.dirty = true;
+                }
+                continue;
+            }
+            self.open(Kind::X11 { conn_id: s.conn_id, window_id: s.window_id });
             if let Some(w) = self.windows.last_mut() {
                 w.title = title;
                 w.w = target_w;
@@ -1145,6 +1199,10 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             if let Kind::Wayland { conn_id, surface_id } = w.kind {
                 crate::wayland_srv::send_pointer_motion(conn_id, surface_id, rx - 2, ry - TITLE_H);
                 crate::wayland_srv::send_pointer_button(conn_id, surface_id, 0x110, true);
+                return;
+            }
+            if let Kind::X11 { conn_id, window_id } = w.kind {
+                crate::x11_srv::send_pointer_button(conn_id, window_id, 1, true, rx - 2, ry - TITLE_H);
                 return;
             }
             if let Kind::Network { form } = &mut w.kind {
@@ -1798,6 +1856,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let abi = match win.kind {
                 Kind::Win32 { .. } => ClientAbi::Win32,
                 Kind::Wayland { .. } => ClientAbi::LinuxWayland,
+                Kind::X11 { .. } => ClientAbi::LinuxX11,
                 _ => ClientAbi::Native,
             };
             surfaces.push(CaptureSurfaceRect {
@@ -2101,6 +2160,12 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if let Kind::Wayland { conn_id, surface_id } = self.windows[top].kind {
             if let Some(sc) = wayland_evdev_key(ev.key) {
                 crate::wayland_srv::send_key(conn_id, surface_id, sc, true);
+            }
+            return;
+        }
+        if let Kind::X11 { conn_id, window_id } = self.windows[top].kind {
+            if let Some(sc) = wayland_evdev_key(ev.key) {
+                crate::x11_srv::send_key(conn_id, window_id, sc, true);
             }
             return;
         }
@@ -3365,6 +3430,18 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
                 }
             });
         }
+        Kind::X11 { conn_id, window_id } => {
+            crate::x11_srv::surface_pixels(*conn_id, *window_id, |px, pw, ph| {
+                let max_w = iw.max(0).min(pw as i32);
+                let max_h = (ih - 6).max(0).min(ph as i32);
+                for y in 0..max_h {
+                    let row_off = (y as usize) * (pw as usize);
+                    for x in 0..max_w {
+                        c.put(ix + x, iy + y, px[row_off + x as usize] & 0x00FF_FFFF);
+                    }
+                }
+            });
+        }
         Kind::Files { path, entries, selected } => {
             c.fill_rounded(ix + 8, iy + 6, iw - 16, 28, [8; 4], pal.control_bg(), inner_a); c.stroke_rounded(ix + 8, iy + 6, iw - 16, 28, 8, 1, pal.border(false), 255);
             // Breadcrumb path.
@@ -3615,7 +3692,7 @@ fn app_glyph(c: &mut Canvas, a: App, cx: i32, cy: i32, _s: i32) {
     }
 }
 fn window_glyph(c: &mut Canvas, k: &Kind, cx: i32, cy: i32) {
-    let a = match k { Kind::Terminal => App::Terminal, Kind::Settings { .. } => App::Settings, Kind::ControlGallery | Kind::Accessibility | Kind::SmartExplorer => App::Programs, Kind::Files { .. } | Kind::ThisPc { .. } => App::Files, Kind::SysInfo => App::SystemInfo, Kind::Installer => App::Install, Kind::Text { .. } => App::About, Kind::Updates { .. } => App::Updates, Kind::Network { .. } => App::Network, Kind::Win32 { .. } | Kind::Wayland { .. } => App::Files, Kind::TaskMgr { .. } => App::TaskManager, Kind::Programs | Kind::SoftwareHome => App::Programs, Kind::SupportUs | Kind::MediaPlayer => App::About };
+    let a = match k { Kind::Terminal => App::Terminal, Kind::Settings { .. } => App::Settings, Kind::ControlGallery | Kind::Accessibility | Kind::SmartExplorer => App::Programs, Kind::Files { .. } | Kind::ThisPc { .. } => App::Files, Kind::SysInfo => App::SystemInfo, Kind::Installer => App::Install, Kind::Text { .. } => App::About, Kind::Updates { .. } => App::Updates, Kind::Network { .. } => App::Network, Kind::Win32 { .. } | Kind::Wayland { .. } | Kind::X11 { .. } => App::Files, Kind::TaskMgr { .. } => App::TaskManager, Kind::Programs | Kind::SoftwareHome => App::Programs, Kind::SupportUs | Kind::MediaPlayer => App::About };
     app_glyph(c, a, cx, cy, 20);
 }
 /// Signal arcs (wired link status).
@@ -4149,7 +4226,7 @@ extern "C" fn desktop_thread(_: u64) {
                 None => break
             }
         }
-        if d.login.is_none() { d.sync_win32(); d.sync_wayland(); d.poll_transfers(); d.poll_extractions();
+        if d.login.is_none() { d.sync_win32(); d.sync_wayland(); d.sync_x11(); d.poll_transfers(); d.poll_extractions();
             if d.windows.iter().any(|w| w.title == "File transfers (live)") {
                 let summary = transfer_summary(session_uid());
                 for w in &mut d.windows { if w.title == "File transfers (live)" {
@@ -4161,6 +4238,7 @@ extern "C" fn desktop_thread(_: u64) {
         if crate::win_user::SHELL_REFRESH.swap(false,Ordering::AcqRel){d.refresh_desktop();d.dirty=true;}
         let wg = crate::win_user::GENERATION.load(Ordering::Relaxed); if wg != d.win32_gen { d.win32_gen = wg; d.dirty = true; }
         let wlg = crate::wayland_srv::GENERATION.load(Ordering::Relaxed); if wlg != d.wayland_gen { d.wayland_gen = wlg; d.dirty = true; }
+        let x11g = crate::x11_srv::GENERATION.load(Ordering::Relaxed); if x11g != d.x11_gen { d.x11_gen = x11g; d.dirty = true; }
         let gen = crate::console::GENERATION.load(Ordering::Relaxed);
         if gen != d.console_gen {
             d.console_gen = gen;
@@ -4428,7 +4506,7 @@ impl Desktop {
         if goal.is_empty() { if let Some(o) = self.overview.as_mut() { o.note = "Type what you want to work on first, e.g. \"write my report\".".into(); } return; }
         let mut all: Vec<Window> = Vec::new();
         for d in 0..WS { if d == self.desks.cur { all.append(&mut self.windows); } else { all.append(&mut self.desks.stash[d]); } }
-        let tags: Vec<(ws::Group, &str)> = all.iter().map(|w| (match w.kind { Kind::Terminal => ws::Group::Dev, Kind::Files { .. } | Kind::ThisPc { .. } | Kind::Text { .. } => ws::Group::Files, Kind::SysInfo | Kind::Settings { .. } | Kind::ControlGallery | Kind::Accessibility | Kind::SmartExplorer | Kind::Installer | Kind::Updates { .. } | Kind::Network { .. } | Kind::TaskMgr { .. } | Kind::Programs | Kind::SupportUs | Kind::SoftwareHome | Kind::MediaPlayer => ws::Group::System, Kind::Win32 { .. } | Kind::Wayland { .. } => ws::Group::Files }, w.title.as_str())).collect();
+        let tags: Vec<(ws::Group, &str)> = all.iter().map(|w| (match w.kind { Kind::Terminal => ws::Group::Dev, Kind::Files { .. } | Kind::ThisPc { .. } | Kind::Text { .. } => ws::Group::Files, Kind::SysInfo | Kind::Settings { .. } | Kind::ControlGallery | Kind::Accessibility | Kind::SmartExplorer | Kind::Installer | Kind::Updates { .. } | Kind::Network { .. } | Kind::TaskMgr { .. } | Kind::Programs | Kind::SupportUs | Kind::SoftwareHome | Kind::MediaPlayer => ws::Group::System, Kind::Win32 { .. } | Kind::Wayland { .. } | Kind::X11 { .. } => ws::Group::Files }, w.title.as_str())).collect();
         let (dest, names) = ws::plan(&goal, &tags);
         let mut sets: [Vec<Window>; WS] = Default::default();
         for (w, d) in all.into_iter().zip(dest) { sets[d].push(w); }

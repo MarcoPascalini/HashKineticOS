@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "ticket": "HKUX-02-12-E02",
+  "generated_utc": "2026-12-20T08:59:34Z",
+  "profile": "debug",
+  "git_head": "1e4b2ee",
+  "resolution": "1280x800",
+  "x11_pid": 4,
+  "counts": {
+    "total": 10,
+    "passed": 10,
+    "failed": 0
+  },
+  "screenshots": [
+    "x11-1-active.png",
+    "x11-2-after-destroy.png"
+  ],
+  "checks": [
+    {
+      "id": "marker_handshake",
+      "pass": true
+    },
+    {
+      "id": "marker_map_expose",
+      "pass": true
+    },
+    {
+      "id": "marker_paint",
+      "pass": true
+    },
+    {
+      "id": "marker_resize",
+      "pass": true
+    },
+    {
+      "id": "marker_escape_keypress",
+      "pass": true
+    },
+    {
+      "id": "marker_destroy_clean",
+      "pass": true
+    },
+    {
+      "id": "active_purple_pixels",
+      "pass": true,
+      "observed": 39902,
+      "expected": ">= 35000"
+    },
+    {
+      "id": "active_amber_pixels",
+      "pass": true,
+      "observed": 39200,
+      "expected": ">= 35000"
+    },
+    {
+      "id": "reclaim_purple_zero",
+      "pass": true,
+      "observed": 0,
+      "expected": "<= 100"
+    },
+    {
+      "id": "reclaim_amber_zero",
+      "pass": true,
+      "observed": 0,
+      "expected": "<= 100"
+    }
+  ]
+}

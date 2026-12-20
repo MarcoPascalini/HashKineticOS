@@ -82,6 +82,7 @@ extern crate alloc;
 #[path = "pure/events.rs"] pub mod events;
 #[path = "pure/aarch64.rs"] pub mod aarch64;
 #[path = "pure/wayland.rs"] pub mod wayland;
+#[path = "pure/x11.rs"] pub mod x11;
 #[path = "pure/win_prefix.rs"] pub mod win_prefix;
 #[path = "pure/foreign_journal.rs"] pub mod foreign_journal;
 #[path = "pure/daily_apps.rs"] pub mod daily_apps;
