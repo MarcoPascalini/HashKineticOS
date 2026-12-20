@@ -973,7 +973,12 @@ impl OpenFile {
 pub fn init(initramfs: &[u8]) -> usize {
     // Namespace nodes are replaced here; stale pointer-keyed link counts must not follow them.
     LINKS.lock().clear();
-    *ROOT.lock() = Some(new_dir(false));
+    // Build the package ancestry as root before the general user-owned
+    // directories. Changing mode alone would still leave uid 1000 in control.
+    *ROOT.lock() = Some(new_dir_as(0, 0));
+    for d in ["/var", "/var/lib", "/var/lib/hk"] {
+        let _ = insert(d, new_dir_as(0, 0), true);
+    }
     for d in [
         "/home", "/home/user", "/home/user/Documents", "/home/user/Desktop",
         "/home/user/Downloads", "/home/user/Applications", "/tmp", "/trash",
@@ -985,7 +990,7 @@ pub fn init(initramfs: &[u8]) -> usize {
         "/home/user", "/home/user/Documents", "/home/user/Desktop",
         "/home/user/Downloads", "/home/user/Applications", "/tmp", "/trash",
         "/etc", "/etc/alternatives", "/usr", "/usr/share", "/usr/lib",
-        "/usr/bin", "/usr/local", "/var", "/var/lib", "/var/cache", "/var/log",
+        "/usr/bin", "/usr/local", "/var/cache", "/var/log",
         "/opt", "/lib", "/lib64", "/mnt",
     ] {
         if let Ok(n) = lookup(d) { *n.mode.lock() = 0o777; }

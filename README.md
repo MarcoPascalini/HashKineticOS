@@ -1,11 +1,44 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # HashKineticOS (HKOS)
 
-**An independent, open-source x86-64 operating system written in Rust.** HKOS brings native applications, selected Windows programs and Linux binaries together on one desktop. It boots its own kernel through UEFI or legacy BIOS.
+**One desktop for HKOS, Windows and Linux applications.**
 
-**Development preview 0.1.33** · [Try it in a VM](#try-it-in-a-virtual-machine) · [Compatibility](#compatibility-in-0133) · [Build from source](#build-from-source) · [Report an issue](https://github.com/MarcoPascalini/HashKineticOS/issues)
+HashKineticOS is a free, open-source x86-64 operating system built in Rust. It boots its own kernel and runs native HKOS applications alongside selected Windows and Linux programs.
 
-Start with a disposable virtual machine. The preview has been tested in QEMU. Physical hardware support is experimental, and important disks should stay disconnected during testing.
+**Preview 0.1.40** · [Try it in a VM](#try-it-in-a-virtual-machine) · [See the desktop](#desktop-tour) · [Check compatibility](#compatibility) · [Support development](https://buy.stripe.com/8x214o2ojeJMfAj07X38400)
+
+[![HKOS desktop with the Start menu open, a centered dock and quick controls on the right](docs/hkos-ui/reports/ui/wave2/hkux/screenshots/menu.png)](docs/hkos-ui/reports/ui/wave2/hkux/screenshots/menu.png)
+
+**Try it in a few minutes.** Boot the live ISO in a disposable virtual machine, press **Ctrl+Esc** to open Start and launch Terminal. Type `/bin/offline help` to explore the tools available without a network connection.
+
+> Physical hardware support is experimental. Keep important disks disconnected while testing.
+
+## Desktop tour
+
+These screenshots come from HKOS development builds running in QEMU. Select any image to see it at full resolution.
+
+### Windows and Linux, side by side
+
+The blue window is a 32-bit Windows program drawing text with GDI. The checkerboard comes from a 64-bit Linux Wayland client. Both are running on the native HKOS desktop.
+
+[![A blue Windows PE32 window overlaps a turquoise Linux Wayland checkerboard on the HKOS desktop](docs/hkos-ui/reports/ui/mixed-desktop/mixed-1-coexistence.png)](docs/hkos-ui/reports/ui/mixed-desktop/mixed-1-coexistence.png)
+
+[See the Linux window close](docs/hkos-ui/reports/ui/mixed-desktop/mixed-2-after-wayland-exit.png) · [See the desktop after both close](docs/hkos-ui/reports/ui/mixed-desktop/mixed-3-after-pe32-dismiss.png) · [Inspect all 10 guest checks](docs/hkos-ui/reports/ui/mixed-desktop/summary.json)
+
+These small test programs show how the three environments share the screen. The [compatibility table](#compatibility) covers applications tested so far and the limits you may encounter.
+
+### Make the desktop yours
+
+| File Explorer | Accessibility |
+| --- | --- |
+| [![Explorer with a file selected and its properties shown alongside the folder contents](docs/hkos-ui/reports/ui/m05-m07/screenshots/m05-explorer-properties.png)](docs/hkos-ui/reports/ui/m05-m07/screenshots/m05-explorer-properties.png) | [![HKOS accessibility settings with the on-screen keyboard open](docs/hkos-ui/reports/ui/m05-m07/screenshots/m06-a11y-perapp-osk.png)](docs/hkos-ui/reports/ui/m05-m07/screenshots/m06-a11y-perapp-osk.png) |
+| Inspect file properties without leaving the folder. | Open the on-screen keyboard and adjust accessibility settings. |
+| **Daylight** | **High contrast** |
+| [![Light Start menu and Daylight desktop panels](docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png)](docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png) | [![High-contrast Start menu with outlined controls and dark desktop panels](docs/hkos-ui/reports/ui/wave2/hkux/screenshots/contrast.png)](docs/hkos-ui/reports/ui/wave2/hkux/screenshots/contrast.png) |
+
+**Working with limited memory?** In a [512 MiB QEMU test](docs/hkos-ui/reports/ui/legacy-cert/summary.json), HKOS reached a 1280 × 800 desktop with two virtual CPUs and software rendering.
+
+**Help shape the next preview.** Star [HashKineticOS on GitHub](https://github.com/MarcoPascalini/HashKineticOS), [report an app you tried](https://github.com/MarcoPascalini/HashKineticOS/issues) or [fund the next round of testing](https://buy.stripe.com/8x214o2ojeJMfAj07X38400). A useful report includes the app version, what you tried and what happened.
 
 ## ❤️ Support HKOS Development
 
@@ -30,14 +63,14 @@ Thank you for supporting the future of independent computing!
 ## Try it in a virtual machine
 
 1. Check [GitHub Releases](https://github.com/MarcoPascalini/HashKineticOS/releases) for the live ISO. If no binary is available, follow the build instructions below. Extract the ISO if it came in a ZIP.
-2. Create an x86-64 VM with two virtual CPUs and 1 GiB RAM. Leave its hard disk disconnected. Attach `HashKineticOS-0.1.33-live.iso` as a virtual DVD.
-3. Choose legacy BIOS or UEFI with Secure Boot disabled in the VM. Boot from the DVD. Both modes reached the desktop with 512 MiB RAM and networking disabled in QEMU.
+2. Create an x86-64 VM with two virtual CPUs and 1 GiB RAM. Leave its hard disk disconnected. Attach `HashKineticOS-0.1.40-live.iso` as a virtual DVD.
+3. Choose legacy BIOS or UEFI with Secure Boot disabled in the VM. Boot from the DVD.
 4. Open Terminal and type `help`. Try the offline commands below. Treat the live session as temporary.
 
-The tested 0.1.33 ISO is 192,669,696 bytes. Its SHA-256 is `3eb4db3036df96535604d8816eabe106ae6391e789d88a2881959d76cca8ac69`. This identifies the original preview binary. A local rebuild can have a different hash and build ID.
+The local 0.1.40 preview ISO is 211,900,416 bytes. Its SHA-256 is `7b10cdbaa873f421076fecd5e69f1fbcce8f984e7cd9b2ca50115370b8a72296`. Check the sidecar checksum for the specific image you download. Local rebuilds can differ.
 
 ```powershell
-Get-FileHash .\HashKineticOS-0.1.33-live.iso -Algorithm SHA256
+Get-FileHash .\HashKineticOS-0.1.40-live.iso -Algorithm SHA256
 ```
 
 The full Windows preview folder also contains `Start-HKOS.cmd` for QEMU and a separate UEFI USB image. The ISO download alone does not include that launcher. Writing a raw image erases the destination USB drive.
@@ -58,7 +91,7 @@ The live system includes a standalone Linux ELF utility. No downloads or account
 
 The DVD also carries `TOOLS.ZIP` with the executable, source and license notices. Optional DVD archives are ordinary files for extraction. They are not installed automatically.
 
-## Compatibility in 0.1.33
+## Compatibility
 
 This table separates tested examples from broader compatibility goals. The application tests use separate fixtures. Third-party applications such as WinRAR are not bundled with the live ISO.
 
@@ -88,7 +121,7 @@ rustup target add x86_64-unknown-none x86_64-unknown-uefi
 .\scripts\package.ps1
 ```
 
-The package script builds user programs, the kernel and bootloaders, then stages and checks the preview under `dist/preview-0.1.33/`. The directory name follows [VERSION](VERSION). It contains the optical ISO, SHA-256 sidecar, raw BIOS and UEFI USB images, boot files, launcher, build identity and checksum manifest. Generated images belong in release assets.
+The package script builds user programs, the kernel and bootloaders, then stages and checks the preview under `dist/preview-0.1.40/`. The directory name follows [VERSION](VERSION). It contains the optical ISO, SHA-256 sidecar, raw BIOS and UEFI USB images, boot files, launcher, build identity and checksum manifest. Generated images belong in release assets.
 
 For a development boot, use `.\run-hkos.ps1` or `.\run-hkos.ps1 -Bios`. Set `HKOS_QEMU` and `HKOS_FIRMWARE` if QEMU and firmware are outside the default installation directory.
 

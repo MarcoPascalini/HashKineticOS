@@ -498,3 +498,12 @@ Package: nohash\nVersion: 1\nArchitecture: amd64\nFilename: ../../etc/x.deb\nSiz
 }
 
 #[path = "../../../user/src/driver_pkg.rs"] pub mod driver_pkg;
+
+// The shared package resolver's integrity tests use the kernel SHA-256 interface.
+#[cfg(test)]
+mod crypto {
+    pub fn sha256(bytes: &[u8]) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(bytes).into()
+    }
+}

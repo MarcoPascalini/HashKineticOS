@@ -139,7 +139,9 @@
       "suggested_owner": "drivers-pnp",
       "commit": "8ce33c8",
       "notes": "DeviceDiscoveryRegistry stable instance IDs, removal generations & rollback in pure/kmod.rs (863/863 unit tests + 7/7 QEMU PASS). Native integration: PCI inventory and USB topology identities live on release QEMU.",
-      "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json"
+      "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json",
+      "driver_store_evidence": "docs/hkos-ui/reports/driver-store/summary.json",
+      "driver_store_note": "Wi-Fi and Bluetooth identity tracking integrated. Radio functionality requires device testing."
     },
     {
       "id": "HK-18-02",
@@ -178,7 +180,7 @@
       "dependencies": [
         "HK-18-02"
       ],
-      "status": "implemented_unit_tested",
+      "status": "partial_verified",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -192,7 +194,9 @@
       "wave": "Wave B",
       "suggested_owner": "drivers-pnp",
       "commit": "51c70bf",
-      "notes": "DeviceSetupManager offline driver staging & retry in pure/hw_fallback.rs (876/876 tests)."
+      "notes": "DeviceSetupManager offline driver staging & retry in pure/hw_fallback.rs (876/876 tests).",
+      "driver_store_evidence": "docs/hkos-ui/reports/driver-store/summary.json",
+      "driver_store_note": "Ed25519 admission, format checks and tamper rejection tested on compiled fixtures."
     },
     {
       "id": "HK-18-04",
@@ -219,7 +223,9 @@
       "suggested_owner": "drivers-pnp",
       "commit": "51c70bf",
       "notes": "DeviceSetupManager transactional staging + real I/O verify before Ready & rollback in pure/hw_fallback.rs. Native integration: Built-in PCI claims, native probes and USB class setup tested. External package installation remains open.",
-      "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json"
+      "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json",
+      "driver_store_evidence": "docs/hkos-ui/reports/driver-store/summary.json",
+      "driver_store_note": "VirtIO GPU and Intel HDA initialization passed. Signed external packages staged only."
     },
     {
       "id": "HK-18-05",
@@ -246,7 +252,9 @@
       "suggested_owner": "drivers-pnp",
       "commit": "51c70bf",
       "notes": "DeviceSetupManager hotplug/unplug mid-install recovery & suspend/resume quiesce in pure/hw_fallback.rs. Native integration: Live USB mouse unplug and replug with same identity and generation 1 to 3 verified.",
-      "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json"
+      "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json",
+      "driver_store_evidence": "docs/hkos-ui/reports/driver-store/summary.json",
+      "driver_store_note": "USB Bluetooth tracks host and slot retirement. Controller transport and real pairing unverified."
     },
     {
       "id": "HK-18-06",
@@ -258,7 +266,7 @@
       "dependencies": [
         "HK-18-04"
       ],
-      "status": "implemented_unit_tested",
+      "status": "partial_verified",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -272,7 +280,9 @@
       "wave": "Wave B",
       "suggested_owner": "drivers-pnp",
       "commit": "51c70bf",
-      "notes": "DeviceSetupManager failed I/O rollback to previous_driver in pure/hw_fallback.rs."
+      "notes": "DeviceSetupManager failed I/O rollback to previous_driver in pure/hw_fallback.rs.",
+      "driver_store_evidence": "docs/hkos-ui/reports/driver-store/summary.json",
+      "driver_store_note": "Selected signed package rolled back and restored on HKFS2 reboot. Runtime device replacement not implemented."
     },
     {
       "id": "HK-18-07",
@@ -342,7 +352,7 @@
         "HK-18-06",
         "HK-20-01"
       ],
-      "status": "implemented_unit_tested",
+      "status": "implemented_unverified",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -356,7 +366,9 @@
       "wave": "Wave B",
       "suggested_owner": "drivers-pnp/pkg",
       "commit": "7791be7",
-      "notes": "OnlineDriverUpdateManager opt-in signed metadata refresh, downgrade/expiry checks, resumable downloads, metered controls, local admin pinning, offline fallback & rollback in pure/hw_drivers.rs (883/883 unit tests + 18/18 kernel-regressions + 9/9 test-register-qa PASS)."
+      "notes": "OnlineDriverUpdateManager opt-in signed metadata refresh, downgrade/expiry checks, resumable downloads, metered controls, local admin pinning, offline fallback & rollback in pure/hw_drivers.rs (883/883 unit tests + 18/18 kernel-regressions + 9/9 test-register-qa PASS).",
+      "driver_store_evidence": "docs/hkos-ui/reports/driver-store/summary.json",
+      "driver_store_note": "HTTPS input uses hk TLS and package verification. No trusted external feed tested."
     },
     {
       "id": "HK-20-01",

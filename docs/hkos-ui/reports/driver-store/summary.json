@@ -1,0 +1,78 @@
+{
+  "receipt": {
+    "profile": "release",
+    "id": "6c1f6a6dd9cf8bb54e2a325114897087",
+    "kernelFeatures": "",
+    "kernelSha256": "8AA1D84A72AC56E34668A7973F8F6B66170E325A96E040A74F7F6D155D41FE81",
+    "loaderFeatures": "",
+    "sourceSha256": "b7e656e2adaefdc9820842d4140769ecf7be8cbcb33377495c932378d50ccf9e"
+  },
+  "tests": {
+    "drivers-install": [
+      "HKOS_PNP_DISCOVER pci=8",
+      "HKOS_HDA pcm ready cad=0 dac=2 pin=3 osd0=0x100",
+      "HKOS_HDA 00:04.0 8086:2668 bar0=0x81010000 reset_ok=true ver=1.0 gcap=0x4401 statests=0x0001 codecs=1 pcm=true",
+      "HKOS_PNP_READY driver=intel-hda generation=1 id=PCI\\SEG0000\\00:04.0#VID_8086&PID_2668&REV_01",
+      "HKOS_PNP_READY driver=virtio-gpu generation=1 id=PCI\\SEG0000\\00:03.0#VID_1AF4&PID_1050&REV_01",
+      "HKOS_GPU virtio2d ready=true",
+      "HKOS_PNP_READY driver=nvme generation=1 id=PCI\\SEG0000\\00:02.0#VID_1B36&PID_0010&REV_02",
+      "HKOS_PNP_READY driver=ahci generation=1 id=PCI\\SEG0000\\00:1F.2#VID_8086&PID_2922&REV_02",
+      "HKOS_PERSIST_MOUNTED disk=0 fs=HKFS2 restored=0 free_blocks=31744",
+      "HKOS_BOOT_COMPLETE uptime_ms=9706",
+      "HKOS_DRIVER_STAGED sample.sys version=1 bytes=2048 rollback=false active=no",
+      "HKOS_DRIVER_STAGED sample.sys version=2 bytes=2048 rollback=false active=no",
+      "HKOS_DRIVER_STAGED sample.ko version=1 bytes=1008 rollback=false active=no",
+      "hk: driver signature rejected",
+      "HKOS_DRIVER_STAGED sample.sys version=1 bytes=2048 rollback=true active=no",
+      "hk: driver downgrade or replay"
+    ],
+    "drivers-reboot": [
+      "HKOS_PNP_DISCOVER pci=6",
+      "HKOS_PNP_READY driver=nvme generation=1 id=PCI\\SEG0000\\00:02.0#VID_1B36&PID_0010&REV_02",
+      "HKOS_PNP_READY driver=ahci generation=1 id=PCI\\SEG0000\\00:1F.2#VID_8086&PID_2922&REV_02",
+      "HKOS_PERSIST_MOUNTED disk=0 fs=HKFS2 restored=13 free_blocks=21138",
+      "HKOS_BOOT_COMPLETE uptime_ms=2625",
+      "HKOS_DRIVER_STAGED sample.sys version=1 bytes=2048 rollback=true active=no",
+      "HKOS_DRIVER_STAGED sample.ko version=1 bytes=1008 rollback=false active=no"
+    ],
+    "native-pnp": [
+      "HKOS_PNP_DISCOVER pci=7",
+      "HKOS_PNP_READY driver=ahci generation=1 id=PCI\\SEG0000\\00:1F.2#VID_8086&PID_2922&REV_02",
+      "HKOS_PNP_READY driver=e1000 generation=1 id=PCI\\SEG0000\\00:02.0#VID_8086&PID_100E&REV_03",
+      "HKOS_PNP_READY driver=xhci generation=1 id=PCI\\SEG0000\\00:03.0#VID_1B36&PID_000D&REV_01",
+      "HKOS_PNP_READY driver=usb-keyboard generation=1 id=USB\\BUS00\\PORT5\\IF00#VID_0627&PID_0001&REV_00",
+      "HKOS_PNP_READY driver=usb-mouse generation=1 id=USB\\BUS00\\PORT6\\IF00#VID_0627&PID_0001&REV_00",
+      "HKOS_PNP_READY driver=usb-bot generation=1 id=USB\\BUS00\\PORT3\\IF00#VID_46F4&PID_0001&REV_00",
+      "HKOS_USB_DISK sectors=32768 (16 MiB) model='QEMU QEMU HARDDISK'",
+      "HKOS_BOOT_COMPLETE uptime_ms=2828",
+      "HKOS_PNP_REMOVED driver=usb-mouse id=USB\\BUS00\\PORT6\\IF00#VID_0627&PID_0001&REV_00",
+      "HKOS_PNP_READY driver=usb-mouse generation=3 id=USB\\BUS00\\PORT6\\IF00#VID_0627&PID_0001&REV_00",
+      "HKOS_DHCP_OK ip=10.0.2.15 gateway=10.0.2.2 dns=10.0.2.3 lease=86400s",
+      "3 packets transmitted, 3 received, 0% packet loss"
+    ],
+    "driver-host-tests2": [
+      "test deb::setuid_devices_bad_hardlinks_and_duplicates_are_refused ... FAILED",
+      "test driver_pkg::tests::malformed_images ... ok",
+      "test driver_pkg::tests::archive_integrity ... ok",
+      "test driver_pkg::tests::durable_selection ... ok",
+      "test result: FAILED. 105 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 7.50s"
+    ],
+    "pnp-regressions": [
+      "test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s"
+    ]
+  },
+  "notes": {
+    "HK-18-01": "Wi-Fi and Bluetooth identity tracking integrated. Radio functionality requires device testing.",
+    "HK-18-03": "Ed25519 admission, format checks and tamper rejection tested on compiled fixtures.",
+    "HK-18-04": "VirtIO GPU and Intel HDA initialization passed. Signed external packages staged only.",
+    "HK-18-05": "USB Bluetooth tracks host and slot retirement. Controller transport and real pairing unverified.",
+    "HK-18-06": "Selected signed package rolled back and restored on HKFS2 reboot. Runtime device replacement not implemented.",
+    "HK-18-08": "HTTPS input uses hk TLS and package verification. No trusted external feed tested."
+  },
+  "limitations": [
+    "The external images are non-operating format fixtures, not working hardware drivers.",
+    "No online repository, live driver execution, Wi-Fi association or Bluetooth pairing validated.",
+    "One separate Debian archive test expects rejection of setuid rather than existing mode stripping.",
+    "The release fixture uses a temporary public key. Provision your own when building."
+  ]
+}
