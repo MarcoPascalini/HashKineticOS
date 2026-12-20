@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-20T08:22:37Z",
+  "profile": "release",
+  "git_head": "888317b",
+  "resolution": "1280x800",
+  "abis_verified": [
+    "Native",
+    "Pe32",
+    "Elf64-Wayland"
+  ],
+  "pids": {
+    "pe32": 4,
+    "wayland": 5
+  },
+  "counts": {
+    "total": 10,
+    "passed": 10,
+    "failed": 0
+  },
+  "screenshots": [
+    "mixed-1-coexistence.png",
+    "mixed-2-after-wayland-exit.png",
+    "mixed-3-after-pe32-dismiss.png"
+  ],
+  "checks": [
+    {
+      "id": "coexist_native_shell_intact",
+      "pass": true,
+      "observed": 1.0,
+      "expected": "> 0.5"
+    },
+    {
+      "id": "coexist_pe32_blue_visible",
+      "pass": true,
+      "observed": 58560,
+      "expected": ">= 45000"
+    },
+    {
+      "id": "coexist_pe32_gdi_text_visible",
+      "pass": true,
+      "observed": 2692,
+      "expected": ">= 600"
+    },
+    {
+      "id": "coexist_wayland_dark_visible",
+      "pass": true,
+      "observed": 28746,
+      "expected": ">= 26000"
+    },
+    {
+      "id": "coexist_wayland_cyan_visible",
+      "pass": true,
+      "observed": 28756,
+      "expected": ">= 26000"
+    },
+    {
+      "id": "after_wl_wayland_reclaimed",
+      "pass": true,
+      "observed": 0,
+      "expected": "<= 100"
+    },
+    {
+      "id": "after_wl_pe32_survives_intact",
+      "pass": true,
+      "observed": 80560,
+      "expected": ">= 72000"
+    },
+    {
+      "id": "after_pe_pe32_reclaimed",
+      "pass": true,
+      "observed": 0,
+      "expected": "<= 100"
+    },
+    {
+      "id": "after_pe_wayland_still_clean",
+      "pass": true,
+      "observed": 0,
+      "expected": "<= 100"
+    },
+    {
+      "id": "after_pe_native_shell_intact",
+      "pass": true,
+      "observed": 1.0,
+      "expected": "> 0.5"
+    }
+  ]
+}
