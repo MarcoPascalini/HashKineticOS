@@ -33,7 +33,7 @@ impl Dev { const NONE: Dev = Dev { route: 0, root: 0, speed: 0, tt: 0, hub_ports
 struct Uas { cmd_dci: u8, st_dci: u8, cmd: Ring, st: Ring, streams: bool }
 struct Msc { uas: Option<Uas>, slot: u8, in_dci: u8, out_dci: u8, in_ep: u8, out_ep: u8, in_ring: Ring, out_ring: Ring, buf: u64, small: u64, tag: u32, pub sectors: u64, pub model: alloc::string::String, gone: bool }
 struct Hid { slot: u8, dci: u8, kind: Kind, ring: Ring, buf: u64, prev: [u8; 8], pending: bool }
-struct Xhci { op: u64, rt: u64, db: u64, ports: u32, ctx64: bool, dcbaa: u64, cmd: Ring, ev: u64, ev_idx: usize, ev_cycle: u32,
+struct Xhci { host: u8, parent: alloc::string::String, bindings: alloc::collections::BTreeMap<u8,super::pnp::Binding>, op: u64, rt: u64, db: u64, ports: u32, ctx64: bool, dcbaa: u64, cmd: Ring, ev: u64, ev_idx: usize, ev_cycle: u32,
     ep0: [Option<Ring>; 256], hids: Vec<Hid>, mscs: Vec<Msc>, devs: [Dev; 256] }
 static HC: SpinLock<Vec<Xhci>> = SpinLock::new(Vec::new());
 
@@ -144,19 +144,25 @@ impl Xhci {
         let dd = unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(buf), 18) };
         let (vid, pid) = (u16::from_le_bytes([dd[8], dd[9]]), u16::from_le_bytes([dd[10], dd[11]]));
         let is_hub = dd[4] == 9;
+        let revision = dd[12];
+        let mut bluetooth = (dd[4..7]==[0xe0,1,1]).then_some(0u8);
         if !self.control(slot, 0x80, 6, 0x0200, 0, buf, 255) { return None; }
         let cfg: Vec<u8> = unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(buf), 255) }.to_vec();
         let total = (u16::from_le_bytes([cfg[2], cfg[3]]) as usize).min(255); let cfg_val = cfg[5];
         let (mut iface, mut kind, mut ep) = (None, None, None);
+        let mut bot_iface = 0;
         let (mut msc, mut bin, mut bout) = (false, None, None);
         // UAS (USB Attached SCSI): pipes identified by Pipe Usage descriptors (1 cmd, 2 status, 3 data-in, 4 data-out).
         let (mut in_uas, mut uas_if) = (false, None::<(u8, u8)>); let mut uas: [Option<(u8, u16, u8)>; 5] = [None; 5]; let mut last_ep: Option<(u8, u16, u8)> = None;
         let mut i = 0;
         while i + 2 <= total && cfg[i] >= 2 {
+            let len = cfg[i] as usize;
+            if i + len > total || len < match cfg[i+1] {4=>9,5=>7,0x24|0x30=>3,_=>2} {return None;}
+            if cfg[i+1]==4 && cfg[i+5..i+8]==[0xe0,1,1] { bluetooth=Some(cfg[i+2]); }
             match cfg[i + 1] {
                 4 if kind.is_none() && cfg[i + 5] == 3 && cfg[i + 6] == 1 => { iface = Some(cfg[i + 2]); kind = match cfg[i + 7] { 1 => Some(Kind::Keyboard), 2 => Some(Kind::Mouse), _ => None }; }
                 4 => { in_uas = cfg[i + 5] == 8 && cfg[i + 6] == 6 && cfg[i + 7] == hkos_kernel::usb_msc::PROTO_UAS; if in_uas && uas_if.is_none() { uas_if = Some((cfg[i + 2], cfg[i + 3])); } else if in_uas { in_uas = uas_if == Some((cfg[i + 2], cfg[i + 3])); }
-                    msc = cfg[i + 5] == hkos_kernel::usb_msc::CLASS && cfg[i + 6] == hkos_kernel::usb_msc::SUBCLASS_SCSI && cfg[i + 7] == hkos_kernel::usb_msc::PROTO_BOT && bin.is_none(); }
+                    msc = cfg[i + 5] == hkos_kernel::usb_msc::CLASS && cfg[i + 6] == hkos_kernel::usb_msc::SUBCLASS_SCSI && cfg[i + 7] == hkos_kernel::usb_msc::PROTO_BOT && bin.is_none(); if msc { bot_iface=cfg[i+2]; } }
                 5 if in_uas && cfg[i + 3] & 3 == 2 => last_ep = Some((cfg[i + 2], u16::from_le_bytes([cfg[i + 4], cfg[i + 5]]) & 0x7FF, 0)),
                 0x30 if in_uas => if let Some(e) = last_ep.as_mut() { e.2 = cfg[i + 3] & 0x1F; },
                 0x24 if in_uas && (1..=4).contains(&cfg[i + 2]) => uas[cfg[i + 2] as usize] = last_ep,
@@ -166,6 +172,25 @@ impl Xhci {
             }
             i += cfg[i] as usize;
         }
+        if bluetooth.is_some() {
+            super::wireless::register_usb_bt(self.host,slot,vid,pid,0xe0,1,1);
+        }
+        let (driver, interface, class) = if is_hub { ("usb-hub", 0, 9) }
+        else if let Some(k) = kind { (if k == Kind::Keyboard {"usb-keyboard"} else {"usb-mouse"}, iface?, 3) }
+        else if bin.is_some() && bout.is_some() { ("usb-bot", bot_iface, 8) }
+        else if let Some((id,_)) = uas_if { ("usb-uas", id, 8) }
+        else if let Some(id)=bluetooth { ("",id,0xe0) }
+        else { ("", 0, 0) };
+        let mut path = alloc::vec![dev.root as u8];
+        let mut route = dev.route;
+        while route != 0 { path.push((route & 15) as u8); route >>= 4; }
+        let identity = hkos_kernel::kmod::DeviceIdentityInput {
+            location: hkos_kernel::kmod::BusLocation::Usb { host_bus:self.host, port_route:path, interface },
+            parent_id:Some(self.parent.clone()),vendor_id:vid,device_id:pid,revision,class,
+            subsys_vendor_id:0,subsys_device_id:0,subclass:0,prog_if:0,serial:None,capabilities:Vec::new()
+        };
+        let binding = super::pnp::stage(identity,driver);
+        let result = (|| {
         if is_hub { crate::kprintln!("HKOS_USB_HUB port={} route={:#x} slot={} speed={} id={:04x}:{:04x}", port + 1, dev.route, slot, speed, vid, pid); return self.setup_hub(slot, input, cfg_val); }
         crate::kprintln!("HKOS_USB_DEVICE port={} route={:#x} slot={} speed={} id={:04x}:{:04x} hid={}", port + 1, dev.route, slot, speed, vid, pid,
             match kind { Some(Kind::Keyboard) => "keyboard", Some(Kind::Mouse) => "mouse", None => "none" });
@@ -190,6 +215,14 @@ impl Xhci {
         let hb = frame::alloc()?;
         self.hids.push(Hid { slot, dci, kind, ring, buf: hb, prev: [0; 8], pending: false });
         Some(())
+        })();
+        if let Some(binding) = binding {
+            if !driver.is_empty() && (class != 8 || result.is_none() || !self.mscs.iter().any(|m| m.slot == slot && !m.gone)) {
+                binding.finish(result.is_some() && (is_hub || self.hids.iter().any(|h|h.slot == slot)));
+            }
+            self.bindings.insert(slot,binding);
+        }
+        result
     }
 
     /// USB 2.0 / 3.x hub: mark the slot as a hub, power and reset each port, enumerate what is attached.
@@ -350,6 +383,11 @@ impl Xhci {
         data_ok && u::check_csw(csw, tag).is_ok()
     }
     fn msc_probe(&mut self, m: usize) -> bool {
+        let ok = self.probe_capacity(m) && self.mscs[m].sectors != 0;
+        if let Some(binding) = self.bindings.get(&self.mscs[m].slot) { binding.finish(ok); }
+        ok
+    }
+    fn probe_capacity(&mut self, m: usize) -> bool {
         use hkos_kernel::usb_msc as u;
         let buf = self.mscs[m].buf;
         if self.msc_cmd(m, &u::inquiry(), true, 36) { self.mscs[m].model = u::inquiry_name(unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(buf), 36) }); }
@@ -383,7 +421,7 @@ impl UsbDisk {
     pub fn flush(&mut self) -> bool { HC.lock().get_mut(self.hc).is_some_and(|h| { let m = self.m; h.msc_cmd(m, &hkos_kernel::usb_msc::sync_cache10(), false, 0) }) }
 }
 
-fn init_one(bar: u64) -> Option<Xhci> {
+fn init_one(bar: u64, host:u8, parent:alloc::string::String) -> Option<Xhci> {
     let cap = crate::mm::paging::map_mmio(bar, 0x10000).ok()?;
     let caplen = r32(cap) & 0xFF; let hcs1 = r32(cap + 4); let hcs2 = r32(cap + 8); let hcc1 = r32(cap + 0x10);
     let op = cap + caplen as u64; let db = cap + (r32(cap + 0x14) & !3) as u64; let rt = cap + (r32(cap + 0x18) & !0x1F) as u64;
@@ -413,8 +451,9 @@ fn init_one(bar: u64) -> Option<Xhci> {
     let ir = rt + 0x20; w32(ir + 8, 1); w64(ir + 0x18, ev); w64(ir + 0x10, erst); w32(ir, 0);
     w32(op, 1); // run
     let end = crate::time::uptime_ms() + 100; while r32(op + 4) & 1 != 0 && crate::time::uptime_ms() < end {}
+    if r32(op + 4) & 1 != 0 { return None; }
     const NONE: Option<Ring> = None;
-    Some(Xhci { op, rt, db, ports: (hcs1 >> 24) & 0xFF, ctx64: hcc1 & 4 != 0, dcbaa, cmd, ev, ev_idx: 0, ev_cycle: 1, ep0: [NONE; 256], hids: Vec::new(), mscs: Vec::new(), devs: [Dev::NONE; 256] })
+    Some(Xhci { host, parent, bindings: alloc::collections::BTreeMap::new(), op, rt, db, ports: (hcs1 >> 24) & 0xFF, ctx64: hcc1 & 4 != 0, dcbaa, cmd, ev, ev_idx: 0, ev_cycle: 1, ep0: [NONE; 256], hids: Vec::new(), mscs: Vec::new(), devs: [Dev::NONE; 256] })
 }
 
 pub fn init() -> usize {
@@ -423,8 +462,13 @@ pub fn init() -> usize {
     for d in devs {
         let lo = super::pci::read32(d.bus, d.dev, d.func, 0x10);
         let bar = (lo as u64 & !0xF) | if lo & 0x6 == 0x4 { (super::pci::read32(d.bus, d.dev, d.func, 0x14) as u64) << 32 } else { 0 };
-        let cmd = super::pci::read32(d.bus, d.dev, d.func, 0x04); super::pci::write32(d.bus, d.dev, d.func, 0x04, cmd | 0x6);
-        let Some(mut hc) = init_one(bar) else { crate::kprintln!("HKOS_XHCI init failed"); continue; };
+        if bar == 0 { continue; }
+        let Ok(host) = u8::try_from(hcs.len()) else { break };
+        let Some(mut hc) = super::pnp::install(d, "xhci", || {
+            let cmd = super::pci::read32(d.bus, d.dev, d.func, 0x04);
+            super::pci::write32(d.bus, d.dev, d.func, 0x04, cmd | 0x6);
+            init_one(bar, host, super::pnp::parent(d))
+        }) else { crate::kprintln!("HKOS_XHCI init failed"); continue; };
         crate::sched::sleep_ms(50); // let ports report connections
         for p in 0..hc.ports { let _ = hc.setup_port(p); }
         hid += hc.hids.len();
@@ -462,6 +506,8 @@ impl Xhci {
             self.requeue();
         } else if sc & 1 == 0 && !attached.is_empty() {
             for s in attached {
+                super::wireless::unregister_usb_bt(self.host,s);
+                if let Some(binding) = self.bindings.remove(&s) { binding.unplug(); }
                 for (m, x) in self.mscs.iter_mut().enumerate() { if x.slot == s && !x.gone { x.gone = true; gone.push(m); } }
                 self.hids.retain(|h| h.slot != s);
                 let _ = self.command(0, 0, 0, (10 << 10) | (s as u32) << 24); // Disable Slot

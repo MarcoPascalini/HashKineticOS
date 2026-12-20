@@ -496,3 +496,5 @@ Package: nohash\nVersion: 1\nArchitecture: amd64\nFilename: ../../etc/x.deb\nSiz
         assert_eq!(check_release_meta(&ubu, ud + 60, Some(ud), Some("noble"), Some("mips64el")), Err(ReleasePolicyError::UnsupportedArch));
     }
 }
+
+#[path = "../../../user/src/driver_pkg.rs"] pub mod driver_pkg;

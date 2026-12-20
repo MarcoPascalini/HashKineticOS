@@ -231,6 +231,7 @@ extern "C" fn kinit(_: u64) {
     ui::boot::start();
     let n = drivers::pci::enumerate();
     drivers::pci::probe_trusted_bars();
+    drivers::pnp::discover();
     #[cfg(feature = "ecam-probe")]
     drivers::pci::check_ecam();
     #[cfg(feature = "ecam-segment-scan")]

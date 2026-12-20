@@ -3041,6 +3041,8 @@ fn sysinfo_text() -> String {
         s.push_str(&format!("  Bridge {:02x}:{:02x}.{} sec={}..={} io={:x?} mem={:x?} pref={:x?}\n",
             bw.bus, bw.dev, bw.func, bw.secondary, bw.subordinate, bw.windows.io, bw.windows.mem, bw.windows.pref));
     }
+    s.push_str("Native driver setup (detected / probe result):\n");
+    s.push_str(&crate::drivers::pnp::report());
     let pci_devices = crate::drivers::pci::DEVICES.lock().clone();
     for d in &pci_devices {
         let owner_label = crate::drivers::pci::device_owner(d).unwrap_or("unclaimed");

@@ -848,7 +848,12 @@ pub fn init() -> usize {
 
     let mut probed = Vec::with_capacity(devs.len());
     for d in devs {
-        probed.push(probe_controller(d));
+        let _ = super::pnp::install(d, "intel-hda", || {
+            let info = probe_controller(d);
+            let usable = info.reset_ok && info.pcm_ready;
+            probed.push(info);
+            usable.then_some(())
+        });
     }
 
     let count = probed.len();

@@ -109,7 +109,7 @@ pub fn init(){
     let Some((w,h))=crate::ui::fb::size() else{super::display::sync_virtio_absent();return;};
     let d=pci::DEVICES.lock().iter().find(|d|d.vendor==0x1af4&&d.device==0x1050).copied();
     if let Some(d)=d{
-        let g=setup(d,w,h);
+        let g=super::pnp::install(d,"virtio-gpu",|| setup(d,w,h));
         let ok=g.is_some();
         crate::kprintln!("HKOS_GPU virtio2d ready={}",ok);
         *GPU.lock()=g;
@@ -120,11 +120,16 @@ pub fn init(){
     }
 }
 /// Safely tear down the VirtIO-GPU device on loss without panicking or dropping user processes.
+fn release_gpu(){
+    let dev=pci::DEVICES.lock().iter().find(|d|d.vendor==0x1af4&&d.device==0x1050).copied();
+    if let Some(d)=dev {super::pnp::lost(d,"virtio-gpu");}
+}
 pub fn force_device_loss()->bool {
     let old = GPU.lock().take();
     if let Some(mut g) = old {
         g.queue_failed = true;
         w8(g.common + 20, 0x80);
+        release_gpu();
         let mut s = STATS.lock();
         s.device_losses = s.device_losses.saturating_add(1);
         true
@@ -136,7 +141,8 @@ pub fn force_device_loss()->bool {
 pub fn try_reinit()->Option<(usize,usize)> {
     let (w,h) = crate::ui::fb::FB.lock().as_ref().map(|f|(f.width,f.height))?;
     let d = pci::DEVICES.lock().iter().find(|d|d.vendor==0x1af4&&d.device==0x1050).copied()?;
-    let g = setup(d,w,h)?;
+    if size().is_some(){return size()}
+    let g = super::pnp::install(d,"virtio-gpu",|| setup(d,w,h))?;
     *GPU.lock() = Some(g);
     Some((w,h))
 }
@@ -152,6 +158,7 @@ pub fn present(c:&crate::ui::fb::Canvas,r:(i32,i32,i32,i32))->bool{
         w8(g.common+20,0x80);
         *lock=None;
         drop(lock);
+        release_gpu();
         {
             let mut s=STATS.lock();
             s.failures=s.failures.saturating_add(1);
@@ -184,6 +191,7 @@ pub fn set_mode(w:usize,h:usize)->bool {
             w8(g.common+20,0x80);
             *lock=None;
             drop(lock);
+            release_gpu();
             super::display::report_device_loss_with_reason(hkos_kernel::dx_compat::FallbackReason::QueueTimeout);
         }
         return false;

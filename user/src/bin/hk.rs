@@ -23,7 +23,7 @@ const CACHE: &str = "/var/lib/hk/cache";
 const LOCK: &str = "/var/lib/hk/lock";
 
 fn usage() -> i32 {
-    println!("hk - HKOS package manager (Debian 12 packages)\n  hk update            download the signed package list\n  hk search <words>    find packages\n  hk show <package>    package details\n  hk get <pkg...> [-y] download and install with dependencies\n  hk remove <pkg...> [-y]  remove installed packages\n  hk download <pkg...> download verified packages only\n  hk plan <pkg...>     preview dependencies\n  hk list              installed packages\n  hk upgradable        list available upgrades\n  hk upgrade [-y]      upgrade installed packages\n  hk check             check installed file presence\n  hk verify-cache      verify cached archives against current index");
+    println!("hk - HKOS package manager (Debian 12 packages)\n  hk driver install <path|https://...> | status <name> | rollback <name>\n  hk update            download the signed package list\n  hk search <words>    find packages\n  hk show <package>    package details\n  hk get <pkg...> [-y] download and install with dependencies\n  hk remove <pkg...> [-y]  remove installed packages\n  hk download <pkg...> download verified packages only\n  hk plan <pkg...>     preview dependencies\n  hk list              installed packages\n  hk upgradable        list available upgrades\n  hk upgrade [-y]      upgrade installed packages\n  hk check             check installed file presence\n  hk verify-cache      verify cached archives against current index");
     2
 }
 fn main(args: &str) -> i32 {
@@ -32,6 +32,7 @@ fn main(args: &str) -> i32 {
     let rest: Vec<&str> = a.iter().skip(1).copied().filter(|x| !x.starts_with('-')).collect();
     if a.iter().skip(1).any(|x| x.starts_with('-') && *x != "-y" && *x != "--yes") { return usage(); }
     let r = match a.first().copied() {
+        Some("driver") => locked(|| driver(&rest)),
         Some("update") if rest.is_empty() => locked(update),
         Some("ui-browse") | Some("ui-plan") | Some("ui-apply") if programs::command_ok(args) => ui_command(&a),
         Some("search") if !rest.is_empty() => search(&rest),
@@ -127,11 +128,12 @@ fn write_all(path: &str, data: &[u8]) -> Result<(), i64> {
     while off < data.len() { let n = write(h, &data[off..(off + (512 << 10)).min(data.len())]); match n { Ok(0) | Err(_) => { let _ = close(h); return Err(n.err().unwrap_or(-5)); } Ok(n) if n as usize <= (data.len() - off).min(512 << 10) => off += n as usize, Ok(_) => { let _ = close(h); return Err(-5); } } }
     close(h)?; Ok(())
 }
-fn read_big(path: &str) -> Result<Vec<u8>, i64> {
+fn read_big(path: &str) -> Result<Vec<u8>, i64> { read_bounded(path,MAX_INDEX) }
+fn read_bounded(path: &str,limit:usize) -> Result<Vec<u8>, i64> {
     let h = open(path, 0)?;
     let result = (|| { let mut out = Vec::new(); let mut b = vec![0u8; 1 << 20];
         loop { let n = read(h, &mut b)?; if n == 0 { break; }
-            if n > b.len() || out.len().saturating_add(n) > MAX_INDEX { return Err(-27); }
+            if n > b.len() || out.len().saturating_add(n) > limit { return Err(-27); }
             out.extend_from_slice(&b[..n]); }
         Ok(out) })();
     let _ = close(h); result
@@ -517,3 +519,35 @@ fn ui_command(a: &[&str]) -> Result<(), String> {
     println!("Package setuid/setgid permissions are stripped; privileged helpers may not work.");
     Ok(())
 }
+
+fn driver(args:&[&str])->Result<(),String>{
+ use hkos_rt::driver_pkg::{self as pkg,Store};
+ let key=pkg::key(option_env!("HKOS_DRIVER_PUBLIC_KEY").ok_or("No driver signing key provisioned in this build")?)?;
+ let [action,arg]=args else{return Err("hk driver install <path|https://...> | status <name> | rollback <name>".into())};
+ let mut incoming=Vec::new();
+ let name=match *action{
+  "install"=>{
+   incoming=if arg.starts_with("https://"){fetch(arg,pkg::LIMIT)?}else if arg.starts_with('/') {read_bounded(arg,pkg::LIMIT).map_err(|e|format!("read driver: {}",errname(e)))?}else{return Err("use an absolute local path or HTTPS URL".into())};
+   pkg::verify(&incoming,&key)?.name
+  }
+  "rollback"|"status" if pkg::valid(arg)=>*arg,
+  _=>return Err("invalid driver action or name".into())
+ };
+ let path=format!("{}/driver-{}.hds",STATE,name);
+ let raw=match read_bounded(&path,2*pkg::LIMIT+9){
+  Ok(b)=>Some(b),Err(-2)=>None,Err(e)=>return Err(format!("driver store: {}",errname(e)))
+ };
+ let old=raw.as_deref().map(|b|Store::parse(b,name,&key)).transpose()?;
+ let mut store=if *action=="install"{Store::update(old.as_ref(),&incoming,&key)?}else{old.ok_or("driver not installed")?};
+ if *action=="rollback"{store.rollback()?;}
+ if *action!="status"{
+  let data=store.encode();
+  atomic_write(&path,&data)?;
+  let check=read_bounded(&path,data.len()).map_err(|_|"driver readback failed")?;
+  if check!=data{return Err("driver publication mismatch".into())}
+ }
+ let selected=pkg::verify(store.selected(),&key)?;
+ println!("HKOS_DRIVER_STAGED {} version={} bytes={} rollback={} active=no",name,selected.version,selected.image.len(),store.rolled);
+ Ok(())
+}
+

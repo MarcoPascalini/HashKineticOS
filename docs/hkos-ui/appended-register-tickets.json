@@ -124,7 +124,7 @@
       "dependencies": [
         "HK-22-01"
       ],
-      "status": "implemented_unit_tested",
+      "status": "partial_verified",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -138,7 +138,8 @@
       "wave": "Wave B",
       "suggested_owner": "drivers-pnp",
       "commit": "8ce33c8",
-      "notes": "DeviceDiscoveryRegistry stable instance IDs, removal generations & rollback in pure/kmod.rs (863/863 unit tests + 7/7 QEMU PASS)."
+      "notes": "DeviceDiscoveryRegistry stable instance IDs, removal generations & rollback in pure/kmod.rs (863/863 unit tests + 7/7 QEMU PASS). Native integration: PCI inventory and USB topology identities live on release QEMU.",
+      "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json"
     },
     {
       "id": "HK-18-02",
@@ -203,7 +204,7 @@
       "dependencies": [
         "HK-18-03"
       ],
-      "status": "implemented_unit_tested",
+      "status": "partial_verified",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -217,7 +218,8 @@
       "wave": "Wave B",
       "suggested_owner": "drivers-pnp",
       "commit": "51c70bf",
-      "notes": "DeviceSetupManager transactional staging + real I/O verify before Ready & rollback in pure/hw_fallback.rs."
+      "notes": "DeviceSetupManager transactional staging + real I/O verify before Ready & rollback in pure/hw_fallback.rs. Native integration: Built-in PCI claims, native probes and USB class setup tested. External package installation remains open.",
+      "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json"
     },
     {
       "id": "HK-18-05",
@@ -229,7 +231,7 @@
       "dependencies": [
         "HK-18-04"
       ],
-      "status": "implemented_unit_tested",
+      "status": "partial_verified",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -243,7 +245,8 @@
       "wave": "Wave B",
       "suggested_owner": "drivers-pnp",
       "commit": "51c70bf",
-      "notes": "DeviceSetupManager hotplug/unplug mid-install recovery & suspend/resume quiesce in pure/hw_fallback.rs."
+      "notes": "DeviceSetupManager hotplug/unplug mid-install recovery & suspend/resume quiesce in pure/hw_fallback.rs. Native integration: Live USB mouse unplug and replug with same identity and generation 1 to 3 verified.",
+      "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json"
     },
     {
       "id": "HK-18-06",
@@ -282,7 +285,7 @@
         "HK-18-05",
         "HK-18-06"
       ],
-      "status": "implemented_unit_tested",
+      "status": "implemented_unverified",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -296,7 +299,8 @@
       "wave": "Wave B",
       "suggested_owner": "ui-desktop/drivers-pnp",
       "commit": "51c70bf",
-      "notes": "DeviceSetupManager keyboard-accessible panel_rows/select_next/select_prev state in pure/hw_fallback.rs."
+      "notes": "DeviceSetupManager keyboard-accessible panel_rows/select_next/select_prev state in pure/hw_fallback.rs. Native integration: System Information includes a read-only live binding report. Interactive setup controls remain open.",
+      "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json"
     },
     {
       "id": "HK-17-05",

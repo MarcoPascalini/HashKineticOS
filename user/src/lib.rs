@@ -418,3 +418,5 @@ pub fn pipeline_stop_snapshot(group: u64) -> Result<u64,i64> { res(sc(93, &[grou
 
 /// Snapshot of acknowledged tasks currently blocked and off CPU.
 pub fn pipeline_park_snapshot(group: u64) -> Result<u64,i64> { res(sc(94, &[group])) }
+
+pub mod driver_pkg;

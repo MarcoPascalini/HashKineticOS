@@ -1,0 +1,55 @@
+{
+  "loaderFeatures": "",
+  "kernelSha256": "2A9D334854B277CB20F84A039ADAFD5FEDD7128DA465BD61295E5DB0239E9E72",
+  "id": "45991947391cad0800270dcbec751a59",
+  "sourceSha256": "9d3014f91bd32183bb8c669a9b2a130b7f9cbe34b122274f0c274315639e4ad6",
+  "kernelFeatures": "",
+  "profile": "release",
+  "baseline": "5c47831",
+  "scope": "Release guest tests of built-in native drivers. Probe success is not a full functional certification. Kernel source unchanged after tests. Rebuild after extracting as the inventory includes subsequent documentation and test changes.",
+  "tests": {
+    "native-pnp": [
+      "HKOS_PNP_DISCOVER pci=7",
+      "HKOS_PNP_READY driver=ahci generation=1 id=PCI\\SEG0000\\00:1F.2#VID_8086&PID_2922&REV_02",
+      "HKOS_PNP_READY driver=e1000 generation=1 id=PCI\\SEG0000\\00:02.0#VID_8086&PID_100E&REV_03",
+      "HKOS_PNP_READY driver=xhci generation=1 id=PCI\\SEG0000\\00:03.0#VID_1B36&PID_000D&REV_01",
+      "HKOS_PNP_READY driver=usb-keyboard generation=1 id=USB\\BUS00\\PORT5\\IF00#VID_0627&PID_0001&REV_00",
+      "HKOS_PNP_READY driver=usb-mouse generation=1 id=USB\\BUS00\\PORT6\\IF00#VID_0627&PID_0001&REV_00",
+      "HKOS_PNP_READY driver=usb-bot generation=1 id=USB\\BUS00\\PORT3\\IF00#VID_46F4&PID_0001&REV_00",
+      "HKOS_USB_DISK sectors=32768 (16 MiB) model='QEMU QEMU HARDDISK'",
+      "HKOS_BOOT_COMPLETE uptime_ms=3524",
+      "HKOS_PNP_REMOVED driver=usb-mouse id=USB\\BUS00\\PORT6\\IF00#VID_0627&PID_0001&REV_00",
+      "HKOS_PNP_READY driver=usb-mouse generation=3 id=USB\\BUS00\\PORT6\\IF00#VID_0627&PID_0001&REV_00",
+      "HKOS_DHCP_OK ip=10.0.2.15 gateway=10.0.2.2 dns=10.0.2.3 lease=86400s",
+      "3 packets transmitted, 3 received, 0% packet loss"
+    ],
+    "pnp-pci": [
+      "HKOS_PNP_DISCOVER pci=10",
+      "HKOS_PNP_READY driver=nvme generation=1 id=PCI\\SEG0000\\00:02.0#VID_1B36&PID_0010&REV_02",
+      "HKOS_PNP_READY driver=ahci generation=1 id=PCI\\SEG0000\\00:1F.2#VID_8086&PID_2922&REV_02",
+      "HKOS_PNP_READY driver=e1000 generation=1 id=PCI\\SEG0000\\00:03.0#VID_8086&PID_10D3&REV_00",
+      "HKOS_PNP_READY driver=virtio-net generation=1 id=PCI\\SEG0000\\00:04.0#VID_1AF4&PID_1000&REV_00",
+      "HKOS_PNP_READY driver=rtl8139 generation=1 id=PCI\\SEG0000\\00:05.0#VID_10EC&PID_8139&REV_20",
+      "HKOS_PNP_READY driver=pcnet generation=1 id=PCI\\SEG0000\\00:06.0#VID_1022&PID_2000&REV_10",
+      "HKOS_DHCP_OK ip=10.0.2.15 gateway=10.0.2.2 dns=10.0.2.3 lease=86400s",
+      "HKOS_BOOT_COMPLETE uptime_ms=9849"
+    ],
+    "host": [
+      "test hw_drivers::hk_18_08_tests::opt_in_metered_resumable_expired_offline_pin_and_rollback ... ok",
+      "test hw_drivers::tests::hk_18_02_deterministic_driver_ranking_and_tie_breaking ... ok",
+      "test hw_fallback::tests::hk_18_03_to_07_pnp_staging_io_verify_unplug_rollback_offline_and_suspend_resume ... ok",
+      "test kmod::hk_18_01_tests::identical_devices_get_distinct_stable_instance_ids_and_replug_bumps_generation ... ok",
+      "test result: ok. 884 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 53.45s"
+    ]
+  },
+  "reproduce": [
+    "cargo test --manifest-path kernel/Cargo.toml --offline --locked --lib",
+    "./scripts/test-native-pnp.ps1 -Profile release",
+    "./scripts/test-native-pnp-pci.ps1"
+  ],
+  "remaining": [
+    "External driver packages, signature verification, persistent updates and rollback",
+    "GPU, audio and wireless integration with this lifecycle",
+    "Physical systems, sleep, hub downstream changes, fault injection and desktop visual verification"
+  ]
+}

@@ -96,17 +96,21 @@ pub fn init() -> Vec<Port> {
     for d in devs {
         let bar = super::pci::read32(d.bus, d.dev, d.func, 0x24) as u64 & !0xF;
         if bar == 0 { continue; }
-        let cmd = super::pci::read32(d.bus, d.dev, d.func, 0x04);
-        super::pci::write32(d.bus, d.dev, d.func, 0x04, cmd | 0x6); // memory + bus master
-        let hba = phys_to_virt(bar);
-        w(hba, 0x04, r(hba, 0x04) | (1 << 31));
-        let pi = r(hba, 0x0C);
-        for i in 0..32 {
-            if pi & (1 << i) == 0 { continue; }
-            let regs = hba + 0x100 + i as u64 * 0x80;
-            if r(regs, 0x28) & 0xF != 3 || r(regs, 0x24) != 0x0000_0101 { continue; }
-            if let Some(p) = init_port(regs) { crate::kprintln!("HKOS_AHCI_DISK port={} sectors={} ({} MiB) model='{}'", i, p.sectors, p.sectors / 2048, p.model); found.push(p); }
-        }
+        let before = found.len();
+        let _ = super::pnp::install(d, "ahci", || {
+            let cmd = super::pci::read32(d.bus, d.dev, d.func, 0x04);
+            super::pci::write32(d.bus, d.dev, d.func, 0x04, cmd | 0x6); // memory + bus master
+            let hba = phys_to_virt(bar);
+            w(hba, 0x04, r(hba, 0x04) | (1 << 31));
+            let pi = r(hba, 0x0C);
+            for i in 0..32 {
+                if pi & (1 << i) == 0 { continue; }
+                let regs = hba + 0x100 + i as u64 * 0x80;
+                if r(regs, 0x28) & 0xF != 3 || r(regs, 0x24) != 0x0000_0101 { continue; }
+                if let Some(p) = init_port(regs) { crate::kprintln!("HKOS_AHCI_DISK port={} sectors={} ({} MiB) model='{}'", i, p.sectors, p.sectors / 2048, p.model); found.push(p); }
+            }
+            (found.len() > before).then_some(())
+        });
     }
     found
 }

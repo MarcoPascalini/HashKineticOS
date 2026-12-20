@@ -403,6 +403,12 @@ impl DeviceSetupManager {
         });
     }
 
+    pub fn set_candidate(&mut self, id:&str, label:&str) {
+        if let Some(e)=self.entries.iter_mut().find(|e|e.instance_id==id && e.stage==DeviceSetupStage::Detected){
+            e.label=alloc::string::String::from(label);
+        }
+    }
+
     pub fn get(&self, instance_id: &str) -> Option<&DeviceSetupEntry> {
         self.entries.iter().find(|e| e.instance_id == instance_id)
     }
@@ -471,6 +477,10 @@ impl DeviceSetupManager {
 
     pub fn on_unplug(&mut self, instance_id: &str) -> bool {
         let Some(e) = self.entries.iter_mut().find(|e| e.instance_id == instance_id) else { return false };
+        e.active_driver = None;
+        e.previous_driver = None;
+        e.retry_queued = false;
+        e.last_error = None;
         e.stage = DeviceSetupStage::Unplugged;
         e.staged_driver = None;
         e.io_verified = false;

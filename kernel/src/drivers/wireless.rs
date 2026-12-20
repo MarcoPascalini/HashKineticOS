@@ -41,6 +41,7 @@ pub struct WifiAdapter {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BtHciAdapter {
+    pub host: u8,
     pub usb_slot: u8,
     pub vendor: u16,
     pub product: u16,
@@ -103,6 +104,7 @@ pub fn init() -> usize {
                 w.driver.module_name(),
                 w.name
             );
+            super::pnp::candidate(*d,w.driver.module_name());
             found.push(w);
         }
     }
@@ -117,15 +119,16 @@ pub fn init() -> usize {
 }
 
 /// Register a USB Bluetooth HCI (`btusb`, class `0xE0`) device discovered by xHCI.
-pub fn register_usb_bt(usb_slot: u8, vendor: u16, product: u16, class: u8, subclass: u8, protocol: u8) -> bool {
-    if class != 0xE0 {
+pub fn register_usb_bt(host:u8, usb_slot: u8, vendor: u16, product: u16, class: u8, subclass: u8, protocol: u8) -> bool {
+    if (class,subclass,protocol) != (0xe0,1,1) {
         return false;
     }
     let mut st = STATE.lock();
-    if st.bt.iter().any(|b| b.usb_slot == usb_slot) {
+    if st.bt.iter().any(|b| b.host == host && b.usb_slot == usb_slot) {
         return false;
     }
     st.bt.push(BtHciAdapter {
+        host,
         usb_slot,
         vendor,
         product,
@@ -143,6 +146,9 @@ pub fn register_usb_bt(usb_slot: u8, vendor: u16, product: u16, class: u8, subcl
     true
 }
 
+pub fn unregister_usb_bt(host:u8,slot:u8) {
+    STATE.lock().bt.retain(|b| b.host != host || b.usb_slot != slot);
+}
 pub fn wifi_adapters() -> Vec<WifiAdapter> {
     STATE.lock().wifi.clone()
 }

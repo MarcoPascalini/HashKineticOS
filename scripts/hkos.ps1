@@ -176,7 +176,7 @@ function Test-HkosGuestProvenance([string]$Output, $Identity) {
 # HKOS_PANIC (unless expected) or timeout. Optionally type serial input lines.
 function Test-HkosBoot {
     param([string]$Name, [string[]]$Markers, [int]$TimeoutSeconds = 90, [int]$MemoryMB = 512, [int]$Cpus = 4,
-          [string]$Profile = 'debug', [switch]$AllowPanic, [string[]]$Commands = @(), [switch]$Screenshot, [string]$Disk = '', [ValidateSet('ide','nvme')][string]$DiskBus = 'ide', [switch]$Net, [string]$CpuModel = '', [string[]]$ExtraArgs = @(), [switch]$Bios, [string]$Machine = 'q35', [string]$EscapeOnWindow = '', [ref]$EscapedPid, [string]$OpticalIso='', [string]$CaptureOnMarker='')
+          [string]$Profile = 'debug', [switch]$AllowPanic, [string[]]$Commands = @(), [switch]$Screenshot, [string]$Disk = '', [ValidateSet('ide','nvme')][string]$DiskBus = 'ide', [switch]$Net, [string]$CpuModel = '', [string[]]$ExtraArgs = @(), [switch]$Bios, [string]$Machine = 'q35', [string]$EscapeOnWindow = '', [ref]$EscapedPid, [string]$OpticalIso='', [string]$CaptureOnMarker='', [array]$MonitorSteps=@())
     if (!(Test-Path -LiteralPath $script:Qemu)) { throw "QEMU not found: $script:Qemu (set HKOS_QEMU)" }
     if (!$Bios -and !(Test-Path -LiteralPath $script:Firmware)) { throw "UEFI firmware not found: $script:Firmware (set HKOS_FIRMWARE)" }
     $receipt = Join-Path $script:Root "build\kernel-$Profile-identity.json"
@@ -213,11 +213,16 @@ function Test-HkosBoot {
         $needsLogin = $Commands.Count -gt 0 -or $Screenshot -or (($Markers -join " ") -match "HKOS_LOGIN_OK|HKOS_USER_MODE_OK|HKOS_USER_INIT_STARTED")
         $stream = $client.GetStream(); $buf = New-Object byte[] 65536; $sb = [System.Text.StringBuilder]::new(); $sent = 0; $promptOffset = 0; $loginSent = $false; $confirmationSent = $false; $loginAttempts = 0; $nextLogin = [datetime]::MinValue
         $logged = 0
+        $nextStep = 0
         $captured = $false
         $escapeSent = $false
         while ((Get-Date) -lt $deadline) {
             while ($stream.DataAvailable) { $n = $stream.Read($buf, 0, $buf.Length); [void]$sb.Append([System.Text.Encoding]::ASCII.GetString($buf, 0, $n)) }
             $out = $sb.ToString()
+            if ($nextStep -lt $MonitorSteps.Count -and $out -match $MonitorSteps[$nextStep].After) {
+                Invoke-HkosMonitor $mon @($MonitorSteps[$nextStep].Command)
+                $nextStep++
+            }
             if ($out.Length -gt $logged) {
                 $chunk = [Text.Encoding]::ASCII.GetBytes($out.Substring($logged))
                 for ($retry = 0; ; $retry++) {

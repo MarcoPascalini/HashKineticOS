@@ -2,6 +2,7 @@
 //! Device drivers and interrupt routing to them.
 pub mod ps2;
 pub mod pci;
+pub mod pnp;
 pub mod rtc;
 pub mod ahci;
 pub mod nvme;

@@ -67,7 +67,7 @@ pub fn init_all(limit: usize) -> Vec<Nic> {
     let mut out = Vec::new();
     for d in devs {
         if out.len() >= limit { break; }
-        if let Some(nic) = init_pci(d) { out.push(nic); }
+        if let Some(nic) = super::pnp::install(d, "rtl8139", || init_pci(d)) { out.push(nic); }
     }
     out
 }

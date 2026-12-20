@@ -1288,6 +1288,8 @@ impl DeviceDiscoveryRegistry {
         let dev = self.devices.get_mut(instance_id)?;
         if dev.present {
             dev.present = false;
+            dev.active_driver = None;
+            dev.previous_driver = None;
             dev.removal_generation = dev.removal_generation.saturating_add(1);
         }
         Some(dev.removal_generation)
@@ -1382,6 +1384,8 @@ mod hk_18_01_tests {
         let (id_a_replug, gen_a_replug) = reg.attach(mk_usb(alloc::vec![1, 2], Some("SN-001")));
         assert_eq!(id_a_replug, id_a);
         assert_eq!(gen_a_replug, 3);
+        assert!(reg.get(&id_a).unwrap().active_driver.is_none());
+        assert!(reg.get(&id_a).unwrap().previous_driver.is_none());
         assert!(reg.is_generation_current(&id_a, gen_a_replug));
         assert!(!reg.is_generation_current(&id_a, gen_a1));
     }

@@ -129,6 +129,7 @@ pub fn init() -> usize {
                 adapter.driver.module_name(),
                 adapter.name
             );
+            super::pnp::candidate(*d,adapter.driver.module_name());
             found.push(adapter);
         }
     }

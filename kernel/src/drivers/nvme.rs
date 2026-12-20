@@ -108,9 +108,12 @@ pub fn init() -> Vec<Nvme> {
     for d in devs {
         let lo = super::pci::read32(d.bus, d.dev, d.func, 0x10);
         let bar = (lo as u64 & !0xF) | if lo & 0x6 == 0x4 { (super::pci::read32(d.bus, d.dev, d.func, 0x14) as u64) << 32 } else { 0 };
-        let cmd = super::pci::read32(d.bus, d.dev, d.func, 0x04); super::pci::write32(d.bus, d.dev, d.func, 0x04, cmd | 0x6);
-        if crate::mm::paging::map_mmio(bar, 0x4000).is_err() { crate::kprintln!("HKOS_NVME cannot map BAR {:#x}; skipped", bar); continue; }
-        match init_one(bar) {
+        if bar == 0 { continue; }
+        match super::pnp::install(d, "nvme", || {
+            let cmd = super::pci::read32(d.bus, d.dev, d.func, 0x04); super::pci::write32(d.bus, d.dev, d.func, 0x04, cmd | 0x6);
+            if crate::mm::paging::map_mmio(bar, 0x4000).is_err() { crate::kprintln!("HKOS_NVME cannot map BAR {:#x}; skipped", bar); return None; }
+            init_one(bar)
+        }) {
             Some(n) => { crate::kprintln!("HKOS_NVME_DISK sectors={} ({} MiB) model='{}'", n.sectors, n.sectors / 2048, n.model); out.push(n); }
             None => crate::kprintln!("HKOS_NVME init failed at {:02x}:{:02x}.{}", d.bus, d.dev, d.func),
         }
