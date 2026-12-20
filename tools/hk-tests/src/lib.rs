@@ -507,3 +507,4 @@ mod crypto {
         Sha256::digest(bytes).into()
     }
 }
+#[path = "../../../user/src/driver_catalog.rs"] pub mod driver_catalog;

@@ -180,3 +180,49 @@ pub fn report() -> String {
     }
     text
 }
+/// Numeric identifiers only. No user supplied labels or USB strings enter the resolver.
+pub fn unbound() -> String {
+    use core::fmt::Write;
+    use hkos_kernel::hw_fallback::DeviceSetupStage;
+    let mut result = String::new();
+    let guard = STATE.lock();
+    if let Some(state) = guard.as_ref() {
+        for dev in state.bus.present_devices() {
+            let Some(entry) = state.setup.get(&dev.instance_id) else {
+                continue;
+            };
+            if entry.active_driver.is_some()
+                || dev.active_driver.is_some()
+                || !matches!(
+                    entry.stage,
+                    DeviceSetupStage::Detected | DeviceSetupStage::FailedOffline
+                )
+            {
+                continue;
+            }
+            let bus = match &dev.location {
+                BusLocation::Pci { .. }
+                    if dev.class != 6
+                        && !(dev.vendor_id == 0x1af4
+                            && matches!(dev.device_id, 0x1005 | 0x1044)) =>
+                {
+                    "pci"
+                }
+                BusLocation::Usb { .. } => "usb",
+                _ => continue,
+            };
+            let _ = writeln!(
+                result,
+                "{}:{:04x}:{:04x}:{:02x}{:02x} {} {}",
+                bus,
+                dev.vendor_id,
+                dev.device_id,
+                dev.class,
+                dev.subclass,
+                dev.instance_id,
+                dev.removal_generation
+            );
+        }
+    }
+    result
+}

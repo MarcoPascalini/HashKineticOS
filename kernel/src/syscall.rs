@@ -323,7 +323,7 @@ fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         nr::SECINFO => { let s = alloc::format!("random: {}\ncrypto provider: v{} (SHA-256, HMAC, ChaCha20 DRBG, AES-XTS, Argon2id; boot self-test {})\nmemory: W^X kernel mappings, NX, SMEP/SMAP where supported, guard pages\naslr: user stack and mmap base randomised per process\n",
                 crate::random::status(), hkos_kernel::crypto::PROVIDER_VERSION, if crate::random::STATE.load(core::sync::atomic::Ordering::SeqCst) == 3 { "FAILED" } else { "passed" });
             let b = s.as_bytes(); let n = b.len().min(a1 as usize); copy_out(&p, a0, &b[..n])?; Ok(n as u64) }
-        nr::DEVINFO => { let s = crate::drivers::describe(); let b = s.as_bytes(); let n = b.len().min(a1 as usize); copy_out(&p, a0, &b[..n])?; Ok(n as u64) }
+        nr::DEVINFO => { let s = if a2==1 { crate::drivers::pnp::unbound() } else { crate::drivers::describe() }; let b = s.as_bytes(); let n = b.len().min(a1 as usize); copy_out(&p, a0, &b[..n])?; Ok(n as u64) }
         nr::RAW_INPUT => crate::console::set_raw_native(&p, a0 != 0),
         nr::POWER => { let op = hkos_kernel::power::op_from_syscall(a0).ok_or(EINVAL)?; if !hkos_kernel::authorization::system_power(p.uid) { return Err(EPERM); } crate::acpi::clean(op); Err(EIO) }
         nr::SIGACTION => {

@@ -21,4 +21,12 @@ for version,ext,file in [(1,'sys','a'),(2,'sys','b'),(1,'ko','c')]:
  blob=data+key.sign(data)
  (p/(file+'.hkd')).write_bytes(blob)
 (p/'bad.hkd').write_bytes(blob[:-1]+bytes([blob[-1]^1]))
-
+import hashlib
+rows=["HKCAT1 x86_64"]
+for hw,name,image,file in [('pci:8086:2930:0c05','smbtest.ko','sample.ko','smb.hkd'),('pci:8086:2668:0403','bound.sys','sample.sys','bound.hkd')]:
+ data=f'HKDRV1 {name} 1\n'.encode()+(p/image).read_bytes()
+ blob=data+key.sign(data)
+ (p/file).write_bytes(blob)
+ rows.append(f'{hw} {name} {file} {hashlib.sha256(blob).hexdigest()} free')
+body=('\n'.join(rows)+'\n').encode()
+(p/'index.hki').write_bytes(body+key.sign(body))

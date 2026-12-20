@@ -7,6 +7,10 @@ entry!(main);
 fn main(_: &str) -> i32 {
     println!("init: HashKineticOS user space started (pid {})", getpid());
     log("HKOS_USER_MODE_OK");
+    // Only distributor-configured builds start an automatic driver worker.
+    if option_env!("HKOS_DRIVER_PUBLIC_KEY").is_some() && option_env!("HKOS_DRIVER_REPOSITORY").is_some() {
+        if spawn("/bin/hk","driver watch").is_err(){log("HKOS_DRIVER_WATCH_UNAVAILABLE");}
+    }
     let mut restarts = 0;
     loop {
         match spawn("/bin/sh", "") {
