@@ -24,11 +24,14 @@ pub struct ExplorerHost {
     pub recycle: RecycleJournal,
     pub show_transfers: bool,
     pub show_preview: bool,
+    pub show_properties: bool,
     pub show_disks: bool,
     pub search_active: bool,
     pub secondary_entries: Vec<(String, bool, usize)>,
     pub preview_title: String,
     pub preview_body: String,
+    pub properties: Option<hkos_kernel::explorer::PropertiesSummary>,
+    pub disk_mgr: hkos_kernel::installer_ui::DiskManagerModel,
     pub last_recycled: Option<(String, String)>,
     pub status_note: String,
 }
@@ -62,11 +65,14 @@ impl ExplorerHost {
             recycle: RecycleJournal::new(64),
             show_transfers: false,
             show_preview: false,
+            show_properties: false,
             show_disks: false,
             search_active: false,
             secondary_entries: Vec::new(),
             preview_title: String::new(),
             preview_body: String::new(),
+            properties: None,
+            disk_mgr: hkos_kernel::installer_ui::DiskManagerModel::new(Vec::new()),
             last_recycled: None,
             status_note: String::from("Ctrl+N: Folder | F5: Copy | Del: Trash | Ctrl+Z: Restore | F6: Preview | F1: Disks"),
         }
@@ -78,6 +84,51 @@ impl ExplorerHost {
             CallerPersona::Windows => "Win",
             CallerPersona::Posix => "POSIX",
         }
+    }
+
+    pub fn load_properties(&mut self, full_path: &str, is_dir: bool) {
+        let name = String::from(full_path.rsplit('/').next().unwrap_or(full_path));
+        let (size_bytes, mtime_secs, posix_mode, owner_uid, owner_gid, fs_writable) =
+            match crate::fs::lookup(full_path) {
+                Ok(node) => (
+                    node.size() as u64,
+                    node.mtime(),
+                    *node.mode.lock(),
+                    node.uid,
+                    node.gid,
+                    !node.readonly,
+                ),
+                Err(_) => (0, 0, 0, 0, 0, false),
+            };
+        let sha256_hex = if !is_dir {
+            crate::fs::read_all(full_path)
+                .ok()
+                .map(|b| hkos_kernel::explorer::compute_sha256_hex(&b))
+        } else {
+            None
+        };
+        let fs_kind = if full_path.starts_with("/mnt/") {
+            hkos_kernel::namespace::FsKind::Fat32
+        } else {
+            hkos_kernel::namespace::FsKind::Hkfs2
+        };
+        let item = hkos_kernel::explorer::FilePropertyItem {
+            path: String::from(full_path),
+            name,
+            is_dir,
+            size_bytes,
+            mtime_secs,
+            posix_mode,
+            owner_uid,
+            owner_gid,
+            fs_kind,
+            fs_writable,
+            sha256_hex,
+        };
+        self.properties = Some(hkos_kernel::explorer::build_properties_summary(
+            &[item],
+            Some(hkos_kernel::namespace::FsKind::Fat32),
+        ));
     }
 
     pub fn load_preview(&mut self, full_path: &str, is_dir: bool) {
@@ -223,22 +274,38 @@ impl ExplorerHost {
         c.fill(ix, iy, iw, ih, pal.surface);
         let ipal = GalleryHost::icon_palette(pal);
 
-        // 1. Tab bar + clean non-ellipsizing quick action pills (total 304px)
+        // 1. Tab bar + measured non-ellipsizing quick action pills (clean at 680px+ width)
         c.fill(ix, iy, iw, 34, pal.control_bg());
+        let dual_on = self.view.dual_pane().enabled;
+        let persona_lbl = self.persona_label();
+        let pills: [(&str, State); 5] = [
+            ("Split", if dual_on { State::Selected } else { State::Normal }),
+            ("Queue", if self.show_transfers { State::Selected } else { State::Normal }),
+            ("Preview", if self.show_preview { State::Selected } else { State::Normal }),
+            ("Disks", if self.show_disks { State::Selected } else { State::Normal }),
+            (persona_lbl, State::Normal),
+        ];
+        let mut pill_widths = [0i32; 5];
+        let mut total_pills = 4i32;
+        for (idx, (lbl, _)) in pills.iter().enumerate() {
+            let pw = (tx::measure(lbl, Face::Semibold, 12) + 18).max(46);
+            pill_widths[idx] = pw;
+            total_pills += pw + 4;
+        }
         let mut tx0 = ix + 8;
         for tab in self.view.tabs() {
             let active = tab.tab_id == self.view.active_tab_id();
-            let tw = (tx::measure(&tab.title, Face::Semibold, 12) + 24).clamp(68, 126);
-            if tx0 + tw > ix + iw - 308 { break; }
+            let tw = (tx::measure(&tab.title, Face::Semibold, 12) + 20).clamp(60, 120);
+            if tx0 + tw > ix + iw - total_pills - 4 { break; }
             kit::themed_button(c, pal, tx0, iy + 4, tw, 26, &tab.title, if active { State::Selected } else { State::Normal });
             tx0 += tw + 4;
         }
-        let dual_on = self.view.dual_pane().enabled;
-        kit::themed_button(c, pal, ix + iw - 304, iy + 4, 52, 26, "Split", if dual_on { State::Selected } else { State::Normal });
-        kit::themed_button(c, pal, ix + iw - 248, iy + 4, 58, 26, "Queue", if self.show_transfers { State::Selected } else { State::Normal });
-        kit::themed_button(c, pal, ix + iw - 186, iy + 4, 68, 26, "Preview", if self.show_preview { State::Selected } else { State::Normal });
-        kit::themed_button(c, pal, ix + iw - 114, iy + 4, 52, 26, "Disks", if self.show_disks { State::Selected } else { State::Normal });
-        kit::themed_button(c, pal, ix + iw - 58, iy + 4, 54, 26, self.persona_label(), State::Normal);
+        let mut px = ix + iw - total_pills;
+        for (idx, (lbl, st)) in pills.iter().enumerate() {
+            let pw = pill_widths[idx];
+            kit::themed_button(c, pal, px, iy + 4, pw, 26, lbl, *st);
+            px += pw + 4;
+        }
 
         // 2. Breadcrumbs + Search bar
         let by = iy + 38;
@@ -296,22 +363,52 @@ impl ExplorerHost {
         if self.show_disks {
             c.fill_rounded(list_x, body_y, list_w, body_h, [10; 4], pal.control_bg(), 235);
             c.stroke_rounded(list_x, body_y, list_w, body_h, 10, 1, pal.border(false), 200);
-            tx::draw(c, list_x + 12, body_y + 10, "Disk & Partition Info (Read-Only Safe View)", Face::Semibold, 14, pal.accent);
-            tx::draw_fit(c, list_x + 12, body_y + 30, "Format / Resize / Partition mutations disabled in Explorer (offline safety gate).", Face::Regular, 11, pal.warning, list_w - 24);
+            tx::draw(c, list_x + 12, body_y + 10, "Disk & Partition Manager (HKUX-05-10)", Face::Semibold, 14, pal.accent);
+            tx::draw_fit(c, list_x + 12, body_y + 30, "Target serial/capacity/gen confirm required; resize & foreign-FS convert honestly disabled.", Face::Regular, 11, pal.warning, list_w - 24);
             for (di, d) in drives.iter().take(((body_h - 60) / 34).max(1) as usize).enumerate() {
                 let ry = body_y + 54 + di as i32 * 34;
                 let cap = if d.vol.fs == "RAM" { String::from("Volatile RAM") } else { hkos_kernel::drive_letters::size_text(d.vol.sectors) };
                 let letter = d.letter.map(|ch| format!("{}:", ch)).unwrap_or_else(|| String::from("--"));
-                let access = if d.vol.disk == usize::MAX { "RW (HKFS2/RAM)" } else { "Read-Only (foreign)" };
-                let row = format!("{}  {}  |  {}  |  {} sectors  |  {}", letter, d.vol.fs, cap, d.vol.sectors, access);
+                let access = if d.vol.writable { "RW" } else { "Read-Only" };
+                let mount = d.vol.path.as_deref().unwrap_or("unmounted");
+                let row = format!("{}  {}  |  {}  |  {}  |  {} ({} sectors)", letter, d.vol.fs, cap, access, mount, d.vol.sectors);
                 tx::draw_fit(c, list_x + 12, ry, &row, Face::Regular, 12, pal.text, list_w - 24);
                 c.fill(list_x + 12, ry + 24, list_w - 24, 1, pal.divider());
             }
         } else {
-            let split_right = dual_on || self.show_preview;
+            let split_right = dual_on || self.show_preview || self.show_properties;
             let pane_w = if split_right { (list_w - 8) / 2 } else { list_w };
             self.draw_pane(c, pal, &ipal, list_x, body_y, pane_w, body_h, entries, selected, self.view.dual_pane().active_pane == PaneId::Primary);
-            if self.show_preview {
+            if self.show_properties {
+                let px2 = list_x + pane_w + 8;
+                c.fill_rounded(px2, body_y, pane_w, body_h, [10; 4], pal.control_bg(), 235);
+                c.stroke_rounded(px2, body_y, pane_w, body_h, 10, 1, pal.border(false), 200);
+                tx::draw_fit(c, px2 + 10, body_y + 8, "Properties (HKUX-05-05)", Face::Semibold, 12, pal.accent, pane_w - 20);
+                c.fill(px2 + 10, body_y + 28, pane_w - 20, 1, pal.divider());
+                if let Some(prop) = &self.properties {
+                    let mut py = body_y + 36;
+                    let summary = format!("Items: {} ({} files, {} dirs) | {}", prop.item_count, prop.file_count, prop.dir_count, hkos_kernel::drive_letters::bytes_text(prop.total_bytes));
+                    tx::draw_fit(c, px2 + 10, py, &summary, Face::Semibold, 11, pal.text, pane_w - 20);
+                    py += 20;
+                    if let Some(it) = &prop.single_item {
+                        tx::draw_fit(c, px2 + 10, py, &format!("Path: {}", it.path), Face::Regular, 11, pal.text, pane_w - 20);
+                        py += 18;
+                        tx::draw_fit(c, px2 + 10, py, &format!("Mode: {:04o} | Owner: {}:{} | mtime: {}", it.posix_mode, it.owner_uid, it.owner_gid, it.mtime_secs), Face::Regular, 11, pal.text2, pane_w - 20);
+                        py += 18;
+                        if let Some(sha) = &it.sha256_hex {
+                            tx::draw_fit(c, px2 + 10, py, &format!("SHA-256: {}...", &sha[..16.min(sha.len())]), Face::Regular, 11, pal.text, pane_w - 20);
+                            py += 18;
+                        }
+                    }
+                    tx::draw_fit(c, px2 + 10, py, &format!("FS Caps: R={} W={} POSIX={}", prop.fs_caps.read, prop.fs_caps.write, prop.fs_caps.posix_mode), Face::Regular, 11, pal.text2, pane_w - 20);
+                    py += 18;
+                    if !prop.metadata_warnings.is_empty() {
+                        tx::draw_fit(c, px2 + 10, py, &format!("Cross-FS warnings: {} ({})", prop.metadata_warnings.len(), prop.metadata_warnings[0].detail), Face::Regular, 10, pal.warning, pane_w - 20);
+                    }
+                } else {
+                    tx::draw_fit(c, px2 + 10, body_y + 40, "Select an item to inspect properties.", Face::Regular, 11, pal.text2, pane_w - 20);
+                }
+            } else if self.show_preview {
                 let px2 = list_x + pane_w + 8;
                 c.fill_rounded(px2, body_y, pane_w, body_h, [10; 4], pal.control_bg(), 235);
                 c.stroke_rounded(px2, body_y, pane_w, body_h, 10, 1, pal.border(false), 200);

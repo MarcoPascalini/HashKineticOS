@@ -1578,4 +1578,159 @@ mod tests {
         );
         assert_eq!(view.entries[1].name, "final.txt");
     }
+
+    #[test]
+    fn hkux_05_05_properties_single_multiselect_sha256_and_cross_fs_warnings() {
+        let hex = compute_sha256_hex(b"hello hkos");
+        assert_eq!(hex.len(), 64);
+        assert!(hex.bytes().all(|b| b.is_ascii_hexdigit()));
+
+        let f1 = FilePropertyItem {
+            path: String::from("/home/user/doc.txt"),
+            name: String::from("doc.txt"),
+            is_dir: false,
+            size_bytes: 1024,
+            mtime_secs: 1_700_000_000,
+            posix_mode: 0o600,
+            owner_uid: 1000,
+            owner_gid: 1000,
+            fs_kind: crate::namespace::FsKind::Hkfs2,
+            fs_writable: true,
+            sha256_hex: Some(hex.clone()),
+        };
+        let f2 = FilePropertyItem {
+            path: String::from("/home/user/photos"),
+            name: String::from("photos"),
+            is_dir: true,
+            size_bytes: 0,
+            mtime_secs: 1_700_000_100,
+            posix_mode: 0o755,
+            owner_uid: 1000,
+            owner_gid: 1000,
+            fs_kind: crate::namespace::FsKind::Hkfs2,
+            fs_writable: true,
+            sha256_hex: None,
+        };
+
+        // Single-file properties with FAT32 destination -> surfaces POSIX/timestamp metadata-loss warnings
+        let single = build_properties_summary(&[f1.clone()], Some(crate::namespace::FsKind::Fat32));
+        assert_eq!(single.item_count, 1);
+        assert_eq!(single.file_count, 1);
+        assert_eq!(single.dir_count, 0);
+        assert_eq!(single.total_bytes, 1024);
+        assert!(single.fs_caps.write && single.fs_caps.posix_mode);
+        assert_eq!(single.single_item.as_ref().unwrap().sha256_hex.as_deref(), Some(hex.as_str()));
+        assert!(!single.metadata_warnings.is_empty());
+
+        // Multi-select summary aggregates files + folders accurately
+        let multi = build_properties_summary(&[f1, f2], None);
+        assert_eq!(multi.item_count, 2);
+        assert_eq!(multi.file_count, 1);
+        assert_eq!(multi.dir_count, 1);
+        assert_eq!(multi.total_bytes, 1024);
+        assert!(multi.single_item.is_none());
+    }
+}
+
+// ============================================================================
+// HKUX-05-05: Explorer Properties Summary, SHA-256 & Cross-FS Warnings
+// ============================================================================
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FilePropertyItem {
+    pub path: String,
+    pub name: String,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+    pub mtime_secs: u64,
+    pub posix_mode: u16,
+    pub owner_uid: u32,
+    pub owner_gid: u32,
+    pub fs_kind: crate::namespace::FsKind,
+    pub fs_writable: bool,
+    pub sha256_hex: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PropertiesSummary {
+    pub item_count: usize,
+    pub file_count: usize,
+    pub dir_count: usize,
+    pub total_bytes: u64,
+    pub single_item: Option<FilePropertyItem>,
+    pub fs_caps: crate::namespace::FsCapabilities,
+    pub metadata_warnings: Vec<crate::namespace::MetadataLossWarning>,
+}
+
+/// Compute lowercase hex SHA-256 digest of `bytes` using `pure::crypto::sha256`.
+pub fn compute_sha256_hex(bytes: &[u8]) -> String {
+    let digest = crate::crypto::sha256(bytes);
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0F) as usize] as char);
+    }
+    out
+}
+
+/// Build a single-item or multi-select Properties summary with honest `FsCapabilities`
+/// and optional cross-filesystem `MetadataLossWarning` list (`HKUX-05-05`).
+pub fn build_properties_summary(
+    items: &[FilePropertyItem],
+    dest_fs: Option<crate::namespace::FsKind>,
+) -> PropertiesSummary {
+    let mut file_count = 0usize;
+    let mut dir_count = 0usize;
+    let mut total_bytes = 0u64;
+    for it in items {
+        if it.is_dir {
+            dir_count += 1;
+        } else {
+            file_count += 1;
+            total_bytes = total_bytes.saturating_add(it.size_bytes);
+        }
+    }
+    let first = items.first();
+    let src_kind = first.map_or(crate::namespace::FsKind::Hkfs2, |f| f.fs_kind);
+    let src_writable = first.map_or(false, |f| f.fs_writable);
+    let fs_caps = crate::namespace::FsCapabilities::honest_for(src_kind, src_writable);
+
+    let metadata_warnings = if let (Some(dst_kind), Some(f)) = (dest_fs, first) {
+        let dst_caps = crate::namespace::FsCapabilities::honest_for(dst_kind, true);
+        let meta = crate::namespace::FileMetadata {
+            size_bytes: f.size_bytes,
+            created_ns: None,
+            modified_ns: Some(f.mtime_secs.saturating_mul(1_000_000_000)),
+            accessed_ns: None,
+            posix_uid: Some(f.owner_uid),
+            posix_gid: Some(f.owner_gid),
+            posix_mode: Some(f.posix_mode),
+            win_attrs: 0,
+            has_acl: false,
+            acl_entries: Vec::new(),
+            alt_streams: Vec::new(),
+            is_symlink: false,
+            symlink_target: None,
+            hardlink_count: 1,
+            is_sparse: false,
+            xattrs: Vec::new(),
+        };
+        crate::namespace::plan_metadata_transfer_for_fs(
+            &meta, src_kind, &fs_caps, dst_kind, &dst_caps,
+        )
+        .warnings
+    } else {
+        Vec::new()
+    };
+
+    PropertiesSummary {
+        item_count: items.len(),
+        file_count,
+        dir_count,
+        total_bytes,
+        single_item: if items.len() == 1 { first.cloned() } else { None },
+        fs_caps,
+        metadata_warnings,
+    }
 }

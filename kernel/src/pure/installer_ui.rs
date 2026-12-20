@@ -295,4 +295,228 @@ mod tests {
         w.finish_scan(alloc::vec![disk("SSD1", 4, Existing::Gpt(gpt_parts), false)]);
         assert!(!w.wipe_requested);
     }
+
+    #[test]
+    fn hkux_05_10_disk_manager_layout_target_confirm_and_safety_gates() {
+        let mut mgr = DiskManagerModel::new(alloc::vec![
+            ManagedDisk {
+                disk_index: 0,
+                serial: String::from("LIVE-USB-001"),
+                capacity_bytes: 8u64 << 30,
+                generation: 1,
+                table: PartitionTableKind::Gpt,
+                live_medium: true,
+                disposable_confirmed: false,
+                partitions: alloc::vec![DiskPartitionInfo {
+                    index: 1,
+                    name: String::from("HKOS EFI System"),
+                    fs_label: String::from("FAT32"),
+                    first_lba: 2048,
+                    sectors: 131_072,
+                    mount_path: Some(String::from("/mnt/esp")),
+                    writable: false,
+                }],
+            },
+            ManagedDisk {
+                disk_index: 1,
+                serial: String::from("FOREIGN-NTFS-02"),
+                capacity_bytes: 512u64 << 30,
+                generation: 1,
+                table: PartitionTableKind::Gpt,
+                live_medium: false,
+                disposable_confirmed: false,
+                partitions: alloc::vec![DiskPartitionInfo {
+                    index: 1,
+                    name: String::from("Windows"),
+                    fs_label: String::from("NTFS"),
+                    first_lba: 2048,
+                    sectors: 100_000_000,
+                    mount_path: Some(String::from("/mnt/disk1p1")),
+                    writable: false,
+                }],
+            },
+            ManagedDisk {
+                disk_index: 2,
+                serial: String::from("DISPOSABLE-03"),
+                capacity_bytes: 64u64 << 20,
+                generation: 7,
+                table: PartitionTableKind::Blank,
+                live_medium: false,
+                disposable_confirmed: true,
+                partitions: Vec::new(),
+            },
+        ]);
+
+        // Live medium is always protected
+        let live_tok = DiskConfirmToken { serial: String::from("LIVE-USB-001"), capacity_bytes: 8u64 << 30, generation: 1 };
+        assert_eq!(
+            mgr.request_mutation(0, DiskAction::FormatDisposableHkfs2, &live_tok),
+            Err(DiskActionError::LiveMediumProtected)
+        );
+
+        // Non-blank foreign volume refused without explicit disposable-disk confirmation
+        let foreign_tok = DiskConfirmToken { serial: String::from("FOREIGN-NTFS-02"), capacity_bytes: 512u64 << 30, generation: 1 };
+        assert_eq!(
+            mgr.request_mutation(1, DiskAction::FormatDisposableHkfs2, &foreign_tok),
+            Err(DiskActionError::ForeignVolumeRequiresDisposableConfirm)
+        );
+
+        // Unsupported operations honestly disabled
+        let disp_tok = DiskConfirmToken { serial: String::from("DISPOSABLE-03"), capacity_bytes: 64u64 << 20, generation: 7 };
+        assert!(matches!(
+            mgr.request_mutation(2, DiskAction::ResizeUnsupported, &disp_tok),
+            Err(DiskActionError::UnsupportedOperation(_))
+        ));
+        assert!(matches!(
+            mgr.request_mutation(2, DiskAction::ConvertForeignFsUnsupported, &disp_tok),
+            Err(DiskActionError::UnsupportedOperation(_))
+        ));
+
+        // Mismatched serial/capacity/generation refused
+        let bad_tok = DiskConfirmToken { serial: String::from("WRONG"), capacity_bytes: 64u64 << 20, generation: 7 };
+        assert_eq!(
+            mgr.request_mutation(2, DiskAction::FormatDisposableHkfs2, &bad_tok),
+            Err(DiskActionError::ConfirmationMismatch)
+        );
+
+        // Exact confirmation on blank disposable disk succeeds and bumps generation (blocking replay)
+        assert!(mgr.request_mutation(2, DiskAction::FormatDisposableHkfs2, &disp_tok).is_ok());
+        assert_eq!(mgr.disks()[2].generation, 8);
+        assert_eq!(
+            mgr.request_mutation(2, DiskAction::FormatDisposableHkfs2, &disp_tok),
+            Err(DiskActionError::ConfirmationMismatch)
+        );
+    }
+}
+
+// ============================================================================
+// HKUX-05-10: Standalone Disk & Partition Manager Model (safe confirmation gates)
+// ============================================================================
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartitionTableKind {
+    Gpt,
+    Mbr,
+    Blank,
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiskPartitionInfo {
+    pub index: u32,
+    pub name: String,
+    pub fs_label: String,
+    pub first_lba: u64,
+    pub sectors: u64,
+    pub mount_path: Option<String>,
+    pub writable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManagedDisk {
+    pub disk_index: usize,
+    pub serial: String,
+    pub capacity_bytes: u64,
+    pub generation: u64,
+    pub table: PartitionTableKind,
+    pub live_medium: bool,
+    pub disposable_confirmed: bool,
+    pub partitions: Vec<DiskPartitionInfo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiskConfirmToken {
+    pub serial: String,
+    pub capacity_bytes: u64,
+    pub generation: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiskAction {
+    InspectOnly,
+    FormatDisposableHkfs2,
+    CreateGptPartition,
+    ResizeUnsupported,
+    ConvertForeignFsUnsupported,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiskActionError {
+    DiskNotFound,
+    LiveMediumProtected,
+    ForeignVolumeRequiresDisposableConfirm,
+    ConfirmationMismatch,
+    UnsupportedOperation(&'static str),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DiskManagerModel {
+    disks: Vec<ManagedDisk>,
+    pub selected: usize,
+    pub last_message: String,
+}
+
+impl DiskManagerModel {
+    pub fn new(disks: Vec<ManagedDisk>) -> Self {
+        Self {
+            disks,
+            selected: 0,
+            last_message: String::from("Read-only inspection active. Mutations require exact target confirmation."),
+        }
+    }
+
+    pub fn disks(&self) -> &[ManagedDisk] {
+        &self.disks
+    }
+
+    pub fn set_disks(&mut self, disks: Vec<ManagedDisk>) {
+        self.disks = disks;
+        if self.selected >= self.disks.len() {
+            self.selected = 0;
+        }
+    }
+
+    pub const fn is_action_supported(action: DiskAction) -> Result<(), &'static str> {
+        match action {
+            DiskAction::InspectOnly | DiskAction::FormatDisposableHkfs2 | DiskAction::CreateGptPartition => Ok(()),
+            DiskAction::ResizeUnsupported => Err("Online partition resize is unsupported; use offline recovery tools."),
+            DiskAction::ConvertForeignFsUnsupported => Err("In-place foreign filesystem conversion is unsupported."),
+        }
+    }
+
+    /// Validate exact target identity `(serial, capacity_bytes, generation)` and disposable-disk
+    /// safety gates before authorizing any disk/partition mutation (`HKUX-05-10`).
+    pub fn request_mutation(
+        &mut self,
+        disk_idx: usize,
+        action: DiskAction,
+        token: &DiskConfirmToken,
+    ) -> Result<String, DiskActionError> {
+        if let Err(reason) = Self::is_action_supported(action) {
+            return Err(DiskActionError::UnsupportedOperation(reason));
+        }
+        let d = self.disks.get_mut(disk_idx).ok_or(DiskActionError::DiskNotFound)?;
+        if matches!(action, DiskAction::InspectOnly) {
+            return Ok(format!("Inspected {} ({} partitions)", d.serial, d.partitions.len()));
+        }
+        if d.live_medium {
+            return Err(DiskActionError::LiveMediumProtected);
+        }
+        if d.table != PartitionTableKind::Blank && !d.disposable_confirmed {
+            return Err(DiskActionError::ForeignVolumeRequiresDisposableConfirm);
+        }
+        if token.serial != d.serial
+            || token.capacity_bytes != d.capacity_bytes
+            || token.generation != d.generation
+        {
+            return Err(DiskActionError::ConfirmationMismatch);
+        }
+        d.generation = d.generation.saturating_add(1);
+        let msg = format!(
+            "Authorized {:?} on {} (gen -> {})",
+            action, d.serial, d.generation
+        );
+        self.last_message = msg.clone();
+        Ok(msg)
+    }
 }
