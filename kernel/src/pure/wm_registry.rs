@@ -1656,6 +1656,157 @@ impl InputRouter {
     }
 }
 
+/// Unified cross-ABI window placement operation (`HKUX-04-21`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowPlacementOp {
+    Move { x: i32, y: i32 },
+    Resize { width: u32, height: u32 },
+    MoveResize(LogicalRect),
+    Snap(SnapZone),
+}
+
+/// Heterogeneous cross-ABI window group (Native + PE32/PE32+ + ELF64/ELF32).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CrossAbiWindowGroup {
+    pub group_id: u32,
+    pub label: String,
+    pub session: SessionId,
+    pub members: Vec<WindowHandle>,
+}
+
+/// Accessibility bounds & state snapshot for a single window across any ABI (`HKUX-04-21`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct A11yWindowBounds {
+    pub handle: WindowHandle,
+    pub abi: WindowAbi,
+    pub app_id: String,
+    pub title: String,
+    pub frame_rect: LogicalRect,
+    pub client_rect: LogicalRect,
+    pub focused: bool,
+    pub mapped: bool,
+    pub z_order: u64,
+}
+
+impl WindowRegistry {
+    /// Unified cross-ABI move, resize, or snap operating identically on Native, Win32, and Linux windows.
+    /// Rejects stale generations (`StaleHandle`), invalid/off-screen coordinates (`InvalidBounds`),
+    /// and non-resizable windows (`NotResizable`).
+    pub fn move_resize_snap_window(
+        &mut self,
+        handle: WindowHandle,
+        op: WindowPlacementOp,
+        work_area: LogicalRect,
+    ) -> Result<LogicalRect, WmError> {
+        if work_area.width == 0 || work_area.height == 0 {
+            return Err(WmError::InvalidBounds);
+        }
+        if let WindowPlacementOp::Snap(zone) = op {
+            return self.snap_window(handle, zone, work_area);
+        }
+        let rec = self.get_mut(handle).ok_or(WmError::StaleHandle)?;
+        let (tx, ty, tw, th, is_resize) = match op {
+            WindowPlacementOp::Move { x, y } => (x, y, rec.frame_rect.width, rec.frame_rect.height, false),
+            WindowPlacementOp::Resize { width, height } => (rec.frame_rect.x, rec.frame_rect.y, width, height, true),
+            WindowPlacementOp::MoveResize(r) => (r.x, r.y, r.width, r.height, true),
+            WindowPlacementOp::Snap(_) => unreachable!(),
+        };
+        if is_resize && !rec.caps.resize {
+            return Err(WmError::NotResizable);
+        }
+        if tw == 0 || th == 0 {
+            return Err(WmError::InvalidBounds);
+        }
+        // Reject completely off-screen target rectangles
+        let target = LogicalRect::new(tx, ty, tw, th);
+        let wa_right = work_area.x.saturating_add(work_area.width as i32);
+        let wa_bottom = work_area.y.saturating_add(work_area.height as i32);
+        let t_right = target.x.saturating_add(target.width as i32);
+        let t_bottom = target.y.saturating_add(target.height as i32);
+        if t_right <= work_area.x || target.x >= wa_right || t_bottom <= work_area.y || target.y >= wa_bottom {
+            return Err(WmError::InvalidBounds);
+        }
+        let min_w = rec.constraints.min_width.max(1);
+        let max_w = if rec.constraints.max_width == 0 {
+            work_area.width
+        } else {
+            rec.constraints.max_width.min(work_area.width)
+        }
+        .max(min_w);
+        let min_h = rec.constraints.min_height.max(1);
+        let max_h = if rec.constraints.max_height == 0 {
+            work_area.height
+        } else {
+            rec.constraints.max_height.min(work_area.height)
+        }
+        .max(min_h);
+        let cw = tw.clamp(min_w, max_w);
+        let ch = th.clamp(min_h, max_h);
+        let max_x = wa_right.saturating_sub(cw.min(48) as i32).max(work_area.x);
+        let max_y = wa_bottom.saturating_sub(ch.min(48) as i32).max(work_area.y);
+        let cx = tx.clamp(work_area.x, max_x);
+        let cy = ty.clamp(work_area.y, max_y);
+        let final_rect = LogicalRect::new(cx, cy, cw, ch);
+        rec.frame_rect = final_rect;
+        rec.client_rect = final_rect;
+        Ok(final_rect)
+    }
+
+    /// Group heterogeneous cross-ABI windows belonging to `session`, rejecting stale or foreign-session handles.
+    pub fn group_windows(
+        &mut self,
+        session: SessionId,
+        label: &str,
+        members: &[WindowHandle],
+    ) -> Result<CrossAbiWindowGroup, WmError> {
+        if members.is_empty() || label.trim().is_empty() {
+            return Err(WmError::InvalidBounds);
+        }
+        let mut unique = Vec::with_capacity(members.len());
+        for &h in members {
+            let rec = self.get(h).ok_or(WmError::StaleHandle)?;
+            if rec.owner_session != session {
+                return Err(WmError::CrossSessionDenied);
+            }
+            if !unique.contains(&h) {
+                unique.push(h);
+            }
+        }
+        let group_id = (self.next_mru & 0xFFFF_FFFF).max(1) as u32;
+        self.next_mru = self.next_mru.saturating_add(1);
+        Ok(CrossAbiWindowGroup {
+            group_id,
+            label: String::from(label.trim()),
+            session,
+            members: unique,
+        })
+    }
+
+    /// Snapshot live accessibility bounds and state for every window in `session` across all ABIs,
+    /// ordered back-to-front by `z_order`.
+    pub fn a11y_bounds_snapshot(&self, session: SessionId) -> Vec<A11yWindowBounds> {
+        let focused = self.focused_window(session);
+        let mut out: Vec<A11yWindowBounds> = self
+            .windows
+            .values()
+            .filter(|w| w.owner_session == session)
+            .map(|w| A11yWindowBounds {
+                handle: w.handle,
+                abi: w.abi,
+                app_id: w.app_id.clone(),
+                title: w.title.clone(),
+                frame_rect: w.frame_rect,
+                client_rect: w.client_rect,
+                focused: focused == Some(w.handle),
+                mapped: w.state.is_mapped(),
+                z_order: w.z_order,
+            })
+            .collect();
+        out.sort_by_key(|e| e.z_order);
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2083,5 +2234,66 @@ mod tests {
             InputEvent::Pen { x: 150, y: 150, pressure: 512, tip_down: true, timestamp_ms: 210 },
         );
         assert_eq!(d_pen, InputRouteDecision::DeliverTo { target: modal_a, modality: InputModality::Pen });
+    }
+
+    #[test]
+    fn hkux_04_21_unified_cross_abi_move_resize_snap_group_and_a11y_bounds() {
+        let mut reg = WindowRegistry::new();
+        let wa = LogicalRect::new(0, 0, 1280, 728);
+        let abis = [
+            (WindowAbi::Native, "hkos.terminal", "Terminal", 10),
+            (WindowAbi::Pe32, "win.gui32", "PE32 Probe", 20),
+            (WindowAbi::Pe32Plus, "win.wpf", "WPF App", 30),
+            (WindowAbi::Elf64, "linux.wayland", "Wayland Client", 40),
+            (WindowAbi::Elf32, "linux.i386", "ELF32 Tool", 50),
+        ];
+        let mut handles = Vec::new();
+        for (abi, app_id, title, pid) in abis {
+            let spec = make_spec(1, pid, app_id, abi, title, LogicalRect::new(20, 20, 400, 300));
+            handles.push(reg.register_window(spec).unwrap());
+        }
+
+        // Unified Move, Resize, MoveResize, and Snap across all 5 ABIs
+        let r0 = reg.move_resize_snap_window(handles[0], WindowPlacementOp::Move { x: 40, y: 50 }, wa).unwrap();
+        assert_eq!((r0.x, r0.y), (40, 50));
+        let r1 = reg.move_resize_snap_window(handles[1], WindowPlacementOp::Resize { width: 500, height: 300 }, wa).unwrap();
+        assert_eq!((r1.width, r1.height), (500, 300));
+        let r2 = reg.move_resize_snap_window(handles[2], WindowPlacementOp::Snap(SnapZone::LeftHalf), wa).unwrap();
+        assert_eq!(r2, LogicalRect::new(0, 0, 640, 728));
+        let r3 = reg.move_resize_snap_window(handles[3], WindowPlacementOp::Snap(SnapZone::RightHalf), wa).unwrap();
+        assert_eq!(r3, LogicalRect::new(640, 0, 640, 728));
+        let r4 = reg.move_resize_snap_window(handles[4], WindowPlacementOp::MoveResize(LogicalRect::new(100, 120, 420, 280)), wa).unwrap();
+        assert_eq!(r4, LogicalRect::new(100, 120, 420, 280));
+
+        // Reject completely off-screen coordinates
+        assert_eq!(
+            reg.move_resize_snap_window(handles[0], WindowPlacementOp::Move { x: 5000, y: 5000 }, wa),
+            Err(WmError::InvalidBounds)
+        );
+
+        // Focus PE32 window and group all 5 ABIs together
+        reg.request_focus(handles[1], 100, true).unwrap();
+        let grp = reg.group_windows(SessionId(1), "Mixed ABI Workspace", &handles).unwrap();
+        assert_eq!(grp.members.len(), 5);
+        assert_eq!(grp.label, "Mixed ABI Workspace");
+
+        // Cross-session grouping rejected
+        assert_eq!(reg.group_windows(SessionId(2), "Wrong", &handles), Err(WmError::CrossSessionDenied));
+
+        // Accessibility bounds snapshot covers all 5 ABIs with exact focus & z-order
+        let snap = reg.a11y_bounds_snapshot(SessionId(1));
+        assert_eq!(snap.len(), 5);
+        assert!(snap.iter().any(|s| s.abi == WindowAbi::Pe32 && s.focused && s.frame_rect.width == 500));
+        assert!(snap.iter().any(|s| s.abi == WindowAbi::Elf64 && s.frame_rect == LogicalRect::new(640, 0, 640, 728)));
+        assert!(snap.windows(2).all(|w| w[0].z_order <= w[1].z_order));
+
+        // Stale generation handle rejected after destroy
+        let stale = handles[4];
+        reg.destroy_window(stale).unwrap();
+        assert_eq!(
+            reg.move_resize_snap_window(stale, WindowPlacementOp::Move { x: 10, y: 10 }, wa),
+            Err(WmError::StaleHandle)
+        );
+        assert_eq!(reg.group_windows(SessionId(1), "Stale", &[stale]), Err(WmError::StaleHandle));
     }
 }
