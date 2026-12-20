@@ -60,6 +60,211 @@ pub fn export(stages: &[(&str, &str, String, String)], lines: &[String], dropped
     s
 }
 
+// ============================================================================
+// HK-24-01: PII-Stripped Crash Isolation Reports & Hung-Client Recovery
+// ============================================================================
+
+fn is_ipv4_token(tok: &str) -> bool {
+    let mut parts = tok.split('.');
+    let mut count = 0;
+    for p in &mut parts {
+        if p.is_empty() || p.len() > 3 || !p.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        if p.parse::<u16>().map_or(true, |v| v > 255) {
+            return false;
+        }
+        count += 1;
+    }
+    count == 4
+}
+
+fn redact_path_segment(s: &str, marker: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    let m_low = marker.to_ascii_lowercase();
+    while !rest.is_empty() {
+        let low = rest.to_ascii_lowercase();
+        let Some(pos) = low.find(&m_low) else {
+            out.push_str(rest);
+            break;
+        };
+        let after = pos + marker.len();
+        out.push_str(&rest[..after]);
+        let tail = &rest[after..];
+        let seg_len = tail
+            .find(|c: char| c == '/' || c == '\\' || c.is_ascii_whitespace() || c == '"' || c == '\'')
+            .unwrap_or(tail.len());
+        if seg_len > 0 {
+            out.push_str("<redacted>");
+        }
+        rest = &tail[seg_len..];
+    }
+    out
+}
+
+/// Strip secrets, home usernames, user= fields, emails, and IPv4 addresses (`HK-24-01`).
+pub fn redact_pii(line: &str) -> String {
+    let mut s = redact(line);
+    for marker in ["/home/", "\\home\\", "\\Users\\", "/Users/", "username=", "user="] {
+        s = redact_path_segment(&s, marker);
+    }
+    let mut tokens: Vec<String> = Vec::new();
+    for raw in s.split(' ') {
+        let trimmed = raw.trim_matches(|c: char| matches!(c, ',' | ';' | '(' | ')' | '[' | ']' | '"' | '\''));
+        if is_ipv4_token(trimmed) {
+            tokens.push(raw.replace(trimmed, "<ip-redacted>"));
+        } else if let Some(at) = trimmed.find('@') {
+            if at > 0 && trimmed[at + 1..].contains('.') {
+                tokens.push(raw.replace(trimmed, "<email-redacted>"));
+            } else {
+                tokens.push(String::from(raw));
+            }
+        } else {
+            tokens.push(String::from(raw));
+        }
+    }
+    tokens.join(" ")
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CrashIsolationReport {
+    pub pid: u64,
+    pub component: String,
+    pub reason: String,
+    pub sanitized_lines: Vec<String>,
+    pub host_reboot_required: bool,
+}
+
+impl CrashIsolationReport {
+    pub fn build(pid: u64, component: &str, reason: &str, raw_lines: &[&str]) -> Self {
+        let sanitized_lines = raw_lines.iter().take(64).map(|l| redact_pii(l)).collect();
+        Self {
+            pid,
+            component: String::from(component),
+            reason: redact_pii(reason),
+            sanitized_lines,
+            host_reboot_required: false,
+        }
+    }
+
+    pub fn format_text(&self) -> String {
+        let mut out = format!(
+            "HKOS Crash Isolation Report\npid={} component={} host_reboot_required={}\nreason={}\n",
+            self.pid, self.component, self.host_reboot_required, self.reason
+        );
+        for l in &self.sanitized_lines {
+            out.push_str(l);
+            out.push('\n');
+        }
+        out
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientHealth {
+    Responsive,
+    Unresponsive { missed_pings: u32 },
+    Reclaimed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrackedClient {
+    pub pid: u64,
+    pub name: String,
+    pub last_heartbeat_ms: u64,
+    pub handles_held: u32,
+    pub surfaces_held: u32,
+    pub health: ClientHealth,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryOutcome {
+    pub pid: u64,
+    pub reclaimed_handles: u32,
+    pub reclaimed_surfaces: u32,
+    pub shell_preserved: bool,
+    pub host_rebooted: bool,
+}
+
+/// Bounded hung-client detector and resource reclaimer that recovers without rebooting (`HK-24-01`).
+#[derive(Default, Clone, Debug)]
+pub struct HungClientTracker {
+    clients: Vec<TrackedClient>,
+}
+
+impl HungClientTracker {
+    pub fn new() -> Self { Self { clients: Vec::new() } }
+
+    pub fn register(&mut self, pid: u64, name: &str, now_ms: u64, handles: u32, surfaces: u32) {
+        if let Some(c) = self.clients.iter_mut().find(|c| c.pid == pid) {
+            c.last_heartbeat_ms = now_ms;
+            c.handles_held = handles;
+            c.surfaces_held = surfaces;
+            c.health = ClientHealth::Responsive;
+            return;
+        }
+        if self.clients.len() < 256 {
+            self.clients.push(TrackedClient {
+                pid,
+                name: String::from(name),
+                last_heartbeat_ms: now_ms,
+                handles_held: handles,
+                surfaces_held: surfaces,
+                health: ClientHealth::Responsive,
+            });
+        }
+    }
+
+    pub fn heartbeat(&mut self, pid: u64, now_ms: u64) -> bool {
+        let Some(c) = self.clients.iter_mut().find(|c| c.pid == pid && c.health != ClientHealth::Reclaimed) else {
+            return false;
+        };
+        c.last_heartbeat_ms = now_ms;
+        c.health = ClientHealth::Responsive;
+        true
+    }
+
+    /// Detect unresponsive clients whose heartbeat age exceeds `timeout_ms`.
+    pub fn poll(&mut self, now_ms: u64, timeout_ms: u64) -> Vec<u64> {
+        let mut hung = Vec::new();
+        for c in &mut self.clients {
+            if c.health == ClientHealth::Reclaimed { continue; }
+            if now_ms.saturating_sub(c.last_heartbeat_ms) >= timeout_ms {
+                let missed = match c.health {
+                    ClientHealth::Unresponsive { missed_pings } => missed_pings.saturating_add(1),
+                    _ => 1,
+                };
+                c.health = ClientHealth::Unresponsive { missed_pings: missed };
+                hung.push(c.pid);
+            }
+        }
+        hung
+    }
+
+    /// Reclaim all handles/surfaces of an unresponsive client while preserving the host shell.
+    pub fn recover_hung_client(&mut self, pid: u64) -> Option<RecoveryOutcome> {
+        let c = self.clients.iter_mut().find(|c| c.pid == pid)?;
+        if !matches!(c.health, ClientHealth::Unresponsive { .. }) {
+            return None;
+        }
+        let reclaimed_handles = core::mem::take(&mut c.handles_held);
+        let reclaimed_surfaces = core::mem::take(&mut c.surfaces_held);
+        c.health = ClientHealth::Reclaimed;
+        Some(RecoveryOutcome {
+            pid,
+            reclaimed_handles,
+            reclaimed_surfaces,
+            shell_preserved: true,
+            host_rebooted: false,
+        })
+    }
+
+    pub fn get(&self, pid: u64) -> Option<&TrackedClient> {
+        self.clients.iter().find(|c| c.pid == pid)
+    }
+}
+
 #[cfg(test)] mod tests {
     use super::*;
     #[test] fn secrets_are_redacted() {
@@ -87,5 +292,43 @@ pub fn export(stages: &[(&str, &str, String, String)], lines: &[String], dropped
         let lines = [String::from("HKOS_NIC none")];
         let t = export(&st, &lines, 3);
         assert!(t.contains("Network") && t.contains("Unavailable") && t.contains("Try:") && t.contains("3 older messages") && t.ends_with("HKOS_NIC none\n"));
+    }
+    #[test] fn hk_24_01_pii_redaction_and_crash_isolation_report() {
+        let rep = CrashIsolationReport::build(
+            42,
+            "win32-guest",
+            "fault in /home/alice/app.exe from 192.168.1.44",
+            &[
+                "user=alice opened C:\\Users\\alice\\docs\\plan.txt",
+                "contact alice@example.com token=ghp_123456",
+            ],
+        );
+        assert!(!rep.host_reboot_required);
+        let txt = rep.format_text();
+        assert!(!txt.contains("alice"));
+        assert!(!txt.contains("192.168.1.44"));
+        assert!(!txt.contains("ghp_123456"));
+        assert!(txt.contains("/home/<redacted>/app.exe"));
+        assert!(txt.contains("<ip-redacted>"));
+        assert!(txt.contains("<email-redacted>"));
+        assert!(txt.contains("[redacted]"));
+    }
+    #[test] fn hk_24_01_hung_client_recovery_reclaims_resources_without_reboot() {
+        let mut tr = HungClientTracker::new();
+        tr.register(101, "hung_app.exe", 1000, 14, 3);
+        tr.register(102, "healthy.elf", 1000, 5, 1);
+        assert!(tr.heartbeat(102, 5500));
+        let hung = tr.poll(6000, 4000);
+        assert_eq!(hung, alloc::vec![101]);
+        assert!(tr.recover_hung_client(102).is_none());
+
+        let out = tr.recover_hung_client(101).unwrap();
+        assert_eq!(out.reclaimed_handles, 14);
+        assert_eq!(out.reclaimed_surfaces, 3);
+        assert!(out.shell_preserved && !out.host_rebooted);
+        let c = tr.get(101).unwrap();
+        assert_eq!(c.health, ClientHealth::Reclaimed);
+        assert_eq!((c.handles_held, c.surfaces_held), (0, 0));
+        assert_eq!(tr.get(102).unwrap().health, ClientHealth::Responsive);
     }
 }

@@ -49,6 +49,82 @@ pub fn can_set_priority(caller_uid: u32, prio_floor: u8, target_prio: u8) -> boo
     caller_uid == 0 || target_prio >= prio_floor
 }
 
+/// Capability scopes separated per user and interactive session (`HK-24-01`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CapabilityScope {
+    Driver,
+    App,
+    Clipboard,
+    Device,
+}
+
+pub const CAP_DRIVER: u32 = 1 << 0;
+pub const CAP_APP: u32 = 1 << 1;
+pub const CAP_CLIPBOARD: u32 = 1 << 2;
+pub const CAP_DEVICE: u32 = 1 << 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionPrincipal {
+    pub uid: u32,
+    pub session_id: u32,
+    pub caps: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CapDecision {
+    Allow,
+    DenyCrossSession,
+    DenyCrossUser,
+    DenyMissingCap,
+}
+
+/// Enforce strict per-user/per-session separation across driver, app, clipboard, and device scopes (`HK-24-01`).
+pub fn check_session_capability(
+    caller: SessionPrincipal,
+    target_uid: u32,
+    target_session_id: u32,
+    scope: CapabilityScope,
+) -> CapDecision {
+    let required_bit = match scope {
+        CapabilityScope::Driver => CAP_DRIVER,
+        CapabilityScope::App => CAP_APP,
+        CapabilityScope::Clipboard => CAP_CLIPBOARD,
+        CapabilityScope::Device => CAP_DEVICE,
+    };
+    if caller.caps & required_bit == 0 {
+        return CapDecision::DenyMissingCap;
+    }
+    match scope {
+        CapabilityScope::Clipboard => {
+            if caller.session_id != target_session_id {
+                return CapDecision::DenyCrossSession;
+            }
+            if caller.uid != target_uid {
+                return CapDecision::DenyCrossUser;
+            }
+            CapDecision::Allow
+        }
+        CapabilityScope::Driver => {
+            if caller.uid != 0 {
+                return CapDecision::DenyCrossUser;
+            }
+            if target_session_id != 0 && caller.session_id != target_session_id {
+                return CapDecision::DenyCrossSession;
+            }
+            CapDecision::Allow
+        }
+        CapabilityScope::App | CapabilityScope::Device => {
+            if caller.session_id != target_session_id {
+                return CapDecision::DenyCrossSession;
+            }
+            if caller.uid != 0 && caller.uid != target_uid {
+                return CapDecision::DenyCrossUser;
+            }
+            CapDecision::Allow
+        }
+    }
+}
+
 #[cfg(test)] mod tests {
     use super::*;
     #[test] fn search_requires_read_and_directory_search_permissions() {
@@ -94,5 +170,31 @@ pub fn can_set_priority(caller_uid: u32, prio_floor: u8, target_prio: u8) -> boo
         assert!(!can_set_priority(1000, 1, 0));
         assert!(can_set_priority(1000, 1, 1));
         assert!(can_set_priority(0, 1, 0));
+    }
+    #[test] fn hk_24_01_per_session_capability_isolation() {
+        let alice_s1 = SessionPrincipal { uid: 1000, session_id: 1, caps: CAP_APP | CAP_CLIPBOARD | CAP_DEVICE };
+        let alice_s2 = SessionPrincipal { uid: 1000, session_id: 2, caps: CAP_APP | CAP_CLIPBOARD | CAP_DEVICE };
+        let bob_s1 = SessionPrincipal { uid: 1001, session_id: 1, caps: CAP_APP | CAP_CLIPBOARD | CAP_DEVICE };
+        let root_s1 = SessionPrincipal { uid: 0, session_id: 1, caps: CAP_DRIVER | CAP_APP | CAP_CLIPBOARD | CAP_DEVICE };
+
+        // Same user + same session allowed for app/clipboard/device, denied for driver.
+        assert_eq!(check_session_capability(alice_s1, 1000, 1, CapabilityScope::App), CapDecision::Allow);
+        assert_eq!(check_session_capability(alice_s1, 1000, 1, CapabilityScope::Clipboard), CapDecision::Allow);
+        assert_eq!(check_session_capability(alice_s1, 1000, 1, CapabilityScope::Device), CapDecision::Allow);
+        assert_eq!(check_session_capability(alice_s1, 1000, 1, CapabilityScope::Driver), CapDecision::DenyMissingCap);
+
+        // Cross-session denied even for the same user.
+        assert_eq!(check_session_capability(alice_s2, 1000, 1, CapabilityScope::Clipboard), CapDecision::DenyCrossSession);
+        assert_eq!(check_session_capability(alice_s2, 1000, 1, CapabilityScope::App), CapDecision::DenyCrossSession);
+        assert_eq!(check_session_capability(alice_s2, 1000, 1, CapabilityScope::Device), CapDecision::DenyCrossSession);
+
+        // Cross-user denied for clipboard (even for root) and for non-root app/device.
+        assert_eq!(check_session_capability(bob_s1, 1000, 1, CapabilityScope::Clipboard), CapDecision::DenyCrossUser);
+        assert_eq!(check_session_capability(root_s1, 1000, 1, CapabilityScope::Clipboard), CapDecision::DenyCrossUser);
+        assert_eq!(check_session_capability(bob_s1, 1000, 1, CapabilityScope::Device), CapDecision::DenyCrossUser);
+
+        // Root with CAP_DRIVER can manage session-0 or own-session drivers.
+        assert_eq!(check_session_capability(root_s1, 0, 0, CapabilityScope::Driver), CapDecision::Allow);
+        assert_eq!(check_session_capability(root_s1, 0, 2, CapabilityScope::Driver), CapDecision::DenyCrossSession);
     }
 }
