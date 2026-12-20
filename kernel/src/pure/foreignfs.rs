@@ -140,7 +140,7 @@ impl<'a, S: Source> Fat<'a, S> {
             };
             lfn.clear(); if name.is_empty() { continue; }
             let dir = e[11] & 0x10 != 0; let first = (if self.kind == 32 { ((u16le(e, 20)? as u32) & 0x0fff) << 16 } else { 0 }) | u16le(e, 26)? as u32; let size = u32le(e, 28)? as usize;
-            if !dir && size > 8 * 1024 * 1024 { continue; }
+            if !dir && size > 16 * 1024 * 1024 { continue; }
             let children = if dir { self.directory(first, depth + 1, active)? } else { Vec::new() };
             let bytes = if dir { Vec::new() } else { let mut d = if size == 0 { Vec::new() } else { self.chain(first, size)? }; if d.len() < size { return None; } d.truncate(size); d };
             out.push(Entry { name, dir, data: bytes, children });

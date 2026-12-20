@@ -50,7 +50,7 @@ pub mod linux {
 }
 pub mod linux_net { pub struct Socket; }
 pub mod linux_tty { pub trait Special: Send + Sync {} }
-pub mod windows { pub struct State; pub fn thread_cleanup(p:&crate::process::Process,_:u64,_:i64){assert!(p.windows.lock().is_none());} pub fn is_pe(image: &[u8]) -> bool { image.len()>0x40 && &image[..2]==b"MZ" } pub fn spawn(_: &str, _: &[u8], _: &[u8], _: u64) -> Result<u64, i64> { Err(-8) } }
+pub mod windows { pub struct State; pub fn thread_cleanup(p:&crate::process::Process,_:u64,_:i64){assert!(p.windows.lock().is_none());} pub fn is_pe(image: &[u8]) -> bool { image.len()>0x40 && &image[..2]==b"MZ" } pub fn is_clr(_: &[u8]) -> bool { false } pub fn spawn(_: &str, _: &[u8], _: &[u8], _: u64) -> Result<u64, i64> { Err(-8) } }
 // Personality and console adapters are host-only; no guest execution is simulated.
 pub mod windows32 {
     pub struct State;

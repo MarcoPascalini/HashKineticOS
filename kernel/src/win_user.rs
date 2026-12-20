@@ -1231,6 +1231,47 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let out = hkos_kernel::win_fmt::format(&fmtb, &mut args); let s = String::from_utf8_lossy(&out[..out.len().min(1023)]).into_owned();
             match w::put_str(p, a[0], 1025, &s, wide)? { Ok(n) => Ok(n), Err(_) => Ok(0) } }
         "CharUpperA" | "CharLowerA" => { if a[0] < 0x10000 { let c = a[0] as u8; return Ok(if name == "CharUpperA" { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() } as u64); } let s = w::cstr_bytes(p, a[0], 1 << 16)?; let t: Vec<u8> = s.iter().map(|c| if name == "CharUpperA" { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() }).collect(); copy_out(p, a[0], &t)?; Ok(a[0]) }
+        "CharPrevExA" => Ok(if a[2] > a[1] { a[2] - 1 } else { a[1] }),
+        "MonitorFromWindow" | "MonitorFromPoint" | "MonitorFromRect" => Ok(0x10001),
+        "GetMonitorInfoW" | "GetMonitorInfoA" => {
+            if a[1] == 0 { return Ok(0); }
+            let sz = get32(p, a[1])?;
+            if sz < 40 { return Ok(0); }
+            let (sw, sh) = crate::ui::fb::size().unwrap_or((1280, 800));
+            let mut info = [0u8; 40];
+            info[0..4].copy_from_slice(&sz.to_le_bytes());
+            info[12..16].copy_from_slice(&(sw as i32).to_le_bytes());
+            info[16..20].copy_from_slice(&(sh as i32).to_le_bytes());
+            info[28..32].copy_from_slice(&(sw as i32).to_le_bytes());
+            info[32..36].copy_from_slice(&((sh.saturating_sub(72)) as i32).to_le_bytes());
+            info[36..40].copy_from_slice(&1u32.to_le_bytes()); // MONITORINFOF_PRIMARY
+            copy_out(p, a[1], &info)?;
+            Ok(1)
+        }
+        "SetRectEmpty" => {
+            if a[0] != 0 { copy_out(p, a[0], &[0u8; 16])?; }
+            Ok(1)
+        }
+        "GetDialogBaseUnits" => Ok((16u64 << 16) | 8u64),
+        "MapDialogRect" => {
+            if a[1] == 0 { return Ok(0); }
+            let raw = copy_in(p, a[1], 16)?;
+            let mut out = [0u8; 16];
+            for i in 0..4 {
+                let v = i32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap());
+                let scaled = if i % 2 == 0 { v.saturating_mul(2) } else { v.saturating_mul(2) };
+                out[i * 4..i * 4 + 4].copy_from_slice(&scaled.to_le_bytes());
+            }
+            copy_out(p, a[1], &out)?;
+            Ok(1)
+        }
+        "MapVirtualKeyW" | "MapVirtualKeyA" => Ok(a[0] & 0xFF),
+        "OpenClipboard" | "CloseClipboard" | "EmptyClipboard" => Ok(1),
+        "SetClipboardData" => Ok(a[1]),
+        "RegisterClipboardFormatW" | "RegisterClipboardFormatA" => Ok(0xC001),
+        "CheckMenuRadioItem" => Ok(1),
+        "WindowFromPoint" | "ChildWindowFromPointEx" => Ok(0),
+        "LoadBitmapW" | "LoadBitmapA" => Ok(with(p, |s| s.gui.bitmap(16, 16, Vec::new()))),
         _ => Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
@@ -1283,6 +1324,16 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
         "SetPixel" | "SetPixelV" => { let c = g::colorref(a[3] as u32); with(p, |s| s.gui.set_pixel(a[0], a[1] as u32 as i32, a[2] as u32 as i32, c)); Ok(if name == "SetPixel" { a[3] & 0xFF_FFFF } else { 1 }) }
         "GetPixel" => Ok(with(p, |s| s.gui.get_pixel(a[0], a[1] as u32 as i32, a[2] as u32 as i32)).map(|c| g::colorref(c) as u64).unwrap_or(0xFFFF_FFFF)),
         "GetDeviceCaps" => { let (sw, sh) = crate::ui::fb::size().unwrap_or((1024, 768)); Ok(match a[1] { 8 => sw as u64, 10 => sh as u64, 12 => 32, 88 | 90 => 96, _ => 0 }) }
+        "CreateDIBSection" => {
+            if a[1] == 0 { return Ok(0); }
+            let bw = (get32(p, a[1] + 4)? as i32).abs().clamp(1, 4096);
+            let bh = (get32(p, a[1] + 8)? as i32).abs().clamp(1, 4096);
+            let bytes = (bw as u64) * (bh as u64) * 4;
+            let bits = w::heap_alloc(p, bytes, true)?;
+            if bits == 0 { return Ok(0); }
+            if a[3] != 0 { w::put64(p, a[3], bits)?; }
+            Ok(with(p, |s| s.gui.bitmap(bw, bh, Vec::new())))
+        }
         _ => Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }

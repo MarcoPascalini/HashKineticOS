@@ -641,7 +641,7 @@ impl<'a> CilInterpreter<'a> {
             write_file:None,
             read_file:None,
             array_budget:32*1024*1024,
-            max_steps: 100_000,
+            max_steps: 2_000_000,
             max_depth: 64,
         }
     }

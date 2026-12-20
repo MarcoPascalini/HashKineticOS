@@ -241,7 +241,7 @@ fn spawn_native(path: &str, args: &[u8], ppid: Pid, handles: Option<HandleTable>
     if let Some(parent) = get(ppid) { crate::fs::access(path, parent.uid, parent.gid, 5).map_err(|e| e.errno())?; }
     let image = crate::fs::read_all(path).map_err(|e| e.errno())?;
     if image.starts_with(b"\x7fELF\x01") { if handles.is_some() { return Err(ENOEXEC); } return crate::linux::spawn32(path, &image, args, ppid); }
-    if crate::windows::is_pe(&image) && crate::windows32::is_pe32(&image) { if handles.is_some() { return Err(ENOEXEC); } return crate::windows32::spawn(path, &image, args, ppid); }
+    if crate::windows::is_pe(&image) && crate::windows32::is_pe32(&image) && !crate::windows::is_clr(&image) { if handles.is_some() { return Err(ENOEXEC); } return crate::windows32::spawn(path, &image, args, ppid); }
     if crate::windows::is_pe(&image) { if handles.is_some() { return Err(ENOEXEC); } return crate::windows::spawn(path, &image, args, ppid); }
     if let Ok(img) = hkos_kernel::linux_abi::parse(&image) {
         if hkos_kernel::linux_abi::is_linux(&img) { if handles.is_some() { return Err(ENOEXEC); } return crate::linux::spawn(path, &image, img, args, ppid); }

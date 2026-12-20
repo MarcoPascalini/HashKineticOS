@@ -283,6 +283,66 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "rand" => Ok(with(p, |s| { s.crt.rand = (s.crt.rand.wrapping_mul(214013).wrapping_add(2531011)) & 0xFFFF_FFFF; (s.crt.rand >> 16) & 0x7FFF })),
         "setlocale" => { let l = with(p, |s| s.crt.locale); if l != 0 { return Ok(l); } let at = heap_bytes(p, b"C")?; with(p, |s| s.crt.locale = at); Ok(at) }
         "strerror" => { let m: &[u8] = match a[0] as u32 { 0 => b"No error", 2 => b"No such file or directory", 12 => b"Not enough space", 13 => b"Permission denied", 22 => b"Invalid argument", 34 => b"Result too large", _ => b"Unknown error" }; heap_bytes(p, m) }
+        "_get_osfhandle" => {
+            let fd = a[0] as u32 as i32;
+            if fd < 0 { set_errno(p, 9); Ok(u64::MAX) } else { Ok(0x100 + fd as u64 * 4) }
+        }
+        "_beginthreadex" => {
+            let stack_sz = a[1];
+            let start = a[2];
+            let param = a[3];
+            let tid_out = arg(p, f, 5)?;
+            match w::create_win_thread(p, stack_sz, start, param, tid_out, 0)? {
+                Ok(h) => Ok(h),
+                Err(_) => { set_errno(p, 12); Ok(0) }
+            }
+        }
+        "_endthreadex" => {
+            crate::sched::exit_current((a[0] & 0xffff_ffff) as i64);
+        }
+        "wcsstr" => {
+            let hay = read_units(p, a[0], true, 1 << 16)?;
+            let ndl = read_units(p, a[1], true, 1 << 16)?;
+            if ndl.is_empty() { return Ok(a[0]); }
+            if ndl.len() > hay.len() { return Ok(0); }
+            for i in 0..=hay.len() - ndl.len() {
+                if hay[i..i + ndl.len()] == ndl[..] {
+                    return Ok(a[0] + (i as u64) * 2);
+                }
+            }
+            Ok(0)
+        }
+        "_wcsdup" => {
+            let units = read_units(p, a[0], true, 1 << 16)?;
+            let mut raw = Vec::with_capacity((units.len() + 1) * 2);
+            for u in units { raw.extend_from_slice(&u.to_le_bytes()); }
+            raw.extend_from_slice(&[0, 0]);
+            let dst = heap_alloc(p, raw.len() as u64, false)?;
+            if dst != 0 { copy_out(p, dst, &raw)?; }
+            Ok(dst)
+        }
+        "__dllonexit" => {
+            with(p, |s| if s.crt.atexit.len() < 256 && a[0] != 0 { s.crt.atexit.push(a[0]); });
+            Ok(a[0])
+        }
+        "_initialize_onexit_table" => {
+            if a[0] != 0 { copy_out(p, a[0], &[0u8; 24])?; }
+            Ok(0)
+        }
+        "_register_onexit_function" => {
+            with(p, |s| if s.crt.atexit.len() < 256 && a[1] != 0 { s.crt.atexit.push(a[1]); });
+            Ok(0)
+        }
+        "_register_thread_local_exe_atexit_callback" => Ok(0),
+        "_get_wide_winmain_command_line" => Ok(with(p, |s| s.cmd_w)),
+        "_get_narrow_winmain_command_line" => Ok(with(p, |s| s.cmd_a)),
+        "_callnewh" => Ok(0),
+        "_XcptFilter" | "__C_specific_handler" | "__CxxFrameHandler" | "__CxxFrameHandler3" | "__CxxFrameHandler4" => Ok(1),
+        "__std_exception_copy" | "__std_exception_destroy" => Ok(0),
+        "__current_exception" | "__current_exception_context" => ints(p),
+        "_CxxThrowException" | "_purecall" | "terminate" => w::exit(p.clone(), 3),
+        "?terminate@@YAXXZ" | "?_Xlength_error@std@@YAXPEBD@Z" => w::exit(p.clone(), 3),
+        "??1type_info@@UEAA@XZ" => Ok(0),
         _ => Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
