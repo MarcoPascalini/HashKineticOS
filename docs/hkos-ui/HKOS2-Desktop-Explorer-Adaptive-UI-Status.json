@@ -1295,14 +1295,32 @@
       "notes": "ShellInteropCaps & ShellInteropRegistry with generic-shell fallback landed & unit-tested; held pending upstream deps."
     },
     "HKUX-04-20": {
-      "status": "planned",
+      "status": "partial",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
-      "tests": [],
+      "actual_source_paths": [
+        "kernel/src/win_crt.rs",
+        "kernel/src/windows_exports.rs",
+        "scripts/test-dotnet-host.ps1",
+        "scripts/test-register-qa.ps1",
+        "docs/hkos-ui/reports/ui/register-qa/summary.json"
+      ],
+      "commit": "11b749e",
+      "tests": [
+        "python tools/gen-win-exports.py --check (1076 exports)",
+        "cargo test --manifest-path kernel/Cargo.toml --locked --lib (883 passed, 0 failed)",
+        "cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked -- --test-threads=1 (18 passed, 0 failed)",
+        "scripts/test-register-qa.ps1 -Profile release -NoBuild -IncludeDotNetHost (PASS=9, FAIL=0, BLOCKED_EXTERNAL=0)",
+        "scripts/test-dotnet-host.ps1 -Profile release (0 HKOS_WIN_UNIMPLEMENTED, dotnet.exe code=-2147450750)"
+      ],
       "screenshots": [],
-      "blockers": [],
-      "known_limitations": []
+      "blockers": [
+        "Upstream DAG dependencies HKUX-04-15, HKUX-04-17, and HKUX-02-13 not yet verified",
+        "Managed CoreCLR runtime files not bundled for upstream dotnet.exe"
+      ],
+      "known_limitations": [
+        "Built-in ECMA-335 CLR runtime, WinForms, and WPF probes pass in QEMU; unmodified Microsoft dotnet.exe runs past all UCRT imports with 0 HKOS_WIN_UNIMPLEMENTED and exits -2147450750 only because managed runtime files are not staged."
+      ],
+      "notes": "UCRT strto*/wcsto* export fix + __stdio_common_vswprintf (1076 exports) unblocks unmodified Microsoft dotnet.exe hostfxr probe; all 9/9 test-register-qa.ps1 suites PASS in release."
     },
     "HKUX-04-21": {
       "status": "implemented_unverified",

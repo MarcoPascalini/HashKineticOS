@@ -310,19 +310,22 @@
         "HK-17-04",
         "HK-18-05"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
         "kernel/src/pure/drv_wdm.rs",
-        "kernel/src/pure/drv_linux_kpi.rs"
+        "kernel/src/pure/drv_linux_kpi.rs",
+        "kernel/src/pure/kmod.rs"
       ],
       "history": false,
       "conditions": "",
       "rank": 20,
       "sequence": 354,
       "wave": "Wave B",
-      "suggested_owner": "drivers-pnp"
+      "suggested_owner": "drivers-pnp",
+      "commit": "7791be7",
+      "notes": "CrossFamilyArbiter exclusive Native/Windows/Linux single-owner enforcement, mandatory shutdown->reset->commit transfer & surprise unplug mid-transfer recovery in pure/kmod.rs (883/883 unit tests + 18/18 kernel-regressions + 9/9 test-register-qa PASS)."
     },
     {
       "id": "HK-18-08",
@@ -335,7 +338,7 @@
         "HK-18-06",
         "HK-20-01"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -347,7 +350,9 @@
       "rank": 166,
       "sequence": 500,
       "wave": "Wave B",
-      "suggested_owner": "drivers-pnp/pkg"
+      "suggested_owner": "drivers-pnp/pkg",
+      "commit": "7791be7",
+      "notes": "OnlineDriverUpdateManager opt-in signed metadata refresh, downgrade/expiry checks, resumable downloads, metered controls, local admin pinning, offline fallback & rollback in pure/hw_drivers.rs (883/883 unit tests + 18/18 kernel-regressions + 9/9 test-register-qa PASS)."
     },
     {
       "id": "HK-20-01",
@@ -536,16 +541,20 @@
         "HK-10-03",
         "HK-22-02"
       ],
-      "status": "Not run",
+      "status": "partial_verified",
       "source": null,
       "group": "WIN qualification",
-      "paths": [],
+      "paths": [
+        "docs/hkos-ui/reports/ui/register-qa/summary.json"
+      ],
       "history": false,
       "conditions": "",
       "rank": 154,
       "sequence": 488,
       "wave": "Wave D",
-      "suggested_owner": "qa/win-compat"
+      "suggested_owner": "qa/win-compat",
+      "commit": "11b749e",
+      "notes": "scripts/test-register-qa.ps1 (PASS=9/9): Rar.exe/UnRAR.exe CLI stages + PE32/PE64 baseline PASS; interactive WinRAR/7-Zip GUI archive fixtures remain external."
     },
     {
       "id": "WIN-QA-02",
@@ -580,16 +589,20 @@
         "HK-13-01",
         "HK-22-02"
       ],
-      "status": "Not run",
+      "status": "partial_verified",
       "source": null,
       "group": "NET qualification",
-      "paths": [],
+      "paths": [
+        "docs/hkos-ui/reports/ui/register-qa/summary.json"
+      ],
       "history": false,
       "conditions": "",
       "rank": 156,
       "sequence": 490,
       "wave": "Wave D",
-      "suggested_owner": "qa/dotnet"
+      "suggested_owner": "qa/dotnet",
+      "commit": "11b749e",
+      "notes": "scripts/test-register-qa.ps1 (PASS=9/9): WinForms modal dialog + editor keyboard round-trip + CLR runtime probe PASS; third-party KeePass vault fixture not bundled."
     },
     {
       "id": "NET-QA-02",
@@ -602,16 +615,20 @@
         "HK-13-02",
         "HK-22-02"
       ],
-      "status": "Not run",
+      "status": "partial_verified",
       "source": null,
       "group": "NET qualification",
-      "paths": [],
+      "paths": [
+        "docs/hkos-ui/reports/ui/register-qa/summary.json"
+      ],
       "history": false,
       "conditions": "",
       "rank": 157,
       "sequence": 491,
       "wave": "Wave D",
-      "suggested_owner": "qa/dotnet"
+      "suggested_owner": "qa/dotnet",
+      "commit": "11b749e",
+      "notes": "scripts/test-register-qa.ps1 (PASS=9/9): WPF modal dialog + editor keyboard round-trip + CLR runtime probe PASS; third-party ILSpy assembly fixture not bundled."
     },
     {
       "id": "NET-QA-03",
@@ -646,16 +663,20 @@
         "HK-14-02",
         "HK-22-02"
       ],
-      "status": "Not run",
+      "status": "partial_verified",
       "source": null,
       "group": "DX qualification",
-      "paths": [],
+      "paths": [
+        "docs/hkos-ui/reports/ui/register-qa/summary.json"
+      ],
       "history": false,
       "conditions": "",
       "rank": 159,
       "sequence": 493,
       "wave": "Wave D",
-      "suggested_owner": "qa/graphics"
+      "suggested_owner": "qa/graphics",
+      "commit": "11b749e",
+      "notes": "scripts/test-register-qa.ps1 (PASS=9/9): dx_shader_host 13/13 PASS + QEMU DX11 probe via WindowsStages PASS; D3D9/D3D10 and physical GPU device-loss remain open."
     },
     {
       "id": "LIN-QA-01",
@@ -668,16 +689,20 @@
         "HK-11-03",
         "HK-22-02"
       ],
-      "status": "Not run",
+      "status": "partial_verified",
       "source": null,
       "group": "LIN qualification",
-      "paths": [],
+      "paths": [
+        "docs/hkos-ui/reports/ui/register-qa/summary.json"
+      ],
       "history": false,
       "conditions": "",
       "rank": 160,
       "sequence": 494,
       "wave": "Wave D",
-      "suggested_owner": "qa/linux-compat"
+      "suggested_owner": "qa/linux-compat",
+      "commit": "11b749e",
+      "notes": "scripts/test-register-qa.ps1 (PASS=9/9): LinuxOnly (busybox, hello.elf, BusyBox paths and expr) 3/3 PASS + compat-e2e ELF64 + Wayland SHM PASS; interactive Debian nano/mc fixtures not bundled."
     },
     {
       "id": "LIN-QA-02",

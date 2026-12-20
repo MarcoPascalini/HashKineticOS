@@ -1,13 +1,13 @@
 {
     "schema_version":  1,
-    "generated_utc":  "2026-12-20T07:32:36Z",
+    "generated_utc":  "2026-12-20T07:56:57Z",
     "profile":  "release",
-    "git_head":  "18e5a96",
+    "git_head":  "11b749e",
     "counts":  {
                    "suites_total":  9,
-                   "suites_passed":  7,
+                   "suites_passed":  9,
                    "suites_failed":  0,
-                   "suites_blocked_external":  2
+                   "suites_blocked_external":  0
                },
     "suites":  [
                    {
@@ -15,7 +15,7 @@
                        "category":  "DX11",
                        "command":  "rustc --test tools/dx_shader_host.rs",
                        "status":  "PASS",
-                       "duration_sec":  2.22,
+                       "duration_sec":  2.17,
                        "detail":  "Passed"
                    },
                    {
@@ -23,7 +23,7 @@
                        "category":  "Cross-ABI",
                        "command":  "test-compat-e2e.ps1 -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  23.42,
+                       "duration_sec":  47.85,
                        "detail":  "Passed"
                    },
                    {
@@ -31,7 +31,7 @@
                        "category":  "Cross-ABI-GUI",
                        "command":  "scripts/test-foreign-surfaces.ps1 -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  45.04,
+                       "duration_sec":  70.27,
                        "detail":  "Passed"
                    },
                    {
@@ -39,7 +39,7 @@
                        "category":  "DotNet",
                        "command":  "test-real-apps.ps1 -Runtime -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  24.06,
+                       "duration_sec":  50.01,
                        "detail":  "Passed"
                    },
                    {
@@ -47,7 +47,7 @@
                        "category":  "DotNet-WinForms",
                        "command":  "test-real-apps.ps1 -Forms -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  40.82,
+                       "duration_sec":  64.89,
                        "detail":  "Passed"
                    },
                    {
@@ -55,44 +55,44 @@
                        "category":  "DotNet-WPF",
                        "command":  "test-real-apps.ps1 -Wpf -Profile release -NoBuild",
                        "status":  "PASS",
-                       "duration_sec":  40.62,
+                       "duration_sec":  67.42,
                        "detail":  "Passed"
                    },
                    {
                        "id":  "real-apps-windows-stages",
                        "category":  "Windows-First",
                        "command":  "test-real-apps.ps1 -WindowsStages -Profile release -NoBuild",
-                       "status":  "BLOCKED_EXTERNAL",
-                       "duration_sec":  0,
-                       "detail":  "Missing external fixtures: Rar.exe, UnRAR.exe"
+                       "status":  "PASS",
+                       "duration_sec":  59.33,
+                       "detail":  "Passed"
                    },
                    {
                        "id":  "real-apps-linux-only",
                        "category":  "Linux",
                        "command":  "test-real-apps.ps1 -LinuxOnly -Profile release -NoBuild",
-                       "status":  "BLOCKED_EXTERNAL",
-                       "duration_sec":  0,
-                       "detail":  "Missing external fixtures: busybox, hello.elf, ld-linux-x86-64.so.2, libc.so.6"
+                       "status":  "PASS",
+                       "duration_sec":  65.37,
+                       "detail":  "Passed"
                    },
                    {
                        "id":  "dotnet-host-probe",
                        "category":  "DotNet-Host-Diagnostic",
                        "command":  "scripts/test-dotnet-host.ps1 -Profile release",
                        "status":  "PASS",
-                       "duration_sec":  26.49,
+                       "duration_sec":  61.19,
                        "detail":  "Passed"
                    }
                ],
     "tickets":  {
                     "WIN-QA-01":  {
                                       "title":  "WinRAR and 7-Zip",
-                                      "status":  "BLOCKED_EXTERNAL",
+                                      "status":  "PARTIAL_VERIFIED",
                                       "evidence_suites":  [
                                                               "real-apps-windows-stages",
                                                               "compat-e2e",
                                                               "foreign-surfaces"
                                                           ],
-                                      "notes":  "External WinRAR/7-Zip binaries not present in build/real-app-fixtures; PE32/PE64 baseline covered by compat-e2e and foreign-surfaces."
+                                      "notes":  "Rar.exe/UnRAR.exe CLI stages passed in QEMU; interactive 7-Zip/WinRAR GUI archive fixtures remain external."
                                   },
                     "WIN-QA-02":  {
                                       "title":  "Notepad++",
@@ -131,22 +131,22 @@
                                   },
                     "DX-QA-01":  {
                                      "title":  "Direct3D reference scenes",
-                                     "status":  "PARTIAL_HOST_VERIFIED",
+                                     "status":  "PARTIAL_VERIFIED",
                                      "evidence_suites":  [
                                                              "dx-shader-host",
                                                              "real-apps-windows-stages"
                                                          ],
-                                     "notes":  "DXBC VS/PS + D3D11 software rasterizer host test=PASS, QEMU dx11_probe (via WindowsStages)=BLOCKED_EXTERNAL; D3D9/D3D10 and physical GPU device-loss remain open."
+                                     "notes":  "DXBC VS/PS + D3D11 software rasterizer host test=PASS, QEMU dx11_probe (via WindowsStages)=PASS; D3D9/D3D10 and physical GPU device-loss remain open."
                                  },
                     "LIN-QA-01":  {
                                       "title":  "BusyBox, nano and mc",
-                                      "status":  "BLOCKED_EXTERNAL",
+                                      "status":  "PARTIAL_VERIFIED",
                                       "evidence_suites":  [
                                                               "real-apps-linux-only",
                                                               "compat-e2e",
                                                               "foreign-surfaces"
                                                           ],
-                                      "notes":  "LinuxOnly (busybox+glibc)=BLOCKED_EXTERNAL, compat-e2e ELF64=PASS, Wayland SHM=PASS; interactive Debian nano/mc fixtures not bundled."
+                                      "notes":  "LinuxOnly (busybox+glibc)=PASS, compat-e2e ELF64=PASS, Wayland SHM=PASS; interactive Debian nano/mc fixtures not bundled."
                                   },
                     "LIN-QA-02":  {
                                       "title":  "Mousepad and Thunar",
