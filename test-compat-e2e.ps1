@@ -1,7 +1,7 @@
 # Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
 # End-to-end QEMU compatibility test: boots HKOS2 and executes real Win64 PE32+,
 # Win32 PE32 (WOW64), and Linux ELF64 binaries from a FAT32 test disk.
-param([int]$TimeoutSeconds = 120, [int]$Cpus = 4, [string]$Profile = 'debug', [switch]$NoBuild)
+param([int]$TimeoutSeconds = 120, [int]$Cpus = 4, [string]$Profile = 'debug', [switch]$NoBuild, [string]$Gui32 = "", [string]$Wayland = "")
 . (Join-Path $PSScriptRoot 'scripts\hkos.ps1')
 if (!$NoBuild) { Build-Hkos $Profile }
 
@@ -222,6 +222,12 @@ files = [
     (b"WIN32   EXE", build_pe32()),
     (b"LIN64   ELF", build_elf64()),
 ]
+if sys.argv[2] != "-":
+    with open(sys.argv[2], 'rb') as exe:
+        files.append((b'GUI32   EXE', exe.read()))
+if sys.argv[3] != "-":
+    with open(sys.argv[3], 'rb') as exe:
+        files.append((b'WAYPROBEELF', exe.read()))
 make_fat32_disk(sys.argv[1], files)
 '@
 
@@ -229,29 +235,51 @@ $pyFile = Join-Path $script:Root 'build\compat-e2e-gen.py'
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $pyFile) | Out-Null
 [System.IO.File]::WriteAllText($pyFile, $py, [System.Text.UTF8Encoding]::new($false))
 try {
-    & $script:Python $pyFile $disk
+    $pe = if ($Gui32) { (Get-Item -LiteralPath $Gui32).FullName } else { '-' }
+    $elf = if ($Wayland) { (Get-Item -LiteralPath $Wayland).FullName } else { '-' }
+    & $script:Python $pyFile $disk $pe $elf
     if ($LASTEXITCODE -ne 0) { throw 'Failed to generate compat-e2e FAT32 test disk' }
 } finally {
     Remove-Item -LiteralPath $pyFile -Force -ErrorAction SilentlyContinue
 }
 
-Test-HkosBoot -Name 'compat-e2e' -Profile $Profile -Disk $disk -Cpus $Cpus -TimeoutSeconds $TimeoutSeconds `
+$guiCommands = @()
+$guiMarkers = @()
+$escapeTarget = ''
+if ($Gui32) {
+    $guiCommands = @('cp /mnt/disk1p1/GUI32.EXE /tmp/gui32.exe','chmod 755 /tmp/gui32.exe','/tmp/gui32.exe')
+    $guiMarkers = @('HKOS_WIN_PRESENT pid=\d+ hwnd=', 'HKOS_PROCESS_EXIT pid=\d+ name=gui32\.exe code=0')
+    $escapeTarget = '/tmp/gui32.exe'
+}
+$wlCommands = @()
+$wlMarkers = @()
+$capture = ''
+if ($Wayland) {
+    $wlCommands = @('cp /mnt/disk1p1/WAYPROBE.ELF /tmp/wayprobe.elf','chmod 755 /tmp/wayprobe.elf','/tmp/wayprobe.elf')
+    $wlMarkers = @('HKUX_WL_CONFIGURE_OK','HKUX_WL_FRAME_OK','HKUX_WL_RELEASE_OK','HKOS_PROCESS_EXIT pid=\d+ name=wayprobe\.elf code=0')
+    $capture = '(?m)^HKUX_WL_FRAME_OK'
+}
+Test-HkosBoot -CaptureOnMarker $capture -Name 'compat-e2e' -EscapeOnWindow $escapeTarget -Profile $Profile -Disk $disk -Cpus $Cpus -TimeoutSeconds $TimeoutSeconds `
     -Commands @(
         'cp /mnt/disk1p1/WIN64.EXE /tmp/win64.exe',
         'chmod 755 /tmp/win64.exe',
         '/tmp/win64.exe',
         'cp /mnt/disk1p1/WIN32.EXE /tmp/win32.exe',
         'chmod 755 /tmp/win32.exe',
-        '/tmp/win32.exe',
+        '/tmp/win32.exe'
+        $guiCommands
         'cp /mnt/disk1p1/LIN64.ELF /tmp/lin64.elf',
         'chmod 755 /tmp/lin64.elf',
         '/tmp/lin64.elf'
+        $wlCommands
     ) `
     -Markers @(
         'HKOS_FOREIGN_MOUNTED disk=1 partition=1 fs=FAT32 path=/mnt/disk1p1',
         'HKOS_WIN_EXEC pid=\d+ path=/tmp/win64\.exe',
         'HKOS_COMPAT_E2E_WIN64_OK',
-        'HKOS_COMPAT_E2E_WIN32_OK',
+        'HKOS_COMPAT_E2E_WIN32_OK'
+        $guiMarkers
         'HKOS_LINUX_EXEC pid=\d+ path=/tmp/lin64\.elf',
         'HKOS_COMPAT_E2E_LIN64_OK'
+        $wlMarkers
     )

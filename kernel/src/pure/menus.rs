@@ -260,4 +260,48 @@ mod tests {
         assert_eq!(m.lists[&h][0].text, "F");
         assert!(m.locate(h, 9, false).is_some())
     }
+    #[test]
+    fn context_menu_clamps_above_taskbar_at_y400() {
+        // 1280x800 with 72px taskbar, 14 items, opened at y=400 -> bottom edge stays >= 8px above taskbar (<= 720)
+        let (mx, my, mw, mh, row_h) = clamp_context_menu_rect(640, 400, 14, 1280, 800, 72, 240);
+        assert_eq!(mw, 240);
+        assert_eq!(row_h, 28);
+        assert!(my >= 4);
+        assert!(my + mh <= 800 - 72 - 8, "bottom {} exceeded taskbar top {}", my + mh, 800 - 72 - 8);
+        assert!(mx + mw <= 1280 - 4);
+        // Edge cases: right edge & bottom corner & small 800x600 screen
+        let (ex, ey, ew, eh, _) = clamp_context_menu_rect(1270, 790, 14, 1280, 800, 72, 240);
+        assert!(ex + ew <= 1280 - 4);
+        assert!(ey + eh <= 800 - 72 - 8);
+        let (_, sy, _, sh, srh) = clamp_context_menu_rect(300, 400, 16, 800, 600, 72, 240);
+        assert!(srh >= 16);
+        assert!(sy >= 4);
+        assert!(sy + sh <= 600 - 72 - 8);
+    }
+}
+
+/// Compute clamped desktop/window context-menu rectangle `(x, y, w, h, row_h)` so the
+/// menu's bottom edge always stays cleanly above the taskbar with an 8 px margin.
+pub fn clamp_context_menu_rect(
+    anchor_x: i32,
+    anchor_y: i32,
+    item_count: usize,
+    screen_w: i32,
+    screen_h: i32,
+    taskbar_h: i32,
+    menu_w: i32,
+) -> (i32, i32, i32, i32, i32) {
+    let margin_top = 4;
+    let margin_bottom = 8;
+    let work_bottom = (screen_h.saturating_sub(taskbar_h).saturating_sub(margin_bottom)).max(48);
+    let avail_h = (work_bottom - margin_top).max(44);
+    let count = item_count.max(1) as i32;
+    let row_h = ((avail_h - 12) / count).clamp(16, 28);
+    let mh = count.saturating_mul(row_h).saturating_add(12);
+    let mw = menu_w.clamp(120, (screen_w - 8).max(120));
+    let max_x = (screen_w - mw - 4).max(4);
+    let max_y = (work_bottom - mh).max(margin_top);
+    let mx = anchor_x.clamp(4, max_x);
+    let my = anchor_y.clamp(margin_top, max_y);
+    (mx, my, mw, mh, row_h)
 }

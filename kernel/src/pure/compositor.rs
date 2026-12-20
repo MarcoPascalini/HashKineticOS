@@ -1990,6 +1990,258 @@ impl SurfaceRegistry {
     }
 }
 
+// ============================================================================
+// HKUX-03-08: Per-surface capture redaction, mixed-DPI region projection &
+// honest screen recorder capability probe
+// ============================================================================
+
+/// Visible surface rectangle paired with its capture security attributes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CaptureSurfaceRect {
+    pub rect: RectI32,
+    pub target: CaptureTarget,
+}
+
+/// Physical pixel capture slice projected onto a single display output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CaptureOutputProjection {
+    pub output_id: u32,
+    pub scale_permille: u16,
+    pub physical_rect: RectU32,
+}
+
+/// Captured RGB24 buffer together with per-surface privacy redaction counts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaptureRgbResult {
+    pub width: usize,
+    pub height: usize,
+    pub rgb: Vec<u8>,
+    pub redacted_surfaces: usize,
+    pub full_redacted: bool,
+}
+
+/// Video encoder backend probe result (no encoder is currently installed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoEncoderBackend {
+    None,
+}
+
+/// Honest screen recorder availability state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenRecorderStatus {
+    UnavailableNoEncoder,
+}
+
+/// Probed screen recorder capabilities; never fakes recording when no encoder exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenRecorderCaps {
+    pub available: bool,
+    pub backend: VideoEncoderBackend,
+    pub status: ScreenRecorderStatus,
+}
+
+impl ScreenRecorderCaps {
+    pub const fn probe() -> Self {
+        Self {
+            available: false,
+            backend: VideoEncoderBackend::None,
+            status: ScreenRecorderStatus::UnavailableNoEncoder,
+        }
+    }
+
+    pub const fn reason(self) -> &'static str {
+        match self.status {
+            ScreenRecorderStatus::UnavailableNoEncoder => {
+                "No video encoder is installed. Screen recording is unavailable."
+            }
+        }
+    }
+
+    pub const fn try_start(self) -> Result<(), ScreenRecorderStatus> {
+        if self.available {
+            Ok(())
+        } else {
+            Err(self.status)
+        }
+    }
+}
+
+/// Normalize forward or reverse drag endpoints `(ax, ay)..(bx, by)` into an inclusive logical
+/// capture rectangle clipped to `bounds`.
+pub fn normalize_capture_rect(
+    ax: i32,
+    ay: i32,
+    bx: i32,
+    by: i32,
+    bounds: RectI32,
+) -> Option<RectI32> {
+    let x0 = ax.min(bx);
+    let y0 = ay.min(by);
+    let w = (ax.max(bx) as i64 - x0 as i64).saturating_add(1);
+    let h = (ay.max(by) as i64 - y0 as i64).saturating_add(1);
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let raw = RectI32::new(
+        x0,
+        y0,
+        w.min(i32::MAX as i64) as i32,
+        h.min(i32::MAX as i64) as i32,
+    );
+    raw.intersect(&bounds)
+}
+
+/// Map a logical capture rectangle onto exact physical pixel bounds of a single `DisplayOutput`.
+/// For unrotated outputs uses `[floor(local_start * scale / 1000), ceil(local_end * scale / 1000))`
+/// clamped to the physical panel dimensions so 100/125/150/200% DPI captures have exact pixel sizes.
+pub fn map_capture_rect_to_output(output: &DisplayOutput, logical_rect: RectI32) -> Option<RectU32> {
+    if !output.enabled {
+        return None;
+    }
+    let clipped = logical_rect.intersect(&output.logical_rect)?;
+    if output.rotation != Rotation::Deg0 {
+        return output.logical_to_physical_rect(clipped);
+    }
+    let scale = output.scale_permille as u64;
+    let lx0 = (clipped.x as i64 - output.logical_rect.x as i64).max(0) as u64;
+    let ly0 = (clipped.y as i64 - output.logical_rect.y as i64).max(0) as u64;
+    let lx1 = lx0.saturating_add(clipped.width as u64);
+    let ly1 = ly0.saturating_add(clipped.height as u64);
+    let pw = output.physical_rect.width as u64;
+    let ph = output.physical_rect.height as u64;
+    if pw == 0 || ph == 0 {
+        return None;
+    }
+    let px0 = ((lx0 * scale) / 1000).min(pw - 1);
+    let py0 = ((ly0 * scale) / 1000).min(ph - 1);
+    let px1 = ((lx1 * scale + 999) / 1000).clamp(px0 + 1, pw);
+    let py1 = ((ly1 * scale + 999) / 1000).clamp(py0 + 1, ph);
+    Some(RectU32::new(
+        px0 as u32,
+        py0 as u32,
+        (px1 - px0) as u32,
+        (py1 - py0) as u32,
+    ))
+}
+
+/// Project a logical capture selection rectangle across all intersecting enabled displays in a
+/// mixed-DPI `DisplayTopology`.
+pub fn project_capture_region(
+    topology: &DisplayTopology,
+    logical_rect: RectI32,
+) -> Vec<CaptureOutputProjection> {
+    let mut out = Vec::new();
+    for disp in topology.outputs() {
+        if let Some(physical_rect) = map_capture_rect_to_output(disp, logical_rect) {
+            out.push(CaptureOutputProjection {
+                output_id: disp.id,
+                scale_permille: disp.scale_permille,
+                physical_rect,
+            });
+        }
+    }
+    out
+}
+
+fn intersect_rect_u32(a: RectU32, b: RectU32) -> Option<RectU32> {
+    let x0 = a.x.max(b.x);
+    let y0 = a.y.max(b.y);
+    let x1 = a.x.saturating_add(a.width).min(b.x.saturating_add(b.width));
+    let y1 = a.y.saturating_add(a.height).min(b.y.saturating_add(b.height));
+    if x1 > x0 && y1 > y0 {
+        Some(RectU32::new(x0, y0, x1 - x0, y1 - y0))
+    } else {
+        None
+    }
+}
+
+/// Capture an RGB24 pixel buffer from `canvas_argb` (0x00RRGGBB / 0xAARRGGBB) over `capture_rect`,
+/// enforcing per-surface protected/private capture exclusion via `can_capture_surface`.
+///
+/// Any pixel intersecting a denied surface is replaced by a deterministic placeholder pattern
+/// (`placeholder_bg` / `placeholder_stripe`) without reading the underlying framebuffer pixel,
+/// guaranteeing zero pixel leakage.
+#[allow(clippy::too_many_arguments)]
+pub fn capture_canvas_rgb(
+    canvas_w: usize,
+    canvas_h: usize,
+    canvas_argb: &[u32],
+    capture_rect: RectU32,
+    caller: &CaptureCaller,
+    surfaces: &[CaptureSurfaceRect],
+    output: Option<&DisplayOutput>,
+    placeholder_bg: [u8; 3],
+    placeholder_stripe: [u8; 3],
+) -> Option<CaptureRgbResult> {
+    if canvas_w == 0 || canvas_h == 0 || canvas_argb.len() < canvas_w.checked_mul(canvas_h)? {
+        return None;
+    }
+    let bounds = RectU32::new(0, 0, canvas_w as u32, canvas_h as u32);
+    let cap = intersect_rect_u32(capture_rect, bounds)?;
+    let cw = cap.width as usize;
+    let ch = cap.height as usize;
+    let mut rgb = Vec::new();
+    rgb.try_reserve_exact(cw.checked_mul(ch)?.checked_mul(3)?).ok()?;
+
+    let mut denied_rects: Vec<RectU32> = Vec::new();
+    for s in surfaces {
+        if !can_capture_surface(caller, &s.target, CaptureKind::Screenshot).is_allowed() {
+            let phys = if let Some(disp) = output {
+                map_capture_rect_to_output(disp, s.rect)
+            } else {
+                let bx = RectI32::new(0, 0, canvas_w as i32, canvas_h as i32);
+                s.rect.intersect(&bx).map(|r| {
+                    RectU32::new(r.x as u32, r.y as u32, r.width as u32, r.height as u32)
+                })
+            };
+            if let Some(p) = phys.and_then(|p| intersect_rect_u32(p, cap)) {
+                denied_rects.push(p);
+            }
+        }
+    }
+
+    let redacted_surfaces = denied_rects.len();
+    let mut redacted_pixels = 0usize;
+    let x0 = cap.x as usize;
+    let y0 = cap.y as usize;
+    let x1 = x0 + cw;
+    let y1 = y0 + ch;
+
+    for py in y0..y1 {
+        let py32 = py as u32;
+        for px in x0..x1 {
+            let px32 = px as u32;
+            let denied = denied_rects.iter().any(|r| {
+                px32 >= r.x
+                    && px32 < r.x.saturating_add(r.width)
+                    && py32 >= r.y
+                    && py32 < r.y.saturating_add(r.height)
+            });
+            if denied {
+                redacted_pixels += 1;
+                let px_rgb = if ((px + py) / 8) % 2 == 0 {
+                    placeholder_bg
+                } else {
+                    placeholder_stripe
+                };
+                rgb.extend_from_slice(&px_rgb);
+            } else {
+                let c = canvas_argb[py * canvas_w + px];
+                rgb.extend_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+            }
+        }
+    }
+
+    let full_redacted = redacted_surfaces > 0 && redacted_pixels == cw * ch;
+    Some(CaptureRgbResult {
+        width: cw,
+        height: ch,
+        rgb,
+        redacted_surfaces,
+        full_redacted,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2395,5 +2647,219 @@ mod tests {
         }
         assert_eq!(reg.total_memory_bytes(), 0);
         assert_eq!(reg.client_memory_bytes(1), 0);
+    }
+
+    #[test]
+    fn hkux_03_08_per_surface_protected_and_private_redaction_never_leaks_pixels() {
+        let (cw, ch) = (32usize, 24usize);
+        let mut canvas = vec![0x0011_2233u32; cw * ch];
+        // Paint secret pixels inside protected window [4..14, 4..12)
+        for y in 4..12 {
+            for x in 4..14 {
+                canvas[y * cw + x] = 0x00DE_ADBE;
+            }
+        }
+        // Paint secret pixels inside foreign private window [18..28, 8..18)
+        for y in 8..18 {
+            for x in 18..28 {
+                canvas[y * cw + x] = 0x00CA_FE01;
+            }
+        }
+        let caller = CaptureCaller {
+            client_id: 1000,
+            abi: ClientAbi::Native,
+            is_compositor_shell: true,
+            is_root: false,
+            has_capture_grant: true,
+        };
+        let surfaces = [
+            CaptureSurfaceRect {
+                rect: RectI32::new(4, 4, 10, 8),
+                target: CaptureTarget {
+                    owner_client_id: 1000,
+                    abi: ClientAbi::Native,
+                    protected: true,
+                    private_capture_blocked: false,
+                    privacy_opt_out: false,
+                },
+            },
+            CaptureSurfaceRect {
+                rect: RectI32::new(18, 8, 10, 10),
+                target: CaptureTarget {
+                    owner_client_id: 2000,
+                    abi: ClientAbi::Win32,
+                    protected: false,
+                    private_capture_blocked: true,
+                    privacy_opt_out: false,
+                },
+            },
+            // Normal visible window must NOT be redacted
+            CaptureSurfaceRect {
+                rect: RectI32::new(0, 0, 4, 4),
+                target: CaptureTarget {
+                    owner_client_id: 2000,
+                    abi: ClientAbi::LinuxWayland,
+                    protected: false,
+                    private_capture_blocked: false,
+                    privacy_opt_out: false,
+                },
+            },
+        ];
+        let bg = [0x18, 0x1B, 0x24];
+        let stripe = [0x26, 0x2B, 0x38];
+        let res = capture_canvas_rgb(
+            cw,
+            ch,
+            &canvas,
+            RectU32::new(0, 0, cw as u32, ch as u32),
+            &caller,
+            &surfaces,
+            None,
+            bg,
+            stripe,
+        )
+        .expect("capture");
+        assert_eq!((res.width, res.height), (cw, ch));
+        assert_eq!(res.redacted_surfaces, 2);
+        assert!(!res.full_redacted);
+        // Zero secret pixels anywhere in captured RGB buffer
+        for chunk in res.rgb.chunks_exact(3) {
+            assert_ne!(chunk, [0xDE, 0xAD, 0xBE], "protected pixel leaked");
+            assert_ne!(chunk, [0xCA, 0xFE, 0x01], "private pixel leaked");
+        }
+        // Unredacted pixel at (0,0) preserved verbatim
+        assert_eq!(&res.rgb[0..3], &[0x11, 0x22, 0x33]);
+        // Redacted pixel at (6,6) uses placeholder palette
+        let idx = (6 * cw + 6) * 3;
+        let px = &res.rgb[idx..idx + 3];
+        assert!(px == bg || px == stripe);
+
+        // Capture strictly inside the protected window -> full_redacted == true
+        let full = capture_canvas_rgb(
+            cw,
+            ch,
+            &canvas,
+            RectU32::new(4, 4, 10, 8),
+            &caller,
+            &surfaces,
+            None,
+            bg,
+            stripe,
+        )
+        .expect("full redacted");
+        assert_eq!(full.redacted_surfaces, 1);
+        assert!(full.full_redacted);
+    }
+
+    #[test]
+    fn hkux_03_08_mixed_dpi_region_capture_projection_and_scaled_redaction() {
+        let mut topo = DisplayTopology::new();
+        let out1 = DisplayOutput::new(
+            1, 0, 0, 1920, 1080, SCALE_100, Rotation::Deg0, 60_000, edid(1920, 1080, 60_000), true,
+        )
+        .unwrap();
+        let out2 = DisplayOutput::new(
+            2, 1920, 0, 3840, 2160, SCALE_150, Rotation::Deg0, 60_000, edid(3840, 2160, 60_000), false,
+        )
+        .unwrap();
+        let out3 = DisplayOutput::new(
+            3, 4480, 0, 2560, 1440, SCALE_125, Rotation::Deg0, 60_000, edid(2560, 1440, 60_000), false,
+        )
+        .unwrap();
+        let out4 = DisplayOutput::new(
+            4, 6528, 0, 3840, 2160, SCALE_200, Rotation::Deg0, 60_000, edid(3840, 2160, 60_000), false,
+        )
+        .unwrap();
+        topo.add_output(out1.clone()).unwrap();
+        topo.add_output(out2.clone()).unwrap();
+        topo.add_output(out3).unwrap();
+        topo.add_output(out4).unwrap();
+
+        // Reverse drag normalization
+        let norm = normalize_capture_rect(200, 150, 101, 51, RectI32::new(0, 0, 1920, 1080)).unwrap();
+        assert_eq!(norm, RectI32::new(101, 51, 100, 100));
+
+        // Exact scaled dimensions per DPI
+        assert_eq!(
+            map_capture_rect_to_output(&out1, RectI32::new(10, 20, 100, 80)),
+            Some(RectU32::new(10, 20, 100, 80))
+        );
+        assert_eq!(
+            map_capture_rect_to_output(&out2, RectI32::new(1920 + 20, 40, 100, 80)),
+            Some(RectU32::new(30, 60, 150, 120))
+        );
+        let p3 = project_capture_region(&topo, RectI32::new(4480, 0, 100, 80));
+        assert_eq!(p3.len(), 1);
+        assert_eq!(p3[0].output_id, 3);
+        assert_eq!(p3[0].scale_permille, SCALE_125);
+        assert_eq!(p3[0].physical_rect, RectU32::new(0, 0, 125, 100));
+
+        let p4 = project_capture_region(&topo, RectI32::new(6528 + 10, 10, 50, 40));
+        assert_eq!(p4.len(), 1);
+        assert_eq!(p4[0].physical_rect, RectU32::new(20, 20, 100, 80));
+
+        // Cross-monitor capture spanning Output 1 (100%) and Output 2 (150%)
+        let span = project_capture_region(&topo, RectI32::new(1820, 100, 200, 100));
+        assert_eq!(span.len(), 2);
+        assert_eq!(span[0].output_id, 1);
+        assert_eq!(span[0].physical_rect, RectU32::new(1820, 100, 100, 100));
+        assert_eq!(span[1].output_id, 2);
+        assert_eq!(span[1].physical_rect, RectU32::new(0, 150, 150, 150));
+
+        // Scaled protected surface redaction on a 150% output (logical 20x20 -> physical 30x30)
+        let small_out = DisplayOutput::new(
+            9, 0, 0, 800, 600, SCALE_150, Rotation::Deg0, 60_000, edid(800, 600, 60_000), true,
+        )
+        .unwrap();
+        let mut fb = vec![0x0022_4466u32; 60 * 60];
+        for y in 15..45 {
+            for x in 15..45 {
+                fb[y * 60 + x] = 0x00FF_00FF;
+            }
+        }
+        let caller = CaptureCaller {
+            client_id: 1,
+            abi: ClientAbi::Native,
+            is_compositor_shell: true,
+            is_root: false,
+            has_capture_grant: true,
+        };
+        let prot = [CaptureSurfaceRect {
+            rect: RectI32::new(10, 10, 20, 20), // physical [15..45, 15..45)
+            target: CaptureTarget {
+                owner_client_id: 1,
+                abi: ClientAbi::Native,
+                protected: true,
+                private_capture_blocked: false,
+                privacy_opt_out: false,
+            },
+        }];
+        let cap = capture_canvas_rgb(
+            60,
+            60,
+            &fb,
+            RectU32::new(0, 0, 60, 60),
+            &caller,
+            &prot,
+            Some(&small_out),
+            [0x10, 0x10, 0x10],
+            [0x20, 0x20, 0x20],
+        )
+        .unwrap();
+        assert_eq!(cap.redacted_surfaces, 1);
+        for chunk in cap.rgb.chunks_exact(3) {
+            assert_ne!(chunk, [0xFF, 0x00, 0xFF], "scaled protected pixel leaked");
+        }
+        assert_eq!(&cap.rgb[0..3], &[0x22, 0x44, 0x66]);
+    }
+
+    #[test]
+    fn hkux_03_08_honest_screen_recorder_reports_no_encoder() {
+        let caps = ScreenRecorderCaps::probe();
+        assert!(!caps.available);
+        assert_eq!(caps.backend, VideoEncoderBackend::None);
+        assert_eq!(caps.status, ScreenRecorderStatus::UnavailableNoEncoder);
+        assert_eq!(caps.try_start(), Err(ScreenRecorderStatus::UnavailableNoEncoder));
+        assert!(caps.reason().contains("No video encoder"));
     }
 }

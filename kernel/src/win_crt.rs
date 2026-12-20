@@ -147,12 +147,33 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             Ok(match name { "isdigit" => c.is_ascii_digit(), "isalpha" => c.is_ascii_alphabetic(), "isalnum" => c.is_ascii_alphanumeric(), "isspace" => c.is_ascii_whitespace() || c == 0x0B, "isupper" => c.is_ascii_uppercase(), "islower" => c.is_ascii_lowercase(), "isxdigit" => c.is_ascii_hexdigit(), "isprint" => (0x20..0x7F).contains(&c), "ispunct" => c.is_ascii_punctuation(), _ => c.is_ascii_control() } as u64) }
         "atoi" | "atol" => Ok(strtoi(&cstr_bytes(p, a[0], 256)?, 10).0.clamp(i32::MIN as i128, i32::MAX as i128) as i32 as i64 as u64),
         "atoll" | "_atoi64" => Ok(strtoi(&cstr_bytes(p, a[0], 256)?, 10).0.clamp(i64::MIN as i128, i64::MAX as i128) as i64 as u64),
-        "strtol" | "strtoul" | "strtoll" | "strtoull" | "_strtoi64" | "_strtoui64" => {
-            let s = cstr_bytes(p, a[0], 4096)?; let (v, used, over) = strtoi(&s, a[2] as u32);
-            if a[1] != 0 { put64(p, a[1], a[0] + used as u64)?; }
-            let (lo, hi): (i128, i128) = match name { "strtol" => (i32::MIN as i128, i32::MAX as i128), "strtoul" => (-(u32::MAX as i128), u32::MAX as i128), "strtoll" | "_strtoi64" => (i64::MIN as i128, i64::MAX as i128), _ => (-(u64::MAX as i128), u64::MAX as i128) };
+        "_wtoi" | "_wtol" => {
+            let s: Vec<u8> = read_units(p, a[0], true, 256)?.into_iter().map(|u| if u < 128 { u as u8 } else { 0xFF }).collect();
+            Ok(strtoi(&s, 10).0.clamp(i32::MIN as i128, i32::MAX as i128) as i32 as i64 as u64)
+        }
+        "_wtoll" | "_wtoi64" => {
+            let s: Vec<u8> = read_units(p, a[0], true, 256)?.into_iter().map(|u| if u < 128 { u as u8 } else { 0xFF }).collect();
+            Ok(strtoi(&s, 10).0.clamp(i64::MIN as i128, i64::MAX as i128) as i64 as u64)
+        }
+        "strtol" | "strtoul" | "strtoll" | "strtoull" | "_strtoi64" | "_strtoui64"
+        | "wcstol" | "wcstoul" | "wcstoll" | "wcstoull" | "_wcstoi64" | "_wcstoui64" => {
+            let wd = name.contains("wcs");
+            let s: Vec<u8> = if wd {
+                read_units(p, a[0], true, 4096)?.into_iter().map(|u| if u < 128 { u as u8 } else { 0xFF }).collect()
+            } else {
+                cstr_bytes(p, a[0], 4096)?
+            };
+            let (v, used, over) = strtoi(&s, a[2] as u32);
+            if a[1] != 0 { put64(p, a[1], a[0] + (used as u64) * if wd { 2 } else { 1 })?; }
+            let is_32_signed = matches!(name, "strtol" | "wcstol");
+            let is_32_unsigned = matches!(name, "strtoul" | "wcstoul");
+            let is_64_signed = matches!(name, "strtoll" | "_strtoi64" | "wcstoll" | "_wcstoi64");
+            let (lo, hi): (i128, i128) = if is_32_signed { (i32::MIN as i128, i32::MAX as i128) }
+                else if is_32_unsigned { (-(u32::MAX as i128), u32::MAX as i128) }
+                else if is_64_signed { (i64::MIN as i128, i64::MAX as i128) }
+                else { (-(u64::MAX as i128), u64::MAX as i128) };
             if over || v < lo || v > hi { set_errno(p, 34); return Ok(if v < 0 { lo as i64 as u64 } else { hi as u64 }); } // ERANGE
-            Ok(if name.contains('u') { (v as i64 as u64) & if name == "strtoul" { 0xFFFF_FFFF } else { u64::MAX } } else { v as i64 as u64 }) }
+            Ok(if name.contains('u') { (v as i64 as u64) & if is_32_unsigned { 0xFFFF_FFFF } else { u64::MAX } } else { v as i64 as u64 }) }
         "abs" | "labs" => Ok((a[0] as u32 as i32).unsigned_abs() as u64), "llabs" | "_abs64" => Ok((a[0] as i64).unsigned_abs()),
         "printf" | "wprintf" => { let fm = fmt_of(p, a[0], wide)?; let mut ca = CallArgs::new(p, f, 1); ca.flip = wide; let out = win_fmt::format(&fm, &mut ca); let fl = iob(p)? + FILE_SIZE; write_stream(p, fl, &out)?; Ok(out.len() as u64) }
         "fprintf" | "fwprintf" => { let fm = fmt_of(p, a[1], wide)?; let mut ca = CallArgs::new(p, f, 2); ca.flip = wide; let out = win_fmt::format(&fm, &mut ca); write_stream(p, a[0], &out)?; Ok(out.len() as u64) }

@@ -3,7 +3,7 @@
   "baseline_commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
   "last_verified_build": "debug:ecae11f4359d9965ef32654b56cea117;release:c013f69774d4297a6adbf3ab4f75c938",
   "environment": "Windows 10 Home 10.0.19045 x64; PowerShell 5.1; rustc 1.95.0; QEMU 11.1.0 TCG (i7-6700HQ 32 GiB, WHPX=false)",
-  "updated_at": "2026-12-20T00:42:57Z",
+  "updated_at": "2026-12-20T01:52:12.826668+00:00",
   "tickets": {
     "HKUX-01-01": {
       "status": "verified",
@@ -521,37 +521,58 @@
       "actual_source_paths": [
         "kernel/src/pure/win32_gui.rs",
         "kernel/src/win_user.rs",
-        "kernel/src/pure/dx_compat.rs"
+        "kernel/src/pure/dx_compat.rs",
+        "kernel/src/ui/desktop.rs",
+        "scripts/test-foreign-surfaces.ps1",
+        "test-compat-e2e.ps1",
+        "scripts/check-foreign-surfaces.py",
+        "scripts/hkos.ps1",
+        "kernel/src/windows32.rs",
+        "tools/gui32_probe.c"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": null,
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/compat-baseline/compat-tests.json"
+        "docs/hkos-ui/reports/compat-baseline/compat-tests.json",
+        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
       ],
-      "screenshots": [],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/PE32.png",
+        "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/Wayland.png"
+      ],
       "blockers": [],
       "known_limitations": [
-        "Win64/WinForms/WPF/DX11 passed live; PE32/WOW64 GUI fixture pending."
+        "No full PE32+/PE32 occlusion, restore, transparency or allocation leak matrix. No broad GDI+ or Direct3D game qualification."
       ],
-      "notes": "Win32 damage/layered/DPI/DXGI extended (#95) and WinForms/WPF/DX11 verified live; PE32/WOW64 GUI fixture pending."
+      "notes": "The x86 MSVC executable created a top-level window, moved and resized it, painted a GDI rectangle and text, received Escape and exited after DestroyWindow. The next Wayland frame no longer contained the PE32 fill. Separate DX11, WinForms and WPF fixture results attached."
     },
     "HKUX-02-12": {
       "status": "partial",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/wayland.rs",
-        "kernel/src/wayland_srv.rs"
+        "kernel/src/wayland_srv.rs",
+        "kernel/src/ui/desktop.rs",
+        "scripts/test-foreign-surfaces.ps1",
+        "test-compat-e2e.ps1",
+        "scripts/check-foreign-surfaces.py",
+        "scripts/hkos.ps1",
+        "kernel/src/linux_net.rs",
+        "tools/wayland_probe.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": null,
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
       ],
-      "screenshots": [],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/Wayland.png"
+      ],
       "blockers": [],
       "known_limitations": [
-        "Wayland xdg_toplevel/damage/decoration unit-tested; Linux graphical X11/Wayland client fixture pending."
+        "No GTK, Qt, X11, EGL, Vulkan, i386 or x32 graphical qualification. Interactive configure and resize remain open."
       ],
-      "notes": "Wayland surface/buffer/damage/decoration bridge implemented & unit-tested (#95); Linux GUI fixture pending."
+      "notes": "A statically linked Linux x86_64 client connected to wayland-0, acknowledged configure, passed a memfd over SCM_RIGHTS, committed a damaged checkerboard and received frame and release events."
     },
     "HKUX-02-13": {
       "status": "partial",
@@ -793,18 +814,27 @@
       "actual_source_paths": [
         "kernel/src/ui/fb.rs",
         "kernel/src/pure/png.rs",
-        "kernel/src/ui/desktop.rs"
+        "kernel/src/ui/desktop.rs",
+        "scripts/test-hkux.ps1"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": null,
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
       ],
-      "screenshots": [],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/region.png",
+        "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/cancelled.png",
+        "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/adjusted.png",
+        "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/saved.png",
+        "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/dragging.png",
+        "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/dragged.png"
+      ],
       "blockers": [],
       "known_limitations": [
-        "Interactive region snip and screen recording pipeline pending."
+        "Mixed DPI, Shift+Print Screen and per-window privacy exclusions lack guest verification. Image clipboard and recording remain open."
       ],
-      "notes": "Framebuffer/PNG foundation and context-menu trigger present; region snip & recording pending."
+      "notes": "Win+Shift+S selected 640x400. Escape cancelled without a file. Right and Shift+Left followed by Enter wrote a 632x400 PPM. The guest checked its byte count and reopened the header. Reverse drag saved a separate 91x65 PPM with 17758 bytes."
     },
     "HKUX-03-09": {
       "status": "verified",
@@ -2448,10 +2478,48 @@
       "known_limitations": []
     }
   },
-  "added_enabling_tickets": [],
+  "added_enabling_tickets": [
+    {
+      "id": "HKUX-02-11-E01",
+      "parent": "HKUX-02-11",
+      "title": "Publish PE32 GDI windows, deliver keyboard events and remove destroyed windows on the shared desktop",
+      "tests": [
+        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "HKUX-02-12-E01",
+      "parent": "HKUX-02-12",
+      "title": "Exercise a Linux x86_64 xdg_toplevel with a shared-memory buffer and verify release",
+      "tests": [
+        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "HKUX-02-12-E02",
+      "parent": "HKUX-02-12",
+      "title": "Qualify X11 and accelerated Linux presentation",
+      "tests": [
+        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
+      ],
+      "status": "partial",
+      "next_action": "Audit the X11 transport provider, implement missing operations and validate XCB, EGL and Vulkan with clients."
+    },
+    {
+      "id": "HKUX-03-08-E01",
+      "parent": "HKUX-03-08",
+      "title": "Select, cancel, move, resize and save a region with keyboard control and verify guest PPM dimensions",
+      "tests": [
+        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
+      ],
+      "status": "verified"
+    }
+  ],
   "next_ready_tickets": [
     "HKUX-02-11",
-    "HKUX-02-12",
+    "HKUX-02-12-E02",
     "HKUX-03-08",
     "HKUX-05-10"
   ]

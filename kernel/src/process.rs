@@ -333,7 +333,7 @@ pub fn thread_exited(pid: Pid, tid: Tid, code: i64) {
             gates
         };
         for gate in gates { close_and_terminate_group(&p, &gate); }
-        if p.windows.lock().is_some() { crate::win_user::gone(pid); }
+        if p.windows.lock().is_some() || p.windows32.lock().is_some() { crate::win_user::gone(pid); }
         { let mut st = p.state.lock(); if *st == PState::Running { *st = PState::Exited(code); } }
         sched::kill_process_threads(pid);
         // Handles close now; memory is freed once every thread is reaped.

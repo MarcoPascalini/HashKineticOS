@@ -1,0 +1,145 @@
+{
+  "base": "050b0ce2af132a5cbb676b23b9e6f60f96ea3ec4",
+  "files": [
+    {
+      "path": "kernel/src/ui/desktop.rs",
+      "change": "modified",
+      "sha256": "bbf2d06bb38d6742324542680c6df2c308788f35fc70f9f115c2e6cc2fb46e32"
+    },
+    {
+      "path": "kernel/src/win_user.rs",
+      "change": "modified",
+      "sha256": "7b766c5ffa23e4b3b60bfe8432359d58ad7f7435e0988b73416c14542e55ddec"
+    },
+    {
+      "path": "kernel/src/windows32.rs",
+      "change": "modified",
+      "sha256": "8ee378cbea553829125f237470f703dba07d87e6b657d58fe286bd62868d4843"
+    },
+    {
+      "path": "scripts/hkos.ps1",
+      "change": "modified",
+      "sha256": "7da8c6e409762ebcec4c0f6cdf196e358fc26cdf0069f9c1a070b85403bf6478"
+    },
+    {
+      "path": "test-compat-e2e.ps1",
+      "change": "modified",
+      "sha256": "a4ef862e44880ef05061af93bac56ec266ed4035c41b1e10d295560fec64a6c0"
+    },
+    {
+      "path": "scripts/check-foreign-surfaces.py",
+      "change": "added",
+      "sha256": "584ce9a435ed08da2ea9e853192f8581d1f6a4020ac5c4fc690edc19e1adf3a1"
+    },
+    {
+      "path": "scripts/test-foreign-surfaces.ps1",
+      "change": "added",
+      "sha256": "1ebe5c6cf33db84704df52f9842cbd944b677f3b7bedd8e2c501baa4b4009986"
+    },
+    {
+      "path": "tools/gui32_probe.c",
+      "change": "added",
+      "sha256": "e2f6d1153c299086e263d8286a386a6174561a65c9d6ad33c01f66a3b5c06e2f"
+    },
+    {
+      "path": "tools/wayland_probe.rs",
+      "change": "added",
+      "sha256": "ef77f5a175511bd3433eb233094dd8ac4f361e8f01453764f3cd2ab6c6a237d9"
+    },
+    {
+      "path": "scripts/test-hkux.ps1",
+      "change": "modified",
+      "sha256": "743d9afd9f9c38f915482312ce4ce5a5f27a06fc620aa9e0d686da9bd327758d"
+    },
+    {
+      "path": "docs/hkos-ui/HKOS2-Desktop-Explorer-Adaptive-UI-Status.json",
+      "change": "modified",
+      "sha256": "45239a1751f1427a578d555e72025698aaf798cf9dc6f08459ce76b0bea8a662"
+    },
+    {
+      "path": "docs/hkos-ui/SHA256SUMS.txt",
+      "change": "modified",
+      "sha256": "cb388e2bcb78b2695711fa7dcd6ddf49dfe4b98030ddee3112d1005fa4ee3098"
+    },
+    {
+      "path": "docs/hkos-ui/audit-map.md",
+      "change": "modified",
+      "sha256": "6fb57127dfcfcd3985db8e2c84ae7330d31879b344c6a369ab2ae350aa4ef8fd"
+    },
+    {
+      "path": "docs/hkos-ui/known-limitations.md",
+      "change": "modified",
+      "sha256": "59a894c8191e2faebb61749b1302288db18ab9c111cfd7c3c09a4dc0d3f44b6c"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/README.md",
+      "change": "added",
+      "sha256": "561fea213f6ce31c969ce30fadd26f79cd283e7af42829ce6d6b3a9918f4106b"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/adjusted.png",
+      "change": "added",
+      "sha256": "ab0b7995dd4705ef3320786f012141a113ed90a39d2aa4bf84874c03e9b9a502"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/cancelled.png",
+      "change": "added",
+      "sha256": "65e6e6dec48757ac2b361ac2ef2de769eefd4d13092c6d862515b3e9e5cce65c"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/dragged.png",
+      "change": "added",
+      "sha256": "d68a94f8beb90d28d96f3874d8bb5f49fd931f2b5f422628e877abd870e8c364"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/dragging.png",
+      "change": "added",
+      "sha256": "edd34aad643f2b7146bed6daaab72b818bd291645799fc7f35d00bcc11d8b002"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/Forms.png",
+      "change": "added",
+      "sha256": "cfd613a1aa9fd82fa47c2b66e5a038df3c1a9f80e6e12d95539d25b473b95897"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/PE32-before-placement.png",
+      "change": "added",
+      "sha256": "b23544da6cfa73eacb8e10f5f7d00ab1b12b13cf29b8c8dc299ade81f862fd49"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/PE32.png",
+      "change": "added",
+      "sha256": "09c73a0572ffbcf690cefc6fbaa8e02b7c60b91112260b99349649efba2aff41"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/region.png",
+      "change": "added",
+      "sha256": "63d03e351f7cdb92dbe0863f174160a630d75017eea190238c9a8a6edef0f6ce"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/saved.png",
+      "change": "added",
+      "sha256": "21bbdd47b3f23a68426c4daa54c5479dba91735171edf618dd57b38d0d52caf6"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/Wayland-first.png",
+      "change": "added",
+      "sha256": "37d950ebf4ae3edf951b8a72e6f2d14518f8da2509042aeb20550513b04472db"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/Wayland.png",
+      "change": "added",
+      "sha256": "559d5e1edcb8c75bc3d79c8be8904e40a841998111b0fad7c758c256ee865091"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/screenshots/Wpf.png",
+      "change": "added",
+      "sha256": "372c69697543e35d177090fa54b81fd720ac77abc807f10e0555e82537fc891e"
+    },
+    {
+      "path": "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json",
+      "change": "added",
+      "sha256": "73910be5e4af4b752433dcc38f60521002ed55a4f13529ae7ca6f2552f29bdf9"
+    }
+  ]
+}

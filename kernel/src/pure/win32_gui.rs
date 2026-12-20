@@ -28,6 +28,12 @@ pub const MAX_DAMAGE_RECTS_PER_WIN: usize = 16;
 pub const MAX_HELD_KEYS: usize = 32;
 pub const CW_USEDEFAULT: i32 = 0x8000_0000u32 as i32;
 pub const SW_HIDE: u32 = 0;
+pub const SW_SHOWNORMAL: u32 = 1;
+pub const SW_SHOWMINIMIZED: u32 = 2;
+pub const SW_SHOWMAXIMIZED: u32 = 3;
+pub const SW_SHOW: u32 = 5;
+pub const SW_MINIMIZE: u32 = 6;
+pub const SW_RESTORE: u32 = 9;
 /// Default client size for CW_USEDEFAULT (HKOS places top-level windows itself).
 pub const DEFAULT_W: i32 = 640; pub const DEFAULT_H: i32 = 420; pub const MAX_DIM: i32 = 4096;
 /// Bounded per-program resources so a buggy or hostile program cannot exhaust kernel memory.
@@ -502,14 +508,11 @@ impl Session {
                     let dest=(row*top.w+left) as usize;
                     let width=(right-left) as usize;
                     if let Some(attrs) = layer {
-                        let alpha = if attrs.flags & LWA_ALPHA != 0 { attrs.alpha as u32 } else { 255 };
-                        let use_key = attrs.flags & LWA_COLORKEY != 0;
-                        let key_rgb = attrs.color_key & 0x00FF_FFFF;
                         for col in 0..width {
                             let sp = child.surface[src + col];
-                            if use_key && (sp & 0x00FF_FFFF) == key_rgb { continue; }
-                            if alpha == 0 { continue; }
-                            pixels[dest + col] = if alpha >= 255 { sp } else { blend_rgb(pixels[dest + col], sp, alpha) };
+                            if let Some(blended) = blend_layered_pixel(pixels[dest + col], sp, attrs) {
+                                pixels[dest + col] = blended;
+                            }
                         }
                     } else {
                         pixels[dest..dest+width].copy_from_slice(&child.surface[src..src+width]);
@@ -532,8 +535,13 @@ impl Session {
     pub fn surface_revision(&self,root:u64)->u64 {
         let mut hash=self.menus.revision;
         for win in self.wins.values().filter(|w|w.hwnd==root || w.parent!=0){
-            for value in [win.hwnd,win.parent,win.generation,win.x as u64,win.y as u64,win.visible as u64] {
+            for value in [win.hwnd,win.parent,win.generation,win.x as u64,win.y as u64,win.visible as u64,win.ex_style as u64] {
                 hash=(hash^value).wrapping_mul(1099511628211);
+            }
+            if let Some(l) = self.layered.get(&win.hwnd) {
+                for value in [l.color_key as u64, l.alpha as u64, l.flags as u64] {
+                    hash = (hash ^ value).wrapping_mul(1099511628211);
+                }
             }
         }
         hash
@@ -731,6 +739,19 @@ fn blend_rgb(dst: u32, src: u32, alpha: u32) -> u32 {
     (r << 16) | (g << 8) | b
 }
 
+/// Apply Win32 `WS_EX_LAYERED` (`LWA_ALPHA` / `LWA_COLORKEY`) to a single pixel.
+/// Returns `None` when the source pixel is fully transparent (color-keyed or alpha 0).
+pub fn blend_layered_pixel(dst: u32, src: u32, attrs: LayeredAttrs) -> Option<u32> {
+    if attrs.flags & LWA_COLORKEY != 0 && (src & 0x00FF_FFFF) == (attrs.color_key & 0x00FF_FFFF) {
+        return None;
+    }
+    let alpha = if attrs.flags & LWA_ALPHA != 0 { attrs.alpha as u32 } else { 255 };
+    if alpha == 0 {
+        return None;
+    }
+    Some(if alpha >= 255 { src & 0x00FF_FFFF } else { blend_rgb(dst, src, alpha) })
+}
+
 /// Integer DPI scaling helper relative to 96 DPI (zero floats).
 pub fn scale_for_dpi(value: i32, dpi: u32) -> i32 {
     let d = dpi.clamp(DEFAULT_DPI, 384) as i64;
@@ -815,6 +836,43 @@ impl Session {
 
     pub fn layered_attributes(&self, hwnd: u64) -> Option<LayeredAttrs> {
         self.layered.get(&hwnd).copied()
+    }
+
+    /// ShowWindow state transition: updates visibility, posts `WM_SHOWWINDOW` on transitions,
+    /// and schedules full-client repaint/damage when shown or restored.
+    pub fn show_window(&mut self, hwnd: u64, cmd: u32, now: u32) -> Option<bool> {
+        let new_vis = cmd != SW_HIDE;
+        let (was, ww, hh) = {
+            let win = self.wins.get_mut(&hwnd)?;
+            let was = win.visible;
+            win.visible = new_vis;
+            if new_vis {
+                win.invalid = true;
+                win.erase = true;
+            }
+            win.generation += 1;
+            (was, win.w, win.h)
+        };
+        if new_vis {
+            self.record_damage(hwnd, (0, 0, ww, hh));
+        }
+        if was != new_vis {
+            self.post(Msg { hwnd, message: WM_SHOWWINDOW, wparam: new_vis as u64, lparam: 0, time: now, ..Msg::default() });
+        }
+        Some(was)
+    }
+
+    /// Live per-window resource counts for leak/reclamation verification:
+    /// `(wins, dcs, damage, layered, window_dpi, owners_and_modals)`.
+    pub fn live_resource_counts(&self) -> (usize, usize, usize, usize, usize, usize) {
+        (
+            self.wins.len(),
+            self.dcs.len(),
+            self.damage.len(),
+            self.layered.len(),
+            self.window_dpi.len(),
+            self.owners.len() + self.modal_owners.len(),
+        )
     }
 
     pub fn set_dpi_awareness(&mut self, mode: DpiAwareness) {
@@ -1007,6 +1065,7 @@ impl Session {
             self.wins.remove(&h);
             self.dcs.retain(|_, d| d.hwnd != h);
             self.timers.retain(|k, _| k.0 != h);
+            self.queue.retain(|m| m.hwnd != h);
         }
         if out.lost_focus {
             let fallback = if preferred_owner != 0 && self.wins.contains_key(&preferred_owner) {
@@ -1238,5 +1297,67 @@ mod hkux_win32_tests {
         assert_eq!(s.key_state.held_count(h), 0);
         assert_eq!(s.get_capture(), 0);
         assert_eq!(s.queue.iter().filter(|m| m.message == WM_KEYUP).count(), 2);
+    }
+
+    #[test]
+    fn show_window_wm_showwindow_and_restore_repaint() {
+        let (mut s, h) = mk_session();
+        let _ = s.begin_paint(h);
+        let _ = s.take_damage(h);
+        assert!(!s.wins[&h].invalid);
+
+        // Hide -> posts WM_SHOWWINDOW(0) and marks invisible.
+        assert_eq!(s.show_window(h, SW_HIDE, 10), Some(true));
+        assert!(!s.wins[&h].visible);
+        let m = s.next((h, WM_SHOWWINDOW, WM_SHOWWINDOW), true, 10).unwrap();
+        assert_eq!(m.wparam, 0);
+
+        // Restore -> posts WM_SHOWWINDOW(1), invalidates, and records full damage for repaint.
+        assert_eq!(s.show_window(h, SW_RESTORE, 20), Some(false));
+        assert!(s.wins[&h].visible && s.wins[&h].invalid);
+        let m2 = s.next((h, WM_SHOWWINDOW, WM_SHOWWINDOW), true, 20).unwrap();
+        assert_eq!(m2.wparam, 1);
+        assert_eq!(s.take_damage(h), vec![(0, 0, 400, 300)]);
+        assert_eq!(s.next((h, 0, 0), true, 21).unwrap().message, WM_PAINT);
+    }
+
+    #[test]
+    fn layered_top_level_blend_and_surface_revision() {
+        let (mut s, top) = mk_session();
+        let rev0 = s.surface_revision(top);
+        assert!(s.set_layered_attributes(top, 0x00FF00, 128, LWA_ALPHA | LWA_COLORKEY));
+        let rev1 = s.surface_revision(top);
+        assert_ne!(rev0, rev1);
+        let attrs = s.layered_attributes(top).unwrap();
+        assert_eq!(blend_layered_pixel(0x102030, 0x00FF00, attrs), None);
+        let mid = blend_layered_pixel(0x000000, 0xFE0000, attrs).unwrap();
+        let r = (mid >> 16) & 0xFF;
+        assert!(r >= 120 && r <= 135, "unexpected alpha blend r={}", r);
+    }
+
+    #[test]
+    fn repeated_open_close_cycles_reclaim_all_surfaces() {
+        let mut s = Session::new();
+        s.register_class(Class { name: "Cycle".into(), wndproc: 0x3000, style: 0, background: 6, extra: 0 }).unwrap();
+        for i in 0..120u32 {
+            let top = s.create("Cycle", "Top", WS_VISIBLE, WS_EX_LAYERED, 10, 10, 160, 120, 0, 0).unwrap();
+            let child = s.create("Cycle", "Child", WS_VISIBLE | WS_CHILD, 0, 4, 4, 40, 20, top, 1).unwrap();
+            let dlg = s.create("Cycle", "Modal", WS_VISIBLE, 0, 20, 20, 100, 60, 0, 0).unwrap();
+            assert!(s.set_layered_attributes(top, 0xFF00FF, 200, LWA_ALPHA | LWA_COLORKEY));
+            assert!(s.enter_modal(dlg, top));
+            let _ = s.get_dc(top);
+            let _ = s.invalidate_rect(top, Some((0, 0, 32, 32)), true);
+            s.post(Msg { hwnd: top, message: WM_USER, wparam: i as u64, ..Msg::default() });
+
+            let dlg_order = s.destroy_order(dlg);
+            let _ = s.remove_with_cleanup(&dlg_order, i);
+            let top_order = s.destroy_order(top);
+            assert_eq!(top_order, vec![top, child]);
+            let _ = s.remove_with_cleanup(&top_order, i + 1);
+        }
+        assert_eq!(s.live_resource_counts(), (0, 0, 0, 0, 0, 0));
+        assert!(s.queue.is_empty());
+        assert_eq!(s.focus, 0);
+        assert_eq!(s.capture, 0);
     }
 }

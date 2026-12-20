@@ -101,6 +101,23 @@ impl WmBridge {
         }
     }
 
+    pub fn copy_image_png(&mut self, win_id: u32, png_bytes: &[u8], now_ms: u64) -> Option<u64> {
+        let hnd = self.id_map.iter().find(|(id, _)| *id == win_id).map(|(_, h)| *h)
+            .unwrap_or(WindowHandle { id: hkos_kernel::wm_registry::WindowId(1), generation: 1 });
+        self.clipboard.set_immediate_offer(
+            SessionId(1), hnd, win_id.max(1), WindowAbi::Native,
+            WireFormat::Mime(CanonicalFormat::PngImage), png_bytes, false, now_ms, None,
+        ).ok()
+    }
+
+    pub fn paste_image_png(&mut self, now_ms: u64) -> Option<Vec<u8>> {
+        let hnd = WindowHandle { id: hkos_kernel::wm_registry::WindowId(1), generation: 1 };
+        match self.clipboard.read(SessionId(1), hnd, WindowAbi::Native, true, WireFormat::Mime(CanonicalFormat::PngImage), now_ms).ok()? {
+            ClipboardReadResult::Ready(bytes) => Some(bytes),
+            _ => None,
+        }
+    }
+
     pub fn switcher_entries(&self) -> SwitcherModel {
         SwitcherModel::build(&self.registry, SessionId(1), None, &self.switcher_query)
     }

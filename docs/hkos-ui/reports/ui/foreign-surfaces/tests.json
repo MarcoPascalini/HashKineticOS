@@ -1,0 +1,572 @@
+{
+  "WindowsStages": {
+    "result": [
+      "PASS: real-apps (.\\build\\real-apps.log)",
+      "",
+      "================ REAL APPS COMPATIBILITY REPORT ================",
+      "PASS         menu.exe            ",
+      "PASS         Rar.exe             ",
+      "PASS         UnRAR.exe           ",
+      "PASS         SumSquares.exe      ",
+      "PASS         bytescan.exe        ",
+      "PASS         DX11 shaders, input layout, streaming, copy, Draw and DrawIndexed, pixel readback, resize, output and fullscreen",
+      "Summary: 6 / 6 passed. Log: .\\build\\real-apps.log"
+    ],
+    "serial": [
+      "HKOS_BUILD_ID 1d25777f193443983b7eb5656fe2686a",
+      "HKOS_SOURCE_SHA256 d79425e4a5703059b991a79d0681c5a61469e01d17043e5bbdb000843514479c",
+      "HKOS_BOOT_COMPLETE uptime_ms=4125",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_EXEC pid=4 path=/tmp/apps/menu.exe base=0x140000000 imports=64 subsystem=console",
+      "HKOS_WIN_EXEC pid=5 path=/tmp/apps/menu.exe base=0x140000000 imports=64 subsystem=console",
+      "HKOS_PROCESS_EXIT pid=5 name=menu.exe code=42",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10010 title=\"Menu test\"",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10012 title=\"Enabled\"",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10014 title=\"\"",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10016 title=\"\"",
+      "HKOS_PROCESS_EXIT pid=4 name=menu.exe code=0",
+      "HKOS_WIN_EXEC pid=6 path=/tmp/apps/Rar.exe base=0x140000000 imports=178 subsystem=console",
+      "HKOS_PROCESS_EXIT pid=6 name=Rar.exe code=0",
+      "HKOS_WIN_EXEC pid=7 path=/tmp/apps/UnRAR.exe base=0x140000000 imports=166 subsystem=console",
+      "HKOS_PROCESS_EXIT pid=7 name=UnRAR.exe code=0",
+      "HKOS_PROCESS_EXIT pid=8 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=9 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=10 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=11 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=12 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=13 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=14 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=15 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=16 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=17 name=bytescan.exe code=0",
+      "HKOS_WIN_EXEC pid=18 path=/tmp/apps/dx11demo.exe base=0x140000000 imports=9 subsystem=console",
+      "HKOS_WIN_WINDOW pid=18 hwnd=0x10010 title=\"DX11\"",
+      "HKOS_WIN_PRESENT pid=18 hwnd=0x10010",
+      "HKOS_DX11_GRAY_OK",
+      "HKOS_PROCESS_EXIT pid=18 name=dx11demo.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ]
+  },
+  "Runtime": {
+    "result": [
+      "PASS: real-apps (.\\build\\real-apps.log)",
+      "PASS classic reflection, thread, task and compiler-generated async",
+      "PASS modern reflection, thread, task and compiler-generated async"
+    ],
+    "serial": [
+      "HKOS_BUILD_ID 1d25777f193443983b7eb5656fe2686a",
+      "HKOS_SOURCE_SHA256 d79425e4a5703059b991a79d0681c5a61469e01d17043e5bbdb000843514479c",
+      "HKOS_BOOT_COMPLETE uptime_ms=3919",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_INVOKE_OK",
+      "HKOS_ASYNC_OK",
+      "HKOS_RUNTIME_OK",
+      "HKOS_PROCESS_EXIT pid=4 name=classic.exe code=0",
+      "HKOS_INVOKE_OK",
+      "HKOS_ASYNC_OK",
+      "HKOS_RUNTIME_OK",
+      "HKOS_PROCESS_EXIT pid=5 name=modern.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ]
+  },
+  "Forms": {
+    "result": [
+      "PASS: real-apps (.\\build\\real-apps.log)",
+      "PASS WinForms dialog returned Cancel and editor keyboard round-trip passed"
+    ],
+    "serial": [
+      "HKOS_BUILD_ID 1d25777f193443983b7eb5656fe2686a",
+      "HKOS_SOURCE_SHA256 d79425e4a5703059b991a79d0681c5a61469e01d17043e5bbdb000843514479c",
+      "HKOS_BOOT_COMPLETE uptime_ms=2948",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10010 title=\"WinForms document\"",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10010",
+      "HKOS_WIN_MSGBOX_RESULT pid=4 2",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10012",
+      "HKOS_EDITOR_OK",
+      "HKOS_MANAGED_CANCEL_OK",
+      "HKOS_PROCESS_EXIT pid=4 name=dialog.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ]
+  },
+  "Wpf": {
+    "result": [
+      "PASS: real-apps (.\\build\\real-apps.log)",
+      "PASS WPF dialog returned Cancel and editor keyboard round-trip passed"
+    ],
+    "serial": [
+      "HKOS_BUILD_ID 1d25777f193443983b7eb5656fe2686a",
+      "HKOS_SOURCE_SHA256 d79425e4a5703059b991a79d0681c5a61469e01d17043e5bbdb000843514479c",
+      "HKOS_BOOT_COMPLETE uptime_ms=3330",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10010 title=\"WPF document\"",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10010",
+      "HKOS_WIN_MSGBOX_RESULT pid=4 2",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10012",
+      "HKOS_EDITOR_OK",
+      "HKOS_MANAGED_CANCEL_OK",
+      "HKOS_PROCESS_EXIT pid=4 name=dialog.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ]
+  },
+  "LinuxOnly": {
+    "result": [
+      "PASS: real-apps (.\\build\\real-apps.log)",
+      "",
+      "================ REAL APPS COMPATIBILITY REPORT ================",
+      "PASS         busybox             ",
+      "PASS         hello.elf           ",
+      "PASS         BusyBox paths and expr",
+      "Summary: 3 / 3 passed. Log: .\\build\\real-apps.log"
+    ],
+    "serial": [
+      "HKOS_BUILD_ID 1d25777f193443983b7eb5656fe2686a",
+      "HKOS_SOURCE_SHA256 d79425e4a5703059b991a79d0681c5a61469e01d17043e5bbdb000843514479c",
+      "HKOS_BOOT_COMPLETE uptime_ms=5365",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_LINUX_EXEC pid=4 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=4 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=5 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=5 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=6 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=6 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=7 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=7 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=8 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=8 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=9 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=9 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=10 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=10 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=11 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=11 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=12 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=12 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=13 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=13 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=14 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=14 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=15 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=15 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=16 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=16 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=17 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=17 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=18 path=/tmp/apps/hello.elf interp=/lib64/ld-linux-x86-64.so.2",
+      "HKOS_PROCESS_EXIT pid=18 name=hello.elf code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ]
+  },
+  "first-PE32": {
+    "result": [
+      "PASS: compat-e2e (.\\build\\compat-e2e.log)"
+    ],
+    "serial": [
+      "HKOS_BUILD_ID 1d25777f193443983b7eb5656fe2686a",
+      "HKOS_SOURCE_SHA256 d79425e4a5703059b991a79d0681c5a61469e01d17043e5bbdb000843514479c",
+      "HKOS_BOOT_COMPLETE uptime_ms=2686",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_EXEC pid=4 path=/tmp/win64.exe base=0x400000 imports=3 subsystem=console",
+      "HKOS_COMPAT_E2E_WIN64_OK",
+      "HKOS_PROCESS_EXIT pid=4 name=win64.exe code=0",
+      "HKOS_WIN_EXEC pid=5 path=/tmp/win32.exe abi=PE32",
+      "HKOS_COMPAT_E2E_WIN32_OK",
+      "HKOS_PROCESS_EXIT pid=5 name=win32.exe code=0",
+      "HKOS_WIN_EXEC pid=6 path=/tmp/gui32.exe abi=PE32",
+      "HKOS_WIN_WINDOW pid=6 hwnd=0x10010 abi=PE32",
+      "HKOS_WIN_PRESENT pid=6 hwnd=0x10010",
+      "HKOS_PROCESS_EXIT pid=6 name=gui32.exe code=0",
+      "HKOS_LINUX_EXEC pid=7 path=/tmp/lin64.elf interp=none",
+      "HKOS_COMPAT_E2E_LIN64_OK",
+      "HKOS_PROCESS_EXIT pid=7 name=lin64.elf code=0"
+    ]
+  },
+  "first-Wayland": {
+    "serial": [
+      "HKOS_BUILD_ID 1d25777f193443983b7eb5656fe2686a",
+      "HKOS_SOURCE_SHA256 d79425e4a5703059b991a79d0681c5a61469e01d17043e5bbdb000843514479c",
+      "HKOS_BOOT_COMPLETE uptime_ms=3785",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_LINUX_EXEC pid=4 path=/tmp/wayprobe.elf interp=none",
+      "HKUX_WL_CONFIGURE_OK",
+      "HKUX_WL_FRAME_OK",
+      "HKUX_WL_RELEASE_OK",
+      "HKOS_PROCESS_EXIT pid=4 name=wayprobe.elf code=0"
+    ]
+  },
+  "combined": {
+    "serial": [
+      "HKOS_BUILD_ID 163064f93cd99afbbe003975685fca00",
+      "HKOS_SOURCE_SHA256 7a903035ec3119219c215c92405f17effa624a81e6cdedadea2b45d2282b3484",
+      "HKOS_BOOT_COMPLETE uptime_ms=4436",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_EXEC pid=4 path=/tmp/win64.exe base=0x400000 imports=3 subsystem=console",
+      "HKOS_COMPAT_E2E_WIN64_OK",
+      "HKOS_PROCESS_EXIT pid=4 name=win64.exe code=0",
+      "HKOS_WIN_EXEC pid=5 path=/tmp/win32.exe abi=PE32",
+      "HKOS_COMPAT_E2E_WIN32_OK",
+      "HKOS_PROCESS_EXIT pid=5 name=win32.exe code=0",
+      "HKOS_WIN_EXEC pid=6 path=/tmp/gui32.exe abi=PE32",
+      "HKOS_WIN_WINDOW pid=6 hwnd=0x10010 abi=PE32",
+      "HKOS_WIN_PRESENT pid=6 hwnd=0x10010",
+      "HKOS_PROCESS_EXIT pid=6 name=gui32.exe code=0",
+      "HKOS_LINUX_EXEC pid=7 path=/tmp/lin64.elf interp=none",
+      "HKOS_COMPAT_E2E_LIN64_OK",
+      "HKOS_PROCESS_EXIT pid=7 name=lin64.elf code=0",
+      "HKOS_LINUX_EXEC pid=8 path=/tmp/wayprobe.elf interp=none",
+      "HKUX_WL_CONFIGURE_OK",
+      "HKUX_WL_FRAME_OK",
+      "HKUX_WL_RELEASE_OK",
+      "HKOS_PROCESS_EXIT pid=8 name=wayprobe.elf code=0"
+    ],
+    "results": [
+      "gui32_probe.c",
+      "PASS: compat-e2e (D:\\Proiecte-AI\\MadOS\\build\\compat-e2e.log)",
+      "PE32 visible=True, blue pixels=80560",
+      "PE32 visible=False, blue pixels=0",
+      "Wayland 143053 pixels=28746",
+      "Wayland 29b9c9 pixels=28756",
+      "PASS PE32 client placement, paint, dismissal and Wayland presentation"
+    ]
+  },
+  "combined-Forms": {
+    "serial": [
+      "HKOS_BUILD_ID 163064f93cd99afbbe003975685fca00",
+      "HKOS_SOURCE_SHA256 7a903035ec3119219c215c92405f17effa624a81e6cdedadea2b45d2282b3484",
+      "HKOS_BOOT_COMPLETE uptime_ms=4934",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10010 title=\"WinForms document\"",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10010",
+      "HKOS_WIN_MSGBOX_RESULT pid=4 2",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10012",
+      "HKOS_EDITOR_OK",
+      "HKOS_MANAGED_CANCEL_OK",
+      "HKOS_PROCESS_EXIT pid=4 name=dialog.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ],
+    "results": [
+      "PASS: real-apps (D:\\Proiecte-AI\\MadOS\\build\\real-apps.log)",
+      "PASS WinForms dialog returned Cancel and editor keyboard round-trip passed"
+    ]
+  },
+  "combined-Wpf": {
+    "serial": [
+      "HKOS_BUILD_ID 163064f93cd99afbbe003975685fca00",
+      "HKOS_SOURCE_SHA256 7a903035ec3119219c215c92405f17effa624a81e6cdedadea2b45d2282b3484",
+      "HKOS_BOOT_COMPLETE uptime_ms=9113",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10010 title=\"WPF document\"",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10010",
+      "HKOS_WIN_MSGBOX_RESULT pid=4 2",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10012",
+      "HKOS_EDITOR_OK",
+      "HKOS_MANAGED_CANCEL_OK",
+      "HKOS_PROCESS_EXIT pid=4 name=dialog.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ],
+    "results": [
+      "PASS: real-apps (D:\\Proiecte-AI\\MadOS\\build\\real-apps.log)",
+      "PASS WPF dialog returned Cancel and editor keyboard round-trip passed"
+    ]
+  },
+  "combined-WindowsStages": {
+    "serial": [
+      "HKOS_BUILD_ID 163064f93cd99afbbe003975685fca00",
+      "HKOS_SOURCE_SHA256 7a903035ec3119219c215c92405f17effa624a81e6cdedadea2b45d2282b3484",
+      "HKOS_BOOT_COMPLETE uptime_ms=3569",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_EXEC pid=4 path=/tmp/apps/menu.exe base=0x140000000 imports=64 subsystem=console",
+      "HKOS_WIN_EXEC pid=5 path=/tmp/apps/menu.exe base=0x140000000 imports=64 subsystem=console",
+      "HKOS_PROCESS_EXIT pid=5 name=menu.exe code=42",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10010 title=\"Menu test\"",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10012 title=\"Enabled\"",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10014 title=\"\"",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10016 title=\"\"",
+      "HKOS_PROCESS_EXIT pid=4 name=menu.exe code=0",
+      "HKOS_WIN_EXEC pid=6 path=/tmp/apps/Rar.exe base=0x140000000 imports=178 subsystem=console",
+      "HKOS_PROCESS_EXIT pid=6 name=Rar.exe code=0",
+      "HKOS_WIN_EXEC pid=7 path=/tmp/apps/UnRAR.exe base=0x140000000 imports=166 subsystem=console",
+      "HKOS_PROCESS_EXIT pid=7 name=UnRAR.exe code=0",
+      "HKOS_PROCESS_EXIT pid=8 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=9 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=10 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=11 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=12 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=13 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=14 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=15 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=16 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=17 name=bytescan.exe code=0",
+      "HKOS_WIN_EXEC pid=18 path=/tmp/apps/dx11demo.exe base=0x140000000 imports=9 subsystem=console",
+      "HKOS_WIN_WINDOW pid=18 hwnd=0x10010 title=\"DX11\"",
+      "HKOS_WIN_PRESENT pid=18 hwnd=0x10010",
+      "HKOS_DX11_GRAY_OK",
+      "HKOS_PROCESS_EXIT pid=18 name=dx11demo.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ],
+    "results": [
+      "PASS: real-apps (D:\\Proiecte-AI\\MadOS\\build\\real-apps.log)",
+      "",
+      "================ REAL APPS COMPATIBILITY REPORT ================",
+      "PASS         menu.exe            ",
+      "PASS         Rar.exe             ",
+      "PASS         UnRAR.exe           ",
+      "PASS         SumSquares.exe      ",
+      "PASS         bytescan.exe        ",
+      "PASS         DX11 shaders, input layout, streaming, copy, Draw and DrawIndexed, pixel readback, resize, output and fullscreen",
+      "Summary: 6 / 6 passed. Log: D:\\Proiecte-AI\\MadOS\\build\\real-apps.log"
+    ]
+  },
+  "combined-Runtime": {
+    "serial": [
+      "HKOS_BUILD_ID 163064f93cd99afbbe003975685fca00",
+      "HKOS_SOURCE_SHA256 7a903035ec3119219c215c92405f17effa624a81e6cdedadea2b45d2282b3484",
+      "HKOS_BOOT_COMPLETE uptime_ms=4300",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_PROCESS_EXIT pid=4 name=classic.exe code=0",
+      "HKOS_PROCESS_EXIT pid=5 name=modern.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ],
+    "results": [
+      "PASS: real-apps (D:\\Proiecte-AI\\MadOS\\build\\real-apps.log)",
+      "PASS classic reflection, thread, task and compiler-generated async",
+      "PASS modern reflection, thread, task and compiler-generated async"
+    ]
+  },
+  "release-region": {
+    "serial": [
+      "HKOS_BUILD_ID 2f08b47cc77e80719eeaf84b965fe2db",
+      "HKOS_SOURCE_SHA256 e1557cbbdb289e00bab559205b43e4df1555f09fa78d07bcd6eb0afba7d092d7",
+      "HKOS_BOOT_COMPLETE uptime_ms=2318",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live"
+    ],
+    "results": [
+      "PASS region cancel, move, resize and PPM readback 632 x 400 (758415 bytes)"
+    ],
+    "save": "path=/home/user/Pictures/screenshot-80452.ppm bytes=758415 mode=region rect=328,200,632,400"
+  },
+  "release-surfaces": {
+    "serial": [
+      "HKOS_BUILD_ID 2f08b47cc77e80719eeaf84b965fe2db",
+      "HKOS_SOURCE_SHA256 e1557cbbdb289e00bab559205b43e4df1555f09fa78d07bcd6eb0afba7d092d7",
+      "HKOS_BOOT_COMPLETE uptime_ms=2559",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_EXEC pid=4 path=/tmp/win64.exe base=0x400000 imports=3 subsystem=console",
+      "HKOS_COMPAT_E2E_WIN64_OK",
+      "HKOS_PROCESS_EXIT pid=4 name=win64.exe code=0",
+      "HKOS_WIN_EXEC pid=5 path=/tmp/win32.exe abi=PE32",
+      "HKOS_COMPAT_E2E_WIN32_OK",
+      "HKOS_PROCESS_EXIT pid=5 name=win32.exe code=0",
+      "HKOS_WIN_EXEC pid=6 path=/tmp/gui32.exe abi=PE32",
+      "HKOS_WIN_WINDOW pid=6 hwnd=0x10010 abi=PE32",
+      "HKOS_WIN_PRESENT pid=6 hwnd=0x10010",
+      "HKOS_PROCESS_EXIT pid=6 name=gui32.exe code=0",
+      "HKOS_LINUX_EXEC pid=7 path=/tmp/lin64.elf interp=none",
+      "HKOS_COMPAT_E2E_LIN64_OK",
+      "HKOS_PROCESS_EXIT pid=7 name=lin64.elf code=0",
+      "HKOS_LINUX_EXEC pid=8 path=/tmp/wayprobe.elf interp=none",
+      "HKUX_WL_CONFIGURE_OK",
+      "HKUX_WL_FRAME_OK",
+      "HKUX_WL_RELEASE_OK",
+      "HKOS_PROCESS_EXIT pid=8 name=wayprobe.elf code=0"
+    ],
+    "results": [
+      "gui32_probe.c",
+      "PASS: compat-e2e (D:\\Proiecte-AI\\MadOS\\build\\hkux4\\build\\compat-e2e.log)",
+      "PE32 visible=True, blue pixels=80560",
+      "PE32 visible=False, blue pixels=0",
+      "Wayland 143053 pixels=28746",
+      "Wayland 29b9c9 pixels=28756",
+      "PASS PE32 client placement, paint, dismissal and Wayland presentation"
+    ]
+  },
+  "release-mouse": {
+    "serial": [
+      "HKOS_BUILD_ID 2f08b47cc77e80719eeaf84b965fe2db",
+      "HKOS_SOURCE_SHA256 e1557cbbdb289e00bab559205b43e4df1555f09fa78d07bcd6eb0afba7d092d7",
+      "HKOS_BOOT_COMPLETE uptime_ms=4635",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_SCREENSHOT_SAVED path=/home/user/Pictures/screenshot-117039.ppm bytes=17758 mode=region rect=550,336,91,65"
+    ],
+    "results": [
+      "PASS region cancel, move, resize and PPM readback 632 x 400 (758415 bytes)",
+      "PASS reverse drag 91 x 65 (17758 bytes)"
+    ],
+    "saves": [
+      "path=/home/user/Pictures/screenshot-84834.ppm bytes=758415 mode=region rect=328,200,632,400",
+      "path=/home/user/Pictures/screenshot-117039.ppm bytes=17758 mode=region rect=550,336,91,65"
+    ]
+  },
+  "release-Forms": {
+    "serial": [
+      "HKOS_BUILD_ID 2f08b47cc77e80719eeaf84b965fe2db",
+      "HKOS_SOURCE_SHA256 e1557cbbdb289e00bab559205b43e4df1555f09fa78d07bcd6eb0afba7d092d7",
+      "HKOS_BOOT_COMPLETE uptime_ms=3320",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10010 title=\"WinForms document\"",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10010",
+      "HKOS_WIN_MSGBOX_RESULT pid=4 2",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10012",
+      "HKOS_EDITOR_OK",
+      "HKOS_MANAGED_CANCEL_OK",
+      "HKOS_PROCESS_EXIT pid=4 name=dialog.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ],
+    "results": [
+      "PASS: real-apps (.\\build\\hkux4\\build\\real-apps.log)",
+      "PASS WinForms dialog returned Cancel and editor keyboard round-trip passed"
+    ]
+  },
+  "release-Wpf": {
+    "serial": [
+      "HKOS_BUILD_ID 2f08b47cc77e80719eeaf84b965fe2db",
+      "HKOS_SOURCE_SHA256 e1557cbbdb289e00bab559205b43e4df1555f09fa78d07bcd6eb0afba7d092d7",
+      "HKOS_BOOT_COMPLETE uptime_ms=3233",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10010 title=\"WPF document\"",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10010",
+      "HKOS_WIN_MSGBOX_RESULT pid=4 2",
+      "HKOS_WIN_PRESENT pid=4 hwnd=0x10012",
+      "HKOS_EDITOR_OK",
+      "HKOS_MANAGED_CANCEL_OK",
+      "HKOS_PROCESS_EXIT pid=4 name=dialog.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ],
+    "results": [
+      "PASS: real-apps (.\\build\\hkux4\\build\\real-apps.log)",
+      "PASS WPF dialog returned Cancel and editor keyboard round-trip passed"
+    ]
+  },
+  "release-WindowsStages": {
+    "serial": [
+      "HKOS_BUILD_ID 2f08b47cc77e80719eeaf84b965fe2db",
+      "HKOS_SOURCE_SHA256 e1557cbbdb289e00bab559205b43e4df1555f09fa78d07bcd6eb0afba7d092d7",
+      "HKOS_BOOT_COMPLETE uptime_ms=4694",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_WIN_EXEC pid=4 path=/tmp/apps/menu.exe base=0x140000000 imports=64 subsystem=console",
+      "HKOS_WIN_EXEC pid=5 path=/tmp/apps/menu.exe base=0x140000000 imports=64 subsystem=console",
+      "HKOS_PROCESS_EXIT pid=5 name=menu.exe code=42",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10010 title=\"Menu test\"",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10012 title=\"Enabled\"",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10014 title=\"\"",
+      "HKOS_WIN_WINDOW pid=4 hwnd=0x10016 title=\"\"",
+      "HKOS_PROCESS_EXIT pid=4 name=menu.exe code=0",
+      "HKOS_WIN_EXEC pid=6 path=/tmp/apps/Rar.exe base=0x140000000 imports=178 subsystem=console",
+      "HKOS_PROCESS_EXIT pid=6 name=Rar.exe code=0",
+      "HKOS_WIN_EXEC pid=7 path=/tmp/apps/UnRAR.exe base=0x140000000 imports=166 subsystem=console",
+      "HKOS_PROCESS_EXIT pid=7 name=UnRAR.exe code=0",
+      "HKOS_PROCESS_EXIT pid=8 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=9 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=10 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=11 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=12 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=13 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=14 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=15 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=16 name=dotnet.exe code=0",
+      "HKOS_PROCESS_EXIT pid=17 name=bytescan.exe code=0",
+      "HKOS_WIN_EXEC pid=18 path=/tmp/apps/dx11demo.exe base=0x140000000 imports=9 subsystem=console",
+      "HKOS_WIN_WINDOW pid=18 hwnd=0x10010 title=\"DX11\"",
+      "HKOS_WIN_PRESENT pid=18 hwnd=0x10010",
+      "HKOS_DX11_GRAY_OK",
+      "HKOS_PROCESS_EXIT pid=18 name=dx11demo.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ],
+    "results": [
+      "PASS: real-apps (.\\build\\hkux4\\build\\real-apps.log)",
+      "",
+      "================ REAL APPS COMPATIBILITY REPORT ================",
+      "PASS         menu.exe            ",
+      "PASS         Rar.exe             ",
+      "PASS         UnRAR.exe           ",
+      "PASS         SumSquares.exe      ",
+      "PASS         bytescan.exe        ",
+      "PASS         DX11 shaders, input layout, streaming, copy, Draw and DrawIndexed, pixel readback, resize, output and fullscreen",
+      "Summary: 6 / 6 passed. Log: .\\build\\hkux4\\build\\real-apps.log"
+    ]
+  },
+  "release-Runtime": {
+    "serial": [
+      "HKOS_BUILD_ID 2f08b47cc77e80719eeaf84b965fe2db",
+      "HKOS_SOURCE_SHA256 e1557cbbdb289e00bab559205b43e4df1555f09fa78d07bcd6eb0afba7d092d7",
+      "HKOS_BOOT_COMPLETE uptime_ms=3996",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_PROCESS_EXIT pid=4 name=classic.exe code=0",
+      "HKOS_PROCESS_EXIT pid=5 name=modern.exe code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ],
+    "results": [
+      "PASS: real-apps (.\\build\\hkux4\\build\\real-apps.log)",
+      "PASS classic reflection, thread, task and compiler-generated async",
+      "PASS modern reflection, thread, task and compiler-generated async"
+    ]
+  },
+  "release-LinuxOnly": {
+    "serial": [
+      "HKOS_BUILD_ID 2f08b47cc77e80719eeaf84b965fe2db",
+      "HKOS_SOURCE_SHA256 e1557cbbdb289e00bab559205b43e4df1555f09fa78d07bcd6eb0afba7d092d7",
+      "HKOS_BOOT_COMPLETE uptime_ms=5181",
+      "HKOS_DESKTOP_READY 1280x800",
+      "HKOS_LOGIN_OK mode=live",
+      "HKOS_LINUX_EXEC pid=4 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=4 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=5 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=5 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=6 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=6 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=7 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=7 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=8 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=8 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=9 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=9 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=10 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=10 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=11 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=11 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=12 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=12 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=13 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=13 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=14 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=14 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=15 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=15 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=16 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=16 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=17 path=/tmp/apps/busybox interp=none",
+      "HKOS_PROCESS_EXIT pid=17 name=busybox code=0",
+      "HKOS_LINUX_EXEC pid=18 path=/tmp/apps/hello.elf interp=/lib64/ld-linux-x86-64.so.2",
+      "HKOS_PROCESS_EXIT pid=18 name=hello.elf code=0",
+      "HKOS_REAL_APPS_SUITE_END"
+    ],
+    "results": [
+      "PASS: real-apps (.\\build\\hkux4\\build\\real-apps.log)",
+      "",
+      "================ REAL APPS COMPATIBILITY REPORT ================",
+      "PASS         busybox             ",
+      "PASS         hello.elf           ",
+      "PASS         BusyBox paths and expr",
+      "Summary: 3 / 3 passed. Log: .\\build\\hkux4\\build\\real-apps.log"
+    ]
+  }
+}

@@ -17,7 +17,7 @@ use hkos_kernel::win32_gui::{self as g, Class, Msg, Obj};
 
 #[path="win_menu.rs"] mod menu;
 /// A top-level window as the desktop sees it.
-pub struct Shown { pub title: String, pub w: i32, pub h: i32, pub pixels: Vec<u32>, pub damage: Vec<(i32, i32, i32, i32)>, fullscreen:bool, gen: u64 }
+pub struct Shown { pub title: String, pub w: i32, pub h: i32, pub pixels: Vec<u32>, pub damage: Vec<(i32, i32, i32, i32)>, pub layered: Option<g::LayeredAttrs>, pub is_pe32: bool, fullscreen:bool, gen: u64 }
 pub(crate) static SHELL_REFRESH:core::sync::atomic::AtomicBool=core::sync::atomic::AtomicBool::new(false);
 static SHOWN: SpinLock<BTreeMap<(u64, u64), Shown>> = SpinLock::new(BTreeMap::new());
 static INPUT: SpinLock<BTreeMap<u64, VecDeque<Msg>>> = SpinLock::new(BTreeMap::new());
@@ -41,9 +41,13 @@ pub fn fullscreen_size(pid:u64,hwnd:u64)->Option<(i32,i32)> {
     SHOWN.lock().get(&(pid,hwnd)).filter(|s|s.fullscreen).map(|s|(s.w,s.h))
 }
 pub fn blit(pid: u64, hwnd: u64, f: impl FnOnce(&[u32], i32, i32)) { if let Some(s) = SHOWN.lock().get(&(pid, hwnd)) { f(&s.pixels, s.w, s.h); } }
+pub fn blit_layered(pid: u64, hwnd: u64, f: impl FnOnce(&[u32], i32, i32, Option<g::LayeredAttrs>)) { if let Some(s) = SHOWN.lock().get(&(pid, hwnd)) { f(&s.pixels, s.w, s.h, s.layered); } }
+pub fn is_pe32(pid: u64, hwnd: u64) -> bool { SHOWN.lock().get(&(pid, hwnd)).is_some_and(|s| s.is_pe32) }
 pub fn take_damage(pid: u64, hwnd: u64) -> Vec<(i32, i32, i32, i32)> {
     SHOWN.lock().get_mut(&(pid, hwnd)).map_or_else(Vec::new, |s| core::mem::take(&mut s.damage))
 }
+/// Notify focus gain / expose (e.g. restore from minimized or uncover after occlusion).
+pub fn expose(pid: u64, hwnd: u64) { input(pid, Msg { hwnd, message: g::WM_SETFOCUS, time: now(), ..Msg::default() }); }
 fn input(pid: u64, m: Msg) { let mut q = INPUT.lock(); let e = q.entry(pid).or_default(); if e.len() < 1024 { e.push_back(m); } }
 fn now() -> u32 { crate::time::uptime_ms() as u32 }
 /// Key press from the desktop: virtual key plus the character it types (0 for none).
@@ -72,6 +76,20 @@ pub fn sync_placement(pid:u64,h:u64,current:Placement)->Option<Placement>{
     let entry=positions.entry((pid,h)).or_insert((current,false));
     if entry.1 {entry.1=false;Some(entry.0)}else{entry.0=current;None}
 }
+// PE32 stores client sizes. Only the desktop knows the non-client insets.
+pub(crate) fn place32(pid: u64, h: u64, gui: &g::Session, moved: bool, sized: bool) {
+    let Some(win) = gui.wins.get(&h) else { return };
+    if win.parent != 0 || !win.visible || !(moved || sized) { return; }
+    let (width, height) = crate::ui::desktop::win_frame_size(win.w, win.h);
+    let mut positions = PLACEMENT.lock();
+    let (x, y, w, hgt, show) = positions.get(&(pid,h)).map(|p| p.0)
+        .unwrap_or((win.x,win.y,width,height,1));
+    let rect = (if moved {win.x} else {x}, if moved {win.y} else {y},
+                if sized {width} else {w}, if sized {height} else {hgt}, show);
+    positions.insert((pid,h),(rect,true));
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
 fn window_placement(p:&Process,h:u64)->Option<Placement>{
     let fallback=with(p,|s|{
         let v=s.gui.wins.get(&h)?;
@@ -99,26 +117,41 @@ pub fn reap() {
 
 // ---- Publishing ------------------------------------------------------------------------------------
 pub(crate) fn publish(p: &Process) {
-    let pid = p.pid;
     with(p, |s| {
-        let mut shown = SHOWN.lock(); let mut changed = false;
-        let tops: Vec<u64> = s.gui.shown().map(|x| x.hwnd).collect();
-        shown.retain(|k, _| { let keep = k.0 != pid || tops.contains(&k.1); changed |= !keep; keep });
-        for h in tops {
-            let (title, ww, hh, gen) = {
-                let win = &s.gui.wins[&h];
-                (win.title.clone(), win.w, win.h, s.gui.surface_revision(h))
-            };
-            let fullscreen = w::dxgi_fullscreen(s, h);
-            if shown.get(&(pid, h)).is_some_and(|x| x.fullscreen == fullscreen && x.gen == gen && x.title == title) { continue; }
-            let mut px = s.gui.composite(h);
-            menu::paint(&s.gui, h, &mut px);
-            let mut dmg = s.gui.take_damage(h);
-            if dmg.is_empty() && ww > 0 && hh > 0 { dmg.push((0, 0, ww, hh)); }
-            shown.insert((pid, h), Shown { title, w: ww, h: hh, pixels: px, damage: dmg, fullscreen, gen }); changed = true;
-        }
-        if changed { GENERATION.fetch_add(1, Ordering::Relaxed); }
+        let tops = s.gui.shown().map(|x| (x.hwnd, w::dxgi_fullscreen(s, x.hwnd))).collect();
+        publish_windows(p.pid, &mut s.gui, tops, false);
     });
+}
+
+pub(crate) fn publish32(pid: u64, gui: &mut g::Session) {
+    let tops = gui.shown().map(|x| (x.hwnd, false)).collect();
+    publish_windows(pid, gui, tops, true);
+}
+
+// HWND values are local to the owning process in both personalities.
+fn publish_windows(pid: u64, gui: &mut g::Session, tops: Vec<(u64, bool)>, is_pe32: bool) {
+    let mut shown = SHOWN.lock(); let mut changed = false;
+    shown.retain(|k, _| { let keep = k.0 != pid || tops.iter().any(|&(h, _)| h == k.1); changed |= !keep; keep });
+    for (h, fullscreen) in tops {
+        let (title, ww, hh, gen, layered) = {
+            let win = &gui.wins[&h];
+            let l = if win.ex_style & g::WS_EX_LAYERED != 0 { gui.layered_attributes(h) } else { None };
+            (win.title.clone(), win.w, win.h, gui.surface_revision(h), l)
+        };
+        if shown.get(&(pid, h)).is_some_and(|x| x.fullscreen == fullscreen && x.gen == gen && x.title == title && x.layered == layered) { continue; }
+        let mut px = gui.composite(h);
+        menu::paint(gui, h, &mut px);
+        let mut dmg = gui.take_damage(h);
+        if dmg.is_empty() && ww > 0 && hh > 0 { dmg.push((0, 0, ww, hh)); }
+        shown.insert((pid, h), Shown { title, w: ww, h: hh, pixels: px, damage: dmg, layered, is_pe32, fullscreen, gen }); changed = true;
+    }
+    drop(shown);
+    if changed {
+        // A live process can create and destroy many windows before exiting.
+        LAST_SIZE.lock().retain(|&(owner, h), _| owner != pid || gui.wins.contains_key(&h));
+        PLACEMENT.lock().retain(|&(owner, h), _| owner != pid || gui.wins.contains_key(&h));
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 // ---- Text -----------------------------------------------------------------------------------------
@@ -270,71 +303,87 @@ fn ensure_builtins(s: &mut w::State) {
 // ---- Input from the desktop ---------------------------------------------------------------------------
 fn drain(p: &Process) {
     let Some(q) = INPUT.lock().remove(&p.pid) else { return };
-    with(p, |s| for mut m in q {
-        if menu::consume(&mut s.gui,m){continue}
+    with(p, |s| deliver(&mut s.gui, &mut s.modifiers, q));
+}
+
+pub(crate) fn drain32(pid: u64, gui: &mut g::Session, modifiers: &mut u16) -> bool {
+    let Some(q) = INPUT.lock().remove(&pid) else { return false };
+    deliver(gui, modifiers, q);
+    true
+}
+
+fn deliver(gui: &mut g::Session, modifiers: &mut u16, q: VecDeque<Msg>) {
+    for mut m in q {
+        if m.hwnd != 0 && !gui.wins.contains_key(&m.hwnd) { continue; }
+        if menu::consume(gui,m){continue}
         match m.message {
-            g::WM_SIZE if m.wparam == RESIZE_MARK => { let (cw, ch) = ((m.lparam & 0xFFFF) as i32, ((m.lparam >> 16) & 0xFFFF) as i32); if s.gui.resize(m.hwnd, cw, ch) { m.wparam = 0; s.gui.post(m); } }
+            g::WM_SIZE if m.wparam == RESIZE_MARK => { let (cw, ch) = ((m.lparam & 0xFFFF) as i32, ((m.lparam >> 16) & 0xFFFF) as i32); if gui.resize(m.hwnd, cw, ch) { m.wparam = 0; gui.post(m); } }
             g::WM_KEYDOWN => {
                 let raw_mods = ((m.lparam >> 16) & 0x3C) as u16;
-                s.modifiers = raw_mods & 28;
+                *modifiers = raw_mods & 28;
                 let base_ch = (m.lparam >> 32) as u32;
                 let ch = g::KeyTranslator::translate_altgr(m.wparam as u32, raw_mods, base_ch);
                 m.lparam = 1;
-                let f = s.gui.focus;
-                if f != 0 && s.gui.wins.contains_key(&f) { m.hwnd = f; }
-                s.gui.key_state.record_key_down(m.hwnd, m.wparam as u32);
-                if ch != 0 && s.gui.chars.len() < 256 {
+                let f = gui.focus;
+                if f != 0 && gui.wins.contains_key(&f) { m.hwnd = f; }
+                gui.key_state.record_key_down(m.hwnd, m.wparam as u32);
+                if ch != 0 && gui.chars.len() < 256 {
                     if let Some(c) = char::from_u32(ch) {
-                        if matches!(c, '´' | '¨') || s.gui.key_state.pending_dead_key().is_some() {
-                            match s.gui.key_state.feed_dead_key(c) {
+                        if matches!(c, '´' | '¨') || gui.key_state.pending_dead_key().is_some() {
+                            match gui.key_state.feed_dead_key(c) {
                                 g::DeadKeyOutcome::Pending(_) => {}
                                 g::DeadKeyOutcome::Composed(out) | g::DeadKeyOutcome::PassThrough(out) => {
-                                    s.gui.chars.push_back((m.wparam as u32, out as u32));
+                                    gui.chars.push_back((m.wparam as u32, out as u32));
                                 }
                                 g::DeadKeyOutcome::Pair(a, b) => {
-                                    s.gui.chars.push_back((m.wparam as u32, a as u32));
-                                    if s.gui.chars.len() < 256 { s.gui.chars.push_back((m.wparam as u32, b as u32)); }
+                                    gui.chars.push_back((m.wparam as u32, a as u32));
+                                    if gui.chars.len() < 256 { gui.chars.push_back((m.wparam as u32, b as u32)); }
                                 }
                             }
                         } else {
-                            s.gui.chars.push_back((m.wparam as u32, ch));
+                            gui.chars.push_back((m.wparam as u32, ch));
                         }
                     }
                 }
-                s.gui.post(m);
+                gui.post(m);
             }
             g::WM_KEYUP => {
                 let raw_mods = ((m.lparam >> 16) & 0x3C) as u16;
-                s.modifiers = raw_mods & 28;
+                *modifiers = raw_mods & 28;
                 m.lparam = 0xC000_0001;
-                let f = s.gui.focus;
-                if f != 0 && s.gui.wins.contains_key(&f) { m.hwnd = f; }
-                s.gui.key_state.record_key_up(m.hwnd, m.wparam as u32);
-                s.gui.post(m);
+                let f = gui.focus;
+                if f != 0 && gui.wins.contains_key(&f) { m.hwnd = f; }
+                gui.key_state.record_key_up(m.hwnd, m.wparam as u32);
+                gui.post(m);
+            }
+            g::WM_SETFOCUS => {
+                let target = gui.active_modal_for(m.hwnd).unwrap_or(m.hwnd);
+                let _ = gui.set_focus(target, m.time);
+                let _ = gui.invalidate(target, false);
             }
             g::WM_KILLFOCUS => {
-                let _ = s.gui.on_focus_loss(m.hwnd, m.time);
+                let _ = gui.on_focus_loss(m.hwnd, m.time);
             }
             g::WM_DPICHANGED => {
                 let new_dpi = (m.wparam & 0xFFFF) as u32;
-                let _ = s.gui.notify_dpi_changed(m.hwnd, new_dpi, 0, m.time);
+                let _ = gui.notify_dpi_changed(m.hwnd, new_dpi, 0, m.time);
             }
             g::WM_LBUTTONDOWN | g::WM_LBUTTONUP | 0x0204 | 0x0205 => {
-                if let Some(modal) = s.gui.active_modal_for(m.hwnd) {
-                    s.gui.focus = modal;
+                if let Some(modal) = gui.active_modal_for(m.hwnd) {
+                    gui.focus = modal;
                     continue;
                 }
                 // Hit-test children (top-most last created): buttons report WM_COMMAND to their parent.
-                let hit = s.gui.wins.values().filter(|c| c.parent == m.hwnd && c.visible && m.x >= c.x && m.y >= c.y && m.x < c.x + c.w && m.y < c.y + c.h).map(|c| (c.hwnd, c.x, c.y, c.class.to_ascii_lowercase(), c.id)).last();
+                let hit = gui.wins.values().filter(|c| c.parent == m.hwnd && c.visible && m.x >= c.x && m.y >= c.y && m.x < c.x + c.w && m.y < c.y + c.h).map(|c| (c.hwnd, c.x, c.y, c.class.to_ascii_lowercase(), c.id)).last();
                 match hit {
-                    Some((ch, _, _, cls, id)) if cls == "button" && matches!(m.message,g::WM_LBUTTONDOWN | g::WM_LBUTTONUP) => { if m.message == g::WM_LBUTTONUP && s.gui.activate_button(ch) { s.gui.post(Msg { hwnd: m.hwnd, message: g::WM_COMMAND, wparam: id & 0xFFFF, lparam: ch, time: m.time, ..Msg::default() }); } }
-                    Some((ch, cx, cy, _, _)) => { s.gui.focus = ch; let (x, y) = (m.x - cx, m.y - cy); s.gui.post(Msg { hwnd: ch, lparam: g::make_lparam(x, y), x, y, ..m }); }
-                    None => { s.gui.post(m); }
+                    Some((ch, _, _, cls, id)) if cls == "button" && matches!(m.message,g::WM_LBUTTONDOWN | g::WM_LBUTTONUP) => { if m.message == g::WM_LBUTTONUP && gui.activate_button(ch) { gui.post(Msg { hwnd: m.hwnd, message: g::WM_COMMAND, wparam: id & 0xFFFF, lparam: ch, time: m.time, ..Msg::default() }); } }
+                    Some((ch, cx, cy, _, _)) => { gui.focus = ch; let (x, y) = (m.x - cx, m.y - cy); gui.post(Msg { hwnd: ch, lparam: g::make_lparam(x, y), x, y, ..m }); }
+                    None => { gui.post(m); }
                 }
             }
-            _ => { s.gui.post(m); }
+            _ => { gui.post(m); }
         }
-    });
+    }
 }
 fn fire_timers(p: &Process) {
     let t = crate::time::uptime_ms();
@@ -782,7 +831,7 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let (ex, cls, title, style) = (a[0] as u32, class_name(p, a[1], wide)?, if a[2] == 0 { String::new() } else { cstr(p, a[2], wide)? }, a[3] as u32);
             let v: Vec<i32> = (4..8).map(|i| arg(p, f, i).map(|x| x as u32 as i32)).collect::<Result<_, _>>()?;
             let (parent, menu, param) = (arg(p, f, 8)?, arg(p, f, 9)?, arg(p, f, 11)?);
-            let r = with(p, |s| { ensure_builtins(s); s.gui.create(&cls, &title, style, ex, v[0], v[1], v[2], v[3], parent, if style & g::WS_CHILD != 0 { menu } else { 0 }) });
+            let r = with(p, |s| { ensure_builtins(s); s.gui.create(&cls, &title, style, ex, v[0], v[1], v[2], v[3], if style & g::WS_CHILD != 0 { parent } else { 0 }, if style & g::WS_CHILD != 0 { menu } else { 0 }) });
             let h = match r { Ok(h) => h, Err(g::GuiError::NoClass) => return fail(p, ERROR_CANNOT_FIND_WND_CLASS, 0), Err(_) => return fail(p, 8, 0) };
             if style & g::WS_CHILD == 0 && parent != 0 { with(p, |s| { let _ = s.gui.set_owner(h, parent); }); }
             if style & g::WS_CHILD == 0 && menu != 0 { with(p,|s|menu::op(&mut s.gui,"SetMenu",[h,menu,0,0])); }
@@ -798,7 +847,24 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             w::run(p, f, Cont::new(f, VecDeque::from([(proc_, [h, g::WM_CREATE as u64, 0, cs])]), Finish::Create(h)))
         }
         "DestroyWindow" => destroy(p, f, a[0]),
-        "ShowWindow" => { let was = with(p, |s| s.gui.wins.get_mut(&a[0]).map(|x| { let v = x.visible; x.visible = a[1] as u32 != g::SW_HIDE; x.invalid = true; v })); publish(p); Ok(was.unwrap_or(false) as u64) }
+        "ShowWindow" => {
+            let cmd = a[1] as u32;
+            let t = now();
+            let (was, top_state) = with(p, |s| {
+                let was = s.gui.show_window(a[0], cmd, t);
+                let top = s.gui.wins.get(&a[0]).filter(|w| w.parent == 0).map(|w| (w.x, w.y, w.w, w.h));
+                (was, top)
+            });
+            if let Some((wx, wy, ww, wh)) = top_state {
+                let state = match cmd { 0 => 0, 2 | 6 | 7 | 11 => 2, 3 => 3, _ => 1 };
+                let (fw, fh) = crate::ui::desktop::win_frame_size(ww, wh);
+                let mut pos = PLACEMENT.lock();
+                let (x, y, w0, h0, _) = pos.get(&(p.pid, a[0])).map(|e| e.0).unwrap_or((wx, wy, fw, fh, 1));
+                pos.insert((p.pid, a[0]), ((x, y, w0, h0, state), true));
+            }
+            publish(p);
+            Ok(was.unwrap_or(false) as u64)
+        }
         "UpdateWindow" => { let need = with(p, |s| s.gui.wins.get(&a[0]).map(|x| x.invalid && x.visible)); match need { None => fail(p, ERROR_INVALID_WINDOW_HANDLE, 0), Some(false) => Ok(1), Some(true) => { send(p, f, a[0], g::WM_PAINT, 0, 0, wide)?; Ok(1) } } }
         "GetMessageA" | "GetMessageW" | "PeekMessageA" | "PeekMessageW" => {
             let peek = name.starts_with("Peek"); let (hf, lo, hi) = (a[1], a[2] as u32, a[3] as u32);
@@ -922,8 +988,20 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "MoveWindow" | "SetWindowPos" => {
             let (x, y, ww, hh) = if name == "MoveWindow" { (a[1] as u32 as i32, a[2] as u32 as i32, a[3] as u32 as i32, arg(p, f, 4)? as u32 as i32) } else { (a[2] as u32 as i32, a[3] as u32 as i32, arg(p, f, 4)? as u32 as i32, arg(p, f, 5)? as u32 as i32) };
             let flags = if name == "SetWindowPos" { arg(p, f, 6)? as u32 } else { 0 };
-            with(p, |s| { if flags & 2 == 0 { if let Some(wn) = s.gui.wins.get_mut(&a[0]) { wn.x = x; wn.y = y; } } if flags & 1 == 0 && ww > 0 && hh > 0 && s.gui.resize(a[0], ww, hh) { let lp = g::make_lparam(ww, hh); s.gui.post(Msg { hwnd: a[0], message: g::WM_SIZE, lparam: lp, ..Msg::default() }); }
-                if flags & 0x40 != 0 { if let Some(wn) = s.gui.wins.get_mut(&a[0]) { wn.visible = true; } } if flags & 0x80 != 0 { if let Some(wn) = s.gui.wins.get_mut(&a[0]) { wn.visible = false; } } });
+            let t = now();
+            with(p, |s| {
+                let mut moved = false;
+                if flags & 2 == 0 {
+                    if let Some(wn) = s.gui.wins.get_mut(&a[0]) {
+                        moved = wn.x != x || wn.y != y;
+                        wn.x = x; wn.y = y; wn.generation += 1;
+                    }
+                }
+                if moved { s.gui.post(Msg { hwnd: a[0], message: g::WM_MOVE, lparam: g::make_lparam(x, y), time: t, ..Msg::default() }); }
+                if flags & 1 == 0 && ww > 0 && hh > 0 && s.gui.resize(a[0], ww, hh) { let lp = g::make_lparam(ww, hh); s.gui.post(Msg { hwnd: a[0], message: g::WM_SIZE, lparam: lp, time: t, ..Msg::default() }); }
+                if flags & 0x40 != 0 { let _ = s.gui.show_window(a[0], g::SW_SHOW, t); }
+                if flags & 0x80 != 0 { let _ = s.gui.show_window(a[0], g::SW_HIDE, t); }
+            });
             publish(p); Ok(1)
         }
         "SetWindowTextA" | "SetWindowTextW" => send(p, f, a[0], g::WM_SETTEXT, 0, a[1], wide),

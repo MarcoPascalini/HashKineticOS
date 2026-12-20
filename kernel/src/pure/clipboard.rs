@@ -1483,4 +1483,60 @@ mod tests {
         assert_eq!(validate_drop_path("C:\\home\\.hkos\\profile-1000.conf"), Err(ClipboardError::UnsafeUriOrPath));
         assert_eq!(validate_drop_path("/home/user/notes.txt"), Ok(String::from("/home/user/notes.txt")));
     }
+
+    #[test]
+    fn hkux_03_08_screenshot_png_clipboard_copy_and_readback() {
+        let mut broker = ClipboardBroker::default();
+        let owner = WindowHandle { id: crate::wm_registry::WindowId(1), generation: 1 };
+        let consumer = WindowHandle { id: crate::wm_registry::WindowId(2), generation: 1 };
+        let rgb = [
+            0xAA, 0xBB, 0xCC, 0x11, 0x22, 0x33,
+            0x44, 0x55, 0x66, 0x77, 0x88, 0x99,
+        ];
+        let png_bytes = crate::png::encode_rgb(2, 2, &rgb).expect("encode png");
+        let serial = broker
+            .set_immediate_offer(
+                SessionId(1),
+                owner,
+                1,
+                WindowAbi::Native,
+                WireFormat::Mime(CanonicalFormat::PngImage),
+                &png_bytes,
+                false,
+                5000,
+                None,
+            )
+            .expect("publish screenshot png");
+        assert_eq!(serial, 1);
+
+        // Native, Win32 (CF_DIB), and Linux (PngImage) consumers read back identical valid PNG
+        for (abi, wire) in [
+            (WindowAbi::Native, WireFormat::Mime(CanonicalFormat::PngImage)),
+            (WindowAbi::Pe32Plus, WireFormat::Win32(Win32Format::CfDib)),
+            (WindowAbi::Elf64, WireFormat::Linux(LinuxOfferFormat::PngImage)),
+        ] {
+            let res = broker
+                .read(SessionId(1), consumer, abi, true, wire, 5010)
+                .expect("read png");
+            match res {
+                ClipboardReadResult::Ready(bytes) => {
+                    assert_eq!(bytes, png_bytes);
+                    assert_eq!(crate::png::inspect_png(&bytes), Some((2, 2, 2)));
+                }
+                _ => panic!("expected immediate png bytes"),
+            }
+        }
+        // Cross-session read is denied
+        assert_eq!(
+            broker.read(
+                SessionId(2),
+                consumer,
+                WindowAbi::Native,
+                true,
+                WireFormat::Mime(CanonicalFormat::PngImage),
+                5020,
+            ),
+            Err(ClipboardError::Empty)
+        );
+    }
 }

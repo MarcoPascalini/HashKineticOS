@@ -1,5 +1,7 @@
 # HKOS2 Desktop, Explorer & Adaptive UI — Known Limitations & Backlog Reconciliation
 
+> The historical baseline below predates the PE32 GDI, Wayland SHM and region capture tests. See [current guest results](reports/ui/foreign-surfaces/README.md) for updated scope and limitations.
+
 - **Baseline commit:** `2f3258939d9d3c55e66527845efd31f9a0b64907` (`Cleanup and updates.`, 2026-12-19)
 - **Status authority:** `docs/hkos-ui/HKOS2-Desktop-Explorer-Adaptive-UI-Status.json` (HKUX tracker), reconciled against `docs/TICKET_STATUS.json`, `STATUS.md`, `docs/COMPATIBILITY_MATRIX.json`, `docs/FILESYSTEM_MATRIX.json`, `compatibility/COMPATIBILITY_STATUS.json`, and `compatibility/RELEASE_BLOCKERS.json`.
 - **Policy:** Imported HKUX backlog tickets start as `planned` and are never marked `verified` or `verified_existing` until audited against live source paths and backed by fresh build/test/screenshot evidence.

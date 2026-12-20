@@ -1,5 +1,7 @@
 # HKOS2 Desktop / Explorer / Adaptive UI — Codebase Audit Map (HKUX-01-01.01 & .02)
 
+> The historical baseline below predates the PE32 GDI, Wayland SHM and region capture tests. See [current guest results](reports/ui/foreign-surfaces/README.md) for updated scope and limitations.
+
 - **Baseline commit:** `2f3258939d9d3c55e66527845efd31f9a0b64907` (HashKineticOS 0.1.31 / Wave 16; `docs/TICKET_STATUS.json` 270 complete / 21 external-blocked; 786/786 host unit/regression tests pass; debug & release builds + QEMU boot pass per #10–#16).
 - **Rule of audit:** No existing HKOS work is marked `missing` merely because module naming differs. Classifications: `existing_strong` (substantive working implementation needing polish/integration), `existing_partial` (real kernel/pure/script foundation exists, needs extension), `missing` (no meaningful implementation yet).
 

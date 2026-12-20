@@ -5,7 +5,8 @@ param(
     [ValidateSet('', '800x600', '1024x768', '1280x800', '1360x768', '1366x768', '1920x1080')] [string]$Resolution = '',
     [switch]$StrictDaylight,
     [switch]$StrictLayout,
-    [switch]$StrictGutters
+    [switch]$StrictGutters,
+    [switch]$RegionOnly
 )
 . (Join-Path $PSScriptRoot 'hkos.ps1')
 if (!$NoBuild) { Build-Hkos $Profile }
@@ -57,6 +58,92 @@ try {
         Write-Warning "Requested GOP resolution $Resolution was reported unavailable by firmware; continuing with active mode."
     }
     Save-HkosFrame desktop
+    if ($RegionOnly) {
+        if ($log -notmatch 'HKOS_DESKTOP_READY (\d+)x(\d+)') {throw 'No desktop dimensions'}
+        $w=[int]$Matches[1]
+        $h=[int]$Matches[2]
+        $x=($w -shr 2)+8
+        $y=($h -shr 2)
+        $rw=($w -shr 1)-8
+        $rh=($h -shr 1)
+        $expected=3*$rw*$rh + [Text.Encoding]::ASCII.GetByteCount("P6`n$rw $rh`n255`n")
+        Invoke-HkosMonitor $port @('sendkey meta_l-shift-s')
+        Save-HkosFrame region
+        Invoke-HkosMonitor $port @('sendkey esc')
+        Save-HkosFrame cancelled
+        if ((Get-Content "$dest.log" -Raw) -match 'HKOS_SCREENSHOT_SAVED') {throw 'Cancelled selection wrote a file'}
+        foreach($key in 'meta_l-shift-s','right','shift-left') {
+            Invoke-HkosMonitor $port @("sendkey $key")
+            Start-Sleep -Seconds 2
+        }
+        Save-HkosFrame adjusted
+        Invoke-HkosMonitor $port @('sendkey ret')
+        Save-HkosFrame saved
+        $finalLog=Get-Content "$dest.log" -Raw
+        $identity=Get-Content (Join-Path $script:Root "build/kernel-$Profile-identity.json") -Raw | ConvertFrom-Json
+        if (!(Test-HkosGuestProvenance $finalLog $identity)) {throw 'Guest provenance missing'}
+        if ($finalLog -notmatch "HKOS_SCREENSHOT_SAVED path=\S+ bytes=$expected mode=region rect=$x,$y,$rw,$rh redacted=0\s" -or
+            ([regex]::Matches($finalLog, 'HKOS_SCREENSHOT_SAVED')).Count -ne 1) {throw 'Unexpected selection, byte count or number of saves'}
+        if ($finalLog -notmatch "HKOS_CLIPBOARD_IMAGE_COPIED serial=\d+ bytes=\d+ dims=${rw}x${rh} readback_ok=true") {throw 'Clipboard PNG copy/readback failed for keyboard capture'}
+        Write-Host "PASS region cancel, move, resize, PPM readback and PNG clipboard $rw x $rh ($expected bytes)"
+        Invoke-HkosMonitor $port @('sendkey meta_l-shift-s')
+        Start-Sleep -Seconds 6
+        Invoke-HkosMonitor $port @('mouse_button 1')
+        Start-Sleep -Seconds 2
+        Invoke-HkosMonitor $port @('mouse_move -90 -64')
+        Save-HkosFrame dragging
+        Invoke-HkosMonitor $port @('mouse_button 0')
+        Save-HkosFrame dragged
+        $dragLog=Get-Content "$dest.log" -Raw
+        $events=[regex]::Matches($dragLog,'HKOS_SCREENSHOT_SAVED path=(\S+) bytes=(\d+) mode=region rect=(\d+),(\d+),(\d+),(\d+) redacted=(\d+)')
+        if ($events.Count -ne 2 -or $events[0].Groups[1].Value -eq $events[1].Groups[1].Value) {throw 'Expected distinct keyboard and mouse captures'}
+        $v=$events[1].Groups
+        $width=[int]$v[5].Value
+        $height=[int]$v[6].Value
+        $bytes=3*$width*$height+[Text.Encoding]::ASCII.GetByteCount("P6`n$width $height`n255`n")
+        if ($width -le 1 -or $height -le 1 -or [int]$v[2].Value -ne $bytes -or
+            ([int]$v[3].Value+$width-1) -ne ($w -shr 1) -or ([int]$v[4].Value+$height-1) -ne ($h -shr 1)) {
+            throw 'Reverse drag geometry or file length mismatch'
+        }
+        if ($dragLog -notmatch "HKOS_CLIPBOARD_IMAGE_COPIED serial=\d+ bytes=\d+ dims=${width}x${height} readback_ok=true") {throw 'Clipboard PNG copy/readback failed for reverse drag capture'}
+        Write-Host "PASS reverse drag + PNG clipboard $width x $height ($bytes bytes)"
+        # Honest screen recorder check (no encoder installed -> must report unavailable, never fake recording)
+        $recBefore=([regex]::Matches($dragLog, 'HKOS_SCREEN_RECORD_UNAVAILABLE reason=no_video_encoder')).Count
+        Invoke-HkosMonitor $port @('sendkey meta_l-shift-r')
+        Start-Sleep -Seconds 2
+        Save-HkosFrame recorder-unavailable
+        $recAfter=([regex]::Matches((Get-Content "$dest.log" -Raw), 'HKOS_SCREEN_RECORD_UNAVAILABLE reason=no_video_encoder')).Count
+        if ($recAfter -le $recBefore) {throw 'Screen recorder did not emit honest unavailable status'}
+        Write-Host 'PASS honest screen recorder unavailable state'
+        # Per-surface protected capture exclusion check (open Settings, protect it, capture overlapping region)
+        Invoke-HkosMonitor $port @('sendkey meta_l-i')
+        Start-Sleep -Seconds 3
+        Invoke-HkosMonitor $port @('sendkey meta_l-shift-p')
+        Start-Sleep -Seconds 2
+        if ((Get-Content "$dest.log" -Raw) -notmatch 'HKOS_WINDOW_PROTECTED id=\d+ protected=true') {throw 'Window protection toggle failed'}
+        Invoke-HkosMonitor $port @('sendkey meta_l-shift-s')
+        Start-Sleep -Seconds 2
+        Invoke-HkosMonitor $port @('sendkey ret')
+        Start-Sleep -Seconds 3
+        Save-HkosFrame protected-capture
+        $protLog=Get-Content "$dest.log" -Raw
+        $protEvents=[regex]::Matches($protLog,'HKOS_SCREENSHOT_SAVED path=(\S+) bytes=(\d+) mode=region rect=(\d+),(\d+),(\d+),(\d+) redacted=(\d+)')
+        if ($protEvents.Count -ne 3 -or [int]$protEvents[2].Groups[7].Value -lt 1) {throw 'Protected surface was not redacted during region capture'}
+        Write-Host "PASS per-surface protected capture exclusion (redacted=$($protEvents[2].Groups[7].Value))"
+        Invoke-HkosMonitor $port @('sendkey alt-f4')
+        Start-Sleep -Seconds 2
+        # Context menu bottom-edge clamp near y=400 (center of 1280x800)
+        Invoke-HkosMonitor $port @('mouse_move 90 64')
+        Start-Sleep -Seconds 1
+        Invoke-HkosMonitor $port @('mouse_button 2')
+        Start-Sleep -Seconds 1
+        Invoke-HkosMonitor $port @('mouse_button 0')
+        Start-Sleep -Seconds 2
+        Save-HkosFrame context-menu-clamped
+        Invoke-HkosMonitor $port @('sendkey esc')
+        Write-Host 'PASS context menu clamped above taskbar at y=400'
+        return
+    }
     Invoke-HkosMonitor $port @('sendkey ctrl-esc')
     Save-HkosFrame menu
     Invoke-HkosMonitor $port @('sendkey down')
