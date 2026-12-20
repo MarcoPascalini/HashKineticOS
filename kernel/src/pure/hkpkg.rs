@@ -1633,8 +1633,10 @@ impl TransactionalPkgStage {
                 staged_order.reverse();
                 return Err((StageTxError::DownloadInterrupted, staged_order));
             };
-            let actual = crate::crypto::sha256(bytes);
-            if !crate::crypto::ct_eq(&actual, &item.expected_sha256) {
+            let actual: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(bytes).into();
+            let mut diff = 0u8;
+            for i in 0..32 { diff |= actual[i] ^ item.expected_sha256[i]; }
+            if diff != 0 {
                 staged_order.reverse();
                 return Err((StageTxError::HashMismatch, staged_order));
             }
