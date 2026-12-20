@@ -1467,14 +1467,18 @@
       "notes": "Verified by @verifier (#77, #103): Permission-checked Explorer search filter and SavedSearchView provenance verified live."
     },
     "HKUX-05-09": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "kernel/src/lib.rs",
+        "kernel/src/pure/preview_providers.rs"
+      ],
+      "commit": "753bf67",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "Bounded per-user PreviewProviderRegistry with magic-byte sniffing, no-exec binary guard & PNG/QOI/text preview landed & unit-tested; held pending upstream dep HKUX-05-05."
     },
     "HKUX-05-10": {
       "status": "planned",
@@ -1538,14 +1542,21 @@
       "known_limitations": []
     },
     "HKUX-05-15": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "kernel/src/fs/mod.rs",
+        "kernel/src/linux.rs",
+        "kernel/src/pure/fs_watch.rs",
+        "kernel/src/windows.rs",
+        "tools/kernel-regressions/src/lib.rs"
+      ],
+      "commit": "879e0c1",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "Bounded WatchBroker + VFS dispatch + Linux inotify + Win32 FindFirstChangeNotification + SHELL_REFRESH landed & unit/regression-tested; held pending upstream deps HKUX-05-05/05-12."
     },
     "HKUX-05-16": {
       "status": "implemented_unverified",
@@ -1564,14 +1575,18 @@
       "notes": "Cross-volume staged SHA-256 verify + fault rollback implemented & unit-tested; awaiting DAG deps 05-06/05-13."
     },
     "HKUX-05-17": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "kernel/src/lib.rs",
+        "kernel/src/pure/preview_providers.rs"
+      ],
+      "commit": "753bf67",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "Safe read-only ZIP/TAR/DEB/CAB archive listing with path-traversal blocking & honest 7z unsupported fallback landed & unit-tested; held pending upstream deps HKUX-05-09/05-12."
     },
     "HKUX-05-18": {
       "status": "planned",
@@ -1843,14 +1858,20 @@
       "known_limitations": []
     },
     "HKUX-06-10": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "kernel/src/pure/win32_gui.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/win_user.rs",
+        "kernel/src/windows.rs"
+      ],
+      "commit": "2066d3a",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "Win32 WM_SYSCOLORCHANGE/WM_THEMECHANGED/SPI_GETHIGHCONTRAST + theme-backed GetSysColor landed & unit-tested; held at implemented_unverified pending upstream dep HKUX-04-17."
     },
     "HKUX-06-11": {
       "status": "implemented_unverified",
@@ -1873,16 +1894,18 @@
       "status": "implemented_unverified",
       "completed_subtickets": [],
       "actual_source_paths": [
-        "kernel/src/pure/accessibility.rs"
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/ui/a11y_ui.rs",
+        "kernel/src/ui/desktop.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "2066d3a",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json"
       ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "PerAppVisualRegistry with user-a11y priority unit-tested; awaiting DAG dep 06-10."
+      "notes": "PerAppVisualRegistry UI controls in a11y_ui.rs landed & unit-tested; held pending upstream dep HKUX-04-17."
     },
     "HKUX-06-13": {
       "status": "verified",
@@ -1912,16 +1935,17 @@
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/accessibility.rs",
-        "kernel/src/ui/a11y_ui.rs"
+        "kernel/src/ui/a11y_ui.rs",
+        "kernel/src/ui/desktop.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "2066d3a",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json"
       ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Live docked QWERTY OnScreenKeyboard & voice dictation-vs-execution split verified in PNG; awaiting DAG dep 06-13/live voice integration."
+      "notes": "OSK focused-window KeyEvent routing + VoiceMode dictation/command split landed & unit-tested; held pending upstream dep HKUX-04-15."
     },
     "HKUX-06-15": {
       "status": "implemented_unverified",
@@ -1958,9 +1982,11 @@
       "status": "implemented_unverified",
       "completed_subtickets": [],
       "actual_source_paths": [
-        "kernel/src/pure/smart_index.rs"
+        "kernel/src/pure/smart_index.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/smart_ui.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/security/security-review.json"
@@ -1970,15 +1996,17 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
     },
     "HKUX-07-02": {
       "status": "implemented_unverified",
       "completed_subtickets": [],
       "actual_source_paths": [
-        "kernel/src/pure/smart_index.rs"
+        "kernel/src/pure/smart_index.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/smart_ui.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/security/security-review.json"
@@ -1988,15 +2016,17 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
     },
     "HKUX-07-03": {
       "status": "implemented_unverified",
       "completed_subtickets": [],
       "actual_source_paths": [
-        "kernel/src/pure/smart_index.rs"
+        "kernel/src/pure/smart_index.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/smart_ui.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/security/security-review.json"
@@ -2006,15 +2036,17 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
     },
     "HKUX-07-04": {
       "status": "implemented_unverified",
       "completed_subtickets": [],
       "actual_source_paths": [
-        "kernel/src/pure/smart_index.rs"
+        "kernel/src/pure/smart_index.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/smart_ui.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/security/security-review.json"
@@ -2024,15 +2056,17 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
     },
     "HKUX-07-05": {
       "status": "implemented_unverified",
       "completed_subtickets": [],
       "actual_source_paths": [
-        "kernel/src/pure/smart_index.rs"
+        "kernel/src/pure/smart_index.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/smart_ui.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/security/security-review.json"
@@ -2042,15 +2076,17 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
     },
     "HKUX-07-06": {
       "status": "implemented_unverified",
       "completed_subtickets": [],
       "actual_source_paths": [
-        "kernel/src/pure/smart_index.rs"
+        "kernel/src/pure/smart_index.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/smart_ui.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/security/security-review.json"
@@ -2060,15 +2096,17 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
     },
     "HKUX-07-07": {
       "status": "implemented_unverified",
       "completed_subtickets": [],
       "actual_source_paths": [
-        "kernel/src/pure/smart_index.rs"
+        "kernel/src/pure/smart_index.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/smart_ui.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/security/security-review.json"
@@ -2078,15 +2116,17 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
     },
     "HKUX-07-08": {
       "status": "implemented_unverified",
       "completed_subtickets": [],
       "actual_source_paths": [
-        "kernel/src/pure/smart_index.rs"
+        "kernel/src/pure/smart_index.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/smart_ui.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/security/security-review.json"
@@ -2096,15 +2136,17 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
     },
     "HKUX-07-09": {
       "status": "implemented_unverified",
       "completed_subtickets": [],
       "actual_source_paths": [
-        "kernel/src/pure/smart_index.rs"
+        "kernel/src/pure/smart_index.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/smart_ui.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/security/security-review.json"
@@ -2114,15 +2156,17 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
     },
     "HKUX-07-10": {
       "status": "implemented_unverified",
       "completed_subtickets": [],
       "actual_source_paths": [
-        "kernel/src/pure/smart_index.rs"
+        "kernel/src/pure/smart_index.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/smart_ui.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/security/security-review.json"
@@ -2132,7 +2176,7 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
     },
     "HKUX-07-11": {
       "status": "planned",

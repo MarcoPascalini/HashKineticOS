@@ -42,7 +42,7 @@
       "dependencies": [
         "HK-22-01"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -54,7 +54,9 @@
       "rank": 2,
       "sequence": 336,
       "wave": "Wave A",
-      "suggested_owner": "kernel-security"
+      "suggested_owner": "kernel-security",
+      "commit": "fc9e4b7",
+      "notes": "Per-session CapabilityScope guard in pure/authorization.rs + PII-redacted CrashIsolationReport & HungClientTracker in pure/boot_log.rs (863/863 unit tests + 7/7 QEMU PASS)."
     },
     {
       "id": "HK-19-01",
@@ -67,7 +69,7 @@
         "HK-22-01",
         "HK-24-01"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -79,7 +81,9 @@
       "rank": 35,
       "sequence": 369,
       "wave": "Wave A",
-      "suggested_owner": "storage"
+      "suggested_owner": "storage",
+      "commit": "33e5fa3",
+      "notes": "512e/4Kn sparse 4TiB/8TiB geometry, partition validation & exclusive MutationToken in pure/disk_safety.rs (863/863 unit tests + 7/7 QEMU PASS)."
     },
     {
       "id": "HK-24-02",
@@ -92,7 +96,7 @@
         "HK-24-01",
         "HK-20-01"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -104,7 +108,9 @@
       "rank": 46,
       "sequence": 380,
       "wave": "Wave A",
-      "suggested_owner": "kernel-security/updater"
+      "suggested_owner": "kernel-security/updater",
+      "commit": "33e5fa3",
+      "notes": "RevokedPackageList, bounded RollbackJournal, RescueBootGuard & consent-gated PII-redacted diagnostics in pure/update.rs (863/863 unit tests + 7/7 QEMU PASS)."
     },
     {
       "id": "HK-18-01",
@@ -116,7 +122,7 @@
       "dependencies": [
         "HK-22-01"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -128,7 +134,9 @@
       "rank": 4,
       "sequence": 338,
       "wave": "Wave B",
-      "suggested_owner": "drivers-pnp"
+      "suggested_owner": "drivers-pnp",
+      "commit": "8ce33c8",
+      "notes": "DeviceDiscoveryRegistry stable instance IDs, removal generations & rollback in pure/kmod.rs (863/863 unit tests + 7/7 QEMU PASS)."
     },
     {
       "id": "HK-18-02",
@@ -141,7 +149,7 @@
         "HK-18-01",
         "HK-24-01"
       ],
-      "status": "Open",
+      "status": "implemented_unit_tested",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -153,7 +161,9 @@
       "rank": 5,
       "sequence": 339,
       "wave": "Wave B",
-      "suggested_owner": "drivers-pnp"
+      "suggested_owner": "drivers-pnp",
+      "commit": "8ce33c8",
+      "notes": "Deterministic driver ranking table & tie-breaking in pure/hw_drivers.rs (863/863 unit tests + 7/7 QEMU PASS)."
     },
     {
       "id": "HK-18-03",
