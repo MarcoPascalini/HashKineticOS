@@ -1,0 +1,227 @@
+{
+    "schema_version":  1,
+    "generated_utc":  "2026-12-20T07:14:08Z",
+    "profile":  "debug",
+    "git_head":  "517bad4",
+    "counts":  {
+                   "suites_total":  8,
+                   "suites_passed":  6,
+                   "suites_failed":  0,
+                   "suites_blocked_external":  2
+               },
+    "suites":  [
+                   {
+                       "id":  "dx-shader-host",
+                       "category":  "DX11",
+                       "command":  "rustc --test tools/dx_shader_host.rs",
+                       "status":  "PASS",
+                       "duration_sec":  3.75,
+                       "detail":  "Passed"
+                   },
+                   {
+                       "id":  "compat-e2e",
+                       "category":  "Cross-ABI",
+                       "command":  "test-compat-e2e.ps1 -Profile debug -NoBuild",
+                       "status":  "PASS",
+                       "duration_sec":  24.26,
+                       "detail":  "Passed"
+                   },
+                   {
+                       "id":  "foreign-surfaces",
+                       "category":  "Cross-ABI-GUI",
+                       "command":  "scripts/test-foreign-surfaces.ps1 -Profile debug -NoBuild",
+                       "status":  "PASS",
+                       "duration_sec":  50.58,
+                       "detail":  "Passed"
+                   },
+                   {
+                       "id":  "real-apps-runtime",
+                       "category":  "DotNet",
+                       "command":  "test-real-apps.ps1 -Runtime -Profile debug -NoBuild",
+                       "status":  "PASS",
+                       "duration_sec":  22.53,
+                       "detail":  "Passed"
+                   },
+                   {
+                       "id":  "real-apps-forms",
+                       "category":  "DotNet-WinForms",
+                       "command":  "test-real-apps.ps1 -Forms -Profile debug -NoBuild",
+                       "status":  "PASS",
+                       "duration_sec":  40.45,
+                       "detail":  "Passed"
+                   },
+                   {
+                       "id":  "real-apps-wpf",
+                       "category":  "DotNet-WPF",
+                       "command":  "test-real-apps.ps1 -Wpf -Profile debug -NoBuild",
+                       "status":  "PASS",
+                       "duration_sec":  53.69,
+                       "detail":  "Passed"
+                   },
+                   {
+                       "id":  "real-apps-windows-stages",
+                       "category":  "Windows-First",
+                       "command":  "test-real-apps.ps1 -WindowsStages -Profile debug -NoBuild",
+                       "status":  "BLOCKED_EXTERNAL",
+                       "duration_sec":  0,
+                       "detail":  "Missing external fixtures: Rar.exe, UnRAR.exe"
+                   },
+                   {
+                       "id":  "real-apps-linux-only",
+                       "category":  "Linux",
+                       "command":  "test-real-apps.ps1 -LinuxOnly -Profile debug -NoBuild",
+                       "status":  "BLOCKED_EXTERNAL",
+                       "duration_sec":  0,
+                       "detail":  "Missing external fixtures: busybox, hello.elf, ld-linux-x86-64.so.2, libc.so.6"
+                   }
+               ],
+    "tickets":  {
+                    "WIN-QA-01":  {
+                                      "title":  "WinRAR and 7-Zip",
+                                      "status":  "BLOCKED_EXTERNAL",
+                                      "evidence_suites":  [
+                                                              "real-apps-windows-stages",
+                                                              "compat-e2e",
+                                                              "foreign-surfaces"
+                                                          ],
+                                      "notes":  "External WinRAR/7-Zip binaries not present in build/real-app-fixtures; PE32/PE64 baseline covered by compat-e2e and foreign-surfaces."
+                                  },
+                    "WIN-QA-02":  {
+                                      "title":  "Notepad++",
+                                      "status":  "BLOCKED_EXTERNAL",
+                                      "evidence_suites":  [
+                                                              "compat-e2e",
+                                                              "foreign-surfaces"
+                                                          ],
+                                      "notes":  "Third-party Notepad++ PE32/PE32+ binaries are not bundled; Win32 PE32 GUI + PE64 baseline is PASS/PASS."
+                                  },
+                    "NET-QA-01":  {
+                                      "title":  "KeePass WinForms",
+                                      "status":  "PARTIAL_VERIFIED",
+                                      "evidence_suites":  [
+                                                              "real-apps-forms",
+                                                              "real-apps-runtime"
+                                                          ],
+                                      "notes":  "WinForms modal dialog probe=PASS, CLR runtime probe=PASS; third-party KeePass vault fixture not bundled."
+                                  },
+                    "NET-QA-02":  {
+                                      "title":  "ILSpy WPF",
+                                      "status":  "PARTIAL_VERIFIED",
+                                      "evidence_suites":  [
+                                                              "real-apps-wpf",
+                                                              "real-apps-runtime"
+                                                          ],
+                                      "notes":  "WPF modal dialog probe=PASS, CLR runtime probe=PASS; third-party ILSpy assembly fixture not bundled."
+                                  },
+                    "NET-QA-03":  {
+                                      "title":  "PowerShell 7",
+                                      "status":  "BLOCKED_EXTERNAL",
+                                      "evidence_suites":  [
+                                                              "real-apps-runtime"
+                                                          ],
+                                      "notes":  "Unmodified PowerShell 7 / upstream CoreCLR runtime bundle not staged; built-in CLR runtime probe covers ECMA-335 subset."
+                                  },
+                    "DX-QA-01":  {
+                                     "title":  "Direct3D reference scenes",
+                                     "status":  "PARTIAL_HOST_VERIFIED",
+                                     "evidence_suites":  [
+                                                             "dx-shader-host",
+                                                             "real-apps-windows-stages"
+                                                         ],
+                                     "notes":  "DXBC VS/PS + D3D11 software rasterizer host test=PASS, QEMU dx11_probe (via WindowsStages)=BLOCKED_EXTERNAL; D3D9/D3D10 and physical GPU device-loss remain open."
+                                 },
+                    "LIN-QA-01":  {
+                                      "title":  "BusyBox, nano and mc",
+                                      "status":  "BLOCKED_EXTERNAL",
+                                      "evidence_suites":  [
+                                                              "real-apps-linux-only",
+                                                              "compat-e2e",
+                                                              "foreign-surfaces"
+                                                          ],
+                                      "notes":  "LinuxOnly (busybox+glibc)=BLOCKED_EXTERNAL, compat-e2e ELF64=PASS, Wayland SHM=PASS; interactive Debian nano/mc fixtures not bundled."
+                                  },
+                    "LIN-QA-02":  {
+                                      "title":  "Mousepad and Thunar",
+                                      "status":  "BLOCKED_EXTERNAL",
+                                      "evidence_suites":  [
+                                                              "foreign-surfaces"
+                                                          ],
+                                      "notes":  "Requires staged Debian GTK3/X11/Wayland GUI binaries."
+                                  },
+                    "LIN-QA-03":  {
+                                      "title":  "Kate and Qt",
+                                      "status":  "BLOCKED_EXTERNAL",
+                                      "evidence_suites":  [
+                                                              "foreign-surfaces"
+                                                          ],
+                                      "notes":  "Requires staged Debian Qt/KDE GUI binaries."
+                                  },
+                    "HW-QA-01":  {
+                                     "title":  "USB hubs and HID",
+                                     "status":  "NOT_RUN",
+                                     "evidence_suites":  [
+
+                                                         ],
+                                     "notes":  "Requires physical nested USB hub and HID hardware for 50-cycle hotplug/sleep qualification."
+                                 },
+                    "UX-QA-03":  {
+                                     "title":  "Device setup experience",
+                                     "status":  "NOT_RUN",
+                                     "evidence_suites":  [
+
+                                                         ],
+                                     "notes":  "Unit-tested via DeviceSetupManager (HK-18-03..07) and OnlineDriverUpdateManager (HK-18-08); live physical hotplug UI run pending."
+                                 },
+                    "WIN-QA-03":  {
+                                      "title":  "LibreOffice and VLC",
+                                      "status":  "BLOCKED_EXTERNAL",
+                                      "evidence_suites":  [
+
+                                                          ],
+                                      "notes":  "Third-party LibreOffice and VLC binaries not bundled."
+                                  },
+                    "DX-QA-02":  {
+                                     "title":  "Direct3D 12 workload",
+                                     "status":  "BLOCKED_EXTERNAL",
+                                     "evidence_suites":  [
+
+                                                         ],
+                                     "notes":  "Requires licensed D3D12 game build and hardware GPU."
+                                 },
+                    "GAME-QA-01":  {
+                                       "title":  "OpenTTD and SuperTuxKart",
+                                       "status":  "BLOCKED_EXTERNAL",
+                                       "evidence_suites":  [
+
+                                                           ],
+                                       "notes":  "Third-party Windows/Linux game builds not bundled."
+                                   },
+                    "GAME-QA-02":  {
+                                       "title":  "Xonotic and 0 A.D.",
+                                       "status":  "BLOCKED_EXTERNAL",
+                                       "evidence_suites":  [
+
+                                                           ],
+                                       "notes":  "Third-party game builds not bundled."
+                                   },
+                    "HKUX-02-13":  {
+                                       "title":  "Hardware/GPU DX11 \u0026 Vulkan surface integration",
+                                       "status":  "PARTIAL",
+                                       "evidence_suites":  [
+                                                               "dx-shader-host",
+                                                               "real-apps-windows-stages"
+                                                           ],
+                                       "notes":  "DXBC shader decode + D3D11 software rasterizer=PASS; live physical GPU acceleration remains BLOCKED_EXTERNAL."
+                                   },
+                    "HKUX-04-20":  {
+                                       "title":  ".NET / WinForms / WPF cross-ABI qualification",
+                                       "status":  "PARTIAL_VERIFIED",
+                                       "evidence_suites":  [
+                                                               "real-apps-runtime",
+                                                               "real-apps-forms",
+                                                               "real-apps-wpf"
+                                                           ],
+                                       "notes":  "Runtime=PASS, WinForms=PASS, WPF=PASS; upstream Microsoft dotnet.exe hostfxr diagnostic remains separate."
+                                   }
+                }
+}

@@ -155,8 +155,7 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let s: Vec<u8> = read_units(p, a[0], true, 256)?.into_iter().map(|u| if u < 128 { u as u8 } else { 0xFF }).collect();
             Ok(strtoi(&s, 10).0.clamp(i64::MIN as i128, i64::MAX as i128) as i64 as u64)
         }
-        "strtol" | "strtoul" | "strtoll" | "strtoull" | "_strtoi64" | "_strtoui64"
-        | "wcstol" | "wcstoul" | "wcstoll" | "wcstoull" | "_wcstoi64" | "_wcstoui64" => {
+        "strtol" | "strtoul" | "strtoll" | "strtoull" | "_strtoi64" | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoll" | "wcstoull" | "_wcstoi64" | "_wcstoui64" => {
             let wd = name.contains("wcs");
             let s: Vec<u8> = if wd {
                 read_units(p, a[0], true, 4096)?.into_iter().map(|u| if u < 128 { u as u8 } else { 0xFF }).collect()
@@ -192,6 +191,11 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             if buf == 0 || cap == 0 { return Ok(out.len() as u64); }
             let n = (out.len() as u64).min(cap - 1); let mut b = out[..n as usize].to_vec(); b.push(0); copy_out(p, buf, &b)?;
             Ok(if (out.len() as u64) < cap { out.len() as u64 } else if opts & 2 != 0 { out.len() as u64 } else { u64::MAX }) }
+        "__stdio_common_vswprintf" => { let (opts, buf, cap) = (a[0], a[1], a[2]); let fm = fmt_of(p, a[3], true)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: arg(p, f, 5)?, flip: true });
+            let units: Vec<u16> = String::from_utf8_lossy(&out).encode_utf16().collect();
+            if buf == 0 || cap == 0 { return Ok(units.len() as u64); }
+            let n = (units.len() as u64).min(cap - 1); let mut bytes: Vec<u8> = units[..n as usize].iter().flat_map(|u| u.to_le_bytes()).collect(); bytes.extend_from_slice(&[0, 0]); copy_out(p, buf, &bytes)?;
+            Ok(if (units.len() as u64) < cap { units.len() as u64 } else if opts & 2 != 0 { units.len() as u64 } else { u64::MAX }) }
         "__stdio_common_vsnwprintf_s" => {
             // x64: options, buffer, capacity, count, format, locale, va_list.
             let (opts, buf, cap, count) = (a[0], a[1], a[2], a[3]);

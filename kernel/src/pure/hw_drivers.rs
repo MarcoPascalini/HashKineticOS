@@ -1269,3 +1269,494 @@ pub fn select_best_driver(
 ) -> Option<RankedDriverDecision> {
     rank_driver_candidates(query, rules).into_iter().next()
 }
+
+// ============================================================================
+// HK-18-08: Optional Online Driver Updates (Opt-In, Resumable, Metered, Pinned)
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetworkPolicy {
+    Unmetered,
+    Metered,
+    Offline,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnlineUpdatePolicy {
+    pub opt_in_enabled: bool,
+    pub allow_on_metered: bool,
+    pub network: NetworkPolicy,
+    pub trusted_key_ids: Vec<String>,
+}
+
+impl Default for OnlineUpdatePolicy {
+    fn default() -> Self {
+        Self {
+            opt_in_enabled: false,
+            allow_on_metered: false,
+            network: NetworkPolicy::Offline,
+            trusted_key_ids: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriverUpdatePackage {
+    pub driver_name: String,
+    pub version: (u16, u16, u16),
+    pub total_bytes: u64,
+    pub sha256_hex: String,
+    pub offline_available: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedDriverMetadata {
+    pub metadata_version: u64,
+    pub key_id: String,
+    pub signature_verified: bool,
+    pub issued_at_secs: u64,
+    pub expires_at_secs: u64,
+    pub packages: Vec<DriverUpdatePackage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DownloadState {
+    NotStarted,
+    InProgress { received_bytes: u64, total_bytes: u64 },
+    Interrupted { received_bytes: u64, total_bytes: u64, reason: String },
+    Completed { sha256_hex: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminDriverPin {
+    pub driver_name: String,
+    pub version: (u16, u16, u16),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceDriverSlot {
+    pub device_id: String,
+    pub active_driver: String,
+    pub active_version: (u16, u16, u16),
+    pub previous_binding: Option<(String, (u16, u16, u16))>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnlineUpdateError {
+    OptInDisabled,
+    UntrustedKey,
+    InvalidSignature,
+    MetadataExpired,
+    MetadataDowngrade,
+    MeteredNetworkBlocked,
+    OfflineNetwork,
+    PackageNotFound,
+    PinnedByAdmin,
+    DigestMismatch,
+    DownloadIncomplete,
+    DeviceNotFound,
+    NoRollbackTarget,
+    InvalidChunk,
+}
+
+/// Optional online driver update coordinator with opt-in signed metadata refresh,
+/// resumable downloads, metered-network controls, local admin pinning, offline fallback,
+/// and rollback to original bindings (`HK-18-08`).
+#[derive(Debug, Clone)]
+pub struct OnlineDriverUpdateManager {
+    pub policy: OnlineUpdatePolicy,
+    metadata: Option<SignedDriverMetadata>,
+    offline_packages: alloc::collections::BTreeMap<String, DriverUpdatePackage>,
+    downloads: alloc::collections::BTreeMap<String, DownloadState>,
+    pins: alloc::collections::BTreeMap<String, AdminDriverPin>,
+    devices: alloc::collections::BTreeMap<String, DeviceDriverSlot>,
+}
+
+impl OnlineDriverUpdateManager {
+    pub fn new(policy: OnlineUpdatePolicy) -> Self {
+        Self {
+            policy,
+            metadata: None,
+            offline_packages: alloc::collections::BTreeMap::new(),
+            downloads: alloc::collections::BTreeMap::new(),
+            pins: alloc::collections::BTreeMap::new(),
+            devices: alloc::collections::BTreeMap::new(),
+        }
+    }
+
+    pub fn set_network_policy(&mut self, network: NetworkPolicy) {
+        self.policy.network = network;
+    }
+
+    pub fn set_opt_in(&mut self, enabled: bool) {
+        self.policy.opt_in_enabled = enabled;
+    }
+
+    pub fn set_allow_on_metered(&mut self, allow: bool) {
+        self.policy.allow_on_metered = allow;
+    }
+
+    pub fn register_offline_package(&mut self, mut pkg: DriverUpdatePackage) {
+        pkg.offline_available = true;
+        self.offline_packages.insert(pkg.driver_name.clone(), pkg);
+    }
+
+    pub fn register_device(&mut self, device_id: &str, driver_name: &str, version: (u16, u16, u16)) {
+        self.devices.insert(
+            String::from(device_id),
+            DeviceDriverSlot {
+                device_id: String::from(device_id),
+                active_driver: String::from(driver_name),
+                active_version: version,
+                previous_binding: None,
+            },
+        );
+    }
+
+    pub fn device(&self, device_id: &str) -> Option<&DeviceDriverSlot> {
+        self.devices.get(device_id)
+    }
+
+    pub fn pin_device_driver(&mut self, device_id: &str, driver_name: &str, version: (u16, u16, u16)) {
+        self.pins.insert(
+            String::from(device_id),
+            AdminDriverPin {
+                driver_name: String::from(driver_name),
+                version,
+            },
+        );
+    }
+
+    pub fn unpin_device_driver(&mut self, device_id: &str) -> Option<AdminDriverPin> {
+        self.pins.remove(device_id)
+    }
+
+    pub fn download_state(&self, driver_name: &str) -> Option<&DownloadState> {
+        self.downloads.get(driver_name)
+    }
+
+    fn check_online_transport(&self) -> Result<(), OnlineUpdateError> {
+        if !self.policy.opt_in_enabled {
+            return Err(OnlineUpdateError::OptInDisabled);
+        }
+        match self.policy.network {
+            NetworkPolicy::Offline => Err(OnlineUpdateError::OfflineNetwork),
+            NetworkPolicy::Metered if !self.policy.allow_on_metered => {
+                Err(OnlineUpdateError::MeteredNetworkBlocked)
+            }
+            NetworkPolicy::Unmetered | NetworkPolicy::Metered => Ok(()),
+        }
+    }
+
+    /// Refresh signed online metadata if opt-in and transport allow it, signature & key are trusted,
+    /// metadata is not expired, and version does not roll back.
+    pub fn refresh_metadata(
+        &mut self,
+        meta: SignedDriverMetadata,
+        now_secs: u64,
+    ) -> Result<(), OnlineUpdateError> {
+        self.check_online_transport()?;
+        if !meta.signature_verified {
+            return Err(OnlineUpdateError::InvalidSignature);
+        }
+        if !self.policy.trusted_key_ids.iter().any(|k| k == &meta.key_id) {
+            return Err(OnlineUpdateError::UntrustedKey);
+        }
+        if meta.expires_at_secs <= now_secs || meta.expires_at_secs <= meta.issued_at_secs {
+            return Err(OnlineUpdateError::MetadataExpired);
+        }
+        if let Some(ref cur) = self.metadata {
+            if meta.metadata_version < cur.metadata_version {
+                return Err(OnlineUpdateError::MetadataDowngrade);
+            }
+        }
+        self.metadata = Some(meta);
+        Ok(())
+    }
+
+    pub fn is_metadata_valid(&self, now_secs: u64) -> bool {
+        self.metadata
+            .as_ref()
+            .is_some_and(|m| m.signature_verified && m.expires_at_secs > now_secs)
+    }
+
+    fn find_online_package(&self, driver_name: &str, now_secs: u64) -> Result<&DriverUpdatePackage, OnlineUpdateError> {
+        let meta = self.metadata.as_ref().ok_or(OnlineUpdateError::MetadataExpired)?;
+        if meta.expires_at_secs <= now_secs {
+            return Err(OnlineUpdateError::MetadataExpired);
+        }
+        meta.packages
+            .iter()
+            .find(|p| p.driver_name == driver_name)
+            .ok_or(OnlineUpdateError::PackageNotFound)
+    }
+
+    /// Start a fresh download or resume an interrupted download from its saved byte offset.
+    pub fn begin_or_resume_download(
+        &mut self,
+        driver_name: &str,
+        now_secs: u64,
+    ) -> Result<u64, OnlineUpdateError> {
+        self.check_online_transport()?;
+        let total_bytes = self.find_online_package(driver_name, now_secs)?.total_bytes;
+        let resume_offset = match self.downloads.get(driver_name) {
+            Some(DownloadState::Interrupted { received_bytes, total_bytes: prev_total, .. })
+                if *prev_total == total_bytes =>
+            {
+                *received_bytes
+            }
+            Some(DownloadState::InProgress { received_bytes, total_bytes: prev_total })
+                if *prev_total == total_bytes =>
+            {
+                *received_bytes
+            }
+            Some(DownloadState::Completed { .. }) => return Ok(total_bytes),
+            _ => 0,
+        };
+        self.downloads.insert(
+            String::from(driver_name),
+            DownloadState::InProgress {
+                received_bytes: resume_offset,
+                total_bytes,
+            },
+        );
+        Ok(resume_offset)
+    }
+
+    pub fn advance_download(
+        &mut self,
+        driver_name: &str,
+        chunk_bytes: u64,
+    ) -> Result<DownloadState, OnlineUpdateError> {
+        if chunk_bytes == 0 {
+            return Err(OnlineUpdateError::InvalidChunk);
+        }
+        let state = self
+            .downloads
+            .get_mut(driver_name)
+            .ok_or(OnlineUpdateError::PackageNotFound)?;
+        match state {
+            DownloadState::InProgress { received_bytes, total_bytes } => {
+                let next = received_bytes
+                    .checked_add(chunk_bytes)
+                    .ok_or(OnlineUpdateError::InvalidChunk)?;
+                if next > *total_bytes {
+                    return Err(OnlineUpdateError::InvalidChunk);
+                }
+                *received_bytes = next;
+                Ok(state.clone())
+            }
+            _ => Err(OnlineUpdateError::DownloadIncomplete),
+        }
+    }
+
+    /// Record an interrupted download while preserving received bytes for resume.
+    pub fn interrupt_download(
+        &mut self,
+        driver_name: &str,
+        reason: &str,
+    ) -> Result<u64, OnlineUpdateError> {
+        let state = self
+            .downloads
+            .get_mut(driver_name)
+            .ok_or(OnlineUpdateError::PackageNotFound)?;
+        match state {
+            DownloadState::InProgress { received_bytes, total_bytes } => {
+                let saved = *received_bytes;
+                let total = *total_bytes;
+                *state = DownloadState::Interrupted {
+                    received_bytes: saved,
+                    total_bytes: total,
+                    reason: String::from(reason),
+                };
+                Ok(saved)
+            }
+            DownloadState::Interrupted { received_bytes, .. } => Ok(*received_bytes),
+            _ => Err(OnlineUpdateError::DownloadIncomplete),
+        }
+    }
+
+    /// Finalize a completed download after verifying its SHA-256 digest against signed metadata.
+    pub fn finalize_download(
+        &mut self,
+        driver_name: &str,
+        observed_sha256: &str,
+        now_secs: u64,
+    ) -> Result<(), OnlineUpdateError> {
+        let expected_sha256 = self.find_online_package(driver_name, now_secs)?.sha256_hex.clone();
+        let state = self
+            .downloads
+            .get_mut(driver_name)
+            .ok_or(OnlineUpdateError::PackageNotFound)?;
+        match state {
+            DownloadState::InProgress { received_bytes, total_bytes } if *received_bytes == *total_bytes => {
+                if observed_sha256 != expected_sha256 {
+                    return Err(OnlineUpdateError::DigestMismatch);
+                }
+                *state = DownloadState::Completed {
+                    sha256_hex: expected_sha256,
+                };
+                Ok(())
+            }
+            _ => Err(OnlineUpdateError::DownloadIncomplete),
+        }
+    }
+
+    /// Apply a verified online driver update to a device, respecting admin pins and saving rollback state.
+    pub fn apply_online_update(
+        &mut self,
+        device_id: &str,
+        driver_name: &str,
+        now_secs: u64,
+    ) -> Result<(), OnlineUpdateError> {
+        let pkg = self.find_online_package(driver_name, now_secs)?.clone();
+        if !matches!(self.downloads.get(driver_name), Some(DownloadState::Completed { .. })) {
+            return Err(OnlineUpdateError::DownloadIncomplete);
+        }
+        if let Some(pin) = self.pins.get(device_id) {
+            if pin.driver_name != pkg.driver_name || pin.version != pkg.version {
+                return Err(OnlineUpdateError::PinnedByAdmin);
+            }
+        }
+        let slot = self
+            .devices
+            .get_mut(device_id)
+            .ok_or(OnlineUpdateError::DeviceNotFound)?;
+        slot.previous_binding = Some((slot.active_driver.clone(), slot.active_version));
+        slot.active_driver = pkg.driver_name;
+        slot.active_version = pkg.version;
+        Ok(())
+    }
+
+    /// Apply an offline driver package even when online opt-in is off, network is offline/metered,
+    /// or online metadata is expired.
+    pub fn apply_offline_package(
+        &mut self,
+        device_id: &str,
+        driver_name: &str,
+    ) -> Result<(), OnlineUpdateError> {
+        let pkg = self
+            .offline_packages
+            .get(driver_name)
+            .ok_or(OnlineUpdateError::PackageNotFound)?
+            .clone();
+        if let Some(pin) = self.pins.get(device_id) {
+            if pin.driver_name != pkg.driver_name || pin.version != pkg.version {
+                return Err(OnlineUpdateError::PinnedByAdmin);
+            }
+        }
+        let slot = self
+            .devices
+            .get_mut(device_id)
+            .ok_or(OnlineUpdateError::DeviceNotFound)?;
+        slot.previous_binding = Some((slot.active_driver.clone(), slot.active_version));
+        slot.active_driver = pkg.driver_name;
+        slot.active_version = pkg.version;
+        Ok(())
+    }
+
+    /// Roll back a device to its original binding prior to the last update.
+    pub fn rollback_device(
+        &mut self,
+        device_id: &str,
+    ) -> Result<(String, (u16, u16, u16)), OnlineUpdateError> {
+        let slot = self
+            .devices
+            .get_mut(device_id)
+            .ok_or(OnlineUpdateError::DeviceNotFound)?;
+        let (prev_drv, prev_ver) = slot
+            .previous_binding
+            .take()
+            .ok_or(OnlineUpdateError::NoRollbackTarget)?;
+        slot.active_driver = prev_drv.clone();
+        slot.active_version = prev_ver;
+        Ok((prev_drv, prev_ver))
+    }
+}
+
+#[cfg(test)]
+mod hk_18_08_tests {
+    use super::*;
+
+    fn sample_meta(ver: u64, expires_at: u64, sig_ok: bool) -> SignedDriverMetadata {
+        SignedDriverMetadata {
+            metadata_version: ver,
+            key_id: String::from("hkos-drv-root-2026"),
+            signature_verified: sig_ok,
+            issued_at_secs: 1_000,
+            expires_at_secs: expires_at,
+            packages: alloc::vec![DriverUpdatePackage {
+                driver_name: String::from("r8169_online"),
+                version: (2, 1, 0),
+                total_bytes: 1024,
+                sha256_hex: String::from("deadbeef0123456789"),
+                offline_available: false,
+            }],
+        }
+    }
+
+    #[test]
+    fn opt_in_metered_resumable_expired_offline_pin_and_rollback() {
+        let mut mgr = OnlineDriverUpdateManager::new(OnlineUpdatePolicy {
+            opt_in_enabled: false,
+            allow_on_metered: false,
+            network: NetworkPolicy::Metered,
+            trusted_key_ids: alloc::vec![String::from("hkos-drv-root-2026")],
+        });
+        mgr.register_device("PCI\\00:03.0", "r8169_builtin", (1, 0, 0));
+        mgr.register_offline_package(DriverUpdatePackage {
+            driver_name: String::from("r8169_offline_hotfix"),
+            version: (1, 2, 0),
+            total_bytes: 512,
+            sha256_hex: String::from("offline123"),
+            offline_available: true,
+        });
+
+        // Opt-in disabled blocks online refresh, but offline packages still work.
+        assert_eq!(mgr.refresh_metadata(sample_meta(1, 2_000, true), 1_500), Err(OnlineUpdateError::OptInDisabled));
+        mgr.apply_offline_package("PCI\\00:03.0", "r8169_offline_hotfix").unwrap();
+        assert_eq!(mgr.device("PCI\\00:03.0").unwrap().active_driver, "r8169_offline_hotfix");
+        assert_eq!(mgr.rollback_device("PCI\\00:03.0").unwrap(), (String::from("r8169_builtin"), (1, 0, 0)));
+
+        // Enable opt-in; metered network still blocks until unmetered or allowed.
+        mgr.set_opt_in(true);
+        assert_eq!(mgr.refresh_metadata(sample_meta(1, 2_000, true), 1_500), Err(OnlineUpdateError::MeteredNetworkBlocked));
+        mgr.set_network_policy(NetworkPolicy::Unmetered);
+
+        // Bad signature and expired metadata are rejected.
+        assert_eq!(mgr.refresh_metadata(sample_meta(1, 2_000, false), 1_500), Err(OnlineUpdateError::InvalidSignature));
+        assert_eq!(mgr.refresh_metadata(sample_meta(1, 1_400, true), 1_500), Err(OnlineUpdateError::MetadataExpired));
+
+        // Valid signed metadata refresh succeeds; downgrade rejected.
+        mgr.refresh_metadata(sample_meta(2, 2_000, true), 1_500).unwrap();
+        assert_eq!(mgr.refresh_metadata(sample_meta(1, 2_500, true), 1_500), Err(OnlineUpdateError::MetadataDowngrade));
+
+        // Start download, receive 400 bytes, interrupt, and resume from byte 400.
+        assert_eq!(mgr.begin_or_resume_download("r8169_online", 1_600).unwrap(), 0);
+        mgr.advance_download("r8169_online", 400).unwrap();
+        assert_eq!(mgr.interrupt_download("r8169_online", "link drop").unwrap(), 400);
+        assert_eq!(mgr.begin_or_resume_download("r8169_online", 1_700).unwrap(), 400);
+        mgr.advance_download("r8169_online", 624).unwrap();
+
+        // Digest mismatch is rejected; matching digest completes download.
+        assert_eq!(mgr.finalize_download("r8169_online", "wrong", 1_750), Err(OnlineUpdateError::DigestMismatch));
+        mgr.finalize_download("r8169_online", "deadbeef0123456789", 1_750).unwrap();
+
+        // Local administrator pin blocks online update until unpinned.
+        mgr.pin_device_driver("PCI\\00:03.0", "r8169_builtin", (1, 0, 0));
+        assert_eq!(mgr.apply_online_update("PCI\\00:03.0", "r8169_online", 1_800), Err(OnlineUpdateError::PinnedByAdmin));
+        mgr.unpin_device_driver("PCI\\00:03.0");
+
+        // Expired metadata blocks online apply, while offline packages still work.
+        assert_eq!(mgr.apply_online_update("PCI\\00:03.0", "r8169_online", 2_500), Err(OnlineUpdateError::MetadataExpired));
+        mgr.apply_offline_package("PCI\\00:03.0", "r8169_offline_hotfix").unwrap();
+        assert_eq!(mgr.rollback_device("PCI\\00:03.0").unwrap(), (String::from("r8169_builtin"), (1, 0, 0)));
+
+        // Within validity window, online update applies and rollback restores original binding.
+        mgr.apply_online_update("PCI\\00:03.0", "r8169_online", 1_800).unwrap();
+        assert_eq!(mgr.device("PCI\\00:03.0").unwrap().active_driver, "r8169_online");
+        assert_eq!(mgr.device("PCI\\00:03.0").unwrap().active_version, (2, 1, 0));
+        assert_eq!(mgr.rollback_device("PCI\\00:03.0").unwrap(), (String::from("r8169_builtin"), (1, 0, 0)));
+        assert_eq!(mgr.device("PCI\\00:03.0").unwrap().active_driver, "r8169_builtin");
+    }
+}

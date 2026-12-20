@@ -1386,3 +1386,359 @@ mod hk_18_01_tests {
         assert!(!reg.is_generation_current(&id_a, gen_a1));
     }
 }
+
+// ============================================================================
+// HK-17-05: Native / Windows / Linux Cross-Family Driver Ownership Arbitration
+// ============================================================================
+
+/// Explicit shutdown-and-reset transfer lifecycle between native and foreign drivers (`HK-17-05`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferPhase {
+    QuiescingOldOwner,
+    OldOwnerShutDown,
+    HardwareResetComplete,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingTransfer {
+    pub addr: PciAddress,
+    pub from_driver: String,
+    pub from_family: DriverFamily,
+    pub to_driver: String,
+    pub to_family: DriverFamily,
+    pub new_bars: Vec<PciBarRange>,
+    pub new_irq: Option<u8>,
+    pub new_iommu: IommuPolicy,
+    pub phase: TransferPhase,
+    pub generation: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoverableDriverRecord {
+    pub driver: String,
+    pub family: DriverFamily,
+    pub bars: Vec<PciBarRange>,
+    pub irq_vector: Option<u8>,
+    pub iommu: IommuPolicy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferError {
+    NotBound,
+    DoubleOwnershipDenied,
+    TransferAlreadyActive,
+    NoActiveTransfer,
+    ShutdownRequired,
+    ResetRequired,
+    BarConflict,
+    InvalidBar,
+    NoRecoverableDriver,
+}
+
+/// Arbitrates exclusive single-owner device control across Native, Windows (WDM/KMDF),
+/// and Linux KPI drivers, requiring explicit shutdown and hardware reset before resource
+/// handoff and preserving last-known-good recovery across unplug/transfer faults (`HK-17-05`).
+#[derive(Default)]
+pub struct CrossFamilyArbiter {
+    broker: DriverBroker,
+    transfers: BTreeMap<PciAddress, PendingTransfer>,
+    last_working: BTreeMap<PciAddress, RecoverableDriverRecord>,
+    generations: BTreeMap<PciAddress, u64>,
+}
+
+impl CrossFamilyArbiter {
+    pub const fn new() -> Self {
+        Self {
+            broker: DriverBroker::new(),
+            transfers: BTreeMap::new(),
+            last_working: BTreeMap::new(),
+            generations: BTreeMap::new(),
+        }
+    }
+
+    pub fn broker(&self) -> &DriverBroker {
+        &self.broker
+    }
+
+    pub fn active_owner(&self, addr: PciAddress) -> Option<(&str, DriverFamily)> {
+        self.broker.get(addr).map(|b| (b.driver.as_str(), b.family))
+    }
+
+    pub fn pending_transfer(&self, addr: PciAddress) -> Option<&PendingTransfer> {
+        self.transfers.get(&addr)
+    }
+
+    pub fn last_working(&self, addr: PciAddress) -> Option<&RecoverableDriverRecord> {
+        self.last_working.get(&addr)
+    }
+
+    pub fn generation(&self, addr: PciAddress) -> u64 {
+        self.generations.get(&addr).copied().unwrap_or(0)
+    }
+
+    /// Bind an initial exclusive owner; refuses double ownership across Native/Windows/Linux.
+    pub fn bind_exclusive(
+        &mut self,
+        addr: PciAddress,
+        driver: &str,
+        family: DriverFamily,
+        bars: &[PciBarRange],
+        irq_vector: Option<u8>,
+        iommu: IommuPolicy,
+    ) -> Result<u64, TransferError> {
+        if self.broker.get(addr).is_some() || self.transfers.contains_key(&addr) {
+            return Err(TransferError::DoubleOwnershipDenied);
+        }
+        self.broker
+            .bind_device(addr, driver, family, bars, irq_vector, iommu)
+            .map_err(|e| match e {
+                BrokerError::AlreadyBound => TransferError::DoubleOwnershipDenied,
+                BrokerError::BarConflict => TransferError::BarConflict,
+                _ => TransferError::InvalidBar,
+            })?;
+        let gen = self.generations.entry(addr).or_insert(0);
+        *gen = gen.saturating_add(1);
+        let cur_gen = *gen;
+        self.last_working.insert(
+            addr,
+            RecoverableDriverRecord {
+                driver: String::from(driver),
+                family,
+                bars: bars.to_vec(),
+                irq_vector,
+                iommu,
+            },
+        );
+        Ok(cur_gen)
+    }
+
+    /// Begin a resource handoff from the current owner to a target Native/Windows/Linux driver.
+    /// Immediately quiesces (disables) the current owner so no concurrent access can occur.
+    pub fn begin_transfer(
+        &mut self,
+        addr: PciAddress,
+        to_driver: &str,
+        to_family: DriverFamily,
+        new_bars: &[PciBarRange],
+        new_irq: Option<u8>,
+        new_iommu: IommuPolicy,
+    ) -> Result<u64, TransferError> {
+        if self.transfers.contains_key(&addr) {
+            return Err(TransferError::TransferAlreadyActive);
+        }
+        let (from_driver, from_family) = {
+            let cur = self.broker.get(addr).ok_or(TransferError::NotBound)?;
+            (cur.driver.clone(), cur.family)
+        };
+        // Validate target BARs against each other and against all OTHER bound devices.
+        for (i, bar) in new_bars.iter().enumerate() {
+            if !bar.is_valid() {
+                return Err(TransferError::InvalidBar);
+            }
+            for other in &new_bars[i + 1..] {
+                if bar.overlaps(other) {
+                    return Err(TransferError::BarConflict);
+                }
+            }
+            for existing in self.broker.list() {
+                if existing.addr != addr && existing.bars.iter().any(|b| bar.overlaps(b)) {
+                    return Err(TransferError::BarConflict);
+                }
+            }
+        }
+        let _ = self.broker.set_enabled(addr, false);
+        let cur_gen = self.generation(addr);
+        self.transfers.insert(
+            addr,
+            PendingTransfer {
+                addr,
+                from_driver,
+                from_family,
+                to_driver: String::from(to_driver),
+                to_family,
+                new_bars: new_bars.to_vec(),
+                new_irq,
+                new_iommu,
+                phase: TransferPhase::QuiescingOldOwner,
+                generation: cur_gen,
+            },
+        );
+        Ok(cur_gen)
+    }
+
+    /// Record that the previous driver has cleanly shut down and drained I/O/DMA/IRQs.
+    pub fn complete_shutdown(&mut self, addr: PciAddress) -> Result<(), TransferError> {
+        let tx = self.transfers.get_mut(&addr).ok_or(TransferError::NoActiveTransfer)?;
+        if tx.phase != TransferPhase::QuiescingOldOwner {
+            return Err(TransferError::ShutdownRequired);
+        }
+        tx.phase = TransferPhase::OldOwnerShutDown;
+        Ok(())
+    }
+
+    /// Record that hardware reset completed after old-owner shutdown.
+    pub fn complete_reset(&mut self, addr: PciAddress) -> Result<(), TransferError> {
+        let tx = self.transfers.get_mut(&addr).ok_or(TransferError::NoActiveTransfer)?;
+        if tx.phase != TransferPhase::OldOwnerShutDown {
+            return Err(TransferError::ShutdownRequired);
+        }
+        tx.phase = TransferPhase::HardwareResetComplete;
+        Ok(())
+    }
+
+    /// Commit resource transfer to the new owner only after both shutdown and reset succeeded.
+    /// Keeps the prior working driver in `last_working` until `confirm_working` is called.
+    pub fn commit_transfer(&mut self, addr: PciAddress) -> Result<u64, TransferError> {
+        let phase = self
+            .transfers
+            .get(&addr)
+            .ok_or(TransferError::NoActiveTransfer)?
+            .phase;
+        match phase {
+            TransferPhase::QuiescingOldOwner => return Err(TransferError::ShutdownRequired),
+            TransferPhase::OldOwnerShutDown => return Err(TransferError::ResetRequired),
+            TransferPhase::HardwareResetComplete => {}
+        }
+        let tx = self.transfers.remove(&addr).ok_or(TransferError::NoActiveTransfer)?;
+        let _ = self.broker.unbind_device(addr);
+        self.broker
+            .bind_device(addr, &tx.to_driver, tx.to_family, &tx.new_bars, tx.new_irq, tx.new_iommu)
+            .map_err(|e| match e {
+                BrokerError::BarConflict => TransferError::BarConflict,
+                BrokerError::AlreadyBound => TransferError::DoubleOwnershipDenied,
+                _ => TransferError::InvalidBar,
+            })?;
+        let gen = self.generations.entry(addr).or_insert(0);
+        *gen = gen.saturating_add(1);
+        Ok(*gen)
+    }
+
+    /// Promote the currently bound owner to `last_working` after it passes post-transfer health checks.
+    pub fn confirm_working(&mut self, addr: PciAddress) -> Result<(), TransferError> {
+        let cur = self.broker.get(addr).ok_or(TransferError::NotBound)?;
+        self.last_working.insert(
+            addr,
+            RecoverableDriverRecord {
+                driver: cur.driver.clone(),
+                family: cur.family,
+                bars: cur.bars.clone(),
+                irq_vector: cur.irq_vector,
+                iommu: cur.iommu,
+            },
+        );
+        Ok(())
+    }
+
+    /// Abort an in-flight transfer and restore the previous active owner cleanly.
+    pub fn abort_transfer(&mut self, addr: PciAddress) -> Result<(), TransferError> {
+        let _tx = self.transfers.remove(&addr).ok_or(TransferError::NoActiveTransfer)?;
+        let _ = self.broker.set_enabled(addr, true);
+        Ok(())
+    }
+
+    /// Handle surprise unplug (including mid-transfer): cancel transfer, release active ownership,
+    /// bump generation, and retain `last_working` for safe recovery upon replug.
+    pub fn handle_unplug(&mut self, addr: PciAddress) -> u64 {
+        self.transfers.remove(&addr);
+        let _ = self.broker.unbind_device(addr);
+        let gen = self.generations.entry(addr).or_insert(0);
+        *gen = gen.saturating_add(1);
+        *gen
+    }
+
+    /// Recover the last known-good driver binding (e.g. after unplug-during-transfer or failed new bind).
+    pub fn recover_last_working(&mut self, addr: PciAddress) -> Result<(String, DriverFamily), TransferError> {
+        self.transfers.remove(&addr);
+        let _ = self.broker.unbind_device(addr);
+        let rec = self
+            .last_working
+            .get(&addr)
+            .ok_or(TransferError::NoRecoverableDriver)?
+            .clone();
+        self.broker
+            .bind_device(addr, &rec.driver, rec.family, &rec.bars, rec.irq_vector, rec.iommu)
+            .map_err(|e| match e {
+                BrokerError::BarConflict => TransferError::BarConflict,
+                BrokerError::AlreadyBound => TransferError::DoubleOwnershipDenied,
+                _ => TransferError::InvalidBar,
+            })?;
+        let gen = self.generations.entry(addr).or_insert(0);
+        *gen = gen.saturating_add(1);
+        Ok((rec.driver, rec.family))
+    }
+}
+
+#[cfg(test)]
+mod hk_17_05_tests {
+    use super::*;
+
+    #[test]
+    fn prevents_double_ownership_requires_shutdown_reset_and_recovers_on_unplug() {
+        let mut arb = CrossFamilyArbiter::new();
+        let nic = PciAddress { bus: 0, device: 7, function: 0 };
+        let bar = [PciBarRange { bar_index: 0, base: 0xfe40_0000, size: 0x1_0000 }];
+
+        // Initial native owner binds exclusively.
+        arb.bind_exclusive(
+            nic,
+            "hk_r8169",
+            DriverFamily::Native,
+            &bar,
+            Some(42),
+            IommuPolicy::HardwareIsolated { domain_id: 7 },
+        )
+        .unwrap();
+        assert_eq!(arb.active_owner(nic), Some(("hk_r8169", DriverFamily::Native)));
+
+        // Competing Windows and Linux binds are rejected (no double ownership).
+        assert_eq!(
+            arb.bind_exclusive(nic, "wdm_rt640x64", DriverFamily::WindowsCompat, &bar, Some(42), IommuPolicy::RestrictedFallback),
+            Err(TransferError::DoubleOwnershipDenied)
+        );
+        assert_eq!(
+            arb.bind_exclusive(nic, "linux_r8169", DriverFamily::LinuxCompat, &bar, Some(42), IommuPolicy::RestrictedFallback),
+            Err(TransferError::DoubleOwnershipDenied)
+        );
+
+        // Begin transfer from Native -> LinuxCompat; commit fails before shutdown & reset.
+        arb.begin_transfer(nic, "linux_r8169", DriverFamily::LinuxCompat, &bar, Some(42), IommuPolicy::RestrictedFallback)
+            .unwrap();
+        assert!(!arb.broker().get(nic).unwrap().enabled);
+        assert_eq!(arb.commit_transfer(nic), Err(TransferError::ShutdownRequired));
+        assert_eq!(arb.complete_reset(nic), Err(TransferError::ShutdownRequired));
+
+        // Conflicting second transfer while one is active is rejected.
+        assert_eq!(
+            arb.begin_transfer(nic, "wdm_rt640x64", DriverFamily::WindowsCompat, &bar, Some(42), IommuPolicy::RestrictedFallback),
+            Err(TransferError::TransferAlreadyActive)
+        );
+
+        // Complete shutdown, then verify commit still requires reset.
+        arb.complete_shutdown(nic).unwrap();
+        assert_eq!(arb.commit_transfer(nic), Err(TransferError::ResetRequired));
+
+        // Complete hardware reset, then commit succeeds with single owner.
+        arb.complete_reset(nic).unwrap();
+        arb.commit_transfer(nic).unwrap();
+        assert_eq!(arb.active_owner(nic), Some(("linux_r8169", DriverFamily::LinuxCompat)));
+        // Before confirm_working, last_working is still the prior native driver.
+        assert_eq!(arb.last_working(nic).unwrap().driver, "hk_r8169");
+        arb.confirm_working(nic).unwrap();
+        assert_eq!(arb.last_working(nic).unwrap().driver, "linux_r8169");
+
+        // Now begin transfer LinuxCompat -> WindowsCompat and simulate surprise unplug mid-transfer!
+        arb.begin_transfer(nic, "wdm_rt640x64", DriverFamily::WindowsCompat, &bar, Some(42), IommuPolicy::RestrictedFallback)
+            .unwrap();
+        arb.complete_shutdown(nic).unwrap();
+        let gen_after_unplug = arb.handle_unplug(nic);
+        assert!(gen_after_unplug > 0);
+        assert_eq!(arb.active_owner(nic), None);
+        assert!(arb.pending_transfer(nic).is_none());
+
+        // Replug & recover restores the last working driver cleanly with one owner.
+        let (rec_drv, rec_fam) = arb.recover_last_working(nic).unwrap();
+        assert_eq!(rec_drv, "linux_r8169");
+        assert_eq!(rec_fam, DriverFamily::LinuxCompat);
+        assert_eq!(arb.active_owner(nic), Some(("linux_r8169", DriverFamily::LinuxCompat)));
+    }
+}
