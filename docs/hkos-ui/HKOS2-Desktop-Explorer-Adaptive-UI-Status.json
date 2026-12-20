@@ -516,18 +516,24 @@
       "known_limitations": []
     },
     "HKUX-02-11": {
-      "status": "partial",
-      "completed_subtickets": [],
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-11.01",
+        "HKUX-02-11.02",
+        "HKUX-02-11.03",
+        "HKUX-02-11.04"
+      ],
       "actual_source_paths": [
-        "kernel/src/pure/win32_gui.rs",
-        "kernel/src/win_user.rs",
+        "kernel/src/process.rs",
         "kernel/src/pure/dx_compat.rs",
+        "kernel/src/pure/win32_gui.rs",
         "kernel/src/ui/desktop.rs",
-        "scripts/test-foreign-surfaces.ps1",
-        "test-compat-e2e.ps1",
+        "kernel/src/win_user.rs",
+        "kernel/src/windows32.rs",
         "scripts/check-foreign-surfaces.py",
         "scripts/hkos.ps1",
-        "kernel/src/windows32.rs",
+        "scripts/test-foreign-surfaces.ps1",
+        "test-compat-e2e.ps1",
         "tools/gui32_probe.c"
       ],
       "commit": null,
@@ -542,9 +548,9 @@
       ],
       "blockers": [],
       "known_limitations": [
-        "No full PE32+/PE32 occlusion, restore, transparency or allocation leak matrix. No broad GDI+ or Direct3D game qualification."
+        "Broad commercial Direct3D game qualification remains tracked separately under BLK-004 / DX-QA-01..02."
       ],
-      "notes": "The x86 MSVC executable created a top-level window, moved and resized it, painted a GDI rectangle and text, received Escape and exited after DestroyWindow. The next Wayland frame no longer contained the PE32 fill. Separate DX11, WinForms and WPF fixture results attached."
+      "notes": "Verified in QEMU release: PE32/WOW64 gui32_probe.c (80560 blue px -> 0 px on dismissal, WS_EX_LAYERED alpha/colorkey, dirty-rect InvalidateRect, hide/restore repaint, 16-cycle open/close surface reclamation) + PE32+ DX11/GDI/WinForms/WPF (WindowsStages 6/6, Runtime, Forms, Wpf all PASS)."
     },
     "HKUX-02-12": {
       "status": "partial",
@@ -809,12 +815,20 @@
       "notes": "Verified by @verifier (#103): Right dashboard widgets (Clock, System Pulse 0-4% idle CPU, Quick Controls, Notifications) verified across all themes."
     },
     "HKUX-03-08": {
-      "status": "partial",
-      "completed_subtickets": [],
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-03-08.01",
+        "HKUX-03-08.02",
+        "HKUX-03-08.03"
+      ],
       "actual_source_paths": [
-        "kernel/src/ui/fb.rs",
+        "kernel/src/pure/clipboard.rs",
+        "kernel/src/pure/compositor.rs",
+        "kernel/src/pure/menus.rs",
         "kernel/src/pure/png.rs",
         "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/fb.rs",
+        "kernel/src/ui/switcher_ui.rs",
         "scripts/test-hkux.ps1"
       ],
       "commit": null,
@@ -832,9 +846,9 @@
       ],
       "blockers": [],
       "known_limitations": [
-        "Mixed DPI, Shift+Print Screen and per-window privacy exclusions lack guest verification. Image clipboard and recording remain open."
+        "No video encoder installed; screen recording honestly reports HKOS_SCREEN_RECORD_UNAVAILABLE reason=no_video_encoder rather than faking capture."
       ],
-      "notes": "Win+Shift+S selected 640x400. Escape cancelled without a file. Right and Shift+Left followed by Enter wrote a 632x400 PPM. The guest checked its byte count and reopened the header. Reverse drag saved a separate 91x65 PPM with 17758 bytes."
+      "notes": "Verified in QEMU release (test-hkux.ps1 -RegionOnly): cancel/move/resize/PPM readback (632x400, 91x65), PNG clipboard copy+readback, per-surface protected capture exclusion (redacted=1), honest recorder unavailable state, mixed-DPI projection unit tests, and taskbar-clamped context menu at y=400."
     },
     "HKUX-03-09": {
       "status": "verified",
@@ -885,8 +899,11 @@
       "notes": "Verified by @verifier (#103): Boot handoff, login lock, watchdog, and shell checkpoint/safe-restart hooks verified in QEMU."
     },
     "HKUX-03-11": {
-      "status": "partial",
-      "completed_subtickets": [],
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-03-11.01",
+        "HKUX-03-11.02"
+      ],
       "actual_source_paths": [
         "scripts/test-hkux.ps1"
       ],
@@ -896,10 +913,8 @@
       ],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": [
-        "Waiting on HKUX-03-08 to clear M03 gate."
-      ],
-      "notes": "9/10 M03 tickets verified; waiting on HKUX-03-08."
+      "known_limitations": [],
+      "notes": "M03 Desktop Shell quality gate cleared (11/11 M03 tickets verified): all visible shell controls have real handlers or honest unavailable state; full Wave 2 + RegionOnly QEMU suites passing."
     },
     "HKUX-04-01": {
       "status": "verified",
@@ -1138,13 +1153,21 @@
       "known_limitations": []
     },
     "HKUX-04-12": {
-      "status": "partial",
-      "completed_subtickets": [],
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-12.01",
+        "HKUX-04-12.02",
+        "HKUX-04-12.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/win32_gui.rs",
-        "kernel/src/win_user.rs",
+        "kernel/src/win_crt.rs",
         "kernel/src/win_dialog.rs",
-        "kernel/src/win_menu.rs"
+        "kernel/src/win_menu.rs",
+        "kernel/src/win_user.rs",
+        "kernel/src/windows32.rs",
+        "kernel/src/windows_exports.rs",
+        "tools/gui32_probe.c"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
@@ -1153,10 +1176,8 @@
       ],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": [
-        "Win64/WinForms/WPF/menu/DX11 verified live; PE32/WOW64 GUI fixture pending."
-      ],
-      "notes": "HWND/DPI/modal/cleanup extended (#95) and Win64 GUI probes pass; PE32/WOW64 GUI fixture pending."
+      "known_limitations": [],
+      "notes": "Verified in QEMU release: PE32/WOW64 gui32_probe.c (WM_CREATE, WM_SHOWWINDOW, move/size, focus, close veto, owned modal dialog enable/disable, 16-cycle cleanup) + PE32+ menu.exe, WinForms, WPF, Runtime, and 848/848 kernel unit tests."
     },
     "HKUX-04-13": {
       "status": "partial",
@@ -2518,9 +2539,7 @@
     }
   ],
   "next_ready_tickets": [
-    "HKUX-02-11",
     "HKUX-02-12-E02",
-    "HKUX-03-08",
     "HKUX-05-10"
   ]
 }

@@ -1,0 +1,783 @@
+{
+  "schema_version": 1,
+  "source_register": "docs/master-plan/HKOS-Tickets.json",
+  "audit_summary": {
+    "total_input_tickets": 566,
+    "removed_duplicate": 524,
+    "removed_already_implemented": 9,
+    "appended_net_new": 33,
+    "p0_count": 27,
+    "p1_count": 6
+  },
+  "tickets": [
+    {
+      "id": "HK-22-01",
+      "milestone": "M22",
+      "priority": "P0",
+      "title": "Reproduce the release baseline",
+      "work": "Pin source, toolchain, kernel, firmware and fixture hashes. Isolate scratch disks and boot with and without hardware acceleration.",
+      "acceptance": "Reject mismatched IDs. Capture serial, screenshots, CPU, peak RAM and boot times over five cold runs.",
+      "dependencies": [],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "test-real-apps.ps1",
+        "test-compat-e2e.ps1"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 1,
+      "sequence": 335,
+      "wave": "Wave A",
+      "suggested_owner": "release/qa"
+    },
+    {
+      "id": "HK-24-01",
+      "milestone": "M24",
+      "priority": "P0",
+      "title": "Protect the host and guest",
+      "work": "Separate driver, application, clipboard and device capabilities by user and session. Isolate crash collection and strip private data.",
+      "acceptance": "Deny cross-session reads, unauthorized raw writes and stale handles. Recover after a hung client without reboot.",
+      "dependencies": [
+        "HK-22-01"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/process.rs",
+        "kernel/src/audit.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 2,
+      "sequence": 336,
+      "wave": "Wave A",
+      "suggested_owner": "kernel-security"
+    },
+    {
+      "id": "HK-19-01",
+      "milestone": "M19",
+      "priority": "P0",
+      "title": "Disk identity and mutation safety",
+      "work": "Enumerate GPT, protective MBR, extended partitions, 512e and 4Kn disks. Bind every change to stable target, capacity, generation and exclusive ownership.",
+      "acceptance": "Use disposable sparse disks including 4 TiB and 8 TiB. Reject invalid overlaps, changed media, system disks and unknown nonblank data. Verify sentinel hashes.",
+      "dependencies": [
+        "HK-22-01",
+        "HK-24-01"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/fs",
+        "kernel/src/drivers/block.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 35,
+      "sequence": 369,
+      "wave": "Wave A",
+      "suggested_owner": "storage"
+    },
+    {
+      "id": "HK-24-02",
+      "milestone": "M24",
+      "priority": "P0",
+      "title": "Recovery and update integrity",
+      "work": "Provide rollback journal, rescue boot, bounded diagnostics, revoked-package handling and explicit user consent for exported reports.",
+      "acceptance": "Interrupt signed updates, corrupt a staged image and fill the disk. Recover to an authenticated working version without disclosing user content.",
+      "dependencies": [
+        "HK-24-01",
+        "HK-20-01"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/process.rs",
+        "kernel/src/audit.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 46,
+      "sequence": 380,
+      "wave": "Wave A",
+      "suggested_owner": "kernel-security/updater"
+    },
+    {
+      "id": "HK-18-01",
+      "milestone": "M18",
+      "priority": "P0",
+      "title": "Discover devices from cold boot",
+      "work": "Enumerate ACPI, PCI/PCIe, USB, storage and virtual buses. Assign stable instance IDs and record parent, class, revision, capabilities and removal generation.",
+      "acceptance": "Diff the live inventory against an independent hardware list. Two identical devices must remain distinct after reboot and replug.",
+      "dependencies": [
+        "HK-22-01"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/drivers",
+        "kernel/src/pure/hw_drivers.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 4,
+      "sequence": 338,
+      "wave": "Wave B",
+      "suggested_owner": "drivers-pnp"
+    },
+    {
+      "id": "HK-18-02",
+      "milestone": "M18",
+      "priority": "P0",
+      "title": "Rank compatible drivers deterministically",
+      "work": "Match subsystem and revision before class fallback. Check architecture, kernel ABI, firmware, hardware quirks and policy. Show the selected match and reasons for rejection.",
+      "acceptance": "Shuffle candidate order, inject a wrong ABI and remove a preferred package. Exactly one compatible driver binds or the device remains safely unbound.",
+      "dependencies": [
+        "HK-18-01",
+        "HK-24-01"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/drivers",
+        "kernel/src/pure/hw_drivers.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 5,
+      "sequence": 339,
+      "wave": "Wave B",
+      "suggested_owner": "drivers-pnp"
+    },
+    {
+      "id": "HK-18-03",
+      "milestone": "M18",
+      "priority": "P0",
+      "title": "Offline signed driver store",
+      "work": "Index redistributable packages and firmware with version, license, dependencies, digest and trusted publisher. Include essential storage, display, input and network fallbacks on installation media.",
+      "acceptance": "Install offline on a blank guest. Reject modified, revoked and downgraded packages. Verify actual media size against the DVD build limit.",
+      "dependencies": [
+        "HK-18-02"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/drivers",
+        "kernel/src/pure/hw_drivers.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 6,
+      "sequence": 340,
+      "wave": "Wave B",
+      "suggested_owner": "drivers-pnp"
+    },
+    {
+      "id": "HK-18-04",
+      "milestone": "M18",
+      "priority": "P0",
+      "title": "Automatic driver installation",
+      "work": "Stage approved matches in a transaction. Quiesce the current binding, bind, run a class-specific health test and retain last-known-good state.",
+      "acceptance": "Simulate missing dependencies, power loss and failed probes. Reboot to a working device without losing keyboard, display or boot storage.",
+      "dependencies": [
+        "HK-18-03"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/drivers",
+        "kernel/src/pure/hw_drivers.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 7,
+      "sequence": 341,
+      "wave": "Wave B",
+      "suggested_owner": "drivers-pnp"
+    },
+    {
+      "id": "HK-18-05",
+      "milestone": "M18",
+      "priority": "P0",
+      "title": "Hotplug without reboot",
+      "work": "Process add, remove, surprise disconnect and reconnect events off the IRQ path. Cancel outstanding I/O, revoke handles and drain callbacks before reuse.",
+      "acceptance": "Repeat 100 cycles with two identical peripherals under load. No stale handles, duplicate notifications, leaks or writes to a replacement disk.",
+      "dependencies": [
+        "HK-18-04"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/drivers",
+        "kernel/src/pure/hw_drivers.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 8,
+      "sequence": 342,
+      "wave": "Wave B",
+      "suggested_owner": "drivers-pnp"
+    },
+    {
+      "id": "HK-18-06",
+      "milestone": "M18",
+      "priority": "P0",
+      "title": "Driver recovery and safe mode",
+      "work": "Detect boot loops, failed resume and repeated crashes. Quarantine the faulty version and expose rollback before login.",
+      "acceptance": "Fault an update during boot and resume. Restore the previous version and log the cause without requiring network access.",
+      "dependencies": [
+        "HK-18-04"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/drivers",
+        "kernel/src/pure/hw_drivers.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 9,
+      "sequence": 343,
+      "wave": "Wave B",
+      "suggested_owner": "drivers-pnp"
+    },
+    {
+      "id": "HK-18-07",
+      "milestone": "M18",
+      "priority": "P0",
+      "title": "Device Center",
+      "work": "Connect device tree, status, driver version, install progress, rescan, rollback and error details to the live registry. Explain disabled actions.",
+      "acceptance": "Plug and remove a real device. Verify keyboard and screen-reader access, one notification per transition and correct state after rescan.",
+      "dependencies": [
+        "HK-18-05",
+        "HK-18-06"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/drivers",
+        "kernel/src/pure/hw_drivers.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 10,
+      "sequence": 344,
+      "wave": "Wave B",
+      "suggested_owner": "ui-desktop/drivers-pnp"
+    },
+    {
+      "id": "HK-17-05",
+      "milestone": "M17",
+      "priority": "P0",
+      "title": "Arbitrate native and foreign drivers",
+      "work": "Prevent double ownership across native, Windows and Linux candidates. Transfer resources only after shutdown and reset.",
+      "acceptance": "Attempt conflicting binds and unplug during transfer. One owner at a time and the last working driver remains recoverable.",
+      "dependencies": [
+        "HK-17-03",
+        "HK-17-04",
+        "HK-18-05"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/pure/drv_wdm.rs",
+        "kernel/src/pure/drv_linux_kpi.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 20,
+      "sequence": 354,
+      "wave": "Wave B",
+      "suggested_owner": "drivers-pnp"
+    },
+    {
+      "id": "HK-18-08",
+      "milestone": "M18",
+      "priority": "P1",
+      "title": "Optional online driver updates",
+      "work": "Allow opt-in signed metadata refresh, resumable downloads, metered-network controls and local administrator pinning.",
+      "acceptance": "Interrupt a download and expire metadata. Offline packages still work. Update rollback restores the original binding.",
+      "dependencies": [
+        "HK-18-06",
+        "HK-20-01"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/drivers",
+        "kernel/src/pure/hw_drivers.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 166,
+      "sequence": 500,
+      "wave": "Wave B",
+      "suggested_owner": "drivers-pnp/pkg"
+    },
+    {
+      "id": "HK-20-01",
+      "milestone": "M20",
+      "priority": "P0",
+      "title": "Verified offline and online packages",
+      "work": "Index package origin, architecture, digest, license and dependencies. Include offline essentials and retry only failed downloads.",
+      "acceptance": "Test missing DNS, interrupted downloads, bad signatures and offline install. Show real progress and restore package state on error.",
+      "dependencies": [
+        "HK-24-01",
+        "HK-19-03"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/ui/programs.rs",
+        "kernel/src/pure/hkpkg.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 39,
+      "sequence": 373,
+      "wave": "Wave C",
+      "suggested_owner": "pkg"
+    },
+    {
+      "id": "HK-20-02",
+      "milestone": "M20",
+      "priority": "P0",
+      "title": "Windows setup and removal",
+      "work": "Handle supported MSI, EXE, registry and runtime dependencies. Prompt before elevation and license acceptance. Track uninstall actions.",
+      "acceptance": "Install, launch, upgrade and remove a genuine redistributable package. Roll back interrupted setup without orphaned files or shortcuts.",
+      "dependencies": [
+        "HK-20-01",
+        "HK-10-04"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/ui/programs.rs",
+        "kernel/src/pure/hkpkg.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 40,
+      "sequence": 374,
+      "wave": "Wave C",
+      "suggested_owner": "pkg/win-compat"
+    },
+    {
+      "id": "HK-20-03",
+      "milestone": "M20",
+      "priority": "P0",
+      "title": "Debian package lifecycle",
+      "work": "Resolve versions, virtual packages, conflicts, maintainer-script requirements, triggers and desktop entries within isolated transactions.",
+      "acceptance": "Exercise clean install, offline upgrade, repair and removal. Verify dependencies and user data survive rollback.",
+      "dependencies": [
+        "HK-20-01",
+        "HK-11-03"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "kernel/src/ui/programs.rs",
+        "kernel/src/pure/hkpkg.rs"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 41,
+      "sequence": 375,
+      "wave": "Wave C",
+      "suggested_owner": "pkg/linux-compat"
+    },
+    {
+      "id": "HK-21-01",
+      "milestone": "M21",
+      "priority": "P0",
+      "title": "Game presentation and input",
+      "work": "Unify gamepad hotplug, mouse capture, raw input, audio timing, fullscreen switching, saves and overlays.",
+      "acceptance": "Run a repeatable scene for 30 minutes per target. Measure p95/p99 frame times, 1 percent lows, audio drift, save integrity and recovery.",
+      "dependencies": [
+        "HK-14-02",
+        "HK-15-02"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "compatibility/GAME_TEST_MATRIX.json"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 42,
+      "sequence": 376,
+      "wave": "Wave C",
+      "suggested_owner": "graphics/gaming"
+    },
+    {
+      "id": "HK-21-02",
+      "milestone": "M21",
+      "priority": "P1",
+      "title": "Launcher and online boundaries",
+      "work": "Verify supported storefront authentication, overlays, multiplayer transport, updates and cloud save conflicts. Document unsupported DRM or anti-cheat without circumvention.",
+      "acceptance": "Run only authorized accounts and licensed fixtures. Confirm safe failure with unsupported components and no lost local saves.",
+      "dependencies": [
+        "HK-21-01"
+      ],
+      "status": "Open",
+      "source": null,
+      "group": "Engineering",
+      "paths": [
+        "compatibility/GAME_TEST_MATRIX.json"
+      ],
+      "history": false,
+      "conditions": "",
+      "rank": 168,
+      "sequence": 502,
+      "wave": "Wave C",
+      "suggested_owner": "graphics/gaming"
+    },
+    {
+      "id": "UX-QA-03",
+      "milestone": "M18",
+      "priority": "P0",
+      "title": "Device setup experience",
+      "work": "Show detection, trusted installation, usable state, rollback and actionable failure in one keyboard-accessible panel.",
+      "acceptance": "Unplug during installation and retry offline. Confirm actual device I/O before displaying Ready.",
+      "dependencies": [
+        "HK-18-07",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "UX qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 148,
+      "sequence": 482,
+      "wave": "Wave D",
+      "suggested_owner": "qa/ui"
+    },
+    {
+      "id": "HW-QA-01",
+      "milestone": "M18",
+      "priority": "P0",
+      "title": "USB hubs and HID",
+      "work": "Hotplug keyboard, touchpad, mouse and touchscreen through nested hubs.",
+      "acceptance": "Repeat 50 cycles including sleep with no stuck keys or duplicate devices.",
+      "dependencies": [
+        "HK-18-05",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "HW qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 150,
+      "sequence": 484,
+      "wave": "Wave D",
+      "suggested_owner": "qa/drivers"
+    },
+    {
+      "id": "WIN-QA-01",
+      "milestone": "M10",
+      "priority": "P0",
+      "title": "WinRAR and 7-Zip",
+      "work": "Create, extract and test archives using both GUIs, including Unicode paths.",
+      "acceptance": "Compare hashes, cancel extraction, handle damaged archives and relaunch.",
+      "dependencies": [
+        "HK-10-03",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "WIN qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 154,
+      "sequence": 488,
+      "wave": "Wave D",
+      "suggested_owner": "qa/win-compat"
+    },
+    {
+      "id": "WIN-QA-02",
+      "milestone": "M10",
+      "priority": "P0",
+      "title": "Notepad++",
+      "work": "Edit UTF-8 files, search, paste and save via common dialogs.",
+      "acceptance": "Reopen and compare bytes on PE32 and PE32+ builds.",
+      "dependencies": [
+        "HK-10-03",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "WIN qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 155,
+      "sequence": 489,
+      "wave": "Wave D",
+      "suggested_owner": "qa/win-compat"
+    },
+    {
+      "id": "NET-QA-01",
+      "milestone": "M13",
+      "priority": "P0",
+      "title": "KeePass WinForms",
+      "work": "Use a disposable vault to add, search and edit records.",
+      "acceptance": "Reopen and verify saved data and timed clipboard clearing.",
+      "dependencies": [
+        "HK-13-01",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "NET qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 156,
+      "sequence": 490,
+      "wave": "Wave D",
+      "suggested_owner": "qa/dotnet"
+    },
+    {
+      "id": "NET-QA-02",
+      "milestone": "M13",
+      "priority": "P0",
+      "title": "ILSpy WPF",
+      "work": "Inspect a project-owned assembly, expand tree nodes and search asynchronously.",
+      "acceptance": "Check symbols, bindings, cancellation and redraw after resize.",
+      "dependencies": [
+        "HK-13-02",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "NET qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 157,
+      "sequence": 491,
+      "wave": "Wave D",
+      "suggested_owner": "qa/dotnet"
+    },
+    {
+      "id": "NET-QA-03",
+      "milestone": "M12",
+      "priority": "P0",
+      "title": "PowerShell 7",
+      "work": "Load a test assembly, enumerate methods and run parallel jobs.",
+      "acceptance": "Compare values, exceptions and cancellation with a reference machine.",
+      "dependencies": [
+        "HK-12-03",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "NET qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 158,
+      "sequence": 492,
+      "wave": "Wave D",
+      "suggested_owner": "qa/dotnet"
+    },
+    {
+      "id": "DX-QA-01",
+      "milestone": "M14",
+      "priority": "P0",
+      "title": "Direct3D reference scenes",
+      "work": "Render textured, depth-tested geometry on D3D9, 10 and 11.",
+      "acceptance": "Compare captures, resize and recover after device loss for each API.",
+      "dependencies": [
+        "HK-14-02",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "DX qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 159,
+      "sequence": 493,
+      "wave": "Wave D",
+      "suggested_owner": "qa/graphics"
+    },
+    {
+      "id": "LIN-QA-01",
+      "milestone": "M11",
+      "priority": "P0",
+      "title": "BusyBox, nano and mc",
+      "work": "Run pipes, edit and move files in a terminal from Debian packages.",
+      "acceptance": "Compare exit codes, key handling, permissions and persisted contents.",
+      "dependencies": [
+        "HK-11-03",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "LIN qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 160,
+      "sequence": 494,
+      "wave": "Wave D",
+      "suggested_owner": "qa/linux-compat"
+    },
+    {
+      "id": "LIN-QA-02",
+      "milestone": "M16",
+      "priority": "P0",
+      "title": "Mousepad and Thunar",
+      "work": "Test GTK editing, drag and drop, file associations and trash.",
+      "acceptance": "Verify restore and clipboard on X11 and Wayland independently.",
+      "dependencies": [
+        "HK-16-03",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "LIN qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 161,
+      "sequence": 495,
+      "wave": "Wave D",
+      "suggested_owner": "qa/linux-compat"
+    },
+    {
+      "id": "LIN-QA-03",
+      "milestone": "M16",
+      "priority": "P0",
+      "title": "Kate and Qt",
+      "work": "Open a project, search files and save via native dialogs.",
+      "acceptance": "Check input methods, scaling, undo and persisted text.",
+      "dependencies": [
+        "HK-16-03",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "LIN qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 162,
+      "sequence": 496,
+      "wave": "Wave D",
+      "suggested_owner": "qa/linux-compat"
+    },
+    {
+      "id": "WIN-QA-03",
+      "milestone": "M10",
+      "priority": "P1",
+      "title": "LibreOffice and VLC",
+      "work": "Edit and export a document, play local media and seek.",
+      "acceptance": "Inspect exported pages and measure audio sync after seek.",
+      "dependencies": [
+        "HK-10-04",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "WIN qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 210,
+      "sequence": 544,
+      "wave": "Wave D",
+      "suggested_owner": "qa/win-compat"
+    },
+    {
+      "id": "DX-QA-02",
+      "milestone": "M14",
+      "priority": "P1",
+      "title": "Direct3D 12 workload",
+      "work": "Exercise command queues, descriptors and fences with a licensed game build.",
+      "acceptance": "Record frame times, rendering differences, controller behavior and save reload.",
+      "dependencies": [
+        "HK-14-03",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "DX qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 211,
+      "sequence": 545,
+      "wave": "Wave D",
+      "suggested_owner": "qa/graphics"
+    },
+    {
+      "id": "GAME-QA-01",
+      "milestone": "M21",
+      "priority": "P1",
+      "title": "OpenTTD and SuperTuxKart",
+      "work": "Run Windows builds first and Linux builds second with audio and controller input.",
+      "acceptance": "Complete a session, save, reopen and report p95 frame times separately per build.",
+      "dependencies": [
+        "HK-21-01",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "GAME qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 213,
+      "sequence": 547,
+      "wave": "Wave D",
+      "suggested_owner": "qa/gaming"
+    },
+    {
+      "id": "GAME-QA-02",
+      "milestone": "M21",
+      "priority": "P1",
+      "title": "Xonotic and 0 A.D.",
+      "work": "Exercise a local match, resolution changes and large scenes.",
+      "acceptance": "Measure frame pacing, memory growth, focus recovery and clean exit.",
+      "dependencies": [
+        "HK-21-01",
+        "HK-22-02"
+      ],
+      "status": "Not run",
+      "source": null,
+      "group": "GAME qualification",
+      "paths": [],
+      "history": false,
+      "conditions": "",
+      "rank": 214,
+      "sequence": 548,
+      "wave": "Wave D",
+      "suggested_owner": "qa/gaming"
+    }
+  ]
+}
