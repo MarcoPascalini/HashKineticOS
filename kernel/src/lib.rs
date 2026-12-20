@@ -96,6 +96,7 @@ extern crate alloc;
 #[path = "pure/hw_fallback.rs"] pub mod hw_fallback;
 #[path = "pure/explorer.rs"] pub mod explorer;
 #[path = "pure/fs_watch.rs"] pub mod fs_watch;
+#[path = "pure/preview_providers.rs"] pub mod preview_providers;
 #[path = "pure/shell.rs"] pub mod shell;
 #[path = "pure/software_home.rs"] pub mod software_home;
 #[path = "pure/notifications.rs"] pub mod notifications;
