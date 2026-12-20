@@ -1511,4 +1511,140 @@ Package: old\nVersion: 1\nDepends: libc6 (>= 9.0)\n";
             Err(SandboxError::PathOutsideSandbox)
         );
     }
+
+    #[test]
+    fn hk_20_01_transactional_stage_atomic_commit_and_complete_rollback() {
+        let mut tx = TransactionalPkgStage::new();
+        let p1 = b"pkg-core-v1";
+        let p2 = b"pkg-ui-v1";
+        let h1 = crate::crypto::sha256(p1);
+        let h2 = crate::crypto::sha256(p2);
+
+        // Baseline install succeeds atomically.
+        let ok_batch = vec![
+            StagedPackageItem { name: String::from("core"), version: String::from("1.0"), expected_sha256: h1, signature_valid: true, payload: Some(p1.to_vec()) },
+            StagedPackageItem { name: String::from("ui"), version: String::from("1.0"), expected_sha256: h2, signature_valid: true, payload: Some(p2.to_vec()) },
+        ];
+        assert_eq!(tx.execute_transaction(true, &ok_batch), Ok(2));
+        assert_eq!(tx.installed_count(), 2);
+
+        let snap = tx.snapshot();
+
+        // 1. Offline / missing DNS aborts without modifying installed state.
+        assert_eq!(tx.execute_transaction(false, &ok_batch), Err((StageTxError::OfflineNoDns, Vec::new())));
+        assert_eq!(tx.snapshot(), snap);
+
+        // 2. Bad signature on 2nd package rolls back 1st staged package cleanly.
+        let p1_new = b"pkg-core-v2";
+        let h1_new = crate::crypto::sha256(p1_new);
+        let bad_sig_batch = vec![
+            StagedPackageItem { name: String::from("core"), version: String::from("2.0"), expected_sha256: h1_new, signature_valid: true, payload: Some(p1_new.to_vec()) },
+            StagedPackageItem { name: String::from("extra"), version: String::from("1.0"), expected_sha256: h2, signature_valid: false, payload: Some(p2.to_vec()) },
+        ];
+        let (err, rb) = tx.execute_transaction(true, &bad_sig_batch).unwrap_err();
+        assert_eq!(err, StageTxError::BadSignature);
+        assert_eq!(rb, vec![String::from("core")]);
+        assert_eq!(tx.snapshot(), snap);
+
+        // 3. Interrupted download on 2nd package rolls back 1st staged package cleanly.
+        let interrupted_batch = vec![
+            StagedPackageItem { name: String::from("core"), version: String::from("2.0"), expected_sha256: h1_new, signature_valid: true, payload: Some(p1_new.to_vec()) },
+            StagedPackageItem { name: String::from("extra"), version: String::from("1.0"), expected_sha256: h2, signature_valid: true, payload: None },
+        ];
+        let (err2, rb2) = tx.execute_transaction(true, &interrupted_batch).unwrap_err();
+        assert_eq!(err2, StageTxError::DownloadInterrupted);
+        assert_eq!(rb2, vec![String::from("core")]);
+        assert_eq!(tx.snapshot(), snap);
+
+        // 4. Hash mismatch rolls back cleanly.
+        let bad_hash_batch = vec![
+            StagedPackageItem { name: String::from("core"), version: String::from("2.0"), expected_sha256: h1_new, signature_valid: true, payload: Some(p1_new.to_vec()) },
+            StagedPackageItem { name: String::from("extra"), version: String::from("1.0"), expected_sha256: h2, signature_valid: true, payload: Some(b"tampered".to_vec()) },
+        ];
+        let (err3, rb3) = tx.execute_transaction(true, &bad_hash_batch).unwrap_err();
+        assert_eq!(err3, StageTxError::HashMismatch);
+        assert_eq!(rb3, vec![String::from("core")]);
+        assert_eq!(tx.snapshot(), snap);
+    }
+}
+
+// ============================================================================
+// HK-20-01: Transactional Multi-Package Staging & Atomic Rollback
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StageTxError {
+    EmptyTransaction,
+    OfflineNoDns,
+    DuplicatePackage,
+    BadSignature,
+    DownloadInterrupted,
+    HashMismatch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagedPackageItem {
+    pub name: String,
+    pub version: String,
+    pub expected_sha256: [u8; 32],
+    pub signature_valid: bool,
+    /// `None` represents an interrupted download / truncated stream.
+    pub payload: Option<Vec<u8>>,
+}
+
+/// Atomic multi-package staging engine with complete rollback on signature, hash, DNS, or download fault (`HK-20-01`).
+#[derive(Debug, Default, Clone)]
+pub struct TransactionalPkgStage {
+    installed: BTreeMap<String, (String, [u8; 32])>,
+}
+
+impl TransactionalPkgStage {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn installed_count(&self) -> usize { self.installed.len() }
+
+    pub fn snapshot(&self) -> BTreeMap<String, (String, [u8; 32])> { self.installed.clone() }
+
+    /// Atomically stage and verify every package in `batch`; on any failure, roll back all staged items
+    /// in reverse order and leave `installed` completely unchanged.
+    pub fn execute_transaction(
+        &mut self,
+        online_dns_ready: bool,
+        batch: &[StagedPackageItem],
+    ) -> Result<usize, (StageTxError, Vec<String>)> {
+        if batch.is_empty() {
+            return Err((StageTxError::EmptyTransaction, Vec::new()));
+        }
+        if !online_dns_ready {
+            return Err((StageTxError::OfflineNoDns, Vec::new()));
+        }
+        let mut staged: BTreeMap<String, (String, [u8; 32])> = BTreeMap::new();
+        let mut staged_order: Vec<String> = Vec::new();
+        for item in batch {
+            if staged.contains_key(&item.name) {
+                staged_order.reverse();
+                return Err((StageTxError::DuplicatePackage, staged_order));
+            }
+            if !item.signature_valid {
+                staged_order.reverse();
+                return Err((StageTxError::BadSignature, staged_order));
+            }
+            let Some(ref bytes) = item.payload else {
+                staged_order.reverse();
+                return Err((StageTxError::DownloadInterrupted, staged_order));
+            };
+            let actual = crate::crypto::sha256(bytes);
+            if !crate::crypto::ct_eq(&actual, &item.expected_sha256) {
+                staged_order.reverse();
+                return Err((StageTxError::HashMismatch, staged_order));
+            }
+            staged.insert(item.name.clone(), (item.version.clone(), actual));
+            staged_order.push(item.name.clone());
+        }
+        let count = staged.len();
+        for (name, val) in staged {
+            self.installed.insert(name, val);
+        }
+        Ok(count)
+    }
 }

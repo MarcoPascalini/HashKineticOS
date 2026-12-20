@@ -848,6 +848,91 @@ pub fn verify_offline_bundle_ready() -> Result<usize, &'static str> {
     Ok(count)
 }
 
+// ============================================================================
+// HKUX-04-19: App-Specific Shell Interop Capabilities & Generic Fallback
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ShellInteropAction {
+    TaskbarProgress,
+    Notifications,
+    JumpRecentList,
+    CustomIcon,
+    FileAssociations,
+    GenericWindowMenu,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShellInteropCaps {
+    pub abi: CompatAbi,
+    pub taskbar_progress: bool,
+    pub notifications: bool,
+    pub jump_recent_list: bool,
+    pub custom_icon: bool,
+    pub file_associations: bool,
+    pub uses_generic_fallback: bool,
+}
+
+impl ShellInteropCaps {
+    pub const fn for_abi(abi: CompatAbi) -> Self {
+        match abi {
+            CompatAbi::NativeHkos => Self {
+                abi,
+                taskbar_progress: true,
+                notifications: true,
+                jump_recent_list: true,
+                custom_icon: true,
+                file_associations: true,
+                uses_generic_fallback: false,
+            },
+            CompatAbi::Win64 | CompatAbi::Win32 | CompatAbi::LinuxElf64 | CompatAbi::LinuxElf32 => Self {
+                abi,
+                taskbar_progress: false,
+                notifications: true,
+                jump_recent_list: false,
+                custom_icon: true,
+                file_associations: true,
+                uses_generic_fallback: true,
+            },
+        }
+    }
+
+    /// Honest action capability check so inert/unsupported shell menu items are never shown.
+    pub const fn is_action_supported(&self, action: ShellInteropAction) -> bool {
+        match action {
+            ShellInteropAction::TaskbarProgress => self.taskbar_progress,
+            ShellInteropAction::Notifications => self.notifications,
+            ShellInteropAction::JumpRecentList => self.jump_recent_list,
+            ShellInteropAction::CustomIcon => self.custom_icon,
+            ShellInteropAction::FileAssociations => self.file_associations,
+            ShellInteropAction::GenericWindowMenu => true,
+        }
+    }
+
+    /// Filter requested shell actions to only those honestly supported by this app/ABI.
+    pub fn visible_menu_actions(&self, requested: &[ShellInteropAction]) -> Vec<ShellInteropAction> {
+        requested.iter().copied().filter(|&a| self.is_action_supported(a)).collect()
+    }
+}
+
+/// Per-app shell interop registry with automatic generic-shell fallback (`HKUX-04-19`).
+#[derive(Debug, Default, Clone)]
+pub struct ShellInteropRegistry {
+    overrides: alloc::collections::BTreeMap<alloc::string::String, ShellInteropCaps>,
+}
+
+impl ShellInteropRegistry {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn register_override(&mut self, app_id: &str, caps: ShellInteropCaps) {
+        self.overrides.insert(alloc::string::String::from(app_id), caps);
+    }
+
+    pub fn resolve(&self, app_id: &str, abi: CompatAbi) -> ShellInteropCaps {
+        self.overrides.get(app_id).copied().unwrap_or_else(|| ShellInteropCaps::for_abi(abi))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1099,5 +1184,45 @@ mod tests {
         let count = verify_offline_bundle_ready().expect("default FOSS bundle must be offline-ready");
         assert_eq!(count, default_initial_foss_bundle().len());
         assert_eq!(count, 8);
+    }
+
+    #[test]
+    fn hkux_04_19_shell_interop_caps_and_honest_menu_filtering() {
+        let mut reg = ShellInteropRegistry::new();
+        let all = [
+            ShellInteropAction::TaskbarProgress,
+            ShellInteropAction::Notifications,
+            ShellInteropAction::JumpRecentList,
+            ShellInteropAction::CustomIcon,
+            ShellInteropAction::FileAssociations,
+            ShellInteropAction::GenericWindowMenu,
+        ];
+
+        // Unknown Windows PE32 app falls back to generic shell capabilities without inert progress/jump items.
+        let pe = reg.resolve("unknown.win32.app", CompatAbi::Win32);
+        assert!(pe.uses_generic_fallback);
+        assert!(!pe.is_action_supported(ShellInteropAction::TaskbarProgress));
+        assert!(!pe.is_action_supported(ShellInteropAction::JumpRecentList));
+        assert!(pe.is_action_supported(ShellInteropAction::GenericWindowMenu));
+        let pe_menu = pe.visible_menu_actions(&all);
+        assert!(!pe_menu.contains(&ShellInteropAction::TaskbarProgress));
+        assert!(pe_menu.contains(&ShellInteropAction::Notifications));
+        assert!(pe_menu.contains(&ShellInteropAction::GenericWindowMenu));
+
+        // Linux ELF32 app uses generic fallback without inert jump lists.
+        let elf32 = reg.resolve("legacy.elf32", CompatAbi::LinuxElf32);
+        assert!(elf32.uses_generic_fallback);
+        assert!(!elf32.is_action_supported(ShellInteropAction::JumpRecentList));
+
+        // Native app supports full shell interop.
+        let nat = reg.resolve("hkos.explorer", CompatAbi::NativeHkos);
+        assert!(!nat.uses_generic_fallback);
+        assert_eq!(nat.visible_menu_actions(&all).len(), all.len());
+
+        // App-specific override enables taskbar progress for a qualified Win64 app.
+        let mut custom = ShellInteropCaps::for_abi(CompatAbi::Win64);
+        custom.taskbar_progress = true;
+        reg.register_override("qualified.archiver", custom);
+        assert!(reg.resolve("qualified.archiver", CompatAbi::Win64).is_action_supported(ShellInteropAction::TaskbarProgress));
     }
 }
