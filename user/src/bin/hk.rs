@@ -550,4 +550,3 @@ fn driver(args:&[&str])->Result<(),String>{
  println!("HKOS_DRIVER_STAGED {} version={} bytes={} rollback={} active=no",name,selected.version,selected.image.len(),store.rolled);
  Ok(())
 }
-

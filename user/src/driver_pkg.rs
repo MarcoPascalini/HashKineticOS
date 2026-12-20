@@ -209,3 +209,79 @@ impl<'a> Store<'a> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+    fn pair() -> (SigningKey, [u8; 32]) {
+        let key = SigningKey::from_bytes(&[11; 32]);
+        let pk = key.verifying_key().to_bytes();
+        (key, pk)
+    }
+    fn package(v: u64) -> Vec<u8> {
+        let mut b = alloc::format!("HKDRV1 sample.sys {v}\n").into_bytes();
+        let mut img = [0u8; 320];
+        img[..2].copy_from_slice(b"MZ");
+        img[60] = 64;
+        let p = &mut img[64..];
+        p[..4].copy_from_slice(b"PE\0\0");
+        p[4..6].copy_from_slice(&0x8664u16.to_le_bytes());
+        p[6] = 1;
+        p[20] = 112;
+        p[24..26].copy_from_slice(&0x20bu16.to_le_bytes());
+        p[40] = 1;
+        p[92] = 1;
+        b.extend_from_slice(&img);
+        b.extend_from_slice(&pair().0.sign(&b).to_bytes());
+        b
+    }
+    #[test]
+    fn archive_integrity() {
+        let (_, k) = pair();
+        let mut b = package(1);
+        assert!(verify(&b, &k).is_ok());
+        assert!(verify(&b, &[0; 32]).is_err());
+        b[20] ^= 1;
+        assert!(verify(&b, &k).is_err());
+        for bad in [
+            "../bad.sys",
+            "bad.sys/",
+            "x.ko.sys",
+            "c:\\bad.sys",
+            "X.ko",
+            "x.exe",
+            "a b.ko",
+        ] {
+            assert!(!valid(bad));
+        }
+    }
+    #[test]
+    fn durable_selection() {
+        let (_, k) = pair();
+        let a = package(1);
+        let b = package(2);
+        let c = package(3);
+        let first = Store::update(None, &a, &k).unwrap();
+        let mut second = Store::update(Some(&first), &b, &k).unwrap();
+        second.rollback().unwrap();
+        let bytes = second.encode();
+        let old = Store::parse(&bytes, "sample.sys", &k).unwrap();
+        assert_eq!(old.selected(), &a);
+        assert!(Store::update(Some(&old), &b, &k).is_err());
+        assert_eq!(Store::update(Some(&old), &c, &k).unwrap().previous, &a);
+        assert!(Store::parse(&bytes, "another.sys", &k).is_err());
+        assert!(Store::parse(&bytes[..bytes.len() - 1], "sample.sys", &k).is_err());
+    }
+    #[test]
+    fn malformed_images() {
+        for n in 0..256 {
+            let mut b = alloc::vec![0xff;n];
+            if n > 2 {
+                b[..2].copy_from_slice(b"MZ");
+            }
+            assert!(!image_ok("x.sys", &b));
+            assert!(!image_ok("x.ko", &b));
+        }
+    }
+}

@@ -19,9 +19,14 @@ const BOOT_AUTOFORMAT_MAX_SECTORS: u64 = 524_288;
 static SAVED: AtomicU64 = AtomicU64::new(0);
 pub static STATUS: SpinLock<String> = SpinLock::new(String::new());
 const ROOTS: [&str; 2] = ["/home", "/trash"];
-// Only the repository index is persisted here. Installed-package status must
+// Persist the index and self-contained signed driver archives. Package status must
 // not outlive its payload, and transient locks must never survive reboot.
 const PACKAGE_INDEX: &str = "/var/lib/hk/Packages";
+fn driver_record(path:&str)->bool {
+    let Some(name)=path.strip_prefix("/var/lib/hk/driver-").and_then(|n|n.strip_suffix(".hds")) else{return false};
+    let Some(stem)=name.strip_suffix(".sys").or_else(||name.strip_suffix(".ko")) else{return false};
+    !stem.is_empty() && stem.len()<=48 && stem.bytes().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||matches!(c,b'-'|b'_'))
+}
 fn package_parents() -> bool {
     for path in ["/var", "/var/lib", "/var/lib/hk"] {
         if crate::fs::lookup(path).is_err() && crate::fs::mkdir_as(path, 0, 0).is_err() { return false; }
@@ -220,7 +225,7 @@ pub fn init() {
         let mut items = Vec::new();
         let r = FS.lock().as_mut().map(|fs| fs.walk_meta(hkfs2::ROOT, "", &mut items));
         if let Some(Err(e)) = r { crate::kprintln!("HKOS_FS_WALK_ERROR {:?}", e); }
-        items.retain(|(path, _, _, _)| disk_safety::persistent_path(path) || path == PACKAGE_INDEX);
+        items.retain(|(path, _, _, _)| disk_safety::persistent_path(path) || path == PACKAGE_INDEX || driver_record(path));
         let mut synced = SYNCED.lock();
         // A newly mounted volume needs its own snapshot; stale paths from a prior
         // mount must not suppress or redirect writes on this one.
@@ -228,7 +233,8 @@ pub fn init() {
         let mut links = Vec::new();
         for (path, kind, ino, size) in items {
             let dir = kind == hkfs2::KIND_DIR;
-            if path == PACKAGE_INDEX {
+            if path == PACKAGE_INDEX || driver_record(&path) {
+                if driver_record(&path) && size > (32 << 20) + 9 { continue; }
                 let meta = FS.lock().as_mut().and_then(|fs| fs.inode(ino).ok());
                 if kind != hkfs2::KIND_FILE || !meta.is_some_and(|m| m.uid == 0 && m.mode & (crate::fs::MODE_HARDLINK | crate::fs::MODE_SYMLINK | 0o022) == 0) || !package_parents() {
                     crate::kprintln!("HKOS_PACKAGE_INDEX_RESTORE_REFUSED"); continue;
@@ -283,6 +289,20 @@ pub fn sync() -> Result<u64, &'static str> {
         if node.is_dir() || *node.mode.lock() & crate::fs::MODE_SYMLINK != 0 || crate::fs::nlink(&node) > 1 { return Err("unsafe package index"); }
         items.push(crate::fs::UserEntry { is_dir: false, path: String::from(PACKAGE_INDEX), node });
     }
+    // Keep only published driver containers. Neither lock files nor staging
+    // names may reappear after reboot. hk verifies both signatures on read.
+    if crate::fs::lookup("/var/lib/hk").is_ok() {
+        let entries = crate::fs::list("/var/lib/hk").map_err(|_| "invalid package directory")?;
+        for (name,_,_) in entries {
+            let path=format!("/var/lib/hk/{}",name);
+            if !driver_record(&path) { continue; }
+            let node=crate::fs::lookup(&path).map_err(|_| "driver record changed during sync")?;
+            if !package_parents() || node.is_dir() || node.uid != 0 || node.size() > (32<<20)+9 ||
+                *node.mode.lock() & (crate::fs::MODE_SYMLINK | crate::fs::MODE_HARDLINK | 0o022) != 0 ||
+                crate::fs::nlink(&node)!=1 {return Err("unsafe driver record");}
+            items.push(crate::fs::UserEntry{is_dir:false,path,node});
+        }
+    }
     let mut synced = SYNCED.lock();
     let mut pending = synced.clone();
     let mut backings = Vec::new();
@@ -310,7 +330,7 @@ pub fn sync() -> Result<u64, &'static str> {
     let mut g = FS.lock(); let fs = g.as_mut().ok_or("no volume")?;
     // Finish retained intent from a previous failed commit before staging changes.
     fs.commit().map_err(|e| { crate::kprintln!("HKOS_FS_COMMIT_RETRY {:?}", e); persist_error(e) })?;
-    if current.contains_key(PACKAGE_INDEX) && !synced.contains_key(PACKAGE_INDEX) {
+    if current.keys().any(|k| (k == PACKAGE_INDEX || driver_record(k)) && !synced.contains_key(k)) {
         for path in ["/var", "/var/lib", "/var/lib/hk"] {
             fs.edit(|fs| {
                 match fs.lookup(path) {
