@@ -51,6 +51,8 @@ for ($i = 1; $i -le $Runs; $i++) {
     $ok = $false
     $res = 'unknown'
     $ppmOut = Join-Path $shotDir "run-$i-desktop.ppm"
+    $tmpPpm = Join-Path $env:TEMP "hkos-repro-$Profile-$i.ppm"
+    if (Test-Path -LiteralPath $tmpPpm) { Remove-Item -LiteralPath $tmpPpm -Force }
     $p = Start-Process -FilePath $script:Qemu -ArgumentList $qemuArgs -WindowStyle Hidden -PassThru
     try {
         $deadline = (Get-Date).AddSeconds(220)
@@ -68,8 +70,11 @@ for ($i = 1; $i -le $Runs; $i++) {
                 $desktopS = [math]::Round(((Get-Date) - $t0).TotalSeconds, 2)
                 if ($log -match 'HKOS_DESKTOP_READY (\d+x\d+)') { $res = $Matches[1] }
                 Start-Sleep -Seconds 4
-                Invoke-HkosMonitor $port @("screendump `"$($ppmOut.Replace('\','/'))`"")
+                Invoke-HkosMonitor $port @("screendump `"$($tmpPpm.Replace('\','/'))`"")
                 Start-Sleep -Seconds 2
+                if (Test-Path -LiteralPath $tmpPpm) {
+                    Move-Item -LiteralPath $tmpPpm -Destination $ppmOut -Force
+                }
                 $ok = $true
                 break
             }
