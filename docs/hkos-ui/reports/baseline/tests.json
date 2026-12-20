@@ -1,0 +1,285 @@
+{
+  "schema_version": 1,
+  "ticket_ids": ["HKUX-01-01.03", "HKUX-09-01", "HKUX-09-03"],
+  "captured_utc": "2026-12-19T21:03:00Z",
+  "baseline_commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+  "build_id": "cc1f4704a3472bc3d5302ed5019269aa",
+  "host_unit_and_regression_suites": [
+    {
+      "name": "boot-abi",
+      "command": "cargo test --manifest-path boot-abi/Cargo.toml --locked",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 3081,
+      "passed": 12,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "kernel-lib",
+      "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 277301,
+      "test_exec_s": 68.46,
+      "passed": 746,
+      "failed": 0,
+      "ignored": 2,
+      "ignored_tests": [
+        "linuxfs::linux_image_tests::linux_generated_images (requires HKOS_LINUX_IMAGE_DIR)",
+        "ntfs_validate::image_tests::real_ntfs_metadata_hibernation_dirty_damage_and_every_io_failure_are_safe (requires trusted NTFS reference tools)"
+      ]
+    },
+    {
+      "name": "kernel-regressions",
+      "command": "cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked -- --test-threads=1",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 120854,
+      "test_exec_s": 0.39,
+      "passed": 18,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "gc",
+      "command": "cargo test --manifest-path gc/Cargo.toml --locked",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 3729,
+      "test_exec_s": 0.02,
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0
+    }
+  ],
+  "python_and_static_checks": [
+    {
+      "name": "test-screenshot.py",
+      "command": "python scripts/test-screenshot.py",
+      "exit_code": 0,
+      "status": "passed",
+      "passed": 5,
+      "failed": 0
+    },
+    {
+      "name": "check-shell-overlay.py",
+      "command": "python scripts/check-shell-overlay.py",
+      "exit_code": 0,
+      "status": "passed",
+      "notes": "Static check only: 16 module paths and terminal self-test discovery markers."
+    },
+    {
+      "name": "hkux-state.py",
+      "command": "python scripts/hkux-state.py",
+      "exit_code": 0,
+      "status": "passed",
+      "notes": "next_ready_tickets=[\"HKUX-01-01\"]"
+    }
+  ],
+  "qemu_acceptance_and_compatibility_suites": [
+    {
+      "name": "test-boot",
+      "command": ".\\test-boot.ps1 -NoBuild",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 134613,
+      "details": "PASS: desktop screenshot 1280x800; PASS: boot-512-4 (uptime_ms=5031); PASS: boot-nohpet (uptime_ms=4809)."
+    },
+    {
+      "name": "test-boot-release",
+      "command": ".\\test-boot.ps1 -NoBuild -Profile release",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 108193,
+      "details": "PASS: desktop screenshot 1280x800; PASS: boot-512-4 (release build_id c013f69774d4297a6adbf3ab4f75c938, uptime_ms=4028, Shell 5026 ms, buddy 397 MiB); PASS: boot-nohpet (uptime_ms=3621)."
+    },
+    {
+      "name": "test-userspace",
+      "command": ".\\test-userspace.ps1 -NoBuild",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 82665,
+      "details": "All 14 userspace acceptance commands passed (hello, threads 8, m102, ipc, forktest, memtest, m103, m104, gctest, fuzz 20000, crash -11, echo/cat, ps)."
+    },
+    {
+      "name": "test-hkux",
+      "command": ".\\scripts\\test-hkux.ps1 -NoBuild",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 196962,
+      "details": "18/18 frame assertions passed at 1280x800 (login, desktop, Start menu, focus move, Daylight/High-Contrast/back F6 cycling, Settings launch, 4 scale labels dark-ink check, menu reopen/Escape close). Visual inspection noted Recycle Bin overlapping bottom-right Notifications widget card and dark widgets/taskbar persisting in Daylight theme."
+    },
+    {
+      "name": "test-dotnet-host",
+      "command": ".\\scripts\\test-dotnet-host.ps1",
+      "exit_code": 0,
+      "status": "passed_diagnostic",
+      "duration_ms": 65670,
+      "details": "Diagnostic probe staged host dotnet.exe + hostfxr 10.0.16 (no managed runtime). Observed honest stop: HKOS_WIN_UNIMPLEMENTED pid=4 api-ms-win-crt-convert-l1-1-0.dll!wcstoul, exit code 3221225785 (0xC0000139)."
+    },
+    {
+      "name": "test-compatibility-windows",
+      "command": ".\\scripts\\test-compatibility-windows.ps1",
+      "exit_code": 1,
+      "status": "failed_stale_negative_assertion",
+      "duration_ms": 329145,
+      "details": "All 16/16 commands ran and passed (Alpine static & musl BusyBox, env execve, CaseWin/relative/hkwin 8/8 WIN OK, hkcrt 23/23 CRT OK, hkmsg.exe exited code=0). Timed out waiting for stale marker 'HKOS_WIN_UNIMPLEMENTED.*user32\\.dll!TrackPopupMenu' because TrackPopupMenu is now implemented and hkmsg.exe succeeded."
+    },
+    {
+      "name": "test-compat-e2e",
+      "command": ".\\test-compat-e2e.ps1 -NoBuild",
+      "exit_code": 1,
+      "status": "failed_ps51_quoting_bug",
+      "duration_ms": 2072,
+      "details": "Failed generating FAT32 disk image before QEMU boot: Windows PowerShell 5.1 strips double quotes when passing multiline $py to '& python -c $py $disk' (SyntaxError at line 4)."
+    },
+    {
+      "name": "test-real-apps (-WindowsStages and -LinuxOnly)",
+      "command": ".\\test-real-apps.ps1 -NoBuild -WindowsStages; .\\test-real-apps.ps1 -NoBuild -LinuxOnly",
+      "exit_code": 1,
+      "status": "failed_ps51_quoting_bug",
+      "duration_ms": 6285,
+      "details": "All required staged binaries exist in build/real-app-fixtures/ and host csc.exe/rustc compiled probes, but script failed at line 166 ('& python -c $py $disk $manifestJson') due to Windows PowerShell 5.1 stripping double quotes in native args ('struct.pack_into(<BBBBBBBBII, ...)')."
+    },
+    {
+      "name": "test-pointer-performance",
+      "command": ".\\scripts\\test-pointer-performance.ps1 -Accelerator tcg",
+      "exit_code": 1,
+      "status": "failed_perf_gate",
+      "duration_ms": 481417,
+      "details": "Built gfx-perf-test kernel and booted QEMU TCG (1024 MiB / 2 vCPU, uptime_ms=4752), but blank-area motion recorded 0 cursor-only frames and 2 full frames (expected pointer >= 10, full <= 5). Debug build restored in finally block."
+    }
+  ],
+  "reference_screenshots": [
+    {
+      "file": "docs/hkos-ui/reports/baseline/screenshots/boot-512-4-desktop.png",
+      "source": "build/boot-512-4.ppm",
+      "resolution": "1280x800",
+      "sha256": "5c24d8f042fe937fb5334699217c31e59240d47dadaa22b492b3591209692020",
+      "shows": "Kinetic Glass Midnight desktop (512 MiB / 4 vCPU)"
+    },
+    {
+      "file": "docs/hkos-ui/reports/baseline/screenshots/hkux-login.png",
+      "source": "build/hkux-debug-login.ppm",
+      "resolution": "1280x800",
+      "sha256": "fb49a179d3919d373a0fee0f55a0cfca8218d6202cb58ac900b2f3ff25b48439",
+      "shows": "Blurred aurora live-session login screen"
+    },
+    {
+      "file": "docs/hkos-ui/reports/baseline/screenshots/hkux-desktop.png",
+      "source": "build/hkux-debug-desktop.ppm",
+      "resolution": "1280x800",
+      "sha256": "063e5de87c3ea1b8f2a9e48869fadc2948d26bd37864e6699e92546dc6ac6e83",
+      "shows": "Kinetic Glass Midnight desktop (2048 MiB / 2 vCPU)"
+    },
+    {
+      "file": "docs/hkos-ui/reports/baseline/screenshots/hkux-start-menu.png",
+      "source": "build/hkux-debug-menu.ppm",
+      "resolution": "1280x800",
+      "sha256": "fffb1e05d9d80c269042b078ba47ad2083a04fd7740f7622756dbaaf753ad9c7",
+      "shows": "Midnight Start menu with Files tile focused"
+    },
+    {
+      "file": "docs/hkos-ui/reports/baseline/screenshots/hkux-daylight.png",
+      "source": "build/hkux-debug-daylight.ppm",
+      "resolution": "1280x800",
+      "sha256": "380c62aad2fbc4f6193a9ee43ab08fba6e8d487d20e0af451b71e062f6975ca0",
+      "shows": "Daylight light theme Start menu (Documents focused)"
+    },
+    {
+      "file": "docs/hkos-ui/reports/baseline/screenshots/hkux-high-contrast.png",
+      "source": "build/hkux-debug-contrast.ppm",
+      "resolution": "1280x800",
+      "sha256": "2cb3a46b7c702f10a5c7185e252f706f75c4cea3b75b62c0ba0d3d79d14f544f",
+      "shows": "High Contrast theme Start menu"
+    },
+    {
+      "file": "docs/hkos-ui/reports/baseline/screenshots/hkux-settings.png",
+      "source": "build/hkux-debug-settings.ppm",
+      "resolution": "1280x800",
+      "sha256": "24d303dbbb7109177086db606d55c9d203593e12ae465a01ec1a57029624752e",
+      "shows": "Daylight Settings Appearance & Themes window"
+    },
+    {
+      "file": "docs/hkos-ui/reports/baseline/screenshots/boot-512-4-release-desktop.png",
+      "source": "build/boot-512-4.ppm (release profile)",
+      "resolution": "1280x800",
+      "sha256": "bd0e9848c01c0b7e414a702f39ed5276c9bda772f7ea0650539df9a8d3276d99",
+      "shows": "Release-profile Kinetic Glass Midnight desktop (512 MiB / 4 vCPU)"
+    }
+  ],
+  "fixture_inventory_hkux_09_03": {
+    "windows_pe32plus_x64": {
+      "status": "present_local_and_tracked",
+      "tracked_in_repo": [
+        "kernel/tests-fixtures/windows/hkwin.exe (CUI, 7168 B)",
+        "kernel/tests-fixtures/windows/hkcrt.exe (CUI, 7680 B)",
+        "kernel/tests-fixtures/windows/hkmsg.exe (CUI, 2048 B)",
+        "kernel/tests-fixtures/windows/hkgui.exe (GUI, 5632 B)"
+      ],
+      "buildable_from_repo_sources": [
+        "tools/menu_probe.rs -> build/real-app-fixtures/menu.exe (CUI, 9728 B)",
+        "tools/dx11_probe.rs -> build/real-app-fixtures/dxcheck.exe (CUI, 11776 B)",
+        "test-compat-e2e.ps1 synthetic WIN64.EXE (blocked on PS 5.1 python -c quoting)"
+      ],
+      "untracked_local_third_party_not_for_patch": [
+        "build/real-app-fixtures/rar_ext/Rar.exe (CUI, 813864 B)",
+        "build/real-app-fixtures/rar_ext/UnRAR.exe (CUI, 550696 B)",
+        "build/real-app-fixtures/rar_ext/WinRAR.exe (GUI, 3096360 B)",
+        "build/real-app-fixtures/winrar-x64-730.exe (GUI, 3742592 B)",
+        "build/real-app-fixtures/tc_ext/TOTALCMD64.EXE (GUI, 10704608 B)",
+        "build/real-app-fixtures/tcmd115801x64.exe (GUI, 7474440 B)"
+      ]
+    },
+    "windows_pe32_wow64_x86": {
+      "status": "partial_console_only_missing_gui",
+      "available": [
+        "test-compat-e2e.ps1 synthetic minimal PE32 i386 console WriteFile probe (blocked on PS 5.1 python -c quoting)"
+      ],
+      "missing": [
+        "Real 32-bit PE32/WOW64 HWND/GDI GUI fixture (menus, modal dialog, clipboard, DPI-unaware scaling)"
+      ]
+    },
+    "windows_dotnet_and_directx": {
+      "status": "present_buildable_and_staged",
+      "available": [
+        "tools/SumSquares.cs -> build/real-app-fixtures/SumSquares.exe (CLR x64 CUI)",
+        "tools/ByteScan.cs -> build/real-app-fixtures/bytescan.exe (CLR x64 CUI)",
+        "tools/RuntimeProbe.cs -> build/real-app-fixtures/classic.exe & modern.exe (CLR x64 CUI, .NET Fx 4 & .NET 8 SDK present on host)",
+        "tools/DialogProbe.cs -> build/real-app-fixtures/dialog.exe (CLR x64 GUI, WinForms & WPF buildable via host .NET Fx 4 csc.exe)",
+        "tools/dx11_probe.rs & build/real-app-fixtures/RealDx11Demo.exe (PE32+ x64 DirectX 11 probe)",
+        "Host dotnet.exe + hostfxr 10.0.16 diagnostic probe (scripts/test-dotnet-host.ps1)"
+      ],
+      "gaps": [
+        "test-real-apps.ps1 blocked on PS 5.1 python -c quoting; no visual screenshot assertions on -Forms/-Wpf/DX11 output; dotnet.exe stops on missing api-ms-win-crt-convert-l1-1-0.dll!wcstoul."
+      ]
+    },
+    "linux_elf64_x86_64": {
+      "status": "cli_present_gui_missing",
+      "available": [
+        "target/compatibility-tests/{busybox-static.apk,busybox-dynamic.apk,musl.apk} (hash-pinned Alpine static + musl dynamic ELF64 CLI)",
+        "build/real-app-fixtures/{busybox,hello.elf,ld-linux-x86-64.so.2,libc.so.6} (Debian/glibc static + dynamic ELF64 CLI)",
+        "test-compat-e2e.ps1 synthetic LIN64.ELF"
+      ],
+      "missing": [
+        "Linux graphical ELF64 fixtures (X11/Wayland, GTK, Qt, OpenGL/EGL/Vulkan)"
+      ]
+    },
+    "linux_elf32_i386_and_x32": {
+      "status": "missing",
+      "available": [],
+      "missing": [
+        "Linux ELF32 i386 CLI/GUI fixture",
+        "Linux ELF x32 CLI/GUI fixture"
+      ]
+    },
+    "mixed_desktop_multi_abi": {
+      "status": "missing",
+      "available": [],
+      "missing": [
+        "Simultaneous Native + PE + ELF graphical window harness (focus, z-order, taskbar grouping, clipboard, drag/drop, monitor move)"
+      ]
+    }
+  }
+}

@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "ticket_id": "HKUX-09-07",
+  "captured_utc": "2026-12-19T23:45:00Z",
+  "baseline_commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+  "scope": "M01-M08 security boundaries, authorization policies, and fault-injection review",
+  "overall_status": "findings_open_pending_fixes_and_wave2_qemu",
+  "modules_audited": [
+    {
+      "module": "kernel/src/pure/authorization.rs",
+      "rev": "worktree",
+      "boundary": "Shared UID/root/process/home/.hkos authorization policy",
+      "status": "finding_high",
+      "finding_ids": ["SEC-01"]
+    },
+    {
+      "module": "kernel/src/pure/ui_service.rs",
+      "rev": "worktree",
+      "boundary": "Typed async UI action broker (lock screen, capabilities, root-only, cross-user, /home/.hkos)",
+      "prod_lines": 519,
+      "security_unit_tests": 4,
+      "unsafe_blocks": "PureLock<T> Send/Sync impls (Acquire/Release spinlock; T: Send)",
+      "status": "pass_with_upstream_dep_SEC01",
+      "finding_ids": ["SEC-01"]
+    },
+    {
+      "module": "kernel/src/pure/appearance.rs",
+      "rev": "worktree",
+      "boundary": "Versioned per-user profile persistence, FNV-1a checksum, atomic temp-sync-rename-sync, corrupt fallback",
+      "prod_lines": 291,
+      "security_unit_tests": 6,
+      "unsafe_blocks": 0,
+      "status": "pass",
+      "finding_ids": []
+    },
+    {
+      "module": "kernel/src/pure/compositor.rs",
+      "rev": "85e93c490b9767d3e8fa35de43580508b92e9583",
+      "boundary": "Surface dimension/stride overflow, 64 MiB cap, per-app quotas, protected-capture zero-pixel scrub, unhealthy client disconnect",
+      "prod_lines": 1992,
+      "security_unit_tests": 6,
+      "checked_math_ops": 75,
+      "unsafe_blocks": 0,
+      "status": "pass",
+      "finding_ids": []
+    },
+    {
+      "module": "kernel/src/pure/wm_registry.rs",
+      "rev": "faa0d7c339ba32e26dffc0d87a76bbefdb126437",
+      "boundary": "Stale generation/PID-reuse rejection, modal isolation, capture release on crash, anti-focus-steal, emergency global shortcuts",
+      "prod_lines": 1658,
+      "security_unit_tests": 7,
+      "checked_math_ops": 29,
+      "unsafe_blocks": 0,
+      "status": "pass",
+      "finding_ids": []
+    },
+    {
+      "module": "kernel/src/pure/clipboard.rs",
+      "rev": "faa0d7c339ba32e26dffc0d87a76bbefdb126437",
+      "boundary": "Session isolation, DoS payload caps, URI/path traversal validation, sensitive/password exclusion, owner-exit cleanup",
+      "prod_lines": 1068,
+      "security_unit_tests": 6,
+      "unsafe_blocks": 0,
+      "status": "finding_medium",
+      "finding_ids": ["SEC-02"]
+    },
+    {
+      "module": "kernel/src/pure/namespace.rs",
+      "rev": "f1109e0a13e9a1a2a00be5cbdfbc8fd6015c712d",
+      "boundary": "Symlink ELOOP (depth 16), DOS reserved names, UNC honesty, cross-user & /home/.hkos denial, pre-commit metadata loss warnings",
+      "prod_lines": 1148,
+      "security_unit_tests": 6,
+      "unsafe_blocks": 0,
+      "status": "pass_with_upstream_dep_SEC01",
+      "finding_ids": ["SEC-01"]
+    },
+    {
+      "module": "kernel/src/pure/transfer_mgr.rs",
+      "rev": "f1109e0a13e9a1a2a00be5cbdfbc8fd6015c712d",
+      "boundary": "Cross-volume staged SHA-256 + ct_eq verification, fault rollback preserving source, per-user Recycle/Audit isolation, irreversible permanent delete",
+      "prod_lines": 1358,
+      "security_unit_tests": 4,
+      "unsafe_blocks": 0,
+      "status": "pass",
+      "finding_ids": []
+    },
+    {
+      "module": "kernel/src/pure/accessibility.rs",
+      "rev": "bcd904e57d72ca8aeaa3134bfdc9dc672b3aa448",
+      "boundary": "Password/protected value redaction, live-region sensitive denial, screen reader muting, voice dictation vs authorized action separation",
+      "prod_lines": 1636,
+      "security_unit_tests": 5,
+      "unsafe_blocks": 0,
+      "status": "pass",
+      "finding_ids": []
+    },
+    {
+      "module": "kernel/src/pure/smart_index.rs",
+      "rev": "3895bfb86bc9ce4b6c83528a98009e55cc894037",
+      "boundary": "Opt-in-only local indexing, permission-revocation pruning, cross-user clipboard history denial, non-destructive dedup, protected window recall exclusion",
+      "prod_lines": 1235,
+      "security_unit_tests": 4,
+      "unsafe_blocks": 0,
+      "status": "pass",
+      "finding_ids": []
+    },
+    {
+      "module": "kernel/src/pure/spatial_desk.rs",
+      "rev": "3895bfb86bc9ce4b6c83528a98009e55cc894037",
+      "boundary": "Default-off ExperimentalFlags gating, protected portal capture denial, source-close portal invalidation",
+      "prod_lines": 898,
+      "security_unit_tests": 4,
+      "unsafe_blocks": 0,
+      "status": "pass",
+      "finding_ids": []
+    }
+  ],
+  "findings": [
+    {
+      "id": "SEC-01",
+      "severity": "high",
+      "blocks_enablement": true,
+      "file": "kernel/src/pure/authorization.rs",
+      "lines": "14-24",
+      "callers_affected": [
+        "kernel/src/pure/ui_service.rs:223",
+        "kernel/src/pure/namespace.rs:1079"
+      ],
+      "title": "Non-canonical path and backslash bypass in authorization::home_path_access for /home/.hkos",
+      "description": "home_path_access splits only on '/' and checks literal trimmed == '/home/.hkos' || starts_with('/home/.hkos/'). Paths containing double slashes ('//home/.hkos/login', '/home//.hkos/login'), dot segments ('/home/./.hkos/login'), or Windows backslashes ('\\home\\.hkos\\login', 'C:\\home\\alice\\..\\.hkos\\login') bypass both the '..' traversal check and the root-only '/home/.hkos' guard when owner_uid is None (as invoked by ui_service::authorize).",
+      "remediation": "Normalize '\\\\' to '/', strip optional leading 'X:' drive prefix, reject any '..' segment after slash normalization, drop empty and '.' segments into canonical segments, and enforce caller_uid == 0 whenever canonical segments match ['home', '.hkos', ..]. Add unit tests covering all 5 bypass variants."
+    },
+    {
+      "id": "SEC-02",
+      "severity": "medium",
+      "blocks_enablement": false,
+      "file": "kernel/src/pure/clipboard.rs",
+      "lines": "241-249, 255-310",
+      "title": "Trailing-space DOS reserved name bypass and missing /home/.hkos drop-path guard in clipboard.rs",
+      "description": "is_windows_reserved_name uses segment.split('.').next() without trimming trailing spaces/dots (unlike namespace.rs:283), allowing 'CON ' or 'NUL .txt' through validate_drop_path. Additionally, validate_drop_path does not deny '/home/.hkos' or '/C:/home/.hkos' drop paths for non-root callers, relying solely on downstream VFS checks.",
+      "remediation": "Trim trailing [' ', '.'] on both the segment and stem in is_windows_reserved_name (matching namespace.rs:283), and reject canonical '/home/.hkos' segments for non-root clipboard/DnD offers as defense-in-depth."
+    },
+    {
+      "id": "SEC-03",
+      "severity": "medium",
+      "blocks_enablement": true,
+      "file": "test-security.ps1 / test-storage.ps1",
+      "lines": "runtime",
+      "title": "Wave 2 live QEMU security and storage fault-injection gates not yet run on merged kernel",
+      "description": "52 pure unit/fault tests pass on host, but live QEMU test-security.ps1 and test-storage.ps1 must run after Wave 2 merges and builds to verify ASLR/W^X/degraded-entropy/storage-safety regressions and SEC-01/SEC-02 fixes.",
+      "remediation": "Run test-security.ps1 -NoBuild and test-storage.ps1 -NoBuild after Wave 2 integration build completes (held until Wave 2 build finishes to avoid build/ contention)."
+    }
+  ],
+  "qemu_security_gates": {
+    "test_security_ps1": "pending_wave2_build",
+    "test_storage_ps1": "pending_wave2_build"
+  }
+}

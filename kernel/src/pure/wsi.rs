@@ -7,6 +7,8 @@ extern crate alloc;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
+use crate::compositor::{HdrSupport, PixelFormat, MAX_SURFACE_BYTES};
+
 /// Maximum number of images permitted in a single swapchain.
 pub const MAX_SWAPCHAIN_IMAGES: u32 = 8;
 /// Maximum number of damage rectangles retained per presentation.
@@ -65,6 +67,45 @@ pub struct SwapchainImage {
     pub generation: u64,
 }
 
+/// Surface lifecycle state for WSI swapchain integration (HKUX-02-14/15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WsiSurfaceLifecycle {
+    Active,
+    OutOfDate,
+    Destroyed,
+}
+
+/// Negotiated pixel format, stride, HDR, and protection contract for a swapchain (HKUX-02-14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SwapchainFormatContract {
+    pub format: PixelFormat,
+    pub stride_bytes: u32,
+    pub hdr: HdrSupport,
+    pub protected: bool,
+    pub flip_y: bool,
+}
+
+impl SwapchainFormatContract {
+    /// Validate stride alignment, overflow, 64 MiB per-surface cap, and honest HDR support.
+    pub fn validate(&self, width: u32, height: u32) -> Result<u64, WsiError> {
+        if !matches!(self.hdr, HdrSupport::Unsupported) {
+            return Err(WsiError::UnsupportedHdr);
+        }
+        let bytes = self
+            .format
+            .validate_stride(width, height, self.stride_bytes)
+            .map_err(|e| match e {
+                crate::compositor::CompositorError::Overflow => WsiError::Overflow,
+                crate::compositor::CompositorError::InvalidStride => WsiError::InvalidStride,
+                _ => WsiError::InvalidConfig,
+            })?;
+        if bytes > MAX_SURFACE_BYTES {
+            return Err(WsiError::SurfaceTooLarge);
+        }
+        Ok(bytes)
+    }
+}
+
 /// Errors returned by WSI swapchain operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WsiError {
@@ -76,6 +117,10 @@ pub enum WsiError {
     InvalidDamageRect,
     TooManyDamageRects,
     Overflow,
+    InvalidStride,
+    SurfaceTooLarge,
+    UnsupportedHdr,
+    SurfaceDestroyed,
 }
 
 /// Outcome of a `queue_present` call.
@@ -98,6 +143,8 @@ pub struct WsiSwapchain {
     vsync_counter: u64,
     generation: u64,
     out_of_date: bool,
+    destroyed: bool,
+    format_contract: Option<SwapchainFormatContract>,
     last_damage: Vec<DamageRect>,
 }
 
@@ -115,6 +162,8 @@ impl WsiSwapchain {
             vsync_counter: 0,
             generation: 1,
             out_of_date: false,
+            destroyed: false,
+            format_contract: None,
             last_damage: Vec::new(),
         })
     }
@@ -168,6 +217,9 @@ impl WsiSwapchain {
 
     /// Acquire the next available swapchain image index in round-robin order.
     pub fn acquire_next_image(&mut self) -> Result<u32, WsiError> {
+        if self.destroyed {
+            return Err(WsiError::SurfaceDestroyed);
+        }
         if self.out_of_date {
             return Err(WsiError::OutOfDate);
         }
@@ -189,6 +241,9 @@ impl WsiSwapchain {
         image_index: u32,
         damage: &[DamageRect],
     ) -> Result<PresentResult, WsiError> {
+        if self.destroyed {
+            return Err(WsiError::SurfaceDestroyed);
+        }
         if self.out_of_date {
             return Err(WsiError::OutOfDate);
         }
@@ -255,6 +310,9 @@ impl WsiSwapchain {
 
     /// Recreate the swapchain with a new configuration, bumping generation and resetting images.
     pub fn recreate(&mut self, new_config: SwapchainConfig) -> Result<(), WsiError> {
+        if self.destroyed {
+            return Err(WsiError::SurfaceDestroyed);
+        }
         Self::validate_config(&new_config)?;
         let next_gen = self
             .generation
@@ -267,8 +325,44 @@ impl WsiSwapchain {
         self.presenting_index = None;
         self.next_acquire_cursor = 0;
         self.out_of_date = false;
+        self.format_contract = None;
         self.last_damage.clear();
         Ok(())
+    }
+
+    /// Negotiate and validate the pixel format, stride, HDR, and protection contract for this swapchain.
+    pub fn set_format_contract(&mut self, contract: SwapchainFormatContract) -> Result<u64, WsiError> {
+        if self.destroyed {
+            return Err(WsiError::SurfaceDestroyed);
+        }
+        let bytes = contract.validate(self.config.width, self.config.height)?;
+        self.format_contract = Some(contract);
+        Ok(bytes)
+    }
+
+    pub fn format_contract(&self) -> Option<SwapchainFormatContract> {
+        self.format_contract
+    }
+
+    /// Permanently destroy this swapchain surface, releasing all queued and active images.
+    pub fn destroy(&mut self) {
+        self.destroyed = true;
+        self.out_of_date = true;
+        self.present_queue.clear();
+        self.presenting_index = None;
+        self.images.clear();
+        self.last_damage.clear();
+        self.format_contract = None;
+    }
+
+    pub fn lifecycle(&self) -> WsiSurfaceLifecycle {
+        if self.destroyed {
+            WsiSurfaceLifecycle::Destroyed
+        } else if self.out_of_date {
+            WsiSurfaceLifecycle::OutOfDate
+        } else {
+            WsiSurfaceLifecycle::Active
+        }
     }
 
     pub fn config(&self) -> SwapchainConfig {
@@ -394,5 +488,49 @@ mod tests {
         assert_eq!(sc.images().len(), 2);
         assert_eq!(sc.images()[0].width, 1920);
         assert_eq!(sc.acquire_next_image().unwrap(), 0);
+    }
+
+    #[test]
+    fn format_contract_validation_and_destroy_lifecycle() {
+        let mut sc = WsiSwapchain::new(base_config(PresentMode::Fifo)).unwrap();
+        assert_eq!(sc.lifecycle(), WsiSurfaceLifecycle::Active);
+
+        // Rejects undersized stride and dishonest HDR requests
+        let bad_stride = SwapchainFormatContract {
+            format: PixelFormat::Bgra8888Premul,
+            stride_bytes: 1280 * 4 - 4,
+            hdr: HdrSupport::Unsupported,
+            protected: false,
+            flip_y: false,
+        };
+        assert_eq!(sc.set_format_contract(bad_stride), Err(WsiError::InvalidStride));
+
+        let bad_hdr = SwapchainFormatContract {
+            format: PixelFormat::Rgba8888Premul,
+            stride_bytes: 1280 * 4,
+            hdr: HdrSupport::Supported { max_nits: 1000, pq_st2084: true },
+            protected: false,
+            flip_y: false,
+        };
+        assert_eq!(sc.set_format_contract(bad_hdr), Err(WsiError::UnsupportedHdr));
+
+        // Valid premultiplied format contract succeeds
+        let good = SwapchainFormatContract {
+            format: PixelFormat::Bgra8888Premul,
+            stride_bytes: 1280 * 4,
+            hdr: HdrSupport::Unsupported,
+            protected: true,
+            flip_y: true,
+        };
+        assert_eq!(sc.set_format_contract(good), Ok(1280 * 720 * 4));
+        assert_eq!(sc.format_contract(), Some(good));
+
+        // Destroy releases images and blocks all further acquire/present/recreate calls
+        sc.destroy();
+        assert_eq!(sc.lifecycle(), WsiSurfaceLifecycle::Destroyed);
+        assert!(sc.images().is_empty());
+        assert_eq!(sc.acquire_next_image(), Err(WsiError::SurfaceDestroyed));
+        assert_eq!(sc.queue_present(0, &[]), Err(WsiError::SurfaceDestroyed));
+        assert_eq!(sc.recreate(base_config(PresentMode::Fifo)), Err(WsiError::SurfaceDestroyed));
     }
 }

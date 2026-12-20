@@ -457,6 +457,288 @@ impl AiProviderConfig {
     }
 }
 
+// ---------------------------------------------------------------------------
+// HKUX-02-06: 6-Profile Adaptive Visual & Performance Governor with Hysteresis
+// ---------------------------------------------------------------------------
+
+/// Six named HKOS visual/performance profiles (HKUX-02-06).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum VisualProfile {
+    UltraLegacy,
+    Classic,
+    Balanced,
+    Premium,
+    Cinematic,
+    Adaptive,
+}
+
+impl VisualProfile {
+    /// Concrete ordered rank (`0..=4`) for fixed tiers; `Adaptive` defaults to `Balanced` (2).
+    pub const fn rank(self) -> u8 {
+        match self {
+            Self::UltraLegacy => 0,
+            Self::Classic => 1,
+            Self::Balanced | Self::Adaptive => 2,
+            Self::Premium => 3,
+            Self::Cinematic => 4,
+        }
+    }
+
+    pub const fn from_rank(r: u8) -> Self {
+        match r {
+            0 => Self::UltraLegacy,
+            1 => Self::Classic,
+            2 => Self::Balanced,
+            3 => Self::Premium,
+            _ => Self::Cinematic,
+        }
+    }
+
+    pub const fn step_down(self) -> Self {
+        Self::from_rank(self.rank().saturating_sub(1))
+    }
+
+    pub const fn step_up(self) -> Self {
+        let r = self.rank();
+        Self::from_rank(if r < 4 { r + 1 } else { 4 })
+    }
+
+    pub const fn settings(self) -> VisualProfileSettings {
+        match self {
+            Self::UltraLegacy => VisualProfileSettings {
+                tier: Self::UltraLegacy,
+                blur_enabled: false,
+                blur_radius: 0,
+                shadows_enabled: false,
+                animations_enabled: false,
+                live_thumbnails: false,
+                ambient_effects: false,
+                target_fps: 30,
+                max_effect_budget_mb: 2,
+            },
+            Self::Classic => VisualProfileSettings {
+                tier: Self::Classic,
+                blur_enabled: false,
+                blur_radius: 0,
+                shadows_enabled: true,
+                animations_enabled: true,
+                live_thumbnails: false,
+                ambient_effects: false,
+                target_fps: 60,
+                max_effect_budget_mb: 8,
+            },
+            Self::Balanced | Self::Adaptive => VisualProfileSettings {
+                tier: Self::Balanced,
+                blur_enabled: true,
+                blur_radius: 4,
+                shadows_enabled: true,
+                animations_enabled: true,
+                live_thumbnails: true,
+                ambient_effects: false,
+                target_fps: 60,
+                max_effect_budget_mb: 16,
+            },
+            Self::Premium => VisualProfileSettings {
+                tier: Self::Premium,
+                blur_enabled: true,
+                blur_radius: 8,
+                shadows_enabled: true,
+                animations_enabled: true,
+                live_thumbnails: true,
+                ambient_effects: false,
+                target_fps: 60,
+                max_effect_budget_mb: 32,
+            },
+            Self::Cinematic => VisualProfileSettings {
+                tier: Self::Cinematic,
+                blur_enabled: true,
+                blur_radius: 10,
+                shadows_enabled: true,
+                animations_enabled: true,
+                live_thumbnails: true,
+                ambient_effects: true,
+                target_fps: 120,
+                max_effect_budget_mb: 64,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VisualProfileSettings {
+    pub tier: VisualProfile,
+    pub blur_enabled: bool,
+    pub blur_radius: u8,
+    pub shadows_enabled: bool,
+    pub animations_enabled: bool,
+    pub live_thumbnails: bool,
+    pub ambient_effects: bool,
+    pub target_fps: u16,
+    pub max_effect_budget_mb: u16,
+}
+
+/// Frame-budget, GPU-memory, thermal, battery, and hardware capability telemetry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VisualPressureTelemetry {
+    pub frame_time_ms: u16,
+    pub frame_budget_ms: u16,
+    pub gpu_mem_used_pct: u8,
+    pub thermal_c: u8,
+    pub on_battery: bool,
+    pub battery_pct: u8,
+    pub has_hw_gpu: bool,
+    pub ram_mb: u64,
+    pub cpu_cores: u8,
+}
+
+/// Adaptive 6-profile governor with asymmetric hysteresis, live manual override, and thermal safety degradation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VisualProfileGovernor {
+    configured: VisualProfile,
+    active_tier: VisualProfile,
+    degrade_streak: u8,
+    upgrade_streak: u8,
+    degrade_hysteresis: u8,
+    upgrade_hysteresis: u8,
+    thermal_emergency_c: u8,
+    transitions: u32,
+}
+
+impl Default for VisualProfileGovernor {
+    fn default() -> Self {
+        Self::new(VisualProfile::Adaptive)
+    }
+}
+
+impl VisualProfileGovernor {
+    pub const DEFAULT_DEGRADE_HYSTERESIS: u8 = 3;
+    pub const DEFAULT_UPGRADE_HYSTERESIS: u8 = 8;
+    pub const DEFAULT_THERMAL_EMERGENCY_C: u8 = 85;
+
+    pub const fn new(configured: VisualProfile) -> Self {
+        let initial = match configured {
+            VisualProfile::Adaptive => VisualProfile::Balanced,
+            other => other,
+        };
+        Self {
+            configured,
+            active_tier: initial,
+            degrade_streak: 0,
+            upgrade_streak: 0,
+            degrade_hysteresis: Self::DEFAULT_DEGRADE_HYSTERESIS,
+            upgrade_hysteresis: Self::DEFAULT_UPGRADE_HYSTERESIS,
+            thermal_emergency_c: Self::DEFAULT_THERMAL_EMERGENCY_C,
+            transitions: 0,
+        }
+    }
+
+    /// Live manual override (or return to `VisualProfile::Adaptive`) without reboot.
+    pub fn set_profile(&mut self, profile: VisualProfile) {
+        self.configured = profile;
+        self.degrade_streak = 0;
+        self.upgrade_streak = 0;
+        if profile != VisualProfile::Adaptive && profile != self.active_tier {
+            self.active_tier = profile;
+            self.transitions = self.transitions.saturating_add(1);
+        }
+    }
+
+    pub const fn configured(&self) -> VisualProfile { self.configured }
+    pub const fn active_tier(&self) -> VisualProfile { self.active_tier }
+    pub const fn transitions(&self) -> u32 { self.transitions }
+    pub const fn settings(&self) -> VisualProfileSettings { self.active_tier.settings() }
+
+    fn hardware_ceiling(t: &VisualPressureTelemetry) -> VisualProfile {
+        if !t.has_hw_gpu && (t.ram_mb <= 1024 || t.cpu_cores <= 1) {
+            VisualProfile::UltraLegacy
+        } else if !t.has_hw_gpu && (t.ram_mb <= 2048 || t.cpu_cores <= 2) {
+            VisualProfile::Classic
+        } else if !t.has_hw_gpu {
+            VisualProfile::Balanced
+        } else if t.ram_mb >= 8192 && t.cpu_cores >= 4 {
+            VisualProfile::Cinematic
+        } else {
+            VisualProfile::Premium
+        }
+    }
+
+    /// Evaluate telemetry and return active [`VisualProfileSettings`].
+    pub fn evaluate(&mut self, t: &VisualPressureTelemetry) -> VisualProfileSettings {
+        // Thermal emergency always degrades safely, even over manual override.
+        if t.thermal_c >= self.thermal_emergency_c {
+            let safe = if self.active_tier == VisualProfile::UltraLegacy {
+                VisualProfile::UltraLegacy
+            } else {
+                VisualProfile::Classic
+            };
+            if self.active_tier != safe {
+                self.active_tier = safe;
+                self.transitions = self.transitions.saturating_add(1);
+            }
+            self.degrade_streak = 0;
+            self.upgrade_streak = 0;
+            return self.active_tier.settings();
+        }
+
+        if self.configured != VisualProfile::Adaptive {
+            if self.active_tier != self.configured {
+                self.active_tier = self.configured;
+                self.transitions = self.transitions.saturating_add(1);
+            }
+            return self.active_tier.settings();
+        }
+
+        let ceiling = Self::hardware_ceiling(t);
+        if self.active_tier.rank() > ceiling.rank() {
+            self.active_tier = ceiling;
+            self.transitions = self.transitions.saturating_add(1);
+            self.degrade_streak = 0;
+            self.upgrade_streak = 0;
+            return self.active_tier.settings();
+        }
+
+        let budget = t.frame_budget_ms.max(1);
+        let over_frame_budget = t.frame_time_ms > budget.saturating_add(budget / 4);
+        let high_pressure = over_frame_budget
+            || t.gpu_mem_used_pct >= 85
+            || t.thermal_c >= 78
+            || (t.on_battery && t.battery_pct <= 20);
+        let calm = t.frame_time_ms <= (budget * 3) / 4
+            && t.gpu_mem_used_pct <= 60
+            && t.thermal_c <= 70
+            && (!t.on_battery || t.battery_pct >= 40);
+
+        if high_pressure {
+            self.upgrade_streak = 0;
+            self.degrade_streak = self.degrade_streak.saturating_add(1);
+            if self.degrade_streak >= self.degrade_hysteresis {
+                let next = self.active_tier.step_down();
+                if next != self.active_tier {
+                    self.active_tier = next;
+                    self.transitions = self.transitions.saturating_add(1);
+                }
+                self.degrade_streak = 0;
+            }
+        } else if calm {
+            self.degrade_streak = 0;
+            self.upgrade_streak = self.upgrade_streak.saturating_add(1);
+            if self.upgrade_streak >= self.upgrade_hysteresis {
+                let next = self.active_tier.step_up();
+                if next.rank() <= ceiling.rank() && next != self.active_tier {
+                    self.active_tier = next;
+                    self.transitions = self.transitions.saturating_add(1);
+                }
+                self.upgrade_streak = 0;
+            }
+        } else {
+            self.degrade_streak = 0;
+            self.upgrade_streak = 0;
+        }
+
+        self.active_tier.settings()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -563,5 +845,64 @@ mod tests {
 
         let missing_key = AiProviderConfig::new(AiProvider::OpenAiChatGpt, "gpt-4o", "", true);
         assert!(!missing_key.is_ready());
+    }
+
+    #[test]
+    fn visual_profile_governor_hysteresis_override_and_thermal_degradation() {
+        let mut gov = VisualProfileGovernor::new(VisualProfile::Adaptive);
+        let hw_calm = VisualPressureTelemetry {
+            frame_time_ms: 8,
+            frame_budget_ms: 16,
+            gpu_mem_used_pct: 30,
+            thermal_c: 55,
+            on_battery: false,
+            battery_pct: 100,
+            has_hw_gpu: true,
+            ram_mb: 16384,
+            cpu_cores: 8,
+        };
+        let hw_stressed = VisualPressureTelemetry {
+            frame_time_ms: 28,
+            gpu_mem_used_pct: 90,
+            ..hw_calm
+        };
+
+        // Single pressure spike does not thrash thanks to degrade hysteresis (3).
+        gov.evaluate(&hw_stressed);
+        gov.evaluate(&hw_stressed);
+        assert_eq!(gov.active_tier(), VisualProfile::Balanced);
+        // 3rd consecutive stressed frame degrades cleanly to Classic.
+        gov.evaluate(&hw_stressed);
+        assert_eq!(gov.active_tier(), VisualProfile::Classic);
+        assert!(!gov.settings().blur_enabled);
+
+        // 8 consecutive calm frames step back up to Balanced, then another 8 to Premium.
+        for _ in 0..7 {
+            gov.evaluate(&hw_calm);
+            assert_eq!(gov.active_tier(), VisualProfile::Classic);
+        }
+        gov.evaluate(&hw_calm);
+        assert_eq!(gov.active_tier(), VisualProfile::Balanced);
+        for _ in 0..8 {
+            gov.evaluate(&hw_calm);
+        }
+        assert_eq!(gov.active_tier(), VisualProfile::Premium);
+
+        // Live manual override to Cinematic applies immediately without reboot.
+        gov.set_profile(VisualProfile::Cinematic);
+        assert!(gov.evaluate(&hw_calm).ambient_effects);
+        assert_eq!(gov.active_tier(), VisualProfile::Cinematic);
+
+        // Thermal emergency overrides even manual Cinematic down to Classic.
+        let thermal = VisualPressureTelemetry { thermal_c: 90, ..hw_calm };
+        gov.evaluate(&thermal);
+        assert_eq!(gov.active_tier(), VisualProfile::Classic);
+
+        // Legacy low-RAM single-core hardware clamps Adaptive mode to UltraLegacy.
+        gov.set_profile(VisualProfile::Adaptive);
+        let legacy = VisualPressureTelemetry { has_hw_gpu: false, ram_mb: 512, cpu_cores: 1, ..hw_calm };
+        let s = gov.evaluate(&legacy);
+        assert_eq!(s.tier, VisualProfile::UltraLegacy);
+        assert!(!s.animations_enabled && !s.blur_enabled && !s.shadows_enabled);
     }
 }

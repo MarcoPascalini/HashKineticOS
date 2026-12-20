@@ -1,0 +1,568 @@
+{
+  "schema_version": 1,
+  "prefix": "D:\\Proiecte-AI\\MadOS\\build\\hkux-debug",
+  "resolution": [
+    1280,
+    800
+  ],
+  "supported_resolution": true,
+  "strict_daylight": true,
+  "strict_layout": true,
+  "strict_gutters": true,
+  "passed": true,
+  "checks_total": 30,
+  "checks_failed": 0,
+  "advisories_count": 0,
+  "failures": [],
+  "advisories": [],
+  "exported_pngs": [
+    {
+      "file": "docs\\hkos-ui\\reports\\ui\\m01-m02\\screenshots\\login.png",
+      "width": 1280,
+      "height": 800,
+      "bytes": 565304,
+      "sha256": "8efc1595f4619379838ac452380a0f81b23816515a3da082236c1f9dd3f3d6b5"
+    },
+    {
+      "file": "docs\\hkos-ui\\reports\\ui\\m01-m02\\screenshots\\desktop.png",
+      "width": 1280,
+      "height": 800,
+      "bytes": 1384321,
+      "sha256": "af88c2bf988adbf87e68220a2ba1927956c888e7b4d4f1fcad7f3ce5d2af1fcf"
+    },
+    {
+      "file": "docs\\hkos-ui\\reports\\ui\\m01-m02\\screenshots\\menu.png",
+      "width": 1280,
+      "height": 800,
+      "bytes": 1239348,
+      "sha256": "7c357927efd845fb308737fe4bdc3a6c01d92ca88375b2d65cb97eeb4f399eee"
+    },
+    {
+      "file": "docs\\hkos-ui\\reports\\ui\\m01-m02\\screenshots\\focus.png",
+      "width": 1280,
+      "height": 800,
+      "bytes": 1239478,
+      "sha256": "3ece298b3ba6f7997c0cf540c9f0c88a581c1c75f32ddc4ad98fedb0633454ad"
+    },
+    {
+      "file": "docs\\hkos-ui\\reports\\ui\\m01-m02\\screenshots\\daylight.png",
+      "width": 1280,
+      "height": 800,
+      "bytes": 830687,
+      "sha256": "57dd088bbb6bb7bb36bf8507ee6bf8a7ee2076de538d6680c1e1ae23187320c9"
+    },
+    {
+      "file": "docs\\hkos-ui\\reports\\ui\\m01-m02\\screenshots\\contrast.png",
+      "width": 1280,
+      "height": 800,
+      "bytes": 794549,
+      "sha256": "42bd4f67766301a5711c6eb20aad1c84c7473d314afdc46a27474bddaf589a1c"
+    },
+    {
+      "file": "docs\\hkos-ui\\reports\\ui\\m01-m02\\screenshots\\back.png",
+      "width": 1280,
+      "height": 800,
+      "bytes": 829885,
+      "sha256": "1204b0b652ba0a0a5647d0e01b01510a06c55481633a5fb64a4c871f6524121f"
+    },
+    {
+      "file": "docs\\hkos-ui\\reports\\ui\\m01-m02\\screenshots\\selected.png",
+      "width": 1280,
+      "height": 800,
+      "bytes": 829856,
+      "sha256": "9f86e6aedd7a203d590a5b451bbc4b16ef99be671acdfa7d26dbf9d731531d2a"
+    },
+    {
+      "file": "docs\\hkos-ui\\reports\\ui\\m01-m02\\screenshots\\settings.png",
+      "width": 1280,
+      "height": 800,
+      "bytes": 726157,
+      "sha256": "1e58eeffd32d3415ac70c1f07dc10a2ce5daeb606d3c2456304cf516551a7277"
+    },
+    {
+      "file": "docs\\hkos-ui\\reports\\ui\\m01-m02\\screenshots\\reopened.png",
+      "width": 1280,
+      "height": 800,
+      "bytes": 613984,
+      "sha256": "44f7c0b500507d03e216f010d40c9cad590fffa79fd19fcd11467aeeccac8579"
+    },
+    {
+      "file": "docs\\hkos-ui\\reports\\ui\\m01-m02\\screenshots\\closed.png",
+      "width": 1280,
+      "height": 800,
+      "bytes": 725961,
+      "sha256": "3f6056b163c7235dbe3aee31aa627fa62fa74325485eeb8b3d68a04d77fff764"
+    }
+  ],
+  "checks": [
+    {
+      "check": "pixel:menu:f1f5f9",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        212,
+        410,
+        2,
+        40
+      ],
+      "pixels": 80,
+      "min": 60,
+      "max": null
+    },
+    {
+      "check": "pixel:menu:f1f5f9",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        212,
+        486,
+        2,
+        40
+      ],
+      "pixels": 0,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "check": "pixel:focus:f1f5f9",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        212,
+        486,
+        2,
+        40
+      ],
+      "pixels": 80,
+      "min": 60,
+      "max": null
+    },
+    {
+      "check": "pixel:focus:f1f5f9",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        212,
+        410,
+        2,
+        40
+      ],
+      "pixels": 0,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "check": "pixel:daylight:ffffff",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        100,
+        450,
+        60,
+        12
+      ],
+      "pixels": 711,
+      "min": 650,
+      "max": null
+    },
+    {
+      "check": "pixel:contrast:111827",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        100,
+        450,
+        60,
+        12
+      ],
+      "pixels": 711,
+      "min": 650,
+      "max": null
+    },
+    {
+      "check": "pixel:back:ffffff",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        100,
+        450,
+        60,
+        12
+      ],
+      "pixels": 711,
+      "min": 650,
+      "max": null
+    },
+    {
+      "check": "pixel:selected:0f172a",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        412,
+        410,
+        2,
+        40
+      ],
+      "pixels": 80,
+      "min": 60,
+      "max": null
+    },
+    {
+      "check": "pixel:settings:ffffff",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        450,
+        90,
+        200,
+        36
+      ],
+      "pixels": 7177,
+      "min": 5500,
+      "max": null
+    },
+    {
+      "check": "pixel:reopened:ffffff",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        450,
+        90,
+        200,
+        36
+      ],
+      "pixels": 7177,
+      "min": 5500,
+      "max": null
+    },
+    {
+      "check": "pixel:closed:ffffff",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        450,
+        90,
+        200,
+        36
+      ],
+      "pixels": 7177,
+      "min": 5500,
+      "max": null
+    },
+    {
+      "check": "scale_label:x=230",
+      "ok": true,
+      "advisory_only": false,
+      "dark_pixels": 100,
+      "min": 20
+    },
+    {
+      "check": "scale_label:x=368",
+      "ok": true,
+      "advisory_only": false,
+      "dark_pixels": 103,
+      "min": 20
+    },
+    {
+      "check": "scale_label:x=506",
+      "ok": true,
+      "advisory_only": false,
+      "dark_pixels": 103,
+      "min": 20
+    },
+    {
+      "check": "scale_label:x=644",
+      "ok": true,
+      "advisory_only": false,
+      "dark_pixels": 105,
+      "min": 20
+    },
+    {
+      "check": "pixel:settings:eabd5f",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        244,
+        400,
+        36,
+        34
+      ],
+      "pixels": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "check": "pixel:closed:eabd5f",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        244,
+        400,
+        36,
+        34
+      ],
+      "pixels": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "check": "pixel:reopened:eabd5f",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        244,
+        400,
+        36,
+        34
+      ],
+      "pixels": 434,
+      "min": 200,
+      "max": null
+    },
+    {
+      "check": "wcag:menu:AA",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        60,
+        372,
+        110,
+        26
+      ],
+      "bg_rgb": [
+        24,
+        64,
+        101
+      ],
+      "fg_rgb": [
+        239,
+        243,
+        247
+      ],
+      "bg_luminance": 0.048,
+      "fg_luminance": 0.8917,
+      "contrast_ratio": 9.61,
+      "wcag_ui_3_0": true,
+      "wcag_aa_4_5": true,
+      "wcag_aaa_7_0": true,
+      "required": 4.5
+    },
+    {
+      "check": "wcag:daylight:AA",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        60,
+        372,
+        110,
+        26
+      ],
+      "bg_rgb": [
+        215,
+        235,
+        246
+      ],
+      "fg_rgb": [
+        16,
+        24,
+        43
+      ],
+      "bg_luminance": 0.8052,
+      "fg_luminance": 0.0094,
+      "contrast_ratio": 14.4,
+      "wcag_ui_3_0": true,
+      "wcag_aa_4_5": true,
+      "wcag_aaa_7_0": true,
+      "required": 4.5
+    },
+    {
+      "check": "wcag:contrast:AAA",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        60,
+        372,
+        110,
+        26
+      ],
+      "bg_rgb": [
+        23,
+        49,
+        71
+      ],
+      "fg_rgb": [
+        253,
+        253,
+        253
+      ],
+      "bg_luminance": 0.0283,
+      "fg_luminance": 0.9823,
+      "contrast_ratio": 13.18,
+      "wcag_ui_3_0": true,
+      "wcag_aa_4_5": true,
+      "wcag_aaa_7_0": true,
+      "required": 7.0
+    },
+    {
+      "check": "wcag:settings:AA",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        160,
+        84,
+        280,
+        42
+      ],
+      "bg_rgb": [
+        255,
+        255,
+        255
+      ],
+      "fg_rgb": [
+        15,
+        23,
+        42
+      ],
+      "bg_luminance": 1.0,
+      "fg_luminance": 0.0088,
+      "contrast_ratio": 17.85,
+      "wcag_ui_3_0": true,
+      "wcag_aa_4_5": true,
+      "wcag_aaa_7_0": true,
+      "required": 4.5
+    },
+    {
+      "check": "focus_ring:menu",
+      "ok": true,
+      "advisory_only": false,
+      "ring_box": [
+        212,
+        410,
+        2,
+        40
+      ],
+      "surface_rgb": [
+        20,
+        48,
+        87
+      ],
+      "contrasting_pixels": 80,
+      "max_contrast_ratio": 12.05,
+      "min_ratio": 3.0,
+      "min_pixels": 20
+    },
+    {
+      "check": "focus_ring:focus",
+      "ok": true,
+      "advisory_only": false,
+      "ring_box": [
+        212,
+        486,
+        2,
+        40
+      ],
+      "surface_rgb": [
+        20,
+        48,
+        87
+      ],
+      "contrasting_pixels": 80,
+      "max_contrast_ratio": 12.05,
+      "min_ratio": 3.0,
+      "min_pixels": 20
+    },
+    {
+      "check": "focus_ring:selected",
+      "ok": true,
+      "advisory_only": false,
+      "ring_box": [
+        412,
+        410,
+        2,
+        40
+      ],
+      "surface_rgb": [
+        255,
+        255,
+        255
+      ],
+      "contrasting_pixels": 80,
+      "max_contrast_ratio": 17.85,
+      "min_ratio": 3.0,
+      "min_pixels": 20
+    },
+    {
+      "check": "daylight_propagation:settings_titlebar",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        260,
+        48,
+        180,
+        18
+      ],
+      "median_rgb": [
+        250,
+        250,
+        251
+      ],
+      "luminance": 0.9566,
+      "min_luminance": 0.45
+    },
+    {
+      "check": "daylight_propagation:taskbar_surface",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        520,
+        738,
+        80,
+        16
+      ],
+      "median_rgb": [
+        250,
+        250,
+        251
+      ],
+      "luminance": 0.9566,
+      "min_luminance": 0.45
+    },
+    {
+      "check": "daylight_propagation:widgets_surface",
+      "ok": true,
+      "advisory_only": false,
+      "box": [
+        1104,
+        28,
+        80,
+        24
+      ],
+      "median_rgb": [
+        250,
+        250,
+        251
+      ],
+      "luminance": 0.9566,
+      "min_luminance": 0.45
+    },
+    {
+      "check": "layout:start_label_gutters",
+      "ok": true,
+      "advisory_only": false,
+      "collisions": []
+    },
+    {
+      "check": "layout:desktop_shell",
+      "ok": true,
+      "advisory_only": false,
+      "viewport": [
+        1280,
+        800
+      ],
+      "invalid": [],
+      "overflows": [],
+      "overlaps": [],
+      "source": "serial_log"
+    }
+  ]
+}

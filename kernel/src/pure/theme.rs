@@ -139,6 +139,155 @@ pub const HIGH_CONTRAST_FOCUS: FocusTokens = FocusTokens {
     ring_width_px: 3,
 };
 
+/// Spacing scale in logical pixels (4px base grid).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpacingTokens {
+    pub xxs: u8, pub xs: u8, pub sm: u8, pub md: u8, pub lg: u8, pub xl: u8, pub xxl: u8,
+}
+/// Corner radius scale in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RadiusTokens {
+    pub none: u8, pub sm: u8, pub md: u8, pub lg: u8, pub xl: u8, pub pill: u8,
+}
+/// Elevation layer styling: shadow radius/alpha and border width/alpha.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ElevationLevel {
+    pub shadow_radius: u8, pub shadow_alpha: u8, pub border_alpha: u8, pub border_width: u8,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ElevationTokens {
+    pub flat: ElevationLevel, pub card: ElevationLevel, pub window: ElevationLevel,
+    pub popup: ElevationLevel, pub modal: ElevationLevel,
+}
+/// Standard icon grid logical pixel sizes (16, 24, 32, 48, 96).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IconGridTokens { pub xs: u8, pub sm: u8, pub md: u8, pub lg: u8, pub xl: u8 }
+impl IconGridTokens { pub const SIZES: [u8; 5] = [16, 24, 32, 48, 96]; }
+/// Surface and state overlay alpha levels (0..=255).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpacityTokens {
+    pub surface_tint: u8, pub hover_overlay: u8, pub pressed_overlay: u8,
+    pub disabled_content: u8, pub veil: u8,
+}
+/// Motion durations in milliseconds (all zeroed when reduced motion is enabled).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MotionTokens {
+    pub instant_ms: u16, pub fast_ms: u16, pub normal_ms: u16, pub slow_ms: u16, pub ripple_ms: u16,
+}
+impl MotionTokens {
+    pub const fn effective(self, reduced_motion: bool) -> Self {
+        if reduced_motion {
+            MotionTokens { instant_ms: 0, fast_ms: 0, normal_ms: 0, slow_ms: 0, ripple_ms: 0 }
+        } else { self }
+    }
+}
+/// Typography size ramp in logical pixels and line-height percentage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TypographyTokens {
+    pub caption: u8, pub body: u8, pub subtitle: u8, pub title: u8, pub display: u8, pub line_height_pct: u16,
+}
+/// Complete original HKOS visual identity design token bundle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DesignTokens {
+    pub spacing: SpacingTokens, pub radius: RadiusTokens, pub elevation: ElevationTokens,
+    pub icon_grid: IconGridTokens, pub opacity: OpacityTokens, pub focus: FocusTokens,
+    pub motion: MotionTokens, pub typography: TypographyTokens,
+}
+
+pub const SPACING_DEFAULT: SpacingTokens = SpacingTokens { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
+pub const RADIUS_DEFAULT: RadiusTokens = RadiusTokens { none: 0, sm: 6, md: 10, lg: 14, xl: 20, pill: 255 };
+pub const ICON_GRID_DEFAULT: IconGridTokens = IconGridTokens { xs: 16, sm: 24, md: 32, lg: 48, xl: 96 };
+pub const MOTION_DEFAULT: MotionTokens = MotionTokens { instant_ms: 0, fast_ms: 120, normal_ms: 220, slow_ms: 320, ripple_ms: 240 };
+pub const TYPOGRAPHY_DEFAULT: TypographyTokens = TypographyTokens { caption: 12, body: 14, subtitle: 16, title: 20, display: 36, line_height_pct: 135 };
+
+pub const MIDNIGHT_TOKENS: DesignTokens = DesignTokens {
+    spacing: SPACING_DEFAULT, radius: RADIUS_DEFAULT, icon_grid: ICON_GRID_DEFAULT,
+    elevation: ElevationTokens {
+        flat: ElevationLevel { shadow_radius: 0, shadow_alpha: 0, border_alpha: 160, border_width: 1 },
+        card: ElevationLevel { shadow_radius: 8, shadow_alpha: 96, border_alpha: 200, border_width: 1 },
+        window: ElevationLevel { shadow_radius: 10, shadow_alpha: 120, border_alpha: 210, border_width: 1 },
+        popup: ElevationLevel { shadow_radius: 12, shadow_alpha: 140, border_alpha: 230, border_width: 1 },
+        modal: ElevationLevel { shadow_radius: 16, shadow_alpha: 170, border_alpha: 255, border_width: 2 },
+    },
+    opacity: OpacityTokens { surface_tint: 191, hover_overlay: 28, pressed_overlay: 68, disabled_content: 110, veil: 90 },
+    focus: MIDNIGHT_FOCUS, motion: MOTION_DEFAULT, typography: TYPOGRAPHY_DEFAULT,
+};
+pub const DAYLIGHT_TOKENS: DesignTokens = DesignTokens {
+    spacing: SPACING_DEFAULT, radius: RADIUS_DEFAULT, icon_grid: ICON_GRID_DEFAULT,
+    elevation: ElevationTokens {
+        flat: ElevationLevel { shadow_radius: 0, shadow_alpha: 0, border_alpha: 200, border_width: 1 },
+        card: ElevationLevel { shadow_radius: 6, shadow_alpha: 40, border_alpha: 220, border_width: 1 },
+        window: ElevationLevel { shadow_radius: 8, shadow_alpha: 55, border_alpha: 235, border_width: 1 },
+        popup: ElevationLevel { shadow_radius: 10, shadow_alpha: 70, border_alpha: 245, border_width: 1 },
+        modal: ElevationLevel { shadow_radius: 14, shadow_alpha: 90, border_alpha: 255, border_width: 2 },
+    },
+    opacity: OpacityTokens { surface_tint: 250, hover_overlay: 22, pressed_overlay: 48, disabled_content: 120, veil: 64 },
+    focus: DAYLIGHT_FOCUS, motion: MOTION_DEFAULT, typography: TYPOGRAPHY_DEFAULT,
+};
+pub const HIGH_CONTRAST_TOKENS: DesignTokens = DesignTokens {
+    spacing: SPACING_DEFAULT, radius: RADIUS_DEFAULT, icon_grid: ICON_GRID_DEFAULT,
+    elevation: ElevationTokens {
+        flat: ElevationLevel { shadow_radius: 0, shadow_alpha: 0, border_alpha: 255, border_width: 2 },
+        card: ElevationLevel { shadow_radius: 0, shadow_alpha: 0, border_alpha: 255, border_width: 2 },
+        window: ElevationLevel { shadow_radius: 0, shadow_alpha: 0, border_alpha: 255, border_width: 2 },
+        popup: ElevationLevel { shadow_radius: 0, shadow_alpha: 0, border_alpha: 255, border_width: 2 },
+        modal: ElevationLevel { shadow_radius: 0, shadow_alpha: 0, border_alpha: 255, border_width: 3 },
+    },
+    opacity: OpacityTokens { surface_tint: 255, hover_overlay: 44, pressed_overlay: 80, disabled_content: 140, veil: 120 },
+    focus: HIGH_CONTRAST_FOCUS, motion: MOTION_DEFAULT, typography: TYPOGRAPHY_DEFAULT,
+};
+pub const DEFAULT_TOKENS: DesignTokens = MIDNIGHT_TOKENS;
+
+/// Structured WCAG 2.1 contrast self-check report for a theme palette.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContrastReport {
+    pub text_on_bg_x10: u32, pub text_on_surface_x10: u32,
+    pub text2_on_bg_x10: u32, pub text2_on_surface_x10: u32,
+    pub ring_on_bg_x10: u32, pub ring_on_surface_x10: u32,
+    pub kbd_focus_x10: u32, pub on_accent_x10: u32,
+}
+impl ContrastReport {
+    pub fn all_aa_pass(&self) -> bool {
+        self.text_on_bg_x10 >= WCAG_AA_NORMAL_X10
+            && self.text_on_surface_x10 >= WCAG_AA_NORMAL_X10
+            && self.text2_on_bg_x10 >= WCAG_AA_NORMAL_X10
+            && self.text2_on_surface_x10 >= WCAG_AA_NORMAL_X10
+            && self.ring_on_bg_x10 >= WCAG_AA_UI_X10
+            && self.ring_on_surface_x10 >= WCAG_AA_UI_X10
+            && self.kbd_focus_x10 >= WCAG_AA_NORMAL_X10
+            && self.on_accent_x10 >= WCAG_AA_NORMAL_X10
+    }
+    pub fn all_aaa_text_pass(&self) -> bool {
+        self.text_on_bg_x10 >= WCAG_AAA_NORMAL_X10
+            && self.text_on_surface_x10 >= WCAG_AAA_NORMAL_X10
+            && self.kbd_focus_x10 >= WCAG_AAA_NORMAL_X10
+    }
+}
+
+/// Integer RGB blend: `t = 0` yields `a`, `t = 255` yields `b`.
+pub const fn mix_rgb(a: u32, b: u32, t: u32) -> u32 {
+    let t = if t > 255 { 255 } else { t };
+    let inv = 255 - t;
+    let r = (((a >> 16) & 0xFF) * inv + ((b >> 16) & 0xFF) * t) / 255;
+    let g = (((a >> 8) & 0xFF) * inv + ((b >> 8) & 0xFF) * t) / 255;
+    let bl = ((a & 0xFF) * inv + (b & 0xFF) * t) / 255;
+    (r << 16) | (g << 8) | bl
+}
+
+/// Lookup canonical index in `BUILTINS` for a theme name (defaults to `0` = Midnight).
+pub fn index_by_name(name: &str) -> usize {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "daylight" | "light" | "kinetic glass daylight" => 1,
+        "high contrast" | "high_contrast" | "high-contrast" | "hc" | "kinetic glass high contrast" => 2,
+        "aurora" | "kinetic glass aurora" => 3,
+        "sunset kinetic" | "sunset_kinetic" | "sunset-kinetic" | "sunset" | "kinetic glass sunset kinetic" => 4,
+        "obsidian gold" | "obsidian_gold" | "obsidian-gold" | "obsidian" | "kinetic glass obsidian gold" => 5,
+        "cyber glass" | "cyber_glass" | "cyber-glass" | "cyber" | "kinetic glass cyber glass" => 6,
+        _ => 0,
+    }
+}
+pub fn canonical_name(index: usize) -> &'static str { BUILTINS[index % BUILTINS.len()].0 }
+
 /// WCAG 2.1 contrast thresholds scaled by 10.
 pub const WCAG_AA_UI_X10: u32 = 30;
 pub const WCAG_AA_NORMAL_X10: u32 = 45;
@@ -213,6 +362,48 @@ const KEYS: [&str; 9] = ["background", "surface", "accent", "accent2", "text", "
 impl Colors {
     fn get(&self, i: usize) -> u32 { [self.background, self.surface, self.accent, self.accent2, self.text, self.text2, self.success, self.warning, self.error][i] }
     fn set(&mut self, i: usize, v: u32) { let f = [&mut self.background, &mut self.surface, &mut self.accent, &mut self.accent2, &mut self.text, &mut self.text2, &mut self.success, &mut self.warning, &mut self.error]; *f.into_iter().nth(i).unwrap() = v; }
+    pub fn is_light(&self) -> bool { luminance_permille(self.surface) >= 500 }
+    pub fn is_high_contrast(&self) -> bool { *self == HIGH_CONTRAST }
+    pub fn focus_tokens(&self) -> FocusTokens {
+        if self.is_light() { DAYLIGHT_FOCUS } else if self.is_high_contrast() { HIGH_CONTRAST_FOCUS } else { MIDNIGHT_FOCUS }
+    }
+    pub fn design_tokens(&self) -> DesignTokens {
+        if self.is_light() { DAYLIGHT_TOKENS } else if self.is_high_contrast() { HIGH_CONTRAST_TOKENS } else { MIDNIGHT_TOKENS }
+    }
+    pub fn focus_ring(&self) -> u32 { self.focus_tokens().ring }
+    pub fn border(&self, focused: bool) -> u32 {
+        if focused { if self.is_high_contrast() { self.focus_ring() } else { self.accent } }
+        else if self.is_high_contrast() { self.text }
+        else if self.is_light() { 0xCBD5E1 }
+        else { mix_rgb(self.surface, self.text2, 68) }
+    }
+    pub fn divider(&self) -> u32 {
+        if self.is_high_contrast() { self.text2 } else if self.is_light() { 0xE2E8F0 } else { mix_rgb(self.background, self.surface, 175) }
+    }
+    pub fn card_fill(&self) -> u32 {
+        if self.is_light() || self.is_high_contrast() { self.surface } else { mix_rgb(self.background, self.surface, 110) }
+    }
+    pub fn control_bg(&self) -> u32 {
+        if self.is_light() { 0xE2E8F0 } else if self.is_high_contrast() { 0x1F2937 } else { mix_rgb(self.surface, self.background, 96) }
+    }
+    pub fn hover_tint(&self) -> u32 { if self.is_light() { 0x0F172A } else { 0xFFFFFF } }
+    pub fn on_color(bg: u32) -> u32 {
+        if contrast_ratio_x10(0xFFFFFF, bg) >= contrast_ratio_x10(0x000000, bg) { 0xFFFFFF } else { 0x000000 }
+    }
+    pub fn on_accent(&self) -> u32 { Self::on_color(self.accent) }
+    pub fn validate_contrast(&self) -> ContrastReport {
+        let f = self.focus_tokens();
+        ContrastReport {
+            text_on_bg_x10: contrast_ratio_x10(self.text, self.background),
+            text_on_surface_x10: contrast_ratio_x10(self.text, self.surface),
+            text2_on_bg_x10: contrast_ratio_x10(self.text2, self.background),
+            text2_on_surface_x10: contrast_ratio_x10(self.text2, self.surface),
+            ring_on_bg_x10: contrast_ratio_x10(f.ring, self.background),
+            ring_on_surface_x10: contrast_ratio_x10(f.ring, self.surface),
+            kbd_focus_x10: contrast_ratio_x10(f.kbd_focus_fg, f.kbd_focus_bg),
+            on_accent_x10: contrast_ratio_x10(self.on_accent(), self.accent),
+        }
+    }
 }
 impl Theme {
     pub fn midnight() -> Theme { Theme { name: "Kinetic Glass Midnight".into(), version: 1, colors: MIDNIGHT } }
@@ -238,15 +429,11 @@ impl Theme {
         self
     }
     /// Accessibility focus-ring and keyboard-only navigation tokens for this theme.
-    pub fn focus_tokens(&self) -> FocusTokens {
-        if self.colors == DAYLIGHT {
-            DAYLIGHT_FOCUS
-        } else if self.colors == HIGH_CONTRAST {
-            HIGH_CONTRAST_FOCUS
-        } else {
-            MIDNIGHT_FOCUS
-        }
-    }
+    pub fn focus_tokens(&self) -> FocusTokens { self.colors.focus_tokens() }
+    /// Structured HKOS design tokens (spacing, radii, elevation, icon grid, opacity, focus, motion).
+    pub fn design_tokens(&self) -> DesignTokens { self.colors.design_tokens() }
+    pub fn is_light(&self) -> bool { self.colors.is_light() }
+    pub fn is_high_contrast(&self) -> bool { self.colors.is_high_contrast() }
     /// JSON form used for theme files (`{"name":..,"version":..,"colors":{..}}`).
     pub fn to_json(&self) -> String {
         let mut s = format!("{{\n  \"name\": \"{}\",\n  \"version\": {},\n  \"colors\": {{\n", self.name, self.version);
@@ -343,5 +530,32 @@ impl Theme {
         assert!(set_custom_wallpaper("/home/bg.svg").is_err());
         assert!(set_custom_wallpaper("/home/.png").is_err());
         assert!(set_custom_wallpaper("").is_err());
+    }
+    #[test] fn design_tokens_and_all_palettes_pass_wcag_self_check() {
+        for (idx, (name, palette)) in BUILTINS.iter().enumerate() {
+            assert_eq!(index_by_name(name), idx, "index_by_name({name})");
+            assert_eq!(canonical_name(idx), *name);
+            let report = palette.validate_contrast();
+            assert!(report.all_aa_pass(), "WCAG AA self-check failed for {name}: {:?}", report);
+            let tok = palette.design_tokens();
+            assert!(tok.spacing.xs < tok.spacing.sm && tok.spacing.sm < tok.spacing.lg);
+            assert_eq!(IconGridTokens::SIZES, [16, 24, 32, 48, 96]);
+            assert!(tok.radius.sm < tok.radius.md && tok.radius.md < tok.radius.xl);
+            assert!(tok.focus.ring_width_px >= 2);
+            let rm = tok.motion.effective(true);
+            assert_eq!((rm.fast_ms, rm.normal_ms, rm.slow_ms, rm.ripple_ms), (0, 0, 0, 0));
+            assert!(tok.motion.effective(false).normal_ms > 0);
+        }
+        assert!(DAYLIGHT.is_light() && !MIDNIGHT.is_light() && !HIGH_CONTRAST.is_light());
+        assert!(HIGH_CONTRAST.is_high_contrast());
+        assert!(HIGH_CONTRAST.validate_contrast().all_aaa_text_pass());
+        assert_eq!(HIGH_CONTRAST.design_tokens().elevation.window.border_width, 2);
+        assert_eq!(DAYLIGHT.card_fill(), DAYLIGHT.surface);
+        assert_eq!(HIGH_CONTRAST.card_fill(), HIGH_CONTRAST.surface);
+        // Custom accent override keeps WCAG-readable on_accent foreground.
+        for accent in [0x000000, 0xFFFFFF, 0x06B6D4, 0x0284C7, 0xFACC15, 0x7C3AED, 0xEF4444] {
+            let t = Theme::daylight().with_accent(accent);
+            assert!(is_accessible_contrast(t.colors.on_accent(), t.colors.accent));
+        }
     }
 }

@@ -3,7 +3,7 @@
 //! and frame-pacing (1%-low / 0.1%-low) statistics for HKOS (GAME-01, GAME-04, G19-A..G).
 //! Strictly no-Wine / no-Proton: Direct3D translation requires a native HKOS Vulkan stack.
 
-use alloc::vec::Vec;
+use alloc::{format, string::String, vec::Vec};
 
 /// Versioned graphics API surface tracked by HKOS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1150,6 +1150,509 @@ pub fn check_dx_game_launch_readiness(
     })
 }
 
+// ---------------------------------------------------------------------------
+// HKUX-02-03: Unified GPU / Software Framebuffer Fallback & Device-Loss State
+// ---------------------------------------------------------------------------
+
+/// Active kernel presentation backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveBackend {
+    SoftwareFb,
+    VirtioGpu2d,
+}
+
+impl ActiveBackend {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SoftwareFb => "software_fb",
+            Self::VirtioGpu2d => "virtio_gpu_2d",
+        }
+    }
+}
+
+/// Reason the display subsystem is running on the software framebuffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FallbackReason {
+    None,
+    NoVirtioDevice,
+    InitFailed,
+    QueueTimeout,
+    PresentFailed,
+    DeviceLost,
+    ManualReset,
+}
+
+impl FallbackReason {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::NoVirtioDevice => "no_virtio_device",
+            Self::InitFailed => "init_failed",
+            Self::QueueTimeout => "queue_timeout",
+            Self::PresentFailed => "present_failed",
+            Self::DeviceLost => "device_lost",
+            Self::ManualReset => "manual_reset",
+        }
+    }
+}
+
+/// Snapshot of the unified graphics backend status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BackendStatus {
+    pub active: ActiveBackend,
+    pub fallback_reason: FallbackReason,
+    pub device_losses: u64,
+    pub recoveries: u64,
+    pub last_good_mode: Option<(u32, u32)>,
+    pub apps_preserved: bool,
+}
+
+/// Pure, host-testable state machine governing VirtIO-GPU 2D <-> Software FB fallback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GpuFallbackState {
+    active: ActiveBackend,
+    fallback_reason: FallbackReason,
+    device_losses: u64,
+    recoveries: u64,
+    last_good_mode: Option<(u32, u32)>,
+}
+
+impl Default for GpuFallbackState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GpuFallbackState {
+    pub const fn new() -> Self {
+        Self {
+            active: ActiveBackend::SoftwareFb,
+            fallback_reason: FallbackReason::NoVirtioDevice,
+            device_losses: 0,
+            recoveries: 0,
+            last_good_mode: None,
+        }
+    }
+
+    pub fn mark_virtio_ready(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            self.mark_init_failed(FallbackReason::InitFailed);
+            return;
+        }
+        self.active = ActiveBackend::VirtioGpu2d;
+        self.fallback_reason = FallbackReason::None;
+        self.last_good_mode = Some((width, height));
+    }
+
+    pub fn mark_init_failed(&mut self, reason: FallbackReason) {
+        self.active = ActiveBackend::SoftwareFb;
+        self.fallback_reason = reason;
+    }
+
+    /// Record GPU device loss and switch cleanly to `SoftwareFb` without dropping apps.
+    /// Returns `true` if the transition fell back from an active `VirtioGpu2d` backend.
+    pub fn report_device_loss(&mut self, reason: FallbackReason) -> bool {
+        let was_gpu = self.active == ActiveBackend::VirtioGpu2d;
+        self.active = ActiveBackend::SoftwareFb;
+        self.fallback_reason = reason;
+        self.device_losses = self.device_losses.saturating_add(1);
+        was_gpu
+    }
+
+    /// Attempt to re-enable `VirtioGpu2d` after recovery probe succeeds; stays on `SoftwareFb` on failure.
+    pub fn attempt_recovery(&mut self, probe_ok: bool, width: u32, height: u32) -> ActiveBackend {
+        if probe_ok && width > 0 && height > 0 {
+            self.active = ActiveBackend::VirtioGpu2d;
+            self.fallback_reason = FallbackReason::None;
+            self.last_good_mode = Some((width, height));
+            self.recoveries = self.recoveries.saturating_add(1);
+        } else {
+            self.active = ActiveBackend::SoftwareFb;
+        }
+        self.active
+    }
+
+    pub const fn active(&self) -> ActiveBackend {
+        self.active
+    }
+
+    pub const fn is_software_fallback(&self) -> bool {
+        matches!(self.active, ActiveBackend::SoftwareFb)
+    }
+
+    pub const fn status(&self) -> BackendStatus {
+        BackendStatus {
+            active: self.active,
+            fallback_reason: self.fallback_reason,
+            device_losses: self.device_losses,
+            recoveries: self.recoveries,
+            last_good_mode: self.last_good_mode,
+            apps_preserved: true,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// HKUX-02-13: DXGI Swapchain Fullscreen/Borderless, Present Sync & Device-Loss
+// ---------------------------------------------------------------------------
+
+pub const DXGI_STATUS_OK: u32 = 0x0000_0000;
+pub const DXGI_STATUS_OCCLUDED: u32 = 0x087A_0001;
+pub const DXGI_ERROR_INVALID_CALL: u32 = 0x887A_0001;
+pub const DXGI_ERROR_UNSUPPORTED: u32 = 0x887A_0004;
+pub const DXGI_ERROR_DEVICE_REMOVED: u32 = 0x887A_0005;
+pub const DXGI_ERROR_DEVICE_RESET: u32 = 0x887A_0007;
+
+pub const MAX_SWAPCHAIN_DIM: u32 = 16_384;
+pub const MAX_SWAPCHAIN_BUFFERS: u32 = 8;
+pub const MAX_FEATURE_LEVEL_LOGS: usize = 64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresentMode {
+    Windowed,
+    BorderlessFullscreen,
+    ExclusiveFullscreen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwapchainState {
+    Active,
+    Occluded,
+    DeviceLost,
+    Recreating,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DxgiSwapchainDesc {
+    pub width: u32,
+    pub height: u32,
+    pub buffer_count: u32,
+    pub refresh_hz: u32,
+    pub format: u32,
+    pub sync_interval: u32,
+    pub allow_tearing: bool,
+}
+
+impl DxgiSwapchainDesc {
+    pub fn validate(&self) -> Result<(), DxError> {
+        if self.width == 0
+            || self.height == 0
+            || self.width > MAX_SWAPCHAIN_DIM
+            || self.height > MAX_SWAPCHAIN_DIM
+            || self.buffer_count == 0
+            || self.buffer_count > MAX_SWAPCHAIN_BUFFERS
+            || self.refresh_hz == 0
+        {
+            return Err(DxError::InvalidCapacity);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DxgiSwapchain {
+    desc: DxgiSwapchainDesc,
+    mode: PresentMode,
+    windowed_rect: (i32, i32, u32, u32),
+    state: SwapchainState,
+    backend: ActiveBackend,
+    present_count: u64,
+    sync_waits: u64,
+    dropped_frames: u64,
+    device_loss_count: u64,
+    recreate_count: u64,
+    last_removed_reason: u32,
+    effects_bypassed: bool,
+}
+
+impl DxgiSwapchain {
+    pub fn new(desc: DxgiSwapchainDesc, backend: ActiveBackend) -> Result<Self, DxError> {
+        desc.validate()?;
+        Ok(Self {
+            desc,
+            mode: PresentMode::Windowed,
+            windowed_rect: (0, 0, desc.width, desc.height),
+            state: SwapchainState::Active,
+            backend,
+            present_count: 0,
+            sync_waits: 0,
+            dropped_frames: 0,
+            device_loss_count: 0,
+            recreate_count: 0,
+            last_removed_reason: DXGI_STATUS_OK,
+            effects_bypassed: false,
+        })
+    }
+
+    pub const fn desc(&self) -> DxgiSwapchainDesc { self.desc }
+    pub const fn mode(&self) -> PresentMode { self.mode }
+    pub const fn state(&self) -> SwapchainState { self.state }
+    pub const fn backend(&self) -> ActiveBackend { self.backend }
+    pub const fn present_count(&self) -> u64 { self.present_count }
+    pub const fn sync_waits(&self) -> u64 { self.sync_waits }
+    pub const fn dropped_frames(&self) -> u64 { self.dropped_frames }
+    pub const fn device_loss_count(&self) -> u64 { self.device_loss_count }
+    pub const fn recreate_count(&self) -> u64 { self.recreate_count }
+    pub const fn last_removed_reason(&self) -> u32 { self.last_removed_reason }
+    pub const fn effects_bypassed(&self) -> bool { self.effects_bypassed }
+    pub const fn windowed_rect(&self) -> (i32, i32, u32, u32) { self.windowed_rect }
+
+    pub fn set_windowed_origin(&mut self, x: i32, y: i32) {
+        self.windowed_rect.0 = x;
+        self.windowed_rect.1 = y;
+    }
+
+    pub fn set_fullscreen_mode(
+        &mut self,
+        mode: PresentMode,
+        output_w: u32,
+        output_h: u32,
+    ) -> Result<u32, DxError> {
+        if self.state == SwapchainState::DeviceLost {
+            return Ok(DXGI_ERROR_DEVICE_REMOVED);
+        }
+        match mode {
+            PresentMode::Windowed => {
+                self.desc.width = self.windowed_rect.2.max(1);
+                self.desc.height = self.windowed_rect.3.max(1);
+                self.mode = PresentMode::Windowed;
+                self.effects_bypassed = false;
+                self.state = SwapchainState::Active;
+                Ok(DXGI_STATUS_OK)
+            }
+            PresentMode::BorderlessFullscreen | PresentMode::ExclusiveFullscreen => {
+                if output_w == 0 || output_h == 0 || output_w > MAX_SWAPCHAIN_DIM || output_h > MAX_SWAPCHAIN_DIM {
+                    return Err(DxError::InvalidCapacity);
+                }
+                if self.mode == PresentMode::Windowed {
+                    self.windowed_rect.2 = self.desc.width;
+                    self.windowed_rect.3 = self.desc.height;
+                }
+                self.desc.width = output_w;
+                self.desc.height = output_h;
+                self.mode = mode;
+                self.effects_bypassed = true;
+                self.state = SwapchainState::Active;
+                Ok(DXGI_STATUS_OK)
+            }
+        }
+    }
+
+    /// Keep desktop switcher and emergency keys usable during Alt+Tab from fullscreen.
+    pub fn on_alt_tab(&mut self) -> PresentMode {
+        match self.mode {
+            PresentMode::ExclusiveFullscreen => {
+                self.mode = PresentMode::Windowed;
+                self.desc.width = self.windowed_rect.2.max(1);
+                self.desc.height = self.windowed_rect.3.max(1);
+                self.effects_bypassed = false;
+                if self.state == SwapchainState::Active {
+                    self.state = SwapchainState::Occluded;
+                }
+            }
+            PresentMode::BorderlessFullscreen => {
+                self.effects_bypassed = false;
+                if self.state == SwapchainState::Active {
+                    self.state = SwapchainState::Occluded;
+                }
+            }
+            PresentMode::Windowed => {}
+        }
+        self.mode
+    }
+
+    pub fn set_occluded(&mut self, occluded: bool) {
+        if self.state == SwapchainState::DeviceLost || self.state == SwapchainState::Recreating {
+            return;
+        }
+        self.state = if occluded { SwapchainState::Occluded } else { SwapchainState::Active };
+    }
+
+    pub fn resize_buffers(&mut self, width: u32, height: u32, buffer_count: u32) -> Result<(), DxError> {
+        if self.state == SwapchainState::DeviceLost {
+            return Err(DxError::CommandListClosed);
+        }
+        let next = DxgiSwapchainDesc { width, height, buffer_count, ..self.desc };
+        next.validate()?;
+        self.desc = next;
+        if self.mode == PresentMode::Windowed {
+            self.windowed_rect.2 = width;
+            self.windowed_rect.3 = height;
+        }
+        Ok(())
+    }
+
+    pub fn present(&mut self, sync_interval: u32) -> Result<u32, DxError> {
+        match self.state {
+            SwapchainState::DeviceLost | SwapchainState::Recreating => Ok(DXGI_ERROR_DEVICE_REMOVED),
+            SwapchainState::Occluded => {
+                self.dropped_frames = self.dropped_frames.saturating_add(1);
+                Ok(DXGI_STATUS_OCCLUDED)
+            }
+            SwapchainState::Active => {
+                self.present_count = self.present_count.saturating_add(1);
+                let interval = sync_interval.min(4);
+                if interval > 0 {
+                    self.sync_waits = self.sync_waits.saturating_add(interval as u64);
+                }
+                Ok(DXGI_STATUS_OK)
+            }
+        }
+    }
+
+    pub fn trigger_device_removed(&mut self, reason_hr: u32) {
+        self.state = SwapchainState::DeviceLost;
+        self.last_removed_reason = if reason_hr == 0 { DXGI_ERROR_DEVICE_REMOVED } else { reason_hr };
+        self.device_loss_count = self.device_loss_count.saturating_add(1);
+        self.effects_bypassed = false;
+    }
+
+    /// Recover from `DXGI_ERROR_DEVICE_REMOVED` by recreating on the target/fallback backend.
+    pub fn recover_after_device_loss(
+        &mut self,
+        fallback_backend: ActiveBackend,
+        replacement: Option<DxgiSwapchainDesc>,
+    ) -> Result<u32, DxError> {
+        if let Some(d) = replacement {
+            d.validate()?;
+            self.desc = d;
+        }
+        self.state = SwapchainState::Recreating;
+        self.backend = fallback_backend;
+        self.mode = PresentMode::Windowed;
+        self.windowed_rect.2 = self.desc.width;
+        self.windowed_rect.3 = self.desc.height;
+        self.effects_bypassed = false;
+        self.recreate_count = self.recreate_count.saturating_add(1);
+        self.last_removed_reason = DXGI_STATUS_OK;
+        self.state = SwapchainState::Active;
+        Ok(DXGI_STATUS_OK)
+    }
+}
+
+/// Direct3D feature levels ordered monotonically from 9_1 through 12_2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum D3dFeatureLevel {
+    Fl9_1,
+    Fl9_3,
+    Fl10_0,
+    Fl10_1,
+    Fl11_0,
+    Fl11_1,
+    Fl12_0,
+    Fl12_1,
+    Fl12_2,
+}
+
+impl D3dFeatureLevel {
+    pub const fn raw_code(self) -> u32 {
+        match self {
+            Self::Fl9_1 => 0x9100,
+            Self::Fl9_3 => 0x9300,
+            Self::Fl10_0 => 0xA000,
+            Self::Fl10_1 => 0xA100,
+            Self::Fl11_0 => 0xB000,
+            Self::Fl11_1 => 0xB100,
+            Self::Fl12_0 => 0xC000,
+            Self::Fl12_1 => 0xC100,
+            Self::Fl12_2 => 0xC200,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Fl9_1 => "9_1",
+            Self::Fl9_3 => "9_3",
+            Self::Fl10_0 => "10_0",
+            Self::Fl10_1 => "10_1",
+            Self::Fl11_0 => "11_0",
+            Self::Fl11_1 => "11_1",
+            Self::Fl12_0 => "12_0",
+            Self::Fl12_1 => "12_1",
+            Self::Fl12_2 => "12_2",
+        }
+    }
+}
+
+/// Honest diagnostic record emitted when a guest requests an unsupported D3D feature level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FeatureLevelLogEntry {
+    pub api: GraphicsApi,
+    pub requested: D3dFeatureLevel,
+    pub max_supported: Option<D3dFeatureLevel>,
+    pub hresult: u32,
+    pub reason: &'static str,
+}
+
+impl FeatureLevelLogEntry {
+    pub fn format_diagnostic(&self) -> String {
+        let max_name = self.max_supported.map_or("none", D3dFeatureLevel::name);
+        format!(
+            "HKOS_DX_UNSUPPORTED_FL api={:?} requested={} max={} hr={:#010x} reason=\"{}\"",
+            self.api,
+            self.requested.name(),
+            max_name,
+            self.hresult,
+            self.reason
+        )
+    }
+}
+
+/// Negotiates requested Direct3D feature levels honestly without faking unimplemented hardware.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FeatureLevelNegotiator {
+    max_supported: Option<D3dFeatureLevel>,
+    unsupported_log: Vec<FeatureLevelLogEntry>,
+}
+
+impl FeatureLevelNegotiator {
+    pub const fn new(max_supported: Option<D3dFeatureLevel>) -> Self {
+        Self {
+            max_supported,
+            unsupported_log: Vec::new(),
+        }
+    }
+
+    pub const fn max_supported(&self) -> Option<D3dFeatureLevel> {
+        self.max_supported
+    }
+
+    pub fn unsupported_log(&self) -> &[FeatureLevelLogEntry] {
+        &self.unsupported_log
+    }
+
+    pub fn clear_log(&mut self) {
+        self.unsupported_log.clear();
+    }
+
+    pub fn request(
+        &mut self,
+        api: GraphicsApi,
+        requested: D3dFeatureLevel,
+    ) -> Result<D3dFeatureLevel, FeatureLevelLogEntry> {
+        if let Some(max) = self.max_supported {
+            if requested <= max {
+                return Ok(requested);
+            }
+        }
+        let reason = match self.max_supported {
+            None => "Software/2D backend has no hardware 3D feature level",
+            Some(_) => "Requested Direct3D feature level exceeds active backend capability",
+        };
+        let entry = FeatureLevelLogEntry {
+            api,
+            requested,
+            max_supported: self.max_supported,
+            hresult: DXGI_ERROR_UNSUPPORTED,
+            reason,
+        };
+        if self.unsupported_log.len() < MAX_FEATURE_LEVEL_LOGS {
+            self.unsupported_log.push(entry);
+        }
+        Err(entry)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1477,5 +1980,114 @@ mod tests {
         // Non-D3D9/11/12 API is rejected as not ready.
         let non_dx = check_dx_game_launch_readiness(GraphicsApi::OpenGl46, &ready_env, profile).unwrap();
         assert!(!non_dx.ready);
+    }
+
+    #[test]
+    fn gpu_fallback_state_handles_absence_device_loss_and_recovery() {
+        let mut st = GpuFallbackState::new();
+        assert_eq!(st.active(), ActiveBackend::SoftwareFb);
+        assert!(st.is_software_fallback());
+        assert_eq!(st.status().fallback_reason, FallbackReason::NoVirtioDevice);
+        assert!(st.status().apps_preserved);
+
+        // Zero-dimension init failure stays cleanly in software fallback.
+        st.mark_virtio_ready(0, 720);
+        assert_eq!(st.active(), ActiveBackend::SoftwareFb);
+        assert_eq!(st.status().fallback_reason, FallbackReason::InitFailed);
+
+        // Successful VirtIO-GPU 2D bring-up.
+        st.mark_virtio_ready(1280, 800);
+        assert_eq!(st.active(), ActiveBackend::VirtioGpu2d);
+        assert_eq!(st.status().last_good_mode, Some((1280, 800)));
+
+        // Device loss switches back to software framebuffer without dropping apps.
+        assert!(st.report_device_loss(FallbackReason::PresentFailed));
+        assert_eq!(st.active(), ActiveBackend::SoftwareFb);
+        assert_eq!(st.status().device_losses, 1);
+        assert_eq!(st.status().fallback_reason, FallbackReason::PresentFailed);
+        assert!(st.status().apps_preserved);
+
+        // Failed recovery keeps software framebuffer active.
+        assert_eq!(st.attempt_recovery(false, 1280, 800), ActiveBackend::SoftwareFb);
+        assert_eq!(st.status().recoveries, 0);
+
+        // Successful recovery restores VirtIO-GPU 2D.
+        assert_eq!(st.attempt_recovery(true, 1920, 1080), ActiveBackend::VirtioGpu2d);
+        assert_eq!(st.status().recoveries, 1);
+        assert_eq!(st.status().last_good_mode, Some((1920, 1080)));
+        assert_eq!(st.status().fallback_reason, FallbackReason::None);
+    }
+
+    #[test]
+    fn dxgi_swapchain_fullscreen_alt_tab_and_device_removed_recovery() {
+        let desc = DxgiSwapchainDesc {
+            width: 1280,
+            height: 720,
+            buffer_count: 2,
+            refresh_hz: 60,
+            format: 87, // DXGI_FORMAT_B8G8R8A8_UNORM
+            sync_interval: 1,
+            allow_tearing: false,
+        };
+        let mut sc = DxgiSwapchain::new(desc, ActiveBackend::VirtioGpu2d).unwrap();
+        sc.set_windowed_origin(100, 80);
+        assert_eq!(sc.present(1), Ok(DXGI_STATUS_OK));
+        assert_eq!(sc.present_count(), 1);
+        assert_eq!(sc.sync_waits(), 1);
+
+        // Enter borderless fullscreen -> bypasses shell effects and saves windowed size.
+        assert_eq!(
+            sc.set_fullscreen_mode(PresentMode::BorderlessFullscreen, 1920, 1080),
+            Ok(DXGI_STATUS_OK)
+        );
+        assert_eq!(sc.mode(), PresentMode::BorderlessFullscreen);
+        assert!(sc.effects_bypassed());
+        assert_eq!((sc.desc().width, sc.desc().height), (1920, 1080));
+
+        // Transition to exclusive fullscreen, then Alt+Tab back to windowed occluded.
+        assert_eq!(
+            sc.set_fullscreen_mode(PresentMode::ExclusiveFullscreen, 1920, 1080),
+            Ok(DXGI_STATUS_OK)
+        );
+        assert_eq!(sc.on_alt_tab(), PresentMode::Windowed);
+        assert!(!sc.effects_bypassed());
+        assert_eq!(sc.windowed_rect(), (100, 80, 1280, 720));
+        assert_eq!(sc.present(1), Ok(DXGI_STATUS_OCCLUDED));
+        assert_eq!(sc.dropped_frames(), 1);
+
+        // Trigger DXGI_ERROR_DEVICE_REMOVED and recover cleanly on SoftwareFb.
+        sc.trigger_device_removed(DXGI_ERROR_DEVICE_RESET);
+        assert_eq!(sc.state(), SwapchainState::DeviceLost);
+        assert_eq!(sc.last_removed_reason(), DXGI_ERROR_DEVICE_RESET);
+        assert_eq!(sc.present(1), Ok(DXGI_ERROR_DEVICE_REMOVED));
+        assert_eq!(
+            sc.set_fullscreen_mode(PresentMode::BorderlessFullscreen, 1920, 1080),
+            Ok(DXGI_ERROR_DEVICE_REMOVED)
+        );
+        assert_eq!(
+            sc.recover_after_device_loss(ActiveBackend::SoftwareFb, None),
+            Ok(DXGI_STATUS_OK)
+        );
+        assert_eq!(sc.state(), SwapchainState::Active);
+        assert_eq!(sc.backend(), ActiveBackend::SoftwareFb);
+        assert_eq!(sc.recreate_count(), 1);
+        assert_eq!(sc.present(0), Ok(DXGI_STATUS_OK));
+    }
+
+    #[test]
+    fn feature_level_negotiator_logs_unsupported_honestly() {
+        let mut sw = FeatureLevelNegotiator::new(None);
+        let err = sw.request(GraphicsApi::Direct3D11, D3dFeatureLevel::Fl11_0).unwrap_err();
+        assert_eq!(err.hresult, DXGI_ERROR_UNSUPPORTED);
+        assert_eq!(err.requested.raw_code(), 0xB000);
+        assert!(err.format_diagnostic().contains("HKOS_DX_UNSUPPORTED_FL"));
+        assert!(err.format_diagnostic().contains("requested=11_0"));
+        assert!(err.format_diagnostic().contains("max=none"));
+        assert_eq!(sw.unsupported_log().len(), 1);
+
+        let mut fl10 = FeatureLevelNegotiator::new(Some(D3dFeatureLevel::Fl10_1));
+        assert_eq!(fl10.request(GraphicsApi::Direct3D10, D3dFeatureLevel::Fl10_0), Ok(D3dFeatureLevel::Fl10_0));
+        assert!(fl10.request(GraphicsApi::Direct3D12, D3dFeatureLevel::Fl12_0).is_err());
+        assert_eq!(fl10.unsupported_log().len(), 1);
     }
 }

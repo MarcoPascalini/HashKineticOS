@@ -1,0 +1,52 @@
+{
+  "milestone_batch": "Wave 2 live integration (M02 + M03 + M04 + M05 + M06 + M07/M08 pure + m02-gpu-abi + SEC-01/SEC-02)",
+  "landed_commits": [
+    "85e93c490b9767d3e8fa35de43580508b92e9583",
+    "bcd904e57d72ca8aeaa3134bfdc9dc672b3aa448",
+    "faa0d7c339ba32e26dffc0d87a76bbefdb126437",
+    "3895bfb86bc9ce4b6c83528a98009e55cc894037",
+    "f1109e0a13e9a1a2a00be5cbdfbc8fd6015c712d",
+    "86d274614fbc2661c56a6264fbbd7ea8d60deb98"
+  ],
+  "build": {
+    "profile": "debug",
+    "elf_bytes": 20702440,
+    "elf_mib": 19.74,
+    "boot_file_max_bytes": 67108864,
+    "headroom_mib": 44.26,
+    "build_id": "ecae11f4359d9965ef32654b56cea117",
+    "kernel_sha256": "9CB38032875DDC1E0A1DFE465950DE6C6F2BDA72B0122756483DC5C78C8A3CF9",
+    "warnings": 0
+  },
+  "security_fixes": [
+    "SEC-01: authorization::home_path_access normalizes backslash, strips optional drive prefix, rejects .., collapses empty/., and denies non-root /home/.hkos across all 5 bypass forms (+ unit tests)",
+    "SEC-02: clipboard::is_windows_reserved_name trims trailing spaces/dots (CON / NUL .txt / AUX.) and validate_drop_path rejects /home/.hkos (+ unit tests)"
+  ],
+  "host_tests": {
+    "kernel_lib": { "passed": 839, "failed": 0, "ignored": 2 },
+    "kernel_regressions": { "passed": 18, "failed": 0, "ignored": 0 }
+  },
+  "qemu_tests": {
+    "test_boot": "PASS (boot-512-4 + boot-nohpet + desktop screenshot 1280x800)",
+    "test_userspace": "PASS",
+    "test_security": "PASS (security-hw + ASLR diff + security-degraded)",
+    "test_storage": "PASS (8/8: storage-1..4, zero-header, unknown-tail, legacy-valid, legacy-invalid)",
+    "test_compat_e2e": "PASS",
+    "test_real_apps_windows_stages": "PASS (6/6: menu.exe, Rar.exe, UnRAR.exe, SumSquares.exe, bytescan.exe, DX11)",
+    "test_real_apps_forms": "PASS (WinForms dialog + editor keyboard round-trip)",
+    "test_real_apps_wpf": "PASS (WPF dialog + editor keyboard round-trip)",
+    "test_hkux_strict": "PASS (30/30 strict Daylight/Layout/Gutters: WCAG 9.61/14.4/13.18/17.85, Daylight 0.9566, 0 collisions, 0 overlaps)",
+    "test_pointer_performance_tcg": "PASS (40 cursor-only frames, 0 full frames during motion; hover=1, full_after=2)"
+  },
+  "guest_markers_verified": [
+    "HKOS_COMPOSITOR_CAPS backend=SoftwareFb hw_2d=EmulatedSoftware hw_3d=Unavailable recommended=Classic",
+    "HKOS_ANIM_OK tracks=32 reduced=false",
+    "HKOS_THUMB_POOL_OK outputs=1 slots=0",
+    "HKOS_WM_REGISTRY_OK",
+    "HKOS_EXPLORER_DUAL_PANE enabled=true",
+    "HKOS_EXPLORER_PERSONA Windows",
+    "HKOS_SWITCHER_OPEN count=2",
+    "HKOS_A11Y_SCREEN_READER enabled=true",
+    "HKOS_A11Y_OSK visible=true"
+  ]
+}

@@ -255,3 +255,15 @@ mod tests {
 #[path = "pure/irq_registry.rs"] pub mod irq_registry;
 #[path = "pure/pagefile.rs"] pub mod pagefile;
 #[path = "pure/vbox_sf.rs"] pub mod vbox_sf;
+#[path = "pure/layout.rs"] pub mod layout;
+#[path = "pure/controls.rs"] pub mod controls;
+#[path = "pure/icons.rs"] pub mod icons;
+#[path = "pure/ui_service.rs"] pub mod ui_service;
+#[path = "pure/compositor.rs"] pub mod compositor;
+#[path = "pure/accessibility.rs"] pub mod accessibility;
+#[path = "pure/wm_registry.rs"] pub mod wm_registry;
+#[path = "pure/clipboard.rs"] pub mod clipboard;
+#[path = "pure/smart_index.rs"] pub mod smart_index;
+#[path = "pure/spatial_desk.rs"] pub mod spatial_desk;
+#[path = "pure/namespace.rs"] pub mod namespace;
+#[path = "pure/transfer_mgr.rs"] pub mod transfer_mgr;

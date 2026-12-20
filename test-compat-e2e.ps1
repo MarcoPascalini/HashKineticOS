@@ -225,10 +225,17 @@ files = [
 make_fat32_disk(sys.argv[1], files)
 '@
 
-& $script:Python -c $py $disk
-if ($LASTEXITCODE -ne 0) { throw 'Failed to generate compat-e2e FAT32 test disk' }
+$pyFile = Join-Path $script:Root 'build\compat-e2e-gen.py'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $pyFile) | Out-Null
+[System.IO.File]::WriteAllText($pyFile, $py, [System.Text.UTF8Encoding]::new($false))
+try {
+    & $script:Python $pyFile $disk
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to generate compat-e2e FAT32 test disk' }
+} finally {
+    Remove-Item -LiteralPath $pyFile -Force -ErrorAction SilentlyContinue
+}
 
-Test-HkosBoot -Name 'compat-e2e' -Disk $disk -Cpus $Cpus -TimeoutSeconds $TimeoutSeconds `
+Test-HkosBoot -Name 'compat-e2e' -Profile $Profile -Disk $disk -Cpus $Cpus -TimeoutSeconds $TimeoutSeconds `
     -Commands @(
         'cp /mnt/disk1p1/WIN64.EXE /tmp/win64.exe',
         'chmod 755 /tmp/win64.exe',

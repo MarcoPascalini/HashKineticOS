@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "ticket_id": "HKUX-09-04",
+  "captured_utc": "2026-12-19T23:36:00Z",
+  "baseline_ref": {
+    "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+    "debug_build_id": "cc1f4704a3472bc3d5302ed5019269aa",
+    "release_build_id": "c013f69774d4297a6adbf3ab4f75c938",
+    "report": "docs/hkos-ui/reports/baseline/performance.json"
+  },
+  "post_m01_m02_ref": {
+    "debug_build_id": "047727007394b9b2694a7873b007566c",
+    "hkux_capture_build_id": "9510daf0ca3ea9e9ed34cdcae2c82c5d",
+    "pointer_perf_build_id": "ea59062e7579f946f69c9ec1d387b9e8",
+    "summary": "docs/hkos-ui/reports/ui/m01-m02/summary.json"
+  },
+  "host_and_accelerator": {
+    "cpu": "Intel Core i7-6700HQ (4C/8T @ 2.60GHz)",
+    "host_ram_gib": 31.94,
+    "accelerator": "QEMU 11.1.0 TCG (software emulation; virtualization=False)",
+    "display_backend": "SoftwareFb (PCI 1234:1111 Bochs/QEMU VGA, 1280x800)",
+    "physical_gpu_qualified": false
+  },
+  "regression_policy": {
+    "max_allowed_regression_pct": 10.0,
+    "enforcement": "Any >10% regression on an identical quiet-host QEMU TCG profile blocks release unless investigated and approved."
+  },
+  "identical_profile_comparisons": {
+    "qemu_tcg_512m_4vcpu_userspace_quiet_host": {
+      "profile": "512 MiB / 4 vCPU / Q35 + HPET (debug, quiet host)",
+      "baseline_log": "build/userspace.log (build cc1f4704)",
+      "post_log": "build/userspace.log (build 04772700)",
+      "cold_boot_uptime_ms": {
+        "baseline": 4977,
+        "post": 4263,
+        "delta_ms": -714,
+        "delta_pct": -14.35,
+        "budget_max": 5600,
+        "status": "pass_improved"
+      },
+      "shell_stage_elapsed_ms": {
+        "baseline": 8536,
+        "post": 9322,
+        "delta_ms": 786,
+        "delta_pct": 9.21,
+        "budget_max": 9400,
+        "status": "pass_within_10pct_budget",
+        "note": "Additional startup cost from live vector icon cache, CompositorCaps probe, and versioned settings load stays within 10% threshold and 9400 ms budget."
+      },
+      "memory_used_after_m103_mib": {
+        "baseline_pages": 10545,
+        "baseline_mib": 41.19,
+        "post_pages": 10612,
+        "post_mib": 41.45,
+        "delta_mib": 0.26,
+        "delta_pct": 0.64,
+        "budget_max_mib": 52.0,
+        "status": "pass_within_budget"
+      },
+      "process_pages": {
+        "init_baseline": 38,
+        "init_post": 38,
+        "sh_baseline": 640,
+        "sh_post": 640,
+        "status": "pass_unchanged"
+      },
+      "userspace_microbenchmarks": {
+        "threads_8x5000_ms": { "baseline": 51, "post": 19, "status": "pass_improved" },
+        "ipc_200_rtt_ms": { "baseline": 120, "post": 115, "delta_pct": -4.17, "status": "pass_improved" },
+        "gc_68573_allocs_ms": { "baseline": 465, "post": 288, "delta_pct": -38.06, "status": "pass_improved" },
+        "gc_major_pause_ms": {
+          "baseline": { "p50": 3, "p90": 8, "max": 12 },
+          "post": { "p50": 3, "p90": 6, "max": 6 },
+          "status": "pass_improved"
+        }
+      }
+    },
+    "qemu_tcg_2048m_2vcpu_legacy_desktop": {
+      "profile": "2048 MiB / 2 vCPU / Q35 + HPET (Legacy 2vCPU/2GB target, debug)",
+      "baseline_evidence": "docs/hkos-ui/reports/baseline/screenshots/hkux-{start-menu,daylight,high-contrast,settings}.png",
+      "post_evidence": "docs/hkos-ui/reports/ui/m01-m02/{serial.log,extra-serial.log,screenshots/desktop.png}",
+      "desktop_idle_cpu_pct": {
+        "baseline_ui_range": "39-50%",
+        "post_ui_range": "0-4% (2% observed in desktop.png)",
+        "budget_target": "<=25%",
+        "status": "pass_major_improvement",
+        "driver": "DamageList + present_damage + FramePacer + post-draw widget tick pacing"
+      },
+      "desktop_memory_used_mib_ui": {
+        "baseline": 40,
+        "post": 40,
+        "delta_mib": 0,
+        "budget_max_mib": 64,
+        "status": "pass_unchanged"
+      },
+      "cold_boot_contention_disclosure": {
+        "baseline_quiet_host_ms": 6138,
+        "post_concurrent_host_ms": {
+          "hkux_serial_log": 16936,
+          "extra_serial_log": 7815,
+          "boot_512_4_concurrent": 6922,
+          "boot_nohpet_concurrent": 12366
+        },
+        "note": "Build 9510daf0 QEMU captures ran concurrently with 3 parallel Rust cargo-test workers saturating the 4-core i7-6700HQ host CPU under TCG. Quiet-host cold boot on build 04772700 measured 4263 ms (-14.35% vs baseline 4977 ms)."
+      }
+    },
+    "qemu_tcg_1024m_2vcpu_pointer_performance": {
+      "profile": "1024 MiB / 2 vCPU / Q35 TCG (kernel feature gfx-perf-test)",
+      "command": ".\\scripts\\test-pointer-performance.ps1 -Accelerator tcg",
+      "baseline_log": "build/pointer-performance.log (baseline commit 2f325893)",
+      "post_log": "build/pointer-performance.log (build ea59062e)",
+      "blank_area_motion_cursor_only_frames": {
+        "baseline": 0,
+        "post": 40,
+        "budget_min": 10,
+        "status": "pass_fixed"
+      },
+      "blank_area_motion_full_frames": {
+        "baseline": 2,
+        "post": 1,
+        "budget_max": 5,
+        "status": "pass_improved"
+      },
+      "hover_transitions": {
+        "baseline": 0,
+        "post": 1,
+        "full_frames_after_hover": 2,
+        "status": "pass_fixed"
+      },
+      "cumulative_gfx_frame_stats": {
+        "samples": 14,
+        "first": { "full": 1, "pointer": 0, "hover": 0 },
+        "last": { "full": 4, "pointer": 60, "hover": 1 }
+      },
+      "gate_result": "PASS (flipped from FAIL at baseline to PASS post-M02)"
+    }
+  },
+  "kernel_elf_size_budget": {
+    "uefi_boot_file_max_bytes": 67108864,
+    "debug_baseline_bytes": 64424672,
+    "debug_post_m01_m02_bytes": 66235528,
+    "debug_delta_bytes": 1810856,
+    "debug_remaining_headroom_bytes": 873336,
+    "release_baseline_bytes": 54795144,
+    "risk_note": "Debug ELF is 0.83 MiB under BOOT_FILE_MAX (64 MiB); trim [profile.dev] debuginfo before merging M04-M08."
+  },
+  "diagnostics_instrumentation_exposed": [
+    "HKOS_BOOT_COMPLETE uptime_ms=<ms> and per-stage HKOS_BOOT_STAGE elapsed_ms=<ms>",
+    "HKOS_BUDDY_OK free_pages/total_pages and live System Pulse CPU% + Memory MiB widget",
+    "HKOS_COMPOSITOR_CAPS backend/hw_2d/hw_3d/recommended profile probe at desktop startup",
+    "HKOS_GFX_FRAME_STATS full/pointer/hover counters (gfx-perf-test feature) + FramePacer",
+    "HKOS_LAYOUT_RECT bounding boxes for automated layout diagnostics"
+  ],
+  "honest_gaps_and_unqualified_profiles": [
+    "QEMU 11.1.0 TCG software emulation on Windows 10 Home (virtualization=False); WHPX, VirtIO-GPU virgl, VirtualBox, and physical Intel/AMD/NVIDIA GPUs remain NOT RUN / unqualified.",
+    "Per-event p95 shell input-to-visible latency histogram, continuous window-drag FPS telemetry, 100k-file live Explorer transfer/index benchmarks, and voice-command overhead remain unmeasured until M04/M05/M07 live wiring lands."
+  ],
+  "verdict": {
+    "status": "pass_for_m01_m02_budgets",
+    "summary": "Zero >10% regressions on identical quiet-host TCG runs; idle CPU improved from 39-50% to 0-4%, pointer cursor-only fast-path flipped from FAIL (0/2) to PASS (40/1), cold boot improved -14.35%, RAM overhead +0.26 MiB (+0.64%)."
+  }
+}

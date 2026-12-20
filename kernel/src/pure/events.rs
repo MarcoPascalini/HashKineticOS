@@ -14,6 +14,8 @@ pub enum EventTopic {
     DeadlockAlert,
     DeviceChange,
     ModuleLifecycle,
+    UiAction,
+    UiService,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

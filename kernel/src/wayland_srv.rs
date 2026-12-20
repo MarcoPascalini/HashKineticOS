@@ -17,7 +17,8 @@ use alloc::{
 };
 use core::sync::atomic::{AtomicU64, Ordering};
 use hkos_kernel::wayland::{
-    DamageRect, WlInterface, WlObjectId, WlServer, WlShmPool, WlSurface, XdgToplevel,
+    BufferAccounting, DamageRect, DecorationMode, WlInterface, WlObjectId, WlServer, WlShmPool,
+    WlSurface, XdgToplevel, XdgToplevelState,
 };
 
 pub const WAYLAND_SOCKET_PATH: &str = "/run/user/1000/wayland-0";
@@ -52,13 +53,26 @@ pub struct WaylandSurfaceEntry {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u32>,
+    pub damage: Vec<DamageRect>,
+    pub decoration: DecorationMode,
+    pub parent_surface: Option<u32>,
     pub generation: u64,
+}
+
+#[derive(Clone, Debug)]
+struct PendingConfigureReq {
+    conn_id: u64,
+    surface_id: u32,
+    width: u32,
+    height: u32,
+    states: Vec<XdgToplevelState>,
 }
 
 /// Shared registry of committed Wayland client surfaces keyed by `(conn_id, surface_id)`.
 pub static WAYLAND_SURFACES: SpinLock<BTreeMap<(u64, u32), WaylandSurfaceEntry>> =
     SpinLock::new(BTreeMap::new());
 static PENDING_CLOSES: SpinLock<VecDeque<(u64, u32)>> = SpinLock::new(VecDeque::new());
+static PENDING_CONFIGURES: SpinLock<VecDeque<PendingConfigureReq>> = SpinLock::new(VecDeque::new());
 static PENDING_INPUT: SpinLock<VecDeque<PendingInput>> = SpinLock::new(VecDeque::new());
 static CONNECTIONS: SpinLock<BTreeMap<u64, Weak<WaylandConn>>> = SpinLock::new(BTreeMap::new());
 
@@ -141,6 +155,58 @@ pub fn close_surface(conn_id: u64, surface_id: u32) {
     }
 }
 
+/// Drain committed damage rectangles for a Wayland surface.
+pub fn take_surface_damage(conn_id: u64, surface_id: u32) -> Vec<DamageRect> {
+    WAYLAND_SURFACES
+        .lock()
+        .get_mut(&(conn_id, surface_id))
+        .map_or_else(Vec::new, |e| core::mem::take(&mut e.damage))
+}
+
+/// Query negotiated CSD/SSD decoration mode for a committed Wayland surface.
+pub fn surface_decoration(conn_id: u64, surface_id: u32) -> DecorationMode {
+    WAYLAND_SURFACES
+        .lock()
+        .get(&(conn_id, surface_id))
+        .map_or(DecorationMode::ServerSide, |e| e.decoration)
+}
+
+/// Query transient/modal parent surface ID for a committed Wayland surface.
+pub fn surface_parent(conn_id: u64, surface_id: u32) -> Option<u32> {
+    WAYLAND_SURFACES
+        .lock()
+        .get(&(conn_id, surface_id))
+        .and_then(|e| e.parent_surface)
+}
+
+/// Request a compositor-driven `xdg_toplevel::configure` + `xdg_surface::configure` round-trip.
+pub fn request_configure(
+    conn_id: u64,
+    surface_id: u32,
+    width: u32,
+    height: u32,
+    states: Vec<XdgToplevelState>,
+) {
+    let mut q = PENDING_CONFIGURES.lock();
+    if q.len() >= MAX_PENDING_CLOSES {
+        q.pop_front();
+    }
+    q.push_back(PendingConfigureReq {
+        conn_id,
+        surface_id,
+        width,
+        height,
+        states,
+    });
+}
+
+/// Read live SHM buffer import/release accounting for a Wayland client connection.
+pub fn buffer_accounting(conn_id: u64) -> Option<BufferAccounting> {
+    let conn = CONNECTIONS.lock().get(&conn_id).and_then(Weak::upgrade)?;
+    let acc = conn.state.lock().server.accounting;
+    Some(acc)
+}
+
 fn enqueue_input(conn_id: u64, surface_id: u32, kind: InputEventKind) {
     {
         let mut q = PENDING_INPUT.lock();
@@ -189,6 +255,7 @@ const GLOBAL_COMPOSITOR: u32 = 1;
 const GLOBAL_SHM: u32 = 2;
 const GLOBAL_XDG_WM_BASE: u32 = 3;
 const GLOBAL_SEAT: u32 = 4;
+const GLOBAL_XDG_DECORATION: u32 = 5;
 
 const WL_SEAT_CAP_POINTER: u32 = 1;
 const WL_SEAT_CAP_KEYBOARD: u32 = 2;
@@ -218,6 +285,8 @@ enum WireObject {
     XdgSurface { surface_id: WlObjectId },
     XdgToplevel,
     XdgPopup(Popup),
+    XdgDecorationManager,
+    XdgToplevelDecoration { toplevel_id: WlObjectId },
     Seat,
     Pointer,
     Keyboard,
@@ -294,6 +363,12 @@ impl WaylandState {
             }
             WireObject::XdgToplevel => self.handle_xdg_toplevel(obj_id, opcode, payload, out),
             WireObject::XdgPopup(pop) => self.handle_xdg_popup(obj_id, opcode, pop, out),
+            WireObject::XdgDecorationManager => {
+                self.handle_xdg_decoration_manager(obj_id, opcode, payload, out)
+            }
+            WireObject::XdgToplevelDecoration { toplevel_id } => {
+                self.handle_xdg_toplevel_decoration(obj_id, toplevel_id, opcode, payload, out)
+            }
             WireObject::Seat => self.handle_seat(obj_id, opcode, payload, out),
             WireObject::Pointer => self.handle_pointer(obj_id, opcode, out),
             WireObject::Keyboard => self.handle_keyboard(obj_id, opcode, out),
@@ -324,6 +399,7 @@ impl WaylandState {
                 emit_registry_global(out, reg_id, GLOBAL_SHM, "wl_shm", 1);
                 emit_registry_global(out, reg_id, GLOBAL_XDG_WM_BASE, "xdg_wm_base", 2);
                 emit_registry_global(out, reg_id, GLOBAL_SEAT, "wl_seat", 5);
+                emit_registry_global(out, reg_id, GLOBAL_XDG_DECORATION, "zxdg_decoration_manager_v1", 1);
             }
             _ => {
                 emit_display_error(out, WL_DISPLAY_ID, WL_DISPLAY_ERR_INVALID_METHOD, "unknown display opcode");
@@ -340,7 +416,7 @@ impl WaylandState {
         let mut off = 0;
         let Some(name) = read_u32(payload, &mut off) else { return; };
         let Some(iface) = read_string(payload, &mut off) else { return; };
-        let Some(_version) = read_u32(payload, &mut off) else { return; };
+        let Some(version) = read_u32(payload, &mut off) else { return; };
         let Some(new_id) = read_u32(payload, &mut off) else { return; };
 
         match (name, iface.as_str()) {
@@ -367,8 +443,20 @@ impl WaylandState {
                 emit_seat_capabilities(out, new_id, WL_SEAT_CAP_POINTER | WL_SEAT_CAP_KEYBOARD);
                 emit_seat_name(out, new_id, "seat0");
             }
+            (GLOBAL_XDG_DECORATION, _) | (_, "zxdg_decoration_manager_v1") => {
+                self.wire_objs.insert(new_id, WireObject::XdgDecorationManager);
+                self.server.objects.insert(WlObjectId(new_id), WlInterface::XdgDecorationManager);
+            }
             _ => {
-                emit_display_error(out, new_id, WL_DISPLAY_ERR_INVALID_OBJECT, "unknown global");
+                let reason = self.server.record_unsupported_protocol(&iface, version);
+                crate::kprintln!(
+                    "HKOS_WL_UNSUPPORTED_PROTOCOL conn={} iface={} ver={} reason=\"{}\"",
+                    self.conn_id,
+                    iface,
+                    version,
+                    reason
+                );
+                emit_display_error(out, new_id, WL_DISPLAY_ERR_INVALID_OBJECT, reason);
             }
         }
     }
@@ -439,12 +527,9 @@ impl WaylandState {
                     emit_display_error(out, obj_id, WL_DISPLAY_ERR_INVALID_METHOD, "invalid buffer bounds");
                     return;
                 }
-                let Some(pool) = self.server.pools.get(&pool_id) else {
-                    emit_display_error(out, obj_id, WL_DISPLAY_ERR_INVALID_OBJECT, "missing shm pool");
-                    return;
-                };
                 let wl_buf_id = WlObjectId(id);
-                match pool.create_buffer(
+                match self.server.import_buffer(
+                    pool_id,
                     wl_buf_id,
                     offset as usize,
                     width as u32,
@@ -452,13 +537,11 @@ impl WaylandState {
                     stride as u32,
                     format,
                 ) {
-                    Ok(buf) => {
+                    Ok(_) => {
                         self.wire_objs.insert(id, WireObject::Buffer);
-                        self.server.objects.insert(wl_buf_id, WlInterface::Buffer);
-                        self.server.buffers.insert(wl_buf_id, buf);
                     }
                     Err(_) => {
-                        emit_display_error(out, obj_id, WL_DISPLAY_ERR_INVALID_METHOD, "buffer out of bounds");
+                        emit_display_error(out, obj_id, WL_DISPLAY_ERR_INVALID_METHOD, "buffer out of bounds or over budget");
                     }
                 }
             }
@@ -489,8 +572,7 @@ impl WaylandState {
             // wl_buffer::destroy()
             let wl_id = WlObjectId(obj_id);
             self.wire_objs.remove(&obj_id);
-            self.server.objects.remove(&wl_id);
-            self.server.buffers.remove(&wl_id);
+            self.server.destroy_buffer(wl_id);
             emit_delete_id(out, obj_id);
         }
     }
@@ -502,8 +584,9 @@ impl WaylandState {
             0 => {
                 // wl_surface::destroy()
                 self.wire_objs.remove(&obj_id);
-                self.server.objects.remove(&surf_id);
-                self.server.surfaces.remove(&surf_id);
+                if let Some(buf) = self.server.destroy_surface(surf_id) {
+                    emit_buffer_release(out, buf.0);
+                }
                 self.pending_frames.remove(&surf_id);
                 self.surface_xdg.remove(&surf_id);
                 if WAYLAND_SURFACES.lock().remove(&(self.conn_id, obj_id)).is_some() {
@@ -540,34 +623,58 @@ impl WaylandState {
             }
             6 => {
                 // wl_surface::commit()
-                let prev_buf = self
+                let released_buf = self.server.commit_surface(surf_id).ok().flatten();
+                let (committed_buf, mut damage) = self
                     .server
                     .surfaces
-                    .get(&surf_id)
-                    .and_then(|s| s.committed_buffer);
-                let committed_buf = if let Some(surf) = self.server.surfaces.get_mut(&surf_id) {
-                    surf.commit();
-                    surf.committed_buffer
-                } else {
-                    None
-                };
+                    .get_mut(&surf_id)
+                    .map(|s| (s.committed_buffer, s.take_committed_damage()))
+                    .unwrap_or((None, Vec::new()));
 
                 // Copy the committed SHM buffer backing (memfd) into WAYLAND_SURFACES if present.
                 if let Some(buf_id) = committed_buf {
-                    if let Some(buf) = self.server.buffers.get(&buf_id) {
+                    if let Some(buf) = self.server.buffers.get(&buf_id).copied() {
                         if let Some(handle) = self.pool_fds.get(&buf.pool_id) {
-                            if let Some(pixels) = read_shm_pixels(handle, buf) {
-                                let (title, app_id) = self
+                            if let Some(pixels) = read_shm_pixels(handle, &buf) {
+                                let (title, app_id, decoration, parent_surface) = self
                                     .server
                                     .toplevels
                                     .values()
                                     .find(|tl| tl.surface_id == surf_id)
-                                    .map(|tl| (tl.title.clone(), tl.app_id.clone()))
-                                    .unwrap_or_default();
+                                    .map(|tl| {
+                                        let parent_surf = tl
+                                            .parent
+                                            .and_then(|pid| self.server.toplevels.get(&pid))
+                                            .map(|ptl| ptl.surface_id.0);
+                                        (
+                                            tl.title.clone(),
+                                            tl.app_id.clone(),
+                                            tl.decoration.negotiated,
+                                            parent_surf,
+                                        )
+                                    })
+                                    .unwrap_or_else(|| {
+                                        (String::new(), String::new(), DecorationMode::ServerSide, None)
+                                    });
+                                if damage.is_empty() {
+                                    damage.push(DamageRect {
+                                        x: 0,
+                                        y: 0,
+                                        width: buf.width,
+                                        height: buf.height,
+                                    });
+                                }
                                 let gen = bump_generation();
-                                let popup=self.wire_objs.values().find_map(|o|match o{WireObject::XdgPopup(pop) if pop.surface==obj_id=>Some(*pop),_=>None});
-                                let mut map=WAYLAND_SURFACES.lock();
-                                if let Some(pop)=popup{if let Some(parent)=map.get_mut(&(self.conn_id,pop.parent)){parent.generation=gen}}
+                                let popup = self.wire_objs.values().find_map(|o| match o {
+                                    WireObject::XdgPopup(pop) if pop.surface == obj_id => Some(*pop),
+                                    _ => None,
+                                });
+                                let mut map = WAYLAND_SURFACES.lock();
+                                if let Some(pop) = popup {
+                                    if let Some(parent) = map.get_mut(&(self.conn_id, pop.parent)) {
+                                        parent.generation = gen;
+                                    }
+                                }
                                 map.insert(
                                     (self.conn_id, obj_id),
                                     WaylandSurfaceEntry {
@@ -577,19 +684,21 @@ impl WaylandState {
                                         width: buf.width,
                                         height: buf.height,
                                         pixels,
+                                        damage,
+                                        decoration,
+                                        parent_surface,
                                         generation: gen,
                                     },
                                 );
                             }
                         }
                     }
-                    if let Some(prev) = prev_buf {
-                        if prev != buf_id && self.server.buffers.contains_key(&prev) {
-                            emit_buffer_release(out, prev.0);
-                        }
-                    }
                 } else if WAYLAND_SURFACES.lock().remove(&(self.conn_id, obj_id)).is_some() {
                     bump_generation();
+                }
+
+                if let Some(prev) = released_buf {
+                    emit_buffer_release(out, prev.0);
                 }
 
                 if let Some(cbs) = self.pending_frames.remove(&surf_id) {
@@ -729,6 +838,12 @@ impl WaylandState {
                 // xdg_toplevel::destroy()
                 self.wire_objs.remove(&obj_id);
                 self.server.objects.remove(&wl_id);
+                for other in self.server.toplevels.values_mut() {
+                    if other.parent == Some(wl_id) {
+                        other.parent = None;
+                        other.modal = false;
+                    }
+                }
                 if let Some(tl) = self.server.toplevels.remove(&wl_id) {
                     if WAYLAND_SURFACES
                         .lock()
@@ -739,6 +854,23 @@ impl WaylandState {
                     }
                 }
                 emit_delete_id(out, obj_id);
+            }
+            1 => {
+                // xdg_toplevel::set_parent(parent: object)
+                let Some(parent_id) = read_u32(payload, &mut off) else { return; };
+                let parent = (parent_id != 0).then_some(WlObjectId(parent_id));
+                if self.server.set_toplevel_parent(wl_id, parent, false).is_ok() {
+                    if let Some(tl) = self.server.toplevels.get(&wl_id) {
+                        let surf_id = tl.surface_id.0;
+                        let parent_surf = parent
+                            .and_then(|pid| self.server.toplevels.get(&pid))
+                            .map(|ptl| ptl.surface_id.0);
+                        if let Some(entry) = WAYLAND_SURFACES.lock().get_mut(&(self.conn_id, surf_id)) {
+                            entry.parent_surface = parent_surf;
+                            entry.generation = bump_generation();
+                        }
+                    }
+                }
             }
             2 => {
                 // xdg_toplevel::set_title(title: string)
@@ -762,6 +894,112 @@ impl WaylandState {
                         if let Some(entry) = WAYLAND_SURFACES.lock().get_mut(&(self.conn_id, surf_id)) {
                             entry.app_id = app_id;
                             entry.generation = bump_generation();
+                        }
+                    }
+                }
+            }
+            7 | 8 => {
+                // xdg_toplevel::set_max_size (7) / set_min_size (8)
+                let (Some(w), Some(h)) = (read_i32(payload, &mut off), read_i32(payload, &mut off)) else { return; };
+                if let Some(tl) = self.server.toplevels.get_mut(&wl_id) {
+                    if opcode == 7 { tl.set_max_size(w.max(0) as u32, h.max(0) as u32); }
+                    else { tl.set_min_size(w.max(0) as u32, h.max(0) as u32); }
+                }
+            }
+            9..=12 => {
+                // set_maximized(9), unset_maximized(10), set_fullscreen(11), unset_fullscreen(12)
+                let (fb_w, fb_h) = crate::ui::fb::size().unwrap_or((1280, 800));
+                let target_state = if matches!(opcode, 9 | 10) {
+                    XdgToplevelState::Maximized
+                } else {
+                    XdgToplevelState::Fullscreen
+                };
+                let enable = matches!(opcode, 9 | 11);
+                if let Some(tl) = self.server.toplevels.get_mut(&wl_id) {
+                    let mut states = tl.states.clone();
+                    if enable {
+                        if !states.contains(&target_state) { states.push(target_state); }
+                    } else {
+                        states.retain(|&s| s != target_state);
+                    }
+                    let (w, h) = if enable { (fb_w as u32, fb_h as u32) } else { (0, 0) };
+                    let surf_id = tl.surface_id;
+                    if let Ok(serial) = tl.configure_with_states(w, h, states.clone()) {
+                        let raw_states = encode_xdg_states(&states);
+                        emit_xdg_toplevel_configure(out, obj_id, w as i32, h as i32, &raw_states);
+                        if let Some(&xdg_surf_id) = self.surface_xdg.get(&surf_id) {
+                            emit_xdg_surface_configure(out, xdg_surf_id, serial);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_xdg_decoration_manager(&mut self, obj_id: u32, opcode: u16, payload: &[u8], out: &mut Vec<u8>) {
+        let mut off = 0;
+        match opcode {
+            0 => {
+                // zxdg_decoration_manager_v1::destroy()
+                self.wire_objs.remove(&obj_id);
+                self.server.objects.remove(&WlObjectId(obj_id));
+                emit_delete_id(out, obj_id);
+            }
+            1 => {
+                // zxdg_decoration_manager_v1::get_toplevel_decoration(id: new_id, toplevel: object)
+                let Some(dec_id) = read_u32(payload, &mut off) else { return; };
+                let Some(tl_id) = read_u32(payload, &mut off) else { return; };
+                let wl_tl = WlObjectId(tl_id);
+                if !self.server.toplevels.contains_key(&wl_tl) {
+                    emit_display_error(out, obj_id, WL_DISPLAY_ERR_INVALID_OBJECT, "unknown toplevel");
+                    return;
+                }
+                self.wire_objs.insert(dec_id, WireObject::XdgToplevelDecoration { toplevel_id: wl_tl });
+                self.server.objects.insert(WlObjectId(dec_id), WlInterface::XdgToplevelDecoration);
+                let mode = self.server.toplevels.get(&wl_tl).map_or(DecorationMode::ServerSide, |t| t.decoration.negotiated);
+                emit_xdg_decoration_configure(out, dec_id, mode);
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_xdg_toplevel_decoration(
+        &mut self,
+        obj_id: u32,
+        toplevel_id: WlObjectId,
+        opcode: u16,
+        payload: &[u8],
+        out: &mut Vec<u8>,
+    ) {
+        let mut off = 0;
+        match opcode {
+            0 => {
+                // zxdg_toplevel_decoration_v1::destroy()
+                self.wire_objs.remove(&obj_id);
+                self.server.objects.remove(&WlObjectId(obj_id));
+                emit_delete_id(out, obj_id);
+            }
+            1 | 2 => {
+                // set_mode(1) / unset_mode(2)
+                let pref = if opcode == 1 {
+                    let Some(raw) = read_u32(payload, &mut off) else { return; };
+                    DecorationMode::from_wire(raw)
+                } else {
+                    None
+                };
+                if let Some(tl) = self.server.toplevels.get_mut(&toplevel_id) {
+                    let mode = tl.negotiate_decoration(pref, true);
+                    let surf_id = tl.surface_id;
+                    let (w, h) = (tl.width, tl.height);
+                    if let Some(entry) = WAYLAND_SURFACES.lock().get_mut(&(self.conn_id, surf_id.0)) {
+                        entry.decoration = mode;
+                        entry.generation = bump_generation();
+                    }
+                    emit_xdg_decoration_configure(out, obj_id, mode);
+                    if let Ok(serial) = tl.configure(w, h) {
+                        if let Some(&xdg_surf_id) = self.surface_xdg.get(&surf_id) {
+                            emit_xdg_surface_configure(out, xdg_surf_id, serial);
                         }
                     }
                 }
@@ -1002,9 +1240,29 @@ impl WaylandConn {
             }
         }
 
+        let mut config_reqs = Vec::new();
+        {
+            let mut q = PENDING_CONFIGURES.lock();
+            let mut i = 0;
+            while i < q.len() {
+                if q[i].conn_id == self.conn_id {
+                    if let Some(req) = q.remove(i) {
+                        config_reqs.push(req);
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+        }
+
         let pending_input = self.take_pending_input();
 
-        if incoming.is_empty() && cmsgs.is_empty() && close_surfs.is_empty() && pending_input.is_empty() {
+        if incoming.is_empty()
+            && cmsgs.is_empty()
+            && close_surfs.is_empty()
+            && config_reqs.is_empty()
+            && pending_input.is_empty()
+        {
             return;
         }
 
@@ -1018,6 +1276,25 @@ impl WaylandConn {
                 for tl in st.server.toplevels.values() {
                     if tl.surface_id.0 == sid {
                         emit_xdg_toplevel_close(&mut out, tl.id.0);
+                    }
+                }
+            }
+            for req in config_reqs {
+                let target_tl = st
+                    .server
+                    .toplevels
+                    .values()
+                    .find(|tl| tl.surface_id.0 == req.surface_id)
+                    .map(|tl| (tl.id, tl.surface_id));
+                if let Some((tl_id, surf_id)) = target_tl {
+                    if let Some(tl) = st.server.toplevels.get_mut(&tl_id) {
+                        if let Ok(serial) = tl.configure_with_states(req.width, req.height, req.states.clone()) {
+                            let raw_states = encode_xdg_states(&req.states);
+                            emit_xdg_toplevel_configure(&mut out, tl_id.0, req.width as i32, req.height as i32, &raw_states);
+                            if let Some(&xdg_surf_id) = st.surface_xdg.get(&surf_id) {
+                                emit_xdg_surface_configure(&mut out, xdg_surf_id, serial);
+                            }
+                        }
                     }
                 }
             }
@@ -1059,6 +1336,7 @@ impl Drop for WaylandConn {
     fn drop(&mut self) {
         CONNECTIONS.lock().remove(&self.conn_id);
         PENDING_INPUT.lock().retain(|ev| ev.conn_id != self.conn_id);
+        PENDING_CONFIGURES.lock().retain(|req| req.conn_id != self.conn_id);
         let mut map = WAYLAND_SURFACES.lock();
         let before = map.len();
         map.retain(|&(cid, _), _| cid != self.conn_id);
@@ -1209,6 +1487,18 @@ fn emit_xdg_toplevel_configure(out: &mut Vec<u8>, tl_id: u32, width: i32, height
 
 fn emit_xdg_toplevel_close(out: &mut Vec<u8>, tl_id: u32) {
     push_msg(out, tl_id, 1, &[]);
+}
+
+fn emit_xdg_decoration_configure(out: &mut Vec<u8>, dec_id: u32, mode: DecorationMode) {
+    push_msg(out, dec_id, 0, &mode.to_wire().to_le_bytes());
+}
+
+fn encode_xdg_states(states: &[XdgToplevelState]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(states.len() * 4);
+    for &st in states {
+        out.extend_from_slice(&st.to_wire().to_le_bytes());
+    }
+    out
 }
 
 fn emit_seat_capabilities(out: &mut Vec<u8>, seat_id: u32, caps: u32) {

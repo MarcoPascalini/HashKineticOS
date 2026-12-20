@@ -7,6 +7,10 @@ extern crate alloc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+pub use crate::notifications::InteractionState;
+
+pub const DEFAULT_MAX_RETRIES: u32 = 3;
+
 /// Category of background or foreground operation shown in the Progress Center.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpKind {
@@ -21,17 +25,19 @@ pub enum OpKind {
 /// Lifecycle state of a tracked operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpState {
+    Pending,
     Running,
     Paused,
+    Cancelling,
     Completed,
     Failed,
     Cancelled,
 }
 
 impl OpState {
-    /// Returns `true` while the operation is still active (running or paused).
+    /// Returns `true` while the operation is still active (pending, running, paused, or cancelling).
     pub fn is_active(self) -> bool {
-        matches!(self, OpState::Running | OpState::Paused)
+        matches!(self, OpState::Pending | OpState::Running | OpState::Paused | OpState::Cancelling)
     }
 }
 
@@ -45,6 +51,10 @@ pub struct ProgressTask {
     pub done_bytes: u64,
     pub total_bytes: u64,
     pub speed_bps: u64,
+    pub last_error: Option<String>,
+    pub retry_count: u32,
+    pub max_retries: u32,
+    pub cancel_hook_tag: Option<u32>,
 }
 
 impl ProgressTask {
@@ -58,6 +68,37 @@ impl ProgressTask {
             done_bytes: 0,
             total_bytes,
             speed_bps: 0,
+            last_error: None,
+            retry_count: 0,
+            max_retries: DEFAULT_MAX_RETRIES,
+            cancel_hook_tag: None,
+        }
+    }
+
+    /// Create a queued pending task that transitions to `Running` via [`Self::begin`].
+    pub fn new_pending(id: u64, kind: OpKind, label: &str, total_bytes: u64) -> Self {
+        let mut t = Self::new(id, kind, label, total_bytes);
+        t.state = OpState::Pending;
+        t
+    }
+
+    /// Transition a `Pending` task into `Running`.
+    pub fn begin(&mut self) -> bool {
+        if self.state != OpState::Pending {
+            return false;
+        }
+        self.state = OpState::Running;
+        true
+    }
+
+    /// Map lifecycle state into the unified [`InteractionState`].
+    pub fn interaction_state(&self) -> InteractionState {
+        match self.state {
+            OpState::Pending | OpState::Running | OpState::Cancelling => InteractionState::Busy,
+            OpState::Paused => InteractionState::Normal,
+            OpState::Completed => InteractionState::Success,
+            OpState::Failed => InteractionState::Error,
+            OpState::Cancelled => InteractionState::Disabled,
         }
     }
 
@@ -122,13 +163,67 @@ impl ProgressTask {
         true
     }
 
-    /// Cancel an active task.
+    /// Cancel an active task immediately.
     pub fn cancel(&mut self) -> bool {
         if !self.state.is_active() {
             return false;
         }
         self.state = OpState::Cancelled;
         self.speed_bps = 0;
+        true
+    }
+
+    /// Request cooperative cancellation: if a cancel hook is registered and the task is running/paused,
+    /// enters [`OpState::Cancelling`] until [`Self::complete_cancel`] is called; otherwise cancels immediately.
+    pub fn request_cancel(&mut self) -> bool {
+        if !self.state.is_active() || self.state == OpState::Cancelling {
+            return false;
+        }
+        self.speed_bps = 0;
+        if self.cancel_hook_tag.is_some() && matches!(self.state, OpState::Running | OpState::Paused) {
+            self.state = OpState::Cancelling;
+        } else {
+            self.state = OpState::Cancelled;
+        }
+        true
+    }
+
+    /// Acknowledge an in-flight cooperative cancellation hook.
+    pub fn complete_cancel(&mut self) -> bool {
+        if self.state != OpState::Cancelling {
+            return false;
+        }
+        self.state = OpState::Cancelled;
+        self.speed_bps = 0;
+        true
+    }
+
+    /// Mark an active task as failed with a human-readable diagnostic message for inline retry UI.
+    pub fn fail_with_error(&mut self, message: &str) -> bool {
+        if !self.state.is_active() {
+            return false;
+        }
+        self.state = OpState::Failed;
+        self.speed_bps = 0;
+        self.last_error = Some(message.to_string());
+        true
+    }
+
+    /// Returns `true` when the failed task still has inline retry budget remaining.
+    pub fn can_retry(&self) -> bool {
+        self.state == OpState::Failed && self.retry_count < self.max_retries
+    }
+
+    /// Retry a failed task inline, clearing its error and restarting progress.
+    pub fn retry(&mut self) -> bool {
+        if !self.can_retry() {
+            return false;
+        }
+        self.retry_count = self.retry_count.saturating_add(1);
+        self.done_bytes = 0;
+        self.speed_bps = 0;
+        self.last_error = None;
+        self.state = OpState::Running;
         true
     }
 
@@ -139,6 +234,7 @@ impl ProgressTask {
         }
         if ok {
             self.done_bytes = self.total_bytes;
+            self.last_error = None;
             self.state = OpState::Completed;
         } else {
             self.state = OpState::Failed;
@@ -167,6 +263,59 @@ impl ProgressCenter {
         self.next_id = self.next_id.checked_add(1).unwrap_or(u64::MAX);
         self.tasks.push(ProgressTask::new(id, kind, label, total_bytes));
         id
+    }
+
+    /// Register a queued pending task (starts in [`OpState::Pending`]).
+    pub fn start_pending_task(&mut self, kind: OpKind, label: &str, total_bytes: u64) -> u64 {
+        let id = self.next_id;
+        self.next_id = self.next_id.checked_add(1).unwrap_or(u64::MAX);
+        self.tasks.push(ProgressTask::new_pending(id, kind, label, total_bytes));
+        id
+    }
+
+    pub fn begin(&mut self, id: u64) -> bool {
+        self.get_mut(id).map_or(false, ProgressTask::begin)
+    }
+
+    pub fn register_cancel_hook(&mut self, id: u64, hook_tag: u32) -> bool {
+        let Some(task) = self.get_mut(id) else { return false; };
+        task.cancel_hook_tag = Some(hook_tag);
+        true
+    }
+
+    pub fn request_cancel(&mut self, id: u64) -> bool {
+        self.get_mut(id).map_or(false, ProgressTask::request_cancel)
+    }
+
+    pub fn complete_cancel(&mut self, id: u64) -> bool {
+        self.get_mut(id).map_or(false, ProgressTask::complete_cancel)
+    }
+
+    /// Return `(task_id, hook_tag)` for all tasks awaiting cancellation hook completion.
+    pub fn pending_cancel_hooks(&self) -> Vec<(u64, u32)> {
+        self.tasks
+            .iter()
+            .filter_map(|t| {
+                if t.state == OpState::Cancelling {
+                    t.cancel_hook_tag.map(|tag| (t.id, tag))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    pub fn fail_with_error(&mut self, id: u64, message: &str) -> bool {
+        self.get_mut(id).map_or(false, |t| t.fail_with_error(message))
+    }
+
+    pub fn retry(&mut self, id: u64) -> bool {
+        self.get_mut(id).map_or(false, ProgressTask::retry)
+    }
+
+    /// Return all failed tasks that expose an inline retry action.
+    pub fn retryable_tasks(&self) -> Vec<&ProgressTask> {
+        self.tasks.iter().filter(|t| t.can_retry()).collect()
     }
 
     /// Immutable slice of all tracked tasks.
@@ -256,5 +405,46 @@ mod tests {
         assert_eq!(center.get(t3).unwrap().state, OpState::Cancelled);
         assert!(!center.pause(t3));
         assert_eq!(center.active_count(), 0);
+    }
+
+    #[test]
+    fn pending_cancel_hooks_and_inline_retry() {
+        let mut center = ProgressCenter::new();
+        let id = center.start_pending_task(OpKind::AppUpdate, "Install pkg", 10_000);
+        assert_eq!(center.get(id).unwrap().state, OpState::Pending);
+        assert_eq!(center.get(id).unwrap().interaction_state(), InteractionState::Busy);
+        assert_eq!(center.active_count(), 1);
+
+        assert!(center.begin(id));
+        assert!(center.update_progress(id, 4_000, 1_000));
+        assert!(center.fail_with_error(id, "Connection reset"));
+        assert_eq!(center.get(id).unwrap().interaction_state(), InteractionState::Error);
+        assert_eq!(center.get(id).unwrap().last_error.as_deref(), Some("Connection reset"));
+        assert_eq!(center.retryable_tasks().len(), 1);
+
+        // Inline retry clears error and restarts progress up to max_retries.
+        center.get_mut(id).unwrap().max_retries = 2;
+        assert!(center.retry(id));
+        assert_eq!(center.get(id).unwrap().state, OpState::Running);
+        assert_eq!(center.get(id).unwrap().retry_count, 1);
+        assert_eq!(center.get(id).unwrap().done_bytes, 0);
+        assert!(center.get(id).unwrap().last_error.is_none());
+
+        assert!(center.fail_with_error(id, "Timeout"));
+        assert!(center.retry(id));
+        assert!(center.fail_with_error(id, "Offline"));
+        assert!(!center.get(id).unwrap().can_retry());
+        assert!(!center.retry(id));
+
+        // Cooperative cancel hook lifecycle.
+        let c = center.start_task(OpKind::FileMove, "Move archive", 50_000);
+        assert!(center.register_cancel_hook(c, 42));
+        assert!(center.request_cancel(c));
+        assert_eq!(center.get(c).unwrap().state, OpState::Cancelling);
+        assert_eq!(center.pending_cancel_hooks(), alloc::vec![(c, 42)]);
+        assert!(center.complete_cancel(c));
+        assert_eq!(center.get(c).unwrap().state, OpState::Cancelled);
+        assert!(center.pending_cancel_hooks().is_empty());
+        assert_eq!(center.get(c).unwrap().interaction_state(), InteractionState::Disabled);
     }
 }

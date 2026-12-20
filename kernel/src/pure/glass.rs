@@ -142,6 +142,252 @@ pub fn detect_ui_tier(ram_mb: u64, cpu_cores: u8, has_hw_gpu: bool) -> UiPerform
     }
 }
 
+// ---------------------------------------------------------------------------
+// HKUX-02-04: Cached Blur Tiles, Surface Effect Budgets & Tunable Effect Params
+// ---------------------------------------------------------------------------
+
+/// Adjustable shadow, rounded-clip, blur, and translucency parameters for a visual profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EffectParams {
+    pub blur_radius: usize,
+    pub blur_passes: u8,
+    pub translucency_alpha: u8,
+    pub shadow_radius: u8,
+    pub shadow_alpha: u8,
+    pub shadow_offset_y: i8,
+    pub corner_radius: u8,
+    pub border_sheen_alpha: u8,
+}
+
+impl EffectParams {
+    /// Return baseline effect parameters for a [`GlassQuality`] tier, respecting `reduced_motion`.
+    pub const fn for_quality(quality: GlassQuality, reduced_motion: bool) -> Self {
+        match quality {
+            GlassQuality::Low => Self {
+                blur_radius: 0,
+                blur_passes: 0,
+                translucency_alpha: 242,
+                shadow_radius: 0,
+                shadow_alpha: 0,
+                shadow_offset_y: 0,
+                corner_radius: 6,
+                border_sheen_alpha: 0,
+            },
+            GlassQuality::Balanced => Self {
+                blur_radius: if reduced_motion { 0 } else { 4 },
+                blur_passes: if reduced_motion { 0 } else { 2 },
+                translucency_alpha: 212,
+                shadow_radius: 8,
+                shadow_alpha: 90,
+                shadow_offset_y: 4,
+                corner_radius: 10,
+                border_sheen_alpha: 12,
+            },
+            GlassQuality::Ultra => Self {
+                blur_radius: if reduced_motion { 2 } else { 8 },
+                blur_passes: if reduced_motion { 1 } else { 3 },
+                translucency_alpha: 184,
+                shadow_radius: 14,
+                shadow_alpha: 130,
+                shadow_offset_y: 6,
+                corner_radius: 12,
+                border_sheen_alpha: 20,
+            },
+        }
+    }
+
+    /// Return user-adjusted parameters with safe integer clamping (`0..=200%` scale, `-60..=60` alpha delta).
+    pub fn adjusted(self, blur_scale_pct: u16, shadow_scale_pct: u16, translucency_delta: i16) -> Self {
+        let bs = blur_scale_pct.min(200) as usize;
+        let ss = shadow_scale_pct.min(200) as u32;
+        let blur_radius = ((self.blur_radius * bs) / 100).min(16);
+        let blur_passes = if blur_radius == 0 { 0 } else { self.blur_passes.max(1) };
+        let shadow_radius = (((self.shadow_radius as u32) * ss) / 100).min(24) as u8;
+        let shadow_alpha = if shadow_radius == 0 { 0 } else { (((self.shadow_alpha as u32) * ss) / 100).min(220) as u8 };
+        let translucency_alpha = (self.translucency_alpha as i16 + translucency_delta.clamp(-60, 60)).clamp(120, 255) as u8;
+        Self {
+            blur_radius,
+            blur_passes,
+            translucency_alpha,
+            shadow_radius,
+            shadow_alpha,
+            shadow_offset_y: if shadow_radius == 0 { 0 } else { self.shadow_offset_y },
+            corner_radius: self.corner_radius,
+            border_sheen_alpha: self.border_sheen_alpha,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectBudgetError {
+    InvalidTile,
+    PixelBudgetExceeded,
+    ByteBudgetExceeded,
+    TileLimitExceeded,
+    Overflow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlurTileKey {
+    pub surface_id: u32,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub radius: u16,
+    pub backdrop_gen: u64,
+}
+
+impl BlurTileKey {
+    pub fn pixel_count(&self) -> Result<u64, EffectBudgetError> {
+        if self.width == 0 || self.height == 0 {
+            return Err(EffectBudgetError::InvalidTile);
+        }
+        u64::from(self.width)
+            .checked_mul(u64::from(self.height))
+            .ok_or(EffectBudgetError::Overflow)
+    }
+
+    pub fn byte_size(&self) -> Result<u64, EffectBudgetError> {
+        self.pixel_count()?.checked_mul(4).ok_or(EffectBudgetError::Overflow)
+    }
+
+    fn intersects(&self, rx: i32, ry: i32, rw: i32, rh: i32) -> bool {
+        if rw <= 0 || rh <= 0 {
+            return false;
+        }
+        let ax1 = (self.x as i64).saturating_add(self.width as i64);
+        let ay1 = (self.y as i64).saturating_add(self.height as i64);
+        let bx1 = (rx as i64).saturating_add(rw as i64);
+        let by1 = (ry as i64).saturating_add(rh as i64);
+        (self.x as i64) < bx1 && (rx as i64) < ax1 && (self.y as i64) < by1 && (ry as i64) < ay1
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CachedTile {
+    key: BlurTileKey,
+    bytes: u64,
+    last_frame: u64,
+}
+
+/// Per-frame and total memory budget guarding cached blurred-backdrop tiles against runaway allocations.
+#[derive(Clone, Debug)]
+pub struct EffectBudget {
+    max_bytes: u64,
+    max_pixels_per_frame: u64,
+    max_tiles: usize,
+    used_bytes: u64,
+    frame_pixels: u64,
+    frame_seq: u64,
+    tiles: alloc::vec::Vec<CachedTile>,
+    hits: u64,
+    misses: u64,
+    rejected: u64,
+}
+
+impl EffectBudget {
+    pub fn new(max_bytes: u64, max_pixels_per_frame: u64, max_tiles: usize) -> Self {
+        Self {
+            max_bytes,
+            max_pixels_per_frame,
+            max_tiles: max_tiles.max(1),
+            used_bytes: 0,
+            frame_pixels: 0,
+            frame_seq: 0,
+            tiles: alloc::vec::Vec::new(),
+            hits: 0,
+            misses: 0,
+            rejected: 0,
+        }
+    }
+
+    pub fn begin_frame(&mut self) {
+        self.frame_seq = self.frame_seq.saturating_add(1);
+        self.frame_pixels = 0;
+    }
+
+    /// Reserve or reuse a cached blur tile. Returns `Ok(true)` on cache hit (zero blur work),
+    /// `Ok(false)` on cache miss successfully reserved within budget, or `Err` on runaway allocation.
+    pub fn acquire_tile(&mut self, key: BlurTileKey) -> Result<bool, EffectBudgetError> {
+        let pixels = key.pixel_count()?;
+        let bytes = key.byte_size()?;
+        if bytes > self.max_bytes {
+            self.rejected = self.rejected.saturating_add(1);
+            return Err(EffectBudgetError::ByteBudgetExceeded);
+        }
+        if let Some(t) = self.tiles.iter_mut().find(|t| t.key == key) {
+            t.last_frame = self.frame_seq;
+            self.hits = self.hits.saturating_add(1);
+            return Ok(true);
+        }
+        let next_frame_px = self.frame_pixels.checked_add(pixels).ok_or(EffectBudgetError::Overflow)?;
+        if next_frame_px > self.max_pixels_per_frame {
+            self.rejected = self.rejected.saturating_add(1);
+            return Err(EffectBudgetError::PixelBudgetExceeded);
+        }
+        // Replace stale tile for same surface_id if present.
+        if let Some(pos) = self.tiles.iter().position(|t| t.key.surface_id == key.surface_id && t.key.x == key.x && t.key.y == key.y) {
+            let old = self.tiles.remove(pos);
+            self.used_bytes = self.used_bytes.saturating_sub(old.bytes);
+        }
+        while self.tiles.len() >= self.max_tiles || self.used_bytes.saturating_add(bytes) > self.max_bytes {
+            let Some((lru, _)) = self
+                .tiles
+                .iter()
+                .enumerate()
+                .filter(|&(_, t)| t.last_frame < self.frame_seq)
+                .min_by_key(|&(_, t)| t.last_frame)
+            else {
+                self.rejected = self.rejected.saturating_add(1);
+                return Err(if self.tiles.len() >= self.max_tiles {
+                    EffectBudgetError::TileLimitExceeded
+                } else {
+                    EffectBudgetError::ByteBudgetExceeded
+                });
+            };
+            let ev = self.tiles.remove(lru);
+            self.used_bytes = self.used_bytes.saturating_sub(ev.bytes);
+        }
+        self.used_bytes = self.used_bytes.saturating_add(bytes);
+        self.frame_pixels = next_frame_px;
+        self.misses = self.misses.saturating_add(1);
+        self.tiles.push(CachedTile { key, bytes, last_frame: self.frame_seq });
+        Ok(false)
+    }
+
+    pub fn invalidate_surface(&mut self, surface_id: u32) {
+        let mut i = 0;
+        while i < self.tiles.len() {
+            if self.tiles[i].key.surface_id == surface_id {
+                let rem = self.tiles.swap_remove(i);
+                self.used_bytes = self.used_bytes.saturating_sub(rem.bytes);
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    /// Invalidate only cached blur tiles whose bounds intersect an underlying damaged region.
+    pub fn invalidate_region(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        let mut i = 0;
+        while i < self.tiles.len() {
+            if self.tiles[i].key.intersects(x, y, w, h) {
+                let rem = self.tiles.swap_remove(i);
+                self.used_bytes = self.used_bytes.saturating_sub(rem.bytes);
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    pub fn used_bytes(&self) -> u64 { self.used_bytes }
+    pub fn tile_count(&self) -> usize { self.tiles.len() }
+    pub fn hits(&self) -> u64 { self.hits }
+    pub fn misses(&self) -> u64 { self.misses }
+    pub fn rejected(&self) -> u64 { self.rejected }
+}
+
 #[cfg(test)] mod tests {
     use super::*;
     #[test] fn blur_spreads_a_bright_pixel_and_keeps_flat_areas() {
@@ -192,5 +438,38 @@ pub fn detect_ui_tier(ram_mb: u64, cpu_cores: u8, has_hw_gpu: bool) -> UiPerform
         assert!(ultra.blur_enabled());
         assert!(!ultra.reduced_motion());
         assert_eq!(ultra.glass_quality(), GlassQuality::Ultra);
+    }
+
+    #[test] fn effect_budget_caches_invalidates_and_rejects_runaway_allocations() {
+        let p = EffectParams::for_quality(GlassQuality::Ultra, false).adjusted(50, 0, 20);
+        assert_eq!(p.blur_radius, 4);
+        assert_eq!(p.shadow_radius, 0);
+        assert_eq!(p.shadow_alpha, 0);
+        assert_eq!(p.translucency_alpha, 204);
+
+        let mut budget = EffectBudget::new(4096, 1500, 2);
+        budget.begin_frame();
+        // Runaway tile (>4096 bytes) rejected immediately.
+        let huge = BlurTileKey { surface_id: 9, x: 0, y: 0, width: 64, height: 64, radius: 4, backdrop_gen: 1 };
+        assert_eq!(budget.acquire_tile(huge), Err(EffectBudgetError::ByteBudgetExceeded));
+        assert_eq!(budget.rejected(), 1);
+
+        let t1 = BlurTileKey { surface_id: 1, x: 0, y: 0, width: 20, height: 20, radius: 4, backdrop_gen: 1 }; // 400px, 1600B
+        assert_eq!(budget.acquire_tile(t1), Ok(false));
+        assert_eq!(budget.acquire_tile(t1), Ok(true)); // cache hit, 0 extra frame pixels
+        assert_eq!(budget.hits(), 1);
+
+        // Second tile fits within 1500 px/frame; third overflows frame pixel budget.
+        let t2 = BlurTileKey { surface_id: 2, x: 100, y: 0, width: 30, height: 30, radius: 4, backdrop_gen: 1 }; // 900px, 3600B (>4096 total on same frame)
+        assert_eq!(budget.acquire_tile(t2), Err(EffectBudgetError::ByteBudgetExceeded));
+
+        let t2_small = BlurTileKey { surface_id: 2, x: 100, y: 0, width: 20, height: 20, radius: 4, backdrop_gen: 1 }; // 400px, 1600B
+        assert_eq!(budget.acquire_tile(t2_small), Ok(false));
+        assert_eq!(budget.tile_count(), 2);
+
+        // Region invalidation drops only t1, keeping t2_small cached.
+        budget.invalidate_region(5, 5, 10, 10);
+        assert_eq!(budget.tile_count(), 1);
+        assert_eq!(budget.acquire_tile(t2_small), Ok(true));
     }
 }

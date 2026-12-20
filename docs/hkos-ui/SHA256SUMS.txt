@@ -1,0 +1,4 @@
+2f178d36a8afabd1e844fceb01f611a5cb430db494a1a3cd66814ab796d7e87a  HKOS2-Desktop-Explorer-Adaptive-UI-Codex-Guide.md
+215b3914e0083d16d5945eef4d5dbcbc9f4835b54288d3883a05d1962916ec8d  HKOS2-Desktop-Explorer-Adaptive-UI-Backlog.json
+0ab69cf0e9fcbc013097f8ee5315318821762111f1c5cb2d32ae4874cefbf3fd  HKOS2-Desktop-Explorer-Adaptive-UI-Status.json
+29bff65b003886515fde11fa249adbaa3d7be221ef01b686de309f421fe7dea2  README.txt

@@ -159,12 +159,22 @@ def make_fat32_disk(out_path, items):
     with open(out_path, "wb") as f:
         f.write(img)
 
-make_fat32_disk(sys.argv[1], json.loads(sys.argv[2]))
+with open(sys.argv[2], "r", encoding="utf-8") as mf:
+    make_fat32_disk(sys.argv[1], json.load(mf))
 '@
 
 if ($dialogTest) {$manifestJson='['+$manifestJson+']'}
-& $script:Python -c $py $disk $manifestJson
-if ($LASTEXITCODE -ne 0) { throw 'Failed to generate real-apps FAT32 test disk' }
+$pyFile = Join-Path $script:Root 'build\real-apps-gen.py'
+$manifestFile = Join-Path $script:Root 'build\real-apps-manifest.json'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $pyFile) | Out-Null
+[System.IO.File]::WriteAllText($pyFile, $py, [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText($manifestFile, $manifestJson, [System.Text.UTF8Encoding]::new($false))
+try {
+    & $script:Python $pyFile $disk $manifestFile
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to generate real-apps FAT32 test disk' }
+} finally {
+    Remove-Item -LiteralPath $pyFile, $manifestFile -Force -ErrorAction SilentlyContinue
+}
 
 $cmds = @(
     'mkdir /lib',

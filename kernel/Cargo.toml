@@ -40,16 +40,15 @@ miniz_oxide = { version = "0.9", default-features = false, features = ["with-all
 [profile.dev]
 panic = "abort"
 opt-level = 1
-# Keep line tables for diagnostics without embedding full variable/type debug data in the boot ELF.
-# The UEFI loader bounds the kernel file to 64 MiB.
-debug = 1
+# Keep line directives for backtraces while keeping boot ELF comfortably below UEFI 64 MiB BOOT_FILE_MAX.
+debug = "line-directives-only"
 [profile.release]
 panic = "abort"
 debug = 1
 
-# Keep the optional large reference port's debug sections out of the boot ELF;
+# Keep third-party/reference dependency debug sections out of the boot ELF;
 # the UEFI loader accepts at most 64 MiB, while kernel symbols remain intact.
-[profile.dev.package.hkos-ext4]
+[profile.dev.package."*"]
 debug = false
 [profile.release.package.hkos-ext4]
 debug = false

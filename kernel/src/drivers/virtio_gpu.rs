@@ -3,8 +3,8 @@ use crate::{mm::{frame, phys_to_virt, paging}, sync::SpinLock};
 use core::{ptr::{read_volatile,write_volatile},sync::atomic::{fence,Ordering}};
 use super::pci;
 #[derive(Clone, Copy, Default)]
-pub struct PresentStats { pub frames: u64, pub skipped: u64, pub bytes: u64, pub failures: u64 }
-static STATS: SpinLock<PresentStats> = SpinLock::new(PresentStats { frames:0, skipped:0, bytes:0, failures:0 });
+pub struct PresentStats { pub frames: u64, pub skipped: u64, pub bytes: u64, pub failures: u64, pub device_losses: u64 }
+static STATS: SpinLock<PresentStats> = SpinLock::new(PresentStats { frames:0, skipped:0, bytes:0, failures:0, device_losses:0 });
 pub fn stats()->PresentStats { *STATS.lock() }
 static GPU: SpinLock<Option<Gpu>> = SpinLock::new(None);
 fn r8(a:u64)->u8 {unsafe{read_volatile(a as *const u8)}}
@@ -105,13 +105,66 @@ fn setup(d:pci::Device,w:usize,h:usize)->Option<Gpu>{
     }
     Some(g)
 }
-pub fn init(){let Some((w,h))=crate::ui::fb::size() else{return;};let d=pci::DEVICES.lock().iter().find(|d|d.vendor==0x1af4&&d.device==0x1050).copied();if let Some(d)=d{let g=setup(d,w,h);crate::kprintln!("HKOS_GPU virtio2d ready={}",g.is_some());*GPU.lock()=g;}}
+pub fn init(){
+    let Some((w,h))=crate::ui::fb::size() else{super::display::sync_virtio_absent();return;};
+    let d=pci::DEVICES.lock().iter().find(|d|d.vendor==0x1af4&&d.device==0x1050).copied();
+    if let Some(d)=d{
+        let g=setup(d,w,h);
+        let ok=g.is_some();
+        crate::kprintln!("HKOS_GPU virtio2d ready={}",ok);
+        *GPU.lock()=g;
+        if ok {super::display::sync_virtio_ready(w,h);}
+        else {super::display::sync_virtio_init_failed();}
+    } else {
+        super::display::sync_virtio_absent();
+    }
+}
+/// Safely tear down the VirtIO-GPU device on loss without panicking or dropping user processes.
+pub fn force_device_loss()->bool {
+    let old = GPU.lock().take();
+    if let Some(mut g) = old {
+        g.queue_failed = true;
+        w8(g.common + 20, 0x80);
+        let mut s = STATS.lock();
+        s.device_losses = s.device_losses.saturating_add(1);
+        true
+    } else {
+        false
+    }
+}
+/// Attempt to re-probe and re-initialize VirtIO-GPU 2D after device loss.
+pub fn try_reinit()->Option<(usize,usize)> {
+    let (w,h) = crate::ui::fb::FB.lock().as_ref().map(|f|(f.width,f.height))?;
+    let d = pci::DEVICES.lock().iter().find(|d|d.vendor==0x1af4&&d.device==0x1050).copied()?;
+    let g = setup(d,w,h)?;
+    *GPU.lock() = Some(g);
+    Some((w,h))
+}
 pub fn present(c:&crate::ui::fb::Canvas,r:(i32,i32,i32,i32))->bool{
     let mut lock=GPU.lock();let Some(g)=lock.as_mut() else{return false;};
     if g.queue_failed { return false; }
     let r=if g.force_upload {(0,0,g.width as i32,g.height as i32)}else{r};
     let Some((x,y,w,h))=hkos_kernel::damage::clip(r,c.w.min(g.width) as i32,c.h.min(g.height) as i32) else{return true;};
-    if g.upload(c,x as usize,y as usize,w as usize,h as usize){true}else{{let mut s=STATS.lock();s.failures=s.failures.saturating_add(1);}w8(g.common+20,0x80);*lock=None;false}
+    if g.upload(c,x as usize,y as usize,w as usize,h as usize){
+        true
+    } else {
+        let timed_out = g.queue_failed;
+        w8(g.common+20,0x80);
+        *lock=None;
+        drop(lock);
+        {
+            let mut s=STATS.lock();
+            s.failures=s.failures.saturating_add(1);
+            s.device_losses=s.device_losses.saturating_add(1);
+        }
+        let reason = if timed_out {
+            hkos_kernel::dx_compat::FallbackReason::QueueTimeout
+        } else {
+            hkos_kernel::dx_compat::FallbackReason::PresentFailed
+        };
+        super::display::report_device_loss_with_reason(reason);
+        false
+    }
 }
 
 /// Scanout dimensions, not the boot firmware framebuffer dimensions.
@@ -126,6 +179,14 @@ pub fn modes()->alloc::vec::Vec<(usize,usize)> {
 pub fn set_mode(w:usize,h:usize)->bool {
     let mut lock=GPU.lock(); let Some(g)=lock.as_mut() else{return false;};
     if g.queue_failed || w==0 || h==0 || w>g.capacity_w || h>g.capacity_h {return false;}
-    if !g.command(0x103,&[0,0,w as u32,h as u32,0,1]) {return false;}
+    if !g.command(0x103,&[0,0,w as u32,h as u32,0,1]) {
+        if g.queue_failed {
+            w8(g.common+20,0x80);
+            *lock=None;
+            drop(lock);
+            super::display::report_device_loss_with_reason(hkos_kernel::dx_compat::FallbackReason::QueueTimeout);
+        }
+        return false;
+    }
     g.width=w;g.height=h;g.force_upload=true;true
 }

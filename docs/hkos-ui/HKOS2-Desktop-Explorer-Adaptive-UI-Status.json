@@ -1,0 +1,2458 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+  "last_verified_build": "debug:ecae11f4359d9965ef32654b56cea117;release:c013f69774d4297a6adbf3ab4f75c938",
+  "environment": "Windows 10 Home 10.0.19045 x64; PowerShell 5.1; rustc 1.95.0; QEMU 11.1.0 TCG (i7-6700HQ 32 GiB, WHPX=false)",
+  "updated_at": "2026-12-20T00:42:57Z",
+  "tickets": {
+    "HKUX-01-01": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-01-01.01",
+        "HKUX-01-01.02",
+        "HKUX-01-01.03"
+      ],
+      "actual_source_paths": [
+        "docs/hkos-ui/audit-map.md",
+        "docs/hkos-ui/known-limitations.md",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/kit.rs",
+        "kernel/src/ui/widgets.rs",
+        "kernel/src/pure/theme.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/baseline/build-baseline.json",
+        "docs/hkos-ui/reports/baseline/performance.json",
+        "docs/hkos-ui/reports/baseline/tests.json",
+        "scripts/hkux-state.py"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/baseline/screenshots/boot-512-4-desktop.png",
+        "docs/hkos-ui/reports/baseline/screenshots/hkux-login.png",
+        "docs/hkos-ui/reports/baseline/screenshots/hkux-desktop.png",
+        "docs/hkos-ui/reports/baseline/screenshots/hkux-start-menu.png",
+        "docs/hkos-ui/reports/baseline/screenshots/hkux-daylight.png",
+        "docs/hkos-ui/reports/baseline/screenshots/hkux-high-contrast.png",
+        "docs/hkos-ui/reports/baseline/screenshots/hkux-settings.png",
+        "docs/hkos-ui/reports/baseline/screenshots/boot-512-4-release-desktop.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "QEMU TCG only (WHPX=false on Windows 10 Home); physical hardware unqualified.",
+        "Baseline 1280x800 visual defects: Recycle Bin overlaps Notifications card; Daylight leaves titlebar/taskbar/widgets dark; Start pinned labels nearly collide.",
+        "Debug kernel ELF is 61.44 MiB (only ~2.56 MiB below UEFI BOOT_FILE_MAX 64 MiB); release ELF is 52.26 MiB."
+      ],
+      "notes": "Verified by @verifier (#13, #16, #20): 124/124 ticket audit map, debug+release Windows builds, 786/786 host tests, QEMU smoke/HKUX tests, and 8/8 verified 1280x800 baseline PNGs."
+    },
+    "HKUX-01-02": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-01-02.01",
+        "HKUX-01-02.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/theme.rs",
+        "kernel/src/ui/kit.rs",
+        "kernel/src/ui/widgets.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/diagnostics.json",
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/daylight.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/contrast.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/settings.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#81): WCAG AA 9.61-17.85:1, HC AAA 13.18:1, Daylight propagation 0.9566 across Settings titlebar/taskbar/widgets (Defect V2 fixed)."
+    },
+    "HKUX-01-03": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-01-03.01",
+        "HKUX-01-03.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/layout.rs",
+        "kernel/src/lib.rs",
+        "kernel/src/ui/gallery.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/diagnostics.json",
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/menu.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-control-gallery-live.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#81): Retained LayoutTree (18 live nodes), 800x600..4K@200% unit tests, Defects V1 & V3 fixed (0 desktop overlaps, 0 Start label collisions)."
+    },
+    "HKUX-01-04": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-01-04.01",
+        "HKUX-01-04.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/controls.rs",
+        "kernel/src/lib.rs",
+        "kernel/src/ui/gallery.rs",
+        "kernel/src/ui/mod.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/diagnostics.json",
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-control-gallery-live.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-control-gallery-confirmed.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#81): Live F7 Control Gallery verified with Focused/Pressed/Disabled/Busy/Error states, Tabs, Slider, Switch, Checkbox, Progress, List, and A11yMeta."
+    },
+    "HKUX-01-05": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-01-05.01",
+        "HKUX-01-05.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/typography.rs",
+        "kernel/src/ui/text.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/diagnostics.json",
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-settings-locale-rtl-preview.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "No Arabic TTF bundled (64 MiB UEFI BOOT_FILE_MAX budget); AR-RTL uses bounded bitmap fallback."
+      ],
+      "notes": "Verified by @verifier (#89, build 346e2b21): UBA P2/P3 first-strong BiDi fix confirmed in live PNG (LTR labels intact, AR-RTL sample right-aligned via draw_bidi, EN/RO/ES native TTF + bounded Arabic bitmap fallback)."
+    },
+    "HKUX-01-06": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-01-06.01",
+        "HKUX-01-06.02",
+        "HKUX-01-06.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/icons.rs",
+        "kernel/src/lib.rs",
+        "kernel/src/ui/brand.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/diagnostics.json",
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/menu.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/settings.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-control-gallery-live.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#81): Compact vector icon registry + bounded LRU raster cache (16/24/32/48/96px) + fallback icon rendered live across Desktop, Start, Settings, and Gallery."
+    },
+    "HKUX-01-07": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-01-07.01",
+        "HKUX-01-07.02",
+        "HKUX-01-07.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/notifications.rs",
+        "kernel/src/pure/progress_ui.rs",
+        "kernel/src/ui/gallery.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/diagnostics.json",
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-control-gallery-live.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-control-gallery-confirmed.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#81): Unified InteractionState, live nonblocking floating toast, and reversible confirmation prompt (Pending -> Confirmed + Undo)."
+    },
+    "HKUX-01-08": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-01-08.01",
+        "HKUX-01-08.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/appearance.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/diagnostics.json",
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-settings-locale-rtl-preview.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-control-gallery-live.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Persistent disk reboot round-trip covered by KernelSettingsStore unit tests + test-storage.ps1; dedicated live QEMU settings-reboot test pending."
+      ],
+      "notes": "Verified by @verifier (#81): Versioned v2 atomic KernelSettingsStore + legacy migration + corrupt recovery + live 10s Preview countdown and auto-revert confirmed in QEMU."
+    },
+    "HKUX-01-09": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-01-09.01",
+        "HKUX-01-09.02",
+        "HKUX-01-09.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/ui_service.rs",
+        "kernel/src/pure/events.rs",
+        "kernel/src/lib.rs",
+        "kernel/src/ui/gallery.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/diagnostics.json",
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-control-gallery-live.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-control-gallery-confirmed.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#81): Typed authorized UiServiceBroker with CancellationToken and bounded queues verified live (HKOS_GALLERY_SERVICE ok=true req=1..2)."
+    },
+    "HKUX-01-10": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-01-10.01"
+      ],
+      "actual_source_paths": [
+        "scripts/hkux-frames.py",
+        "scripts/test-hkux.ps1",
+        "scripts/test-hkux-frames.py"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "scripts/test-hkux-frames.py",
+        "docs/hkos-ui/reports/ui/m01-m02/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/daylight.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/contrast.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#53, #81, #89): 8/8 fault-injection self-tests (WCAG AA/AAA, focus ring, gutters, layout overlap/overflow, --export-only) + 30/30 live QEMU strict checks PASS; M01 10/10 complete."
+    },
+    "HKUX-02-01": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-01.01",
+        "HKUX-02-01.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/gpu.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/diagnostics.json",
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/desktop.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#81): CompositorCaps::probe reports honest SoftwareFb/EmulatedSoftware/Unavailable backend and safe profile recommendation across QEMU logs."
+    },
+    "HKUX-02-02": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-02.01",
+        "HKUX-02-02.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/damage.rs",
+        "kernel/src/ui/fb.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/diagnostics.json",
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/daylight.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#81): DamageList + present_damage + FramePacer + cursor-only fast-path PASS (40 cursor-only / 1 full frame in TCG; idle CPU dropped from 39-50% to 0-4%)."
+    },
+    "HKUX-02-03": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-03.01",
+        "HKUX-02-03.02",
+        "HKUX-02-03.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/drivers/display.rs",
+        "kernel/src/drivers/virtio_gpu.rs",
+        "kernel/src/drivers/gpu_hw.rs",
+        "kernel/src/pure/dx_compat.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Verified under QEMU 11.1.0 TCG single-monitor software framebuffer (WHPX=false); physical GPUs and multi-monitor physical scanout remain NOT RUN."
+      ],
+      "notes": "Verified by @verifier (#95, #103): ActiveBackend SoftwareFb/VirtioGpu2d, safe fallback, and lock-free report_device_loss/HKOS_GPU_FALLBACK recovery confirmed in unit tests and QEMU."
+    },
+    "HKUX-02-04": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-04.01",
+        "HKUX-02-04.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/glass.rs",
+        "kernel/src/ui/kit.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Verified under QEMU 11.1.0 TCG single-monitor software framebuffer (WHPX=false); physical GPUs and multi-monitor physical scanout remain NOT RUN."
+      ],
+      "notes": "Verified by @verifier (#103): EffectBudget, cached blur/shadow bounds, and themed_card visual effects verified in QEMU (30/30 strict)."
+    },
+    "HKUX-02-05": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-05.01",
+        "HKUX-02-05.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/kinetic_fx.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Interruptible AnimTrack & AnimationClock wired live (HKOS_ANIM_OK) obeying REDUCED_MOTION."
+    },
+    "HKUX-02-06": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-06.01",
+        "HKUX-02-06.02",
+        "HKUX-02-06.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/ecosystem.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/kit.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/m01-m02/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/hkux-m01-m02-extra-settings-locale-rtl-preview.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/settings.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Verified under QEMU 11.1.0 TCG single-monitor software framebuffer (WHPX=false); physical GPUs and multi-monitor physical scanout remain NOT RUN."
+      ],
+      "notes": "Verified by @verifier (#103): 6 VisualProfiles (UltraLegacy..Adaptive) + hysteresis governor wired live in Settings without reboot."
+    },
+    "HKUX-02-07": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-07.01",
+        "HKUX-02-07.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/compositor.rs",
+        "kernel/src/pure/gpu.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-resolution-dialog.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Verified under QEMU 11.1.0 TCG single-monitor software framebuffer (WHPX=false); physical GPUs and multi-monitor physical scanout remain NOT RUN."
+      ],
+      "notes": "Verified by @verifier (#60, #103): DisplayTopology mixed 100/125/150/200% DPI & 800x600..4K window-rescue transforms unit-tested and wired live."
+    },
+    "HKUX-02-08": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-08.01",
+        "HKUX-02-08.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/compositor.rs",
+        "kernel/src/pure/workspaces.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Verified under QEMU 11.1.0 TCG single-monitor software framebuffer (WHPX=false); physical GPUs and multi-monitor physical scanout remain NOT RUN."
+      ],
+      "notes": "Verified by @verifier (#60, #103): Bounded ThumbnailPool with inactive/offscreen throttling and zero-pixel ProtectedPlaceholder wired live (HKOS_THUMB_POOL_OK)."
+    },
+    "HKUX-02-09": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-09.01",
+        "HKUX-02-09.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/compositor.rs",
+        "kernel/src/pure/workspaces.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/brand.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Verified under QEMU 11.1.0 TCG single-monitor software framebuffer (WHPX=false); physical GPUs and multi-monitor physical scanout remain NOT RUN."
+      ],
+      "notes": "Verified by @verifier (#60, #103): WallpaperPolicy fit/crop/per-monitor and battery/fullscreen/occluded/reduced-motion pause wired live."
+    },
+    "HKUX-02-10": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-02-11": {
+      "status": "partial",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/win32_gui.rs",
+        "kernel/src/win_user.rs",
+        "kernel/src/pure/dx_compat.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/compat-baseline/compat-tests.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Win64/WinForms/WPF/DX11 passed live; PE32/WOW64 GUI fixture pending."
+      ],
+      "notes": "Win32 damage/layered/DPI/DXGI extended (#95) and WinForms/WPF/DX11 verified live; PE32/WOW64 GUI fixture pending."
+    },
+    "HKUX-02-12": {
+      "status": "partial",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/wayland.rs",
+        "kernel/src/wayland_srv.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Wayland xdg_toplevel/damage/decoration unit-tested; Linux graphical X11/Wayland client fixture pending."
+      ],
+      "notes": "Wayland surface/buffer/damage/decoration bridge implemented & unit-tested (#95); Linux GUI fixture pending."
+    },
+    "HKUX-02-13": {
+      "status": "partial",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/dx_compat.rs",
+        "kernel/src/pure/wsi.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/compat-baseline/compat-tests.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "DX11 probe passed live; Linux GL/Vulkan fullscreen client fixture pending."
+      ],
+      "notes": "DXGI fullscreen/alt-tab/device-loss state machine unit-tested (#95); Linux GL/Vulkan fixture pending."
+    },
+    "HKUX-02-14": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-14.01",
+        "HKUX-02-14.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/compositor.rs",
+        "kernel/src/pure/wsi.rs",
+        "kernel/src/ui/fb.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/contrast.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "HDR hardware output is honestly reported as HdrSupport::Unsupported."
+      ],
+      "notes": "Verified by @verifier (#60, #103): PixelFormat stride/premul alpha conversion, honest HDR unsupported reporting, and can_capture_surface guard verified."
+    },
+    "HKUX-02-15": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/compositor.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "SurfaceRegistry 64 MiB cap, quotas, unhealthy disconnect & 100% reclamation unit-tested & wired; awaiting DAG deps 02-11/02-12."
+    },
+    "HKUX-03-01": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-03-01.01",
+        "HKUX-03-01.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/widgets.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Desktop icon grid, selection, and Recycle Bin placement avoiding widgets (0 overlaps in strict diagnostics)."
+    },
+    "HKUX-03-02": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-03-02.01",
+        "HKUX-03-02.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/ui/switcher_ui.rs",
+        "kernel/src/pure/wm_registry.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png",
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Full/dock taskbar, tray, and WindowRegistry::project_taskbar grouping verified in Midnight/Daylight/HC."
+    },
+    "HKUX-03-03": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-03-03.01",
+        "HKUX-03-03.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/pure/launcher.rs",
+        "kernel/src/pure/desktop_entry.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/menu.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Start menu search, pinned vector tiles with 0 gutter collisions, keyboard nav, Escape/outside-click close."
+    },
+    "HKUX-03-04": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-03-04.01",
+        "HKUX-03-04.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/pure/menus.rs",
+        "kernel/src/popup_position.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-desktop-context-menu.png",
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-resolution-dialog.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Minor visual polish: clamp context-menu bottom edge above taskbar when invoked near y=400."
+      ],
+      "notes": "Verified by @verifier (#103): Desktop right-click Context Menu (12 real shell actions) verified live in QEMU PNG."
+    },
+    "HKUX-03-05": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-03-05.01",
+        "HKUX-03-05.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/ui/widgets.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Physical battery/Bluetooth/brightness hardware sensors remain NOT RUN under QEMU."
+      ],
+      "notes": "Verified by @verifier (#103): Quick Controls & hardware/network/audio indicators themed and verified in Midnight/Daylight/HC."
+    },
+    "HKUX-03-06": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-03-06.01"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/notifications.rs",
+        "kernel/src/ui/widgets.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): NotificationCenter with DND, mute, toasts, history, and Daylight/HC theming verified live."
+    },
+    "HKUX-03-07": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-03-07.01",
+        "HKUX-03-07.02",
+        "HKUX-03-07.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/ui/widgets.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/contrast.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Weather data remains offline/unconfigured at baseline."
+      ],
+      "notes": "Verified by @verifier (#103): Right dashboard widgets (Clock, System Pulse 0-4% idle CPU, Quick Controls, Notifications) verified across all themes."
+    },
+    "HKUX-03-08": {
+      "status": "partial",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/ui/fb.rs",
+        "kernel/src/pure/png.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Interactive region snip and screen recording pipeline pending."
+      ],
+      "notes": "Framebuffer/PNG foundation and context-menu trigger present; region snip & recording pending."
+    },
+    "HKUX-03-09": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-03-09.01",
+        "HKUX-03-09.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/ui/switcher_ui.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/pure/appearance.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png",
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-desktop-context-menu.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Desktop Modes (Work/Gaming/Entertainment/Presentation/Minimalist) & Focus Veil verified live."
+    },
+    "HKUX-03-10": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-03-10.01",
+        "HKUX-03-10.02",
+        "HKUX-03-10.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/ui/boot.rs",
+        "kernel/src/ui/login.rs",
+        "kernel/src/ui/desktop.rs",
+        "kernel/src/watchdog.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Boot handoff, login lock, watchdog, and shell checkpoint/safe-restart hooks verified in QEMU."
+    },
+    "HKUX-03-11": {
+      "status": "partial",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "scripts/test-hkux.ps1"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Waiting on HKUX-03-08 to clear M03 gate."
+      ],
+      "notes": "9/10 M03 tickets verified; waiting on HKUX-03-08."
+    },
+    "HKUX-04-01": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-01.01",
+        "HKUX-04-01.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/wm_registry.rs",
+        "kernel/src/ui/switcher_ui.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#65, #103): Unified WindowRegistry with monotonic generation, close-veto, and process-exit cleanup wired live (HKOS_WM_REGISTRY_OK)."
+    },
+    "HKUX-04-02": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-02.01"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/wm_registry.rs",
+        "kernel/src/ui/switcher_ui.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#65, #103): SnapZone halves/quadrants/maximize + Win+Left/Right/Up snapping wired live."
+    },
+    "HKUX-04-03": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-03.01"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/workspaces.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Multi-desktop workspace manager (4 desktops, switcher pills, overview, persistent naming) verified."
+    },
+    "HKUX-04-04": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-04.01"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/wm_registry.rs",
+        "kernel/src/pure/compositor.rs",
+        "kernel/src/pure/workspaces.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-resolution-dialog.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Verified under QEMU 11.1.0 TCG single-monitor software framebuffer (WHPX=false); physical GPUs and multi-monitor physical scanout remain NOT RUN."
+      ],
+      "notes": "Verified by @verifier (#65, #103): Multi-monitor continuity (relocate on disconnect, restore on reattach) unit-tested and integrated."
+    },
+    "HKUX-04-05": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-05.01"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/gpu.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-resolution-dialog.png",
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-desktop-context-menu.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): ModeRollbackGuard + live Set resolution dialog (640x480..2560x1440) opened from desktop context menu."
+    },
+    "HKUX-04-06": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-06.01",
+        "HKUX-04-06.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/wm_registry.rs",
+        "kernel/src/ui/switcher_ui.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Live Alt+Tab searchable MRU SwitcherModel overlay (HKOS_SWITCHER_OPEN) visually verified."
+    },
+    "HKUX-04-07": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-07.01",
+        "HKUX-04-07.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/workspaces.rs",
+        "kernel/src/fs/persist.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Structured workspace/session layout persistence over HKFS2 verified (test-storage 8/8 PASS)."
+    },
+    "HKUX-04-08": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-08.01",
+        "HKUX-04-08.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/wm_registry.rs",
+        "kernel/src/drivers/ps2.rs",
+        "kernel/src/drivers/xhci.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/m01-m02/performance-comparison.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Physical touch/pen digitizer hardware remains NOT RUN; touch target sizing (>=44dp) and gesture routing verified via unit tests and live QEMU A11y/OSK UI."
+      ],
+      "notes": "Verified by @verifier (#65, #103): InputRouter modality arbitration, capture cleanup, emergency shortcuts, and 40/0 TCG pointer fast-path verified."
+    },
+    "HKUX-04-09": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-09.01",
+        "HKUX-04-09.02",
+        "HKUX-04-09.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/clipboard.rs",
+        "kernel/src/ui/switcher_ui.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#65, #103): Permission-aware cross-ABI ClipboardBroker (SEC-02 hardened) wired live into Terminal/desktop."
+    },
+    "HKUX-04-10": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-10.01",
+        "HKUX-04-10.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/console.rs",
+        "kernel/src/pure/shell.rs",
+        "kernel/src/ui/desktop.rs",
+        "user/src/bin/sh.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Kinetic Terminal ANSI/scrollback/history/UnifiedShell + ClipboardBroker copy/paste verified in QEMU."
+    },
+    "HKUX-04-11": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-04-12": {
+      "status": "partial",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/win32_gui.rs",
+        "kernel/src/win_user.rs",
+        "kernel/src/win_dialog.rs",
+        "kernel/src/win_menu.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/compat-baseline/compat-tests.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Win64/WinForms/WPF/menu/DX11 verified live; PE32/WOW64 GUI fixture pending."
+      ],
+      "notes": "HWND/DPI/modal/cleanup extended (#95) and Win64 GUI probes pass; PE32/WOW64 GUI fixture pending."
+    },
+    "HKUX-04-13": {
+      "status": "partial",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/wayland.rs",
+        "kernel/src/wayland_srv.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Linux graphical X11/Wayland/GTK/Qt client fixture pending."
+      ],
+      "notes": "Wayland configure/decoration/modal lifecycle extended (#95); Linux GUI fixture pending."
+    },
+    "HKUX-04-14": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/wm_registry.rs",
+        "kernel/src/ui/switcher_ui.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Unified AppId taskbar grouping implemented & unit-tested; awaiting DAG deps 04-12/04-13."
+    },
+    "HKUX-04-15": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/win32_gui.rs",
+        "kernel/src/win_user.rs",
+        "kernel/src/wayland_srv.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "AltGr/dead-key/focus-loss key translation implemented (#95); awaiting DAG deps 04-12/04-13."
+    },
+    "HKUX-04-16": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/clipboard.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Cross-ABI MIME/Win32/Wayland ClipboardBroker implemented & SEC-02 hardened; awaiting DAG deps 04-12/04-13."
+    },
+    "HKUX-04-17": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/win32_gui.rs",
+        "kernel/src/win_user.rs",
+        "kernel/src/pure/wayland.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "DpiAwareness + WM_DPICHANGED + Wayland configure extended (#95); awaiting DAG deps 04-12/04-13."
+    },
+    "HKUX-04-18": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/wm_registry.rs",
+        "kernel/src/pure/win32_gui.rs",
+        "kernel/src/pure/wayland.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Cross-ABI modal owner-chain & focus isolation implemented; awaiting DAG deps 04-12/04-13."
+    },
+    "HKUX-04-19": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-04-20": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-04-21": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-05-01": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-05-01.01",
+        "HKUX-05-01.02",
+        "HKUX-05-01.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/namespace.rs",
+        "kernel/src/fs/mod.rs",
+        "kernel/src/pure/drive_letters.rs",
+        "kernel/src/pure/win_prefix.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#77, #103): Persona-aware NamespaceResolver (Native/Windows C:\\/POSIX) + SEC-01 hardened authorization verified live."
+    },
+    "HKUX-05-02": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-05-02.01",
+        "HKUX-05-02.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/explorer.rs",
+        "kernel/src/ui/explorer_ui.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Minor visual polish: top tab/toolbar pills ellipsize slightly at 680px width."
+      ],
+      "notes": "Verified by @verifier (#103): Live Explorer tabs, F3 Dual-Pane split, and F2 Native/Windows/POSIX breadcrumbs visually verified."
+    },
+    "HKUX-05-03": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-05-03.01",
+        "HKUX-05-03.02",
+        "HKUX-05-03.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/ui/explorer_ui.rs",
+        "kernel/src/fs/foreign.rs",
+        "kernel/src/pure/drive_letters.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Real mounted Volumes sidebar (C: RAM, D: FAT16 476.3/503.7 MiB free) verified live in Explorer PNG."
+    },
+    "HKUX-05-04": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-05-04.01",
+        "HKUX-05-04.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/explorer.rs",
+        "kernel/src/ui/explorer_ui.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#77, #103): Explorer virtualized details/list/sort view and 100k-entry pagination unit-tested and wired live."
+    },
+    "HKUX-05-05": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-05-06": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/transfer_mgr.rs",
+        "kernel/src/ui/explorer_ui.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "TransferCenter SHA-256 queue unit-tested & live UI rendered; awaiting DAG dep 05-05."
+    },
+    "HKUX-05-07": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/transfer_mgr.rs",
+        "kernel/src/ui/explorer_ui.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "RecycleJournal & irreversible PermanentDelete audit unit-tested & live UI rendered; awaiting DAG dep 05-05."
+    },
+    "HKUX-05-08": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-05-08.01"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/explorer.rs",
+        "kernel/src/ui/explorer_ui.rs",
+        "kernel/src/fs/mod.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#77, #103): Permission-checked Explorer search filter and SavedSearchView provenance verified live."
+    },
+    "HKUX-05-09": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-05-10": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-05-11": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-05-12": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/namespace.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Windows/UNC/POSIX canonical path resolver & DOS reserved name rejection unit-tested; awaiting live cross-ABI path suite."
+    },
+    "HKUX-05-13": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/namespace.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "FileMetadata & pre-commit MetadataLossWarning implemented & unit-tested; awaiting DAG dep 05-12."
+    },
+    "HKUX-05-14": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-05-15": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-05-16": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/transfer_mgr.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Cross-volume staged SHA-256 verify + fault rollback implemented & unit-tested; awaiting DAG deps 05-06/05-13."
+    },
+    "HKUX-05-17": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-05-18": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-05-19": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-05-20": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/explorer.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "100k-entry VirtualDirWindow & scan-generation cancellation unit-tested; awaiting DAG deps 05-06/05-15."
+    },
+    "HKUX-05-21": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/transfer_mgr.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "FileOpAudit before/after SHA-256 journal implemented & unit-tested; awaiting DAG deps 05-07/05-16."
+    },
+    "HKUX-05-22": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/explorer.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Typed ExplorerAction authorization & disabled-reason checks unit-tested; awaiting DAG deps 05-05/05-14."
+    },
+    "HKUX-06-01": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-06-01.01",
+        "HKUX-06-01.02",
+        "HKUX-06-01.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/ui/a11y_ui.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "External UIA/MSAA and AT-SPI client bridges remain honestly reported as Unsupported where unbridged."
+      ],
+      "notes": "Verified by @verifier (#68, #103): Live A11yTree (10 semantic nodes, strict password/protected value masking) verified in F8 Accessibility panel."
+    },
+    "HKUX-06-02": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-06-02.01",
+        "HKUX-06-02.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/ui/a11y_ui.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/menu.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#68, #103): KeyboardNav tab/spatial/sticky/filter/switch-scanner + modal escape verified."
+    },
+    "HKUX-06-03": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-06-03.01",
+        "HKUX-06-03.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/ui/a11y_ui.rs",
+        "kernel/src/ui/sound.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Offline TTS synthesis voice provider is honestly reported as Unavailable; visual announcement banner verified live."
+      ],
+      "notes": "Verified by @verifier (#68, #103): ScreenReaderEngine priority queue, password muting, and live top announcement banner (HKOS_A11Y_SCREEN_READER) verified."
+    },
+    "HKUX-06-04": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-06-04.01",
+        "HKUX-06-04.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/pure/theme.rs",
+        "kernel/src/ui/a11y_ui.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/contrast.png",
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#68, #103): High Contrast AAA (13.18:1), 100-200% text scale, Magnifier, non-color badges, and REDUCED_MOTION verified."
+    },
+    "HKUX-06-05": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-06-05.01"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/ui/a11y_ui.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Physical touch/pen digitizer hardware remains NOT RUN; touch target sizing (>=44dp) and gesture routing verified via unit tests and live QEMU A11y/OSK UI."
+      ],
+      "notes": "Verified by @verifier (#68, #103): Touch target >=44dp enforcement, TouchGestureEngine conflict separation, and live docked QWERTY OSK verified."
+    },
+    "HKUX-06-06": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-06-06.01",
+        "HKUX-06-06.02",
+        "HKUX-06-06.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/pure/layout.rs",
+        "kernel/src/ui/widgets.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Small-screen layout breakpoints (360x640, 768x1024) test responsive UI only and do not imply ARM/phone ABI support."
+      ],
+      "notes": "Verified by @verifier (#68, #103): Responsive breakpoints, external docking, and safe legacy letterboxing verified."
+    },
+    "HKUX-06-07": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-06-07.01"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/typography.rs",
+        "kernel/src/pure/win32_gui.rs",
+        "kernel/src/ui/text.rs",
+        "kernel/src/ui/desktop.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/settings.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "No Arabic TTF bundled (64 MiB UEFI BOOT_FILE_MAX); AR-RTL uses bounded bitmap fallback."
+      ],
+      "notes": "Verified by @verifier (#89, #95, #103): EN/RO/ES/AR-RTL catalogs, UBA first-strong BiDi, AltGr/dead-key KeyTranslator verified."
+    },
+    "HKUX-06-08": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-06-08.01",
+        "HKUX-06-08.02",
+        "HKUX-06-08.03"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/ui/a11y_ui.rs",
+        "kernel/src/pure/appearance.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#68, #103): AdaptiveUserMode (Simple/Standard/Expert + Child/Elder presets) & emergency reset wired live."
+    },
+    "HKUX-06-09": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-06-10": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-06-11": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "External UIA/MSAA & AT-SPI client bridges honestly reported Unsupported until foreign GUI fixtures land."
+      ],
+      "notes": "Cross-ABI A11yBridgeContract implemented; awaiting DAG deps 04-12/04-13."
+    },
+    "HKUX-06-12": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "PerAppVisualRegistry with user-a11y priority unit-tested; awaiting DAG dep 06-10."
+    },
+    "HKUX-06-13": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-06-13.01",
+        "HKUX-06-13.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/ui/a11y_ui.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Physical touch/pen digitizer hardware remains NOT RUN; touch target sizing (>=44dp) and gesture routing verified via unit tests and live QEMU A11y/OSK UI."
+      ],
+      "notes": "Verified by @verifier (#68, #103): Configurable TouchGesture -> UiAction remapping and app-scroll vs edge-zone conflict resolution verified."
+    },
+    "HKUX-06-14": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/ui/a11y_ui.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Live docked QWERTY OnScreenKeyboard & voice dictation-vs-execution split verified in PNG; awaiting DAG dep 06-13/live voice integration."
+    },
+    "HKUX-06-15": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Responsive foreign-app letterboxing & docking unit-tested; awaiting DAG dep 04-17."
+    },
+    "HKUX-06-16": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/ui/a11y_ui.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Live F8 Accessibility & Diagnostics window with emergency reset rendered in PNG; awaiting DAG deps 06-10/06-12."
+    },
+    "HKUX-07-01": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/smart_index.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
+      ],
+      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+    },
+    "HKUX-07-02": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/smart_index.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
+      ],
+      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+    },
+    "HKUX-07-03": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/smart_index.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
+      ],
+      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+    },
+    "HKUX-07-04": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/smart_index.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
+      ],
+      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+    },
+    "HKUX-07-05": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/smart_index.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
+      ],
+      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+    },
+    "HKUX-07-06": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/smart_index.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
+      ],
+      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+    },
+    "HKUX-07-07": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/smart_index.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
+      ],
+      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+    },
+    "HKUX-07-08": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/smart_index.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
+      ],
+      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+    },
+    "HKUX-07-09": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/smart_index.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
+      ],
+      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+    },
+    "HKUX-07-10": {
+      "status": "implemented_unverified",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/smart_index.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
+      ],
+      "notes": "Pure M07 contract in smart_index.rs audited (#75) and compiled into Wave 2 kernel; awaiting live UI & M01-M06 gates."
+    },
+    "HKUX-07-11": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-08-01": {
+      "status": "experimental",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/spatial_desk.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Strictly gated behind default-off ExperimentalFlags; not enabled in production desktop."
+      ],
+      "notes": "Pure M08 contract in spatial_desk.rs audited (#75), default-off gated, compiled into Wave 2 kernel."
+    },
+    "HKUX-08-02": {
+      "status": "experimental",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/spatial_desk.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Strictly gated behind default-off ExperimentalFlags; not enabled in production desktop."
+      ],
+      "notes": "Pure M08 contract in spatial_desk.rs audited (#75), default-off gated, compiled into Wave 2 kernel."
+    },
+    "HKUX-08-03": {
+      "status": "experimental",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/spatial_desk.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Strictly gated behind default-off ExperimentalFlags; not enabled in production desktop."
+      ],
+      "notes": "Pure M08 contract in spatial_desk.rs audited (#75), default-off gated, compiled into Wave 2 kernel."
+    },
+    "HKUX-08-04": {
+      "status": "experimental",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/spatial_desk.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Strictly gated behind default-off ExperimentalFlags; not enabled in production desktop."
+      ],
+      "notes": "Pure M08 contract in spatial_desk.rs audited (#75), default-off gated, compiled into Wave 2 kernel."
+    },
+    "HKUX-08-05": {
+      "status": "experimental",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/spatial_desk.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Strictly gated behind default-off ExperimentalFlags; not enabled in production desktop."
+      ],
+      "notes": "Pure M08 contract in spatial_desk.rs audited (#75), default-off gated, compiled into Wave 2 kernel."
+    },
+    "HKUX-08-06": {
+      "status": "experimental",
+      "completed_subtickets": [],
+      "actual_source_paths": [
+        "kernel/src/pure/spatial_desk.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/security/security-review.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Strictly gated behind default-off ExperimentalFlags; not enabled in production desktop."
+      ],
+      "notes": "Pure M08 contract in spatial_desk.rs audited (#75), default-off gated, compiled into Wave 2 kernel."
+    },
+    "HKUX-08-07": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-09-01": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-09-01.01",
+        "HKUX-09-01.02",
+        "HKUX-09-01.03"
+      ],
+      "actual_source_paths": [
+        "scripts/build.ps1",
+        "scripts/doctor.ps1",
+        "test-boot.ps1",
+        "test-userspace.ps1",
+        "scripts/hkos.ps1",
+        "scripts/run-qemu.sh"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/baseline/build-baseline.json",
+        "docs/hkos-ui/reports/baseline/tests.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/baseline/screenshots/boot-512-4-desktop.png",
+        "docs/hkos-ui/reports/baseline/screenshots/boot-512-4-release-desktop.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "VirtualBox 7.2.22 installed on host but not yet executed; QEMU TCG debug+release verified."
+      ],
+      "notes": "Verified by @verifier (#13, #16, #26): clean debug (cc1f4704) + release (c013f697) Windows-native builds & QEMU boots, portable PS/Python/run-qemu.sh harness, VirtualBox noted NOT RUN."
+    },
+    "HKUX-09-02": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-09-02.01",
+        "HKUX-09-02.02",
+        "HKUX-09-02.03"
+      ],
+      "actual_source_paths": [
+        "docs/hkos-ui/status_tool.py",
+        "docs/hkos-ui/known-limitations.md",
+        "docs/hkos-ui/HKOS2-Desktop-Explorer-Adaptive-UI-Status.json",
+        "scripts/hkux-state.py"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "scripts/hkux-state.py"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#26): status_tool.py, known-limitations.md, atomic JSON updates, 124/303 schema & hkux-state.py parity, 3 immutable kit files intact."
+    },
+    "HKUX-09-03": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-09-03.01",
+        "HKUX-09-03.02"
+      ],
+      "actual_source_paths": [
+        "test-compat-e2e.ps1",
+        "test-real-apps.ps1",
+        "scripts/test-compatibility-windows.ps1"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/baseline/tests.json",
+        "docs/hkos-ui/reports/compat-baseline/compat-tests.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/compat-baseline/screenshots/winforms-modal-desktop.png",
+        "docs/hkos-ui/reports/compat-baseline/screenshots/wpf-modal-desktop.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Host Microsoft dotnet.exe stops on missing api-ms-win-crt-convert-l1-1-0.dll!wcstoul; verified managed probes run on HKOS built-in CLR.",
+        "Missing fixtures: PE32/WOW64 GUI, Linux ELF64 GUI (X11/Wayland/GTK/Qt/GL/Vulkan), Linux ELF32 i386/x32, and mixed Native+PE+ELF desktop harness.",
+        "VirtualBox 7.2.22 and physical bare-metal hardware remain NOT RUN."
+      ],
+      "notes": "Verified by @verifier (#38): PS 5.1 quoting & TrackPopupMenu fixes clean; 7/7 Windows-first + Linux QEMU suites PASS (132a57be); WinForms/WPF modal PNGs verified."
+    },
+    "HKUX-09-04": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-09-04.01",
+        "HKUX-09-04.02"
+      ],
+      "actual_source_paths": [
+        "scripts/test-pointer-performance.ps1",
+        "tools/qemu-acceptance/pointer_perf_windows.py"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/baseline/performance.json",
+        "docs/hkos-ui/reports/ui/m01-m02/performance-comparison.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/m01-m02/screenshots/desktop.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Measured on QEMU 11.1.0 TCG (WHPX=false); VirtualBox, VirtIO-GPU virgl, and physical Intel/AMD/NVIDIA GPUs remain NOT RUN.",
+        "Per-event p95 shell input latency histogram, continuous drag FPS, live 100k-file transfer/index, and voice overhead remain unmeasured until M05/M06 instrumentation lands."
+      ],
+      "notes": "Verified by @verifier (#86): baseline vs post-M01/M02 comparison PASS (idle CPU 39-50% -> 0-4%, pointer perf 0/2 FAIL -> 40/1 PASS, quiet boot 4977 -> 4263 ms, RAM 41.19 -> 41.45 MiB within <=10% budget)."
+    },
+    "HKUX-09-05": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-09-05.01",
+        "HKUX-09-05.02"
+      ],
+      "actual_source_paths": [
+        "scripts/test-hkux.ps1",
+        "scripts/hkux-frames.py",
+        "scripts/test-hkux-frames.py"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json",
+        "scripts/test-hkux-frames.py"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png",
+        "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/contrast.png",
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
+      ],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#103): Continuous UI/accessibility visual regression gate (30/30 strict PASS + 8/8 fault-injection self-tests + Wave 2 PNGs)."
+    },
+    "HKUX-09-06": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-09-06.01",
+        "HKUX-09-06.02",
+        "HKUX-09-06.03"
+      ],
+      "actual_source_paths": [
+        "test-compat-e2e.ps1",
+        "test-real-apps.ps1",
+        "scripts/test-compatibility-windows.ps1",
+        "test-storage.ps1"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "docs/hkos-ui/reports/compat-baseline/compat-tests.json"
+      ],
+      "screenshots": [
+        "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
+      ],
+      "blockers": [],
+      "known_limitations": [
+        "Missing PE32/WOW64 GUI, Linux ELF64 GUI, and Linux ELF32 i386/x32 fixtures retained honestly."
+      ],
+      "notes": "Verified by @verifier (#103): Post-Wave-2 storage (8/8), compat-e2e (Win64/Win32/Lin64), and real-apps (-WindowsStages 6/6, -Forms, -Wpf) all PASS."
+    },
+    "HKUX-09-07": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-09-07.01",
+        "HKUX-09-07.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/authorization.rs",
+        "kernel/src/pure/clipboard.rs",
+        "kernel/src/pure/ui_service.rs",
+        "kernel/src/pure/namespace.rs",
+        "kernel/src/pure/transfer_mgr.rs",
+        "kernel/src/pure/compositor.rs"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/reports/security/security-review.json",
+        "docs/hkos-ui/reports/security/threat-model.md",
+        "docs/hkos-ui/reports/ui/wave2/summary.json"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [
+        "Physical bare-metal IOMMU and live untrusted third-party driver binaries remain NOT RUN."
+      ],
+      "notes": "Verified by @verifier (#103): SEC-01 (/home/.hkos canonical path bypass) & SEC-02 (clipboard reserved-name/drop-path) fixed + unit-tested; test-security & test-storage 8/8 PASS."
+    },
+    "HKUX-09-08": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-09-09": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    },
+    "HKUX-09-10": {
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-09-10.01",
+        "HKUX-09-10.02",
+        "HKUX-09-10.03"
+      ],
+      "actual_source_paths": [
+        "docs/hkos-ui/build_patch.py",
+        "scripts/package.ps1",
+        "scripts/verify-release.ps1",
+        "scripts/release-gate.ps1"
+      ],
+      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "tests": [
+        "docs/hkos-ui/build_patch.py"
+      ],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": [],
+      "notes": "Verified by @verifier (#44): build_patch.py deterministic ZIP + verify passed (26 project files, 29/29 checksums OK, SHA-256 8cdf36ee...3b7ca38c, zero build junk/binaries/secrets, MIGRATION-AND-ROLLBACK.md verified). Continuous: rebuild after every verified increment."
+    },
+    "HKUX-09-11": {
+      "status": "planned",
+      "completed_subtickets": [],
+      "actual_source_paths": [],
+      "commit": null,
+      "tests": [],
+      "screenshots": [],
+      "blockers": [],
+      "known_limitations": []
+    }
+  },
+  "added_enabling_tickets": [],
+  "next_ready_tickets": [
+    "HKUX-02-11",
+    "HKUX-02-12",
+    "HKUX-03-08",
+    "HKUX-05-10"
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "milestone_batch": "M01+M02 live desktop UI and compositor integration",
+  "landed_commits": [
+    "bcb5db9f685362e3e3fe474861f6908c89a3665e",
+    "9c4bc372ada35644ba724d4d28357be01138c0ca",
+    "3431f1becd59c4c9ae1788fedbef605f17896dae",
+    "0bfe4165269831cb983295e8383b0184d67d2e0a"
+  ],
+  "build": {
+    "profile": "debug",
+    "elf_bytes": 66235528,
+    "elf_mib": 63.17,
+    "boot_file_max_bytes": 67108864,
+    "headroom_bytes": 873336,
+    "build_id": "047727007394b9b2694a7873b007566c",
+    "kernel_sha256": "A269B191379BAAC69DAEEDA08C5812100F0169DB06F5BDF50A30351009DA94D4",
+    "warnings": 0
+  },
+  "host_tests": {
+    "kernel_lib": { "passed": 781, "failed": 0, "ignored": 2 },
+    "kernel_regressions": { "passed": 18, "failed": 0, "ignored": 0 }
+  },
+  "qemu_tests": {
+    "test_boot": "PASS (boot-512-4 + boot-nohpet + desktop screenshot 1280x800)",
+    "test_userspace": "PASS",
+    "test_compat_e2e": "PASS",
+    "test_hkux_strict": {
+      "flags": ["-NoBuild", "-StrictDaylight", "-StrictLayout", "-StrictGutters"],
+      "status": "PASS",
+      "wcag_midnight_aa": 9.61,
+      "wcag_daylight_aa": 14.4,
+      "wcag_high_contrast_aaa": 13.18,
+      "wcag_settings_aa": 17.85,
+      "daylight_propagation_luminance": 0.9566,
+      "start_label_gutter_collisions": 0,
+      "desktop_shell_overlaps": 0,
+      "layout_source": "serial_log"
+    },
+    "test_pointer_performance_tcg": {
+      "status": "PASS",
+      "cursor_only_frames": 40,
+      "full_frames_during_motion": 1,
+      "hover_transitions": 1,
+      "full_frames_after_hover": 2
+    }
+  },
+  "guest_markers_verified": [
+    "HKOS_COMPOSITOR_CAPS backend=SoftwareFb hw_2d=EmulatedSoftware hw_3d=Unavailable recommended=Classic",
+    "HKOS_LAYOUT_RECT name=icon_recycle x=874 y=632 w=72 h=72",
+    "HKOS_LOCALE_CHANGED locale=ro|es|ar rtl=false|true",
+    "HKOS_GALLERY_SERVICE ok=true req=1 ToggleQuickSetting ok (req #1)",
+    "HKOS_GALLERY_SERVICE ok=true req=2 Custom(1) ok (req #2)"
+  ],
+  "notes": [
+    "Inter TTF covers EN/RO/ES Latin natively; AR-RTL exercises live BiDi visual reordering, right-alignment, and bounded bitmap fallback cleanly without adding an Arabic font that would push debug ELF over 64 MiB BOOT_FILE_MAX.",
+    "Debug ELF is 63.17 MiB (0.83 MiB under 64 MiB BOOT_FILE_MAX); future merges should trim [profile.dev] debuginfo or raise BOOT_FILE_MAX."
+  ]
+}

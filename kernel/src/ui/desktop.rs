@@ -78,7 +78,7 @@ fn wait_input(ms: u64) {
 }
 
 #[derive(Clone, PartialEq)]
-enum Kind { Terminal, SysInfo, Installer, Settings { row: usize }, Files { path: String, entries: Vec<(String, bool, usize)>, selected: usize }, ThisPc { selected: usize }, Text { body: String }, Updates { status: String, result: String }, Network { form: hkos_kernel::netcfg::Form }, Win32 { pid: u64, hwnd: u64 }, Wayland { conn_id: u64, surface_id: u32 }, TaskMgr { selected: u64, jobs: bool, job: Option<crate::process::DesktopJobToken>, confirm: Option<crate::process::DesktopJobToken> }, Programs, SupportUs, SoftwareHome, MediaPlayer }
+enum Kind { Terminal, SysInfo, Installer, Settings { row: usize }, ControlGallery, Accessibility, SmartExplorer, Files { path: String, entries: Vec<(String, bool, usize)>, selected: usize }, ThisPc { selected: usize }, Text { body: String }, Updates { status: String, result: String }, Network { form: hkos_kernel::netcfg::Form }, Win32 { pid: u64, hwnd: u64 }, Wayland { conn_id: u64, surface_id: u32 }, TaskMgr { selected: u64, jobs: bool, job: Option<crate::process::DesktopJobToken>, confirm: Option<crate::process::DesktopJobToken> }, Programs, SupportUs, SoftwareHome, MediaPlayer }
 struct Window { id: u32, title: String, kind: Kind, x: i32, y: i32, w: i32, h: i32, minimized: bool, restore: Option<(i32, i32, i32, i32)>, born: u64, scroll: i32 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -92,7 +92,7 @@ struct Overview { goal: String, rename: Option<(usize, String)>, drag: Option<(u
 enum Ov { Goal, Organize, Tile(usize), Name(usize), Win(usize, usize), Close }
 
 #[derive(Clone)]
-enum ContextAction { Extract(String), Archive(String), Open(String, bool), Run(String), Properties(String), Refresh(u32, String), Computer, Resolution, Settings, ChangeTheme, Terminal, ProcessManager, Icon(Icon), NewWindow(u32), Close(u32), DriveInfo(usize), DetachDrive(hkos_kernel::drive_letters::Volume), Copy(String), Paste(u32, String), NewFolder(u32, String), Delete(u32, String, String, bool), Minimize(u32), SystemInfo, Network, Duplicate(u32, String, String), MoveFile(u32, String), NetworkInfo, SelectParent(u32, String), Transfers, PauseTransfers, ResumeTransfers, CancelTransfers }
+enum ContextAction { Extract(String), Archive(String), Open(String, bool), Run(String), Properties(String), Refresh(u32, String), Computer, Resolution, Settings, ChangeTheme, Screenshot, Terminal, ProcessManager, Icon(Icon), NewWindow(u32), Close(u32), DriveInfo(usize), DetachDrive(hkos_kernel::drive_letters::Volume), Copy(String), Paste(u32, String), NewFolder(u32, String), Delete(u32, String, String, bool), Minimize(u32), SystemInfo, Network, Duplicate(u32, String, String), MoveFile(u32, String), NetworkInfo, SelectParent(u32, String), Transfers, PauseTransfers, ResumeTransfers, CancelTransfers }
 struct ContextMenu { x: i32, y: i32, row_h: i32, selected: usize, items: Vec<(&'static str, ContextAction)> }
 fn session_uid() -> u32 { crate::process::SESSION_UID.load(Ordering::Relaxed) }
 fn session_home(uid: u32) -> String {
@@ -233,6 +233,20 @@ struct Desktop {
     notif_open: bool, notif_center: hkos_kernel::notifications::NotificationCenter,
     software_store: hkos_kernel::software_home::SoftwareHomeStore, store_query: String,
     media_player: hkos_kernel::media_player::YouTubePlayer,
+    damage: hkos_kernel::damage::DamageList,
+    pacer: hkos_kernel::damage::FramePacer,
+    caps: hkos_kernel::gpu::CompositorCaps,
+    gallery: super::gallery::GalleryHost,
+    wm: super::switcher_ui::WmBridge,
+    explorer_ui: super::explorer_ui::ExplorerHost,
+    a11y: super::a11y_ui::A11yHost,
+    smart_ui: super::smart_ui::SmartHost,
+    anim_clock: hkos_kernel::kinetic_fx::AnimationClock,
+    fx_budget: hkos_kernel::glass::EffectBudget,
+    topology: hkos_kernel::compositor::DisplayTopology,
+    thumbs: hkos_kernel::compositor::ThumbnailPool,
+    wallpaper_policy: hkos_kernel::compositor::WallpaperPolicy,
+    surfaces: hkos_kernel::compositor::SurfaceRegistry,
 }
 
 /// What a Start menu hit target does.
@@ -256,7 +270,17 @@ static APPEARANCE: SpinLock<hkos_kernel::appearance::Appearance> = SpinLock::new
 const APPEARANCE_FILE: &str = "/home/.hkos/appearance.conf";
 
 fn icon_pos(i: Icon, w: i32, h: i32) -> (i32, i32) {
-    let _ = (w, h); match i { Icon::Computer => (18, 90), Icon::Documents => (18, 174), Icon::Network => (18, 258), Icon::Terminal | Icon::Install => (18, 342), Icon::Recycle => ((w - 90).max(18), (h - TASKBAR_H - 90).max(90)) }
+    match i {
+        Icon::Computer => (18, 90),
+        Icon::Documents => (18, 174),
+        Icon::Network => (18, 258),
+        Icon::Terminal | Icon::Install => (18, 342),
+        Icon::Recycle => {
+            let panels = super::widgets::panels(w, h, TASKBAR_H);
+            let rx = panels.first().map_or(w - 90, |p| p.0 - 90).max(18);
+            (rx, (h - TASKBAR_H - 96).max(90))
+        }
+    }
 }
 fn desktop_icons() -> &'static [Icon] {
     if crate::fs::persist::live_esp_sectors().is_some() {
@@ -282,22 +306,49 @@ impl Desktop {
           let tg = (chh * 24 / 1000).clamp(14, 40);
           tx::draw_center(&mut wp, cx, wy + tx::line_h(Face::Semibold, big) + 4, cw, "K i n e t i c .   P o w e r f u l .   Y o u r s .", Face::Light, tg, 0xCFEFFF); }
         let mut bk = Canvas::new(w, h); bk.buf.copy_from_slice(&wp.buf); bk.blur(0, 0, w as i32, h as i32, 10); bk.tint(0, 0, w as i32, h as i32, 0x060B24, 60);
-        let saved = crate::fs::read_all(APPEARANCE_FILE).ok().map(|b| hkos_kernel::appearance::Appearance::parse(&String::from_utf8_lossy(&b))).unwrap_or_default();
-        apply_appearance(saved, false);
+        let saved = load_user_settings(0);
         let login = super::login::Login::new();
         let can_lock = matches!(login.mode, super::login::Mode::Unlock(..) | super::login::Mode::Create { .. });
         let mut notif_center = hkos_kernel::notifications::NotificationCenter::default();
-        notif_center.push("hkos", "Welcome to HashKineticOS", "Press Super+Space for Smart Hub or click Start.", hkos_kernel::notifications::NotifPriority::Info, 0);
+        if let Some(id) = notif_center.push("hkos", "Welcome to HashKineticOS", "Press Super+Space for Smart Hub, F7 for Control Gallery, or click Start.", hkos_kernel::notifications::NotifPriority::Info, 0) {
+            notif_center.dismiss_toast(id);
+        }
         let software_store = hkos_kernel::software_home::SoftwareHomeStore::with_default_catalog();
+        let caps = probe_compositor_caps(w, h);
+        crate::kprintln!("HKOS_COMPOSITOR_CAPS backend={:?} hw_2d={:?} hw_3d={:?} recommended={:?}", caps.backend, caps.hw_accelerated_2d, caps.hw_accelerated_3d, caps.recommended_profile);
+        let mut topology = hkos_kernel::compositor::DisplayTopology::new();
+        if let Ok(primary) = hkos_kernel::compositor::DisplayOutput::new(
+            0, 0, 0, w as u32, h as u32, 1000,
+            hkos_kernel::compositor::Rotation::Deg0, 60_000,
+            hkos_kernel::compositor::EdidMode { width: w as u32, height: h as u32, refresh_mhz: 60_000, preferred: true },
+            true,
+        ) { let _ = topology.add_output(primary); }
+        let thumbs = hkos_kernel::compositor::ThumbnailPool::new(hkos_kernel::compositor::ThumbnailPoolConfig::default_bounded());
+        let anim_clock = hkos_kernel::kinetic_fx::AnimationClock::new(32, Self::reduced());
+        let fx_budget = hkos_kernel::glass::EffectBudget::new(8 << 20, (w * h) as u64, 32);
+        let wallpaper_policy = hkos_kernel::compositor::WallpaperPolicy::default_static();
+        let surfaces = hkos_kernel::compositor::SurfaceRegistry::new(hkos_kernel::compositor::RegistryPolicy::default_isolated());
+        crate::kprintln!("HKOS_ANIM_OK tracks=32 reduced={}", Self::reduced());
+        crate::kprintln!("HKOS_THUMB_POOL_OK outputs={} slots={}", topology.outputs().len(), thumbs.slot_count());
+        crate::kprintln!("HKOS_WM_REGISTRY_OK");
         let mut d = Desktop { display: None, w: w as i32, h: h as i32, wallpaper: wp.buf, canvas: Canvas::new(w, h), windows: Vec::new(), next_id: 1, desks: hkos_kernel::workspaces::Desks::new(), desk_at: 0, super_alone: false, mouse_mods: 0, desk_names: ws::default_names(), overview: None, restoring: false,
             mx: w as i32 / 2, my: h as i32 / 2, buttons: 0, context: None, file_clipboard: None, extractions:Vec::new(), desktop_folder: String::new(), desktop_entries: Vec::new(), desktop_selected: None, file_drag: None, start_open: false, start_hover: None, start_query: String::new(), start_sel: 0, start_recent: Vec::new(), start_cat: 0, logo_brand: super::brand::logo(48), logo_orb: super::brand::logo(34), press: (0, 0, 0), drag: None,
             last_click: (0, -100, -100), selected_icon: None, multi_icons: Vec::new(), marquee: None, dirty: true, cursor_at: (0, 0), cursor_under: [0; CUR_W * CUR_H], full_due: 0, console_gen: 0, win32_gen: 0, presented_win32: None, wayland_gen: 0, clock: String::new(), installer: None,
             login: Some(login), backdrop: bk.buf, start_at: 0, hover_icon: None, can_lock,
             hub_focus:0, frame_pressure:0, smart_hub_open: false, smart_hub: hkos_kernel::smart_hub::SmartHub::new(), smart_hub_query: String::new(),
             notif_open: false, notif_center, software_store, store_query: String::new(),
-            media_player: hkos_kernel::media_player::YouTubePlayer::with_default_playlist() };
+            media_player: hkos_kernel::media_player::YouTubePlayer::with_default_playlist(),
+            damage: hkos_kernel::damage::DamageList::new(16),
+            pacer: hkos_kernel::damage::FramePacer::new(2, FRAME_MS as u32),
+            caps,
+            gallery: super::gallery::GalleryHost::new(),
+            wm: super::switcher_ui::WmBridge::new(),
+            explorer_ui: super::explorer_ui::ExplorerHost::new(),
+            a11y: super::a11y_ui::A11yHost::new(),
+            smart_ui: super::smart_ui::SmartHost::new(),
+            anim_clock, fx_budget, topology, thumbs, wallpaper_policy, surfaces };
         // The terminal opens at sign-in only in developer mode (Settings); otherwise from Start or the dock.
-        if saved.developer { d.open(Kind::Terminal); }
+        if saved.appearance.developer { d.open(Kind::Terminal); }
         d
     }
 
@@ -311,6 +362,9 @@ impl Desktop {
             Kind::Updates { .. } => ("HKOS Updates".to_string(), 640, 420),
             Kind::Installer => ("Install HashKineticOS".to_string(), 820, 540),
             Kind::Settings { .. } => ("Settings".to_string(), 600, 650),
+            Kind::ControlGallery => ("HKOS Control Gallery".to_string(), 640, 520),
+            Kind::Accessibility => ("Accessibility & Adaptive UI".to_string(), 620, 500),
+            Kind::SmartExplorer => ("Smart Explorer & Time Machine".to_string(), 680, 500),
             Kind::Network { .. } => ("My Network".to_string(), 720, 670),
             Kind::Win32 { .. } => ("Windows program".to_string(), 644, 420 + TITLE_H + 8),
             Kind::Wayland { .. } => ("Wayland App".to_string(), 644, 420 + TITLE_H + 8),
@@ -337,6 +391,9 @@ impl Desktop {
             Kind::Updates { .. } => ("Software Updates".to_string(), 680, 480),
             Kind::Installer => ("Install HashKineticOS".to_string(), 820, 540),
             Kind::Settings { .. } => ("Settings".to_string(), 600, 650),
+            Kind::ControlGallery => ("HKOS Control Gallery".to_string(), 640, 520),
+            Kind::Accessibility => ("Accessibility & Adaptive UI".to_string(), 620, 500),
+            Kind::SmartExplorer => ("Smart Explorer & Time Machine".to_string(), 680, 500),
             Kind::Network { .. } => ("My Network".to_string(), 720, 670),
             Kind::Win32 { .. } => ("Windows program".to_string(), 644, 420 + TITLE_H + 8),
             Kind::Wayland { .. } => ("Wayland App".to_string(), 644, 420 + TITLE_H + 8),
@@ -363,6 +420,44 @@ impl Desktop {
     fn open_text(&mut self, title: &str, body: String) {
         self.open(Kind::Text { body });
         if let Some(w) = self.windows.last_mut() { w.title = title.to_string(); }
+    }
+    fn sync_wm_bridge(&mut self) {
+        use hkos_kernel::wm_registry::WindowAbi;
+        let desk = self.desks.cur as u16;
+        let snap: Vec<(u32, &'static str, String, WindowAbi, i32, i32, i32, i32, bool, u16)> = self.windows.iter().map(|w| {
+            let (app_id, abi) = match &w.kind {
+                Kind::Terminal => ("hkos.terminal", WindowAbi::Native),
+                Kind::Files { .. } => ("hkos.explorer", WindowAbi::Native),
+                Kind::Settings { .. } => ("hkos.settings", WindowAbi::Native),
+                Kind::ControlGallery => ("hkos.gallery", WindowAbi::Native),
+                Kind::Accessibility => ("hkos.a11y", WindowAbi::Native),
+                Kind::SmartExplorer => ("hkos.smart", WindowAbi::Native),
+                Kind::Win32 { .. } => ("win32.app", WindowAbi::Pe32Plus),
+                Kind::Wayland { .. } => ("wayland.app", WindowAbi::Elf64),
+                _ => ("hkos.app", WindowAbi::Native),
+            };
+            (w.id, app_id, w.title.clone(), abi, w.x, w.y, w.w, w.h, w.minimized, desk)
+        }).collect();
+        let refs: Vec<(u32, &str, &str, WindowAbi, i32, i32, i32, i32, bool, u16)> = snap.iter().map(|t| (t.0, t.1, t.2.as_str(), t.3, t.4, t.5, t.6, t.7, t.8, t.9)).collect();
+        self.wm.sync_windows(&refs, self.w, self.h - TASKBAR_H);
+    }
+    fn apply_a11y_hints(&mut self, hints: (Option<bool>, Option<u16>, Option<bool>)) {
+        if let Some(hc) = hints.0 {
+            let name = if hc { "High Contrast" } else { "Midnight" };
+            let updated = with_preview(|pv| {
+                let mut s = pv.active().clone();
+                s.theme = String::from(name);
+                pv.begin_preview(s, crate::time::uptime_ms(), 0);
+                pv.commit()
+            });
+            apply_user_settings_live(&updated);
+        }
+        if hints.1.is_some() || hints.2.is_some() {
+            let mut a = *APPEARANCE.lock();
+            if let Some(sc) = hints.1 { a.text_scale = sc; }
+            if let Some(rm) = hints.2 { a.animations = !rm; }
+            apply_appearance(a, false);
+        }
     }
     fn focused(&self) -> Option<&Window> { self.windows.iter().rev().find(|w| !w.minimized) }
     fn focus(&mut self, id: u32) { if let Some(i) = self.windows.iter().position(|w| w.id == id) { let mut w = self.windows.remove(i); w.minimized = false; self.windows.push(w); } }
@@ -732,7 +827,7 @@ Chromium rendering is not available yet.".into()); },
         use super::login::Outcome;
         match o {
             Outcome::Stay => {}
-            Outcome::SignedIn => { crate::console::set_locked(false); crate::console::start_session(self.login.as_ref().map_or(1000, |l| l.session_uid()), self.login.as_ref().is_some_and(|l| l.session_admin())); super::sound::play(Sound::Login); super::widgets::notify("Signed in", "Session started on this computer."); self.can_lock = self.login.as_ref().is_some_and(|l| !matches!(l.mode, super::login::Mode::Live)); self.login = None; self.init_desktop_folder(); let t = crate::time::uptime_ms(); for w in &mut self.windows { w.born = t; } self.restore_layout(); crate::net::load_settings(); crate::drivers::rtc::load_clock(); crate::sched::spawn_kernel("update-confirm", update_confirm, 0, 2); }
+            Outcome::SignedIn => { let uid = self.login.as_ref().map_or(1000, |l| l.session_uid()); crate::console::set_locked(false); crate::console::start_session(uid, self.login.as_ref().is_some_and(|l| l.session_admin())); super::sound::play(Sound::Login); super::widgets::notify("Signed in", "Session started on this computer."); self.can_lock = self.login.as_ref().is_some_and(|l| !matches!(l.mode, super::login::Mode::Live)); self.login = None; let prof = load_user_settings(uid); if prof.appearance.developer { self.open(Kind::Terminal); } self.init_desktop_folder(); let t = crate::time::uptime_ms(); for w in &mut self.windows { w.born = t; } self.restore_layout(); crate::net::load_settings(); crate::drivers::rtc::load_clock(); crate::sched::spawn_kernel("update-confirm", update_confirm, 0, 2); log_shell_layout(self.w, self.h); }
             Outcome::ToggleMotion => { let v = !super::boot::REDUCED_MOTION.fetch_xor(true, Ordering::SeqCst); crate::kprintln!("HKOS_REDUCED_MOTION {}", v); }
             Outcome::Power(op) => { let step = crate::acpi::clean(op); if let Some(l) = self.login.as_mut() { l.msg = String::from(hkos_kernel::power::refusal_text(step)); } }
         }
@@ -804,6 +899,7 @@ Chromium rendering is not available yet.".into()); },
             ContextAction::Resolution => self.open_display(),
             ContextAction::Settings => self.open(Kind::Settings { row: 0 }),
             ContextAction::ChangeTheme => self.open(Kind::Settings { row: 11 }),
+            ContextAction::Screenshot => self.screenshot(false),
             ContextAction::Terminal => self.open(Kind::Terminal),
             ContextAction::ProcessManager => self.launch(App::TaskManager),
             ContextAction::Icon(i) => self.open_icon(i),
@@ -897,9 +993,12 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 items.push(("Open Desktop folder",ContextAction::Open(self.desktop_folder.clone(),true)));
                 items.push(("Refresh desktop",ContextAction::Refresh(0,self.desktop_folder.clone())));
             }
-            items.push(("Change theme",ContextAction::ChangeTheme)); items.push(("Set resolution",ContextAction::Resolution)); items.push(("My Computer",ContextAction::Computer)); items.push(("Computer properties",ContextAction::SystemInfo)); items.push(("Network settings",ContextAction::Network)); items.push(("Network information",ContextAction::NetworkInfo)); items.push(("Terminal",ContextAction::Terminal)); items.push(("Process Manager",ContextAction::ProcessManager)); items.push(("Settings",ContextAction::Settings));
+            items.push(("Take screenshot (PrtSc)",ContextAction::Screenshot)); items.push(("Change theme",ContextAction::ChangeTheme)); items.push(("Set resolution",ContextAction::Resolution)); items.push(("My Computer",ContextAction::Computer)); items.push(("Computer properties",ContextAction::SystemInfo)); items.push(("Network settings",ContextAction::Network)); items.push(("Network information",ContextAction::NetworkInfo)); items.push(("Terminal",ContextAction::Terminal)); items.push(("Process Manager",ContextAction::ProcessManager)); items.push(("Settings",ContextAction::Settings));
         }
-        let row_h = ((self.h-12)/items.len().max(1) as i32).clamp(16,30); let h = items.len() as i32*row_h+12; self.context = Some(ContextMenu { x:x.min((self.w-220).max(0)), y:y.min((self.h-h).max(0)), row_h, selected: 0, items }); self.dirty=true;
+        let avail_h = (self.h - TASKBAR_H - 8).max(80);
+        let row_h = ((avail_h - 12) / items.len().max(1) as i32).clamp(16, 28);
+        let h = items.len() as i32 * row_h + 12;
+        self.context = Some(ContextMenu { x: x.min((self.w - 220).max(0)), y: y.min((self.h - TASKBAR_H - h - 4).max(4)), row_h, selected: 0, items }); self.dirty = true;
     }
     fn click(&mut self, x: i32, y: i32) {
         if let Some(m) = self.context.take() { self.dirty = true; if inside((m.x,m.y+6,220,m.items.len() as i32*m.row_h),x,y) { let i=((y-m.y-6)/m.row_h) as usize; self.context_action(m.items[i].1.clone()); } return; }
@@ -1072,27 +1171,89 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 }
                 return;
             }
+            if matches!(w.kind, Kind::ControlGallery) {
+                self.gallery.on_click(x, y, session_uid(), &mut self.notif_center);
+                return;
+            }
+            if matches!(w.kind, Kind::Accessibility) {
+                let row = ((ry - TITLE_H - 66) / 38) as usize;
+                if ry >= TITLE_H + 66 && row < super::a11y_ui::A11Y_ROWS {
+                    let hints = self.a11y.activate_row(row, self.h);
+                    self.apply_a11y_hints(hints);
+                }
+                return;
+            }
+            if matches!(w.kind, Kind::SmartExplorer) {
+                let (wx, wy, ww) = (w.x + 2, w.y + TITLE_H, w.w - 4);
+                self.sync_wm_bridge();
+                self.smart_ui.on_click(x, y, wx, wy, ww, &self.wm.registry);
+                return;
+            }
             if let Kind::Settings { row } = &mut w.kind {
                 let sry = ry + w.scroll;
+                let mut open_gallery = false;
+                let mut open_a11y = false;
                 for i in 0..SETTINGS_ROWS {
                     let top = settings_row_y(TITLE_H, i) - 6;
                     if sry >= top && sry < top + settings_row_h(i) {
                         *row = i;
                         let (sx, sw) = (2 + 22, w.w - 4 - 44);
-                        if i >= 3 { adjust_setting(i, 1, None); } else if sry >= top + 26 { adjust_setting(i, 0, Some(((rx - sx) * 1000 / sw.max(1)).clamp(0, 1000))); }
+                        if i == 15 { open_gallery = true; }
+                        else if i == 16 { open_a11y = true; }
+                        else if i == 12 {
+                            let frac = ((rx - sx) * 3 / sw.max(1)).clamp(0, 2);
+                            settings_preview_action(frac as u8);
+                        } else if i >= 3 { adjust_setting(i, 1, None); }
+                        else if sry >= top + 26 { adjust_setting(i, 0, Some(((rx - sx) * 1000 / sw.max(1)).clamp(0, 1000))); }
                     }
                 }
+                if open_gallery { self.open(Kind::ControlGallery); }
+                if open_a11y { self.open(Kind::Accessibility); }
                 return;
             }
             if let Kind::Files { entries, selected, path } = &mut w.kind {
-                if let Some(row) = file_hit(ry, w.h, *selected, entries.len()) {
-                    *selected = row;
-                    if !double && row > 0 { self.file_drag = Some((format!("{}/{}",path.trim_end_matches('/'),entries[row-1].0),x,y)); }
-                    if double {
-                        let path = path.clone();
-                        if row == 0 { let parent = match path.rfind('/') { Some(0) | None => "/".to_string(), Some(i) => path[..i].to_string() }; self.navigate(id, &parent); }
-                        else { let (name, dir, _) = entries[row as usize - 1].clone(); let full = if path == "/" { format!("/{}", name) } else { format!("{}/{}", path, name) };
-                            if dir { self.navigate(id, &full); } else { self.view_file(&full); } }
+                if ry >= TITLE_H && ry < TITLE_H + 34 {
+                    if rx >= w.w - 306 && rx < w.w - 252 {
+                        let sec = session_documents(session_uid());
+                        let sec_e = explorer_entries(&sec).unwrap_or_default();
+                        self.explorer_ui.show_disks = false;
+                        self.explorer_ui.toggle_dual_pane(&sec, sec_e);
+                    } else if rx >= w.w - 250 && rx < w.w - 190 {
+                        self.explorer_ui.show_transfers = !self.explorer_ui.show_transfers;
+                    } else if rx >= w.w - 188 && rx < w.w - 118 {
+                        self.explorer_ui.show_disks = false;
+                        self.explorer_ui.show_preview = !self.explorer_ui.show_preview;
+                        if self.explorer_ui.show_preview && *selected > 0 {
+                            if let Some((nm, dir, _)) = entries.get(*selected - 1) {
+                                let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
+                                self.explorer_ui.load_preview(&full, *dir);
+                            }
+                        }
+                    } else if rx >= w.w - 116 && rx < w.w - 62 {
+                        self.explorer_ui.show_disks = !self.explorer_ui.show_disks;
+                    } else if rx >= w.w - 60 {
+                        self.explorer_ui.cycle_persona();
+                    }
+                    return;
+                }
+                let list_y = ry - TITLE_H - 72;
+                let side_w = 154.min((w.w - 4) / 4);
+                if !self.explorer_ui.show_disks && list_y >= 0 && rx > side_w + 6 {
+                    let row = (list_y / 26) as usize;
+                    if row <= entries.len() {
+                        *selected = row;
+                        if row > 0 && self.explorer_ui.show_preview {
+                            let (nm, dir, _) = &entries[row - 1];
+                            let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
+                            self.explorer_ui.load_preview(&full, *dir);
+                        }
+                        if !double && row > 0 { self.file_drag = Some((format!("{}/{}",path.trim_end_matches('/'),entries[row-1].0),x,y)); }
+                        if double {
+                            let path = path.clone();
+                            if row == 0 { let parent = match path.rfind('/') { Some(0) | None => "/".to_string(), Some(i) => path[..i].to_string() }; self.navigate(id, &parent); }
+                            else { let (name, dir, _) = entries[row as usize - 1].clone(); let full = if path == "/" { format!("/{}", name) } else { format!("{}/{}", path, name) };
+                                if dir { self.navigate(id, &full); } else { self.view_file(&full); } }
+                        }
                     }
                 }
             }
@@ -1101,7 +1262,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         // Widgets: quick controls toggle settings; collapse/reveal; the Drives panel opens My Computer.
         use super::widgets::Hit;
         match super::widgets::hit(x, y, self.w, self.h, TASKBAR_H) {
-            Some(Hit::Quick(i)) => { if i == 5 { self.launch(App::Network); } else { adjust_setting([3, 6, 4, 7, 8][i], 1, None); } return; }
+            Some(Hit::Quick(i)) => { if i == 5 { self.launch(App::Network); } else { adjust_setting([3, 6, 4, 7, 8][i], 1, None); settings_preview_action(1); } return; }
             Some(Hit::ClearNotes) => { super::widgets::clear_notes(); return; }
             Some(Hit::Collapse) | Some(Hit::Reveal) => { let mut a = appearance(); a.widgets = !a.widgets; apply_appearance(a, true); return; }
             Some(Hit::Panel(_)) => return,
@@ -1415,24 +1576,49 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
     }
 
     fn screenshot(&mut self, window: bool) {
+        use hkos_kernel::compositor::{can_capture_surface, CaptureCaller, CaptureKind, CaptureTarget, ClientAbi};
         let uid = session_uid();
-        let (x,y,w,h) = if window { match self.focused() { Some(v) => (v.x,v.y,v.w,v.h), None => return } } else { (0,0,self.w,self.h) };
-        let x0=x.max(0).min(self.w) as usize; let y0=y.max(0).min(self.h) as usize;
-        let x1=x.saturating_add(w).max(0).min(self.w) as usize; let y1=y.saturating_add(h).max(0).min(self.h) as usize;
-        if x1<=x0 || y1<=y0 { return; }
-        let docs = session_documents(uid);
-        if crate::fs::lookup(&docs).is_err() { let _ = crate::fs::mkdir_as_mode(&docs, uid, uid, 0o700); }
-        let path=format!("{}/Screenshot-{}.ppm",docs,crate::time::uptime_ms());
-        let result=crate::fs::open_as_mode(&path,crate::fs::O_WRITE|crate::fs::O_CREATE|crate::fs::O_EXCL,uid,uid,0o600);
-        let Ok(file)=result else { super::widgets::notify("Screenshot failed","Cannot create screenshot in Documents."); return; };
-        let header=format!("P6\n{} {}\n255\n",x1-x0,y1-y0);
-        let mut row=Vec::new();
-        let mut ok=row.try_reserve_exact((x1-x0)*3).is_ok() && file.write(header.as_bytes()).ok()==Some(header.len());
-        if ok { for y in y0..y1 { row.clear(); for &c in &self.canvas.buf[y*self.canvas.w+x0..y*self.canvas.w+x1] { row.extend_from_slice(&[(c>>16) as u8,(c>>8) as u8,c as u8]); } if file.write(&row).ok()!=Some(row.len()) { ok=false; break; } } }
+        let now = crate::time::uptime_ms();
+        let mode = if window { "window" } else { "fullscreen" };
+        let caller = CaptureCaller { client_id: uid, abi: ClientAbi::Native, is_compositor_shell: true, is_root: uid == 0, has_capture_grant: true };
+        let target = CaptureTarget { owner_client_id: uid, abi: ClientAbi::Native, protected: self.login.is_some(), private_capture_blocked: false, privacy_opt_out: false };
+        let redact = !can_capture_surface(&caller, &target, CaptureKind::Screenshot).is_allowed();
+        let (x, y, w, h) = if window { match self.focused() { Some(v) => (v.x, v.y, v.w, v.h), None => return } } else { (0, 0, self.w, self.h) };
+        let x0 = x.max(0).min(self.w) as usize; let y0 = y.max(0).min(self.h) as usize;
+        let x1 = x.saturating_add(w).max(0).min(self.w) as usize; let y1 = y.saturating_add(h).max(0).min(self.h) as usize;
+        if x1 <= x0 || y1 <= y0 { return; }
+        let pics = format!("{}/Pictures", session_home(uid));
+        if crate::fs::lookup(&pics).is_err() { let _ = crate::fs::mkdir_as_mode(&pics, uid, uid, 0o700); }
+        let path = format!("{}/screenshot-{}.ppm", pics, now);
+        let result = crate::fs::open_as_mode(&path, crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_EXCL, uid, uid, 0o600);
+        let Ok(file) = result else { super::widgets::notify("Screenshot failed", "Cannot create screenshot in Pictures."); return; };
+        let header = format!("P6\n{} {}\n255\n", x1 - x0, y1 - y0);
+        let mut row = Vec::new();
+        let mut total_bytes = header.len();
+        let mut ok = row.try_reserve_exact((x1 - x0) * 3).is_ok() && file.write(header.as_bytes()).ok() == Some(header.len());
+        if ok {
+            for yy in y0..y1 {
+                row.clear();
+                for &c in &self.canvas.buf[yy * self.canvas.w + x0..yy * self.canvas.w + x1] {
+                    if redact { row.extend_from_slice(&[0, 0, 0]); }
+                    else { row.extend_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8]); }
+                }
+                if file.write(&row).ok() != Some(row.len()) { ok = false; break; }
+                total_bytes += row.len();
+            }
+        }
         drop(file);
-        if !ok { let _=crate::fs::remove_as(&path,uid,uid); super::widgets::notify("Screenshot failed","Could not write complete image."); }
-        else { super::widgets::notify("Screenshot captured",&format!("{}{}",path,if crate::fs::persist::mounted(){""}else{" (RAM only)"})); }
-        self.dirty=true;
+        if !ok {
+            let _ = crate::fs::remove_as(&path, uid, uid);
+            super::widgets::notify("Screenshot failed", "Could not write complete image.");
+        } else {
+            let msg = format!("{}{}", path, if redact { " (redacted)" } else if crate::fs::persist::mounted() { "" } else { " (RAM)" });
+            self.notif_center.push_with_options("screenshot", "Screenshot saved", &msg, hkos_kernel::notifications::NotifPriority::Info, now, Some(4500), None);
+            super::widgets::notify("Screenshot saved", &msg);
+            crate::kprintln!("HKOS_SCREENSHOT_SAVED path={} bytes={} mode={}", path, total_bytes, mode);
+            crate::kprintln!("HKOS_SCREEN_RECORD_UNAVAILABLE reason=no_video_encoder");
+        }
+        self.dirty = true;
     }
     fn key(&mut self, ev: KeyEvent) {
         self.mouse_mods = 4 * ev.shift as usize + 8 * ev.alt as usize + 16 * ev.ctrl as usize;
@@ -1441,6 +1627,9 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             if self.login.as_ref().is_some_and(|l| l.needs_busy_frame(&ev)) { self.login.as_mut().unwrap().busy = true; self.draw(); }
             let o = self.login.as_mut().unwrap().key(ev); self.login_outcome(o); return;
         }
+        if ev.pressed && ev.key == Key::F(7) { self.super_alone = false; self.start_open = false; self.open(Kind::ControlGallery); self.dirty = true; return; }
+        if ev.pressed && ev.key == Key::F(8) { self.super_alone = false; self.start_open = false; self.open(Kind::Accessibility); self.dirty = true; return; }
+        if ev.pressed && ev.key == Key::F(9) { self.super_alone = false; self.start_open = false; self.sync_wm_bridge(); let uid = session_uid(); let home = session_home(uid); self.smart_ui.refresh_from_vfs(uid, &home); self.open(Kind::SmartExplorer); self.dirty = true; return; }
         if ev.pressed && ev.key == Key::PrintScreen { self.super_alone=false; self.screenshot(ev.alt); return; }
         if ev.pressed && ev.ctrl && ev.shift && ev.key == Key::Escape { self.launch(App::TaskManager); self.dirty=true; return; }
         if ev.pressed && ev.ctrl && ev.alt && matches!(ev.key,Key::Char(b't'|b'T')) { self.launch(App::Terminal); self.dirty=true; return; }
@@ -1479,20 +1668,67 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             }
             return;
         }
+        if self.wm.switcher_open {
+            match ev.key {
+                Key::Escape => { self.wm.switcher_open = false; self.wm.switcher_query.clear(); }
+                Key::Tab | Key::Down => {
+                    let n = self.wm.switcher_entries().entries.len().max(1);
+                    self.wm.switcher_sel = (self.wm.switcher_sel + 1) % n;
+                }
+                Key::Up => {
+                    let n = self.wm.switcher_entries().entries.len().max(1);
+                    self.wm.switcher_sel = (self.wm.switcher_sel + n - 1) % n;
+                }
+                Key::Enter => {
+                    if let Some(id) = self.wm.selected_window_id() { self.focus(id); }
+                    self.wm.switcher_open = false;
+                    self.wm.switcher_query.clear();
+                }
+                Key::Backspace => { self.wm.switcher_query.pop(); self.wm.switcher_sel = 0; }
+                Key::Char(c) if (0x20..0x7f).contains(&c) && self.wm.switcher_query.len() < 48 => {
+                    self.wm.switcher_query.push(c as char);
+                    self.wm.switcher_sel = 0;
+                }
+                _ => {}
+            }
+            self.dirty = true;
+            return;
+        }
         match ev.key {
             Key::Super | Key::Escape if ev.ctrl => { if self.start_open { self.start_open = false; } else { self.open_start(); } return; }
             Key::Escape if self.start_open => { self.start_open = false; return; }
-            Key::Tab if ev.alt => { if self.windows.len() > 1 { let w = self.windows.remove(0); self.windows.push(w); self.windows.last_mut().unwrap().minimized = false; } return; }
+            Key::Tab if ev.alt => {
+                self.sync_wm_bridge();
+                let n = self.wm.switcher_entries().entries.len();
+                if n > 0 {
+                    self.wm.switcher_open = true;
+                    self.wm.switcher_query.clear();
+                    self.wm.switcher_sel = if n > 1 { 1 } else { 0 };
+                    crate::kprintln!("HKOS_SWITCHER_OPEN count={}", n);
+                }
+                self.dirty = true;
+                return;
+            }
             Key::Left | Key::Right if ev.super_key && ev.ctrl => { let c = self.desks.cur; let n = hkos_kernel::workspaces::COUNT; self.switch_desk(if ev.key == Key::Left { (c + n - 1) % n } else { (c + 1) % n }); return; }
             Key::Char(ch) if ev.super_key && desk_key(ch).is_some() => { let (i, shifted) = desk_key(ch).unwrap(); if shifted || ev.shift { self.move_focused_to(i); } else { self.switch_desk(i); } return; }
             Key::F(4) if ev.alt => { if let Some(id) = self.focused().map(|w| w.id) { self.close(id); } return; }
             Key::Char(b'd'|b'D') if ev.super_key || (ev.ctrl && ev.alt) => { for w in &mut self.windows { w.minimized = true; } self.dirty=true; return; }
             Key::Char(b'e'|b'E') if ev.super_key => { let home = session_home(session_uid()); self.open_files(&home); return; }
             Key::Left | Key::Right | Key::Up if ev.super_key => {
-                let (sw, sh) = (self.w, self.h - TASKBAR_H);
-                if let Some(w) = self.windows.iter_mut().rev().find(|w| !w.minimized) {
-                    if w.restore.is_none() { w.restore = Some((w.x, w.y, w.w, w.h)); }
-                    match ev.key { Key::Left => { w.x = 0; w.y = 0; w.w = sw / 2; w.h = sh; } Key::Right => { w.x = sw / 2; w.y = 0; w.w = sw - sw / 2; w.h = sh; } _ => { w.x = 0; w.y = 0; w.w = sw; w.h = sh; } }
+                self.sync_wm_bridge();
+                let zone = match ev.key {
+                    Key::Left => hkos_kernel::wm_registry::SnapZone::LeftHalf,
+                    Key::Right => hkos_kernel::wm_registry::SnapZone::RightHalf,
+                    _ => hkos_kernel::wm_registry::SnapZone::Maximize,
+                };
+                if let Some(id) = self.focused().map(|w| w.id) {
+                    if let Some((nx, ny, nw, nh)) = self.wm.snap_rect(id, zone) {
+                        if let Some(w) = self.windows.iter_mut().find(|w| w.id == id) {
+                            if w.restore.is_none() { w.restore = Some((w.x, w.y, w.w, w.h)); }
+                            (w.x, w.y, w.w, w.h) = (nx, ny, nw, nh);
+                            crate::kprintln!("HKOS_WM_SNAP id={} zone={:?} rect={}x{}", id, zone, nw, nh);
+                        }
+                    }
                 }
                 return;
             }
@@ -1549,7 +1785,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 Key::Down if self.start_sel / columns < last / columns =>
                     self.start_sel = (self.start_sel + columns).min(last),
                 Key::Up if self.start_sel >= columns => self.start_sel -= columns,
-                Key::F(6) => adjust_setting(11, if ev.shift { -1 } else { 1 }, None),
+                Key::F(6) => quick_switch_theme(if ev.shift { -1 } else { 1 }),
                 Key::Enter => {
                     if let Some((_, action)) = layout.into_iter().filter(|(_, a)| a.launch_target()).nth(self.start_sel) {
                         self.start_act(action);
@@ -1562,6 +1798,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             return;
         }
         if ev.key == Key::F(5) && self.focused().is_none() { self.refresh_desktop(); return; }
+        if ev.key == Key::F(6) && self.focused().is_none() { quick_switch_theme(if ev.shift { -1 } else { 1 }); return; }
         if ev.key == Key::Escape { self.file_drag = None; }
         if ev.ctrl && matches!(ev.key,Key::Char(b'c'|b'C'|b'v'|b'V')) {
             let target = match self.focused().map(|w| (&w.kind,w.id)) {
@@ -1600,12 +1837,109 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             }
             return;
         }
-        if let Kind::Settings { row } = &mut self.windows[top].kind {
+        if matches!(self.windows[top].kind, Kind::ControlGallery) {
+            self.gallery.on_key(ev, session_uid(), &mut self.notif_center);
+            self.dirty = true;
+            return;
+        }
+        if matches!(self.windows[top].kind, Kind::Accessibility) {
+            let hints = self.a11y.on_key(ev, self.h);
+            self.apply_a11y_hints(hints);
+            self.dirty = true;
+            return;
+        }
+        if matches!(self.windows[top].kind, Kind::SmartExplorer) {
+            self.sync_wm_bridge();
+            let uid = session_uid();
+            let home = session_home(uid);
+            self.smart_ui.on_key(ev, uid, &home, &self.wm.registry);
+            self.dirty = true;
+            return;
+        }
+        if matches!(self.windows[top].kind, Kind::Files { .. }) {
+            let uid = session_uid();
             match ev.key {
-                Key::Up => *row = row.saturating_sub(1), Key::Down => *row = (*row + 1).min(SETTINGS_ROWS - 1),
-                Key::Left => adjust_setting(*row, -1, None), Key::Right | Key::Enter | Key::Char(b' ') => adjust_setting(*row, 1, None),
+                Key::F(1) => { self.explorer_ui.show_disks = !self.explorer_ui.show_disks; self.dirty = true; return; }
+                Key::F(2) => { self.explorer_ui.cycle_persona(); self.dirty = true; return; }
+                Key::F(3) => {
+                    let sec = session_documents(uid);
+                    let sec_e = explorer_entries(&sec).unwrap_or_default();
+                    self.explorer_ui.show_disks = false;
+                    self.explorer_ui.toggle_dual_pane(&sec, sec_e);
+                    self.dirty = true;
+                    return;
+                }
+                Key::F(4) => { self.explorer_ui.show_transfers = !self.explorer_ui.show_transfers; self.dirty = true; return; }
+                Key::F(6) => {
+                    self.explorer_ui.show_disks = false;
+                    self.explorer_ui.show_preview = !self.explorer_ui.show_preview;
+                    if self.explorer_ui.show_preview {
+                        if let Kind::Files { path, entries, selected } = &self.windows[top].kind {
+                            if *selected > 0 {
+                                if let Some((nm, dir, _)) = entries.get(*selected - 1) {
+                                    let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
+                                    self.explorer_ui.load_preview(&full, *dir);
+                                }
+                            }
+                        }
+                    }
+                    self.dirty = true;
+                    return;
+                }
+                Key::Char(b'n' | b'N') if ev.ctrl => {
+                    let p = if let Kind::Files { path, .. } = &self.windows[top].kind { path.clone() } else { String::from("/") };
+                    if self.explorer_ui.create_folder_vfs(uid, &p) { self.navigate(id, &p); }
+                    self.dirty = true;
+                    return;
+                }
+                Key::Char(b'z' | b'Z') if ev.ctrl => {
+                    let p = if let Kind::Files { path, .. } = &self.windows[top].kind { path.clone() } else { String::from("/") };
+                    if self.explorer_ui.restore_latest_vfs(uid) { self.navigate(id, &p); }
+                    self.dirty = true;
+                    return;
+                }
+                Key::Char(b'r' | b'R') if !ev.ctrl => {
+                    let p = if let Kind::Files { path, .. } = &self.windows[top].kind { path.clone() } else { String::from("/") };
+                    if self.explorer_ui.restore_latest_vfs(uid) { self.navigate(id, &p); }
+                    self.dirty = true;
+                    return;
+                }
+                Key::Char(b't' | b'T') if ev.ctrl => {
+                    let p = if let Kind::Files { path, .. } = &self.windows[top].kind { path.clone() } else { String::from("/") };
+                    let _ = self.explorer_ui.view.open_tab(&p);
+                    self.dirty = true;
+                    return;
+                }
                 _ => {}
             }
+        }
+        if let Kind::Settings { row } = &mut self.windows[top].kind {
+            let mut open_gallery = false;
+            let mut open_a11y = false;
+            match ev.key {
+                Key::Up => *row = row.saturating_sub(1),
+                Key::Down => *row = (*row + 1).min(SETTINGS_ROWS - 1),
+                Key::F(6) => quick_switch_theme(if ev.shift { -1 } else { 1 }),
+                Key::Escape => settings_preview_action(2),
+                Key::Char(b'p') | Key::Char(b'P') => settings_preview_action(0),
+                Key::Char(b'a') | Key::Char(b'A') => settings_preview_action(1),
+                Key::Char(b'r') | Key::Char(b'R') => settings_preview_action(2),
+                Key::Enter | Key::Char(b' ') if *row == 15 => open_gallery = true,
+                Key::Enter | Key::Char(b' ') if *row == 16 => open_a11y = true,
+                Key::Left if *row == 12 => settings_preview_action(0),
+                Key::Right if *row == 12 => settings_preview_action(2),
+                Key::Enter | Key::Char(b' ') if *row == 12 => settings_preview_action(1),
+                Key::Left => adjust_setting(*row, -1, None),
+                Key::Right | Key::Enter | Key::Char(b' ') => adjust_setting(*row, 1, None),
+                _ => {}
+            }
+            let r_top = settings_row_y(0, *row);
+            let r_bot = r_top + settings_row_h(*row) + 16;
+            let ih = self.windows[top].h - TITLE_H - 2;
+            if r_bot - self.windows[top].scroll > ih { self.windows[top].scroll = (r_bot - ih).max(0); }
+            else if r_top < self.windows[top].scroll + 16 { self.windows[top].scroll = r_top.saturating_sub(16); }
+            if open_gallery { self.open(Kind::ControlGallery); }
+            if open_a11y { self.open(Kind::Accessibility); }
             return;
         }
         if let Kind::Updates { status, result } = &mut self.windows[top].kind {
@@ -1721,13 +2055,47 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             Kind::Files { entries, selected, path } => {
                 let n = entries.len() + 1;
                 match ev.key {
-                    Key::Down | Key::Right => *selected = (*selected + 1).min(n - 1),
-                    Key::Up | Key::Left => *selected = selected.saturating_sub(1),
+                    Key::Down | Key::Right => {
+                        *selected = (*selected + 1).min(n - 1);
+                        if self.explorer_ui.show_preview && *selected > 0 {
+                            let (nm, dir, _) = &entries[*selected - 1];
+                            let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
+                            self.explorer_ui.load_preview(&full, *dir);
+                        }
+                    }
+                    Key::Up | Key::Left => {
+                        *selected = selected.saturating_sub(1);
+                        if self.explorer_ui.show_preview && *selected > 0 {
+                            let (nm, dir, _) = &entries[*selected - 1];
+                            let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
+                            self.explorer_ui.load_preview(&full, *dir);
+                        }
+                    }
                     Key::Home => *selected = 0, Key::End => *selected = n - 1,
                     Key::PageUp => *selected = selected.saturating_sub(10), Key::PageDown => *selected = (*selected + 10).min(n - 1),
-                    Key::Delete if *selected > 0 => { let p = if path == "/" { format!("/{}", entries[*selected - 1].0) } else { format!("{}/{}", path, entries[*selected - 1].0) };
-                        let uid = session_uid(); let r = crate::fs::remove_as(&p, uid, uid); super::sound::play(if r.is_ok() { Sound::FileOp } else { Sound::Error }); let path = path.clone(); self.navigate(id, &path); if let Err(e) = r { self.open_text("Delete", format!("Could not delete {}: {:?}", p, e)); } }
-                    Key::F(5) => { let path = path.clone(); self.navigate(id, &path); }
+                    Key::Delete if *selected > 0 => {
+                        let (nm, dir, _) = entries[*selected - 1].clone();
+                        let p = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
+                        let uid = session_uid();
+                        let ok = if !dir && path != "/trash" {
+                            self.explorer_ui.recycle_vfs(uid, path, &nm)
+                        } else {
+                            crate::fs::remove_as(&p, uid, uid).is_ok()
+                        };
+                        super::sound::play(if ok { Sound::FileOp } else { Sound::Error });
+                        let path = path.clone();
+                        self.navigate(id, &path);
+                    }
+                    Key::F(5) => {
+                        let uid = session_uid();
+                        let path_c = path.clone();
+                        if *selected > 0 && !entries[*selected - 1].1 {
+                            let nm = entries[*selected - 1].0.clone();
+                            let _ = self.explorer_ui.verified_copy_vfs(uid, &path_c, &nm);
+                            super::sound::play(Sound::FileOp);
+                        }
+                        self.navigate(id, &path_c);
+                    }
                     Key::Backspace => { let path = path.clone(); let parent = match path.rfind('/') { Some(0) | None => "/".to_string(), Some(i) => path[..i].to_string() }; self.navigate(id, &parent); }
                     Key::Enter => {
                         let (path, sel) = (path.clone(), *selected);
@@ -1830,7 +2198,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             }
             if self.window_at(self.mx,self.my).is_some_and(|i| matches!(self.windows[i].kind, Kind::Terminal)) {
                 let mut sel = TERM_SELECTION.lock();
-                if let Some(t) = sel.take() { if self.window_at(self.mx,self.my).is_some_and(|i| self.windows[i].id == t.id) && t.gen == crate::console::GENERATION.load(Ordering::Relaxed) { let text = t.text(); if !text.is_empty() { *TERM_CLIPBOARD.lock() = text; } } }
+                if let Some(t) = sel.take() { if self.window_at(self.mx,self.my).is_some_and(|i| self.windows[i].id == t.id) && t.gen == crate::console::GENERATION.load(Ordering::Relaxed) { let text = t.text(); if !text.is_empty() { let s = String::from_utf8_lossy(&text).into_owned(); let _ = self.wm.copy_text(t.id, &s, crate::time::uptime_ms()); *TERM_CLIPBOARD.lock() = text; } } }
                 self.dirty = true; return;
             }
             self.right_click(self.mx,self.my); return;
@@ -1838,6 +2206,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if self.start_open { let (mx, my) = (self.mx, self.my); self.start_hover = self.start_layout().iter().position(|(r, _)| inside(*r, mx, my)); }
         self.hover_icon = desktop_icons().iter().copied().find(|&i| { let (ix, iy) = icon_pos(i, self.w, self.h); self.window_at(self.mx, self.my).is_none() && self.mx >= ix && self.mx < ix + 72 && self.my >= iy && self.my < iy + 76 });
         if pressed {
+            if self.a11y.click_osk(self.mx, self.my, self.w, self.h) { self.dirty = true; return; }
             self.file_drag = None;
             *TERM_SELECTION.lock() = None;
             self.click(self.mx, self.my);
@@ -1962,6 +2331,30 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let moved; let win = if e < 256 { let m = Window { id: win.id, title: win.title.clone(), kind: win.kind.clone(), x: win.x, y: win.y + (256 - e) * 18 / 256, w: win.w, h: win.h, minimized: false, restore: None, born: win.born, scroll: win.scroll }; moved = m; &moved } else { win };
             if matches!(win.kind, Kind::Installer) { if let Some(wz) = self.installer.as_ref() { draw_installer(c, win, focused, wz); continue; } }
             draw_window(c, win, focused, None, &self.software_store, &self.store_query, &self.media_player);
+            if matches!(win.kind, Kind::ControlGallery) {
+                let (ix, iy, iw, ih) = (win.x + 2, win.y + TITLE_H, win.w - 4, win.h - TITLE_H - 2);
+                c.set_clip(ix, iy, iw, ih);
+                self.gallery.draw(c, kit::active_colors(), ix, iy, iw, ih, win.scroll, &self.notif_center);
+                c.reset_clip();
+            } else if matches!(win.kind, Kind::Accessibility) {
+                let (ix, iy, iw, ih) = (win.x + 2, win.y + TITLE_H, win.w - 4, win.h - TITLE_H - 2);
+                c.set_clip(ix, iy, iw, ih);
+                self.a11y.draw_panel(c, kit::active_colors(), ix, iy, iw, ih);
+                c.reset_clip();
+            } else if matches!(win.kind, Kind::SmartExplorer) {
+                let (ix, iy, iw, ih) = (win.x + 2, win.y + TITLE_H, win.w - 4, win.h - TITLE_H - 2);
+                let uid = session_uid();
+                let home = session_home(uid);
+                self.smart_ui.experimental.infinite_canvas = SPATIAL_OPT_IN.load(Ordering::Relaxed);
+                c.set_clip(ix, iy, iw, ih);
+                self.smart_ui.draw(c, kit::active_colors(), ix, iy, iw, ih, uid, &home);
+                c.reset_clip();
+            } else if let Kind::Files { path, entries, selected } = &win.kind {
+                let (ix, iy, iw, ih) = (win.x + 2, win.y + TITLE_H, win.w - 4, win.h - TITLE_H - 2);
+                c.set_clip(ix, iy, iw, ih);
+                self.explorer_ui.draw(c, kit::active_colors(), ix, iy, iw, ih, path, entries, *selected, session_uid());
+                c.reset_clip();
+            }
             // Follow the existing opening animation without scheduling extra frames.
             if focused && !reduced && e<256 && win.w>=160 {
                 let width=(win.w/5).clamp(32,112);
@@ -1981,9 +2374,10 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         // Taskbar: floating Kinetic Glass dock or full-width bar (Settings).
         c.reset_clip();
         let ap = *APPEARANCE.lock();
+        let (_, pal) = active_theme();
         {
             let (x, y, ww, hh) = dock_r;
-            kit::card(c, x, y, ww, hh, if dock { 24 } else { 22 }, ap.alpha().max(150), (ap.blur as usize).max(4), !dock);
+            kit::themed_card(c, pal, x, y, ww, hh, if dock { 24 } else { 22 }, ap.alpha().max(150), (ap.blur as usize).max(4), !dock);
         }
         let top = self.windows.iter().rposition(|w| !w.minimized).map(|i| self.windows[i].id);
         let t = crate::drivers::rtc::local_now();
@@ -1991,68 +2385,63 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         for &((bx, by, bw, bh), item) in &bar {
             let hover = inside((bx, by, bw, bh), mx, my);
             let (cx, cy) = (bx + bw / 2, by + bh / 2);
-            if hover { c.fill_rounded(bx, by, bw, bh, [12; 4], 0xFFFFFF, 22); }
+            if hover { c.fill_rounded(bx, by, bw, bh, [12; 4], pal.hover_tint(), 26); }
             match item {
                 Tb::Start => {
                     // Start orb: the HKOS mark in a lit glass circle.
                     let r = bw.min(bh) / 2;
-                    c.soft_shadow(cx - r, cy - r, 2 * r, 2 * r, r, 6, 100);
-                    c.aa_disc(cx, cy, r, 0x0B1A33); c.aa_ring(cx, cy, r, 2, if self.start_open || hover { 0xFFFFFF } else { KG_CYAN }); c.aa_ring(cx, cy, r - 3, 1, KG_VIOLET);
+                    c.soft_shadow(cx - r, cy - r, 2 * r, 2 * r, r, 6, if pal.is_light() { 45 } else { 100 });
+                    c.aa_disc(cx, cy, r, if pal.is_light() { pal.control_bg() } else { pal.background });
+                    c.aa_ring(cx, cy, r, 2, if self.start_open || hover { pal.focus_ring() } else { pal.accent });
+                    c.aa_ring(cx, cy, r - 3, 1, pal.accent2);
                     if self.start_open {
-                        c.aa_disc(cx, cy, r - 4, 0x123A5C);
+                        c.aa_disc(cx, cy, r - 4, pal.surface);
                         // Reuse the menu opening frames. No idle redraws or GPU dependency.
                         let elapsed=now.saturating_sub(self.start_at);
                         if !reduced && elapsed<220 && r>=15 {
                             let phase=hkos_kernel::glass::ease_out(elapsed,220) as i32;
-                            c.aa_ring(cx,cy,r-11+phase*8/256,1,KG_CYAN);
+                            c.aa_ring(cx,cy,r-11+phase*8/256,1,pal.accent);
                         }
                     }
                     super::brand::blit_alpha(c, &self.logo_orb, 34, cx - 17, cy - 17);
                 }
                 Tb::Desk(i) => {
                     let active = i == self.desks.cur; let used = self.desks.count(&self.windows, i) > 0;
-                    if active { c.fill_rounded(bx, by, bw, bh, [8; 4], KG_CYAN, 70); c.stroke_rounded(bx, by, bw, bh, 8, 2, KG_CYAN, 255); }
-                    else { c.stroke_rounded(bx, by, bw, bh, 8, 1, 0x3A4E72, 200); }
+                    if active { c.fill_rounded(bx, by, bw, bh, [8; 4], pal.accent, if pal.is_light() || pal.is_high_contrast() { 235 } else { 75 }); c.stroke_rounded(bx, by, bw, bh, 8, 2, pal.accent, 255); }
+                    else { c.stroke_rounded(bx, by, bw, bh, 8, 1, pal.border(false), 210); }
                     let num = format!("{}", i + 1); let fh = tx::line_h(Face::Semibold, 13);
-                    tx::draw_center(c, cx, cy - fh / 2 - 1, bw, &num, Face::Semibold, 13, if active { 0xFFFFFF } else if used { KG_TEXT } else { KG_MUTED });
-                    if used { c.aa_disc(cx, by + bh - 4, 2, if active { 0xFFFFFF } else { KG_CYAN }); }
+                    let act_fg = if pal.is_light() || pal.is_high_contrast() { pal.on_accent() } else { pal.text };
+                    tx::draw_center(c, cx, cy - fh / 2 - 1, bw, &num, Face::Semibold, 13, if active { act_fg } else if used { pal.text } else { pal.text2 });
+                    if used { c.aa_disc(cx, by + bh - 4, 2, if active { act_fg } else { pal.accent }); }
                 }
-                Tb::Overview => { let on = self.overview.is_some(); let col = if on || hover { KG_CYAN } else { KG_TEXT }; for k in 0..4 { let (ox, oy) = ((k % 2) * 9, (k / 2) * 7); c.stroke_rounded(cx - 9 + ox, cy - 7 + oy, 8, 6, 2, 1, col, 255); } }
-                Tb::Search => { c.aa_ring(cx - 2, cy - 2, 7, 2, KG_TEXT); c.aa_line(cx + 3, cy + 3, cx + 8, cy + 8, KG_TEXT, 2); }
+                Tb::Overview => { let on = self.overview.is_some(); let col = if on || hover { pal.accent } else { pal.text }; for k in 0..4 { let (ox, oy) = ((k % 2) * 9, (k / 2) * 7); c.stroke_rounded(cx - 9 + ox, cy - 7 + oy, 8, 6, 2, 1, col, 255); } }
+                Tb::Search => { c.aa_ring(cx - 2, cy - 2, 7, 2, pal.text); c.aa_line(cx + 3, cy + 3, cx + 8, cy + 8, pal.text, 2); }
                 Tb::Pin(app) => {
                     if dock { app_glyph(c, app, cx, cy, 20); } else { c.fill_rounded(cx - 19, cy - 19, 38, 38, [11; 4], app_color(app), 255); c.fill_rounded(cx - 18, cy - 18, 36, 14, [10, 10, 0, 0], 0xFFFFFF, 30); app_glyph_small_tile(c, app, cx, cy); }
-                    if let Some(id) = DOCK_PINS.iter().position(|p| *p == app).and_then(|i| pin_win[i]) { let mini = self.windows.iter().any(|w| w.id == id && w.minimized); if top == Some(id) { c.fill_rounded(cx - 10, by + bh + 1, 20, 3, [1; 4], KG_CYAN, 255); } else { c.aa_disc(cx, by + bh + 2, 2, if mini { KG_MUTED } else { KG_TEXT }); } }
+                    if let Some(id) = DOCK_PINS.iter().position(|p| *p == app).and_then(|i| pin_win[i]) { let mini = self.windows.iter().any(|w| w.id == id && w.minimized); if top == Some(id) { c.fill_rounded(cx - 10, by + bh + 1, 20, 3, [1; 4], pal.accent, 255); } else { c.aa_disc(cx, by + bh + 2, 2, if mini { pal.text2 } else { pal.text }); } }
                 }
                 Tb::Win(id) => {
                     let Some(win) = self.windows.iter().find(|w| w.id == id) else { continue; };
                     let active = Some(id) == top;
-                    if true {
-                        window_glyph(c, &win.kind, cx, cy);
-                        if active { c.fill_rounded(cx - 10, by + bh + 1, 20, 3, [1; 4], KG_CYAN, 255); } else { c.aa_disc(cx, by + bh + 2, 2, if win.minimized { KG_MUTED } else { KG_TEXT }); }
-                    } else {
-                        c.fill_rounded(bx, by, bw, bh, [10; 4], if active { KG_CYAN } else { 0xFFFFFF }, if active { 46 } else if win.minimized { 8 } else { 18 });
-                        c.stroke_rounded(bx, by, bw, bh, 10, 1, if active { KG_CYAN } else { 0x2A3A5C }, 220);
-                        window_glyph(c, &win.kind, bx + 20, cy);
-                        if active { c.fill_rounded(bx + bw / 2 - 14, h - 5, 28, 3, [1; 4], KG_CYAN, 255); } else { c.aa_disc(bx + bw / 2, h - 4, 2, if win.minimized { KG_MUTED } else { KG_TEXT }); }
-                        tx::draw_fit(c, bx + 38, by + (bh - tx::line_h(Face::Regular, 13)) / 2, &win.title, Face::Regular, 13, if win.minimized { KG_MUTED } else { KG_TEXT }, bw - 48);
-                    }
+                    window_glyph(c, &win.kind, cx, cy);
+                    if active { c.fill_rounded(cx - 10, by + bh + 1, 20, 3, [1; 4], pal.accent, 255); } else { c.aa_disc(cx, by + bh + 2, 2, if win.minimized { pal.text2 } else { pal.text }); }
                 }
-                Tb::Sound => { let col = if ap.sounds { KG_TEXT } else { KG_MUTED }; c.fill(cx - 8, cy - 3, 4, 7, col); c.aa_line(cx - 4, cy - 3, cx + 1, cy - 8, col, 2); c.aa_line(cx - 4, cy + 4, cx + 1, cy + 9, col, 2); c.fill(cx + 1, cy - 8, 2, 17, col); if ap.sounds { c.aa_line(cx + 6, cy - 4, cx + 8, cy, col, 1); c.aa_line(cx + 8, cy, cx + 6, cy + 4, col, 1); c.aa_disc(cx + 10, cy - 9, 3, kit::AMBER); } else { c.aa_line(cx + 5, cy - 4, cx + 11, cy + 4, col, 1); } }
+                Tb::Sound => { let col = if ap.sounds { pal.text } else { pal.text2 }; c.fill(cx - 8, cy - 3, 4, 7, col); c.aa_line(cx - 4, cy - 3, cx + 1, cy - 8, col, 2); c.aa_line(cx - 4, cy + 4, cx + 1, cy + 9, col, 2); c.fill(cx + 1, cy - 8, 2, 17, col); if ap.sounds { c.aa_line(cx + 6, cy - 4, cx + 8, cy, col, 1); c.aa_line(cx + 8, cy, cx + 6, cy + 4, col, 1); c.aa_disc(cx + 10, cy - 9, 3, pal.warning); } else { c.aa_line(cx + 5, cy - 4, cx + 11, cy + 4, col, 1); } }
                 Tb::Bell => {
-                    c.fill_rounded(cx - 7, cy - 7, 14, 13, [7, 7, 1, 1], KG_TEXT, 255); c.fill_rounded(cx - 6, cy - 6, 12, 11, [6, 6, 1, 1], 0x10203A, 255); c.fill(cx - 9, cy + 5, 18, 2, KG_TEXT); c.aa_disc(cx, cy + 9, 2, KG_TEXT);
+                    c.fill_rounded(cx - 7, cy - 7, 14, 13, [7, 7, 1, 1], pal.text, 255); c.fill_rounded(cx - 6, cy - 6, 12, 11, [6, 6, 1, 1], pal.card_fill(), 255); c.fill(cx - 9, cy + 5, 18, 2, pal.text); c.aa_disc(cx, cy + 9, 2, pal.text);
                     let unread = self.notif_center.unread_count();
                     if unread > 0 {
-                        c.aa_disc(cx + 8, cy - 8, 7, 0xE5536B);
+                        c.aa_disc(cx + 8, cy - 8, 7, pal.error);
                         let badge = if unread > 9 { "9+".into() } else { format!("{}", unread) };
-                        tx::draw_center(c, cx + 8, cy - 14, 14, &badge, Face::Semibold, 10, 0xFFFFFF);
+                        tx::draw_center(c, cx + 8, cy - 14, 14, &badge, Face::Semibold, 10, hkos_kernel::theme::Colors::on_color(pal.error));
                     }
                 }
-                Tb::Net => { let state = crate::net::connection_state(); let up = state == "Connected"; net_glyph(c, cx, cy + 5, if up { KG_TEXT } else { KG_MUTED }); if state == "Configuring" { c.aa_disc(cx + 9, cy - 8, 3, kit::AMBER); } else if !up { c.aa_line(cx - 8, cy - 8, cx + 8, cy + 8, kit::AMBER, 2); } }
+                Tb::Net => { let state = crate::net::connection_state(); let up = state == "Connected"; net_glyph(c, cx, cy + 5, if up { pal.text } else { pal.text2 }); if state == "Configuring" { c.aa_disc(cx + 9, cy - 8, 3, pal.warning); } else if !up { c.aa_line(cx - 8, cy - 8, cx + 8, cy + 8, pal.warning, 2); } }
                 Tb::Clock => {
-                    tx::draw_center(c, cx, cy - tx::line_h(Face::Semibold, 15) + 2, bw - 6, &self.clock, Face::Semibold, 15, KG_TEXT);
+                    tx::draw_center(c, cx, cy - tx::line_h(Face::Semibold, 15) + 2, bw - 6, &self.clock, Face::Semibold, 15, pal.text);
                     let d = super::widgets::date_text(&t); let short: Vec<&str> = d.split(' ').collect();
                     let s = if short.len() == 4 { format!("{}, {} {} {}", &short[0][..3.min(short[0].len())], short[1], &short[2][..3.min(short[2].len())], short[3]) } else { d.clone() };
-                    tx::draw_center(c, cx, cy + 3, bw - 6, &s, Face::Regular, 12, 0xD5E2F0);
+                    tx::draw_center(c, cx, cy + 3, bw - 6, &s, Face::Regular, 12, pal.text2);
                 }
             }
         }
@@ -2064,18 +2453,19 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if self.smart_hub_open {
             let (hx, hy, hw, hh) = hub_r;
             let light=reduced || self.frame_pressure>=8 || ap.blur==0;
-            kit::card(c,hx,hy,hw,hh,20,if light{255}else{ap.alpha().max(185)},if light{0}else{ap.blur as usize},true);
-            tx::draw(c, hx + 20, hy + 14, "Smart Hub  (Super+Space)", Face::Semibold, 15, KG_CYAN);
+            let inner_a = if pal.is_light() || pal.is_high_contrast() { 235 } else { 110 };
+            kit::themed_card(c, pal, hx, hy, hw, hh, 20, if light { 255 } else { ap.alpha().max(185) }, if light { 0 } else { ap.blur as usize }, true);
+            tx::draw(c, hx + 20, hy + 14, "Smart Hub  (Super+Space)", Face::Semibold, 15, pal.accent);
             let (sx, sy, sw, sh) = (hx + 18, hy + 42, hw - 36, 40);
-            c.fill_rounded(sx, sy, sw, sh, [14; 4], 0xFFFFFF, 20);
-            c.stroke_rounded(sx, sy, sw, sh, 14, 1, KG_CYAN, 230);
-            if self.hub_focus==0 {c.stroke_rounded(sx,sy,sw,sh,14,2,KG_CYAN,255);}
+            c.fill_rounded(sx, sy, sw, sh, [14; 4], pal.control_bg(), inner_a);
+            c.stroke_rounded(sx, sy, sw, sh, 14, 1, pal.accent, 230);
+            if self.hub_focus==0 { kit::focus_ring(c, pal, sx, sy, sw, sh, 14); }
             let ty = sy + (sh - tx::line_h(Face::Regular, 14)) / 2;
             if self.smart_hub_query.is_empty() {
-                tx::draw_fit(c, sx + 14, ty, "Search apps, files, https://, ?ai, @contact, =calc\u{2026}", Face::Regular, 14, KG_MUTED, sw - 28);
+                tx::draw_fit(c, sx + 14, ty, "Search apps, files, https://, ?ai, @contact, =calc\u{2026}", Face::Regular, 14, pal.text2, sw - 28);
             } else {
-                let end_x = tx::draw_fit(c, sx + 14, ty, &self.smart_hub_query, Face::Regular, 14, KG_TEXT, sw - 28);
-                if self.hub_focus==0 && (reduced || (now / 500) % 2 == 0) { c.fill(end_x + 2, ty + 2, 2, tx::line_h(Face::Regular, 14) - 4, KG_CYAN); }
+                let end_x = tx::draw_fit(c, sx + 14, ty, &self.smart_hub_query, Face::Regular, 14, pal.text, sw - 28);
+                if self.hub_focus==0 && (reduced || (now / 500) % 2 == 0) { c.fill(end_x + 2, ty + 2, 2, tx::line_h(Face::Regular, 14) - 4, pal.accent); }
             }
             let intent_label = match self.smart_hub.classify_query(&self.smart_hub_query) {
                 Some(hkos_kernel::smart_hub::HubIntent::LaunchApp(a)) => format!("Intent: Launch App \u{203a} {}", a),
@@ -2087,42 +2477,44 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 Some(hkos_kernel::smart_hub::HubIntent::QuickCalc(e)) => format!("Intent: Quick Calc \u{203a} {}", e),
                 None => "Pinned Quick Actions (Enter to run, Esc to close)".into(),
             };
-            tx::draw_fit(c, hx + 20, hy + 94, &intent_label, Face::Regular, 13, 0xCFEFFF, hw - 40);
-            tx::draw(c, hx + 20, hy + 116, "Pinned", Face::Semibold, 13, KG_MUTED);
+            tx::draw_fit(c, hx + 20, hy + 94, &intent_label, Face::Regular, 13, pal.accent, hw - 40);
+            tx::draw(c, hx + 20, hy + 116, "Pinned", Face::Semibold, 13, pal.text2);
             for (i,act) in self.smart_hub.pinned_actions().iter().enumerate(){
                 let rect=hkos_kernel::smart_hub::pinned_rect(hub_r,i);
                 let (ax,ay,aw,ah)=rect;
                 let hv=inside(rect,mx,my);
-                c.fill_rounded(ax,ay,aw,ah,[10;4],if hv {KG_CYAN}else{0xFFFFFF},if hv {55}else{18});
-                c.stroke_rounded(ax,ay,aw,ah,10,1,if hv {KG_CYAN}else{0x2A3A5C},220);
+                c.fill_rounded(ax,ay,aw,ah,[10;4],if hv {pal.accent}else{pal.control_bg()},if hv {55}else{inner_a});
+                c.stroke_rounded(ax,ay,aw,ah,10,1,if hv {pal.accent}else{pal.border(false)},220);
                 if self.hub_focus==i+1 {
-                    c.stroke_rounded(ax,ay,aw,ah,10,2,0xffffff,255);
-                    c.fill_rounded(ax+3,ay+5,3,ah-10,[1;4],KG_CYAN,255);
+                    kit::focus_ring(c, pal, ax, ay, aw, ah, 10);
+                    c.fill_rounded(ax+3,ay+5,3,ah-10,[1;4],pal.accent,255);
                 }
-                if hv {c.fill_rounded(ax+3,ay+5,3,ah-10,[1;4],KG_CYAN,235);}
-                tx::draw_fit(c,ax+10,ay+(ah-tx::line_h(Face::Regular,13))/2,act.label,Face::Regular,13,KG_TEXT,aw-18);
+                if hv {c.fill_rounded(ax+3,ay+5,3,ah-10,[1;4],pal.accent,235);}
+                tx::draw_fit(c,ax+10,ay+(ah-tx::line_h(Face::Regular,13))/2,act.label,Face::Regular,13,pal.text,aw-18);
             }
         }
         if self.notif_open {
             let (nx, ny, nw, nh) = notif_r;
-            kit::card(c, nx, ny, nw, nh, 18, ap.alpha().max(185), (ap.blur as usize).max(6), true);
-            tx::draw(c, nx + 16, ny + 16, "Notifications", Face::Semibold, 16, KG_TEXT);
+            let inner_a = if pal.is_light() || pal.is_high_contrast() { 235 } else { 100 };
+            kit::themed_card(c, pal, nx, ny, nw, nh, 18, ap.alpha().max(185), (ap.blur as usize).max(6), true);
+            tx::draw(c, nx + 16, ny + 16, "Notifications", Face::Semibold, 16, pal.text);
             let dnd = self.notif_center.is_dnd();
-            c.fill_rounded(nx + nw - 178, ny + 14, 82, 28, [8; 4], if dnd { KG_VIOLET } else { 0x1E3A5F }, 230);
-            tx::draw_center(c, nx + nw - 137, ny + 20, 78, if dnd { "DND: ON" } else { "DND: OFF" }, Face::Semibold, 12, 0xFFFFFF);
-            c.fill_rounded(nx + nw - 90, ny + 14, 76, 28, [8; 4], 0x2A3A5C, 230);
-            tx::draw_center(c, nx + nw - 52, ny + 20, 72, "Clear All", Face::Regular, 12, KG_TEXT);
-            c.fill(nx + 12, ny + 48, nw - 24, 1, 0x22304E);
+            let dnd_bg = if dnd { pal.accent2 } else { pal.control_bg() };
+            c.fill_rounded(nx + nw - 178, ny + 14, 82, 28, [8; 4], dnd_bg, 235);
+            tx::draw_center(c, nx + nw - 137, ny + 20, 78, if dnd { "DND: ON" } else { "DND: OFF" }, Face::Semibold, 12, if dnd { hkos_kernel::theme::Colors::on_color(dnd_bg) } else { pal.text });
+            c.fill_rounded(nx + nw - 90, ny + 14, 76, 28, [8; 4], pal.control_bg(), 235);
+            tx::draw_center(c, nx + nw - 52, ny + 20, 72, "Clear All", Face::Regular, 12, pal.text);
+            c.fill(nx + 12, ny + 48, nw - 24, 1, pal.divider());
             if self.notif_center.items().is_empty() {
-                tx::draw_center(c, nx + nw / 2, ny + 96, nw - 24, "No notifications", Face::Regular, 14, KG_MUTED);
+                tx::draw_center(c, nx + nw / 2, ny + 96, nw - 24, "No notifications", Face::Regular, 14, pal.text2);
             } else {
                 for (i, n) in self.notif_center.items().iter().rev().enumerate() {
                     let iy = ny + 58 + i as i32 * 64;
                     if iy + 56 > ny + nh - 10 { break; }
-                    c.fill_rounded(nx + 12, iy, nw - 24, 56, [10; 4], 0xFFFFFF, if n.read { 10 } else { 22 });
-                    if !n.read { c.aa_disc(nx + 24, iy + 18, 4, KG_CYAN); }
-                    tx::draw_fit(c, nx + 34, iy + 9, &n.title, Face::Semibold, 13, KG_TEXT, nw - 54);
-                    tx::draw_fit(c, nx + 34, iy + 29, &n.body, Face::Regular, 12, KG_MUTED, nw - 54);
+                    c.fill_rounded(nx + 12, iy, nw - 24, 56, [10; 4], pal.control_bg(), if n.read { inner_a * 2 / 3 } else { inner_a });
+                    if !n.read { c.aa_disc(nx + 24, iy + 18, 4, pal.accent); }
+                    tx::draw_fit(c, nx + 34, iy + 9, &n.title, Face::Semibold, 13, pal.text, nw - 54);
+                    tx::draw_fit(c, nx + 34, iy + 29, &n.body, Face::Regular, 12, pal.text2, nw - 54);
                 }
             }
         }
@@ -2131,13 +2523,40 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let a = if reduced || since < 700 { 255 } else { (255 - (since - 700) * 255 / 300) as u32 };
             let label = format!("{}  ·  {} of {}", self.desk_names[self.desks.cur], self.desks.cur + 1, WS);
             let (pw, ph) = ((tx::measure(&label, Face::Semibold, 18) + 48).clamp(260, w - 40), 86); let (px, py) = ((w - pw) / 2, (h - ph) / 2 - 40);
-            c.fill_rounded(px, py, pw, ph, [18; 4], 0x0B1630, a * 220 / 255); c.stroke_rounded(px, py, pw, ph, 18, 1, KG_CYAN, a);
-            tx::draw_center(c, w / 2, py + 12, pw - 20, &label, Face::Semibold, 18, KG_TEXT);
+            c.fill_rounded(px, py, pw, ph, [18; 4], pal.surface, if pal.is_light() || pal.is_high_contrast() { a } else { a * 230 / 255 });
+            c.stroke_rounded(px, py, pw, ph, 18, if pal.is_high_contrast() { 2 } else { 1 }, pal.accent, a);
+            tx::draw_center(c, w / 2, py + 12, pw - 20, &label, Face::Semibold, 18, pal.text);
             let n = hkos_kernel::workspaces::COUNT as i32; let sx = w / 2 - (n * 34 - 6) / 2;
-            for i in 0..n { let act = i as usize == self.desks.cur; c.fill_rounded(sx + i * 34, py + 50, 28, 18, [5; 4], if act { KG_CYAN } else { 0xFFFFFF }, if act { a } else { a * 40 / 255 }); }
+            for i in 0..n { let act = i as usize == self.desks.cur; c.fill_rounded(sx + i * 34, py + 50, 28, 18, [5; 4], if act { pal.accent } else { pal.control_bg() }, if act { a } else { a * 180 / 255 }); }
         }
-        if !reduced && now.saturating_sub(self.press.0) < 240 { kit::ripple(c, self.press.1, self.press.2, now - self.press.0); }
-        if let Some(m) = &self.context { c.reset_clip(); c.fill_rounded(m.x,m.y,220,m.items.len() as i32*m.row_h+12,[8;4],0x142D48,255); c.stroke_rounded(m.x,m.y,220,m.items.len() as i32*m.row_h+12,8,1,KG_CYAN_DIM,255); for (i,(label,_)) in m.items.iter().enumerate() { if i == m.selected || inside((m.x,m.y+6+i as i32*m.row_h,220,m.row_h),self.mx,self.my) { c.fill_rounded(m.x+4,m.y+6+i as i32*m.row_h,212,m.row_h,[5;4],KG_CYAN,45); } tx::draw_fit(c,m.x+12,m.y+6+(m.row_h-16)/2+i as i32*m.row_h,label,Face::Regular,14,KG_TEXT,196); } }
+        if !reduced && now.saturating_sub(self.press.0) < 240 { kit::themed_ripple(c, pal, self.press.1, self.press.2, now - self.press.0); }
+        if let Some(m) = &self.context { c.reset_clip(); let ch = m.items.len() as i32 * m.row_h + 12; c.fill_rounded(m.x, m.y, 220, ch, [8; 4], pal.surface, 255); c.stroke_rounded(m.x, m.y, 220, ch, 8, if pal.is_high_contrast() { 2 } else { 1 }, pal.border(true), 255); for (i, (label, _)) in m.items.iter().enumerate() { if i == m.selected || inside((m.x, m.y + 6 + i as i32 * m.row_h, 220, m.row_h), self.mx, self.my) { c.fill_rounded(m.x + 4, m.y + 6 + i as i32 * m.row_h, 212, m.row_h, [5; 4], pal.accent, 52); } tx::draw_fit(c, m.x + 12, m.y + 6 + (m.row_h - 16) / 2 + i as i32 * m.row_h, label, Face::Regular, 14, pal.text, 196); } }
+        let toasts = self.notif_center.active_toasts();
+        if !toasts.is_empty() && !self.notif_open {
+            c.reset_clip();
+            let ipal = super::gallery::GalleryHost::icon_palette(pal);
+            let tw = 310.min(w - 32);
+            let tx0 = (w - tw - 16).max(16);
+            let mut ty0 = h - TASKBAR_H - 12;
+            for n in toasts.iter().rev().take(2) {
+                let th = 58;
+                ty0 -= th + 8;
+                if ty0 < 16 { break; }
+                c.fill_rounded(tx0, ty0, tw, th, [12; 4], pal.surface, 245);
+                let edge_c = match n.priority {
+                    hkos_kernel::notifications::NotifPriority::Critical => pal.error,
+                    hkos_kernel::notifications::NotifPriority::Warning => pal.warning,
+                    _ => pal.accent,
+                };
+                c.stroke_rounded(tx0, ty0, tw, th, 12, 2, edge_c, 255);
+                super::brand::draw_icon(c, super::brand::IconId::NotificationBell, 18, tx0 + 10, ty0 + 10, &ipal);
+                tx::draw_fit(c, tx0 + 34, ty0 + 8, &n.title, Face::Semibold, 13, pal.text, tw - 44);
+                tx::draw_fit(c, tx0 + 34, ty0 + 28, &n.body, Face::Regular, 12, pal.text2, tw - 44);
+            }
+        }
+        self.wm.draw_switcher(&mut self.canvas, pal, w, h);
+        self.a11y.draw_osk(&mut self.canvas, pal, w, h);
+        self.a11y.draw_reader_banner(&mut self.canvas, pal, w);
         self.draw_display();
         self.place_cursor();
         fb::present(&self.canvas);
@@ -2328,24 +2747,29 @@ fn sysinfo_text() -> String {
     s
 }
 
-/// Kinetic Glass desktop icons: frosted tile, glowing glyph, hover lift and cyan selection ring.
+/// Kinetic Glass desktop icons: frosted tile, vector icon pipeline (`ui::brand::draw_icon`), hover lift and selection ring.
 fn draw_icon(c: &mut Canvas, i: Icon, x: i32, y: i32, selected: bool, hover: bool) {
+    let pal = kit::active_colors();
     let lift = if hover { 2 } else { 0 };
     let (tx, ty) = (x + 16, y + 2 - lift);
-    c.blur(tx, ty, 40, 40, 4); c.tint(tx, ty, 40, 40, if hover { 0x1A3A6A } else { KG_NAVY }, 150);
-    c.round_rect(tx, ty, 40, 40, 10, if hover || selected { KG_CYAN } else { 0x2A4A72 });
-    if hover { c.round_rect(tx - 1, ty - 1, 42, 42, 11, KG_CYAN_DIM); }
-    let (gx, gy) = (tx + 8, ty + 8);
-    match i {
-        Icon::Computer => { c.round_rect(gx, gy + 1, 24, 17, 3, KG_CYAN); c.tint(gx + 2, gy + 3, 20, 13, KG_CYAN, 90); c.fill(gx + 10, gy + 18, 4, 3, KG_MUTED); c.fill(gx + 5, gy + 21, 14, 2, KG_TEXT); }
-        Icon::Documents => { c.fill(gx + 1, gy + 4, 22, 18, KG_VIOLET); c.fill(gx + 1, gy + 1, 9, 4, KG_VIOLET); c.fill(gx + 4, gy + 7, 16, 13, 0xE6E0FF); c.fill(gx + 6, gy + 10, 12, 1, 0x7060B0); c.fill(gx + 6, gy + 14, 12, 1, 0x7060B0); }
-        Icon::Network => { c.ring(gx + 12, gy + 12, 11, 2, KG_CYAN); c.fill(gx + 1, gy + 11, 22, 2, KG_CYAN); c.fill(gx + 11, gy + 1, 2, 22, KG_CYAN); c.ring(gx + 12, gy + 12, 5, 1, KG_VIOLET); }
-        Icon::Terminal => { c.round_rect(gx, gy + 2, 24, 20, 3, KG_TEXT); c.tint(gx + 1, gy + 3, 22, 18, 0x030712, 200); for k in 0..4 { c.fill(gx + 4 + k, gy + 8 + k, 2, 1, KG_CYAN); c.fill(gx + 4 + k, gy + 15 - k, 2, 1, KG_CYAN); } c.fill(gx + 12, gy + 15, 7, 2, KG_TEXT); }
-        Icon::Install => { c.round_rect(gx + 1, gy + 1, 22, 22, 4, KG_CYAN); c.fill(gx + 10, gy + 5, 4, 8, 0xFFFFFF); c.fill(gx + 7, gy + 11, 10, 2, 0xFFFFFF); c.fill(gx + 9, gy + 13, 6, 2, 0xFFFFFF); c.fill(gx + 5, gy + 17, 14, 3, KG_TEXT); }
-        Icon::Recycle => { c.fill(gx + 2, gy + 3, 20, 3, KG_MUTED); c.fill(gx + 9, gy, 6, 3, KG_MUTED); c.tint(gx + 4, gy + 7, 16, 16, KG_CYAN, 70); c.rect(gx + 4, gy + 7, 16, 16, KG_CYAN); for k in 0..3 { c.fill(gx + 7 + k * 4, gy + 10, 2, 10, KG_TEXT); } }
-    }
+    let eb = effective_blur(4);
+    if eb > 0 && !pal.is_light() && !pal.is_high_contrast() { c.blur(tx, ty, 40, 40, eb); }
+    let tile_bg = if pal.is_light() || pal.is_high_contrast() { pal.surface } else if hover { 0x1A3A6A } else { KG_NAVY };
+    c.tint(tx, ty, 40, 40, tile_bg, if pal.is_light() || pal.is_high_contrast() { 235 } else { 150 });
+    c.round_rect(tx, ty, 40, 40, 10, if hover || selected { pal.focus_ring() } else { pal.border(false) });
+    if hover { c.round_rect(tx - 1, ty - 1, 42, 42, 11, pal.accent); }
+    let id = match i {
+        Icon::Computer => super::brand::IconId::Computer,
+        Icon::Documents => super::brand::IconId::FolderHome,
+        Icon::Network => super::brand::IconId::NetworkEthernet,
+        Icon::Terminal => super::brand::IconId::Terminal,
+        Icon::Install => super::brand::IconId::DriveInternal,
+        Icon::Recycle => super::brand::IconId::RecycleBinEmpty,
+    };
+    let ipal = super::gallery::GalleryHost::icon_palette(pal);
+    super::brand::draw_icon(c, id, 24, tx + 8, ty + 8, &ipal);
     let label = icon_label(i);
-    if selected { c.fill_rounded(x - 8, y + 43, 88, 38, [6; 4], KG_CYAN, 60); c.stroke_rounded(x - 8, y + 43, 88, 38, 6, 1, KG_CYAN, 255); }
+    if selected { c.fill_rounded(x - 8, y + 43, 88, 38, [6; 4], pal.accent, 60); c.stroke_rounded(x - 8, y + 43, 88, 38, 6, 1, pal.focus_ring(), 255); }
     // Up to two centred lines; only a label longer than that is shortened.
     let lines = tx::wrap(label, Face::Regular, 13, 84);
     let lh = tx::line_h(Face::Regular, 13);
@@ -2382,31 +2806,34 @@ fn load_debian_packages_into_store(store: &mut hkos_kernel::software_home::Softw
 fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option<String>, store: &hkos_kernel::software_home::SoftwareHomeStore, store_query: &str, player: &hkos_kernel::media_player::YouTubePlayer) {
     c.reset_clip();
     let ap = *APPEARANCE.lock();
-    // Kinetic Glass window: soft layered shadow, real background blur, configurable opacity, lit edge.
-    kit::card(c, w.x, w.y, w.w, w.h, 12, if focused { ap.alpha() } else { ap.alpha() * 9 / 10 }, ap.blur as usize, focused);
-    c.fill(w.x + 12, w.y + TITLE_H - 1, w.w - 24, 1, 0x22304E);
+    let (_, pal) = active_theme();
+    let inner_a = if pal.is_light() || pal.is_high_contrast() { 235 } else { 95 };
+    // Kinetic Glass window: theme-driven card, divider, titlebar, and window controls.
+    kit::themed_card(c, pal, w.x, w.y, w.w, w.h, 12, if focused { ap.alpha() } else { ap.alpha() * 9 / 10 }, ap.blur as usize, focused);
+    c.fill(w.x + 12, w.y + TITLE_H - 1, w.w - 24, 1, pal.divider());
     let cy = w.y + TITLE_H / 2;
     let bx = w.x + w.w - 22;
-    tx::draw_fit(c, w.x + 16, w.y + (TITLE_H - tx::line_h(Face::Semibold, 15)) / 2, &w.title, Face::Semibold, 15, if focused { KG_TEXT } else { KG_MUTED }, w.w - 130);
+    tx::draw_fit(c, w.x + 16, w.y + (TITLE_H - tx::line_h(Face::Semibold, 15)) / 2, &w.title, Face::Semibold, 15, if focused { pal.text } else { pal.text2 }, w.w - 130);
     // Antialiased controls: close, maximize, minimize.
-    c.aa_disc(bx, cy, 9, 0xE5536B); c.aa_line(bx - 3, cy - 3, bx + 3, cy + 3, 0xFFFFFF, 1); c.aa_line(bx - 3, cy + 3, bx + 3, cy - 3, 0xFFFFFF, 1);
-    c.aa_ring(bx - 28, cy, 9, 1, KG_MUTED); c.stroke_rounded(bx - 32, cy - 4, 9, 9, 2, 1, KG_TEXT, 230);
-    c.aa_ring(bx - 56, cy, 9, 1, KG_MUTED); c.fill(bx - 60, cy, 9, 2, KG_TEXT);
+    let close_fg = hkos_kernel::theme::Colors::on_color(pal.error);
+    c.aa_disc(bx, cy, 9, pal.error); c.aa_line(bx - 3, cy - 3, bx + 3, cy + 3, close_fg, 1); c.aa_line(bx - 3, cy + 3, bx + 3, cy - 3, close_fg, 1);
+    c.aa_ring(bx - 28, cy, 9, 1, pal.text2); c.stroke_rounded(bx - 32, cy - 4, 9, 9, 2, 1, pal.text, 230);
+    c.aa_ring(bx - 56, cy, 9, 1, pal.text2); c.fill(bx - 60, cy, 9, 2, pal.text);
     let (ix, iy, iw, ih) = (w.x + 2, w.y + TITLE_H, w.w - 4, w.h - TITLE_H - 2);
     c.set_clip(ix, iy, iw, ih - 6);
     match &w.kind {
         Kind::Terminal => {
-            c.tint(ix, iy, iw, ih, 0x030712, 150);
+            if !pal.is_light() { c.tint(ix, iy, iw, ih, 0x030712, 150); } else { c.fill(ix, iy, iw, 40, pal.surface); }
             // Display controls are local to the graphical console, not separate sessions.
             let font = TERM_FONT.load(Ordering::Relaxed) as i32;
-            let light = TERM_LIGHT.load(Ordering::Relaxed) != 0;
+            let light = TERM_LIGHT.load(Ordering::Relaxed) != 0 || pal.is_light();
             for (i, label) in ["Smaller", "Larger", "Theme", "Latest", "Stop", "Hold", "Jobs"] .iter().enumerate() {
                 let x = ix + 10 + i as i32 * 76;
-                c.fill_rounded(x, iy + 6, 70, 26, [6; 4], kit::SURFACE, 255);
-                tx::draw_fit(c, x + 7, iy + 12, label, Face::Regular, 12, if i == 4 && !crate::console::foreground_active() { KG_MUTED } else { KG_TEXT }, 60);
+                c.fill_rounded(x, iy + 6, 70, 26, [6; 4], pal.control_bg(), 255);
+                tx::draw_fit(c, x + 7, iy + 12, label, Face::Regular, 12, if i == 4 && !crate::console::foreground_active() { pal.text2 } else { pal.text }, 60);
             }
-            tx::draw_fit(c, ix + 548, iy + 12, if crate::console::foreground_active() { "Foreground | Input checkpoint | Hold" } else { "Drag select | Right-click copy | Ctrl+V | shellselftest" }, Face::Regular, 12, KG_MUTED, (iw - 558).max(0));
-            c.fill(ix + 10, iy + 38, iw - 20, 1, 0x22304E);
+            tx::draw_fit(c, ix + 548, iy + 12, if crate::console::foreground_active() { "Foreground | Input checkpoint | Hold" } else { "Drag select | Right-click copy | Ctrl+V | shellselftest" }, Face::Regular, 12, pal.text2, (iw - 558).max(0));
+            c.fill(ix + 10, iy + 38, iw - 20, 1, pal.divider());
             let (iy, ih) = (iy + 40, ih - 40);
             if light { c.fill(ix, iy, iw, ih, 0xE8EDF4); }
             let lh = tx::line_h(Face::Mono, font); let cw = tx::mono_w(font);
@@ -2442,7 +2869,7 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
             let (r,lastlen) = if screen { (cursor_row.min(rows-1) as i32,cursor_col.min(cols-1) as i32) } else { (r, cursor_col.min(cols.saturating_sub(1)) as i32) };
             if g.cursor_visible && back == 0 && focused && (crate::time::uptime_ms() / 500) % 2 == 0 { c.fill(ix + 10 + lastlen * cw, iy + 8 + r * lh + 3, 2, lh - 6, KG_CYAN); }
         }
-        Kind::SysInfo => { let t = sysinfo_text(); text_block(c, ix + 14, iy + 12, iw - 28, &t, KG_TEXT); }
+        Kind::SysInfo => { let t = sysinfo_text(); text_block(c, ix + 14, iy + 12, iw - 28, &t, pal.text); }
         Kind::Text { body } => {
             if w.title == "File transfers (live)" {
                 let slots = TRANSFERS.lock();
@@ -2453,47 +2880,47 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
                     let width = (iw - 28).max(0);
                     let speed = if s.paused || s.done.is_some() || crate::time::uptime_ms().saturating_sub(s.sample_ms) > 1500 { 0 } else { s.speed };
                     let label = format!("Transfer {}: {} KiB | {} KiB/s{}", i+1, s.copied/1024, speed/1024, if s.paused { " (paused)" } else { "" });
-                    tx::draw_fit(c, ix+14, y, &label, Face::Regular, 13, KG_TEXT, width);
-                    c.fill(ix+14, y+22, width, 8, KG_NAVY2);
+                    tx::draw_fit(c, ix+14, y, &label, Face::Regular, 13, pal.text, width);
+                    c.fill(ix+14, y+22, width, 8, pal.control_bg());
                     if s.total > 0 {
                         let pct = (s.copied.saturating_mul(100)/s.total).min(100);
-                        c.fill(ix+14, y+22, (width as i64 * pct as i64 / 100) as i32, 8, KG_CYAN);
+                        c.fill(ix+14, y+22, (width as i64 * pct as i64 / 100) as i32, 8, pal.accent);
                         let eta = if speed > 0 { format!("{}s", (s.total.saturating_sub(s.copied) as u64).div_ceil(speed)) } else { "--".into() };
-                        tx::draw_fit(c, ix+14, y+36, &format!("{}% | ETA {}", pct, eta), Face::Regular, 12, KG_MUTED, width);
-                    } else { tx::draw_fit(c, ix+14, y+36, "Total unknown", Face::Regular, 12, KG_MUTED, width); }
+                        tx::draw_fit(c, ix+14, y+36, &format!("{}% | ETA {}", pct, eta), Face::Regular, 12, pal.text2, width);
+                    } else { tx::draw_fit(c, ix+14, y+36, "Total unknown", Face::Regular, 12, pal.text2, width); }
                     if width >= 32 && s.history_len > 0 {
                         let peak = s.history.iter().copied().max().unwrap_or(0).max(1);
                         let step = width / 16;
                         for (j, value) in s.history.iter().enumerate() {
                             let h = (value.saturating_mul(12) / peak).min(12) as i32;
-                            if h > 0 { c.fill(ix+14+j as i32*step, y+62-h, (step-1).max(1), h, KG_CYAN); }
+                            if h > 0 { c.fill(ix+14+j as i32*step, y+62-h, (step-1).max(1), h, pal.accent); }
                         }
                     }
                     y += 66;
                 }
-                if y == iy+12 { text_block(c, ix+14, y, iw-28, "No active transfers.", KG_TEXT); }
-            } else { text_block(c, ix + 14, iy + 12, iw - 28, body, KG_TEXT); }
+                if y == iy+12 { text_block(c, ix+14, y, iw-28, "No active transfers.", pal.text); }
+            } else { text_block(c, ix + 14, iy + 12, iw - 28, body, pal.text); }
         }
         Kind::Programs => super::programs::draw(c, ix, iy, iw, ih),
         Kind::SupportUs => {
             let page = hkos_kernel::notifications::support_us_page();
-            tx::draw_fit(c, ix + 18, iy + 14, page.title, Face::Semibold, 20, KG_CYAN, iw - 36);
-            text_block(c, ix + 18, iy + 48, iw - 36, page.story, KG_TEXT);
+            tx::draw_fit(c, ix + 18, iy + 14, page.title, Face::Semibold, 20, pal.accent, iw - 36);
+            text_block(c, ix + 18, iy + 48, iw - 36, page.story, pal.text);
             for (i, m) in page.methods.iter().enumerate() {
                 let my = iy + 170 + i as i32 * 76;
-                c.fill_rounded(ix + 18, my, iw - 36, 64, [12; 4], 0xFFFFFF, 16);
-                c.stroke_rounded(ix + 18, my, iw - 36, 64, 12, 1, KG_CYAN_DIM, 220);
-                tx::draw_fit(c, ix + 30, my + 10, m.label, Face::Semibold, 14, KG_CYAN, iw - 60);
-                tx::draw_fit(c, ix + 30, my + 34, m.address, Face::Mono, 13, KG_TEXT, iw - 60);
+                c.fill_rounded(ix + 18, my, iw - 36, 64, [12; 4], pal.control_bg(), inner_a);
+                c.stroke_rounded(ix + 18, my, iw - 36, 64, 12, 1, pal.border(false), 220);
+                tx::draw_fit(c, ix + 30, my + 10, m.label, Face::Semibold, 14, pal.accent, iw - 60);
+                tx::draw_fit(c, ix + 30, my + 34, m.address, Face::Mono, 13, pal.text, iw - 60);
             }
         }
         Kind::SoftwareHome => {
             let items = store.browse(None, false, store_query);
-            tx::draw_fit(c, ix + 18, iy + 10, &format!("Software Home ({} apps)  \u{2022}  Linux, Android & HashKinetic Store", items.len()), Face::Semibold, 15, KG_CYAN, iw - 36);
-            c.fill_rounded(ix + 14, iy + 38, iw - 28, 34, [8; 4], 0xFFFFFF, 20);
-            c.stroke_rounded(ix + 14, iy + 38, iw - 28, 34, 8, 1, KG_CYAN, 180);
+            tx::draw_fit(c, ix + 18, iy + 10, &format!("Software Home ({} apps)  \u{2022}  Linux, Android & HashKinetic Store", items.len()), Face::Semibold, 15, pal.accent, iw - 36);
+            c.fill_rounded(ix + 14, iy + 38, iw - 28, 34, [8; 4], pal.control_bg(), inner_a);
+            c.stroke_rounded(ix + 14, iy + 38, iw - 28, 34, 8, 1, pal.accent, 190);
             let qtext = if store_query.is_empty() { "Type to search Linux, Android & HKOS apps..." } else { store_query };
-            tx::draw_fit(c, ix + 24, iy + 46, qtext, Face::Regular, 13, if store_query.is_empty() { KG_MUTED } else { KG_TEXT }, iw - 48);
+            tx::draw_fit(c, ix + 24, iy + 46, qtext, Face::Regular, 13, if store_query.is_empty() { pal.text2 } else { pal.text }, iw - 48);
             let list_top = iy + 86;
             let list_h = (ih - 86).max(40);
             let total_h = items.len() as i32 * 72 + 12;
@@ -2503,77 +2930,78 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
             for (i, item) in items.iter().enumerate() {
                 let ry = list_top - sy_off + i as i32 * 72;
                 if ry + 64 < list_top || ry > iy + ih { continue; }
-                c.fill_rounded(ix + 14, ry, iw - 34, 62, [10; 4], 0xFFFFFF, 16);
-                c.stroke_rounded(ix + 14, ry, iw - 34, 62, 10, 1, 0x2A3A5C, 220);
+                c.fill_rounded(ix + 14, ry, iw - 34, 62, [10; 4], pal.control_bg(), inner_a);
+                c.stroke_rounded(ix + 14, ry, iw - 34, 62, 10, 1, pal.border(false), 220);
                 let src = match item.source {
                     hkos_kernel::software_home::StoreSource::LinuxRepo => "Linux Repo",
                     hkos_kernel::software_home::StoreSource::AndroidStore => "Android Store",
                     hkos_kernel::software_home::StoreSource::HashKineticStore => "HashKinetic Store",
                 };
-                tx::draw_fit(c, ix + 26, ry + 10, &format!("{}  v{}", item.name, item.version), Face::Semibold, 14, KG_TEXT, iw - 165);
-                tx::draw_fit(c, ix + 26, ry + 34, &format!("{}  \u{2022}  {}  \u{2022}  {} KB  \u{2022}  {}", src, item.category, item.size_kb, if item.price.is_free() { "Free" } else { "Paid" }), Face::Regular, 12, KG_MUTED, iw - 165);
-                c.fill_rounded(ix + iw - 130, ry + 14, 96, 34, [8; 4], 0x0EA5E9, 235);
-                tx::draw_center(c, ix + iw - 82, ry + 23, 90, "Install", Face::Semibold, 13, 0xFFFFFF);
+                tx::draw_fit(c, ix + 26, ry + 10, &format!("{}  v{}", item.name, item.version), Face::Semibold, 14, pal.text, iw - 165);
+                tx::draw_fit(c, ix + 26, ry + 34, &format!("{}  \u{2022}  {}  \u{2022}  {} KB  \u{2022}  {}", src, item.category, item.size_kb, if item.price.is_free() { "Free" } else { "Paid" }), Face::Regular, 12, pal.text2, iw - 165);
+                c.fill_rounded(ix + iw - 130, ry + 14, 96, 34, [8; 4], pal.accent, 235);
+                tx::draw_center(c, ix + iw - 82, ry + 23, 90, "Install", Face::Semibold, 13, pal.on_accent());
             }
             if max_scroll > 0 {
                 let track_h = (list_h - 12).max(20);
                 let thumb_h = (track_h * list_h / total_h).clamp(24, track_h);
                 let thumb_y = list_top + 4 + (track_h - thumb_h) * sy_off / max_scroll;
-                c.fill_rounded(ix + iw - 12, list_top + 4, 5, track_h, [3; 4], 0xFFFFFF, 28);
-                c.fill_rounded(ix + iw - 12, thumb_y, 5, thumb_h, [3; 4], KG_CYAN, 180);
+                c.fill_rounded(ix + iw - 12, list_top + 4, 5, track_h, [3; 4], pal.control_bg(), 180);
+                c.fill_rounded(ix + iw - 12, thumb_y, 5, thumb_h, [3; 4], pal.accent, 200);
             }
         }
         Kind::MediaPlayer => {
             use hkos_kernel::media_player::{PlayState, WindowMode};
-            tx::draw_fit(c, ix + 18, iy + 14, "YouTube Music Player", Face::Semibold, 18, KG_CYAN, iw - 36);
+            tx::draw_fit(c, ix + 18, iy + 14, "YouTube Music Player", Face::Semibold, 18, pal.accent, iw - 36);
             let st = match player.state() { PlayState::Stopped => "Stopped", PlayState::Playing => "Playing", PlayState::Paused => "Paused" };
             let wm = match player.window_mode() { WindowMode::Visible => "Visible", WindowMode::MinimizedToTray => "Minimized to Tray" };
-            tx::draw_fit(c, ix + 18, iy + 48, &format!("State: {}  \u{2022}  Window: {}  \u{2022}  Audio: {}  \u{2022}  Video: {}", st, wm, if player.is_audio_playing() { "ON" } else { "OFF" }, if player.is_video_playing() { "ON" } else { "OFF" }), Face::Regular, 13, KG_TEXT, iw - 36);
-            tx::draw_fit(c, ix + 18, iy + 76, "Playlist URL:", Face::Semibold, 13, KG_MUTED, iw - 36);
-            tx::draw_fit(c, ix + 18, iy + 98, player.playlist_url(), Face::Mono, 12, 0xCFEFFF, iw - 36);
+            tx::draw_fit(c, ix + 18, iy + 48, &format!("State: {}  \u{2022}  Window: {}  \u{2022}  Audio: {}  \u{2022}  Video: {}", st, wm, if player.is_audio_playing() { "ON" } else { "OFF" }, if player.is_video_playing() { "ON" } else { "OFF" }), Face::Regular, 13, pal.text, iw - 36);
+            tx::draw_fit(c, ix + 18, iy + 76, "Playlist URL:", Face::Semibold, 13, pal.text2, iw - 36);
+            tx::draw_fit(c, ix + 18, iy + 98, player.playlist_url(), Face::Mono, 12, pal.accent, iw - 36);
             let by = iy + 176;
-            c.fill_rounded(ix + 18, by, 96, 34, [8; 4], 0x16A34A, 235);
-            tx::draw_center(c, ix + 66, by + 9, 90, "Play", Face::Semibold, 13, 0xFFFFFF);
-            c.fill_rounded(ix + 124, by, 96, 34, [8; 4], 0xD97706, 235);
-            tx::draw_center(c, ix + 172, by + 9, 90, "Pause", Face::Semibold, 13, 0xFFFFFF);
-            c.fill_rounded(ix + 230, by, 164, 34, [8; 4], KG_VIOLET, 235);
-            tx::draw_center(c, ix + 312, by + 9, 156, "Minimize to Tray", Face::Semibold, 13, 0xFFFFFF);
+            c.fill_rounded(ix + 18, by, 96, 34, [8; 4], pal.success, 235);
+            tx::draw_center(c, ix + 66, by + 9, 90, "Play", Face::Semibold, 13, hkos_kernel::theme::Colors::on_color(pal.success));
+            c.fill_rounded(ix + 124, by, 96, 34, [8; 4], pal.warning, 235);
+            tx::draw_center(c, ix + 172, by + 9, 90, "Pause", Face::Semibold, 13, hkos_kernel::theme::Colors::on_color(pal.warning));
+            c.fill_rounded(ix + 230, by, 164, 34, [8; 4], pal.accent2, 235);
+            tx::draw_center(c, ix + 312, by + 9, 156, "Minimize to Tray", Face::Semibold, 13, hkos_kernel::theme::Colors::on_color(pal.accent2));
         }
         Kind::TaskMgr { selected, jobs, job, confirm } => { if *jobs { draw_jobs(c, ix, iy, iw, ih, job.as_ref()); } else { draw_taskmgr(c, ix, iy, iw, ih, *selected); } if let Some(token) = confirm { draw_tm_confirm(c,ix,iy,iw,ih,token.group()); } },
         Kind::ThisPc { selected } => {
-            tx::draw(c, ix + 16, iy + 10, "Devices and drives", Face::Semibold, 15, KG_TEXT);
+            tx::draw(c, ix + 16, iy + 10, "Devices and drives", Face::Semibold, 15, pal.text);
             let drives = crate::fs::foreign::drives();
             let first=drive_first(*selected,drives.len(),w.h);
             for (i, d) in drives.iter().enumerate().skip(first) {
                 let y = iy + PC_TOP + (i-first) as i32 * PC_ROW; if y + PC_ROW > iy + ih - 30 { break; }
                 let sel = *selected == i;
-                c.fill_rounded(ix + 8, y, iw - 16, PC_ROW - 8, [10; 4], if sel { KG_CYAN } else { 0xFFFFFF }, if sel { 40 } else { 12 });
-                if sel { c.stroke_rounded(ix + 8, y, iw - 16, PC_ROW - 8, 10, 1, KG_CYAN_DIM, 255); }
-                c.fill_rounded(ix + 20, y + 14, 34, 22, [4; 4], 0x64748B, 255); c.fill(ix + 24, y + 30, 26, 2, 0x1E293B); c.disc(ix + 46, y + 22, 2, if d.vol.path.is_some() { 0x22C55E } else { 0x94A3B8 });
+                c.fill_rounded(ix + 8, y, iw - 16, PC_ROW - 8, [10; 4], if sel { pal.accent } else { pal.control_bg() }, if sel { 46 } else { inner_a });
+                if sel { c.stroke_rounded(ix + 8, y, iw - 16, PC_ROW - 8, 10, 1, pal.accent, 255); }
+                c.fill_rounded(ix + 20, y + 14, 34, 22, [4; 4], 0x64748B, 255); c.fill(ix + 24, y + 30, 26, 2, 0x1E293B); c.disc(ix + 46, y + 22, 2, if d.vol.path.is_some() { pal.success } else { pal.text2 });
                 let letter = d.letter.map(|l| format!("{}:", l)).unwrap_or_else(|| String::from("--"));
                 let src = if d.vol.disk == usize::MAX { String::from("HKOS system") } else { format!("{} \u{2022} disk {} part {}", d.vol.fs, d.vol.disk, d.vol.part) };
-                tx::draw_fit(c, ix + 66, y + 6, &format!("{}  {}", letter, src), Face::Semibold, 14, KG_TEXT, iw - 90);
+                tx::draw_fit(c, ix + 66, y + 6, &format!("{}  {}", letter, src), Face::Semibold, 14, pal.text, iw - 90);
                 let (bx, bw) = (ix + 66, iw - 90);
                 let usage = if d.vol.disk == usize::MAX { crate::fs::persist::usage().filter(|u| u.1 > 0).map(|(u, t)| (u * 4096, t * 4096)) } else { crate::fs::foreign::usage(d.vol.disk,d.vol.part) };
                 match usage {
                     Some((used, total)) => {
                         let pm = hkos_kernel::drive_letters::used_permille(used, total);
-                        c.fill_rounded(bx, y + 28, bw, 8, [4; 4], 0x1E293B, 255);
-                        let fw = (bw.max(0) as u64 * pm as u64 / 1000) as i32; if fw > 0 { c.fill_rounded(bx, y + 28, fw, 8, [4; 4], if pm >= 900 { 0xEF4444 } else { KG_CYAN }, 255); }
-                        tx::draw_fit(c, bx, y + 38, &format!("{}  \u{2022}  {}.{}% used  \u{2022}  {}", if d.vol.fs == "Btrfs" { format!("{} logical used / {}", hkos_kernel::drive_letters::bytes_text(used), hkos_kernel::drive_letters::bytes_text(total)) } else if d.vol.fs == "XFS" { format!("{} estimated used / {}", hkos_kernel::drive_letters::bytes_text(used), hkos_kernel::drive_letters::bytes_text(total)) } else { hkos_kernel::drive_letters::space_text(used, total) }, pm / 10, pm % 10, crate::fs::foreign::access_label(&d.vol)), Face::Regular, 12, KG_MUTED, bw);
+                        c.fill_rounded(bx, y + 28, bw, 8, [4; 4], pal.divider(), 255);
+                        let fw = (bw.max(0) as u64 * pm as u64 / 1000) as i32; if fw > 0 { c.fill_rounded(bx, y + 28, fw, 8, [4; 4], if pm >= 900 { pal.error } else { pal.accent }, 255); }
+                        tx::draw_fit(c, bx, y + 38, &format!("{}  \u{2022}  {}.{}% used  \u{2022}  {}", if d.vol.fs == "Btrfs" { format!("{} logical used / {}", hkos_kernel::drive_letters::bytes_text(used), hkos_kernel::drive_letters::bytes_text(total)) } else if d.vol.fs == "XFS" { format!("{} estimated used / {}", hkos_kernel::drive_letters::bytes_text(used), hkos_kernel::drive_letters::bytes_text(total)) } else { hkos_kernel::drive_letters::space_text(used, total) }, pm / 10, pm % 10, crate::fs::foreign::access_label(&d.vol)), Face::Regular, 12, pal.text2, bw);
                     }
                     None => {
                         let total = hkos_kernel::drive_letters::size_text(d.vol.sectors);
                         let note = if d.vol.path.is_some() { if d.vol.fs == "RAM" { String::from("Volatile system volume; no persistent capacity") } else { format!("{} total \u{2022} {} \u{2022} free unknown", total, crate::fs::foreign::access_label(&d.vol)) } } else { format!("{} total \u{2022} not mounted", total) };
-                        tx::draw_fit(c, bx, y + 30, &note, Face::Regular, 12, KG_MUTED, bw);
+                        tx::draw_fit(c, bx, y + 30, &note, Face::Regular, 12, pal.text2, bw);
                     }
                 }
             }
-            tx::draw_fit(c, ix + 12, iy + ih - 28, "Open mounted drives; use Installer for unavailable disks", Face::Regular, 12, KG_MUTED, iw - 24);
+            tx::draw_fit(c, ix + 12, iy + ih - 28, "Open mounted drives; use Installer for unavailable disks", Face::Regular, 12, pal.text2, iw - 24);
         }
-        Kind::Updates { status, result } => { let t = if result.is_empty() { status.clone() } else { format!("{}\n\n{}", result, status) }; text_block(c, ix + 14, iy + 12, iw - 28, &t, KG_TEXT); }
-        Kind::Installer => { let t = installer_text.unwrap_or_default(); text_block(c, ix + 14, iy + 12, iw - 28, &t, KG_TEXT); }
+        Kind::Updates { status, result } => { let t = if result.is_empty() { status.clone() } else { format!("{}\n\n{}", result, status) }; text_block(c, ix + 14, iy + 12, iw - 28, &t, pal.text); }
+        Kind::Installer => { let t = installer_text.unwrap_or_default(); text_block(c, ix + 14, iy + 12, iw - 28, &t, pal.text); }
         Kind::Settings { row } => draw_settings(c, ix, iy, iw, ih, w.scroll, *row),
+        Kind::ControlGallery | Kind::Accessibility | Kind::SmartExplorer => {}
         Kind::Network { form } => draw_network(c, ix, iy, iw, form),
         Kind::Win32 { pid, hwnd } => {
             // Windows program: its own client pixels, drawn 1:1 inside the Kinetic Glass frame.
@@ -2603,18 +3031,19 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
             });
         }
         Kind::Files { path, entries, selected } => {
-            c.fill_rounded(ix + 8, iy + 6, iw - 16, 28, [8; 4], 0xFFFFFF, 16); c.stroke_rounded(ix + 8, iy + 6, iw - 16, 28, 8, 1, 0x2A3A5C, 255);
+            c.fill_rounded(ix + 8, iy + 6, iw - 16, 28, [8; 4], pal.control_bg(), inner_a); c.stroke_rounded(ix + 8, iy + 6, iw - 16, 28, 8, 1, pal.border(false), 255);
             // Breadcrumb path.
-            tx::draw_fit(c, ix + 18, iy + 6 + (28 - tx::line_h(Face::Regular, 14)) / 2, &path.replace('/', " \u{203a} ").trim_start().replace("\u{203a}  ", ""), Face::Regular, 14, KG_TEXT, iw - 40);
+            tx::draw_fit(c, ix + 18, iy + 6 + (28 - tx::line_h(Face::Regular, 14)) / 2, &path.replace('/', " \u{203a} ").trim_start().replace("\u{203a}  ", ""), Face::Regular, 14, pal.text, iw - 40);
             let rh = 26; let mut y = iy + 42;
             let size_w = 110;
             let row = |c: &mut Canvas, y: i32, sel: bool, dir: bool, name: &str, size: &str| {
-                if sel { c.fill_rounded(ix + 6, y - 2, iw - 12, rh - 2, [6; 4], KG_CYAN, 50); c.stroke_rounded(ix + 6, y - 2, iw - 12, rh - 2, 6, 1, KG_CYAN_DIM, 255); }
-                let col = if sel { 0xFFFFFF } else { KG_TEXT };
-                if dir { c.fill_rounded(ix + 14, y + 4, 18, 14, [3; 4], KG_VIOLET, 255); c.fill_rounded(ix + 14, y + 1, 8, 5, [2, 2, 0, 0], KG_VIOLET, 255); }
-                else { c.fill_rounded(ix + 16, y + 1, 14, 18, [2; 4], 0x38BDF8, 230); c.fill(ix + 19, y + 7, 8, 1, KG_NAVY); c.fill(ix + 19, y + 11, 8, 1, KG_NAVY); }
+                if sel { c.fill_rounded(ix + 6, y - 2, iw - 12, rh - 2, [6; 4], pal.accent, if pal.is_light() || pal.is_high_contrast() { 220 } else { 54 }); c.stroke_rounded(ix + 6, y - 2, iw - 12, rh - 2, 6, 1, pal.accent, 255); }
+                let col = if sel && (pal.is_light() || pal.is_high_contrast()) { pal.on_accent() } else { pal.text };
+                let scol = if sel && (pal.is_light() || pal.is_high_contrast()) { pal.on_accent() } else { pal.text2 };
+                if dir { c.fill_rounded(ix + 14, y + 4, 18, 14, [3; 4], pal.accent2, 255); c.fill_rounded(ix + 14, y + 1, 8, 5, [2, 2, 0, 0], pal.accent2, 255); }
+                else { c.fill_rounded(ix + 16, y + 1, 14, 18, [2; 4], pal.accent, 230); c.fill(ix + 19, y + 7, 8, 1, pal.background); c.fill(ix + 19, y + 11, 8, 1, pal.background); }
                 tx::draw_fit(c, ix + 42, y + 1, name, Face::Regular, 14, col, iw - 42 - size_w - 20);
-                let sw = tx::measure(size, Face::Regular, 13); tx::draw(c, ix + iw - 16 - sw, y + 2, size, Face::Regular, 13, KG_MUTED);
+                let sw = tx::measure(size, Face::Regular, 13); tx::draw(c, ix + iw - 16 - sw, y + 2, size, Face::Regular, 13, scol);
             };
             row(c, y, *selected == 0, true, "..", ""); y += rh;
             let visible = ((ih - 42 - 34) / rh).max(1) as usize;
@@ -2624,13 +3053,13 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
                 row(c, y, *selected == i + 1, *dir, name, &sz); y += rh;
             }
             let readonly = crate::fs::lookup(path).is_ok_and(|n| n.readonly);
-            tx::draw_fit(c, ix + 12, iy + ih - 28, if readonly { "Read-only folder: copy out or open files" } else { "Ctrl+C / Ctrl+V  \u{2022}  Drag to copy  \u{2022}  Enter: open" }, Face::Regular, 12, if readonly { kit::AMBER } else { KG_MUTED }, iw - 24);
+            tx::draw_fit(c, ix + 12, iy + ih - 28, if readonly { "Read-only folder: copy out or open files" } else { "Ctrl+C / Ctrl+V  \u{2022}  Drag to copy  \u{2022}  Enter: open" }, Face::Regular, 12, if readonly { pal.warning } else { pal.text2 }, iw - 24);
         }
     }
     c.reset_clip();
     // Kinetic Focus: background windows step back behind a soft veil.
     let veil = hkos_kernel::kinetic_fx::focus_veil(focused, ap.focus);
-    if veil > 0 { c.fill_rounded(w.x, w.y, w.w, w.h, [12; 4], 0x02040C, veil); }
+    if veil > 0 { c.fill_rounded(w.x, w.y, w.w, w.h, [12; 4], if pal.is_light() { 0x94A3B8 } else { 0x02040C }, veil); }
 }
 
 // Kinetic Glass Midnight palette (docs/ui-reference): navy glass, cyan glow, violet accent.
@@ -2692,7 +3121,7 @@ fn draw_start(c: &mut Canvas, (x, y, w, h): R, dy: i32, category: usize, items: 
     let ap = *APPEARANCE.lock();
     let (name, palette) = active_theme();
     if palette == hkos_kernel::theme::MIDNIGHT {
-        kit::card(c, x, y, w, h, 22, ap.alpha().max(170), ap.blur as usize, true);
+        kit::themed_card(c, palette, x, y, w, h, 22, ap.alpha().max(170), ap.blur as usize, true);
     } else {
         c.fill_rounded(x, y, w, h, [22; 4], palette.surface, 255);
         c.stroke_rounded(x, y, w, h, 22, 2, palette.text, 255);
@@ -2739,27 +3168,35 @@ fn draw_start(c: &mut Canvas, (x, y, w, h): R, dy: i32, category: usize, items: 
             StartAct::SoftwareHome | StartAct::MediaPlayer | StartAct::SupportUs | StartAct::Firefox | StartAct::Thunderbird => {
                 any_app = true;
                 let (tcx, tile) = (rx + rw / 2, 42);
-                let (col, tag, label) = match a {
-                    StartAct::SoftwareHome => (0x0EA5E9, "SH", "Software Home"),
-                    StartAct::MediaPlayer => (0xE11D48, "YT", "YouTube Music"),
-                    StartAct::Firefox => (0xF97316, "FF", "Firefox"),
-                    StartAct::Thunderbird => (0x2563EB, "TB", "Thunderbird"),
-                    _ => (0x10B981, "\u{2665}", "Support Us"),
+                let (col, icon_id, label) = match a {
+                    StartAct::SoftwareHome => (0x0EA5E9, super::brand::IconId::SoftwareHome, "Software Home"),
+                    StartAct::MediaPlayer => (0xE11D48, super::brand::IconId::MediaPlayer, "YouTube Music"),
+                    StartAct::Firefox => (0xF97316, super::brand::IconId::Search, "Firefox"),
+                    StartAct::Thunderbird => (0x2563EB, super::brand::IconId::NotificationBell, "Thunderbird"),
+                    _ => (0x10B981, super::brand::IconId::StatusSuccess, "Support Us"),
                 };
                 c.fill_rounded(tcx - tile / 2, ry, tile, tile, [12; 4], col, 255);
                 c.fill_rounded(tcx - tile / 2 + 1, ry + 1, tile - 2, 16, [11, 11, 0, 0], 0xFFFFFF, 30);
                 if hv { c.stroke_rounded(tcx - tile / 2 - 2, ry - 2, tile + 4, tile + 4, 14, 2, palette.accent, 255); }
-                tx::draw_center(c, tcx, ry + (tile - tx::line_h(Face::Semibold, 15)) / 2, tile, tag, Face::Semibold, 15, 0xFFFFFF);
-                tx::draw_center(c, tcx, ry + tile + 6, rw - 4, label, Face::Regular, 13, palette.text);
+                let wpal = super::brand::IconPalette { primary: 0xFFFFFF, secondary: 0xE2E8F0, accent: 0xFFFFFF, highlight: 0xFFFFFF, success: 0xFFFFFF, warning: 0xFFFFFF, error: 0xFFFFFF, on_accent: col };
+                super::brand::draw_icon(c, icon_id, 22, tcx - 11, ry + 10, &wpal);
+                // Defect V3 fix: enforce >= 6px clear horizontal gutter on both sides of every column edge.
+                c.set_clip(rx + 6, ry + tile + 2, (rw - 12).max(16), 24);
+                tx::draw_center(c, tcx, ry + tile + 6, (rw - 16).max(24), label, Face::Regular, 12, palette.text);
+                c.set_clip(0, 0, c.w as i32, c.h as i32 - TASKBAR_H);
             }
             StartAct::App(app) if rh == 72 => {
                 any_app = true;
                 let (tcx, tile) = (rx + rw / 2, 42);
-                c.fill_rounded(tcx - tile / 2, ry, tile, tile, [12; 4], app_color(*app), 255);
+                let col = app_color(*app);
+                c.fill_rounded(tcx - tile / 2, ry, tile, tile, [12; 4], col, 255);
                 c.fill_rounded(tcx - tile / 2 + 1, ry + 1, tile - 2, 16, [11, 11, 0, 0], 0xFFFFFF, 30);
                 if hv { c.stroke_rounded(tcx - tile / 2 - 2, ry - 2, tile + 4, tile + 4, 14, 2, palette.accent, 255); }
-                app_glyph_small_tile(c, *app, tcx, ry + tile / 2);
-                tx::draw_center(c, tcx, ry + tile + 6, rw - 4, app.short(), Face::Regular, 13, palette.text);
+                let wpal = super::brand::IconPalette { primary: 0xFFFFFF, secondary: 0xE2E8F0, accent: 0xFFFFFF, highlight: 0xFFFFFF, success: 0xFFFFFF, warning: 0xFFFFFF, error: 0xFFFFFF, on_accent: col };
+                super::brand::draw_icon(c, app_icon_id(*app), 22, tcx - 11, ry + 10, &wpal);
+                c.set_clip(rx + 6, ry + tile + 2, (rw - 12).max(16), 24);
+                tx::draw_center(c, tcx, ry + tile + 6, (rw - 16).max(24), app.short(), Face::Regular, 12, palette.text);
+                c.set_clip(0, 0, c.w as i32, c.h as i32 - TASKBAR_H);
             }
             StartAct::App(app) => {
                 any_app = true;
@@ -2829,20 +3266,21 @@ fn app_glyph_on_tile(c: &mut Canvas, a: App, cx: i32, cy: i32) {
 }
 /// Outline glyph for docks and lists (size ~20 px).
 fn app_glyph(c: &mut Canvas, a: App, cx: i32, cy: i32, _s: i32) {
+    let p = kit::active_colors();
     match a {
-        App::Documents => { c.stroke_rounded(cx - 8, cy - 10, 16, 20, 2, 2, KG_VIOLET, 255); for dy in [-4, 0, 4] { c.fill(cx - 4, cy + dy, 8, 1, KG_VIOLET); } }
+        App::Documents => { c.stroke_rounded(cx - 8, cy - 10, 16, 20, 2, 2, p.accent2, 255); for dy in [-4, 0, 4] { c.fill(cx - 4, cy + dy, 8, 1, p.accent2); } }
         App::Files => { let col = 0xE8B54A; c.stroke_rounded(cx - 10, cy - 6, 20, 15, 3, 2, col, 255); c.fill_rounded(cx - 10, cy - 9, 9, 4, [2, 2, 0, 0], col, 255); }
-        App::Terminal => { c.stroke_rounded(cx - 10, cy - 8, 20, 16, 3, 2, KG_TEXT, 255); c.aa_line(cx - 5, cy - 3, cx - 2, cy, KG_TEXT, 2); c.aa_line(cx - 2, cy, cx - 5, cy + 3, KG_TEXT, 2); c.fill(cx + 1, cy + 3, 5, 2, KG_TEXT); }
-        App::Settings => { c.aa_ring(cx, cy, 7, 2, KG_TEXT); c.aa_disc(cx, cy, 2, KG_TEXT); for (dx, dy) in [(0, -9), (0, 9), (-9, 0), (9, 0)] { c.aa_disc(cx + dx, cy + dy, 2, KG_TEXT); } }
-        App::Programs => { c.stroke_rounded(cx - 10, cy - 9, 20, 18, 3, 2, kit::CYAN, 255); c.fill(cx - 5, cy - 4, 10, 2, kit::TEXT); c.fill(cx - 1, cy - 7, 2, 8, kit::TEXT); c.fill(cx - 5, cy + 4, 10, 2, kit::TEXT); }
-        App::Browser => { c.aa_ring(cx, cy, 9, 2, KG_CYAN); c.aa_line(cx-8, cy, cx+8, cy, KG_CYAN, 1); c.aa_line(cx, cy-8, cx, cy+8, KG_CYAN, 1); },
-        App::Network => net_glyph(c, cx, cy + 6, KG_TEXT),
-        App::Install => { c.aa_line(cx, cy - 8, cx, cy + 4, KG_TEXT, 2); c.aa_line(cx - 5, cy - 1, cx, cy + 4, KG_TEXT, 2); c.aa_line(cx + 5, cy - 1, cx, cy + 4, KG_TEXT, 2); c.fill(cx - 8, cy + 7, 16, 2, KG_TEXT); }
-        _ => { c.aa_ring(cx, cy, 9, 2, KG_TEXT); c.aa_disc(cx, cy, 2, KG_TEXT); }
+        App::Terminal => { c.stroke_rounded(cx - 10, cy - 8, 20, 16, 3, 2, p.text, 255); c.aa_line(cx - 5, cy - 3, cx - 2, cy, p.text, 2); c.aa_line(cx - 2, cy, cx - 5, cy + 3, p.text, 2); c.fill(cx + 1, cy + 3, 5, 2, p.text); }
+        App::Settings => { c.aa_ring(cx, cy, 7, 2, p.text); c.aa_disc(cx, cy, 2, p.text); for (dx, dy) in [(0, -9), (0, 9), (-9, 0), (9, 0)] { c.aa_disc(cx + dx, cy + dy, 2, p.text); } }
+        App::Programs => { c.stroke_rounded(cx - 10, cy - 9, 20, 18, 3, 2, p.accent, 255); c.fill(cx - 5, cy - 4, 10, 2, p.text); c.fill(cx - 1, cy - 7, 2, 8, p.text); c.fill(cx - 5, cy + 4, 10, 2, p.text); }
+        App::Browser => { c.aa_ring(cx, cy, 9, 2, p.accent); c.aa_line(cx-8, cy, cx+8, cy, p.accent, 1); c.aa_line(cx, cy-8, cx, cy+8, p.accent, 1); },
+        App::Network => net_glyph(c, cx, cy + 6, p.text),
+        App::Install => { c.aa_line(cx, cy - 8, cx, cy + 4, p.text, 2); c.aa_line(cx - 5, cy - 1, cx, cy + 4, p.text, 2); c.aa_line(cx + 5, cy - 1, cx, cy + 4, p.text, 2); c.fill(cx - 8, cy + 7, 16, 2, p.text); }
+        _ => { c.aa_ring(cx, cy, 9, 2, p.text); c.aa_disc(cx, cy, 2, p.text); }
     }
 }
 fn window_glyph(c: &mut Canvas, k: &Kind, cx: i32, cy: i32) {
-    let a = match k { Kind::Terminal => App::Terminal, Kind::Settings { .. } => App::Settings, Kind::Files { .. } | Kind::ThisPc { .. } => App::Files, Kind::SysInfo => App::SystemInfo, Kind::Installer => App::Install, Kind::Text { .. } => App::About, Kind::Updates { .. } => App::Updates, Kind::Network { .. } => App::Network, Kind::Win32 { .. } | Kind::Wayland { .. } => App::Files, Kind::TaskMgr { .. } => App::TaskManager, Kind::Programs | Kind::SoftwareHome => App::Programs, Kind::SupportUs | Kind::MediaPlayer => App::About };
+    let a = match k { Kind::Terminal => App::Terminal, Kind::Settings { .. } => App::Settings, Kind::ControlGallery | Kind::Accessibility | Kind::SmartExplorer => App::Programs, Kind::Files { .. } | Kind::ThisPc { .. } => App::Files, Kind::SysInfo => App::SystemInfo, Kind::Installer => App::Install, Kind::Text { .. } => App::About, Kind::Updates { .. } => App::Updates, Kind::Network { .. } => App::Network, Kind::Win32 { .. } | Kind::Wayland { .. } => App::Files, Kind::TaskMgr { .. } => App::TaskManager, Kind::Programs | Kind::SoftwareHome => App::Programs, Kind::SupportUs | Kind::MediaPlayer => App::About };
     app_glyph(c, a, cx, cy, 20);
 }
 /// Signal arcs (wired link status).
@@ -2851,32 +3289,310 @@ fn net_glyph(c: &mut Canvas, cx: i32, cy: i32, col: u32) {
     for r in [6, 11] { for dx in -r..=r { let dy = isqrt_i(r * r - dx * dx); if dy * 3 > r * 2 { c.blend(cx + dx, cy - dy, col, 255); c.blend(cx + dx, cy - dy + 1, col, 160); } } }
 }
 fn isqrt_i(v: i32) -> i32 { if v <= 0 { 0 } else { let mut r = 0; while (r + 1) * (r + 1) <= v { r += 1; } r } }
-/// Settings rows: opacity, blur, text size (tall rows with a control below), then on/off switches.
+fn app_icon_id(a: App) -> super::brand::IconId {
+    use super::brand::IconId;
+    match a {
+        App::Files => IconId::Files,
+        App::Documents => IconId::FolderHome,
+        App::Terminal => IconId::Terminal,
+        App::Settings => IconId::Settings,
+        App::SystemInfo => IconId::Computer,
+        App::BootLog => IconId::FileText,
+        App::Network => IconId::NetworkEthernet,
+        App::Install => IconId::DriveInternal,
+        App::Updates => IconId::StatusSuccess,
+        App::TaskManager => IconId::TaskManager,
+        App::Programs => IconId::Programs,
+        App::Browser => IconId::Search,
+        App::About => IconId::StatusInfo,
+    }
+}
+fn log_shell_layout(w: i32, h: i32) {
+    crate::kprintln!("HKOS_LAYOUT_RECT name=taskbar x=0 y={} w={} h={}", h - TASKBAR_H, w, TASKBAR_H);
+    for (name, ic) in [("icon_computer", Icon::Computer), ("icon_documents", Icon::Documents), ("icon_network", Icon::Network), ("icon_recycle", Icon::Recycle)] {
+        let (x, y) = icon_pos(ic, w, h);
+        crate::kprintln!("HKOS_LAYOUT_RECT name={} x={} y={} w=72 h=72", name, x, y);
+    }
+    for (i, &(px, py, pw, ph)) in super::widgets::panels(w, h, TASKBAR_H).iter().enumerate() {
+        crate::kprintln!("HKOS_LAYOUT_RECT name=widget_panel_{} x={} y={} w={} h={}", i, px, py, pw, ph);
+    }
+}
+static VISUAL_GOV: SpinLock<hkos_kernel::ecosystem::VisualProfileGovernor> =
+    SpinLock::new(hkos_kernel::ecosystem::VisualProfileGovernor::new(hkos_kernel::ecosystem::VisualProfile::Adaptive));
+static COMPOSITOR_BACKEND_NAME: SpinLock<&'static str> = SpinLock::new("SoftwareFb");
+pub fn visual_settings() -> hkos_kernel::ecosystem::VisualProfileSettings { VISUAL_GOV.lock().settings() }
+pub fn effective_blur(requested: usize) -> usize {
+    let s = visual_settings();
+    if !s.blur_enabled { 0 } else { requested.min(s.blur_radius as usize) }
+}
+fn visual_profile_label(p: hkos_kernel::ecosystem::VisualProfile) -> &'static str {
+    use hkos_kernel::ecosystem::VisualProfile::*;
+    match p { Adaptive => "Adaptive", UltraLegacy => "UltraLegacy", Classic => "Classic", Balanced => "Balanced", Premium => "Premium", Cinematic => "Cinematic" }
+}
+fn probe_compositor_caps(w: usize, h: usize) -> hkos_kernel::gpu::CompositorCaps {
+    use hkos_kernel::gpu::{classify_display_adapter, CompositorCaps, DisplayAdapterInfo, DisplayBindingState};
+    let adapter = crate::drivers::pci::DEVICES.lock().iter().find(|d| d.class == 3).copied().and_then(|d| {
+        let info = DisplayAdapterInfo {
+            bus: d.bus, device: d.dev, function: d.func,
+            vendor_id: d.vendor, device_id: d.device,
+            subsys_vendor_id: 0, subsys_device_id: 0,
+            class: d.class, subclass: d.subclass, prog_if: d.prog_if,
+        };
+        let mut entry = classify_display_adapter(info)?;
+        if crate::drivers::virtio_gpu::size().is_some() && d.vendor == 0x1af4 {
+            entry.state = DisplayBindingState::DriverBound { driver: "virtio-gpu" };
+        }
+        Some(entry)
+    });
+    let st = crate::mm::frame::stats();
+    let ram_mb = (st.total as u64 * 4) / 1024;
+    let cpus = crate::arch::percpu::ONLINE.load(Ordering::Relaxed).max(1) as u8;
+    let caps = CompositorCaps::probe(adapter, fb::size().is_some(), w as u32, h as u32, 0, ram_mb, cpus);
+    *COMPOSITOR_BACKEND_NAME.lock() = match caps.backend {
+        hkos_kernel::gpu::CompositorBackend::HardwareKms => "HardwareKms",
+        hkos_kernel::gpu::CompositorBackend::VirtioGpuVirgl => "VirGL 3D",
+        hkos_kernel::gpu::CompositorBackend::VirtioGpu2d => "VirtIO 2D",
+        hkos_kernel::gpu::CompositorBackend::SoftwareFb => "SoftwareFb",
+        hkos_kernel::gpu::CompositorBackend::Unavailable => "Unavailable",
+    };
+    let init_t = hkos_kernel::ecosystem::VisualPressureTelemetry {
+        frame_time_ms: 16, frame_budget_ms: 16, gpu_mem_used_pct: 20, thermal_c: 55,
+        on_battery: false, battery_pct: 100, has_hw_gpu: caps.supports_hw_accel(), ram_mb, cpu_cores: cpus,
+    };
+    VISUAL_GOV.lock().evaluate(&init_t);
+    caps
+}
+/// Settings rows: opacity, blur, text size (tall rows with a control below), then on/off switches, then Preview/Apply/Revert bar, Locale, Visual Profile, and Control Gallery.
 static ACTIVE_THEME: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static SETTINGS_PREVIEW: SpinLock<Option<hkos_kernel::appearance::AppearancePreview>> = SpinLock::new(None);
 use hkos_kernel::theme::BUILTINS;
 fn active_theme() -> (&'static str, hkos_kernel::theme::Colors) {
-    BUILTINS[ACTIVE_THEME.load(Ordering::Relaxed) % BUILTINS.len()]
+    let idx = ACTIVE_THEME.load(Ordering::Relaxed) % BUILTINS.len();
+    (BUILTINS[idx].0, kit::active_colors())
 }
-const SETTINGS_ROWS: usize = 12;
-fn settings_row_h(i: usize) -> i32 { if i < 3 { 58 } else { 40 } }
-fn settings_row_y(y: i32, i: usize) -> i32 { y + 76 + i.min(3) as i32 * 58 + i.saturating_sub(3) as i32 * 40 }
+fn with_preview<R>(f: impl FnOnce(&mut hkos_kernel::appearance::AppearancePreview) -> R) -> R {
+    let mut g = SETTINGS_PREVIEW.lock();
+    let pv = g.get_or_insert_with(|| {
+        let mut s = hkos_kernel::appearance::UserSettings::default_for(session_uid());
+        s.theme = String::from(BUILTINS[ACTIVE_THEME.load(Ordering::Relaxed) % BUILTINS.len()].0);
+        s.appearance = *APPEARANCE.lock();
+        hkos_kernel::appearance::AppearancePreview::new(s)
+    });
+    f(pv)
+}
+struct KernelSettingsStore;
+impl hkos_kernel::appearance::SettingsStore for KernelSettingsStore {
+    fn ensure_dir(&mut self, dir: &str) -> bool {
+        crate::fs::lookup(dir).is_ok() || crate::fs::mkdir_as(dir, 0, 0).is_ok()
+    }
+    fn write_file(&mut self, path: &str, data: &[u8]) -> bool {
+        crate::fs::open_as(path, crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_TRUNC, 0, 0)
+            .and_then(|f| f.write(data))
+            .map(|n| n == data.len())
+            .unwrap_or(false)
+    }
+    fn rename_replace(&mut self, src: &str, dst: &str) -> bool {
+        crate::fs::rename_file_as(src, dst, 0, 0, false).is_ok()
+    }
+    fn remove_file(&mut self, path: &str) -> bool {
+        crate::fs::remove_as(path, 0, 0).is_ok()
+    }
+    fn sync(&mut self) -> bool {
+        if !crate::fs::persist::mounted() { return true; }
+        crate::fs::persist::sync().is_ok()
+    }
+}
+fn apply_user_settings_live(s: &hkos_kernel::appearance::UserSettings) {
+    let idx = hkos_kernel::theme::index_by_name(&s.theme);
+    ACTIVE_THEME.store(idx, Ordering::Relaxed);
+    kit::set_active_colors(s.active_colors());
+    let loc = hkos_kernel::typography::Locale::parse(&s.locale).unwrap_or(hkos_kernel::typography::Locale::En);
+    tx::set_locale(loc);
+    apply_appearance(s.appearance, false);
+}
+fn save_user_settings(s: &hkos_kernel::appearance::UserSettings) -> bool {
+    let mut store = KernelSettingsStore;
+    let path = hkos_kernel::appearance::profile_path(s.uid);
+    let ok_prof = hkos_kernel::appearance::save_profile_atomic(&mut store, &path, s).is_ok();
+    let _ = hkos_kernel::appearance::save_profile_atomic(&mut store, APPEARANCE_FILE, s);
+    let ok = ok_prof;
+    super::widgets::notify(
+        if ok { "Settings saved" } else { "Settings not saved" },
+        if ok { "Theme and appearance profile stored atomically." } else { "Changes apply now but could not be written." },
+    );
+    crate::kprintln!(
+        "HKOS_APPEARANCE_SAVED ok={} schema={} uid={} theme={} opacity={} blur={} text={} animations={} dock={} widgets={} focus={} sounds={} developer={}",
+        ok, s.schema_version, s.uid, s.theme, s.appearance.opacity, s.appearance.blur, s.appearance.text_scale,
+        s.appearance.animations, s.appearance.dock, s.appearance.widgets, s.appearance.focus, s.appearance.sounds, s.appearance.developer
+    );
+    ok
+}
+fn load_user_settings(uid: u32) -> hkos_kernel::appearance::UserSettings {
+    use hkos_kernel::appearance::{parse_profile, profile_path, LoadStatus, UserSettings, SETTINGS_SCHEMA_VERSION};
+    let ppath = profile_path(uid);
+    let raw = crate::fs::read_all(&ppath).ok().or_else(|| crate::fs::read_all(APPEARANCE_FILE).ok());
+    let outcome = match raw {
+        Some(bytes) => parse_profile(&String::from_utf8_lossy(&bytes), uid),
+        None => hkos_kernel::appearance::LoadOutcome { settings: UserSettings::default_for(uid), status: LoadStatus::Defaulted, source_version: SETTINGS_SCHEMA_VERSION },
+    };
+    let mut s = outcome.settings;
+    s.uid = uid;
+    apply_user_settings_live(&s);
+    *SETTINGS_PREVIEW.lock() = Some(hkos_kernel::appearance::AppearancePreview::new(s.clone()));
+    match outcome.status {
+        LoadStatus::RecoveredCorrupt => {
+            crate::kprintln!("HKOS_SETTINGS_RECOVERED uid={} reason=corrupt_or_truncated", uid);
+            super::widgets::notify("Settings recovered", "Corrupt settings file replaced with safe defaults.");
+        }
+        LoadStatus::MigratedLegacy => {
+            crate::kprintln!("HKOS_SETTINGS_MIGRATED uid={} from=v{} to=v{}", uid, outcome.source_version, SETTINGS_SCHEMA_VERSION);
+            let mut store = KernelSettingsStore;
+            let _ = hkos_kernel::appearance::save_profile_atomic(&mut store, &ppath, &s);
+        }
+        _ => {}
+    }
+    s
+}
+fn quick_switch_theme(dir: i32) {
+    let cur = ACTIVE_THEME.load(Ordering::Relaxed);
+    let next = if dir < 0 { (cur + BUILTINS.len() - 1) % BUILTINS.len() } else { (cur + 1) % BUILTINS.len() };
+    let name = BUILTINS[next].0;
+    let updated = with_preview(|pv| {
+        let mut s = pv.active().clone();
+        s.theme = String::from(name);
+        pv.begin_preview(s, crate::time::uptime_ms(), 0);
+        pv.commit()
+    });
+    apply_user_settings_live(&updated);
+    let t = hkos_kernel::theme::Theme::by_name(name);
+    super::widgets::notify("Theme changed", &t.name);
+}
+/// Settings preview action bar: 0 = Preview (10s timed), 1 = Apply & Save, 2 = Revert.
+fn settings_preview_action(action: u8) {
+    let now = crate::time::uptime_ms();
+    match action {
+        0 => {
+            let s = with_preview(|pv| {
+                let cand = pv.active().clone();
+                pv.begin_preview(cand, now, hkos_kernel::appearance::PREVIEW_TIMEOUT_MS)
+            });
+            apply_user_settings_live(&s);
+            super::widgets::notify("Preview started", "Auto-reverts in 10s unless you click Apply.");
+        }
+        1 => {
+            let s = with_preview(|pv| pv.commit());
+            apply_user_settings_live(&s);
+            save_user_settings(&s);
+        }
+        _ => {
+            if let Some(prev) = with_preview(|pv| pv.revert()) {
+                apply_user_settings_live(&prev);
+                super::widgets::notify("Settings reverted", "Restored last saved theme and appearance.");
+            }
+        }
+    }
+}
+fn poll_appearance_preview() -> bool {
+    let now = crate::time::uptime_ms();
+    let reverted = with_preview(|pv| pv.poll_timeout(now));
+    if let Some(prev) = reverted {
+        apply_user_settings_live(&prev);
+        super::widgets::notify("Preview expired", "Reverted to last saved appearance.");
+        return true;
+    }
+    false
+}
+static SPATIAL_OPT_IN: AtomicBool = AtomicBool::new(false);
+const SETTINGS_ROWS: usize = 18;
+fn settings_row_h(i: usize) -> i32 { if i < 3 { 58 } else if i == 12 { 44 } else if i == 13 { 54 } else { 40 } }
+fn settings_row_y(y: i32, i: usize) -> i32 {
+    let mut yy = y + 76;
+    for k in 0..i { yy += if k < 3 { 58 } else if k == 13 { 54 } else { 40 }; }
+    yy
+}
 fn draw_settings(c: &mut Canvas, x: i32, y: i32, w: i32, ih: i32, scroll: i32, row: usize) {
     let (name, palette) = active_theme();
     c.fill(x, y, w, ih, palette.surface);
     let ap = *APPEARANCE.lock();
-    let total_h = settings_row_y(0, SETTINGS_ROWS) + 32;
+    let now = crate::time::uptime_ms();
+    let (pending, unsaved, rem_ms) = with_preview(|pv| (pv.is_pending(), pv.has_unsaved_changes(), pv.remaining_ms(now)));
+    let total_h = settings_row_y(0, SETTINGS_ROWS) + 34;
     let max_scroll = (total_h - ih).max(0);
     let sy_off = scroll.clamp(0, max_scroll);
     let y0 = y - sy_off;
-    tx::draw(c, x + 20, y0 + 14, "Appearance & Themes", Face::Semibold, 22, palette.text);
+    let ipal = super::gallery::GalleryHost::icon_palette(palette);
+    super::brand::draw_icon(c, super::brand::IconId::Settings, 20, x + 20, y0 + 16, &ipal);
+    tx::draw(c, x + 46, y0 + 14, "Appearance & Themes", Face::Semibold, 22, palette.text);
+    if let Some(ms) = rem_ms {
+        let badge = format!("Preview: {}s (Enter: Apply / Esc: Revert)", ms.div_ceil(1000));
+        let bw = tx::measure(&badge, Face::Semibold, 12) + 16;
+        c.fill_rounded(x + w - bw - 20, y0 + 16, bw, 22, [8; 4], palette.warning, 230);
+        tx::draw_center(c, x + w - bw / 2 - 20, y0 + 19, bw - 8, &badge, Face::Semibold, 12, hkos_kernel::theme::Colors::on_color(palette.warning));
+    } else if unsaved {
+        let badge = "Unsaved preview";
+        let bw = tx::measure(badge, Face::Semibold, 12) + 16;
+        c.fill_rounded(x + w - bw - 20, y0 + 16, bw, 22, [8; 4], palette.accent, 220);
+        tx::draw_center(c, x + w - bw / 2 - 20, y0 + 19, bw - 8, badge, Face::Semibold, 12, palette.on_accent());
+    }
     tx::draw_fit(c, x + 20, y0 + 46, "Glass, theme, text, taskbar, widgets, effects and sound. Scroll with mouse wheel.", Face::Regular, 12, palette.text2, w - 48);
-    let labels = ["Window opacity", "Background blur", "Text size", "Animations", "Floating dock taskbar", "Desktop widgets", "Kinetic Focus (dim background windows)", "System sounds", "Developer mode (open terminal at sign-in)", "Hardware clock keeps local time (Windows dual-boot)", "Time zone", "Color theme"];
+    let labels = ["Window opacity", "Background blur", "Text size", "Animations", "Floating dock taskbar", "Desktop widgets", "Kinetic Focus (dim background windows)", "System sounds", "Developer mode (open terminal at sign-in)", "Hardware clock keeps local time (Windows dual-boot)", "Time zone", "Color theme", "Profile actions", "Language / Locale", "Visual profile", "Control Gallery", "Accessibility", "Spatial desktop (M08 Experimental)"];
     let on = [ap.animations, ap.dock, ap.widgets, ap.focus, ap.sounds, ap.developer];
     for i in 0..SETTINGS_ROWS {
         let ry = settings_row_y(y0, i);
         if ry + settings_row_h(i) < y || ry > y + ih { continue; }
         let st = if i == row { kit::State::Focused } else { kit::State::Normal };
         if i == row { c.fill_rounded(x + 10, ry - 6, w - 26, settings_row_h(i) - 4, [10; 4], palette.accent, 22); }
+        if i == 17 {
+            let exp_on = SPATIAL_OPT_IN.load(Ordering::Relaxed);
+            tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, palette.text, w - 180);
+            let lbl = if exp_on { "Opt-In ON" } else { "OFF (Classic)" };
+            let lw = tx::measure(lbl, Face::Semibold, 12);
+            tx::draw(c, x + w - 80 - lw, ry + 6, lbl, Face::Semibold, 12, if exp_on { palette.warning } else { palette.text2 });
+            kit::themed_switch(c, palette, x + w - 28 - 44, ry, exp_on, st);
+            continue;
+        }
+        if i == 16 {
+            kit::themed_button(c, palette, x + 22, ry, w - 50, 28, "Open Accessibility & Adaptive UI (F8)", st);
+            continue;
+        }
+        if i == 15 {
+            kit::themed_button(c, palette, x + 22, ry, w - 50, 28, "Open Live Control Gallery (F7)", st);
+            continue;
+        }
+        if i == 14 {
+            let (cfg, act) = { let g = VISUAL_GOV.lock(); (g.configured(), g.active_tier()) };
+            let backend = *COMPOSITOR_BACKEND_NAME.lock();
+            let v = if cfg == hkos_kernel::ecosystem::VisualProfile::Adaptive {
+                format!("Adaptive -> {} ({})", visual_profile_label(act), backend)
+            } else {
+                format!("{} ({})", visual_profile_label(cfg), backend)
+            };
+            tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, palette.text, w - 260);
+            let vw = tx::measure(&v, Face::Semibold, 13); tx::draw(c, x + w - 28 - vw, ry + 5, &v, Face::Semibold, 13, palette.accent);
+            continue;
+        }
+        if i == 13 {
+            let loc = tx::locale();
+            let v = format!("{} ({}{})", loc.display_name(), loc.code().to_ascii_uppercase(), if loc.is_rtl() { "-RTL" } else { "" });
+            tx::draw_fit(c, x + 22, ry + 2, labels[i], Face::Regular, 14, palette.text, w - 230);
+            let vw = tx::measure(&v, Face::Semibold, 13); tx::draw(c, x + w - 28 - vw, ry + 3, &v, Face::Semibold, 13, palette.accent);
+            let sample = format!(
+                "{} \u{2022} {} \u{2022} {}",
+                hkos_kernel::typography::tr(loc, hkos_kernel::typography::StrKey::Appearance),
+                hkos_kernel::typography::tr(loc, hkos_kernel::typography::StrKey::QuickSettings),
+                hkos_kernel::typography::tr(loc, hkos_kernel::typography::StrKey::Notifications),
+            );
+            tx::draw_bidi(c, x + 22, ry + 26, w - 50, &sample, Face::Regular, 12, palette.text2, loc.dir());
+            continue;
+        }
+        if i == 12 {
+            let (bx, bw) = (x + 22, (w - 50 - 16) / 3);
+            let p_label = match rem_ms { Some(ms) => format!("Preview ({}s)", ms.div_ceil(1000)), None => String::from("Preview 10s") };
+            kit::themed_button(c, palette, bx, ry, bw, 28, &p_label, if rem_ms.is_some() { kit::State::Selected } else { st });
+            kit::themed_button(c, palette, bx + bw + 8, ry, bw, 28, "Apply & Save", if unsaved || pending { kit::State::Selected } else { st });
+            kit::themed_button(c, palette, bx + (bw + 8) * 2, ry, bw, 28, "Revert", if unsaved || pending { st } else { kit::State::Disabled });
+            continue;
+        }
         if i == 11 {
             let tname = name;
             tx::draw_fit(c, x + 22, ry + 4, labels[i], Face::Regular, 14, palette.text, w - 180);
@@ -2905,24 +3621,70 @@ fn draw_settings(c: &mut Canvas, x: i32, y: i32, w: i32, ih: i32, scroll: i32, r
             _ => { let n = hkos_kernel::appearance::SCALES.len() as i32; let seg = sw / n; for (k, sc) in hkos_kernel::appearance::SCALES.iter().enumerate() { let on = *sc == ap.text_scale; kit::themed_button(c, palette, sx + k as i32 * seg + 2, sy - 12, seg - 4, 24, &format!("{}%", sc), if on { kit::State::Selected } else { kit::State::Normal }); } }
         }
     }
-    tx::draw_fit(c, x + 20, settings_row_y(y0, SETTINGS_ROWS) + 4, "Up/Down: choose  \u{2022}  Left/Right: change  \u{2022}  Wheel: scroll", Face::Regular, 12, palette.text2, w - 48);
+    tx::draw_fit(c, x + 20, settings_row_y(y0, SETTINGS_ROWS) + 6, "Up/Down: choose  \u{2022}  Left/Right: change  \u{2022}  P: Preview 10s  \u{2022}  A: Apply  \u{2022}  R/Esc: Revert", Face::Regular, 12, palette.text2, w - 48);
     if max_scroll > 0 {
         let track_h = (ih - 16).max(20);
         let thumb_h = (track_h * ih / total_h).clamp(24, track_h);
         let thumb_y = y + 8 + (track_h - thumb_h) * sy_off / max_scroll;
-        c.fill_rounded(x + w - 10, y + 8, 5, track_h, [3; 4], 0xFFFFFF, 28);
-        c.fill_rounded(x + w - 10, thumb_y, 5, thumb_h, [3; 4], palette.accent, 180);
+        c.fill_rounded(x + w - 10, y + 8, 5, track_h, [3; 4], palette.control_bg(), 180);
+        c.fill_rounded(x + w - 10, thumb_y, 5, thumb_h, [3; 4], palette.accent, 200);
     }
 }
 /// Change setting `row` one step (dir = -1 / +1) or set it from a click fraction 0..=1000.
+/// Edits stage live into `SETTINGS_PREVIEW` so the user can Apply & Save or Revert (or arm a 10s Preview).
 fn adjust_setting(row: usize, dir: i32, click: Option<i32>) {
     use hkos_kernel::appearance::{SCALES, OPACITY, BLUR};
+    if row == 17 {
+        let next = !SPATIAL_OPT_IN.load(Ordering::Relaxed);
+        SPATIAL_OPT_IN.store(next, Ordering::Relaxed);
+        crate::kprintln!("HKOS_EXPERIMENTAL_SPATIAL opt_in={}", next);
+        super::widgets::notify("M08 Experimental", if next { "Spatial desktop opt-in enabled (classic desktop preserved)." } else { "Returned to classic desktop." });
+        return;
+    }
+    if row >= 15 { return; }
+    if row == 14 {
+        use hkos_kernel::ecosystem::VisualProfile::{self, *};
+        const ALL: [VisualProfile; 6] = [Adaptive, UltraLegacy, Classic, Balanced, Premium, Cinematic];
+        let mut g = VISUAL_GOV.lock();
+        let cur = ALL.iter().position(|&p| p == g.configured()).unwrap_or(0);
+        let next = ALL[if dir < 0 { (cur + ALL.len() - 1) % ALL.len() } else { (cur + 1) % ALL.len() }];
+        g.set_profile(next);
+        let act = g.active_tier();
+        drop(g);
+        crate::kprintln!("HKOS_VISUAL_PROFILE configured={:?} active={:?}", next, act);
+        super::widgets::notify("Visual profile", visual_profile_label(next));
+        return;
+    }
+    if row == 13 {
+        let all = hkos_kernel::typography::Locale::ALL;
+        let cur = all.iter().position(|&l| l == tx::locale()).unwrap_or(0);
+        let next = all[if dir < 0 { (cur + all.len() - 1) % all.len() } else { (cur + 1) % all.len() }];
+        let staged = with_preview(|pv| {
+            let mut s = pv.active().clone();
+            s.locale = String::from(next.code());
+            pv.begin_preview(s, crate::time::uptime_ms(), 0)
+        });
+        apply_user_settings_live(&staged);
+        crate::kprintln!("HKOS_LOCALE_CHANGED locale={} rtl={}", next.code(), next.is_rtl());
+        super::widgets::notify("Language changed", next.display_name());
+        return;
+    }
+    if row == 12 {
+        settings_preview_action(if dir < 0 { 0 } else if dir > 0 { 1 } else { 2 });
+        return;
+    }
     if row == 11 {
         let cur = ACTIVE_THEME.load(Ordering::Relaxed);
         let next = if dir < 0 { (cur + BUILTINS.len() - 1) % BUILTINS.len() } else { (cur + 1) % BUILTINS.len() };
-        ACTIVE_THEME.store(next, Ordering::Relaxed);
-        let t = hkos_kernel::theme::Theme::by_name(BUILTINS[next].0);
-        super::widgets::notify("Theme changed", &t.name);
+        let name = BUILTINS[next].0;
+        let staged = with_preview(|pv| {
+            let mut s = pv.active().clone();
+            s.theme = String::from(name);
+            pv.begin_preview(s, crate::time::uptime_ms(), 0)
+        });
+        apply_user_settings_live(&staged);
+        let t = hkos_kernel::theme::Theme::by_name(name);
+        super::widgets::notify("Theme preview", &t.name);
         return;
     }
     if row >= 9 {
@@ -2945,7 +3707,12 @@ fn adjust_setting(row: usize, dir: i32, click: Option<i32>) {
         7 => if flip { a.sounds = !a.sounds },
         _ => if flip { a.developer = !a.developer },
     }
-    apply_appearance(a, true);
+    let staged = with_preview(|pv| {
+        let mut s = pv.active().clone();
+        s.appearance = a.clamp();
+        pv.begin_preview(s, crate::time::uptime_ms(), 0)
+    });
+    apply_user_settings_live(&staged);
 }
 fn apply_appearance(a: hkos_kernel::appearance::Appearance, save: bool) {
     let a = a.clamp();
@@ -2955,10 +3722,14 @@ fn apply_appearance(a: hkos_kernel::appearance::Appearance, save: bool) {
     let dpi = fb::size().map(|(_, h)| if h >= 2000 { 200 } else if h >= 1400 { 150 } else { 100 }).unwrap_or(100);
     tx::set_scale(dpi * a.text_scale as u32 / 100);
     if save {
-        if crate::fs::lookup("/home/.hkos").is_err() { let _ = crate::fs::mkdir_as("/home/.hkos", 0, 0); }
-        let r = crate::fs::open_as(APPEARANCE_FILE, crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_TRUNC, 0, 0).and_then(|f| f.write(a.format().as_bytes()));
-        super::widgets::notify(if r.is_ok() { "Settings saved" } else { "Settings not saved" }, if r.is_ok() { "Appearance changes are stored on this computer." } else { "Changes apply now but could not be written." });
-        crate::kprintln!("HKOS_APPEARANCE_SAVED ok={} opacity={} blur={} text={} animations={} dock={} widgets={} focus={} sounds={} developer={}", r.is_ok(), a.opacity, a.blur, a.text_scale, a.animations, a.dock, a.widgets, a.focus, a.sounds, a.developer);
+        let committed = with_preview(|pv| {
+            let mut s = pv.active().clone();
+            s.uid = session_uid();
+            s.appearance = a;
+            pv.begin_preview(s, crate::time::uptime_ms(), 0);
+            pv.commit()
+        });
+        save_user_settings(&committed);
     }
 }
 
@@ -2974,18 +3745,18 @@ impl Desktop {
         c.reset_clip(); draw_cursor(c, x, y);
     }
     /// Pointer-only frame: put back the saved background, draw the pointer at its new place,
-    /// and copy just the old and new pointer rectangles to the screen.
-    fn move_cursor(&mut self) {
-        let (ox, oy) = self.cursor_at; if (ox, oy) == (self.mx, self.my) { return; }
+    /// and copy only the coalesced `DamageList` cursor rectangles to the screen.
+    fn move_cursor(&mut self) -> bool {
+        let (ox, oy) = self.cursor_at; if (ox, oy) == (self.mx, self.my) { return false; }
         { let c = &mut self.canvas;
           for r in 0..CUR_H { for k in 0..CUR_W { let (px, py) = (ox + k as i32, oy + r as i32);
             if px >= 0 && py >= 0 && (px as usize) < c.w && (py as usize) < c.h { c.buf[py as usize * c.w + px as usize] = self.cursor_under[r * CUR_W + k]; } } } }
         self.place_cursor();
         let (nx, ny) = self.cursor_at;
-        match hkos_kernel::damage::union_if_overlap((ox, oy, CUR_W as i32, CUR_H as i32), (nx, ny, CUR_W as i32, CUR_H as i32)) {
-            Some(u) => fb::present_rect(&self.canvas, u),
-            None => { fb::present_rect(&self.canvas, (ox, oy, CUR_W as i32, CUR_H as i32)); fb::present_rect(&self.canvas, (nx, ny, CUR_W as i32, CUR_H as i32)); }
-        }
+        self.damage.add((ox, oy, CUR_W as i32, CUR_H as i32), self.w, self.h);
+        self.damage.add((nx, ny, CUR_W as i32, CUR_H as i32), self.w, self.h);
+        fb::present_damage(&self.canvas, &mut self.damage);
+        true
     }
 }
 fn draw_cursor(c: &mut Canvas, x: i32, y: i32) {
@@ -3011,11 +3782,15 @@ extern "C" fn desktop_thread(_: u64) {
     if d.login.is_some() { crate::kprintln!("HKOS_LOGIN_READY"); }
     let mut login_ready_reported = d.login.is_some();
     let mut next_animation=0u64;
-    let mut last_blink = 0u64; let mut last_sec = 0u64; let mut was_animating = false; let mut packages_gen = 0;
+    let mut last_blink = 0u64; let mut last_widget_ms = crate::time::uptime_ms(); let mut last_pointer_ms = 0u64; let mut was_animating = false; let mut packages_gen = 0;
     #[cfg(feature = "gfx-perf-test")]
     let (mut full_frames, mut pointer_frames, mut hover_changes, mut metric_second) = (0u64, 0u64, 0u64, 0u64);
     loop {
         d.display_tick();
+        if poll_appearance_preview() { d.dirty = true; }
+        d.anim_clock.set_reduced_motion(Desktop::reduced());
+        let _ = d.anim_clock.tick(crate::time::uptime_ms());
+        if !d.notif_center.tick_toasts(crate::time::uptime_ms()).is_empty() { d.dirty = true; }
         loop {
             d.display_tick();
             let ev = EVENTS.lock().pop_front();
@@ -3050,7 +3825,13 @@ extern "C" fn desktop_thread(_: u64) {
         let wg = crate::win_user::GENERATION.load(Ordering::Relaxed); if wg != d.win32_gen { d.win32_gen = wg; d.dirty = true; }
         let wlg = crate::wayland_srv::GENERATION.load(Ordering::Relaxed); if wlg != d.wayland_gen { d.wayland_gen = wlg; d.dirty = true; }
         let gen = crate::console::GENERATION.load(Ordering::Relaxed);
-        if gen != d.console_gen { d.console_gen = gen; *TERM_SELECTION.lock() = None; if d.full_due == 0 { d.full_due = crate::time::uptime_ms() + 33; } }
+        if gen != d.console_gen {
+            d.console_gen = gen;
+            *TERM_SELECTION.lock() = None;
+            if d.windows.iter().any(|w| matches!(w.kind, Kind::Terminal)) && d.full_due == 0 {
+                d.full_due = crate::time::uptime_ms() + 33;
+            }
+        }
         let t = crate::drivers::rtc::local_now();
         let clock = format!("{:02}:{:02}", t.hour, t.minute);
         if clock != d.clock { d.clock = clock; d.dirty = true; }
@@ -3062,19 +3843,67 @@ extern "C" fn desktop_thread(_: u64) {
             next_animation=clock.saturating_add(if d.frame_pressure>=8 {50}else{16});
         } else if !anim && was_animating {d.dirty=true}
         was_animating=anim;
-        // Idle desktop: nothing redraws unless something changed; live widgets refresh every 2 s.
-        let sec = crate::time::uptime_ms() / 2000; if sec != last_sec { last_sec = sec; let tm = d.windows.iter().any(|w| matches!(w.kind, Kind::TaskMgr { .. })); if tm { tm_sample(); } if d.login.is_none() && (appearance().widgets || tm) { d.dirty = true; } }
+        // Idle desktop: widgets refresh on a paced interval measured AFTER full frames,
+        // and defer while active pointer motion is on the cursor-only fast-path.
+        let widget_interval = if d.frame_pressure >= 4 || !d.caps.supports_hw_accel() { 5000 } else { 2000 };
+        let pointer_active = clock.saturating_sub(last_pointer_ms) < 1500;
+        if clock.saturating_sub(last_widget_ms) >= widget_interval && !pointer_active {
+            last_widget_ms = clock;
+            let tm = d.windows.iter().any(|w| matches!(w.kind, Kind::TaskMgr { .. }));
+            if tm { tm_sample(); }
+            if d.login.is_none() && (appearance().widgets || tm) { d.dirty = true; }
+        }
         let blink = crate::time::uptime_ms() / 500;
-        if blink != last_blink { last_blink = blink; if (d.smart_hub_open && d.hub_focus==0 && !d.smart_hub_query.is_empty() && !Desktop::reduced()) || d.display.is_some() || d.login.is_some() || d.focused().is_some_and(|w| matches!(w.kind, Kind::Terminal)) { d.dirty = true; } }
+        if blink != last_blink { last_blink = blink; let pv_timer = with_preview(|pv| pv.remaining_ms(crate::time::uptime_ms()).is_some()); if pv_timer || (d.smart_hub_open && d.hub_focus==0 && !d.smart_hub_query.is_empty() && !Desktop::reduced()) || d.display.is_some() || d.login.is_some() || d.focused().is_some_and(|w| matches!(w.kind, Kind::Terminal)) { d.dirty = true; } }
         if d.installer.as_ref().is_some_and(|w| w.scanning) { if let Some(v) = SCAN_RESULT.lock().take() { let w = d.installer.as_mut().unwrap(); w.disks = v; w.esp_sectors = *SCAN_ESP.lock(); w.bios_sectors = if *SCAN_BIOS.lock() { Some(hkos_kernel::installer::BIOS_BOOT_SECTORS) } else { None }; w.scanning = false; d.dirty = true; } }
         if let Some((p, pct, done, err)) = INSTALL_STATE.lock().take() { if let Some(w) = d.installer.as_mut() { w.progress = p; if pct > 0 || !done { w.pct = pct; } if done { w.running = false; w.note = err; } d.dirty = true; } }
         let now = crate::time::uptime_ms();
         if d.full_due != 0 && now >= d.full_due { d.dirty = true; }
+        let cursor_moved = d.cursor_at != (d.mx, d.my);
+        let fkind = hkos_kernel::damage::FramePacer::classify_frame(d.dirty, d.damage.is_empty(), cursor_moved);
         #[cfg(feature = "gfx-perf-test")]
-        { if d.dirty { full_frames += 1; } else if d.cursor_at != (d.mx, d.my) { pointer_frames += 1; } }
-        if d.dirty { d.dirty = false; d.full_due = 0; d.draw();
-            d.frame_pressure=hkos_kernel::smart_hub::frame_pressure(d.frame_pressure,crate::time::uptime_ms().saturating_sub(now));
-        } else { d.move_cursor(); }
+        { match fkind { hkos_kernel::damage::FrameKind::FullRepaint => full_frames += 1, hkos_kernel::damage::FrameKind::CursorOnly => pointer_frames += 1, _ => {} } }
+        match fkind {
+            hkos_kernel::damage::FrameKind::FullRepaint => {
+                let _ = d.pacer.try_enqueue();
+                d.dirty = false; d.full_due = 0; d.damage.clear();
+                d.draw();
+                let end = crate::time::uptime_ms();
+                let dur = end.saturating_sub(now);
+                d.frame_pressure = hkos_kernel::smart_hub::frame_pressure(d.frame_pressure, dur);
+                d.pacer.record_present(end, hkos_kernel::damage::FrameKind::FullRepaint);
+                last_widget_ms = end;
+                let st = crate::mm::frame::stats();
+                let ram_mb = (st.total as u64 * 4) / 1024;
+                let cpus = crate::arch::percpu::ONLINE.load(Ordering::Relaxed).max(1) as u8;
+                let tel = hkos_kernel::ecosystem::VisualPressureTelemetry {
+                    frame_time_ms: dur.min(u16::MAX as u64) as u16,
+                    frame_budget_ms: FRAME_MS as u16,
+                    gpu_mem_used_pct: 25,
+                    thermal_c: 55,
+                    on_battery: false,
+                    battery_pct: 100,
+                    has_hw_gpu: d.caps.supports_hw_accel(),
+                    ram_mb,
+                    cpu_cores: cpus,
+                };
+                VISUAL_GOV.lock().evaluate(&tel);
+            }
+            hkos_kernel::damage::FrameKind::PartialDamage => {
+                let _ = d.pacer.try_enqueue();
+                fb::present_damage(&d.canvas, &mut d.damage);
+                d.pacer.record_present(crate::time::uptime_ms(), hkos_kernel::damage::FrameKind::PartialDamage);
+            }
+            hkos_kernel::damage::FrameKind::CursorOnly => {
+                let _ = d.pacer.try_enqueue();
+                if d.move_cursor() {
+                    let end = crate::time::uptime_ms();
+                    last_pointer_ms = end;
+                    d.pacer.record_present(end, hkos_kernel::damage::FrameKind::CursorOnly);
+                }
+            }
+            hkos_kernel::damage::FrameKind::Idle => {}
+        }
         if !login_ready_reported && d.login.is_some() {
             login_ready_reported = true;
             crate::kprintln!("HKOS_LOGIN_READY");
@@ -3262,7 +4091,7 @@ impl Desktop {
         if goal.is_empty() { if let Some(o) = self.overview.as_mut() { o.note = "Type what you want to work on first, e.g. \"write my report\".".into(); } return; }
         let mut all: Vec<Window> = Vec::new();
         for d in 0..WS { if d == self.desks.cur { all.append(&mut self.windows); } else { all.append(&mut self.desks.stash[d]); } }
-        let tags: Vec<(ws::Group, &str)> = all.iter().map(|w| (match w.kind { Kind::Terminal => ws::Group::Dev, Kind::Files { .. } | Kind::ThisPc { .. } | Kind::Text { .. } => ws::Group::Files, Kind::SysInfo | Kind::Settings { .. } | Kind::Installer | Kind::Updates { .. } | Kind::Network { .. } | Kind::TaskMgr { .. } | Kind::Programs | Kind::SupportUs | Kind::SoftwareHome | Kind::MediaPlayer => ws::Group::System, Kind::Win32 { .. } | Kind::Wayland { .. } => ws::Group::Files }, w.title.as_str())).collect();
+        let tags: Vec<(ws::Group, &str)> = all.iter().map(|w| (match w.kind { Kind::Terminal => ws::Group::Dev, Kind::Files { .. } | Kind::ThisPc { .. } | Kind::Text { .. } => ws::Group::Files, Kind::SysInfo | Kind::Settings { .. } | Kind::ControlGallery | Kind::Accessibility | Kind::SmartExplorer | Kind::Installer | Kind::Updates { .. } | Kind::Network { .. } | Kind::TaskMgr { .. } | Kind::Programs | Kind::SupportUs | Kind::SoftwareHome | Kind::MediaPlayer => ws::Group::System, Kind::Win32 { .. } | Kind::Wayland { .. } => ws::Group::Files }, w.title.as_str())).collect();
         let (dest, names) = ws::plan(&goal, &tags);
         let mut sets: [Vec<Window>; WS] = Default::default();
         for (w, d) in all.into_iter().zip(dest) { sets[d].push(w); }
@@ -3348,39 +4177,40 @@ fn net_row_y(y: i32, i: usize) -> i32 { y + 156 + i as i32 * NET_ROW_H + if i >=
 /// My Network: live status on top, then the editable IPv4 / IPv6 address, gateway and DNS settings.
 fn draw_network(c: &mut Canvas, x: i32, y: i32, w: i32, f: &hkos_kernel::netcfg::Form) {
     use hkos_kernel::netcfg::{is_text, FIELDS, F_MODE4, F_MODE6, F_SAVE, LABELS};
-    tx::draw(c, x + 20, y + 12, "My Network", Face::Semibold, 22, KG_TEXT);
+    let (_, pal) = active_theme();
+    tx::draw(c, x + 20, y + 12, "My Network", Face::Semibold, 22, pal.text);
     let info = crate::net::info();
     let mut ly = y + 44;
-    for l in info.lines().take(4) { tx::draw_fit(c, x + 20, ly, l.trim(), Face::Regular, 12, KG_MUTED, w - 40); ly += 16; }
-    tx::draw_fit(c, x + 20, ly, &crate::net::dns_status(), Face::Regular, 12, KG_MUTED, w - 40);
-    tx::draw_fit(c, x + 20, ly + 16, &crate::net::lease_status(), Face::Regular, 12, KG_MUTED, w - 40);
+    for l in info.lines().take(4) { tx::draw_fit(c, x + 20, ly, l.trim(), Face::Regular, 12, pal.text2, w - 40); ly += 16; }
+    tx::draw_fit(c, x + 20, ly, &crate::net::dns_status(), Face::Regular, 12, pal.text2, w - 40);
+    tx::draw_fit(c, x + 20, ly + 16, &crate::net::lease_status(), Face::Regular, 12, pal.text2, w - 40);
     let (lw, fx) = (220.min(w / 3), x + 20 + 220.min(w / 3) + 10); let fw = (x + w - 20 - fx).max(60);
     for i in 0..FIELDS {
         let ry = net_row_y(y, i); let on = f.enabled(i); let sel = i == f.sel;
-        if i == F_MODE4 || i == F_MODE6 { tx::draw(c, x + 20, ry - 16, if i == F_MODE4 { "IPv4" } else { "IPv6" }, Face::Semibold, 13, KG_CYAN); }
-        if sel { c.fill_rounded(x + 10, ry - 4, w - 20, NET_ROW_H - 4, [10; 4], KG_CYAN, 22); }
+        if i == F_MODE4 || i == F_MODE6 { tx::draw(c, x + 20, ry - 16, if i == F_MODE4 { "IPv4" } else { "IPv6" }, Face::Semibold, 13, pal.accent); }
+        if sel { c.fill_rounded(x + 10, ry - 4, w - 20, NET_ROW_H - 4, [10; 4], pal.accent, 22); }
         let st = if sel { kit::State::Focused } else { kit::State::Normal };
-        if i == F_SAVE { kit::button(c, x + 20, ry, 200.min(w - 40), 28, LABELS[i], if sel { kit::State::Selected } else { kit::State::Normal }); continue; }
-        tx::draw_fit(c, x + 22, ry + 6, LABELS[i], Face::Regular, 14, if on { KG_TEXT } else { KG_MUTED }, lw);
+        if i == F_SAVE { kit::themed_button(c, pal, x + 20, ry, 200.min(w - 40), 28, LABELS[i], if sel { kit::State::Selected } else { kit::State::Normal }); continue; }
+        tx::draw_fit(c, x + 22, ry + 6, LABELS[i], Face::Regular, 14, if on { pal.text } else { pal.text2 }, lw);
         if !is_text(i) {
             let fixed = if i == F_MODE4 { f.v4_static } else { f.v6_static };
-            kit::switch(c, fx, ry + 2, fixed, st);
-            tx::draw_fit(c, fx + 56, ry + 6, if fixed { "Fixed (manual)" } else if i == F_MODE4 { "Automatic (DHCP)" } else { "Automatic (SLAAC)" }, Face::Regular, 14, KG_TEXT, fw - 56);
+            kit::themed_switch(c, pal, fx, ry + 2, fixed, st);
+            tx::draw_fit(c, fx + 56, ry + 6, if fixed { "Fixed (manual)" } else if i == F_MODE4 { "Automatic (DHCP)" } else { "Automatic (SLAAC)" }, Face::Regular, 14, pal.text, fw - 56);
             continue;
         }
-        c.fill_rounded(fx, ry, fw, 28, [8; 4], 0x0A1224, if on { 170 } else { 70 });
-        c.stroke_rounded(fx, ry, fw, 28, 8, 1, if sel { KG_CYAN } else { 0x2A3A5C }, 230);
+        c.fill_rounded(fx, ry, fw, 28, [8; 4], pal.control_bg(), if on { 235 } else { 110 });
+        c.stroke_rounded(fx, ry, fw, 28, 8, 1, if sel { pal.focus_ring() } else { pal.border(false) }, 235);
         let t = &f.text[i];
         let hint = match i { 1 => "192.168.1.20/24", 2 => "192.168.1.1", 3 => "automatic, or 1.1.1.1, 9.9.9.9", 5 => "2001:db8::20/64", 6 => "fe80::1 (empty = router advertised)", _ => "automatic, or 2606:4700:4700::1111" };
-        if !on { tx::draw_fit(c, fx + 10, ry + 6, "set automatically", Face::Regular, 13, KG_MUTED, fw - 20); }
-        else if t.is_empty() { tx::draw_fit(c, fx + 10, ry + 6, hint, Face::Regular, 13, KG_MUTED, fw - 20); }
-        else { let shown = tx::fit(t, Face::Mono, 13, fw - 24); tx::draw(c, fx + 10, ry + 6, &shown, Face::Mono, 13, KG_TEXT); }
-        if sel && on && (crate::time::uptime_ms() / 500) % 2 == 0 { let cw = if t.is_empty() { 0 } else { tx::measure(&tx::fit(t, Face::Mono, 13, fw - 24), Face::Mono, 13) }; c.fill(fx + 11 + cw, ry + 6, 2, 16, KG_CYAN); }
+        if !on { tx::draw_fit(c, fx + 10, ry + 6, "set automatically", Face::Regular, 13, pal.text2, fw - 20); }
+        else if t.is_empty() { tx::draw_fit(c, fx + 10, ry + 6, hint, Face::Regular, 13, pal.text2, fw - 20); }
+        else { let shown = tx::fit(t, Face::Mono, 13, fw - 24); tx::draw(c, fx + 10, ry + 6, &shown, Face::Mono, 13, pal.text); }
+        if sel && on && (crate::time::uptime_ms() / 500) % 2 == 0 { let cw = if t.is_empty() { 0 } else { tx::measure(&tx::fit(t, Face::Mono, 13, fw - 24), Face::Mono, 13) }; c.fill(fx + 11 + cw, ry + 6, 2, 16, pal.accent); }
     }
     let my = net_row_y(y, F_SAVE) + 40;
-    if !f.message.is_empty() { tx::draw_fit(c, x + 20, my, &f.message, Face::Regular, 13, if f.error { kit::AMBER } else { kit::GREEN }, w - 40); }
-    tx::draw_fit(c, x + 20, my + 22, "Up/Down/Tab: choose  \u{2022}  Space: switch  \u{2022}  type addresses  \u{2022}  Esc: undo edits  \u{2022}  Enter on Save", Face::Regular, 12, KG_MUTED, w - 40);
-    tx::draw_fit(c, x + 20, my + 40, "Diagnose in Terminal: netdiag, ipconfig /all, nslookup, tracert, Test-NetConnection", Face::Regular, 12, KG_MUTED, w - 40);
+    if !f.message.is_empty() { tx::draw_fit(c, x + 20, my, &f.message, Face::Regular, 13, if f.error { pal.warning } else { pal.success }, w - 40); }
+    tx::draw_fit(c, x + 20, my + 22, "Up/Down/Tab: choose  \u{2022}  Space: switch  \u{2022}  type addresses  \u{2022}  Esc: undo edits  \u{2022}  Enter on Save", Face::Regular, 12, pal.text2, w - 40);
+    tx::draw_fit(c, x + 20, my + 40, "Diagnose in Terminal: netdiag, ipconfig /all, nslookup, tracert, Test-NetConnection", Face::Regular, 12, pal.text2, w - 40);
 }
 fn network_save(f: &mut hkos_kernel::netcfg::Form) {
     match f.to_settings() {
@@ -3450,17 +4280,18 @@ fn tm_process_first(rows: &[hkos_kernel::taskmgr::Row], selected: u64, content_h
 }
 fn draw_taskmgr(c: &mut Canvas, ix: i32, iy: i32, iw: i32, ih: i32, selected: u64) {
     use hkos_kernel::taskmgr::pct_text;
+    let (_, pal) = active_theme();
     let (rows, busy, msg) = { let s = TM.lock(); (s.rows.clone(), s.busy, s.msg.clone()) };
     let st = crate::mm::frame::stats();
     let (used, total) = ((st.total - st.free) * 4096, st.total * 4096);
-    tx::draw(c, ix + 16, iy + 10, &format!("CPU {}   Memory {} of {} MiB   {} processes", pct_text(busy), used >> 20, total >> 20, rows.len()), Face::Semibold, 14, KG_TEXT);
-    let bw = iw - 32; c.fill_rounded(ix + 16, iy + 34, bw, 8, [4; 4], 0xFFFFFF, 24);
-    let pm = if total > 0 { (used * 1000 / total) as i32 } else { 0 }; c.fill_rounded(ix + 16, iy + 34, (bw * pm / 1000).max(2), 8, [4; 4], KG_CYAN, 255);
+    tx::draw(c, ix + 16, iy + 10, &format!("CPU {}   Memory {} of {} MiB   {} processes", pct_text(busy), used >> 20, total >> 20, rows.len()), Face::Semibold, 14, pal.text);
+    let bw = iw - 32; c.fill_rounded(ix + 16, iy + 34, bw, 8, [4; 4], pal.control_bg(), 210);
+    let pm = if total > 0 { (used * 1000 / total) as i32 } else { 0 }; c.fill_rounded(ix + 16, iy + 34, (bw * pm / 1000).max(2), 8, [4; 4], pal.accent, 255);
     let gs = crate::drivers::virtio_gpu::stats();
-    tx::draw_fit(c, ix + 208, iy + 47, &format!("GPU: {} | {} presents | {} KiB", crate::drivers::display::backend_name(), gs.frames, gs.bytes / 1024), Face::Semibold, 12, KG_TEXT, (iw - 224).max(0));
+    tx::draw_fit(c, ix + 208, iy + 47, &format!("GPU: {} | {} presents | {} KiB", crate::drivers::display::backend_name(), gs.frames, gs.bytes / 1024), Face::Semibold, 12, pal.text, (iw - 224).max(0));
     tm_tabs(c, ix, iy, false);
     let cols = [(ix + 16, "Job / state / name"), (ix + iw - 330, "PID"), (ix + iw - 250, "CPU"), (ix + iw - 160, "Memory"), (ix + iw - 70, "Threads")];
-    for (x, h) in cols { tx::draw(c, x, iy + TM_TOP - 22, h, Face::Semibold, 12, KG_TEXT); }
+    for (x, h) in cols { tx::draw(c, x, iy + TM_TOP - 22, h, Face::Semibold, 12, pal.text); }
     // Aggregate only visible, authorized group members. Keep process rows and
     // their existing individual termination semantics unchanged.
     let caller = crate::process::SESSION_UID.load(Ordering::Relaxed);
@@ -3485,7 +4316,7 @@ fn draw_taskmgr(c: &mut Canvas, ix: i32, iy: i32, iw: i32, ih: i32, selected: u6
     let first = tm_process_first(&rows, selected, ih);
     for (i, r) in rows.iter().enumerate().skip(first) {
         let y = iy + TM_TOP + (i - first) as i32 * TM_ROW; if y + TM_ROW > iy + ih - TM_FOOT { break; }
-        if r.pid == selected { c.fill_rounded(ix + 8, y, iw - 16, TM_ROW - 2, [6; 4], KG_CYAN, 40); }
+        if r.pid == selected { c.fill_rounded(ix + 8, y, iw - 16, TM_ROW - 2, [6; 4], pal.accent, 45); }
         let label = if let Some(k) = keys[i] {
             let state = states.entry(k).or_insert_with(|| {
                 match crate::process::pipeline_stop_snapshot_timed(k.0, k.1, true) {
@@ -3501,15 +4332,15 @@ fn draw_taskmgr(c: &mut Canvas, ix: i32, iy: i32, iw: i32, ih: i32, selected: u6
             });
             format!("J{} {} {}", k.1, state, r.name)
         } else { r.name.clone() };
-        tx::draw_fit(c, ix + 16, y + 4, &label, Face::Regular, 13, KG_TEXT, iw - 360);
-        tx::draw(c, ix + iw - 330, y + 4, &format!("{}", r.pid), Face::Regular, 13, KG_TEXT);
-        tx::draw(c, ix + iw - 250, y + 4, &pct_text(r.cpu_permille), Face::Regular, 13, KG_TEXT);
-        tx::draw(c, ix + iw - 160, y + 4, &format!("{}.{} MiB", r.mem_bytes >> 20, (r.mem_bytes & 0xFFFFF) * 10 >> 20), Face::Regular, 13, KG_TEXT);
-        tx::draw(c, ix + iw - 70, y + 4, &format!("{}", r.threads), Face::Regular, 13, KG_TEXT);
+        tx::draw_fit(c, ix + 16, y + 4, &label, Face::Regular, 13, pal.text, iw - 360);
+        tx::draw(c, ix + iw - 330, y + 4, &format!("{}", r.pid), Face::Regular, 13, pal.text);
+        tx::draw(c, ix + iw - 250, y + 4, &pct_text(r.cpu_permille), Face::Regular, 13, pal.text);
+        tx::draw(c, ix + iw - 160, y + 4, &format!("{}.{} MiB", r.mem_bytes >> 20, (r.mem_bytes & 0xFFFFF) * 10 >> 20), Face::Regular, 13, pal.text);
+        tx::draw(c, ix + iw - 70, y + 4, &format!("{}", r.threads), Face::Regular, 13, pal.text);
     }
     let fy = iy + ih - TM_FOOT + 8;
     let summary = rows.iter().position(|r| r.pid == selected).and_then(|i| keys.get(i).copied().flatten()).and_then(|k| groups.get(&k).map(|t| format!("Job {}: {} proc, {} threads, CPU {}, {} MiB summed", k.1, t.3, t.2, pct_text(t.0), t.1 >> 20)));
-    tx::draw_fit(c, ix + 16, fy + 6, if msg.is_empty() { summary.as_deref().unwrap_or("Select a program, then End task (or press Delete)") } else { &msg }, Face::Regular, 12, KG_TEXT, iw - 190);
+    tx::draw_fit(c, ix + 16, fy + 6, if msg.is_empty() { summary.as_deref().unwrap_or("Select a program, then End task (or press Delete)") } else { &msg }, Face::Regular, 12, pal.text, iw - 190);
     c.fill_rounded(ix + iw - 142, fy, 126, 28, [8; 4], 0xF43F5E, 220);
     tx::draw_center(c, ix + iw - 142 + 63, fy + 5, 126, "End task", Face::Semibold, 13, 0xFFFFFF);
     let enabled = rows.iter().position(|r| r.pid == selected).and_then(|i| keys.get(i).copied().flatten()).is_some();
@@ -3521,9 +4352,11 @@ fn draw_taskmgr(c: &mut Canvas, ix: i32, iy: i32, iw: i32, ih: i32, selected: u6
 }
 
 fn tm_tabs(c: &mut Canvas, ix: i32, iy: i32, jobs: bool) {
+    let (_, pal) = active_theme();
     for (x, label, active) in [(16, "Processes", !jobs), (106, "Jobs", jobs)] {
-        c.fill_rounded(ix+x, iy+44, 88, 22, [5;4], KG_CYAN, if active { 90 } else { 20 });
-        tx::draw_center(c, ix+x+44, iy+47, 88, label, Face::Semibold, 12, KG_TEXT);
+        c.fill_rounded(ix+x, iy+44, 88, 22, [5;4], if active { pal.accent } else { pal.control_bg() }, if active { if pal.is_light() || pal.is_high_contrast() { 230 } else { 90 } } else { 180 });
+        let fg = if active && (pal.is_light() || pal.is_high_contrast()) { pal.on_accent() } else { pal.text };
+        tx::draw_center(c, ix+x+44, iy+47, 88, label, Face::Semibold, 12, fg);
     }
 }
 fn tm_jobs() -> alloc::collections::BTreeMap<(u64,u64), (u32,u64,usize,usize)> {
@@ -3551,15 +4384,16 @@ fn tm_job_action(k: (u64,u64), sig: u32) {
     }; TM.lock().msg = msg; tm_sample();
 }
 fn draw_jobs(c: &mut Canvas, ix: i32, iy: i32, iw: i32, ih: i32, token: Option<&crate::process::DesktopJobToken>) {
+    let (_, pal) = active_theme();
     let selected = token.and_then(|t| crate::process::desktop_job_token(session_uid(),t.key().0,t.key().1).ok().filter(|current| current == t).map(|_| t.key()));
     let groups = tm_jobs();
-    tx::draw(c,ix+16,iy+10,&format!("{} native jobs",groups.len()),Face::Semibold,14,KG_TEXT);
+    tx::draw(c,ix+16,iy+10,&format!("{} native jobs",groups.len()),Face::Semibold,14,pal.text);
     tm_tabs(c,ix,iy,true);
-    tx::draw(c,ix+16,iy+TM_TOP-22,"Job / state / processes / threads / CPU / memory",Face::Semibold,12,KG_TEXT);
+    tx::draw(c,ix+16,iy+TM_TOP-22,"Job / state / processes / threads / CPU / memory",Face::Semibold,12,pal.text);
     let first = tm_job_first(&groups, selected, ih);
     for (i,(k,t)) in groups.iter().skip(first).enumerate() {
         let y=iy+TM_TOP+i as i32*TM_ROW; if y+TM_ROW>iy+ih-TM_FOOT {break;}
-        if Some(*k)==selected {c.fill_rounded(ix+8,y,iw-16,TM_ROW-2,[6;4],KG_CYAN,40);}
+        if Some(*k)==selected {c.fill_rounded(ix+8,y,iw-16,TM_ROW-2,[6;4],pal.accent,45);}
         let (state, progress)=match crate::process::pipeline_stop_snapshot_timed(k.0,k.1,true) {
             Ok((b,elapsed))=> {let n=b&0x7fff_ffff; let p=(b>>31)&0x7fff_ffff;
                 if b>>62&1==0 {(String::from("Active"),None)} else {
@@ -3568,18 +4402,18 @@ fn draw_jobs(c: &mut Canvas, ix: i32, iy: i32, iw: i32, ih: i32, token: Option<&
                 }
             },Err(_)=>(String::from("Snapshot unavailable"),None)
         };
-        tx::draw_fit(c,ix+16,y+2,&format!("J{} / {} / {} proc / {} threads / {} / {} MiB",k.1,state,t.3,t.2,hkos_kernel::taskmgr::pct_text(t.0),t.1>>20),Face::Regular,13,KG_TEXT,iw-32);
+        tx::draw_fit(c,ix+16,y+2,&format!("J{} / {} / {} proc / {} threads / {} / {} MiB",k.1,state,t.3,t.2,hkos_kernel::taskmgr::pct_text(t.0),t.1>>20),Face::Regular,13,pal.text,iw-32);
         if let Some((parked,total,color))=progress {
             let width=(iw-32).max(0);
             if width>0 {
-                c.fill_rounded(ix+16,y+TM_ROW-6,width,4,[2;4],0x475569,180);
+                c.fill_rounded(ix+16,y+TM_ROW-6,width,4,[2;4],pal.control_bg(),210);
                 let filled=(width as u64*parked/total) as i32;
                 if filled>0 {c.fill_rounded(ix+16,y+TM_ROW-6,filled,4,[2;4],color,255);}
             }
         }
     }
     let fy=iy+ih-TM_FOOT+8; let msg=TM.lock().msg.clone();
-    tx::draw_fit(c,ix+16,fy+6,if msg.is_empty(){"Select a native job"}else{&msg},Face::Regular,12,KG_TEXT,iw-32);
+    tx::draw_fit(c,ix+16,fy+6,if msg.is_empty(){"Select a native job"}else{&msg},Face::Regular,12,pal.text,iw-32);
     let enabled=selected.map_or(false,|k|groups.contains_key(&k));
     for (x,width,label,color) in [(16,96,"Hold job",0xB45309),(120,96,"Resume job",0x047857),(224,136,"Terminate job",0xBE123C)] {
         c.fill_rounded(ix+x,fy+34,width,28,[8;4],if enabled{color}else{0x475569},220); tx::draw_center(c,ix+x+width/2,fy+39,width,label,Face::Semibold,12,0xFFFFFF);
@@ -3689,11 +4523,11 @@ impl Desktop {
         if d.preview.is_none() && inside((a+24,b+56,w-48,d.modes.len().saturating_sub(first).min(rows) as i32*23),x,y){d.selected=first+((y-b-56)/23) as usize;self.dirty=true;}
     }
     fn draw_display(&mut self) {
-        let (x,y,w,h)=self.display_rect();let bw=(w-60)/2;let Some(d)=self.display.as_ref() else{return;};let c=&mut self.canvas;c.reset_clip();c.tint(0,0,self.w,self.h,0,100);c.fill_rounded(x,y,w,h,[12;4],0x142D48,255);c.stroke_rounded(x,y,w,h,12,1,KG_CYAN,255);
-        tx::draw_fit(c,x+24,y+12,if d.preview.is_some(){"Keep this resolution?"}else{"Set resolution"},Face::Semibold,19,KG_TEXT,w-48);
-        if let Some(p)=&d.preview {let left=p.deadline.saturating_sub(crate::time::uptime_ms());tx::draw_fit(c,x+24,y+55,&format!("{} x {} - revert in {}s",self.w,self.h,left.div_ceil(1000)),Face::Regular,14,KG_TEXT,w-48);c.fill(x+24,y+88,w-48,5,0x334155);c.fill(x+24,y+88,((w-48) as u64*left.min(10000)/10000) as i32,5,KG_CYAN);}
-        else {let rows=((h-132)/23).max(1) as usize; let first=d.selected.saturating_add(1).saturating_sub(rows); for (i,(mw,mh)) in d.modes.iter().enumerate().skip(first).take(rows){let yy=y+56+(i-first) as i32*23;if i==d.selected{c.fill(x+24,yy,w-48,23,0x245477);}c.text(x+34,yy+3,&format!("{} x {}{}",mw,mh,if (*mw,*mh)==(self.w as usize,self.h as usize){" (current)"}else{""}),KG_TEXT);}if d.modes.len() <= 3 { let yy=y+56+d.modes.len() as i32*23+8; c.text(x+24,yy,crate::drivers::display::backend_name(),KG_TEXT); tx::draw_fit(c,x+24,yy+22,crate::drivers::display::probe_reason(),Face::Regular,14,0xFFB080,w-48); }tx::draw_fit(c,x+24,y+h-69,if d.error.is_empty() && d.modes.len()>3 { "Use arrow keys or mouse wheel to browse modes" } else { d.error },Face::Regular,14,0xFFB080,w-48);}
-        for (bx,label) in [(x+24,if d.preview.is_some(){"OK - Keep"}else{"Apply"}),(x+36+bw,if d.preview.is_some(){"Revert"}else{"Cancel"})]{c.fill_rounded(bx,y+h-44,bw,36,[5;4],0x245477,255);tx::draw_fit(c,bx+8,y+h-37,label,Face::Regular,14,KG_TEXT,bw-16);}
+        let (x,y,w,h)=self.display_rect();let bw=(w-60)/2;let Some(d)=self.display.as_ref() else{return;};let (_, pal) = active_theme();let c=&mut self.canvas;c.reset_clip();c.tint(0,0,self.w,self.h,0,100);c.fill_rounded(x,y,w,h,[12;4],pal.surface,255);c.stroke_rounded(x,y,w,h,12,if pal.is_high_contrast(){2}else{1},pal.accent,255);
+        tx::draw_fit(c,x+24,y+12,if d.preview.is_some(){"Keep this resolution?"}else{"Set resolution"},Face::Semibold,19,pal.text,w-48);
+        if let Some(p)=&d.preview {let left=p.deadline.saturating_sub(crate::time::uptime_ms());tx::draw_fit(c,x+24,y+55,&format!("{} x {} - revert in {}s",self.w,self.h,left.div_ceil(1000)),Face::Regular,14,pal.text,w-48);c.fill(x+24,y+88,w-48,5,pal.control_bg());c.fill(x+24,y+88,((w-48) as u64*left.min(10000)/10000) as i32,5,pal.accent);}
+        else {let rows=((h-132)/23).max(1) as usize; let first=d.selected.saturating_add(1).saturating_sub(rows); for (i,(mw,mh)) in d.modes.iter().enumerate().skip(first).take(rows){let yy=y+56+(i-first) as i32*23;if i==d.selected{c.fill(x+24,yy,w-48,23,pal.accent);}c.text(x+34,yy+3,&format!("{} x {}{}",mw,mh,if (*mw,*mh)==(self.w as usize,self.h as usize){" (current)"}else{""}),if i==d.selected{pal.on_accent()}else{pal.text});}if d.modes.len() <= 3 { let yy=y+56+d.modes.len() as i32*23+8; c.text(x+24,yy,crate::drivers::display::backend_name(),pal.text); tx::draw_fit(c,x+24,yy+22,crate::drivers::display::probe_reason(),Face::Regular,14,pal.warning,w-48); }tx::draw_fit(c,x+24,y+h-69,if d.error.is_empty() && d.modes.len()>3 { "Use arrow keys or mouse wheel to browse modes" } else { d.error },Face::Regular,14,pal.warning,w-48);}
+        for (bx,label) in [(x+24,if d.preview.is_some(){"OK - Keep"}else{"Apply"}),(x+36+bw,if d.preview.is_some(){"Revert"}else{"Cancel"})]{c.fill_rounded(bx,y+h-44,bw,36,[5;4],pal.control_bg(),255);c.stroke_rounded(bx,y+h-44,bw,36,5,1,pal.border(false),230);tx::draw_fit(c,bx+8,y+h-37,label,Face::Regular,14,pal.text,bw-16);}
     }
 }
 

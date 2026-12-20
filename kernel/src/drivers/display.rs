@@ -85,10 +85,86 @@ pub fn modes() -> Vec<(usize,usize)> {
     modes.sort_unstable(); modes.dedup();
     modes
 }
+pub use hkos_kernel::dx_compat::{ActiveBackend, BackendStatus, FallbackReason};
+static BACKEND_STATE: SpinLock<hkos_kernel::dx_compat::GpuFallbackState> =
+    SpinLock::new(hkos_kernel::dx_compat::GpuFallbackState::new());
+
+pub fn active_backend() -> ActiveBackend {
+    if virtio_gpu::size().is_some() && BACKEND_STATE.lock().active() == ActiveBackend::VirtioGpu2d {
+        ActiveBackend::VirtioGpu2d
+    } else {
+        ActiveBackend::SoftwareFb
+    }
+}
+
+pub fn backend_status() -> BackendStatus {
+    let mut st = BACKEND_STATE.lock().status();
+    if virtio_gpu::size().is_none() {
+        st.active = ActiveBackend::SoftwareFb;
+    }
+    st
+}
+
+pub(crate) fn sync_virtio_ready(w: usize, h: usize) {
+    BACKEND_STATE.lock().mark_virtio_ready(w as u32, h as u32);
+    super::gpu_hw::clear_device_loss();
+}
+
+pub(crate) fn sync_virtio_absent() {
+    BACKEND_STATE.lock().mark_init_failed(FallbackReason::NoVirtioDevice);
+    crate::kprintln!("HKOS_GPU_FALLBACK backend=software_fb reason=no_virtio_device");
+}
+
+pub(crate) fn sync_virtio_init_failed() {
+    BACKEND_STATE.lock().mark_init_failed(FallbackReason::InitFailed);
+    crate::kprintln!("HKOS_GPU_FALLBACK backend=software_fb reason=init_failed");
+}
+
+/// Explicitly report GPU device loss and switch cleanly to the software framebuffer
+/// without panicking or terminating running applications.
+pub fn report_device_loss() -> ActiveBackend {
+    report_device_loss_with_reason(FallbackReason::DeviceLost)
+}
+
+pub fn report_device_loss_with_reason(reason: FallbackReason) -> ActiveBackend {
+    let _ = virtio_gpu::force_device_loss();
+    super::gpu_hw::mark_device_loss(reason.as_str());
+    let losses = {
+        let mut st = BACKEND_STATE.lock();
+        let _ = st.report_device_loss(reason);
+        st.status().device_losses
+    };
+    crate::kprintln!(
+        "HKOS_GPU_FALLBACK backend=software_fb reason={} losses={}",
+        reason.as_str(),
+        losses
+    );
+    ActiveBackend::SoftwareFb
+}
+
+/// Attempt non-blocking GPU backend recovery; stays cleanly on software framebuffer if unavailable.
+pub fn recover_gpu() -> ActiveBackend {
+    let recovered = virtio_gpu::try_reinit();
+    let active = {
+        let mut st = BACKEND_STATE.lock();
+        match recovered {
+            Some((w, h)) => st.attempt_recovery(true, w as u32, h as u32),
+            None => st.attempt_recovery(false, 0, 0),
+        }
+    };
+    if active == ActiveBackend::VirtioGpu2d {
+        super::gpu_hw::clear_device_loss();
+        crate::kprintln!("HKOS_GPU_RECOVERED backend=virtio_gpu_2d");
+    } else {
+        crate::kprintln!("HKOS_GPU_FALLBACK backend=software_fb reason=recovery_unavailable");
+    }
+    active
+}
+
 pub fn set_mode(w:usize,h:usize)->bool {
-    if virtio_gpu::size().is_some() { return virtio_gpu::set_mode(w,h); }
+    if active_backend() == ActiveBackend::VirtioGpu2d { return virtio_gpu::set_mode(w,h); }
     crate::ui::fb::size()==Some((w,h)) || dispi_mode(w,h)
 }
 pub fn backend_name()-> &'static str {
-    if virtio_gpu::size().is_some() { "VirtIO 2D" } else if probe().is_some() { "DISPI linear framebuffer" } else { "Firmware framebuffer" }
+    if active_backend() == ActiveBackend::VirtioGpu2d { "VirtIO 2D" } else if probe().is_some() { "DISPI linear framebuffer" } else { "Firmware framebuffer" }
 }

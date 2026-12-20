@@ -6,6 +6,11 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use alloc::format;
 
+use crate::compositor::{
+    MonitorWallpaper, ThumbnailPool, ThumbnailPrivacy, ThumbnailVisibility, WallpaperFit,
+    WallpaperMedia, WallpaperPolicy,
+};
+
 pub const COUNT: usize = 4;
 
 pub struct Desks<T> { pub cur: usize, pub stash: [Vec<T>; COUNT] }
@@ -235,6 +240,117 @@ pub fn template_layout(name: &str, work_w: i32, work_h: i32) -> Vec<Saved> {
     }
 }
 
+/// Per-monitor wallpaper metadata persisted/managed alongside workspace monitor bindings (HKUX-02-09).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorWallpaperMeta {
+    pub monitor: MonitorId,
+    pub fit: WallpaperFit,
+    pub media: WallpaperMedia,
+    pub slideshow_interval_ms: u64,
+    pub animated_enabled: bool,
+}
+
+impl MonitorWallpaperMeta {
+    pub fn static_default(monitor: MonitorId) -> Self {
+        Self {
+            monitor,
+            fit: WallpaperFit::Fill,
+            media: WallpaperMedia::StaticDefault,
+            slideshow_interval_ms: 0,
+            animated_enabled: false,
+        }
+    }
+
+    pub fn into_monitor_wallpaper(&self) -> MonitorWallpaper {
+        let mut cfg = MonitorWallpaper::static_default(self.monitor.0 as u32);
+        cfg.fit = self.fit;
+        cfg.media = self.media.clone();
+        cfg.slideshow_interval_ms = self.slideshow_interval_ms;
+        cfg.animated_enabled = self.animated_enabled;
+        cfg
+    }
+}
+
+/// Registry of per-monitor wallpaper metadata synced with `WallpaperPolicy`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MonitorWallpaperBindings {
+    map: BTreeMap<MonitorId, MonitorWallpaperMeta>,
+}
+
+impl MonitorWallpaperBindings {
+    pub fn new() -> Self { Self { map: BTreeMap::new() } }
+
+    pub fn set(&mut self, meta: MonitorWallpaperMeta) {
+        self.map.insert(meta.monitor, meta);
+    }
+
+    pub fn get(&self, monitor: MonitorId) -> Option<&MonitorWallpaperMeta> {
+        self.map.get(&monitor)
+    }
+
+    pub fn remove(&mut self, monitor: MonitorId) -> bool {
+        self.map.remove(&monitor).is_some()
+    }
+
+    pub fn apply_to_policy(&self, policy: &mut WallpaperPolicy) {
+        for meta in self.map.values() {
+            policy.assign_monitor(meta.into_monitor_wallpaper());
+        }
+    }
+}
+
+/// Window metadata used to schedule throttled live thumbnail capture across workspaces (HKUX-02-08).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkspaceThumbnailTarget {
+    pub surface_id: u32,
+    pub focused: bool,
+    pub protected: bool,
+    pub privacy_opt_out: bool,
+}
+
+/// Synchronize all active and stashed workspace windows into a `ThumbnailPool`,
+/// assigning `Active`/`Inactive` on the current workspace and `Offscreen` on inactive workspaces.
+pub fn sync_workspace_thumbnails<T>(
+    desks: &Desks<T>,
+    active: &[T],
+    pool: &mut ThumbnailPool,
+    now_ms: u64,
+    map_target: impl Fn(&T) -> WorkspaceThumbnailTarget,
+) -> usize {
+    let mut synced = 0usize;
+    for d in 0..COUNT {
+        let slice = if d == desks.cur { active } else { &desks.stash[d] };
+        let is_active_desk = d == desks.cur;
+        for item in slice {
+            let t = map_target(item);
+            let privacy = if t.protected {
+                ThumbnailPrivacy::Protected
+            } else if t.privacy_opt_out {
+                ThumbnailPrivacy::OptOut
+            } else {
+                ThumbnailPrivacy::Allowed
+            };
+            let visibility = if !is_active_desk {
+                ThumbnailVisibility::Offscreen
+            } else if t.focused {
+                ThumbnailVisibility::Active
+            } else {
+                ThumbnailVisibility::Inactive
+            };
+            if pool.get(t.surface_id).is_none() {
+                if pool.register(t.surface_id, privacy, visibility, now_ms).is_ok() {
+                    synced += 1;
+                }
+            } else {
+                let _ = pool.set_privacy(t.surface_id, privacy);
+                let _ = pool.set_visibility(t.surface_id, visibility);
+                synced += 1;
+            }
+        }
+    }
+    synced
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,5 +445,56 @@ mod tests {
         assert_eq!(previews[1].window_count, 1);
         assert_eq!(previews[1].windows[0].id, 20);
         assert_eq!(previews[2].monitors, vec![MonitorId(1)]);
+    }
+
+    #[test]
+    fn workspace_thumbnail_throttling_and_per_monitor_wallpapers() {
+        use crate::compositor::{AmbientConditions, ThumbnailContent, ThumbnailPoolConfig};
+
+        let mut d = Desks::new();
+        // (surface_id, focused, protected, opt_out)
+        let mut active = vec![(1u32, true, false, false), (2u32, false, true, false)];
+        d.stash[1].push((3u32, false, false, false));
+
+        let mut pool = ThumbnailPool::new(ThumbnailPoolConfig::default_bounded());
+        let synced = sync_workspace_thumbnails(&d, &active, &mut pool, 0, |&(sid, f, p, o)| {
+            WorkspaceThumbnailTarget { surface_id: sid, focused: f, protected: p, privacy_opt_out: o }
+        });
+        assert_eq!(synced, 3);
+        assert!(matches!(pool.get(2), Some(ThumbnailContent::ProtectedPlaceholder(_))));
+        assert!(pool.needs_capture(1, 10));
+        assert!(!pool.needs_capture(2, 10));
+        assert!(pool.needs_capture(3, 10));
+
+        pool.submit_capture(1, 4, 4, vec![1; 16], 10).unwrap();
+        pool.submit_capture(3, 4, 4, vec![3; 16], 10).unwrap();
+        pool.mark_dirty(1);
+        pool.mark_dirty(3);
+        // Active window (1) refreshes at 100ms, stashed workspace window (3) throttled to 5000ms
+        assert!(pool.needs_capture(1, 120));
+        assert!(!pool.needs_capture(3, 1_000));
+        assert!(pool.needs_capture(3, 5_010));
+
+        // Switching to desk 1 promotes window 3 to Inactive and demotes window 1 to Offscreen
+        assert!(d.switch(&mut active, 1));
+        sync_workspace_thumbnails(&d, &active, &mut pool, 5_010, |&(sid, f, p, o)| {
+            WorkspaceThumbnailTarget { surface_id: sid, focused: f, protected: p, privacy_opt_out: o }
+        });
+        assert!(!pool.needs_capture(1, 2_000)); // now offscreen
+        assert!(pool.needs_capture(3, 5_010));
+
+        // Per-monitor wallpaper bindings apply cleanly to WallpaperPolicy
+        let mut wmap = MonitorWallpaperBindings::new();
+        let mut m0 = MonitorWallpaperMeta::static_default(MonitorId(0));
+        m0.fit = WallpaperFit::Fit;
+        m0.media = WallpaperMedia::Animated { asset_id: 7, target_fps: 30 };
+        m0.animated_enabled = true;
+        wmap.set(m0);
+        let mut pol = WallpaperPolicy::default_static();
+        wmap.apply_to_policy(&mut pol);
+        let plan = pol.evaluate_frame(0, 1920, 1080, 1280, 800, AmbientConditions::default());
+        assert!(plan.should_render && plan.animate_tick);
+        assert!(wmap.remove(MonitorId(0)));
+        assert!(wmap.get(MonitorId(0)).is_none());
     }
 }

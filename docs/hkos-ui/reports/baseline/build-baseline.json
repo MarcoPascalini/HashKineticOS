@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "ticket_ids": ["HKUX-01-01.03", "HKUX-09-01"],
+  "captured_utc": "2026-12-19T21:03:00Z",
+  "git": {
+    "baseline_commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+    "branch_dirty_notes": "Only untracked docs/hkos-ui/ planning/audit/tracker/report files; zero tracked Rust/script source files modified."
+  },
+  "environment": {
+    "os": "Microsoft Windows 10 Home 10.0.19045 (64-bit)",
+    "shell": "Windows PowerShell 5.1 (no pwsh 7 installed)",
+    "cpu": "Intel(R) Core(TM) i7-6700HQ CPU @ 2.60GHz (4 cores / 8 logical processors)",
+    "host_ram_bytes": 34292125696,
+    "virtualization_whpx": false,
+    "qemu_accelerator": "tcg",
+    "pinned_toolchain": "1.95.0",
+    "rustc": "rustc 1.95.0 (59807616e 2026-04-14) [host=x86_64-pc-windows-msvc, LLVM 22.1.2]",
+    "cargo": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
+    "targets": {
+      "x86_64-unknown-none": true,
+      "x86_64-unknown-uefi": true
+    },
+    "qemu": "QEMU emulator version 11.1.0 (v11.1.0-12130-ge470268ff4)",
+    "uefi_firmware": "C:\\Program Files\\qemu\\share\\edk2-x86_64-code.fd",
+    "virtualbox": "7.2.22r175245 (installed, not run in baseline)",
+    "python": "Python 3.11.3 (Pillow 12.3.0)",
+    "dotnet_cli": "C:\\Program Files\\dotnet\\dotnet.exe",
+    "dotnet_sdks": ["1.0.0", "2.1.700", "8.0.205"],
+    "dotnet_hostfxr": ["1.1.0", "2.1.11", "2.1.30", "8.0.5", "8.0.34", "10.0.16"],
+    "netfx_csc": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe (present)"
+  },
+  "doctor": {
+    "command": ".\\scripts\\doctor.ps1",
+    "exit_code": 0,
+    "status": "pass",
+    "notes": "virtualization=False (TCG software emulation on Windows 10 Home)"
+  },
+  "builds": [
+    {
+      "name": "windows-native-debug-build",
+      "command": ".\\scripts\\build.ps1 -Profile debug",
+      "profile": "debug",
+      "exit_code": 0,
+      "status": "pass",
+      "duration_ms": 141304,
+      "stage_timings": {
+        "user_release_s": 0.38,
+        "kernel_dev_s": 84.0,
+        "loader_uefi_dev_s": 0.17,
+        "bios_dev_s": 0.12
+      },
+      "receipt": {
+        "build_id": "cc1f4704a3472bc3d5302ed5019269aa",
+        "kernel_sha256": "1D14A8D82A6C7DBF0B95FCDB3CA72ED43C4D27B4DA5F89384F942C51AAE6FFD1",
+        "source_sha256": "ac23135d459035956eb6f5850906eb289166e3ede29fb2e4ad72314de5c401ac"
+      },
+      "notes": "Initial parallel attempt aborted at source-check because peer agent added docs/hkos-ui/{build_patch.py,known-limitations.md,status_tool.py} mid-build (scripts/source-baseline.py hashes docs/hkos-ui/). Clean rerun passed exit 0 with full guest provenance match. Debug kernel ELF is 64,424,672 bytes (61.44 MiB vs 64 MiB UEFI BOOT_FILE_MAX).",
+      "kernel_elf_bytes": 64424672
+    },
+    {
+      "name": "windows-native-release-build",
+      "command": ".\\scripts\\build.ps1 -Profile release",
+      "profile": "release",
+      "exit_code": 0,
+      "status": "pass",
+      "duration_ms": 362098,
+      "stage_timings": {
+        "user_release_s": 0.39,
+        "kernel_release_s": 295.0,
+        "loader_uefi_release_s": 0.17,
+        "bios_release_s": 0.11
+      },
+      "kernel_elf_bytes": 54795144,
+      "receipt": {
+        "build_id": "c013f69774d4297a6adbf3ab4f75c938",
+        "kernel_sha256": "AAC0DD3E0264FC0371F7DD163D68A4BEBF723582DA2CAD8AC5BB122D81D1F9A4",
+        "source_sha256": "e27b856cbe2580829f6bcb29ce5cd17ee6b52ee09f2aea72caca6e127c0cbfbd"
+      },
+      "notes": "Clean Windows-native release build passed exit 0 (52.26 MiB kernel ELF) and booted cleanly via test-boot.ps1 -NoBuild -Profile release."
+    }
+  ],
+  "wsl_or_docker_required": false
+}

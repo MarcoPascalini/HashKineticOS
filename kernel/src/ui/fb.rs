@@ -202,6 +202,14 @@ pub fn present_rect(c: &Canvas, r: (i32, i32, i32, i32)) {
     }
 }
 
+/// Drain a coalesced `DamageList` and present only the clipped dirty rectangles.
+pub fn present_damage(c: &Canvas, damage: &mut hkos_kernel::damage::DamageList) -> usize {
+    let rects = damage.take_all();
+    let n = rects.len();
+    for r in rects { present_rect(c, r); }
+    n
+}
+
 /// Draw directly to the framebuffer (boot splash) without a back buffer.
 pub fn panic_screen(what: &str) {
     unsafe { FB.force_unlock(); }

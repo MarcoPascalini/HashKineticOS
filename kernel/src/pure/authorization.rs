@@ -9,12 +9,28 @@ pub fn system_snapshot(uid: u32) -> bool { uid == 0 }
 /// Shutting down or restarting affects every user, so only root may do it from a program.
 pub fn system_power(uid: u32) -> bool { uid == 0 }
 pub fn process_control(uid: u32, target_uid: u32) -> bool { uid == 0 || uid == target_uid }
-/// Enforce `/home/.hkos` root-only protection, reject `..` traversal, and isolate cross-user home paths (CORE-05).
+/// Enforce `/home/.hkos` root-only protection, reject `..` traversal, and isolate cross-user home paths (CORE-05 / SEC-01).
 pub fn home_path_access(caller_uid: u32, path: &str, owner_uid: Option<u32>) -> bool {
-    if path.split('/').any(|seg| seg == "..") { return false; }
-    let trimmed = path.trim_end_matches('/');
-    if trimmed == "/home/.hkos" || trimmed.starts_with("/home/.hkos/") {
-        return caller_uid == 0;
+    if path.bytes().any(|b| b == 0) { return false; }
+    let bytes = path.as_bytes();
+    // Strip optional Windows drive prefix `C:` before splitting on both `/` and `\`.
+    let body = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        &path[2..]
+    } else {
+        path
+    };
+    let mut seg0: Option<&str> = None;
+    let mut seg1: Option<&str> = None;
+    for seg in body.split(|c| c == '/' || c == '\\') {
+        if seg == ".." { return false; }
+        if seg.is_empty() || seg == "." { continue; }
+        if seg0.is_none() { seg0 = Some(seg); }
+        else if seg1.is_none() { seg1 = Some(seg); }
+    }
+    if let (Some(a), Some(b)) = (seg0, seg1) {
+        if a.eq_ignore_ascii_case("home") && b.eq_ignore_ascii_case(".hkos") {
+            return caller_uid == 0;
+        }
     }
     if caller_uid == 0 { return true; }
     match owner_uid {
@@ -56,6 +72,14 @@ pub fn can_set_priority(caller_uid: u32, prio_floor: u8, target_prio: u8) -> boo
         assert!(!home_path_access(1000, "/home/.hkos/login", Some(1000)));
         assert!(home_path_access(0, "/home/.hkos/login", Some(0)));
         assert!(!home_path_access(1000, "/home/alice/../.hkos/login", Some(1000)));
+        // SEC-01 non-canonical & Windows backslash bypass forms must all be rejected for non-root.
+        assert!(!home_path_access(1000, "//home/.hkos/login", None));
+        assert!(!home_path_access(1000, "/home//.hkos/login", None));
+        assert!(!home_path_access(1000, "/home/./.hkos/login", None));
+        assert!(!home_path_access(1000, "\\home\\.hkos\\login", None));
+        assert!(!home_path_access(1000, "C:\\home\\alice\\..\\.hkos\\login", None));
+        assert!(!home_path_access(1000, "C:\\home\\.hkos\\login", None));
+        assert!(home_path_access(0, "//home/.hkos/login", None));
         assert!(!home_path_access(1000, "/home/bob/notes.txt", Some(1001)));
         assert!(home_path_access(1000, "/home/alice/notes.txt", Some(1000)));
         assert!(home_path_access(0, "/home/bob/notes.txt", Some(1001)));

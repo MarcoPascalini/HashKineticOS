@@ -1,0 +1,4106 @@
+{
+  "schema_version": 1,
+  "title": "HKOS2 Revolutionary Desktop / Explorer / Adaptive UI",
+  "scope": "UI-first; native HKOS, Windows PE32+/PE32/WOW64 and Linux ELF64/x32/i386 integration",
+  "initial_status": "planned; not audited against live repository",
+  "milestones": [
+    {
+      "id": "M01",
+      "priority": "P0",
+      "title": "UI foundation, design system and baseline",
+      "phase": "UI-first",
+      "tickets": [
+        "HKUX-01-01",
+        "HKUX-01-02",
+        "HKUX-01-03",
+        "HKUX-01-04",
+        "HKUX-01-05",
+        "HKUX-01-06",
+        "HKUX-01-07",
+        "HKUX-01-08",
+        "HKUX-01-09",
+        "HKUX-01-10"
+      ],
+      "ticket_count": 10
+    },
+    {
+      "id": "M02",
+      "priority": "P0",
+      "title": "Graphics, compositor, animation and rendering",
+      "phase": "UI-first",
+      "tickets": [
+        "HKUX-02-01",
+        "HKUX-02-02",
+        "HKUX-02-03",
+        "HKUX-02-04",
+        "HKUX-02-05",
+        "HKUX-02-06",
+        "HKUX-02-07",
+        "HKUX-02-08",
+        "HKUX-02-09",
+        "HKUX-02-10",
+        "HKUX-02-11",
+        "HKUX-02-12",
+        "HKUX-02-13",
+        "HKUX-02-14",
+        "HKUX-02-15"
+      ],
+      "ticket_count": 15
+    },
+    {
+      "id": "M03",
+      "priority": "P0",
+      "title": "Desktop, taskbar, Start and notification shell",
+      "phase": "UI-first",
+      "tickets": [
+        "HKUX-03-01",
+        "HKUX-03-02",
+        "HKUX-03-03",
+        "HKUX-03-04",
+        "HKUX-03-05",
+        "HKUX-03-06",
+        "HKUX-03-07",
+        "HKUX-03-08",
+        "HKUX-03-09",
+        "HKUX-03-10",
+        "HKUX-03-11"
+      ],
+      "ticket_count": 11
+    },
+    {
+      "id": "M04",
+      "priority": "P0",
+      "title": "Window management, workspaces and input",
+      "phase": "UI-first",
+      "tickets": [
+        "HKUX-04-01",
+        "HKUX-04-02",
+        "HKUX-04-03",
+        "HKUX-04-04",
+        "HKUX-04-05",
+        "HKUX-04-06",
+        "HKUX-04-07",
+        "HKUX-04-08",
+        "HKUX-04-09",
+        "HKUX-04-10",
+        "HKUX-04-11",
+        "HKUX-04-12",
+        "HKUX-04-13",
+        "HKUX-04-14",
+        "HKUX-04-15",
+        "HKUX-04-16",
+        "HKUX-04-17",
+        "HKUX-04-18",
+        "HKUX-04-19",
+        "HKUX-04-20",
+        "HKUX-04-21"
+      ],
+      "ticket_count": 21
+    },
+    {
+      "id": "M05",
+      "priority": "P0",
+      "title": "File explorer, storage and transfer experience",
+      "phase": "UI-first",
+      "tickets": [
+        "HKUX-05-01",
+        "HKUX-05-02",
+        "HKUX-05-03",
+        "HKUX-05-04",
+        "HKUX-05-05",
+        "HKUX-05-06",
+        "HKUX-05-07",
+        "HKUX-05-08",
+        "HKUX-05-09",
+        "HKUX-05-10",
+        "HKUX-05-11",
+        "HKUX-05-12",
+        "HKUX-05-13",
+        "HKUX-05-14",
+        "HKUX-05-15",
+        "HKUX-05-16",
+        "HKUX-05-17",
+        "HKUX-05-18",
+        "HKUX-05-19",
+        "HKUX-05-20",
+        "HKUX-05-21",
+        "HKUX-05-22"
+      ],
+      "ticket_count": 22
+    },
+    {
+      "id": "M06",
+      "priority": "P0",
+      "title": "Accessibility, responsive UI and hardware diversity",
+      "phase": "UI-first",
+      "tickets": [
+        "HKUX-06-01",
+        "HKUX-06-02",
+        "HKUX-06-03",
+        "HKUX-06-04",
+        "HKUX-06-05",
+        "HKUX-06-06",
+        "HKUX-06-07",
+        "HKUX-06-08",
+        "HKUX-06-09",
+        "HKUX-06-10",
+        "HKUX-06-11",
+        "HKUX-06-12",
+        "HKUX-06-13",
+        "HKUX-06-14",
+        "HKUX-06-15",
+        "HKUX-06-16"
+      ],
+      "ticket_count": 16
+    },
+    {
+      "id": "M07",
+      "priority": "P1",
+      "title": "Smart explorer and intelligent workspaces",
+      "phase": "Advanced",
+      "tickets": [
+        "HKUX-07-01",
+        "HKUX-07-02",
+        "HKUX-07-03",
+        "HKUX-07-04",
+        "HKUX-07-05",
+        "HKUX-07-06",
+        "HKUX-07-07",
+        "HKUX-07-08",
+        "HKUX-07-09",
+        "HKUX-07-10",
+        "HKUX-07-11"
+      ],
+      "ticket_count": 11
+    },
+    {
+      "id": "M08",
+      "priority": "P2",
+      "title": "Advanced desktop spatial innovation and opt-in visual features",
+      "phase": "Experimental",
+      "tickets": [
+        "HKUX-08-01",
+        "HKUX-08-02",
+        "HKUX-08-03",
+        "HKUX-08-04",
+        "HKUX-08-05",
+        "HKUX-08-06",
+        "HKUX-08-07"
+      ],
+      "ticket_count": 7
+    },
+    {
+      "id": "M09",
+      "priority": "CONTINUOUS",
+      "title": "Engineering, performance, cross-ABI and release certification",
+      "phase": "Continuous",
+      "tickets": [
+        "HKUX-09-01",
+        "HKUX-09-02",
+        "HKUX-09-03",
+        "HKUX-09-04",
+        "HKUX-09-05",
+        "HKUX-09-06",
+        "HKUX-09-07",
+        "HKUX-09-08",
+        "HKUX-09-09",
+        "HKUX-09-10",
+        "HKUX-09-11"
+      ],
+      "ticket_count": 11
+    }
+  ],
+  "summary": {
+    "milestones": 9,
+    "tickets": 124,
+    "subtickets": 303,
+    "priority_counts": {
+      "P0": 95,
+      "CONTINUOUS": 11,
+      "P1": 11,
+      "P2": 7
+    },
+    "requested_ideas_mapped": 30
+  },
+  "topological_order": [
+    "HKUX-01-01",
+    "HKUX-09-01",
+    "HKUX-09-02",
+    "HKUX-09-03",
+    "HKUX-09-04",
+    "HKUX-01-02",
+    "HKUX-01-03",
+    "HKUX-01-04",
+    "HKUX-01-05",
+    "HKUX-01-06",
+    "HKUX-01-07",
+    "HKUX-01-08",
+    "HKUX-01-09",
+    "HKUX-01-10",
+    "HKUX-02-01",
+    "HKUX-02-02",
+    "HKUX-02-03",
+    "HKUX-02-04",
+    "HKUX-02-05",
+    "HKUX-02-06",
+    "HKUX-02-07",
+    "HKUX-02-08",
+    "HKUX-02-09",
+    "HKUX-02-11",
+    "HKUX-02-12",
+    "HKUX-02-13",
+    "HKUX-02-14",
+    "HKUX-02-15",
+    "HKUX-02-10",
+    "HKUX-03-01",
+    "HKUX-03-02",
+    "HKUX-03-03",
+    "HKUX-03-04",
+    "HKUX-03-05",
+    "HKUX-03-06",
+    "HKUX-03-07",
+    "HKUX-03-08",
+    "HKUX-03-09",
+    "HKUX-03-10",
+    "HKUX-03-11",
+    "HKUX-04-01",
+    "HKUX-04-02",
+    "HKUX-04-03",
+    "HKUX-04-04",
+    "HKUX-04-05",
+    "HKUX-04-06",
+    "HKUX-04-07",
+    "HKUX-04-08",
+    "HKUX-04-09",
+    "HKUX-04-10",
+    "HKUX-04-12",
+    "HKUX-04-13",
+    "HKUX-04-14",
+    "HKUX-04-15",
+    "HKUX-04-16",
+    "HKUX-04-17",
+    "HKUX-04-18",
+    "HKUX-04-19",
+    "HKUX-04-20",
+    "HKUX-04-21",
+    "HKUX-04-11",
+    "HKUX-05-01",
+    "HKUX-05-02",
+    "HKUX-05-03",
+    "HKUX-05-04",
+    "HKUX-05-08",
+    "HKUX-05-10",
+    "HKUX-05-12",
+    "HKUX-05-05",
+    "HKUX-05-06",
+    "HKUX-05-07",
+    "HKUX-05-09",
+    "HKUX-05-13",
+    "HKUX-05-14",
+    "HKUX-05-15",
+    "HKUX-05-16",
+    "HKUX-05-17",
+    "HKUX-05-18",
+    "HKUX-05-19",
+    "HKUX-05-20",
+    "HKUX-05-21",
+    "HKUX-05-22",
+    "HKUX-05-11",
+    "HKUX-06-01",
+    "HKUX-06-02",
+    "HKUX-06-03",
+    "HKUX-06-05",
+    "HKUX-06-04",
+    "HKUX-06-06",
+    "HKUX-06-07",
+    "HKUX-06-08",
+    "HKUX-06-10",
+    "HKUX-06-11",
+    "HKUX-06-12",
+    "HKUX-06-13",
+    "HKUX-06-14",
+    "HKUX-06-15",
+    "HKUX-06-16",
+    "HKUX-06-09",
+    "HKUX-07-01",
+    "HKUX-07-02",
+    "HKUX-07-03",
+    "HKUX-07-04",
+    "HKUX-07-05",
+    "HKUX-07-06",
+    "HKUX-07-07",
+    "HKUX-07-08",
+    "HKUX-07-09",
+    "HKUX-07-10",
+    "HKUX-07-11",
+    "HKUX-08-01",
+    "HKUX-08-02",
+    "HKUX-08-03",
+    "HKUX-08-04",
+    "HKUX-08-05",
+    "HKUX-08-06",
+    "HKUX-08-07",
+    "HKUX-09-05",
+    "HKUX-09-06",
+    "HKUX-09-07",
+    "HKUX-09-08",
+    "HKUX-09-09",
+    "HKUX-09-10",
+    "HKUX-09-11"
+  ],
+  "tickets": [
+    {
+      "id": "HKUX-01-01",
+      "milestone": "M01",
+      "priority": "P0",
+      "title": "Repository audit and visual baseline",
+      "dependencies": [],
+      "subtickets": [
+        {
+          "id": "HKUX-01-01.01",
+          "description": "Map actual UI entry points, renderer, window manager, input, shell, explorer, settings, services and build/test scripts.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-01.02",
+          "description": "inventory existing behavior against this backlog.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-01.03",
+          "description": "boot current build and capture reference screenshots and timing.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Produce code-to-ticket evidence map and baseline screenshot set; existing build/smoke results recorded; no existing work marked missing merely because naming differs.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-01-02",
+      "milestone": "M01",
+      "priority": "P0",
+      "title": "HKOS visual identity and design tokens",
+      "dependencies": [
+        "HKUX-01-01"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-01-02.01",
+          "description": "Define original color palettes, typography, spacing, radii, elevation, icon grid, opacity, focus and motion tokens.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-02.02",
+          "description": "create light/dark/high-contrast themes and resource format.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "A single theme change updates registered native UI controls; no hardcoded duplicate palettes in migrated components; text contrast and focus verified.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-01-03",
+      "milestone": "M01",
+      "priority": "P0",
+      "title": "Retained UI toolkit and layout primitives",
+      "dependencies": [
+        "HKUX-01-02"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-01-03.01",
+          "description": "Extend the existing UI toolkit with responsive flex/grid/dock/stack, scroll, clipping, measuring, constraints and consistent event routing.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-03.02",
+          "description": "support logical units and pixel alignment.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Resize complex screens without clipping or overlap at 800x600, 1366x768, 1920x1080 and 4K scaled; test hit regions and keyboard focus.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-01-04",
+      "milestone": "M01",
+      "priority": "P0",
+      "title": "Reusable premium controls",
+      "dependencies": [
+        "HKUX-01-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-01-04.01",
+          "description": "Build actual buttons, inputs, combo/list views, sliders, menus, tooltips, toggles, tabs, progress, tree, table, dialogs, split panes and empty/error/loading states.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-04.02",
+          "description": "support selection and accessibility metadata.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Control gallery exercises disabled, pressed, focused, error and busy states; input/edit/navigation callbacks run real state changes.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-01-05",
+      "milestone": "M01",
+      "priority": "P0",
+      "title": "Text rendering and localization",
+      "dependencies": [
+        "HKUX-01-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-01-05.01",
+          "description": "Integrate font fallback, Unicode shaping, bidirectional text, line wrapping, locale-aware dates/numbers, font scaling and resource string catalogs.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-05.02",
+          "description": "retain bitmap fallback for legacy paths.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "English, Romanian, Spanish and RTL sample strings render without clipping; long labels and missing glyphs tested; settings persist language.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-01-06",
+      "milestone": "M01",
+      "priority": "P0",
+      "title": "Icon and resource pipeline",
+      "dependencies": [
+        "HKUX-01-02"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-01-06.01",
+          "description": "Create original HKOS icon families for all shell apps, devices, folders, file types and statuses.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-06.02",
+          "description": "use scalable or multi-resolution assets with cached rasterization.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-06.03",
+          "description": "supply fallback icon.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Assets are licensed/original; shell icons stay legible at 16, 24, 32, 48, 96 logical pixels; missing assets never make controls unusable.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-01-07",
+      "milestone": "M01",
+      "priority": "P0",
+      "title": "Unified feedback and interaction conventions",
+      "dependencies": [
+        "HKUX-01-04"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-01-07.01",
+          "description": "Standardize hover, focus, active, selected, disabled, busy, error, success and progress states.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-07.02",
+          "description": "build nonblocking toasts, confirmations and inline retry.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-07.03",
+          "description": "reserve alerts for critical failures.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "UI actions respond measurably, cancellation and pending state visible, no decorative/inert buttons; keyboard-only operation passes.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-01-08",
+      "milestone": "M01",
+      "priority": "P0",
+      "title": "Theme, profile and settings persistence",
+      "dependencies": [
+        "HKUX-01-02",
+        "HKUX-01-04"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-01-08.01",
+          "description": "Add versioned user settings and per-user profile storage, atomic writes, safe defaults, recovery and migration.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-08.02",
+          "description": "implement apply/revert preview.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Theme, accent, scaling and preferences survive reboot; corrupt settings restore defaults without breaking desktop.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-01-09",
+      "milestone": "M01",
+      "priority": "P0",
+      "title": "Shared UI service contract",
+      "dependencies": [
+        "HKUX-01-01",
+        "HKUX-01-04"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-01-09.01",
+          "description": "Expose typed asynchronous requests, cancellation, progress/error events and lifecycle to existing services.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-09.02",
+          "description": "establish access checks and thread-safe state.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-01-09.03",
+          "description": "separate renderer from business logic.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Long operations do not freeze shell; cancellation and errors propagate; no UI thread blocking on disk/network in representative tests.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-01-10",
+      "milestone": "M01",
+      "priority": "P0",
+      "title": "UI component QA and visual regression harness",
+      "dependencies": [
+        "HKUX-01-04",
+        "HKUX-01-05",
+        "HKUX-01-06"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-01-10.01",
+          "description": "Create deterministic screenshots, interaction tests, theme snapshots, resize matrix and layout diagnostics integrated with existing Windows build scripts.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Baseline captures reviewed; automated overlap/overflow, focus and contrast checks flag injected faults; failed tests retain logs and screenshots.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-01",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Compositor capability inspection and architecture",
+      "dependencies": [
+        "HKUX-01-01",
+        "HKUX-01-09"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-01.01",
+          "description": "Identify actual framebuffer/GPU pathways, surface lifecycle, damage tracking and platform backend capabilities.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-01.02",
+          "description": "define capability probes and safe render profiles.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Software and hardware backend selection is observable; no claims of unavailable acceleration; boot still works on baseline VM.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-02",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Efficient compositing and frame scheduling",
+      "dependencies": [
+        "HKUX-02-01"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-02.01",
+          "description": "Implement damage regions, surface caching, vsync where supported, bounded queues, dirty-only repaint and occlusion.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-02.02",
+          "description": "keep input responsiveness independent of presentation.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Moving windows produces no uncontrolled full-screen redraw; measure frame/input latency and desktop CPU at idle and under stress.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-03",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "GPU acceleration with fallback",
+      "dependencies": [
+        "HKUX-02-02"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-03.01",
+          "description": "Connect supported GPU backends and graphics primitives through the existing driver interface.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-03.02",
+          "description": "provide software renderer and reset/recovery.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-03.03",
+          "description": "avoid mandatory modern GPU features.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Compositor renders equivalent controls in both backends; device-loss simulation recovers without killing apps; unknown hardware chooses safe mode.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-04",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Original premium visual effects",
+      "dependencies": [
+        "HKUX-02-03",
+        "HKUX-01-02"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-04.01",
+          "description": "Implement adjustable soft shadows, subtle transparency, blur behind supported surfaces, rounded clipping, gradients and depth.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-04.02",
+          "description": "use caching and per-surface effect budgets.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Premium profile visibly enhances shell; contrast stays readable; no effect is required to navigate; performance gate rejects runaway allocations.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-05",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Motion and transition engine",
+      "dependencies": [
+        "HKUX-02-02",
+        "HKUX-01-07"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-05.01",
+          "description": "Provide interruptible easing/spring animation for opening, minimizing, maximizing, menus, focus, workspace changes and drag previews.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-05.02",
+          "description": "synchronize to frame clock.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Rapid reversed animations settle in correct final state; reduced-motion disables nonessential animation; no input dead period.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-06",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Adaptive performance and visual profiles",
+      "dependencies": [
+        "HKUX-02-03",
+        "HKUX-02-04",
+        "HKUX-02-05"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-06.01",
+          "description": "Profiles Ultra Legacy, Classic, Balanced, Premium, Cinematic and Adaptive.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-06.02",
+          "description": "measure frame budget, GPU memory, thermal/battery constraints when available.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-06.03",
+          "description": "hysteresis, manual override and safe degradation.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Switch profiles without reboot or loss of work; simulated slow GPU reduces effects before shell responsiveness degrades; legacy works without GPU.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-07",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "DPI, resolution and multi-screen compositor",
+      "dependencies": [
+        "HKUX-02-03",
+        "HKUX-01-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-07.01",
+          "description": "Per-display scale, logical coordinates, fractional scaling where supported, rotation, EDID/display modes and mixed refresh rates.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-07.02",
+          "description": "align input and surface transforms.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Mixed 100/150/200% displays preserve hit tests and placement; 800x600 to 4K resolution change does not lose windows.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-08",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Live thumbnails and previews",
+      "dependencies": [
+        "HKUX-02-02",
+        "HKUX-02-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-08.01",
+          "description": "Capture window previews with privacy opt-out, invalidation, bounded memory and low-rate refresh for inactive clients.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-08.02",
+          "description": "secure/protected surfaces show placeholder.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Taskbar and workspace previews update from live apps; no protected content leakage; off-screen refresh is throttled.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-09",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Background and ambient desktop rendering",
+      "dependencies": [
+        "HKUX-02-04",
+        "HKUX-02-06"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-09.01",
+          "description": "Support wallpaper fit/crop, slideshow, per-monitor wallpaper, optional animated backgrounds and low-power pause.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-09.02",
+          "description": "provide static defaults.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Animations pause in battery/focus/fullscreen mode as configured; no unnecessary GPU work on hidden wallpaper.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-10",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Graphics compatibility regression suite",
+      "dependencies": [
+        "HKUX-02-03",
+        "HKUX-02-07",
+        "HKUX-01-10",
+        "HKUX-02-11",
+        "HKUX-02-12",
+        "HKUX-02-13",
+        "HKUX-02-14",
+        "HKUX-02-15"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-10.01",
+          "description": "Exercise existing Windows GDI/DirectX, Linux graphical clients and native HKOS surfaces on supported backends.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-10.02",
+          "description": "test display changes, device loss, color and input mapping.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Known-good compatibility samples still work; record tested DirectX/ELF paths and unsupported features separately; renderer crash has safe fallback. Windows GDI/DXGI and Linux X11/Wayland/GL surface fixtures verified where supported; record compositing, fallback and application outcomes per ABI.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-11",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Windows graphics surface integration",
+      "dependencies": [
+        "HKUX-02-03",
+        "HKUX-02-07"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-11.01",
+          "description": "Audit existing GDI, GDI+, DIB, layered-window and DWM-related surface paths.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-11.02",
+          "description": "route supported Win32/Win64 window surfaces through compositor with alpha, clip, dirty rectangles and lifetime accounting.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-11.03",
+          "description": "integrate supported DXGI swapchain/Direct3D presentation without copying unnecessarily.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-11.04",
+          "description": "preserve HWND-facing behavior.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "PE32 and PE32+ test windows repaint correctly after occlusion, resize and restore; layered transparency works if supported; test GDI and supported DXGI present/resize; destroy surfaces without leak.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-12",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Linux graphical surface integration",
+      "dependencies": [
+        "HKUX-02-03",
+        "HKUX-02-07"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-12.01",
+          "description": "Audit existing X11/XCB and Wayland implementations or adapters, configure/resize/present lifecycle, buffer import/release, damage, alpha and decoration negotiation.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-12.02",
+          "description": "connect supported OpenGL/EGL/Vulkan paths to native surfaces.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-12.03",
+          "description": "do not silently substitute a VM or proprietary implementation.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Launch available Linux GTK/Qt/X11/Wayland fixture classes; correct repaint, resize and clean buffer release; isolate unavailable protocols/backend gaps as dependency tickets.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-13",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Foreign app GPU and fullscreen presentation",
+      "dependencies": [
+        "HKUX-02-11",
+        "HKUX-02-12"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-13.01",
+          "description": "Arbitrate native/foreign apps' GPU queues and swapchains, fullscreen/borderless modes, present synchronization, resolution and device-loss handling.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-13.02",
+          "description": "disable or bypass expensive effects for focused fullscreen when necessary.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-13.03",
+          "description": "keep switcher and emergency keys usable.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Supported Windows DirectX and Linux GL/Vulkan samples enter/leave fullscreen, alt-tab and move monitor without hanging compositor; test software fallback and device-loss path; log unsupported feature levels.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-14",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Color, pixel format and capture correctness",
+      "dependencies": [
+        "HKUX-02-03",
+        "HKUX-02-07"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-14.01",
+          "description": "Negotiate bpp/stride, RGB/BGR/alpha/premultiplication, surface transforms, scaling and supported color-space/HDR capabilities.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-02-14.02",
+          "description": "handle secure/protected content and cross-ABI thumbnail/capture rules.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Fixture color/alpha gradients match reference within documented tolerance; no upside-down, black or corrupted surfaces; HDR unsupported honestly; private capture blocked.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-02-15",
+      "milestone": "M02",
+      "priority": "P0",
+      "title": "Compositor reliability and performance isolation",
+      "dependencies": [
+        "HKUX-02-03",
+        "HKUX-02-11",
+        "HKUX-02-12"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-02-15.01",
+          "description": "Validate dimensions/stride/buffer ownership from apps, cap surface and frame queues, disconnect unhealthy client, avoid lock inversion, track GPU surface memory by app, preserve shell independently on app/device failure.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Malformed geometry and oversized surface tests fail safely; one frozen or killed app does not freeze unrelated windows; memory returns after repeated open-close cycles.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-03-01",
+      "milestone": "M03",
+      "priority": "P0",
+      "title": "Desktop spatial layout and icon rules",
+      "dependencies": [
+        "HKUX-01-03",
+        "HKUX-01-06",
+        "HKUX-02-02"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-03-01.01",
+          "description": "Restore and improve desktop icon grid, selection rectangle, sorting, auto-arrange, drag/drop, shortcuts and per-monitor placement.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-01.02",
+          "description": "default top-left Computer/Documents/Network, bottom-right Recycle Bin if space permits.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Icons can be selected with mouse/keyboard/touch; layout persists and recovers after resolution change; shortcuts invoke real targets.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-03-02",
+      "milestone": "M03",
+      "priority": "P0",
+      "title": "Premium taskbar and system tray",
+      "dependencies": [
+        "HKUX-03-01",
+        "HKUX-02-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-03-02.01",
+          "description": "Build running/pinned app groups, progress badges, live thumbnails, tray overflow, clock/date and configurable placement.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-02.02",
+          "description": "unify Windows, Linux and HKOS process identities.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Launch/switch/minimize/close from taskbar; duplicates not created for same app group; tray handles removable devices, network and audio status.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-03-03",
+      "milestone": "M03",
+      "priority": "P0",
+      "title": "Start menu and application launcher",
+      "dependencies": [
+        "HKUX-03-02",
+        "HKUX-01-04"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-03-03.01",
+          "description": "Create discoverable app list, categories, pinned items, recent files, power controls, keyboard search and responsive sizing.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-03.02",
+          "description": "close when clicking outside or Escape.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Search, pin/unpin, arrow navigation and launch work for installed apps; power controls request real service operations.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-03-04",
+      "milestone": "M03",
+      "priority": "P0",
+      "title": "Context menu consistency and shortcuts",
+      "dependencies": [
+        "HKUX-03-01",
+        "HKUX-03-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-03-04.01",
+          "description": "Desktop/file/window/taskbar context menus with permissions, selection context, visible shortcut labels, submenu keyboard handling and touch long press.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-04.02",
+          "description": "central shortcut registry.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Desktop context menu includes resolution, system/process monitor, settings and refresh; shortcuts avoid conflicts and obey focus; menus close correctly. Each context operation routes through a real service; process manager/resolution commands use existing functional endpoints.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-03-05",
+      "milestone": "M03",
+      "priority": "P0",
+      "title": "Quick settings and hardware indicators",
+      "dependencies": [
+        "HKUX-03-02",
+        "HKUX-01-09"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-03-05.01",
+          "description": "Network, audio, Bluetooth, brightness, battery, notifications and accessible toggles backed by actual hardware service state.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-05.02",
+          "description": "show disconnected/unavailable states.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Toggles and sliders perform reversible actions with status updates; absent hardware displays truthful state.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-03-06",
+      "milestone": "M03",
+      "priority": "P0",
+      "title": "Notification center, history and focus",
+      "dependencies": [
+        "HKUX-03-02",
+        "HKUX-01-07"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-03-06.01",
+          "description": "Unified notifications across supported app APIs, grouping, priority, do-not-disturb, quiet hours, action callbacks and persistent history with privacy retention.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Notification actions open right target; focus mode suppresses low-priority alerts but critical ones remain; dismiss and clear persist.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-03-07",
+      "milestone": "M03",
+      "priority": "P0",
+      "title": "Widgets and dashboard",
+      "dependencies": [
+        "HKUX-03-01",
+        "HKUX-03-05"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-03-07.01",
+          "description": "Optional lightweight widgets for system metrics, storage, calendar, tasks and devices.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-07.02",
+          "description": "typed provider API, sandbox and resource budgets.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-07.03",
+          "description": "no mandatory network calls.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Users add/remove/rearrange widgets; disabled widgets stop polling; stale data clearly marked.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-03-08",
+      "milestone": "M03",
+      "priority": "P0",
+      "title": "Screenshot and recording foundation",
+      "dependencies": [
+        "HKUX-02-02",
+        "HKUX-03-04"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-03-08.01",
+          "description": "Support Print Screen and region/window/fullscreen capture.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-08.02",
+          "description": "clipboard/file save, privacy exclusions, screen recorder only if encoder supported.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-08.03",
+          "description": "expose UI and keyboard commands.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Screenshots match selected regions across mixed DPI; save and paste work; protected captures are excluded and recording reports unsupported devices.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-03-09",
+      "milestone": "M03",
+      "priority": "P0",
+      "title": "Desktop modes and focus interface",
+      "dependencies": [
+        "HKUX-03-02",
+        "HKUX-03-06",
+        "HKUX-03-07"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-03-09.01",
+          "description": "Configurable Work, Gaming, Entertainment, Presentation, Child-friendly and Minimalist layouts.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-09.02",
+          "description": "change notification/visual policies without terminating apps.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Switch modes and restore original layout; child-friendly mode is not represented as a security boundary unless account restrictions exist; no data loss.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-03-10",
+      "milestone": "M03",
+      "priority": "P0",
+      "title": "Shell crash resilience and startup",
+      "dependencies": [
+        "HKUX-03-01",
+        "HKUX-03-03",
+        "HKUX-01-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-03-10.01",
+          "description": "Separate shell lifecycle from app sessions.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-10.02",
+          "description": "background service recovery, state checkpoint and watchdog backoff.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-10.03",
+          "description": "show safe restart options.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Killing shell preserves independent app processes, restarts shell with recoverable layout; repeated failure triggers safe desktop.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-03-11",
+      "milestone": "M03",
+      "priority": "P0",
+      "title": "First desktop quality gate",
+      "dependencies": [
+        "HKUX-03-01",
+        "HKUX-03-02",
+        "HKUX-03-03",
+        "HKUX-03-04",
+        "HKUX-03-05",
+        "HKUX-03-06",
+        "HKUX-03-08",
+        "HKUX-03-10"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-03-11.01",
+          "description": "End-to-end boot to desktop, open settings/explorer/app, context menu, clipboard, screenshot and power interactions.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-03-11.02",
+          "description": "compare visual regression captures.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "All visible shell controls have real handlers or honest unavailable state; legacy 800x600 and modern 4K smoke tests pass.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-01",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Unified top-level window lifecycle",
+      "dependencies": [
+        "HKUX-02-02",
+        "HKUX-03-02"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-01.01",
+          "description": "Unify native shell windows and Windows/Linux top-level application surfaces.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-01.02",
+          "description": "title, icons, focus, activation, min/max/restore/close and modal ownership.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "One of each supported application type participates in desktop/taskbar; modality and close respect app veto; orphaned surfaces cleaned up.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-02",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Window snapping, tiling and docking",
+      "dependencies": [
+        "HKUX-04-01",
+        "HKUX-02-07"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-02.01",
+          "description": "Edge/corner snapping, keyboard layouts, resize handles, tiling suggestions, independent floating windows and saved snap presets.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Drag and shortcut paths work on mixed monitor geometry; min-size constraints respected; snapping can be disabled.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-03",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Multi-desktop workspace manager",
+      "dependencies": [
+        "HKUX-04-01",
+        "HKUX-02-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-03.01",
+          "description": "Add named virtual desktops, overview with live thumbnails, move/copy window grouping metadata, shortcut navigation, per-workspace wallpaper and persistence.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Create/delete/rename desktops without terminating apps; move window across workspaces; restored layout maps to current monitors.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-04",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Multi-monitor continuity",
+      "dependencies": [
+        "HKUX-04-01",
+        "HKUX-02-07"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-04.01",
+          "description": "Extend/duplicate mode, display menu, drag between monitors, safe reposition on disconnect, preferred monitor and display configuration transactions.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Unplug primary display: windows remain reachable; move between scales correctly; display topology restores when reattached.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-05",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Resolution confirmation and recovery",
+      "dependencies": [
+        "HKUX-04-04",
+        "HKUX-03-04"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-05.01",
+          "description": "Add desktop Resolution popup with available modes, preview, ten-second revert timer, Keep/Cancel and saved configuration after acceptance.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Unconfirmed or failed mode automatically rolls back; confirmed choice survives reboot; safe default if monitor changes.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-06",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Window switcher and searchable overview",
+      "dependencies": [
+        "HKUX-04-01",
+        "HKUX-04-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-06.01",
+          "description": "Alt+Tab, Win+Tab style familiar functional shortcuts with original visual design.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-06.02",
+          "description": "MRU, grouping, preview, keyboard navigation and title search.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Rapid switching does not lose focus or activate hidden modal incorrectly; preview memory stays bounded.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-07",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Session and workspace snapshots",
+      "dependencies": [
+        "HKUX-04-03",
+        "HKUX-01-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-07.01",
+          "description": "Save process launch descriptors, open file references if exposed, geometry, monitor topology and app-supported session restore.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-07.02",
+          "description": "user selects what to restore.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Restore after normal logout/reboot with missing apps/files safely reported; never imply unsaved third-party memory is recoverable.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-08",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Input router and modality arbitration",
+      "dependencies": [
+        "HKUX-01-03",
+        "HKUX-04-01"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-08.01",
+          "description": "Integrate mouse, keyboard, touchpad, touch, stylus and supported controllers.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-08.02",
+          "description": "pointer capture, drag thresholds, double-click, wheel, gestures, keyboard repeat and IME routing.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Mouse selection and double-click work in desktop and apps; touch/pointer capture releases on window close; IME text entry works.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-09",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Universal drag/drop and clipboard basics",
+      "dependencies": [
+        "HKUX-04-08",
+        "HKUX-01-09"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-09.01",
+          "description": "Define MIME/format conversions across shell, native, Windows and Linux paths.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-09.02",
+          "description": "drag files/text/images between supported apps.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-09.03",
+          "description": "safe clipboard ownership, size bounds and delayed rendering.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Copy/paste and drag supported content across app types without losing file integrity; unsupported app adapters provide explicit failure.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-10",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Terminal interaction and console UX",
+      "dependencies": [
+        "HKUX-04-08",
+        "HKUX-04-09"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-10.01",
+          "description": "Mouse text selection, right-click copy/paste, scrollback, keyboard shortcuts, tabs, split panes, optional shell selection for HKOS/MS-DOS/Linux/PowerShell as available.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-10.02",
+          "description": "eliminate unintended log text in interactive prompt.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Selection copies exact text, paste respects shell safety; resize and long output stable; diagnostic logs separated.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-11",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Window management release gate",
+      "dependencies": [
+        "HKUX-04-01",
+        "HKUX-04-02",
+        "HKUX-04-03",
+        "HKUX-04-04",
+        "HKUX-04-05",
+        "HKUX-04-06",
+        "HKUX-04-07",
+        "HKUX-04-09",
+        "HKUX-04-10",
+        "HKUX-04-12",
+        "HKUX-04-13",
+        "HKUX-04-14",
+        "HKUX-04-15",
+        "HKUX-04-16",
+        "HKUX-04-17",
+        "HKUX-04-18",
+        "HKUX-04-19",
+        "HKUX-04-20",
+        "HKUX-04-21"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-11.01",
+          "description": "Regression suite for window lifecycle, modal/focus, monitor change, drag/drop, clipboard and console.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-11.02",
+          "description": "stress with many mixed ABI apps within hardware limits.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "No lost window, input capture leak or unrecoverable focus; geometry and app state restored to supported extent. Include Windows PE32+/PE32/WOW64 and Linux ELF64/x32/i386 capability matrix, real input/clipboard/modal/geometry evidence; unavailable cases not counted as passed.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-12",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Windows HWND/NT window contract",
+      "dependencies": [
+        "HKUX-04-01",
+        "HKUX-02-11"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-12.01",
+          "description": "Audit Win32/Win64/WOW64 user32/win32k paths and maintain per-process/thread window IDs, ownership/parent-child, styles, visibility, z-order, focus, capture and DPI awareness.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-12.02",
+          "description": "map actual show/min/max/restore/close/position transitions to native WM.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-12.03",
+          "description": "dispatch compatible message/event sequence, never bypass guest ABI semantics.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Run PE32, PE32+ and supported WOW64 HWND fixtures testing WM_CREATE/SHOWWINDOW, size/move, focus, modal owned windows, menus and close veto; record expected/observed transitions; no app-specific hardcoded result.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-13",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Linux X11/Wayland window contract",
+      "dependencies": [
+        "HKUX-04-01",
+        "HKUX-02-12"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-13.01",
+          "description": "Integrate supported toplevel, transient, modal, popup, configure/ack, window states, activation, geometry, client/server decorations and protocol events.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-13.02",
+          "description": "map window identity to native session registry.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-13.03",
+          "description": "support supported X11-to-native or Wayland clients without inventing features.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "GTK and Qt fixtures use actual supported display protocols; validate modal/popups, maximize, close, focus, resize and input; unsupported protocol capabilities listed, not faked.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-14",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Unified application identity and taskbar projection",
+      "dependencies": [
+        "HKUX-04-12",
+        "HKUX-04-13",
+        "HKUX-03-02"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-14.01",
+          "description": "Associate native/PE/ELF windows with process tree, app manifest/executable/desktop-entry identity, app-provided icon/title and status.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-14.02",
+          "description": "track transient windows and splash screens.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-14.03",
+          "description": "present coherent pin/group/launch/switch/relaunch actions and prevent ID reuse races.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Open multiple instances of a native, Windows and Linux fixture; taskbar grouping and title/icon changes correct, per-window close affects right process; crashed/reused PID cannot activate wrong app.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-15",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Foreign application keyboard, IME and pointer bridge",
+      "dependencies": [
+        "HKUX-04-08",
+        "HKUX-04-12",
+        "HKUX-04-13"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-15.01",
+          "description": "Translate logical coordinates, scan/key codes, modifiers, keyboard layout, pointer capture, wheel, touch and text composition into supported Win32 messages/raw input and X/Wayland events.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-15.02",
+          "description": "handle AltGr, dead keys, accelerators, focus, on-screen keyboard and IME.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-15.03",
+          "description": "avoid duplicate key delivery.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Foreign editor receives exact Romanian/Spanish/English text and expected keyboard/mouse actions; key up after focus loss; popup/input capture never traps desktop; tests across mixed DPI.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-16",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Foreign app clipboard and drag/drop protocol bridge",
+      "dependencies": [
+        "HKUX-04-09",
+        "HKUX-04-12",
+        "HKUX-04-13",
+        "HKUX-04-15"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-16.01",
+          "description": "Support Win32 clipboard formats/Unicode text, file drops and OLE data objects where present.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-16.02",
+          "description": "X11 selections and Wayland data offers where present.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-16.03",
+          "description": "map MIME, text encoding, file list URLs and copy/move effects through permission-aware async broker.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-16.04",
+          "description": "support delayed ownership and stream large payloads.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-16.05",
+          "description": "do not claim arbitrary OLE/Wayland interoperability.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Copy Unicode text, image and safe file list in both directions native↔Windows↔Linux for supported adapters; test large payload, malicious URI/path, clipboard owner exits, cancelled drop and permissions; native user-visible conflict handling.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-17",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Foreign window geometry, DPI and theme notifications",
+      "dependencies": [
+        "HKUX-04-12",
+        "HKUX-04-13",
+        "HKUX-02-07",
+        "HKUX-01-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-17.01",
+          "description": "Maintain client-vs-frame geometry, non-client metrics and transforms.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-17.02",
+          "description": "respect app-owned decorations and Windows DPI-awareness.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-17.03",
+          "description": "send supported DPI/configure/theme/system-color changes and handle scaling fallback.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-17.04",
+          "description": "expose original HKOS decoration style where contract permits.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Move legacy DPI-unaware Win32 and supported per-monitor aware PE, GTK/Qt across mixed scale; no clipped titlebar or mismatched pointer; native menu/theme updates; app-owned rendering not forcibly recolored.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-18",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Cross-ABI modal, focus, Z-order and input isolation",
+      "dependencies": [
+        "HKUX-04-12",
+        "HKUX-04-13",
+        "HKUX-04-15"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-18.01",
+          "description": "Model parent/owner/transient/modal scope and stacking, topmost policy, requested focus and activation timestamps.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-18.02",
+          "description": "prevent focus stealing, off-workspace popups and blocked input chains.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-18.03",
+          "description": "route safe desktop switch/emergency keys independently.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Test overlapping native/PE/ELF windows, child dialogs, menus, focus-stealing fixture, stuck input and app crash; keyboard goes only to correct session/window; modal does not block unrelated application.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-19",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Application-specific shell interop and compatibility fallbacks",
+      "dependencies": [
+        "HKUX-04-14",
+        "HKUX-04-17",
+        "HKUX-04-18"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-19.01",
+          "description": "Provide optional supported window adapter capabilities, taskbar progress, notification, jump/recent affordances, icons and file association.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-19.02",
+          "description": "fall back to generic shell metadata if app does not expose functionality.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-19.03",
+          "description": "report capability per ABI/app.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Existing app works with generic shell even without adapter; adapter-enhanced fixture uses verified functions; no invisible or inert shell menu item claiming unavailable feature.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-20",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Managed application interoperability (.NET UI)",
+      "dependencies": [
+        "HKUX-04-12",
+        "HKUX-04-15",
+        "HKUX-04-17",
+        "HKUX-02-13"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-20.01",
+          "description": "Use existing CLR/loaders and Windows compatibility code to validate WinForms controls/control events, WPF XAML/rendering/animation, managed threading/dispatcher and async updates as supported.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-20.02",
+          "description": "ensure native compositor sees real application windows.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-20.03",
+          "description": "do not implement a separate managed UI shim solely for tests.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Run legally available WinForms and WPF fixtures (x86/x64/framework/runtime variants as supported), test resize/layout, input, menus/dialog, text, binding and animation; restore unsupported items to existing .NET backlog with evidence.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-04-21",
+      "milestone": "M04",
+      "priority": "P0",
+      "title": "Window movement and accessibility across all application kinds",
+      "dependencies": [
+        "HKUX-04-12",
+        "HKUX-04-13",
+        "HKUX-04-17",
+        "HKUX-04-18",
+        "HKUX-04-20"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-04-21.01",
+          "description": "Build end-to-end interactive fixtures that move, resize, snap, group, dock, focus and restore native, Windows and Linux windows together.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-04-21.02",
+          "description": "verify app state preservation and WM event outcomes throughout.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Document capability matrix per test fixture and actual ABI; no false pass for unavailable architecture/runtime; detect regressions in foreign app event/state.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-01",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Unified namespace and path resolver",
+      "dependencies": [
+        "HKUX-01-01",
+        "HKUX-01-09"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-01.01",
+          "description": "Audit existing HKFS2/FAT/NTFS/exFAT/ext4/Btrfs/XFS capabilities.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-01.02",
+          "description": "preserve Windows C:\\ and UNC plus POSIX paths, correct case and permissions per filesystem.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-01.03",
+          "description": "display real mount capabilities.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Resolve standard supported Windows/Linux paths, spaces, Unicode and symlinks safely; no fabricated write capability or disk size.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-02",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Explorer navigation and dual pane UI",
+      "dependencies": [
+        "HKUX-05-01",
+        "HKUX-01-04",
+        "HKUX-03-01"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-02.01",
+          "description": "Breadcrumbs, editable address bar, Back/Forward/Up, sidebar drives/favorites/network, tabs, split view and keyboard traversal.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-02.02",
+          "description": "preserve existing file operations.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Navigate real device/folder hierarchies by click, typing and shortcuts; permission errors informative; multiple explorer windows independent.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-03",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Computer and device storage view",
+      "dependencies": [
+        "HKUX-05-01",
+        "HKUX-03-05"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-03.01",
+          "description": "Map recognized partitions/drives, mount points, free/used capacity, filesystem and encryption/read-write state.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-03.02",
+          "description": "auto-mount policy for removable media.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-03.03",
+          "description": "safe eject.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Capacity computed from actual filesystem; USB attach/detach updates; eject blocked while in use with clear explanation.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-04",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Explorer list, grid, details and previews",
+      "dependencies": [
+        "HKUX-05-02",
+        "HKUX-02-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-04.01",
+          "description": "Virtualized lists for large directories, thumbnail/icon modes, sort/group/filter, customizable columns and metadata.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-04.02",
+          "description": "asynchronous thumbnail cache, file association.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Large directory stays responsive; missing thumbnail provider falls back; preview generation respects permissions and resource limits.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-05",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Full file operations and properties",
+      "dependencies": [
+        "HKUX-05-02",
+        "HKUX-04-09",
+        "HKUX-05-12"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-05.01",
+          "description": "Create, rename, delete, copy, move, multi-select, drag/drop, attributes, permissions, properties, conflict dialog and cross-filesystem metadata mapping.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-05.02",
+          "description": "preserve raw errors.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Operations verified end-to-end on each supported filesystem; failures affect only affected items; read-only mounts reject edits truthfully.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-06",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Transfer center and resilient queue",
+      "dependencies": [
+        "HKUX-05-05",
+        "HKUX-01-09"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-06.01",
+          "description": "Persistent job queue, pause/resume/cancel, bounded parallelism, per-file progress, total bytes/files, speed/ETA, retry DNS/I/O where safe, partial-file handling and hash verification.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-06.02",
+          "description": "no hardcoded tiny quotas.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Copy larger-than-RAM test files when storage allows, verify SHA-256; recover recoverable jobs across restart; injected failure retries individual item, not whole batch.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-07",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Recycle Bin and undoable file operations",
+      "dependencies": [
+        "HKUX-05-05",
+        "HKUX-01-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-07.01",
+          "description": "Per-volume recycle/restore, safe delete policy, permanent-delete confirmation, conflict recovery, operation journals and rename/move undo.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-07.02",
+          "description": "don't promise reversal when data absent.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Restore deleted file to original or alternate location; volume missing and name conflicts handled; non-reversible actions labeled.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-08",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "File search foundation and saved views",
+      "dependencies": [
+        "HKUX-05-02",
+        "HKUX-05-04"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-08.01",
+          "description": "Fast filename/path/type/date/size filters, incremental indexed metadata, manual scan fallback, virtual saved searches and index exclusion settings.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Find expected files across approved volumes; offline/unmounted data not falsely opened; query latency measured and result provenance shown.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-09",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "File preview and archive integration",
+      "dependencies": [
+        "HKUX-05-04",
+        "HKUX-05-05"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-09.01",
+          "description": "Show safe text/image/PDF/media/code previews when decoders available.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-09.02",
+          "description": "archive browse/extract/create using vetted libraries and safe paths.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-09.03",
+          "description": "open-with and default app UI.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Preview without executing untrusted content; traversal archive blocked; corrupt archive gives actionable error; associations persist.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-10",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Disk and partition management UX",
+      "dependencies": [
+        "HKUX-05-03",
+        "HKUX-01-09"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-10.01",
+          "description": "Display real devices and partition layouts, formatting/mounting/resizing only where backend supports it.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-10.02",
+          "description": "destructive operations require exact target and confirmation, verify capacity and health.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Operate only on disposable test disks; invalid partition changes blocked; no silent erase; unsupported tools clearly disabled.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-11",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Storage release gate",
+      "dependencies": [
+        "HKUX-05-01",
+        "HKUX-05-03",
+        "HKUX-05-05",
+        "HKUX-05-06",
+        "HKUX-05-07",
+        "HKUX-05-08",
+        "HKUX-05-09",
+        "HKUX-05-10",
+        "HKUX-05-12",
+        "HKUX-05-13",
+        "HKUX-05-14",
+        "HKUX-05-15",
+        "HKUX-05-16",
+        "HKUX-05-17",
+        "HKUX-05-18",
+        "HKUX-05-19",
+        "HKUX-05-20",
+        "HKUX-05-21",
+        "HKUX-05-22"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-11.01",
+          "description": "Test paths and file operations across all currently mounted formats and network storage.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-11.02",
+          "description": "medium disconnect, quota, full disk, >RAM transfer and permission scenarios.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Actual bytes/metadata validated; report filesystem-operation coverage matrix, missing backend functionality spawned as dependency tickets. Standard Windows/POSIX path forms, real file pickers and mixed-app file watch/open/drop demonstrated; metadata and durability verified.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-12",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Cross-platform path and namespace conformance",
+      "dependencies": [
+        "HKUX-05-01",
+        "HKUX-04-12",
+        "HKUX-04-13"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-12.01",
+          "description": "Resolve Windows drive letters, drive-relative/root-relative paths, UNC where supported, extended-length names where supported, DOS reserved names and device syntax, and POSIX absolute/relative paths, mountpoints and case rules according to caller ABI.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-12.02",
+          "description": "explicitly separate display path from canonical object identity.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-12.03",
+          "description": "validate traversal, symlink loops and path normalization before operations.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Test valid Windows/POSIX spellings for same authorized object, case-collision names, Unicode, spaces, long paths, trailing separators, invalid DOS names, UNC unavailable state, symlink traversal and cross-user denial; caller-specific errors preserved.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-13",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Filesystem metadata and identity preservation",
+      "dependencies": [
+        "HKUX-05-05",
+        "HKUX-05-12"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-13.01",
+          "description": "Maintain stable file ID where backend supports it.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-13.02",
+          "description": "preserve timestamps, file size, POSIX uid/gid/mode, Windows attributes/ACLs, symlinks/reparse points, hardlinks and alternate streams only where supported.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-13.03",
+          "description": "map metadata deliberately on transfers and report lossy conversion.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-13.04",
+          "description": "do not change destination security silently.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Fixture transfer between HKFS2, FAT/NTFS and supported Linux formats verifies bytes plus representable metadata; unsupported ACL/stream/link conversion is explicitly warned; no symlink target unexpectedly copied.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-14",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Cross-process file open/save dialogs and association bridge",
+      "dependencies": [
+        "HKUX-05-02",
+        "HKUX-05-09",
+        "HKUX-04-12",
+        "HKUX-04-13",
+        "HKUX-05-12"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-14.01",
+          "description": "Expose consistent HKOS file picker through supported Win32 common dialog/Shell APIs, Linux portal/toolkit interfaces and native apps where existing ABI allows.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-14.02",
+          "description": "handle open/save/multiple selection, filters, overwrite, read/write access, recent location, caller path syntax.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-14.03",
+          "description": "custom app dialogs remain functional.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Native app, supported Windows common dialog and GTK/Qt chooser open/save Unicode filenames with appropriate path form; cancellation leaves no file; sandboxed app receives least necessary access; custom dialogs not broken.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-15",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "File watchers, refresh and concurrent operations",
+      "dependencies": [
+        "HKUX-05-05",
+        "HKUX-05-12"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-15.01",
+          "description": "Connect existing directory change notifications and native/Win/Linux semantics where available.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-15.02",
+          "description": "refresh explorer incrementally when another app creates/renames/deletes/modifies.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-15.03",
+          "description": "handle watcher overflow/re-enumeration, stale selections, file-in-use and Windows share mode/POSIX unlink semantics by calling ABI.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Run native, Win32 and ELF processes modifying same authorized directory; explorer refreshes stable items and selection; locked-file/conflict and race tests produce correct ABI errors, no lost data.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-16",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Advanced transfer conflict and durability policy",
+      "dependencies": [
+        "HKUX-05-06",
+        "HKUX-05-13",
+        "HKUX-05-15"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-16.01",
+          "description": "Per-item policies replace/keep-both/skip/merge/compare, conflict preview, atomic rename on same volume where supported, cross-volume staged copy+verify+delete only when move succeeds, fsync where needed, preserve source on failure.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-16.02",
+          "description": "bounded retries distinguish transient from permanent errors.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Fault at midway transfer, destination disk full, existing target, source changed, reconnect/writable network test; bytes verified, source intact if transfer fails, retry resumes recoverable work without duplicate deletion.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-17",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Secure thumbnail, content and preview providers",
+      "dependencies": [
+        "HKUX-05-09",
+        "HKUX-05-12"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-17.01",
+          "description": "Provider registry for actual image, PDF, text, audio/video, document, archive and 3D previews as supported.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-17.02",
+          "description": "sandbox parsers, MIME sniffing limits, malware-safe no-execute policy, async timeouts and cache quota keyed by identity/version.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-17.03",
+          "description": "previews can be disabled or cleared.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Malformed/huge file and traversal archives cannot crash or escape parser; preview updates on edit; unsupported formats show default icon without executing binary; no cross-user cache leak.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-18",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Network, removable and virtual namespace providers",
+      "dependencies": [
+        "HKUX-05-03",
+        "HKUX-05-12"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-18.01",
+          "description": "Expose local, removable, authorized SMB/NFS or supported network shares and optional cloud/virtual folders via capability-aware provider.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-18.02",
+          "description": "reconnect, offline/stale status, read-only flags, credential storage through existing secure service.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-18.03",
+          "description": "never display fake free space.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Attach/detach removable storage, network interrupt/reconnect, read-only share and virtual saved view; stale entries labeled, safe eject prevents active transfer, unknown capacity shown as unknown.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-19",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Explorer interoperability and real app opening",
+      "dependencies": [
+        "HKUX-05-14",
+        "HKUX-05-15",
+        "HKUX-04-16"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-19.01",
+          "description": "Connect default/open-with association for PE/ELF/native, .exe/.msi/package behavior through existing installer where supported, drag/drop and launch arguments with correct quoting/path encoding, access guard and recent files.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-19.02",
+          "description": "distinguish executable action from preview.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Double-click selected supported doc/app starts correct handler with real file accessible; cross-ABI file drop verified; malformed command/filename cannot alter command arguments; open-with and default persist.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-20",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "High-scale explorer and cancellable navigation",
+      "dependencies": [
+        "HKUX-05-04",
+        "HKUX-05-15",
+        "HKUX-05-17"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-20.01",
+          "description": "Paginate/virtualize large directories, cancel old scan when location changes, debounce thumbnails/watch events, bound memory/cache, lazy metadata and stable sorting.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-20.02",
+          "description": "offer busy/error/loading states without blocking shell.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Navigate synthetic 100k-file directory with measured latency and bounded RAM, rapidly change folders while scans active, test slow/disconnected device; no stale results displayed for previous location.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-21",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "File operation audit and universal recovery hooks",
+      "dependencies": [
+        "HKUX-05-07",
+        "HKUX-05-16"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-21.01",
+          "description": "Keep per-user bounded operation journal with affected object identities, before/after hashes/metadata where needed, outcome and restore/compensation capability.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-21.02",
+          "description": "expose undo/retry per job.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-21.03",
+          "description": "no claim undo for permanent delete or unavailable snapshot.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Restore safe rename/move/recycle batch and verify data; conflicts require explicit resolution, irrecoverable changes labeled; history purge respects user separation.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-05-22",
+      "milestone": "M05",
+      "priority": "P0",
+      "title": "Explorer contextual actions and extensibility",
+      "dependencies": [
+        "HKUX-05-02",
+        "HKUX-05-19",
+        "HKUX-05-21"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-05-22.01",
+          "description": "Expose typed file actions open, copy/move, rename, search, preview, archive, hash, properties, restore and optional provider actions.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-22.02",
+          "description": "validate permissions and current selection.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-05-22.03",
+          "description": "command palette/voice can later invoke exact same service handlers, not arbitrary shell commands.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Context menu actions operate on right selection; unsupported commands disabled with reason; extension cannot bypass authorization; keyboard/touch action routes identical.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-01",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Accessibility tree and event bridge",
+      "dependencies": [
+        "HKUX-01-04",
+        "HKUX-04-01"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-01.01",
+          "description": "Expose semantic role/name/value/state/relations/actions and focus/events for native controls.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-01.02",
+          "description": "connect supported Windows UIA/MSAA and Linux AT-SPI adapters.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-01.03",
+          "description": "respect app privacy boundaries.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Automated accessibility tree can navigate shell settings/explorer; unsupported foreign controls reported, not invented; no password value exposure.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-02",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Keyboard-only and switch navigation",
+      "dependencies": [
+        "HKUX-06-01",
+        "HKUX-04-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-02.01",
+          "description": "Tab order, spatial focus, mnemonics, accessible shortcuts, visible focus, sticky/filter keys and switch scanning.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-02.02",
+          "description": "escape from modal safely.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Complete core shell tasks without mouse; focus never trapped unintentionally; switch input tests pass.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-03",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Screen reader and text-to-speech bridge",
+      "dependencies": [
+        "HKUX-06-01",
+        "HKUX-01-05"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-03.01",
+          "description": "Speak focus, roles, labels, alerts and progress with adjustable language/rate/volume.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-03.02",
+          "description": "mute private fields and allow offline speech provider.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Read core controls and notifications correctly; speech stops on demand, no secret contents spoken; provider absence clear.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-04",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Visual accessibility and color",
+      "dependencies": [
+        "HKUX-06-01",
+        "HKUX-02-06",
+        "HKUX-06-05"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-04.01",
+          "description": "High-contrast themes, large text, magnifier, color filters where backend supports, cursor sizing and reduced motion.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-04.02",
+          "description": "avoid color-only states.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Settings readable at 200% text; focus/status conveyed without color; magnifier follows selected focus and can exit.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-05",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Touch, tablet and pen interface",
+      "dependencies": [
+        "HKUX-04-08",
+        "HKUX-01-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-05.01",
+          "description": "Finger-sized targets, touch task switcher, edge gestures, long-press context, scroll inertia, pen pressure where available, on-screen keyboard and rotation.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Touch test opens apps, types, drags and navigates; desktop continues to work with mouse; orientation change respects safe areas.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-06",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Phone-sized and adaptive desktop layouts",
+      "dependencies": [
+        "HKUX-06-05",
+        "HKUX-02-07",
+        "HKUX-03-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-06.01",
+          "description": "Responsive shell, launcher, settings and explorer at phone/tablet widths.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-06.02",
+          "description": "layout density controls and external display docking.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-06.03",
+          "description": "avoid claiming ARM compatibility until port exists.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Test 360x640 and 768x1024 layouts plus docking; no clipped critical controls; foreign apps scaled/letterboxed safely if not responsive.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-07",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "International language and input experience",
+      "dependencies": [
+        "HKUX-01-05",
+        "HKUX-06-02"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-07.01",
+          "description": "Locale selection UI, input method switching, keyboard layouts, RTL mirroring, regional units, spell/translation hooks and language downloads with consent.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Romanian, Spanish, English and RTL test suite; input language changes independent of system language; no missing essential strings.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-08",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Adaptive UI preferences and user modes",
+      "dependencies": [
+        "HKUX-06-04",
+        "HKUX-06-06",
+        "HKUX-03-09"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-08.01",
+          "description": "Explicit Simple, Standard, Expert plus child/elder-friendly preferences.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-08.02",
+          "description": "customizable density, gestures and teaching affordances.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-08.03",
+          "description": "explain all changes and allow lock-in.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Same core tasks achievable across modes; manual choice persists; no inference of disability or age without user settings.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-09",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Accessibility and device release gate",
+      "dependencies": [
+        "HKUX-06-01",
+        "HKUX-06-02",
+        "HKUX-06-03",
+        "HKUX-06-04",
+        "HKUX-06-05",
+        "HKUX-06-06",
+        "HKUX-06-07",
+        "HKUX-06-08",
+        "HKUX-06-10",
+        "HKUX-06-11",
+        "HKUX-06-12",
+        "HKUX-06-13",
+        "HKUX-06-14",
+        "HKUX-06-15",
+        "HKUX-06-16"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-09.01",
+          "description": "Test keyboard, screen reader, touch, low vision, RTL, old/modern GPU and small screens.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-09.02",
+          "description": "collect accessibility defects into blocking priority.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Core UI navigation, install, settings, file operations and emergency/revert flows pass all applicable modes; unavailable devices documented. Test supported WinForms/WPF and GTK/Qt app accessibility, theme/DPI and device docking; disclose unimplemented interfaces and unavailable hardware.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-10",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Theme interoperability across native, Win32 and Linux clients",
+      "dependencies": [
+        "HKUX-06-01",
+        "HKUX-01-02",
+        "HKUX-04-17"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-10.01",
+          "description": "Publish user-selected color, contrast, scale, font and motion preferences through supported Windows system metrics/theme interfaces and Linux settings/portal/toolkit hooks.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-10.02",
+          "description": "respect app preferences and custom drawing.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-10.03",
+          "description": "profile native chrome independently.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Native controls + supported WinForms/WPF/GTK/Qt fixtures show available theme changes; detect custom-drawn/unsupported behavior; dark/high-contrast text remains visible; manual override works.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-11",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Accessible foreign app interoperability validation",
+      "dependencies": [
+        "HKUX-06-01",
+        "HKUX-04-12",
+        "HKUX-04-13",
+        "HKUX-04-20"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-11.01",
+          "description": "Connect supported UIA/MSAA providers and AT-SPI/accessibility events to unified semantics, including foreign focus and selection.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-11.02",
+          "description": "maintain app/session permissions, actions for controls where supported, password/protected fields restricted.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-11.03",
+          "description": "avoid OCR guessing as default.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Screen reader and keyboard exercise supported Windows and Linux app textbox/menu/list/dialog; native↔foreign focus announcements accurate; protected fields not exposed; unsupported controls listed as gaps.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-12",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Adaptive visual profiles and per-app preferences",
+      "dependencies": [
+        "HKUX-06-04",
+        "HKUX-06-08",
+        "HKUX-02-06",
+        "HKUX-04-17"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-12.01",
+          "description": "Expose system and per-app scaling, reduced-motion, effect level, compatibility presentation hints and opt-in dynamic adaptation.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-12.02",
+          "description": "priority user accessibility over animations.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-12.03",
+          "description": "preserve per-app original interface and fullscreen behavior.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Change profile mid-session with mixed app windows; safe fallback and manual lock-in; reduced-motion mode fully navigable; unsupported app option explained.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-13",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Gesture customization and conflict resolution",
+      "dependencies": [
+        "HKUX-06-02",
+        "HKUX-06-05",
+        "HKUX-04-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-13.01",
+          "description": "Configurable gestures for workspaces, snapping, launcher, screenshot, search and accessibility shortcuts.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-13.02",
+          "description": "expose per-device supported gesture detection and thresholds, avoid conflict with app scrolling/input, route typed actions.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Touchpad or touch gesture invokes actual workspace/desktop action only in configured context, app receives normal scroll/pinch when appropriate; keyboard equivalent and disable available.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-14",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "On-screen keyboards, assistive interaction and voice-ready contract",
+      "dependencies": [
+        "HKUX-06-01",
+        "HKUX-06-02",
+        "HKUX-06-05",
+        "HKUX-04-15"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-14.01",
+          "description": "Provide native on-screen keyboard, caret/focus text entry, accessible pointer/keyboard actions and typed UI action hooks for optional future multilingual voice layer.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-14.02",
+          "description": "no required AI/cloud.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-14.03",
+          "description": "separate dictation from command execution.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "On-screen keyboard types in native/PE/ELF fixture text fields where supported; command hook resolves authorized control and verifies outcome; voice capability absent does not degrade UI.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-15",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Responsive foreign app presentation and device docking",
+      "dependencies": [
+        "HKUX-06-06",
+        "HKUX-04-17",
+        "HKUX-06-10"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-15.01",
+          "description": "For non-responsive desktop apps preserve logical resolution, zoom/letterbox/pan and virtual keyboard safe area.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-15.02",
+          "description": "for responsive apps send native supported resize events.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-15.03",
+          "description": "external display attach switches to desktop layout without killing windows.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Phone-size viewport can reach active foreign window close/back/keyboard controls; dock to external screen, preserve supported app state; custom app layout limitation shown honestly; no ARM/mobile ABI claim.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-06-16",
+      "milestone": "M06",
+      "priority": "P0",
+      "title": "Accessibility settings and diagnostics page",
+      "dependencies": [
+        "HKUX-06-04",
+        "HKUX-06-07",
+        "HKUX-06-08",
+        "HKUX-06-10",
+        "HKUX-06-11",
+        "HKUX-06-12",
+        "HKUX-06-14"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-06-16.01",
+          "description": "Unify accessibility options—screen reader, magnifier, contrast, text scale, cursor, reduced motion, keyboard navigation, touch density, language/input and per-app fallback.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-06-16.02",
+          "description": "real current state, preview/apply and emergency reset.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Change accessibility settings then reboot; actual service state persists; user can navigate settings with screen reader/keyboard; invalid setting safely recovered.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-07-01",
+      "milestone": "M07",
+      "priority": "P1",
+      "title": "Local index and privacy boundary",
+      "dependencies": [
+        "HKUX-05-08",
+        "HKUX-05-15",
+        "HKUX-05-17",
+        "HKUX-01-09"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-07-01.01",
+          "description": "Add per-user incremental metadata/full-text index via safe extraction, file identity/version, authorization recheck when querying, configurable exclusions, pause/delete/rebuild and disk/RAM budgets.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-01.02",
+          "description": "offline lexical search first.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-01.03",
+          "description": "no mandatory cloud.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Find known file by name/text/source, remove on delete or revoked permission, test malicious document and index corruption; excluded content not ingested; no background overhead after pause.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-07-02",
+      "milestone": "M07",
+      "priority": "P1",
+      "title": "Semantic file search and evidence",
+      "dependencies": [
+        "HKUX-07-01"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-07-02.01",
+          "description": "Add optional local embedding/model provider, semantic/lexical hybrid queries, path/date/type/content filters and source previews.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-02.02",
+          "description": "if remote provider deliberately enabled, preview destination and minimize data.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-02.03",
+          "description": "distinguish inferred vs exact results.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Search by meaning in English/Romanian/Spanish supported models, verify returned file and snippet; offline lexical fallback works; index permission revocation enforced.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-07-03",
+      "milestone": "M07",
+      "priority": "P1",
+      "title": "Intelligent organization and duplicate detection",
+      "dependencies": [
+        "HKUX-07-01",
+        "HKUX-07-02",
+        "HKUX-05-16",
+        "HKUX-05-21"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-07-03.01",
+          "description": "Propose rules and folders by project/date/type/customer, exact duplicate hashes vs similarity scores, dry-run affected items, conflict and metadata handling.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-03.02",
+          "description": "execute via reliable transfer service only after user approval.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Mixed fixture produces labeled duplicate/proposed moves, no automatic delete based on similarity; undo supported organization; partial failure accurately reported.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-07-04",
+      "milestone": "M07",
+      "priority": "P1",
+      "title": "Virtual Smart Folders",
+      "dependencies": [
+        "HKUX-07-01",
+        "HKUX-05-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-07-04.01",
+          "description": "Saved filters and semantic search rules as virtual views with live updates, scope, user-selected display, exclude hidden/private, provider pagination.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-04.02",
+          "description": "distinguish virtual view deletion from deleting real data.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Create \"all PDFs edited this week\", update on file edit, open real file; deleting smart folder cannot delete source files; unmounted result labeled.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-07-05",
+      "milestone": "M07",
+      "priority": "P1",
+      "title": "File relationship graph",
+      "dependencies": [
+        "HKUX-07-01",
+        "HKUX-07-02"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-07-05.01",
+          "description": "Represent permitted documents, versions, projects and explicit/inferred relationships, source evidence and graph/list view.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-05.02",
+          "description": "reversible user edits, link invalidation and retention.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-05.03",
+          "description": "bound computation.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Select relation opens valid source; inference visibly labeled; source removal or denied permission removes link; graph remains navigable with keyboard.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-07-06",
+      "milestone": "M07",
+      "priority": "P1",
+      "title": "File Time Machine and version history",
+      "dependencies": [
+        "HKUX-05-07",
+        "HKUX-05-21",
+        "HKUX-05-13"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-07-06.01",
+          "description": "Use existing supported snapshots/journals or version store for opt-in file/folder history, retention/quotas, version lineage, compare, restore-as and restore-in-place with conflict review.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-06.02",
+          "description": "do not imply versions exist before tracking.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Restore tracked file/folder prior version and compare bytes/metadata; insufficient disk and unavailable volume handled; untracked file honestly reports no history.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-07-07",
+      "milestone": "M07",
+      "priority": "P1",
+      "title": "Universal clipboard history",
+      "dependencies": [
+        "HKUX-04-16",
+        "HKUX-05-21"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-07-07.01",
+          "description": "Multiple text/image/files items, searchable history with pin/delete and preview, MIME preservation, per-item size/TTL and sensitive/password exclusions, permission-aware paste.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-07.02",
+          "description": "optional later device sync not required.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Native/PE/ELF supported clipboard fixtures paste selected history entries, owner exit and large files handled, clear history and user switch remove access; no protected data retained.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-07-08",
+      "milestone": "M07",
+      "priority": "P1",
+      "title": "Intelligent workspaces and semantic window grouping",
+      "dependencies": [
+        "HKUX-04-03",
+        "HKUX-04-07",
+        "HKUX-04-14",
+        "HKUX-07-01"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-07-08.01",
+          "description": "Project descriptors containing app IDs, permitted document references, terminal profiles, user labels and tab data only if app exposes.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-08.02",
+          "description": "propose semantic grouping and layouts from explicit rules/authorized metadata.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-08.03",
+          "description": "manual control and undo.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Restore mixed Windows/Linux/native project workspace; missing file/app gracefully listed; reject grouping; developer-specific project rules tested; no content indexing without opt-in.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-07-09",
+      "milestone": "M07",
+      "priority": "P1",
+      "title": "Intelligent window recall and command search",
+      "dependencies": [
+        "HKUX-04-06",
+        "HKUX-04-14",
+        "HKUX-07-08",
+        "HKUX-06-11"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-07-09.01",
+          "description": "Search open windows by title/app/workspace, optionally accessible permitted content and metadata.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-09.02",
+          "description": "result provenance, safe activation, stable window ID, keyboard/touch/voice-ready action.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-09.03",
+          "description": "no unrestricted background screen scraping.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Find native, PE and ELF window via title, and one supported content description with evidence; stale window removed; protected or inaccessible content excluded.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-07-10",
+      "milestone": "M07",
+      "priority": "P1",
+      "title": "Desktop Time Machine",
+      "dependencies": [
+        "HKUX-04-07",
+        "HKUX-07-06",
+        "HKUX-07-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-07-10.01",
+          "description": "Version supported desktop arrangements, workspace memberships, app launch descriptors and document state only exposed by apps.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-10.02",
+          "description": "capture checkpoints manually/opt-in periodically.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-10.03",
+          "description": "restore preview maps to current monitors.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-10.04",
+          "description": "do not claim full arbitrary process-memory restoration.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Restore checkpoint from fixture across reboot/monitor topology, report unsupported app state and missing documents; no destructive overwrite or private cross-user restoration.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-07-11",
+      "milestone": "M07",
+      "priority": "P1",
+      "title": "Smart workspace/explorer release gate",
+      "dependencies": [
+        "HKUX-07-02",
+        "HKUX-07-03",
+        "HKUX-07-04",
+        "HKUX-07-05",
+        "HKUX-07-06",
+        "HKUX-07-07",
+        "HKUX-07-08",
+        "HKUX-07-09",
+        "HKUX-07-10"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-07-11.01",
+          "description": "Test integrated search, file organization, virtual folders, recovery, clipboard history, semantic window grouping and restore using mixed applications.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-07-11.02",
+          "description": "compare indexing overhead on legacy hardware and disabled privacy options.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Real outputs, screenshots, hashes, measured performance and capability limits captured; AI disabled retains manual desktop/explorer functionality; all permissions and undo checks pass.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-08-01",
+      "milestone": "M08",
+      "priority": "P2",
+      "title": "Infinite zoomable desktop workspace",
+      "dependencies": [
+        "HKUX-04-03",
+        "HKUX-04-06",
+        "HKUX-02-06",
+        "HKUX-06-06",
+        "HKUX-07-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-08-01.01",
+          "description": "Create optional canvas with pan/zoom, semantic window clusters, minimap, spatial overview and keyboard equivalent.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-01.02",
+          "description": "render active surfaces selectively, use thumbnails at distance.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-01.03",
+          "description": "preserve conventional desktops.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Navigate many mixed application windows via pointer/keyboard/touch; zoom/pan does not misroute input; back to standard desktop instantly; render memory bounded.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-08-02",
+      "milestone": "M08",
+      "priority": "P2",
+      "title": "Cross-application docking and container workspaces",
+      "dependencies": [
+        "HKUX-04-18",
+        "HKUX-04-21",
+        "HKUX-07-08"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-08-02.01",
+          "description": "Create host-managed layout containers with split/tab regions for unrelated compatible native/Win/Linux top-level windows.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-02.02",
+          "description": "preserve app-owned content, modality and focus, use actual WM surfaces rather than injecting controls.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-02.03",
+          "description": "detach/restore to original geometry.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Dock one native, one supported PE and one ELF window together; resize/activate/undock without corrupting app or losing modal; unsupported app stays separate and explains limitation.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-08-03",
+      "milestone": "M08",
+      "priority": "P2",
+      "title": "Live window portals",
+      "dependencies": [
+        "HKUX-02-08",
+        "HKUX-02-14",
+        "HKUX-04-18",
+        "HKUX-08-02"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-08-03.01",
+          "description": "Optional read-only live preview or explicitly supported interactive region via surface transform.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-03.02",
+          "description": "secure input routing and visible target, reduced refresh for inactive.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-03.03",
+          "description": "privacy opt-out, protected content excluded.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-03.04",
+          "description": "distinguish preview from interactive mode.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Portal updates from compatible app, coordinates mapped correctly if interactive authorized; protected capture test denied; closing/losing source cleanly disables portal; unsupported target not faked.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-08-04",
+      "milestone": "M08",
+      "priority": "P2",
+      "title": "Intelligent adaptive tiling and layout suggestions",
+      "dependencies": [
+        "HKUX-04-02",
+        "HKUX-07-08",
+        "HKUX-06-12"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-08-04.01",
+          "description": "Suggest snapping and layout based on app content/size constraints, monitor topology and user rules, not hidden forced adaptation.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-04.02",
+          "description": "preview target rectangles and allow accept, manual lock and undo.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Mixed app size constraints respected; monitor disconnect offers reachable layout; reject suggestion preserves positions; accessibility shortcuts apply layout.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-08-05",
+      "milestone": "M08",
+      "priority": "P2",
+      "title": "Living desktop and personalized context modes",
+      "dependencies": [
+        "HKUX-03-09",
+        "HKUX-06-08",
+        "HKUX-07-08",
+        "HKUX-08-04"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-08-05.01",
+          "description": "Offer user-configurable profiles based on explicit time/task/device rules, optional local behavior learning.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-05.02",
+          "description": "preview changes and history, never infer disability or personal traits.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-05.03",
+          "description": "keep user-owned controls and opt-out.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Switch project/gaming/presentation profile while app sessions remain active; reject/undo change; disabling learner stops collection; classic mode always available.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-08-06",
+      "milestone": "M08",
+      "priority": "P2",
+      "title": "Premium optional ambient effects",
+      "dependencies": [
+        "HKUX-02-04",
+        "HKUX-02-05",
+        "HKUX-02-09",
+        "HKUX-06-12"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-08-06.01",
+          "description": "Add optional high-end ambient wallpaper, dynamic light, subtle procedural particles and motion tied to noncritical shell surfaces.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-06.02",
+          "description": "budget intensity based on capability, battery and fullscreen.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-06.03",
+          "description": "ensure original assets and reduced motion.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Visually verify premium profile with effects on supported GPU, no smoke test regressions, show zero excess animation after disabled; fallback on low-resource software renderer; contrast remains readable.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-08-07",
+      "milestone": "M08",
+      "priority": "P2",
+      "title": "Experimental innovation feature gate",
+      "dependencies": [
+        "HKUX-08-01",
+        "HKUX-08-02",
+        "HKUX-08-03",
+        "HKUX-08-04",
+        "HKUX-08-05",
+        "HKUX-08-06"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-08-07.01",
+          "description": "For each feature record hypothesis, prototype, supported ABI/app matrix, privacy and resource constraints.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-07.02",
+          "description": "opt-in feature flags until evidence justifies release.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-08-07.03",
+          "description": "expose honest capability-specific fallback.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Usability, performance and integration evidence on actual native/PE/ELF fixtures; disable returns cleanly to stable shell; incomplete features remain off and marked partial/experimental.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-09-01",
+      "milestone": "M09",
+      "priority": "CONTINUOUS",
+      "title": "Windows-native build and baseline smoke gates",
+      "dependencies": [
+        "HKUX-01-01"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-09-01.01",
+          "description": "Use existing Windows scripts/toolchain, build debug/release and boot supported VM targets.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-01.02",
+          "description": "record clean baseline, tool versions, commits and exact commands.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-01.03",
+          "description": "portable harness where available.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Repeat documented build from clean checkout; baseline failure logged before edits; no newly introduced WSL/Docker requirement.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-09-02",
+      "milestone": "M09",
+      "priority": "CONTINUOUS",
+      "title": "Structured backlog and autonomous execution state",
+      "dependencies": [
+        "HKUX-01-01"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-09-02.01",
+          "description": "Reconcile ticket IDs to existing repository backlog, status/evidence, dependency DAG, file ownership and run checkpoints.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-02.02",
+          "description": "update after every verified increment.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-02.03",
+          "description": "imported plan is proposed, not status evidence.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Resume from status without user saying continue; no duplicate implementation or fake done; each blocked ticket records exact blocker and next action.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-09-03",
+      "milestone": "M09",
+      "priority": "CONTINUOUS",
+      "title": "Test matrix, fixtures and coverage tooling",
+      "dependencies": [
+        "HKUX-01-01",
+        "HKUX-09-01"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-09-03.01",
+          "description": "Create native unit/integration/UI/ABI fixtures, deterministic snapshots and Windows/Linux compatibility evidence.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-03.02",
+          "description": "test supported QEMU/VirtualBox and hardware profiles.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Tests produce per-fixture result artifacts; clearly distinguish not run, blocked, failed, passed; deterministic inputs available.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-09-04",
+      "milestone": "M09",
+      "priority": "CONTINUOUS",
+      "title": "Performance budgets and instrumentation",
+      "dependencies": [
+        "HKUX-01-01",
+        "HKUX-09-01"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-09-04.01",
+          "description": "Measure cold boot, idle CPU/RAM, frame latency, input latency, app launch, file transfer, index and voice overhead.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-04.02",
+          "description": "compare exact same baseline runs, expose instrumentation in diagnostics.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Report reproducible hardware/profile metrics and regression thresholds; no benchmark claims without runs; budget breaches block release unless reason approved.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-09-05",
+      "milestone": "M09",
+      "priority": "CONTINUOUS",
+      "title": "UI and accessibility continuous regression",
+      "dependencies": [
+        "HKUX-01-10",
+        "HKUX-09-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-09-05.01",
+          "description": "Run screenshots, visual layout checks, theme/keyboard/touch/RTL/DPI and focus, shell crash recovery where available.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-05.02",
+          "description": "retain failure images and diffs.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Every UI ticket adds/extends test; regressions caught; review real rendered output before completion.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-09-06",
+      "milestone": "M09",
+      "priority": "CONTINUOUS",
+      "title": "Compatibility and storage continuous regression",
+      "dependencies": [
+        "HKUX-04-01",
+        "HKUX-05-01",
+        "HKUX-09-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-09-06.01",
+          "description": "Run known-good PE32+, PE32/WOW64, ELF x86_64/x32/i386 fixtures, DirectX/.NET and Debian app tests as applicable.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-06.02",
+          "description": "storage path and file-operation matrices.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-06.03",
+          "description": "preserve baseline.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "No unnoticed regression of previously working APIs/devices; new gaps logged per function/behavior not silently excused; blocked fixtures documented.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-09-07",
+      "milestone": "M09",
+      "priority": "CONTINUOUS",
+      "title": "Security and fault-injection continuous review",
+      "dependencies": [
+        "HKUX-01-09",
+        "HKUX-09-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-09-07.01",
+          "description": "Threat-model surface/input bridges, clipboard, file paths and transfer journal, accessibility and private indexing; test negative cases and fuzz malformed input in disposable VM.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-07.02",
+          "description": "Verify per-user/session authorization, protected capture, path traversal, malicious archive and UI actions; test kernel/renderer/app faults and stale target races.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "All security-sensitive new actions have authorization and negative tests; critical findings block enablement; no untrusted tests on live personal disks.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-09-08",
+      "milestone": "M09",
+      "priority": "CONTINUOUS",
+      "title": "Resource and legacy hardware certification",
+      "dependencies": [
+        "HKUX-02-06",
+        "HKUX-06-09",
+        "HKUX-09-04"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-09-08.01",
+          "description": "Test low-resource software-rendered VM, legacy GPU where available, modern GPU/high-DPI, touch/tablet and phone-size UI.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-08.02",
+          "description": "long idle and stress, battery simulation if available.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Compare validated profiles and disclose unavailable hardware; no unnecessary AI/background dependency; thermal/battery/CPU budgets monitored.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-09-09",
+      "milestone": "M09",
+      "priority": "CONTINUOUS",
+      "title": "Documentation, support and contributor assets",
+      "dependencies": [
+        "HKUX-09-02",
+        "HKUX-06-09"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-09-09.01",
+          "description": "Update user handbook, screenshots and shortcuts for shell, Explorer and accessibility; explain cross-ABI capability and limitations, effects profiles, recovery, privacy and optional intelligence.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-09.02",
+          "description": "Document developer window/surface/accessibility/file-picker/action adapter contracts and actual source paths.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Docs match real UI; unsupported actions listed; no outdated screenshots for changed screens.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-09-10",
+      "milestone": "M09",
+      "priority": "CONTINUOUS",
+      "title": "Patch packaging and release audit",
+      "dependencies": [
+        "HKUX-09-02",
+        "HKUX-09-03"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-09-10.01",
+          "description": "Build cumulative ZIP with complete modified/new files, precise project-relative paths, manifest/hash, tested scope, migration/removal instructions, rollback and status.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-10.02",
+          "description": "exclude secrets/build junk.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-10.03",
+          "description": "follow repository release process.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Clean baseline plus patch reproduces changes; archive integrity and hashes checked; no diff-only delivery or fabricated tests; full report includes unfinished work.",
+      "status": "planned",
+      "verification_status": "not_run"
+    },
+    {
+      "id": "HKUX-09-11",
+      "milestone": "M09",
+      "priority": "CONTINUOUS",
+      "title": "Final end-to-end release benchmark and signoff",
+      "dependencies": [
+        "HKUX-02-10",
+        "HKUX-03-11",
+        "HKUX-04-11",
+        "HKUX-05-11",
+        "HKUX-06-09",
+        "HKUX-07-11",
+        "HKUX-08-07",
+        "HKUX-09-05",
+        "HKUX-09-06",
+        "HKUX-09-07",
+        "HKUX-09-08",
+        "HKUX-09-09",
+        "HKUX-09-10"
+      ],
+      "subtickets": [
+        {
+          "id": "HKUX-09-11.01",
+          "description": "Rerun all enabled production features on clean release build and installation, repeated performance benchmarks and regression matrix.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-11.02",
+          "description": "verify upgrade/rollback and known limitations.",
+          "status": "planned"
+        },
+        {
+          "id": "HKUX-09-11.03",
+          "description": "experimental work is opt-in.",
+          "status": "planned"
+        }
+      ],
+      "acceptance_criteria": "Release passes mandatory production gates; experimental features unavailable or safely disabled unless validated; verified compatibility evidence and blockers delivered with release.",
+      "status": "planned",
+      "verification_status": "not_run"
+    }
+  ],
+  "coverage_of_original_ideas": [
+    {
+      "original_feature_number": 11,
+      "feature": "Intelligent Workspaces",
+      "ticket_ids": [
+        "HKUX-07-08"
+      ]
+    },
+    {
+      "original_feature_number": 12,
+      "feature": "Desktop Time Machine",
+      "ticket_ids": [
+        "HKUX-07-10"
+      ]
+    },
+    {
+      "original_feature_number": 13,
+      "feature": "Infinite Desktop",
+      "ticket_ids": [
+        "HKUX-08-01"
+      ]
+    },
+    {
+      "original_feature_number": 14,
+      "feature": "Semantic Window Groups",
+      "ticket_ids": [
+        "HKUX-07-08"
+      ]
+    },
+    {
+      "original_feature_number": 15,
+      "feature": "Adaptive Window Tiling",
+      "ticket_ids": [
+        "HKUX-04-02",
+        "HKUX-08-04"
+      ]
+    },
+    {
+      "original_feature_number": 16,
+      "feature": "Cross-Application Docking",
+      "ticket_ids": [
+        "HKUX-08-02"
+      ]
+    },
+    {
+      "original_feature_number": 17,
+      "feature": "Live Window Portals",
+      "ticket_ids": [
+        "HKUX-08-03"
+      ]
+    },
+    {
+      "original_feature_number": 18,
+      "feature": "Intelligent Window Recall",
+      "ticket_ids": [
+        "HKUX-07-09"
+      ]
+    },
+    {
+      "original_feature_number": 19,
+      "feature": "Monitor Continuity",
+      "ticket_ids": [
+        "HKUX-04-04",
+        "HKUX-04-17"
+      ]
+    },
+    {
+      "original_feature_number": 20,
+      "feature": "Desktop Modes",
+      "ticket_ids": [
+        "HKUX-03-09",
+        "HKUX-06-08",
+        "HKUX-08-05"
+      ]
+    },
+    {
+      "original_feature_number": 21,
+      "feature": "Semantic File Search",
+      "ticket_ids": [
+        "HKUX-07-02"
+      ]
+    },
+    {
+      "original_feature_number": 22,
+      "feature": "File Time Machine",
+      "ticket_ids": [
+        "HKUX-07-06"
+      ]
+    },
+    {
+      "original_feature_number": 23,
+      "feature": "Intelligent File Organization",
+      "ticket_ids": [
+        "HKUX-07-03"
+      ]
+    },
+    {
+      "original_feature_number": 24,
+      "feature": "Universal File Preview",
+      "ticket_ids": [
+        "HKUX-05-04",
+        "HKUX-05-09",
+        "HKUX-05-17"
+      ]
+    },
+    {
+      "original_feature_number": 25,
+      "feature": "File Relationship Graph",
+      "ticket_ids": [
+        "HKUX-07-05"
+      ]
+    },
+    {
+      "original_feature_number": 26,
+      "feature": "Universal Clipboard",
+      "ticket_ids": [
+        "HKUX-04-09",
+        "HKUX-04-16",
+        "HKUX-07-07"
+      ]
+    },
+    {
+      "original_feature_number": 27,
+      "feature": "Smart Duplicate Detection",
+      "ticket_ids": [
+        "HKUX-07-03"
+      ]
+    },
+    {
+      "original_feature_number": 28,
+      "feature": "Intelligent Transfer Manager",
+      "ticket_ids": [
+        "HKUX-05-06",
+        "HKUX-05-16"
+      ]
+    },
+    {
+      "original_feature_number": 29,
+      "feature": "Virtual Smart Folders",
+      "ticket_ids": [
+        "HKUX-05-08",
+        "HKUX-07-04"
+      ]
+    },
+    {
+      "original_feature_number": 30,
+      "feature": "Unified Storage View",
+      "ticket_ids": [
+        "HKUX-05-03",
+        "HKUX-05-18"
+      ]
+    },
+    {
+      "original_feature_number": 71,
+      "feature": "Adaptive Interface Engine",
+      "ticket_ids": [
+        "HKUX-06-05",
+        "HKUX-06-06",
+        "HKUX-06-08",
+        "HKUX-06-15"
+      ]
+    },
+    {
+      "original_feature_number": 72,
+      "feature": "Dynamic Visual Effects",
+      "ticket_ids": [
+        "HKUX-02-04",
+        "HKUX-02-05",
+        "HKUX-08-06"
+      ]
+    },
+    {
+      "original_feature_number": 73,
+      "feature": "Intelligent Performance Scaling",
+      "ticket_ids": [
+        "HKUX-02-06",
+        "HKUX-06-12"
+      ]
+    },
+    {
+      "original_feature_number": 74,
+      "feature": "Universal Theme Engine",
+      "ticket_ids": [
+        "HKUX-01-02",
+        "HKUX-01-04",
+        "HKUX-06-10"
+      ]
+    },
+    {
+      "original_feature_number": 75,
+      "feature": "Personalized Desktop Layouts",
+      "ticket_ids": [
+        "HKUX-03-01",
+        "HKUX-03-09",
+        "HKUX-04-03",
+        "HKUX-08-05"
+      ]
+    },
+    {
+      "original_feature_number": 76,
+      "feature": "Accessibility Intelligence",
+      "ticket_ids": [
+        "HKUX-06-01",
+        "HKUX-06-04",
+        "HKUX-06-08",
+        "HKUX-06-11"
+      ]
+    },
+    {
+      "original_feature_number": 77,
+      "feature": "Gesture Language",
+      "ticket_ids": [
+        "HKUX-04-08",
+        "HKUX-06-05",
+        "HKUX-06-13"
+      ]
+    },
+    {
+      "original_feature_number": 78,
+      "feature": "Ambient Desktop",
+      "ticket_ids": [
+        "HKUX-02-09",
+        "HKUX-08-06"
+      ]
+    },
+    {
+      "original_feature_number": 79,
+      "feature": "Focus Interface",
+      "ticket_ids": [
+        "HKUX-03-06",
+        "HKUX-03-09"
+      ]
+    },
+    {
+      "original_feature_number": 80,
+      "feature": "Responsive Desktop",
+      "ticket_ids": [
+        "HKUX-06-06",
+        "HKUX-06-15"
+      ]
+    }
+  ]
+}

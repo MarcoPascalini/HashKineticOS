@@ -20,6 +20,99 @@ pub enum WlInterface {
     Buffer,
     XdgToplevel,
     DataDevice,
+    XdgDecorationManager,
+    XdgToplevelDecoration,
+}
+
+pub const MAX_SURFACE_DAMAGE_RECTS: usize = 32;
+pub const MAX_PENDING_CONFIGURES: usize = 32;
+pub const DEFAULT_MAX_CLIENT_BUFFER_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_UNSUPPORTED_PROTOCOL_LOGS: usize = 64;
+
+/// Globals genuinely implemented by the HKOS Wayland server (never advertise unimplemented extensions).
+pub const SUPPORTED_GLOBALS: &[(&str, u32)] = &[
+    ("wl_compositor", 4),
+    ("wl_shm", 1),
+    ("xdg_wm_base", 2),
+    ("wl_seat", 5),
+    ("zxdg_decoration_manager_v1", 1),
+];
+
+/// Wire values matching `zxdg_toplevel_decoration_v1::mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecorationMode {
+    ClientSide = 1,
+    ServerSide = 2,
+}
+
+impl DecorationMode {
+    pub const fn from_wire(v: u32) -> Option<Self> {
+        match v {
+            1 => Some(Self::ClientSide),
+            2 => Some(Self::ServerSide),
+            _ => None,
+        }
+    }
+
+    pub const fn to_wire(self) -> u32 {
+        self as u32
+    }
+}
+
+/// Wire values matching `xdg_toplevel::state`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XdgToplevelState {
+    Maximized = 1,
+    Fullscreen = 2,
+    Resizing = 3,
+    Activated = 4,
+}
+
+impl XdgToplevelState {
+    pub const fn to_wire(self) -> u32 {
+        self as u32
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct XdgDecorationState {
+    pub client_preferred: Option<DecorationMode>,
+    pub negotiated: DecorationMode,
+}
+
+impl Default for XdgDecorationState {
+    fn default() -> Self {
+        Self {
+            client_preferred: None,
+            negotiated: DecorationMode::ServerSide,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingConfigure {
+    pub serial: u32,
+    pub width: u32,
+    pub height: u32,
+    pub states: Vec<XdgToplevelState>,
+    pub decoration: Option<DecorationMode>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BufferAccounting {
+    pub imported: u64,
+    pub released: u64,
+    pub live_buffers: u64,
+    pub live_bytes: u64,
+    pub peak_bytes: u64,
+    pub rejected: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsupportedProtocolRecord {
+    pub interface: String,
+    pub requested_version: u32,
+    pub reason: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,17 +217,97 @@ impl WlSurface {
     }
 
     pub fn damage(&mut self, rect: DamageRect) {
-        if rect.width > 0 && rect.height > 0 {
-            self.pending_damage.push(rect);
+        if rect.width == 0 || rect.height == 0 {
+            return;
+        }
+        let mut cur = rect;
+        let mut i = 0;
+        while i < self.pending_damage.len() {
+            if let Some(merged) = merge_damage_if_touching(self.pending_damage[i], cur) {
+                self.pending_damage.swap_remove(i);
+                cur = merged;
+                i = 0;
+            } else {
+                i += 1;
+            }
+        }
+        if self.pending_damage.len() >= MAX_SURFACE_DAMAGE_RECTS {
+            let mut acc = cur;
+            for &r in &self.pending_damage {
+                acc = union_damage(acc, r);
+            }
+            self.pending_damage.clear();
+            self.pending_damage.push(acc);
+        } else {
+            self.pending_damage.push(cur);
         }
     }
 
-    pub fn commit(&mut self) {
+    /// Commit pending state and return any previous buffer superseded by this commit.
+    pub fn commit_with_release(&mut self) -> Option<WlObjectId> {
+        let prev = self.committed_buffer;
         self.committed_buffer = self.pending_buffer;
         self.committed_damage.clear();
         self.committed_damage.append(&mut self.pending_damage);
         self.commit_count = self.commit_count.saturating_add(1);
+        match prev {
+            Some(old) if Some(old) != self.committed_buffer => Some(old),
+            _ => None,
+        }
     }
+
+    pub fn commit(&mut self) {
+        let _ = self.commit_with_release();
+    }
+
+    pub fn take_committed_damage(&mut self) -> Vec<DamageRect> {
+        core::mem::take(&mut self.committed_damage)
+    }
+
+    pub fn committed_damage_bounds(&self) -> Option<DamageRect> {
+        let mut iter = self.committed_damage.iter().copied();
+        let mut acc = iter.next()?;
+        for r in iter {
+            acc = union_damage(acc, r);
+        }
+        Some(acc)
+    }
+}
+
+fn union_damage(a: DamageRect, b: DamageRect) -> DamageRect {
+    let ax0 = a.x as i64;
+    let ay0 = a.y as i64;
+    let ax1 = ax0.saturating_add(a.width as i64);
+    let ay1 = ay0.saturating_add(a.height as i64);
+    let bx0 = b.x as i64;
+    let by0 = b.y as i64;
+    let bx1 = bx0.saturating_add(b.width as i64);
+    let by1 = by0.saturating_add(b.height as i64);
+    let x0 = ax0.min(bx0);
+    let y0 = ay0.min(by0);
+    let x1 = ax1.max(bx1);
+    let y1 = ay1.max(by1);
+    DamageRect {
+        x: x0.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+        y: y0.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+        width: (x1 - x0).clamp(0, u32::MAX as i64) as u32,
+        height: (y1 - y0).clamp(0, u32::MAX as i64) as u32,
+    }
+}
+
+fn merge_damage_if_touching(a: DamageRect, b: DamageRect) -> Option<DamageRect> {
+    let ax0 = a.x as i64;
+    let ay0 = a.y as i64;
+    let ax1 = ax0.saturating_add(a.width as i64);
+    let ay1 = ay0.saturating_add(a.height as i64);
+    let bx0 = b.x as i64;
+    let by0 = b.y as i64;
+    let bx1 = bx0.saturating_add(b.width as i64);
+    let by1 = by0.saturating_add(b.height as i64);
+    if ax0 > bx1 || bx0 > ax1 || ay0 > by1 || by0 > ay1 {
+        return None;
+    }
+    Some(union_damage(a, b))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,6 +318,13 @@ pub struct XdgToplevel {
     pub app_id: String,
     pub width: u32,
     pub height: u32,
+    pub min_size: (u32, u32),
+    pub max_size: (u32, u32),
+    pub states: Vec<XdgToplevelState>,
+    pub decoration: XdgDecorationState,
+    pub parent: Option<WlObjectId>,
+    pub modal: bool,
+    pub pending_configures: VecDeque<PendingConfigure>,
     pub pending_serial: Option<u32>,
     pub acked_serial: Option<u32>,
     next_serial: u32,
@@ -159,6 +339,13 @@ impl XdgToplevel {
             app_id: String::new(),
             width: 0,
             height: 0,
+            min_size: (0, 0),
+            max_size: (0, 0),
+            states: Vec::new(),
+            decoration: XdgDecorationState::default(),
+            parent: None,
+            modal: false,
+            pending_configures: VecDeque::new(),
             pending_serial: None,
             acked_serial: None,
             next_serial: 1,
@@ -173,24 +360,83 @@ impl XdgToplevel {
         self.app_id = app_id;
     }
 
+    pub fn set_min_size(&mut self, w: u32, h: u32) {
+        self.min_size = (w, h);
+    }
+
+    pub fn set_max_size(&mut self, w: u32, h: u32) {
+        self.max_size = (w, h);
+    }
+
+    pub fn negotiate_decoration(
+        &mut self,
+        client_preferred: Option<DecorationMode>,
+        server_prefers_ssd: bool,
+    ) -> DecorationMode {
+        self.decoration.client_preferred = client_preferred;
+        let mode = match client_preferred {
+            Some(m) => m,
+            None => if server_prefers_ssd { DecorationMode::ServerSide } else { DecorationMode::ClientSide },
+        };
+        self.decoration.negotiated = mode;
+        mode
+    }
+
     pub fn configure(&mut self, width: u32, height: u32) -> Result<u32, WlError> {
+        let states = self.states.clone();
+        self.configure_with_states(width, height, states)
+    }
+
+    pub fn configure_with_states(
+        &mut self,
+        width: u32,
+        height: u32,
+        states: Vec<XdgToplevelState>,
+    ) -> Result<u32, WlError> {
         let serial = self.next_serial;
         self.next_serial = self.next_serial.checked_add(1).ok_or(WlError::Overflow)?;
         self.width = width;
         self.height = height;
+        self.states = states.clone();
+        if self.pending_configures.len() >= MAX_PENDING_CONFIGURES {
+            self.pending_configures.pop_front();
+        }
+        self.pending_configures.push_back(PendingConfigure {
+            serial,
+            width,
+            height,
+            states,
+            decoration: Some(self.decoration.negotiated),
+        });
         self.pending_serial = Some(serial);
         Ok(serial)
     }
 
     pub fn ack_configure(&mut self, serial: u32) -> Result<(), WlError> {
-        match self.pending_serial {
-            Some(expected) if expected == serial => {
-                self.acked_serial = Some(serial);
-                self.pending_serial = None;
-                Ok(())
-            }
-            _ => Err(WlError::InvalidSerial),
+        let pos = self
+            .pending_configures
+            .iter()
+            .position(|c| c.serial == serial)
+            .ok_or(WlError::InvalidSerial)?;
+        let mut acked = None;
+        for _ in 0..=pos {
+            acked = self.pending_configures.pop_front();
         }
+        if let Some(cfg) = acked {
+            self.width = cfg.width;
+            self.height = cfg.height;
+            self.states = cfg.states;
+            if let Some(mode) = cfg.decoration {
+                self.decoration.negotiated = mode;
+            }
+        }
+        self.acked_serial = Some(serial);
+        self.pending_serial = self.pending_configures.back().map(|c| c.serial);
+        Ok(())
+    }
+
+    pub fn is_configured(&self) -> bool {
+        self.acked_serial.is_some()
     }
 }
 
@@ -280,6 +526,9 @@ pub struct WlServer {
     pub surfaces: BTreeMap<WlObjectId, WlSurface>,
     pub toplevels: BTreeMap<WlObjectId, XdgToplevel>,
     pub seat: WlSeat,
+    pub accounting: BufferAccounting,
+    pub max_buffer_bytes: usize,
+    pub unsupported_protocols: Vec<UnsupportedProtocolRecord>,
 }
 
 impl WlServer {
@@ -289,14 +538,18 @@ impl WlServer {
         objects.insert(WlObjectId(2), WlInterface::Shm);
         objects.insert(WlObjectId(3), WlInterface::XdgWmBase);
         objects.insert(WlObjectId(4), WlInterface::Seat);
+        objects.insert(WlObjectId(5), WlInterface::XdgDecorationManager);
         Self {
-            next_id: 5,
+            next_id: 6,
             objects,
             pools: BTreeMap::new(),
             buffers: BTreeMap::new(),
             surfaces: BTreeMap::new(),
             toplevels: BTreeMap::new(),
             seat: WlSeat::new(WlObjectId(4), 256),
+            accounting: BufferAccounting::default(),
+            max_buffer_bytes: DEFAULT_MAX_CLIENT_BUFFER_BYTES,
+            unsupported_protocols: Vec::new(),
         }
     }
 
@@ -320,6 +573,167 @@ impl WlServer {
         let id = self.alloc_id(WlInterface::XdgToplevel)?;
         self.toplevels.insert(id, XdgToplevel::new(id, surface_id));
         Ok(id)
+    }
+
+    /// Import and validate an SHM buffer into the server with bounded memory accounting.
+    #[allow(clippy::too_many_arguments)]
+    pub fn import_buffer(
+        &mut self,
+        pool_id: WlObjectId,
+        buf_id: WlObjectId,
+        offset: usize,
+        width: u32,
+        height: u32,
+        stride: u32,
+        format: u32,
+    ) -> Result<WlBuffer, WlError> {
+        let Some(pool) = self.pools.get(&pool_id) else {
+            self.accounting.rejected = self.accounting.rejected.saturating_add(1);
+            return Err(WlError::InvalidObject);
+        };
+        let buf = match pool.create_buffer(buf_id, offset, width, height, stride, format) {
+            Ok(b) => b,
+            Err(e) => {
+                self.accounting.rejected = self.accounting.rejected.saturating_add(1);
+                return Err(e);
+            }
+        };
+        let bytes = (buf.stride as u64).saturating_mul(buf.height as u64);
+        let next_live = self.accounting.live_bytes.saturating_add(bytes);
+        if next_live > self.max_buffer_bytes as u64 {
+            self.accounting.rejected = self.accounting.rejected.saturating_add(1);
+            return Err(WlError::InvalidBounds);
+        }
+        self.objects.insert(buf_id, WlInterface::Buffer);
+        self.buffers.insert(buf_id, buf);
+        self.accounting.imported = self.accounting.imported.saturating_add(1);
+        self.accounting.live_buffers = self.accounting.live_buffers.saturating_add(1);
+        self.accounting.live_bytes = next_live;
+        self.accounting.peak_bytes = self.accounting.peak_bytes.max(next_live);
+        Ok(buf)
+    }
+
+    pub fn destroy_buffer(&mut self, buf_id: WlObjectId) -> bool {
+        self.objects.remove(&buf_id);
+        let Some(buf) = self.buffers.remove(&buf_id) else {
+            return false;
+        };
+        let bytes = (buf.stride as u64).saturating_mul(buf.height as u64);
+        self.accounting.live_buffers = self.accounting.live_buffers.saturating_sub(1);
+        self.accounting.live_bytes = self.accounting.live_bytes.saturating_sub(bytes);
+        true
+    }
+
+    /// Commit a surface and return any superseded buffer ready for `wl_buffer::release`.
+    pub fn commit_surface(&mut self, surface_id: WlObjectId) -> Result<Option<WlObjectId>, WlError> {
+        let surf = self.surfaces.get_mut(&surface_id).ok_or(WlError::InvalidObject)?;
+        let prev = surf.commit_with_release();
+        if let Some(old_id) = prev {
+            if self.buffers.contains_key(&old_id) {
+                self.accounting.released = self.accounting.released.saturating_add(1);
+                return Ok(Some(old_id));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn destroy_surface(&mut self, surface_id: WlObjectId) -> Option<WlObjectId> {
+        self.objects.remove(&surface_id);
+        if self.seat.pointer_focus == Some(surface_id) {
+            self.seat.pointer_focus = None;
+        }
+        if self.seat.keyboard_focus == Some(surface_id) {
+            self.seat.keyboard_focus = None;
+        }
+        let surf = self.surfaces.remove(&surface_id)?;
+        surf.committed_buffer.filter(|id| self.buffers.contains_key(id))
+    }
+
+    /// Associate a transient or modal parent toplevel (rejecting self-parenting and cycles).
+    pub fn set_toplevel_parent(
+        &mut self,
+        child: WlObjectId,
+        parent: Option<WlObjectId>,
+        modal: bool,
+    ) -> Result<(), WlError> {
+        if !self.toplevels.contains_key(&child) {
+            return Err(WlError::InvalidObject);
+        }
+        if let Some(p) = parent {
+            if p == child || !self.toplevels.contains_key(&p) {
+                return Err(WlError::InvalidObject);
+            }
+            if self.parent_chain(p).contains(&child) {
+                return Err(WlError::InvalidObject);
+            }
+        }
+        if let Some(tl) = self.toplevels.get_mut(&child) {
+            tl.parent = parent;
+            tl.modal = modal && parent.is_some();
+        }
+        Ok(())
+    }
+
+    pub fn parent_chain(&self, child: WlObjectId) -> Vec<WlObjectId> {
+        let mut chain = Vec::new();
+        let mut cur = child;
+        for _ in 0..=self.toplevels.len() {
+            let Some(next) = self.toplevels.get(&cur).and_then(|t| t.parent) else { break };
+            if next == child || chain.contains(&next) { break; }
+            chain.push(next);
+            cur = next;
+        }
+        chain
+    }
+
+    pub fn active_modal_child(&self, parent: WlObjectId) -> Option<WlObjectId> {
+        let mut cur = parent;
+        let mut top = None;
+        for _ in 0..=self.toplevels.len() {
+            let next = self
+                .toplevels
+                .values()
+                .find(|t| t.modal && t.parent == Some(cur))
+                .map(|t| t.id);
+            match next {
+                Some(m) if Some(m) != top => { top = Some(m); cur = m; }
+                _ => break,
+            }
+        }
+        top
+    }
+
+    pub fn is_global_supported(interface: &str, version: u32) -> bool {
+        version > 0
+            && SUPPORTED_GLOBALS
+                .iter()
+                .any(|&(iface, max_v)| iface == interface && version <= max_v)
+    }
+
+    /// Honestly classify and log an unsupported Wayland protocol extension request.
+    pub fn record_unsupported_protocol(&mut self, interface: &str, requested_version: u32) -> &'static str {
+        let reason = match interface {
+            "zwp_linux_dmabuf_v1" => "DMA-BUF zero-copy import requires native 3D GPU driver",
+            "wl_subcompositor" => "Subsurface subcompositor protocol not yet implemented",
+            "zwp_text_input_manager_v3" => "Wayland text-input v3 IME protocol not yet implemented",
+            "wp_fractional_scale_manager_v1" => "Fractional scale protocol not yet implemented",
+            "wp_viewporter" => "Viewporter scaling protocol not yet implemented",
+            "wl_data_device_manager" => "Wire wl_data_device_manager clipboard/DnD not yet bound",
+            _ => "Wayland protocol extension not implemented by HKOS compositor",
+        };
+        if self.unsupported_protocols.len() < MAX_UNSUPPORTED_PROTOCOL_LOGS
+            && !self
+                .unsupported_protocols
+                .iter()
+                .any(|r| r.interface == interface && r.requested_version == requested_version)
+        {
+            self.unsupported_protocols.push(UnsupportedProtocolRecord {
+                interface: String::from(interface),
+                requested_version,
+                reason,
+            });
+        }
+        reason
     }
 }
 
@@ -656,5 +1070,85 @@ mod tests {
         assert_eq!(target, WlObjectId(12));
         assert_eq!(offer.payload, b"file:///tmp/a");
         assert!(dev.dnd.is_none());
+    }
+
+    #[test]
+    fn toplevel_multi_configure_ack_and_decoration_negotiation() {
+        let mut tl = XdgToplevel::new(WlObjectId(20), WlObjectId(10));
+        assert!(!tl.is_configured());
+        assert_eq!(tl.negotiate_decoration(None, true), DecorationMode::ServerSide);
+        assert_eq!(tl.negotiate_decoration(Some(DecorationMode::ClientSide), true), DecorationMode::ClientSide);
+
+        let s1 = tl.configure_with_states(800, 600, alloc::vec![XdgToplevelState::Activated]).unwrap();
+        let s2 = tl.configure_with_states(1280, 720, alloc::vec![XdgToplevelState::Maximized, XdgToplevelState::Activated]).unwrap();
+        assert_eq!(tl.pending_configures.len(), 2);
+        // Acking s1 drains s1 while keeping s2 pending.
+        assert_eq!(tl.ack_configure(s1), Ok(()));
+        assert!(tl.is_configured());
+        assert_eq!(tl.pending_serial, Some(s2));
+        // Acking already-consumed s1 again fails.
+        assert_eq!(tl.ack_configure(s1), Err(WlError::InvalidSerial));
+        assert_eq!(tl.ack_configure(s2), Ok(()));
+        assert_eq!(tl.pending_serial, None);
+        assert_eq!((tl.width, tl.height), (1280, 720));
+        assert!(tl.states.contains(&XdgToplevelState::Maximized));
+    }
+
+    #[test]
+    fn buffer_import_release_accounting_and_damage_coalescing() {
+        let mut srv = WlServer::new();
+        srv.max_buffer_bytes = 8192;
+        srv.pools.insert(WlObjectId(10), WlShmPool::new(WlObjectId(10), 16384));
+        let surf = srv.create_surface().unwrap();
+
+        let b1 = WlObjectId(11);
+        let b2 = WlObjectId(12);
+        let b3 = WlObjectId(13);
+        assert!(srv.import_buffer(WlObjectId(10), b1, 0, 32, 32, 128, 0).is_ok()); // 4096 B
+        assert!(srv.import_buffer(WlObjectId(10), b2, 4096, 32, 32, 128, 0).is_ok()); // +4096 B = 8192 B
+        assert_eq!(srv.import_buffer(WlObjectId(10), b3, 8192, 32, 32, 128, 0), Err(WlError::InvalidBounds));
+        assert_eq!((srv.accounting.imported, srv.accounting.rejected, srv.accounting.live_bytes), (2, 1, 8192));
+
+        let s = srv.surfaces.get_mut(&surf).unwrap();
+        s.attach(Some(b1));
+        s.damage(DamageRect { x: 0, y: 0, width: 10, height: 10 });
+        s.damage(DamageRect { x: 10, y: 0, width: 10, height: 10 }); // touching -> coalesces to 20x10
+        assert_eq!(srv.commit_surface(surf), Ok(None));
+        assert_eq!(
+            srv.surfaces.get(&surf).unwrap().committed_damage_bounds(),
+            Some(DamageRect { x: 0, y: 0, width: 20, height: 10 })
+        );
+
+        srv.surfaces.get_mut(&surf).unwrap().attach(Some(b2));
+        assert_eq!(srv.commit_surface(surf), Ok(Some(b1)));
+        assert_eq!(srv.accounting.released, 1);
+        assert!(srv.destroy_buffer(b1));
+        assert_eq!((srv.accounting.live_buffers, srv.accounting.live_bytes), (1, 4096));
+    }
+
+    #[test]
+    fn transient_modal_parent_chain_and_honest_unsupported_protocols() {
+        let mut srv = WlServer::new();
+        let s1 = srv.create_surface().unwrap();
+        let s2 = srv.create_surface().unwrap();
+        let s3 = srv.create_surface().unwrap();
+        let t1 = srv.create_toplevel(s1).unwrap();
+        let t2 = srv.create_toplevel(s2).unwrap();
+        let t3 = srv.create_toplevel(s3).unwrap();
+
+        assert_eq!(srv.set_toplevel_parent(t2, Some(t1), true), Ok(()));
+        assert_eq!(srv.set_toplevel_parent(t3, Some(t2), true), Ok(()));
+        assert_eq!(srv.set_toplevel_parent(t1, Some(t3), false), Err(WlError::InvalidObject));
+        assert_eq!(srv.parent_chain(t3), alloc::vec![t2, t1]);
+        assert_eq!(srv.active_modal_child(t1), Some(t3));
+
+        assert!(WlServer::is_global_supported("zxdg_decoration_manager_v1", 1));
+        assert!(!WlServer::is_global_supported("zwp_linux_dmabuf_v1", 4));
+        let reason = srv.record_unsupported_protocol("zwp_linux_dmabuf_v1", 4);
+        assert!(reason.contains("DMA-BUF"));
+        assert_eq!(srv.unsupported_protocols.len(), 1);
+        // Duplicate protocol log is deduplicated.
+        let _ = srv.record_unsupported_protocol("zwp_linux_dmabuf_v1", 4);
+        assert_eq!(srv.unsupported_protocols.len(), 1);
     }
 }

@@ -17,7 +17,7 @@ use hkos_kernel::win32_gui::{self as g, Class, Msg, Obj};
 
 #[path="win_menu.rs"] mod menu;
 /// A top-level window as the desktop sees it.
-pub struct Shown { pub title: String, pub w: i32, pub h: i32, pub pixels: Vec<u32>, fullscreen:bool, gen: u64 }
+pub struct Shown { pub title: String, pub w: i32, pub h: i32, pub pixels: Vec<u32>, pub damage: Vec<(i32, i32, i32, i32)>, fullscreen:bool, gen: u64 }
 pub(crate) static SHELL_REFRESH:core::sync::atomic::AtomicBool=core::sync::atomic::AtomicBool::new(false);
 static SHOWN: SpinLock<BTreeMap<(u64, u64), Shown>> = SpinLock::new(BTreeMap::new());
 static INPUT: SpinLock<BTreeMap<u64, VecDeque<Msg>>> = SpinLock::new(BTreeMap::new());
@@ -41,10 +41,22 @@ pub fn fullscreen_size(pid:u64,hwnd:u64)->Option<(i32,i32)> {
     SHOWN.lock().get(&(pid,hwnd)).filter(|s|s.fullscreen).map(|s|(s.w,s.h))
 }
 pub fn blit(pid: u64, hwnd: u64, f: impl FnOnce(&[u32], i32, i32)) { if let Some(s) = SHOWN.lock().get(&(pid, hwnd)) { f(&s.pixels, s.w, s.h); } }
+pub fn take_damage(pid: u64, hwnd: u64) -> Vec<(i32, i32, i32, i32)> {
+    SHOWN.lock().get_mut(&(pid, hwnd)).map_or_else(Vec::new, |s| core::mem::take(&mut s.damage))
+}
 fn input(pid: u64, m: Msg) { let mut q = INPUT.lock(); let e = q.entry(pid).or_default(); if e.len() < 1024 { e.push_back(m); } }
 fn now() -> u32 { crate::time::uptime_ms() as u32 }
 /// Key press from the desktop: virtual key plus the character it types (0 for none).
 pub fn key(pid: u64, hwnd: u64, vk: u32, ch: u32, mods:u16) { input(pid, Msg { hwnd, message: g::WM_KEYDOWN, wparam: vk as u64, lparam: ((ch as u64) << 32) | ((mods as u64)<<16) | 1, time: now(), ..Msg::default() }); }
+/// Key release from the desktop.
+pub fn key_up(pid: u64, hwnd: u64, vk: u32, mods: u16) { input(pid, Msg { hwnd, message: g::WM_KEYUP, wparam: vk as u64, lparam: 0xC000_0001 | ((mods as u64) << 16), time: now(), ..Msg::default() }); }
+/// Notify focus loss so held keys synthesize `WM_KEYUP` and capture is released.
+pub fn focus_lost(pid: u64, hwnd: u64) { input(pid, Msg { hwnd, message: g::WM_KILLFOCUS, time: now(), ..Msg::default() }); }
+/// Notify a Win32 window of a monitor DPI change (`WM_DPICHANGED` for PerMonitorV2).
+pub fn notify_dpi_change(pid: u64, hwnd: u64, new_dpi: u32) {
+    let d = new_dpi.clamp(g::DEFAULT_DPI, 384) as u64;
+    input(pid, Msg { hwnd, message: g::WM_DPICHANGED, wparam: (d << 16) | d, time: now(), ..Msg::default() });
+}
 pub fn click(pid: u64, hwnd: u64, x: i32, y: i32) {
     for m in [g::WM_LBUTTONDOWN, g::WM_LBUTTONUP] { input(pid, Msg { hwnd, message: m, wparam: if m == g::WM_LBUTTONDOWN { 1 } else { 0 }, lparam: g::make_lparam(x, y), time: now(), x, y }); }
 }
@@ -89,17 +101,21 @@ pub fn reap() {
 pub(crate) fn publish(p: &Process) {
     let pid = p.pid;
     with(p, |s| {
-        let gui = &s.gui; let mut shown = SHOWN.lock(); let mut changed = false;
-        let tops: Vec<u64> = gui.shown().map(|x| x.hwnd).collect();
+        let mut shown = SHOWN.lock(); let mut changed = false;
+        let tops: Vec<u64> = s.gui.shown().map(|x| x.hwnd).collect();
         shown.retain(|k, _| { let keep = k.0 != pid || tops.contains(&k.1); changed |= !keep; keep });
         for h in tops {
-            let win = &gui.wins[&h];
-            let gen=gui.surface_revision(h);
-            let fullscreen=w::dxgi_fullscreen(s,h);
-            if shown.get(&(pid, h)).is_some_and(|x| x.fullscreen==fullscreen && x.gen == gen && x.title == win.title) { continue; }
-            let mut px=gui.composite(h);
-            menu::paint(gui,h,&mut px);
-            shown.insert((pid, h), Shown { title: win.title.clone(), w: win.w, h: win.h, pixels: px, fullscreen, gen }); changed = true;
+            let (title, ww, hh, gen) = {
+                let win = &s.gui.wins[&h];
+                (win.title.clone(), win.w, win.h, s.gui.surface_revision(h))
+            };
+            let fullscreen = w::dxgi_fullscreen(s, h);
+            if shown.get(&(pid, h)).is_some_and(|x| x.fullscreen == fullscreen && x.gen == gen && x.title == title) { continue; }
+            let mut px = s.gui.composite(h);
+            menu::paint(&s.gui, h, &mut px);
+            let mut dmg = s.gui.take_damage(h);
+            if dmg.is_empty() && ww > 0 && hh > 0 { dmg.push((0, 0, ww, hh)); }
+            shown.insert((pid, h), Shown { title, w: ww, h: hh, pixels: px, damage: dmg, fullscreen, gen }); changed = true;
         }
         if changed { GENERATION.fetch_add(1, Ordering::Relaxed); }
     });
@@ -119,7 +135,9 @@ fn text_out(s: &mut w::State, hdc: u64, x: i32, y: i32, text: &str) -> (i32, i32
     let mut c = Canvas::new(0, 0); c.buf = core::mem::take(&mut win.surface); c.w = win.w as usize; c.h = win.h as usize; c.reset_clip();
     if dc.opaque { c.fill(x, y, ext.0, ext.1, dc.bk); }
     tx::draw(&mut c, x, y, text, Face::Regular, size, dc.text);
-    win.surface = core::mem::take(&mut c.buf); win.generation += 1; ext
+    win.surface = core::mem::take(&mut c.buf); win.generation += 1;
+    s.gui.record_damage(dc.hwnd, (x, y, ext.0, ext.1));
+    ext
 }
 fn read_rect(p: &Process, ptr: u64) -> Result<(i32, i32, i32, i32), i64> { let b = copy_in(p, ptr, 16)?; let v = |i: usize| i32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap()); Ok((v(0), v(1), v(2), v(3))) }
 fn write_rect(p: &Process, ptr: u64, r: (i32, i32, i32, i32)) -> Result<(), i64> { let mut b = [0u8; 16]; for (i, v) in [r.0, r.1, r.2, r.3].iter().enumerate() { b[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes()); } copy_out(p, ptr, &b) }
@@ -229,7 +247,11 @@ fn render_control(s: &mut w::State, hwnd: u64) {
         }
         _ => { c.fill(0, 0, ww, wh, g::sys_color(15)); tx::draw_wrapped(&mut c, 0, 0, ww, wh, &title, Face::Regular, 13, 0x111827); }
     }
-    let win = s.gui.wins.get_mut(&hwnd).unwrap(); win.surface = core::mem::take(&mut c.buf); win.generation += 1; win.invalid = false; let _ = hdc;
+    if let Some(win) = s.gui.wins.get_mut(&hwnd) {
+        win.surface = core::mem::take(&mut c.buf); win.generation += 1; win.invalid = false;
+        s.gui.record_damage(hwnd, (0, 0, ww, wh));
+    }
+    let _ = hdc;
 }
 pub(crate) fn status_window(p:&Process,parent:u64,id:u64,style:u32,text:&str)->u64{
     let h=with(p,|s|{
@@ -252,8 +274,56 @@ fn drain(p: &Process) {
         if menu::consume(&mut s.gui,m){continue}
         match m.message {
             g::WM_SIZE if m.wparam == RESIZE_MARK => { let (cw, ch) = ((m.lparam & 0xFFFF) as i32, ((m.lparam >> 16) & 0xFFFF) as i32); if s.gui.resize(m.hwnd, cw, ch) { m.wparam = 0; s.gui.post(m); } }
-            g::WM_KEYDOWN => { s.modifiers=((m.lparam>>16)&28) as u16; let ch = (m.lparam >> 32) as u32; if ch != 0 && s.gui.chars.len() < 256 { s.gui.chars.push_back((m.wparam as u32, ch)); } m.lparam = 1; let f = s.gui.focus; if f != 0 && s.gui.wins.contains_key(&f) { m.hwnd = f; } s.gui.post(m); }
+            g::WM_KEYDOWN => {
+                let raw_mods = ((m.lparam >> 16) & 0x3C) as u16;
+                s.modifiers = raw_mods & 28;
+                let base_ch = (m.lparam >> 32) as u32;
+                let ch = g::KeyTranslator::translate_altgr(m.wparam as u32, raw_mods, base_ch);
+                m.lparam = 1;
+                let f = s.gui.focus;
+                if f != 0 && s.gui.wins.contains_key(&f) { m.hwnd = f; }
+                s.gui.key_state.record_key_down(m.hwnd, m.wparam as u32);
+                if ch != 0 && s.gui.chars.len() < 256 {
+                    if let Some(c) = char::from_u32(ch) {
+                        if matches!(c, '´' | '¨') || s.gui.key_state.pending_dead_key().is_some() {
+                            match s.gui.key_state.feed_dead_key(c) {
+                                g::DeadKeyOutcome::Pending(_) => {}
+                                g::DeadKeyOutcome::Composed(out) | g::DeadKeyOutcome::PassThrough(out) => {
+                                    s.gui.chars.push_back((m.wparam as u32, out as u32));
+                                }
+                                g::DeadKeyOutcome::Pair(a, b) => {
+                                    s.gui.chars.push_back((m.wparam as u32, a as u32));
+                                    if s.gui.chars.len() < 256 { s.gui.chars.push_back((m.wparam as u32, b as u32)); }
+                                }
+                            }
+                        } else {
+                            s.gui.chars.push_back((m.wparam as u32, ch));
+                        }
+                    }
+                }
+                s.gui.post(m);
+            }
+            g::WM_KEYUP => {
+                let raw_mods = ((m.lparam >> 16) & 0x3C) as u16;
+                s.modifiers = raw_mods & 28;
+                m.lparam = 0xC000_0001;
+                let f = s.gui.focus;
+                if f != 0 && s.gui.wins.contains_key(&f) { m.hwnd = f; }
+                s.gui.key_state.record_key_up(m.hwnd, m.wparam as u32);
+                s.gui.post(m);
+            }
+            g::WM_KILLFOCUS => {
+                let _ = s.gui.on_focus_loss(m.hwnd, m.time);
+            }
+            g::WM_DPICHANGED => {
+                let new_dpi = (m.wparam & 0xFFFF) as u32;
+                let _ = s.gui.notify_dpi_changed(m.hwnd, new_dpi, 0, m.time);
+            }
             g::WM_LBUTTONDOWN | g::WM_LBUTTONUP | 0x0204 | 0x0205 => {
+                if let Some(modal) = s.gui.active_modal_for(m.hwnd) {
+                    s.gui.focus = modal;
+                    continue;
+                }
                 // Hit-test children (top-most last created): buttons report WM_COMMAND to their parent.
                 let hit = s.gui.wins.values().filter(|c| c.parent == m.hwnd && c.visible && m.x >= c.x && m.y >= c.y && m.x < c.x + c.w && m.y < c.y + c.h).map(|c| (c.hwnd, c.x, c.y, c.class.to_ascii_lowercase(), c.id)).last();
                 match hit {
@@ -306,7 +376,8 @@ fn destroy(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64) -> Result<u64, i64> {
 }
 pub(crate) fn destroy_done(p: &Process, list: &[u64]) {
     PLACEMENT.lock().retain(|k,_|k.0!=p.pid || !list.contains(&k.1));
-    with(p, |s| { for h in list { s.edit_sel.remove(h); } s.gui.remove(list); });
+    let t = now();
+    with(p, |s| { for h in list { s.edit_sel.remove(h); } let _ = s.gui.remove_with_cleanup(list, t); });
     publish(p);
 }
 pub(crate) fn create_done(p: &Process, h: u64, last: u64) -> u64 {
@@ -713,6 +784,7 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let (parent, menu, param) = (arg(p, f, 8)?, arg(p, f, 9)?, arg(p, f, 11)?);
             let r = with(p, |s| { ensure_builtins(s); s.gui.create(&cls, &title, style, ex, v[0], v[1], v[2], v[3], parent, if style & g::WS_CHILD != 0 { menu } else { 0 }) });
             let h = match r { Ok(h) => h, Err(g::GuiError::NoClass) => return fail(p, ERROR_CANNOT_FIND_WND_CLASS, 0), Err(_) => return fail(p, 8, 0) };
+            if style & g::WS_CHILD == 0 && parent != 0 { with(p, |s| { let _ = s.gui.set_owner(h, parent); }); }
             if style & g::WS_CHILD == 0 && menu != 0 { with(p,|s|menu::op(&mut s.gui,"SetMenu",[h,menu,0,0])); }
             let proc_ = wndproc(p, h).unwrap_or(0);
             if proc_ == 0 { with(p, |s| render_control(s, h)); return Ok(create_done(p, h, 0)); }
@@ -760,7 +832,12 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let mut b = [0u8; 72]; b[0..8].copy_from_slice(&hdc.to_le_bytes()); b[8..12].copy_from_slice(&(erase as u32).to_le_bytes()); b[20..24].copy_from_slice(&ww.to_le_bytes()); b[24..28].copy_from_slice(&hh.to_le_bytes());
             copy_out(p, a[1], &b)?; Ok(hdc) }
         "EndPaint" => { publish(p); Ok(1) }
-        "InvalidateRect" | "InvalidateRgn" | "RedrawWindow" => { let ok = with(p, |s| s.gui.invalidate(a[0], name == "RedrawWindow" || a[2] != 0)); Ok(ok as u64) }
+        "InvalidateRect" => {
+            let rect = if a[1] != 0 { Some(read_rect(p, a[1])?) } else { None };
+            let ok = with(p, |s| s.gui.invalidate_rect(a[0], rect, a[2] != 0));
+            Ok(ok as u64)
+        }
+        "InvalidateRgn" | "RedrawWindow" => { let ok = with(p, |s| s.gui.invalidate(a[0], name == "RedrawWindow" || a[2] != 0)); Ok(ok as u64) }
         "ValidateRect" => { with(p, |s| if let Some(x) = s.gui.wins.get_mut(&a[0]) { x.invalid = false; }); Ok(1) }
         "GetClientRect" => { let r = with(p, |s| s.gui.wins.get(&a[0]).map(|x| (x.w, x.h))); match r { Some((ww, hh)) => { write_rect(p, a[1], (0, 0, ww, hh))?; Ok(1) } None => fail(p, ERROR_INVALID_WINDOW_HANDLE, 0) } }
         "CopyRect" => {
@@ -937,10 +1014,51 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             for &(h,id) in &ids {s.gui.check_button(h,(id as u32==a[3] as u32) as u64);render_control(s,h);}
             (!ids.is_empty()) as u64
         })),
-        "SetForegroundWindow" | "BringWindowToTop" | "SetActiveWindow" | "FlashWindow" | "ReleaseCapture" | "MessageBeep" => Ok(1),
-        "SetCapture" | "GetCapture" => Ok(0),
+        "SetForegroundWindow" | "BringWindowToTop" | "SetActiveWindow" | "FlashWindow" | "MessageBeep" => Ok(1),
+        "ReleaseCapture" => { with(p, |s| { let _ = s.gui.release_capture(); }); Ok(1) }
+        "SetCapture" => Ok(with(p, |s| s.gui.set_capture(a[0]))),
+        "GetCapture" => Ok(with(p, |s| s.gui.get_capture())),
         "GetFocus" | "GetActiveWindow" | "GetForegroundWindow" => Ok(with(p, |s| s.gui.focus)),
-        "SetFocus" => Ok(with(p, |s| { let old = s.gui.focus; if s.gui.wins.contains_key(&a[0]) { s.gui.focus = a[0]; } old })),
+        "SetFocus" => { let t = now(); Ok(with(p, |s| s.gui.set_focus(a[0], t))) }
+        "SetLayeredWindowAttributes" => {
+            let ok = with(p, |s| s.gui.set_layered_attributes(a[0], g::colorref(a[1] as u32), a[2] as u8, a[3] as u32));
+            if ok { publish(p); }
+            Ok(ok as u64)
+        }
+        "GetLayeredWindowAttributes" => {
+            let Some(attrs) = with(p, |s| s.gui.layered_attributes(a[0])) else { return Ok(0) };
+            if a[1] != 0 { put32(p, a[1], g::colorref(attrs.color_key))?; }
+            if a[2] != 0 { copy_out(p, a[2], &[attrs.alpha])?; }
+            if a[3] != 0 { put32(p, a[3], attrs.flags)?; }
+            Ok(1)
+        }
+        "GetDpiForWindow" => Ok(with(p, |s| s.gui.dpi_for_window(a[0]) as u64)),
+        "GetDpiForSystem" => Ok(with(p, |s| s.gui.system_dpi as u64)),
+        "SetProcessDpiAwareness" | "SetProcessDpiAwarenessContext" => {
+            let mode = match a[0] as i64 {
+                0 | -1 => g::DpiAwareness::Unaware,
+                1 | -2 => g::DpiAwareness::System,
+                2 | -3 | -4 => g::DpiAwareness::PerMonitorV2,
+                _ => return fail(p, 87, 0),
+            };
+            with(p, |s| s.gui.set_dpi_awareness(mode));
+            Ok(if name == "SetProcessDpiAwareness" { 0 } else { 1 })
+        }
+        "GetSystemMetricsForDpi" => {
+            let (sw, sh) = crate::ui::fb::size().unwrap_or((1024, 768));
+            let dpi = (a[1] as u32).clamp(g::DEFAULT_DPI, 384);
+            let v: i32 = match a[0] {
+                0 | 16 => sw as i32,
+                1 => sh as i32,
+                17 => (sh as i32).saturating_sub(g::scale_for_dpi(48, dpi)),
+                4 => g::scale_for_dpi(34, dpi),
+                5 | 6 | 32 | 33 => g::scale_for_dpi(1, dpi).max(1),
+                11 | 12 => g::scale_for_dpi(32, dpi),
+                49 | 50 => g::scale_for_dpi(16, dpi),
+                _ => 0,
+            };
+            Ok(v.max(0) as u64)
+        }
         "GetParent" => Ok(with(p, |s| s.gui.wins.get(&a[0]).map(|x| x.parent)).unwrap_or(0)),
         "GetDesktopWindow" => Ok(0x10000),
         "FindWindowA" | "FindWindowW" | "FindWindowExA" | "FindWindowExW" => {

@@ -1,7 +1,12 @@
 // Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
 //! Desktop branding assets: the HKOS "H" mark and the Aurora Ring wallpaper (tools/brand/desktop.py).
 use super::fb::{self, Canvas};
+use crate::sync::SpinLock;
 use alloc::vec::Vec;
+pub use hkos_kernel::icons::{IconCacheStats, IconId, IconPalette};
+
+static ICON_CACHE: SpinLock<hkos_kernel::icons::IconCache> =
+    SpinLock::new(hkos_kernel::icons::IconCache::with_defaults());
 static LOGO: &[u8] = include_bytes!("../../assets/logo.bin");
 static WALL: &[u8] = include_bytes!("../../assets/wallpaper.qoi");
 /// Logo scaled to `size` px as ARGB (straight alpha), bilinear.
@@ -38,4 +43,49 @@ pub fn wallpaper(w: usize, h: usize) -> Option<Vec<u32>> {
         }
     }
     Some(out)
+}
+
+/// Draw a cached scalable vector icon onto a `Canvas` at `(x, y)`.
+pub fn draw_icon(c: &mut Canvas, id: IconId, size: u16, x: i32, y: i32, palette: &IconPalette) {
+    let mut cache = ICON_CACHE.lock();
+    let icon = cache.get_or_rasterize(id, size, palette);
+    blit_alpha(c, &icon.pixels, icon.size as usize, x, y);
+}
+
+/// Draw a cached vector icon resolved by string name (falls back to `IconId::Fallback` if missing).
+pub fn draw_icon_named(c: &mut Canvas, name: &str, size: u16, x: i32, y: i32, palette: &IconPalette) {
+    draw_icon(c, IconId::from_name(name), size, x, y, palette);
+}
+
+/// Draw a cached vector icon scaled by the active UI text/DPI scale factor.
+pub fn draw_icon_scaled(c: &mut Canvas, id: IconId, logical_size: u16, x: i32, y: i32, palette: &IconPalette) {
+    let dev = super::text::px(logical_size as i32).clamp(
+        hkos_kernel::icons::MIN_ICON_SIZE as i32,
+        hkos_kernel::icons::MAX_ICON_SIZE as i32,
+    ) as u16;
+    draw_icon(c, id, dev, x, y, palette);
+}
+
+/// Draw a cached vector icon directly onto a raw RGB (`0x00RRGGBB`) framebuffer slice.
+pub fn draw_icon_to_slice(
+    dst: &mut [u32],
+    dst_w: usize,
+    dst_h: usize,
+    id: IconId,
+    size: u16,
+    x: i32,
+    y: i32,
+    palette: &IconPalette,
+) {
+    let mut cache = ICON_CACHE.lock();
+    let icon = cache.get_or_rasterize(id, size, palette);
+    hkos_kernel::icons::blit_to_slice(dst, dst_w, dst_h, icon, x, y);
+}
+
+pub fn icon_cache_stats() -> IconCacheStats {
+    ICON_CACHE.lock().stats()
+}
+
+pub fn clear_icon_cache() {
+    ICON_CACHE.lock().clear();
 }

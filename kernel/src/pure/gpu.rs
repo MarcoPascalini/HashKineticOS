@@ -703,6 +703,218 @@ impl VirtGpu2dQueue {
     }
 }
 
+// ---------------------------------------------------------------------------
+// HKUX-02-01: Compositor Capability Inspection & Honest Backend Probing
+// ---------------------------------------------------------------------------
+
+/// Active presentation backend selected by the compositor probe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompositorBackend {
+    Unavailable,
+    SoftwareFb,
+    VirtioGpu2d,
+    VirtioGpuVirgl,
+    HardwareKms,
+}
+
+/// Truthful capability availability report (never claims acceleration without bound HW support).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CapabilityStatus {
+    Supported,
+    EmulatedSoftware,
+    Unavailable { reason: &'static str },
+}
+
+impl CapabilityStatus {
+    pub const fn is_supported(self) -> bool {
+        matches!(self, Self::Supported)
+    }
+}
+
+/// Safe baseline visual profile recommended from probed compositor & machine capabilities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SafeVisualProfile {
+    UltraLegacy,
+    Classic,
+    Balanced,
+    Premium,
+    Cinematic,
+}
+
+/// Structured compositor capability probe returned to shell, settings, and QA harnesses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompositorCaps {
+    pub backend: CompositorBackend,
+    pub adapter_name: &'static str,
+    pub binding: DisplayBindingState,
+    pub hw_accelerated_2d: CapabilityStatus,
+    pub hw_accelerated_3d: CapabilityStatus,
+    pub vsync: CapabilityStatus,
+    pub hdr: CapabilityStatus,
+    pub partial_present: bool,
+    pub hardware_cursor: bool,
+    pub max_surface_width: u32,
+    pub max_surface_height: u32,
+    pub max_outputs: u8,
+    pub vram_mb: u32,
+    pub recommended_profile: SafeVisualProfile,
+}
+
+impl CompositorCaps {
+    /// Probe compositor capabilities from an optional PCI display entry, linear framebuffer state,
+    /// and system resources. Never reports HW acceleration for `DetectedOnly` or software paths.
+    pub fn probe(
+        entry: Option<DisplayInventoryEntry>,
+        has_linear_fb: bool,
+        fb_width: u32,
+        fb_height: u32,
+        vram_mb: u32,
+        ram_mb: u64,
+        cpu_cores: u8,
+    ) -> Self {
+        let valid_fb = has_linear_fb && fb_width > 0 && fb_height > 0;
+        let Some(inv) = entry else {
+            if !valid_fb {
+                return Self {
+                    backend: CompositorBackend::Unavailable,
+                    adapter_name: "none",
+                    binding: DisplayBindingState::DetectedOnly,
+                    hw_accelerated_2d: CapabilityStatus::Unavailable { reason: "no display adapter or framebuffer" },
+                    hw_accelerated_3d: CapabilityStatus::Unavailable { reason: "no display adapter or framebuffer" },
+                    vsync: CapabilityStatus::Unavailable { reason: "no display output" },
+                    hdr: CapabilityStatus::Unavailable { reason: "no display output" },
+                    partial_present: false,
+                    hardware_cursor: false,
+                    max_surface_width: 0,
+                    max_surface_height: 0,
+                    max_outputs: 0,
+                    vram_mb: 0,
+                    recommended_profile: SafeVisualProfile::UltraLegacy,
+                };
+            }
+            return Self::software_fb("uefi-bios-linear-fb", DisplayBindingState::DetectedOnly, fb_width, fb_height, ram_mb, cpu_cores);
+        };
+
+        match inv.state {
+            DisplayBindingState::Accelerated { .. } => {
+                let is_virtio = inv.device_family == "virtio-gpu";
+                let backend = if is_virtio { CompositorBackend::VirtioGpuVirgl } else { CompositorBackend::HardwareKms };
+                let profile = if ram_mb >= 8192 && cpu_cores >= 4 && vram_mb >= 512 {
+                    SafeVisualProfile::Cinematic
+                } else if ram_mb >= 4096 && vram_mb >= 128 {
+                    SafeVisualProfile::Premium
+                } else {
+                    SafeVisualProfile::Balanced
+                };
+                Self {
+                    backend,
+                    adapter_name: inv.device_family,
+                    binding: inv.state,
+                    hw_accelerated_2d: CapabilityStatus::Supported,
+                    hw_accelerated_3d: CapabilityStatus::Supported,
+                    vsync: CapabilityStatus::Supported,
+                    hdr: CapabilityStatus::Unavailable { reason: "SDR 8-bit scanout pipeline" },
+                    partial_present: true,
+                    hardware_cursor: true,
+                    max_surface_width: fb_width.max(7680),
+                    max_surface_height: fb_height.max(4320),
+                    max_outputs: 4,
+                    vram_mb,
+                    recommended_profile: profile,
+                }
+            }
+            DisplayBindingState::DriverBound { .. } if inv.device_family == "virtio-gpu" => {
+                let profile = if ram_mb <= 1024 || cpu_cores <= 1 {
+                    SafeVisualProfile::UltraLegacy
+                } else if ram_mb <= 2048 || cpu_cores <= 2 {
+                    SafeVisualProfile::Classic
+                } else {
+                    SafeVisualProfile::Balanced
+                };
+                Self {
+                    backend: CompositorBackend::VirtioGpu2d,
+                    adapter_name: inv.device_family,
+                    binding: inv.state,
+                    hw_accelerated_2d: CapabilityStatus::Supported,
+                    hw_accelerated_3d: CapabilityStatus::Unavailable { reason: "virtio-gpu 2D mode; VirGL not active" },
+                    vsync: CapabilityStatus::Unavailable { reason: "virtio-gpu 2D flush is host-paced" },
+                    hdr: CapabilityStatus::Unavailable { reason: "SDR 8-bit scanout pipeline" },
+                    partial_present: true,
+                    hardware_cursor: true,
+                    max_surface_width: fb_width.max(4096),
+                    max_surface_height: fb_height.max(2160),
+                    max_outputs: 2,
+                    vram_mb,
+                    recommended_profile: profile,
+                }
+            }
+            DisplayBindingState::DriverBound { .. } | DisplayBindingState::DetectedOnly => {
+                if valid_fb {
+                    Self::software_fb(inv.device_family, inv.state, fb_width, fb_height, ram_mb, cpu_cores)
+                } else {
+                    Self {
+                        backend: CompositorBackend::Unavailable,
+                        adapter_name: inv.device_family,
+                        binding: inv.state,
+                        hw_accelerated_2d: CapabilityStatus::Unavailable { reason: "adapter detected without active scanout" },
+                        hw_accelerated_3d: CapabilityStatus::Unavailable { reason: "no bound 3D driver" },
+                        vsync: CapabilityStatus::Unavailable { reason: "no active scanout" },
+                        hdr: CapabilityStatus::Unavailable { reason: "no active scanout" },
+                        partial_present: false,
+                        hardware_cursor: false,
+                        max_surface_width: 0,
+                        max_surface_height: 0,
+                        max_outputs: 0,
+                        vram_mb: 0,
+                        recommended_profile: SafeVisualProfile::UltraLegacy,
+                    }
+                }
+            }
+        }
+    }
+
+    fn software_fb(
+        adapter_name: &'static str,
+        binding: DisplayBindingState,
+        fb_width: u32,
+        fb_height: u32,
+        ram_mb: u64,
+        cpu_cores: u8,
+    ) -> Self {
+        let profile = if ram_mb <= 1024 || cpu_cores <= 1 {
+            SafeVisualProfile::UltraLegacy
+        } else if ram_mb <= 2048 || cpu_cores <= 2 {
+            SafeVisualProfile::Classic
+        } else {
+            SafeVisualProfile::Balanced
+        };
+        Self {
+            backend: CompositorBackend::SoftwareFb,
+            adapter_name,
+            binding,
+            hw_accelerated_2d: CapabilityStatus::EmulatedSoftware,
+            hw_accelerated_3d: CapabilityStatus::Unavailable { reason: "software linear framebuffer" },
+            vsync: CapabilityStatus::Unavailable { reason: "linear framebuffer lacks vblank IRQ" },
+            hdr: CapabilityStatus::Unavailable { reason: "SDR 8-bit linear framebuffer" },
+            partial_present: true,
+            hardware_cursor: false,
+            max_surface_width: fb_width,
+            max_surface_height: fb_height,
+            max_outputs: 1,
+            vram_mb: 0,
+            recommended_profile: profile,
+        }
+    }
+
+    pub const fn is_usable(&self) -> bool {
+        !matches!(self.backend, CompositorBackend::Unavailable)
+    }
+
+    pub const fn supports_hw_accel(&self) -> bool {
+        self.hw_accelerated_3d.is_supported()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -945,5 +1157,53 @@ mod tests {
         );
         assert!(q.pending_rects().is_empty());
         assert_eq!(q.frame_seq(), 1);
+    }
+
+    #[test]
+    fn compositor_caps_probe_honest_backends_and_profiles() {
+        // 1. No adapter and no framebuffer -> Unavailable with honest reasons.
+        let none = CompositorCaps::probe(None, false, 0, 0, 0, 512, 1);
+        assert_eq!(none.backend, CompositorBackend::Unavailable);
+        assert!(!none.is_usable());
+        assert!(!none.supports_hw_accel());
+        assert_eq!(none.recommended_profile, SafeVisualProfile::UltraLegacy);
+
+        // 2. DetectedOnly NVIDIA GPU with linear FB must NOT claim HW acceleration.
+        let nv_info = DisplayAdapterInfo {
+            bus: 1, device: 0, function: 0,
+            vendor_id: 0x10de, device_id: 0x2684,
+            subsys_vendor_id: 0, subsys_device_id: 0,
+            class: 0x03, subclass: 0x00, prog_if: 0x00,
+        };
+        let nv_inv = classify_display_adapter(nv_info).unwrap();
+        let sw = CompositorCaps::probe(Some(nv_inv), true, 1920, 1080, 0, 4096, 4);
+        assert_eq!(sw.backend, CompositorBackend::SoftwareFb);
+        assert!(sw.is_usable());
+        assert!(!sw.supports_hw_accel());
+        assert_eq!(sw.hw_accelerated_2d, CapabilityStatus::EmulatedSoftware);
+        assert!(matches!(sw.hw_accelerated_3d, CapabilityStatus::Unavailable { .. }));
+        assert_eq!(sw.recommended_profile, SafeVisualProfile::Balanced);
+
+        // 3. Bound VirtIO-GPU 2D reports 2D support and honest 3D unavailability.
+        let vio_info = DisplayAdapterInfo {
+            bus: 0, device: 2, function: 0,
+            vendor_id: 0x1af4, device_id: 0x1050,
+            subsys_vendor_id: 0x1af4, subsys_device_id: 0x1100,
+            class: 0x03, subclass: 0x00, prog_if: 0x00,
+        };
+        let mut vio_inv = classify_display_adapter(vio_info).unwrap();
+        vio_inv.state = DisplayBindingState::DriverBound { driver: "virtio-gpu" };
+        let v2d = CompositorCaps::probe(Some(vio_inv), true, 1280, 800, 64, 512, 1);
+        assert_eq!(v2d.backend, CompositorBackend::VirtioGpu2d);
+        assert_eq!(v2d.hw_accelerated_2d, CapabilityStatus::Supported);
+        assert!(!v2d.supports_hw_accel());
+        assert_eq!(v2d.recommended_profile, SafeVisualProfile::UltraLegacy);
+
+        // 4. Accelerated VirGL reports 3D acceleration and Premium/Cinematic profile on strong hardware.
+        vio_inv.state = DisplayBindingState::Accelerated { driver: "virtio-gpu", api: "virgl" };
+        let virgl = CompositorCaps::probe(Some(vio_inv), true, 1920, 1080, 1024, 16384, 8);
+        assert_eq!(virgl.backend, CompositorBackend::VirtioGpuVirgl);
+        assert!(virgl.supports_hw_accel());
+        assert_eq!(virgl.recommended_profile, SafeVisualProfile::Cinematic);
     }
 }

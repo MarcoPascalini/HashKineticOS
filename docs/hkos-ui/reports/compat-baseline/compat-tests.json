@@ -1,0 +1,186 @@
+{
+  "schema_version": 1,
+  "ticket_id": "HKUX-09-03",
+  "captured_utc": "2026-12-19T22:25:00Z",
+  "baseline_commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+  "build_receipt": {
+    "profile": "debug",
+    "build_id": "132a57befdce6e0fd20d96fcb261dd87",
+    "kernel_sha256": "9A671367F9D07F4FAE747AAE07050DF469CD046DDFDAC01990002D4EA10FB2BB",
+    "source_sha256": "9c7a2df2231f5affed8a8e111786fa1fb019919b9d8a786b9b7affdbade428a8"
+  },
+  "environment": {
+    "os": "Microsoft Windows 10 Home 10.0.19045 (64-bit)",
+    "shell": "Windows PowerShell 5.1",
+    "qemu": "QEMU 11.1.0 TCG (software emulation, software_framebuffer 1280x800)",
+    "virtualbox": "7.2.22r175245 (not_run in this batch)"
+  },
+  "harness_fixes_applied": [
+    {
+      "path": "test-compat-e2e.ps1",
+      "fix": "Write inline Python FAT32 disk generator to temporary build\\compat-e2e-gen.py (UTF-8, cleaned in finally) instead of '& python -c $py' so Windows PowerShell 5.1 no longer strips double quotes; forward -Profile to Test-HkosBoot."
+    },
+    {
+      "path": "test-real-apps.ps1",
+      "fix": "Write inline Python generator and JSON manifest to temporary build\\real-apps-gen.py and build\\real-apps-manifest.json (UTF-8, cleaned in finally) and load manifest via json.load(file) so Windows PowerShell 5.1 preserves quotes in both script and JSON."
+    },
+    {
+      "path": "scripts/test-compatibility-windows.ps1",
+      "fix": "Update stale negative TrackPopupMenu assertion: user32.dll!TrackPopupMenu is genuinely implemented in kernel/src/win_menu.rs (exported in windows_exports.rs:981-982, dispatched in win_user.rs:1013). Now asserts '(?m)^WINMSG before\\r?$', 'name=hkmsg.exe code=0', and explicitly fails if HKOS_WIN_UNIMPLEMENTED.*TrackPopupMenu reappears."
+    }
+  ],
+  "suite_runs_ordered_windows_first": [
+    {
+      "order": 1,
+      "suite": "test-compat-e2e",
+      "command": ".\\test-compat-e2e.ps1 -NoBuild",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 107690,
+      "guest_boot_ms": 5482,
+      "log": "build/compat-e2e.log",
+      "fixtures": [
+        { "name": "WIN64.EXE", "format": "PE32+", "arch": "x86_64", "runtime": "Win64 kernel32", "status": "passed", "observed": "HKOS_COMPAT_E2E_WIN64_OK; exit 0" },
+        { "name": "WIN32.EXE", "format": "PE32/WOW64", "arch": "i386", "runtime": "Win32 WOW64 kernel32", "status": "passed", "observed": "HKOS_COMPAT_E2E_WIN32_OK; exit 0" },
+        { "name": "LIN64.ELF", "format": "ELF64", "arch": "x86_64", "runtime": "Linux static syscall", "status": "passed", "observed": "HKOS_COMPAT_E2E_LIN64_OK; exit 0" }
+      ]
+    },
+    {
+      "order": 2,
+      "suite": "test-real-apps (-WindowsStages)",
+      "command": ".\\test-real-apps.ps1 -NoBuild -WindowsStages",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 245238,
+      "guest_boot_ms": 15232,
+      "summary": "6/6 passed",
+      "fixtures": [
+        { "name": "menu.exe", "format": "PE32+", "arch": "x86_64", "runtime": "Win32 user32 menu probe (tools/menu_probe.rs)", "status": "passed", "observed": "exit 0 (child exit 42 + parent exit 0)" },
+        { "name": "Rar.exe", "format": "PE32+", "arch": "x86_64", "runtime": "Win64 CUI third-party local fixture (not in patch)", "status": "passed", "observed": "Created sample.rar from sample.bin; exit 0" },
+        { "name": "UnRAR.exe", "format": "PE32+", "arch": "x86_64", "runtime": "Win64 CUI third-party local fixture (not in patch)", "status": "passed", "observed": "Extracted sample.bin with matching SHA-256; exit 0" },
+        { "name": "SumSquares.exe", "format": "PE32+ CLR", "arch": "x86_64", "runtime": ".NET Framework 4.0 C# (tools/SumSquares.cs)", "status": "passed", "observed": "9/9 CLI/path/read/write/binary invocations exit 0" },
+        { "name": "bytescan.exe", "format": "PE32+ CLR", "arch": "x86_64", "runtime": ".NET Framework 4.0 C# (tools/ByteScan.cs)", "status": "passed", "observed": "Matched host reference scan output; exit 0" },
+        { "name": "dxcheck.exe", "format": "PE32+", "arch": "x86_64", "runtime": "DirectX 11 / DXGI probe (tools/dx11_probe.rs)", "status": "passed", "observed": "HKOS_DX11_GRAY_OK (shaders, input layout, Draw/DrawIndexed, readback, resize, fullscreen); exit 0" }
+      ]
+    },
+    {
+      "order": 3,
+      "suite": "test-real-apps (-Forms)",
+      "command": ".\\test-real-apps.ps1 -NoBuild -Forms",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 271928,
+      "guest_boot_ms": 10416,
+      "screenshot": "docs/hkos-ui/reports/compat-baseline/screenshots/winforms-modal-desktop.png",
+      "fixtures": [
+        { "name": "dialog.exe (WinForms)", "format": "PE32+ CLR GUI", "arch": "x86_64", "runtime": ".NET Framework 4.0 System.Windows.Forms (tools/DialogProbe.cs)", "status": "passed", "observed": "Modal 'WinForms document' rendered in HKOS desktop, Cancel returned, editor keyboard round-trip passed; exit 0" }
+      ]
+    },
+    {
+      "order": 4,
+      "suite": "test-real-apps (-Wpf)",
+      "command": ".\\test-real-apps.ps1 -NoBuild -Wpf",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 246974,
+      "guest_boot_ms": 7775,
+      "screenshot": "docs/hkos-ui/reports/compat-baseline/screenshots/wpf-modal-desktop.png",
+      "fixtures": [
+        { "name": "dialog.exe (WPF)", "format": "PE32+ CLR GUI", "arch": "x86_64", "runtime": ".NET Framework 4.0 PresentationFramework (tools/DialogProbe.cs /define:WPF)", "status": "passed", "observed": "Modal 'WPF document' rendered in HKOS desktop, Cancel returned, editor keyboard round-trip passed; exit 0" }
+      ]
+    },
+    {
+      "order": 5,
+      "suite": "test-real-apps (-Runtime)",
+      "command": ".\\test-real-apps.ps1 -NoBuild -Runtime",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 172555,
+      "guest_boot_ms": 8680,
+      "fixtures": [
+        { "name": "classic.exe", "format": "PE32+ CLR", "arch": "x86_64", "runtime": ".NET Framework 4.0 (tools/RuntimeProbe.cs)", "status": "passed", "observed": "Reflection, thread, task, compiler-generated async OK; exit 0" },
+        { "name": "modern.exe", "format": "PE32+ CLR", "arch": "x86_64", "runtime": ".NET 8.0 SDK (tools/RuntimeProbe.cs)", "status": "passed", "observed": "Reflection, thread, task, compiler-generated async OK; exit 0" }
+      ]
+    },
+    {
+      "order": 6,
+      "suite": "test-compatibility-windows",
+      "command": ".\\scripts\\test-compatibility-windows.ps1",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 167007,
+      "guest_boot_ms": 5984,
+      "log": "build/compatibility-windows-host.log",
+      "summary": "Alpine static & musl BusyBox, file rename, 27 Win32 checks, 22 CRT checks, hkmsg.exe exit 0",
+      "fixtures": [
+        { "name": "busybox.static (Alpine 3.20)", "format": "ELF64 static", "arch": "x86_64", "runtime": "Linux static", "status": "passed", "observed": "HKOS_ALPINE_STATIC_EXEC_OK + sh fork/exec/mv/cat rename OK; exit 0" },
+        { "name": "busybox + ld-musl (Alpine 3.20)", "format": "ELF64 dynamic", "arch": "x86_64", "runtime": "musl 1.2.5", "status": "passed", "observed": "HKOS_ALPINE_MUSL_EXEC_OK + env execve OK; exit 0" },
+        { "name": "hkwin.exe / CaseWin.exe / relative.exe", "format": "PE32+", "arch": "x86_64", "runtime": "Win32 kernel32 (tracked fixture)", "status": "passed", "observed": "27 total WIN OK checks across 3 invocations; exit 7" },
+        { "name": "hkcrt.exe", "format": "PE32+", "arch": "x86_64", "runtime": "Win32 MSVCRT/kernel32 (tracked fixture)", "status": "passed", "observed": "22 CRT OK checks + atexit; exit 9" },
+        { "name": "hkmsg.exe", "format": "PE32+", "arch": "x86_64", "runtime": "Win32 user32 TrackPopupMenu (tracked fixture)", "status": "passed", "observed": "WINMSG before; TrackPopupMenu resolved cleanly without HKOS_WIN_UNIMPLEMENTED; exit 0" }
+      ]
+    },
+    {
+      "order": 7,
+      "suite": "test-real-apps (-LinuxOnly)",
+      "command": ".\\test-real-apps.ps1 -NoBuild -LinuxOnly",
+      "exit_code": 0,
+      "status": "passed",
+      "duration_ms": 193713,
+      "guest_boot_ms": 15644,
+      "log": "build/real-apps.log",
+      "summary": "3/3 passed",
+      "fixtures": [
+        { "name": "busybox (Debian/glibc local)", "format": "ELF64 static", "arch": "x86_64", "runtime": "Linux static", "status": "passed", "observed": "echo/basename/dirname/cp/sha256sum/mkdir/mv/wc -c verified; exit 0" },
+        { "name": "hello.elf + glibc libc.so.6", "format": "ELF64 dynamic", "arch": "x86_64", "runtime": "glibc ld-linux-x86-64.so.2", "status": "passed", "observed": "Hello, world!; exit 0" },
+        { "name": "BusyBox paths and expr", "format": "ELF64 static", "arch": "x86_64", "runtime": "Linux static", "status": "passed", "observed": "dirname/realpath/expr 113+204=317 OK; exit 0" }
+      ]
+    }
+  ],
+  "diagnostic_and_unrun_classes": [
+    {
+      "class": "Host Microsoft dotnet.exe + hostfxr 10.0.16",
+      "status": "blocked_missing_api",
+      "evidence": "scripts/test-dotnet-host.ps1 (prior baseline run): stops at HKOS_WIN_UNIMPLEMENTED api-ms-win-crt-convert-l1-1-0.dll!wcstoul (0xC0000139). Managed C# probes above run via HKOS built-in CLR runtime, not Microsoft CoreCLR."
+    },
+    {
+      "class": "Windows PE32 / WOW64 GUI (32-bit HWND/GDI/DPI-unaware)",
+      "status": "blocked_missing_fixture",
+      "evidence": "Only minimal synthetic console PE32 WriteFile probe (WIN32.EXE in test-compat-e2e) exists; no 32-bit GUI fixture yet."
+    },
+    {
+      "class": "Linux ELF64 GUI (X11/Wayland, GTK, Qt, OpenGL/EGL/Vulkan)",
+      "status": "blocked_missing_fixture",
+      "evidence": "No staged Linux graphical ELF64 fixture or Debian GUI rootfs yet; CLI static/musl/glibc ELF64 passed."
+    },
+    {
+      "class": "Linux ELF32 i386 and x32",
+      "status": "blocked_missing_fixture",
+      "evidence": "No i386 or x32 ELF binaries staged yet."
+    },
+    {
+      "class": "Mixed desktop (simultaneous Native + PE + ELF windows)",
+      "status": "not_run",
+      "evidence": "No multi-ABI simultaneous desktop harness yet; requires M04 unified window registry integration."
+    },
+    {
+      "class": "VirtualBox / physical hardware profiles",
+      "status": "not_run",
+      "evidence": "VirtualBox 7.2.22 installed on host; physical PC/GPU/touchscreen unavailable in automated baseline."
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "docs/hkos-ui/reports/compat-baseline/screenshots/winforms-modal-desktop.png",
+      "resolution": "1280x800",
+      "sha256": "9254da040d437722128b73a65dbf7173c376d6f711baeec774d836ea12dd9278",
+      "shows": "C# WinForms modal dialog rendered inside HKOS desktop"
+    },
+    {
+      "file": "docs/hkos-ui/reports/compat-baseline/screenshots/wpf-modal-desktop.png",
+      "resolution": "1280x800",
+      "sha256": "d545c12faffcd418a23891583b3e11f207ad13f9ac8876ec4af9330cafaa5f4b",
+      "shows": "C# WPF modal dialog rendered inside HKOS desktop"
+    }
+  ]
+}

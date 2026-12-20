@@ -60,6 +60,9 @@ struct GpuState {
     adapters: Vec<GpuAdapter>,
     cuda_queue: Vec<PtxQueueJob>,
     next_seq: u64,
+    device_lost: bool,
+    loss_count: u64,
+    last_loss_reason: &'static str,
 }
 
 static STATE: SpinLock<GpuState> = SpinLock::new(GpuState {
@@ -67,6 +70,9 @@ static STATE: SpinLock<GpuState> = SpinLock::new(GpuState {
     adapters: Vec::new(),
     cuda_queue: Vec::new(),
     next_seq: 1,
+    device_lost: false,
+    loss_count: 0,
+    last_loss_reason: "none",
 });
 
 fn classify_gpu(d: &super::pci::Device) -> Option<GpuAdapter> {
@@ -162,7 +168,7 @@ pub fn submit_ptx(kernel_name: &str, grid_dim: [u32; 3], block_dim: [u32; 3]) ->
     let threads = grid.checked_mul(block)?;
 
     let mut st = STATE.lock();
-    if !st.adapters.iter().any(|a| a.cuda_capable) {
+    if st.device_lost || !st.adapters.iter().any(|a| a.cuda_capable) {
         return None;
     }
     if st.cuda_queue.len() >= 256 {
@@ -190,9 +196,42 @@ pub fn complete_next_ptx() -> Option<u64> {
     None
 }
 
+/// Record GPU device loss in the hardware adapter state and abort pending compute work cleanly.
+pub fn mark_device_loss(reason: &'static str) {
+    let mut st = STATE.lock();
+    st.device_lost = true;
+    st.loss_count = st.loss_count.saturating_add(1);
+    st.last_loss_reason = reason;
+    st.cuda_queue.clear();
+}
+
+pub fn clear_device_loss() {
+    let mut st = STATE.lock();
+    st.device_lost = false;
+    st.last_loss_reason = "none";
+}
+
+pub fn is_device_lost() -> bool {
+    STATE.lock().device_lost
+}
+
+pub fn device_loss_count() -> u64 {
+    STATE.lock().loss_count
+}
+
+pub fn last_loss_reason() -> &'static str {
+    STATE.lock().last_loss_reason
+}
+
+pub fn active_backend() -> hkos_kernel::dx_compat::ActiveBackend {
+    super::display::active_backend()
+}
+
 pub fn summary() -> String {
     let st = STATE.lock();
-    if st.adapters.is_empty() {
+    if st.device_lost {
+        String::from("software-framebuffer (fallback after GPU device loss)")
+    } else if st.adapters.is_empty() {
         String::from("software-framebuffer (no physical GPU)")
     } else {
         let names: Vec<&'static str> = st.adapters.iter().map(|a| a.name).collect();

@@ -4,15 +4,28 @@
 //! draws into each window's own 0xRRGGBB client surface (brushes, pens, rectangles, lines, pixels).
 //! Pure and host-tested; kernel/src/windows.rs binds it to user32/gdi32 and the desktop shows the surfaces.
 use alloc::{collections::{BTreeMap, VecDeque}, string::String, vec, vec::Vec};
+use crate::damage::DamageList;
+pub use crate::win_prefix::DpiAwareness;
 
 pub const WM_NULL: u32 = 0; pub const WM_CREATE: u32 = 1; pub const WM_DESTROY: u32 = 2; pub const WM_MOVE: u32 = 3;
 pub const WM_SIZE: u32 = 5; pub const WM_ACTIVATE: u32 = 6; pub const WM_SETFOCUS: u32 = 7; pub const WM_KILLFOCUS: u32 = 8;
 pub const WM_SETTEXT: u32 = 0x0C; pub const WM_PAINT: u32 = 0x0F; pub const WM_CLOSE: u32 = 0x10; pub const WM_QUIT: u32 = 0x12;
-pub const WM_ERASEBKGND: u32 = 0x14; pub const WM_SHOWWINDOW: u32 = 0x18; pub const WM_NCCREATE: u32 = 0x81; pub const WM_NCDESTROY: u32 = 0x82;
-pub const WM_KEYDOWN: u32 = 0x100; pub const WM_KEYUP: u32 = 0x101; pub const WM_CHAR: u32 = 0x102; pub const WM_COMMAND: u32 = 0x111;
+pub const WM_ERASEBKGND: u32 = 0x14; pub const WM_SHOWWINDOW: u32 = 0x18; pub const WM_SETTINGCHANGE: u32 = 0x1A;
+pub const WM_NCCREATE: u32 = 0x81; pub const WM_NCDESTROY: u32 = 0x82;
+pub const WM_KEYDOWN: u32 = 0x100; pub const WM_KEYUP: u32 = 0x101; pub const WM_CHAR: u32 = 0x102; pub const WM_DEADCHAR: u32 = 0x103;
+pub const WM_SYSKEYDOWN: u32 = 0x104; pub const WM_SYSKEYUP: u32 = 0x105; pub const WM_COMMAND: u32 = 0x111;
 pub const WM_TIMER: u32 = 0x113; pub const WM_MOUSEMOVE: u32 = 0x200; pub const WM_LBUTTONDOWN: u32 = 0x201; pub const WM_LBUTTONUP: u32 = 0x202;
-pub const WM_RBUTTONDOWN: u32 = 0x204; pub const WM_RBUTTONUP: u32 = 0x205; pub const WM_MOUSEWHEEL: u32 = 0x20A; pub const WM_USER: u32 = 0x400;
-pub const WS_CHILD: u32 = 0x4000_0000; pub const WS_VISIBLE: u32 = 0x1000_0000;
+pub const WM_RBUTTONDOWN: u32 = 0x204; pub const WM_RBUTTONUP: u32 = 0x205; pub const WM_MOUSEWHEEL: u32 = 0x20A;
+pub const WM_CAPTURECHANGED: u32 = 0x215; pub const WM_DPICHANGED: u32 = 0x2E0; pub const WM_USER: u32 = 0x400;
+pub const WS_CHILD: u32 = 0x4000_0000; pub const WS_VISIBLE: u32 = 0x1000_0000; pub const WS_DISABLED: u32 = 0x0800_0000;
+pub const WS_POPUP: u32 = 0x8000_0000; pub const WS_BORDER: u32 = 0x0080_0000; pub const WS_CAPTION: u32 = 0x00C0_0000;
+pub const WS_THICKFRAME: u32 = 0x0004_0000;
+pub const WS_EX_TOPMOST: u32 = 0x0000_0008; pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080; pub const WS_EX_LAYERED: u32 = 0x0008_0000;
+pub const LWA_COLORKEY: u32 = 0x1; pub const LWA_ALPHA: u32 = 0x2;
+pub const DEFAULT_DPI: u32 = 96;
+pub const MOD_SHIFT: u16 = 0x04; pub const MOD_CTRL: u16 = 0x08; pub const MOD_ALT: u16 = 0x10; pub const MOD_ALTGR: u16 = 0x20;
+pub const MAX_DAMAGE_RECTS_PER_WIN: usize = 16;
+pub const MAX_HELD_KEYS: usize = 32;
 pub const CW_USEDEFAULT: i32 = 0x8000_0000u32 as i32;
 pub const SW_HIDE: u32 = 0;
 /// Default client size for CW_USEDEFAULT (HKOS places top-level windows itself).
@@ -70,6 +83,52 @@ pub struct ReportList {
     pub rows:Vec<(Vec<String>,u64,u32)>,
     pub first:usize,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayeredAttrs {
+    pub color_key: u32,
+    pub alpha: u8,
+    pub flags: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NonClientMetrics {
+    pub caption_h: i32,
+    pub border_x: i32,
+    pub border_y: i32,
+    pub menu_h: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpiChangedInfo {
+    pub msg: Msg,
+    pub suggested_rect: (i32, i32, i32, i32),
+    pub old_dpi: u32,
+    pub new_dpi: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DestroyCleanup {
+    pub lost_focus: bool,
+    pub lost_capture: bool,
+    pub restored_focus: u64,
+    pub released_owners: Vec<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeadKeyOutcome {
+    Pending(char),
+    Composed(char),
+    Pair(char, char),
+    PassThrough(char),
+}
+
+/// Tracks held keys per HWND and AltGr/dead-key composition state (zero floats).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyTranslator {
+    pressed: Vec<(u64, u32)>,
+    pending_dead: Option<char>,
+}
+
 pub struct Session {
     pub checks:BTreeMap<u64,u8>,
     pub reports:BTreeMap<u64,ReportList>,
@@ -79,6 +138,15 @@ pub struct Session {
     pub menus: menus::Menus,
     pub classes: BTreeMap<String, Class>, pub wins: BTreeMap<u64, Win>, pub queue: VecDeque<Msg>, pub quit: Option<i32>,
     pub objects: BTreeMap<u64, Obj>, pub dcs: BTreeMap<u64, Dc>, next_hwnd: u64, next_obj: u64, pub focus: u64,
+    pub capture: u64,
+    pub damage: BTreeMap<u64, DamageList>,
+    pub layered: BTreeMap<u64, LayeredAttrs>,
+    pub dpi_awareness: DpiAwareness,
+    pub system_dpi: u32,
+    pub window_dpi: BTreeMap<u64, u32>,
+    pub owners: BTreeMap<u64, u64>,
+    pub modal_owners: BTreeMap<u64, u64>,
+    pub key_state: KeyTranslator,
     /// Characters waiting for TranslateMessage: (virtual key, character) in arrival order.
     pub chars: VecDeque<(u32, u32)>, pub timers: BTreeMap<(u64, u64), (u64, u64, u64)>,
 }
@@ -93,7 +161,19 @@ fn stock(i: u64) -> Option<Obj> {
 
 impl Default for Session { fn default() -> Self { Self::new() } }
 impl Session {
-    pub fn new() -> Self { Self { checks:BTreeMap::new(), reports:BTreeMap::new(), subclasses:BTreeMap::new(), choices:BTreeMap::new(),bitmaps:BTreeMap::new(),defaults:BTreeMap::new(),menus: menus::Menus::default(), classes: BTreeMap::new(), wins: BTreeMap::new(), queue: VecDeque::new(), quit: None, objects: BTreeMap::new(), dcs: BTreeMap::new(), next_hwnd: 0x10010, next_obj: 0x20000, focus: 0, chars: VecDeque::new(), timers: BTreeMap::new() } }
+    pub fn new() -> Self {
+        Self {
+            checks: BTreeMap::new(), reports: BTreeMap::new(), subclasses: BTreeMap::new(),
+            choices: BTreeMap::new(), bitmaps: BTreeMap::new(), defaults: BTreeMap::new(),
+            menus: menus::Menus::default(), classes: BTreeMap::new(), wins: BTreeMap::new(),
+            queue: VecDeque::new(), quit: None, objects: BTreeMap::new(), dcs: BTreeMap::new(),
+            next_hwnd: 0x10010, next_obj: 0x20000, focus: 0, capture: 0,
+            damage: BTreeMap::new(), layered: BTreeMap::new(),
+            dpi_awareness: DpiAwareness::Unaware, system_dpi: DEFAULT_DPI, window_dpi: BTreeMap::new(),
+            owners: BTreeMap::new(), modal_owners: BTreeMap::new(), key_state: KeyTranslator::default(),
+            chars: VecDeque::new(), timers: BTreeMap::new(),
+        }
+    }
     pub fn register_class(&mut self, c: Class) -> Result<u16, GuiError> {
         let key = c.name.to_ascii_lowercase(); if self.classes.contains_key(&key) { return Err(GuiError::ClassExists); }
         if self.classes.len() >= 512 { return Err(GuiError::TooMany); }
@@ -112,6 +192,8 @@ impl Session {
         let fill = self.brush_color(bg).unwrap_or(0xFFFFFF);
         self.wins.insert(hwnd, Win { hwnd, class: c.name.clone(), title: title.into(), style, ex_style, parent, x, y, w, h, wndproc: c.wndproc,
             visible: style & WS_VISIBLE != 0, invalid: true, erase: true, user_data: 0, id, surface: vec![fill; (w * h) as usize], generation: 1, background: bg });
+        self.record_damage(hwnd, (0, 0, w, h));
+        self.window_dpi.insert(hwnd, self.system_dpi);
         if parent == 0 && self.focus == 0 { self.focus = hwnd; }
         Ok(hwnd)
     }
@@ -124,7 +206,9 @@ impl Session {
         while let Some(h) = st.pop() { out.push(h); for c in self.wins.values().filter(|w| w.parent == h) { st.push(c.hwnd); } }
         out
     }
-    pub fn remove(&mut self, hwnds: &[u64]) { for h in hwnds { self.menus.remove_window(*h); self.choices.remove(h); self.subclasses.remove(h); self.reports.remove(h); self.checks.remove(h); self.wins.remove(h); self.dcs.retain(|_, d| d.hwnd != *h); self.timers.retain(|k, _| k.0 != *h); if self.focus == *h { self.focus = 0; } } }
+    pub fn remove(&mut self, hwnds: &[u64]) {
+        let _ = self.remove_with_cleanup(hwnds, 0);
+    }
     pub fn post(&mut self, m: Msg) -> bool { if self.queue.len() >= MAX_QUEUE { return false; } self.queue.push_back(m); true }
     pub fn post_quit(&mut self, code: i32) { self.quit = Some(code); }
     /// GetMessage/PeekMessage order: posted messages, then WM_QUIT, then WM_PAINT for an invalid window.
@@ -139,14 +223,52 @@ impl Session {
         None
     }
     pub fn invalidate(&mut self, hwnd: u64, erase: bool) -> bool {
-        if hwnd == 0 { for w in self.wins.values_mut() { w.invalid = true; w.erase |= erase; } return true; }
-        match self.wins.get_mut(&hwnd) { Some(w) => { w.invalid = true; w.erase |= erase; true } None => false }
+        self.invalidate_rect(hwnd, None, erase)
+    }
+    /// Invalidate a Win32 client `RECT` `(left, top, right, bottom)` (or whole client area when `None`).
+    pub fn invalidate_rect(&mut self, hwnd: u64, rect: Option<(i32, i32, i32, i32)>, erase: bool) -> bool {
+        if hwnd == 0 {
+            let ids: Vec<(u64, i32, i32)> = self.wins.values().map(|w| (w.hwnd, w.w, w.h)).collect();
+            for (h, ww, hh) in ids {
+                if let Some(w) = self.wins.get_mut(&h) { w.invalid = true; w.erase |= erase; }
+                let r = rect.map_or((0, 0, ww, hh), |(l, t, r, b)| (l, t, r.saturating_sub(l), b.saturating_sub(t)));
+                self.record_damage(h, r);
+            }
+            return true;
+        }
+        let Some((ww, hh)) = self.wins.get_mut(&hwnd).map(|w| { w.invalid = true; w.erase |= erase; (w.w, w.h) }) else {
+            return false;
+        };
+        let r = rect.map_or((0, 0, ww, hh), |(l, t, r, b)| (l, t, r.saturating_sub(l), b.saturating_sub(t)));
+        self.record_damage(hwnd, r);
+        true
+    }
+    pub fn record_damage(&mut self, hwnd: u64, r: (i32, i32, i32, i32)) {
+        let Some((ww, hh)) = self.wins.get(&hwnd).map(|w| (w.w, w.h)) else { return };
+        self.damage
+            .entry(hwnd)
+            .or_insert_with(|| DamageList::new(MAX_DAMAGE_RECTS_PER_WIN))
+            .add(r, ww, hh);
+    }
+    pub fn take_damage(&mut self, hwnd: u64) -> Vec<(i32, i32, i32, i32)> {
+        self.damage.get_mut(&hwnd).map_or_else(Vec::new, DamageList::take_all)
+    }
+    pub fn peek_damage(&self, hwnd: u64) -> &[(i32, i32, i32, i32)] {
+        self.damage.get(&hwnd).map_or(&[], DamageList::rects)
     }
     /// BeginPaint: returns (hdc, erase-requested) and validates the window.
     pub fn begin_paint(&mut self, hwnd: u64) -> Option<(u64, bool)> {
-        let w = self.wins.get_mut(&hwnd)?; let erase = w.erase; w.invalid = false; w.erase = false;
-        let bg = w.background;
-        if erase { if let Some(c) = self.brush_color(bg) { let w = self.wins.get_mut(&hwnd).unwrap(); let (ww, hh) = (w.w, w.h); fill(&mut w.surface, ww, hh, 0, 0, ww, hh, c); } }
+        let (erase, bg, ww, hh) = {
+            let w = self.wins.get_mut(&hwnd)?;
+            let erase = w.erase; w.invalid = false; w.erase = false;
+            (erase, w.background, w.w, w.h)
+        };
+        if erase {
+            if let Some(c) = self.brush_color(bg) {
+                if let Some(w) = self.wins.get_mut(&hwnd) { fill(&mut w.surface, ww, hh, 0, 0, ww, hh, c); }
+                self.record_damage(hwnd, (0, 0, ww, hh));
+            }
+        }
         Some((self.get_dc(hwnd)?, erase))
     }
     pub fn get_dc(&mut self, hwnd: u64) -> Option<u64> {
@@ -161,7 +283,9 @@ impl Session {
         if win.w == w && win.h == h { return false; }
         let mut s = vec![bgc; (w * h) as usize];
         for y in 0..h.min(win.h) { for x in 0..w.min(win.w) { s[(y * w + x) as usize] = win.surface[(y * win.w + x) as usize]; } }
-        win.surface = s; win.w = w; win.h = h; win.invalid = true; win.erase = true; win.generation += 1; true
+        win.surface = s; win.w = w; win.h = h; win.invalid = true; win.erase = true; win.generation += 1;
+        self.record_damage(hwnd, (0, 0, w, h));
+        true
     }
     pub fn add_object(&mut self, o: Obj) -> u64 { if self.objects.len() >= MAX_OBJECTS { return 0; } let h = self.next_obj; self.next_obj += 4; self.objects.insert(h, o); h }
     pub fn object(&self, h: u64) -> Option<Obj> { if h & STOCK_BASE != 0 && h < STOCK_BASE + 32 { stock(h & 0xFF) } else { self.objects.get(&h).copied() } }
@@ -185,8 +309,12 @@ impl Session {
     }
     fn target(&mut self, hdc: u64) -> Option<(Dc, &mut Win)> { let dc = self.dcs.get(&hdc)?.clone(); let w = self.wins.get_mut(&dc.hwnd).or_else(||self.bitmaps.get_mut(&dc.hwnd))?; w.generation += 1; Some((dc, w)) }
     pub fn fill_rect(&mut self, hdc: u64, r: (i32, i32, i32, i32), brush: u64) -> bool {
-        let Some(c) = self.brush_color(brush) else { return false }; let Some((_, w)) = self.target(hdc) else { return false };
-        let (ww, hh) = (w.w, w.h); fill(&mut w.surface, ww, hh, r.0, r.1, r.2 - r.0, r.3 - r.1, c); true
+        let Some(c) = self.brush_color(brush) else { return false };
+        let Some((dc, w)) = self.target(hdc) else { return false };
+        let (ww, hh) = (w.w, w.h);
+        fill(&mut w.surface, ww, hh, r.0, r.1, r.2 - r.0, r.3 - r.1, c);
+        self.record_damage(dc.hwnd, (r.0, r.1, r.2.saturating_sub(r.0), r.3.saturating_sub(r.1)));
+        true
     }
     /// Rectangle/Ellipse-free subset: Rectangle fills with the selected brush and outlines with the selected pen.
     pub fn rectangle(&mut self, hdc: u64, r: (i32, i32, i32, i32)) -> bool {
@@ -197,9 +325,17 @@ impl Session {
         if let Some(c) = brush { fill(&mut w.surface, ww, hh, r.0, r.1, r.2 - r.0, r.3 - r.1, c); }
         if let Some((c, t)) = pen { let (x, y, rw, rh) = (r.0, r.1, r.2 - r.0, r.3 - r.1);
             fill(&mut w.surface, ww, hh, x, y, rw, t, c); fill(&mut w.surface, ww, hh, x, y + rh - t, rw, t, c); fill(&mut w.surface, ww, hh, x, y, t, rh, c); fill(&mut w.surface, ww, hh, x + rw - t, y, t, rh, c); }
+        self.record_damage(dc.hwnd, (r.0, r.1, r.2.saturating_sub(r.0), r.3.saturating_sub(r.1)));
         true
     }
-    pub fn set_pixel(&mut self, hdc: u64, x: i32, y: i32, c: u32) -> bool { let Some((_, w)) = self.target(hdc) else { return false }; if x >= 0 && y >= 0 && x < w.w && y < w.h { w.surface[(y * w.w + x) as usize] = c; } true }
+    pub fn set_pixel(&mut self, hdc: u64, x: i32, y: i32, c: u32) -> bool {
+        let Some((dc, w)) = self.target(hdc) else { return false };
+        if x >= 0 && y >= 0 && x < w.w && y < w.h {
+            w.surface[(y * w.w + x) as usize] = c;
+            self.record_damage(dc.hwnd, (x, y, 1, 1));
+        }
+        true
+    }
     pub fn get_pixel(&self, hdc: u64, x: i32, y: i32) -> Option<u32> { let key=self.dcs.get(&hdc)?.hwnd;let w=self.wins.get(&key).or_else(||self.bitmaps.get(&key))?; if x >= 0 && y >= 0 && x < w.w && y < w.h { Some(w.surface[(y * w.w + x) as usize]) } else { None } }
     pub fn move_to(&mut self, hdc: u64, x: i32, y: i32) -> Option<(i32, i32)> { let d = self.dcs.get_mut(&hdc)?; Some(core::mem::replace(&mut d.pos, (x, y))) }
     /// LineTo with the selected pen (Bresenham, end point excluded as in GDI).
@@ -210,7 +346,10 @@ impl Session {
         let Some((c, t)) = pen else { return true }; let Some((_, w)) = self.target(hdc) else { return false };
         let (mut x, mut y) = dc.pos; let (dx, dy) = ((x1 - x).abs(), -(y1 - y).abs()); let (sx, sy) = (if x < x1 { 1 } else { -1 }, if y < y1 { 1 } else { -1 });
         let mut err = dx + dy; let (ww, hh) = (w.w, w.h); let mut n = 0;
+        let (x0, y0) = (dc.pos.0.min(x1).saturating_sub(t), dc.pos.1.min(y1).saturating_sub(t));
+        let (bx1, by1) = (dc.pos.0.max(x1).saturating_add(t), dc.pos.1.max(y1).saturating_add(t));
         while (x, y) != (x1, y1) && n < 20000 { fill(&mut w.surface, ww, hh, x - (t - 1) / 2, y - (t - 1) / 2, t, t, c); let e2 = 2 * err; if e2 >= dy { err += dy; x += sx; } if e2 <= dx { err += dx; y += sy; } n += 1; }
+        self.record_damage(dc.hwnd, (x0, y0, bx1.saturating_sub(x0), by1.saturating_sub(y0)));
         true
     }
 }
@@ -353,11 +492,28 @@ impl Session {
             if visited>self.wins.len(){break}
             if id!=root {
                 let child=&self.wins[&id];
+                let layer = if child.ex_style & WS_EX_LAYERED != 0 {
+                    self.layered.get(&id).copied()
+                } else {
+                    None
+                };
                 for row in up..bottom {
                     let src=((row-y)*child.w+left-x) as usize;
                     let dest=(row*top.w+left) as usize;
                     let width=(right-left) as usize;
-                    pixels[dest..dest+width].copy_from_slice(&child.surface[src..src+width]);
+                    if let Some(attrs) = layer {
+                        let alpha = if attrs.flags & LWA_ALPHA != 0 { attrs.alpha as u32 } else { 255 };
+                        let use_key = attrs.flags & LWA_COLORKEY != 0;
+                        let key_rgb = attrs.color_key & 0x00FF_FFFF;
+                        for col in 0..width {
+                            let sp = child.surface[src + col];
+                            if use_key && (sp & 0x00FF_FFFF) == key_rgb { continue; }
+                            if alpha == 0 { continue; }
+                            pixels[dest + col] = if alpha >= 255 { sp } else { blend_rgb(pixels[dest + col], sp, alpha) };
+                        }
+                    } else {
+                        pixels[dest..dest+width].copy_from_slice(&child.surface[src..src+width]);
+                    }
                 }
             }
             for child in self.wins.values().rev().filter(|w|w.visible && w.parent==id && w.hwnd!=root){
@@ -564,4 +720,523 @@ fn scaled_output_matches_pointer() {
     assert_eq!((dst[0],dst[34]),(1,6));
     assert!(!output_blit(&mut dst,(7,0),&src,(3,2)));
     assert_eq!(output_point((7,0),(7,5),(3,2)),None);
+}
+
+fn blend_rgb(dst: u32, src: u32, alpha: u32) -> u32 {
+    let a = alpha.min(255);
+    let inv = 255 - a;
+    let r = (((dst >> 16) & 0xFF) * inv + ((src >> 16) & 0xFF) * a) / 255;
+    let g = (((dst >> 8) & 0xFF) * inv + ((src >> 8) & 0xFF) * a) / 255;
+    let b = ((dst & 0xFF) * inv + (src & 0xFF) * a) / 255;
+    (r << 16) | (g << 8) | b
+}
+
+/// Integer DPI scaling helper relative to 96 DPI (zero floats).
+pub fn scale_for_dpi(value: i32, dpi: u32) -> i32 {
+    let d = dpi.clamp(DEFAULT_DPI, 384) as i64;
+    let v = value as i64;
+    let scaled = if v >= 0 { (v.saturating_mul(d) + 48) / 96 } else { (v.saturating_mul(d) - 48) / 96 };
+    scaled.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+}
+
+/// Client-vs-nonclient frame metrics for a Win32 window style at `dpi`.
+pub fn nonclient_metrics(style: u32, ex_style: u32, has_menu: bool, dpi: u32) -> NonClientMetrics {
+    if style & WS_CHILD != 0 {
+        let b = if style & WS_BORDER != 0 { scale_for_dpi(1, dpi).max(1) } else { 0 };
+        return NonClientMetrics { caption_h: 0, border_x: b, border_y: b, menu_h: 0 };
+    }
+    let caption_base = if style & WS_CAPTION == WS_CAPTION {
+        if ex_style & WS_EX_TOOLWINDOW != 0 { 24 } else { 34 }
+    } else {
+        0
+    };
+    let border_base = if style & WS_THICKFRAME != 0 {
+        4
+    } else if style & WS_BORDER != 0 || caption_base > 0 {
+        1
+    } else {
+        0
+    };
+    let menu_base = if has_menu && style & WS_POPUP == 0 { 24 } else { 0 };
+    NonClientMetrics {
+        caption_h: scale_for_dpi(caption_base, dpi),
+        border_x: scale_for_dpi(border_base, dpi),
+        border_y: scale_for_dpi(border_base, dpi),
+        menu_h: scale_for_dpi(menu_base, dpi),
+    }
+}
+
+/// Expand a client `RECT` `(left, top, right, bottom)` to outer window bounds.
+pub fn adjust_window_rect(
+    client: (i32, i32, i32, i32),
+    style: u32,
+    ex_style: u32,
+    has_menu: bool,
+    dpi: u32,
+) -> (i32, i32, i32, i32) {
+    let m = nonclient_metrics(style, ex_style, has_menu, dpi);
+    (
+        client.0.saturating_sub(m.border_x),
+        client.1.saturating_sub(m.border_y.saturating_add(m.caption_h).saturating_add(m.menu_h)),
+        client.2.saturating_add(m.border_x),
+        client.3.saturating_add(m.border_y),
+    )
+}
+
+/// Shrink an outer window `RECT` `(left, top, right, bottom)` to client bounds (never inverted).
+pub fn client_rect_from_window(
+    window: (i32, i32, i32, i32),
+    style: u32,
+    ex_style: u32,
+    has_menu: bool,
+    dpi: u32,
+) -> (i32, i32, i32, i32) {
+    let m = nonclient_metrics(style, ex_style, has_menu, dpi);
+    let left = window.0.saturating_add(m.border_x);
+    let top = window.1.saturating_add(m.border_y).saturating_add(m.caption_h).saturating_add(m.menu_h);
+    let right = window.2.saturating_sub(m.border_x).max(left);
+    let bottom = window.3.saturating_sub(m.border_y).max(top);
+    (left, top, right, bottom)
+}
+
+impl Session {
+    pub fn set_layered_attributes(&mut self, hwnd: u64, color_key: u32, alpha: u8, flags: u32) -> bool {
+        let Some((ww, hh)) = self.wins.get_mut(&hwnd).map(|w| {
+            w.ex_style |= WS_EX_LAYERED;
+            w.generation += 1;
+            (w.w, w.h)
+        }) else {
+            return false;
+        };
+        self.layered.insert(hwnd, LayeredAttrs { color_key, alpha, flags });
+        self.record_damage(hwnd, (0, 0, ww, hh));
+        true
+    }
+
+    pub fn layered_attributes(&self, hwnd: u64) -> Option<LayeredAttrs> {
+        self.layered.get(&hwnd).copied()
+    }
+
+    pub fn set_dpi_awareness(&mut self, mode: DpiAwareness) {
+        self.dpi_awareness = mode;
+    }
+
+    pub fn set_system_dpi(&mut self, dpi: u32) {
+        self.system_dpi = dpi.clamp(DEFAULT_DPI, 384);
+    }
+
+    pub fn dpi_for_window(&self, hwnd: u64) -> u32 {
+        match self.dpi_awareness {
+            DpiAwareness::Unaware => DEFAULT_DPI,
+            DpiAwareness::System => self.system_dpi,
+            DpiAwareness::PerMonitorV2 => self.window_dpi.get(&hwnd).copied().unwrap_or(self.system_dpi),
+        }
+    }
+
+    /// Notify a window of a monitor DPI change. Posts `WM_DPICHANGED` only for `PerMonitorV2` apps.
+    pub fn notify_dpi_changed(
+        &mut self,
+        hwnd: u64,
+        new_dpi: u32,
+        suggested_rect_ptr: u64,
+        now: u32,
+    ) -> Option<DpiChangedInfo> {
+        let new_dpi = new_dpi.clamp(DEFAULT_DPI, 384);
+        let (x, y, w, h) = self.wins.get(&hwnd).map(|wn| (wn.x, wn.y, wn.w, wn.h))?;
+        let old_dpi = self.window_dpi.get(&hwnd).copied().unwrap_or(self.system_dpi).max(DEFAULT_DPI);
+        self.window_dpi.insert(hwnd, new_dpi);
+        if self.dpi_awareness != DpiAwareness::PerMonitorV2 || old_dpi == new_dpi {
+            return None;
+        }
+        let nw = (((w as i64).saturating_mul(new_dpi as i64) + (old_dpi as i64 / 2)) / old_dpi as i64).clamp(1, MAX_DIM as i64) as i32;
+        let nh = (((h as i64).saturating_mul(new_dpi as i64) + (old_dpi as i64 / 2)) / old_dpi as i64).clamp(1, MAX_DIM as i64) as i32;
+        let suggested_rect = (x, y, x.saturating_add(nw), y.saturating_add(nh));
+        let wp = ((new_dpi as u64) << 16) | (new_dpi as u64);
+        let msg = Msg { hwnd, message: WM_DPICHANGED, wparam: wp, lparam: suggested_rect_ptr, time: now, ..Msg::default() };
+        self.post(msg);
+        Some(DpiChangedInfo { msg, suggested_rect, old_dpi, new_dpi })
+    }
+
+    pub fn set_owner(&mut self, hwnd: u64, owner: u64) -> bool {
+        if !self.wins.contains_key(&hwnd) { return false; }
+        if owner == 0 {
+            self.owners.remove(&hwnd);
+            return true;
+        }
+        if owner == hwnd || !self.wins.contains_key(&owner) { return false; }
+        if self.owner_chain(owner).contains(&hwnd) { return false; }
+        self.owners.insert(hwnd, owner);
+        true
+    }
+
+    pub fn owner_of(&self, hwnd: u64) -> Option<u64> {
+        self.owners.get(&hwnd).copied()
+    }
+
+    pub fn owner_chain(&self, hwnd: u64) -> Vec<u64> {
+        let mut chain = Vec::new();
+        let mut cur = hwnd;
+        for _ in 0..=self.owners.len() {
+            let Some(&next) = self.owners.get(&cur) else { break };
+            if next == 0 || next == hwnd || chain.contains(&next) { break; }
+            chain.push(next);
+            cur = next;
+        }
+        chain
+    }
+
+    pub fn enter_modal(&mut self, modal_hwnd: u64, owner_hwnd: u64) -> bool {
+        if !self.set_owner(modal_hwnd, owner_hwnd) || owner_hwnd == 0 { return false; }
+        self.modal_owners.insert(modal_hwnd, owner_hwnd);
+        if let Some(ow) = self.wins.get_mut(&owner_hwnd) {
+            ow.style |= WS_DISABLED;
+            ow.invalid = true;
+        }
+        self.focus = modal_hwnd;
+        true
+    }
+
+    pub fn leave_modal(&mut self, modal_hwnd: u64) -> Option<u64> {
+        let owner = self.modal_owners.remove(&modal_hwnd)?;
+        if !self.modal_owners.values().any(|&o| o == owner) {
+            if let Some(ow) = self.wins.get_mut(&owner) {
+                ow.style &= !WS_DISABLED;
+                ow.invalid = true;
+            }
+        }
+        Some(owner)
+    }
+
+    pub fn is_blocked_by_modal(&self, hwnd: u64) -> bool {
+        self.modal_owners.values().any(|&o| o == hwnd)
+    }
+
+    /// Walk active modal links from `owner_hwnd` to the topmost active modal dialog.
+    pub fn active_modal_for(&self, owner_hwnd: u64) -> Option<u64> {
+        let mut cur = owner_hwnd;
+        let mut top = None;
+        for _ in 0..=self.modal_owners.len() {
+            let next = self.modal_owners.iter().find_map(|(&m, &o)| (o == cur).then_some(m));
+            match next {
+                Some(m) if Some(m) != top => { top = Some(m); cur = m; }
+                _ => break,
+            }
+        }
+        top
+    }
+
+    pub fn set_capture(&mut self, hwnd: u64) -> u64 {
+        let prev = self.capture;
+        if hwnd == 0 || self.wins.contains_key(&hwnd) {
+            self.capture = hwnd;
+        }
+        prev
+    }
+
+    pub fn get_capture(&self) -> u64 { self.capture }
+
+    pub fn release_capture(&mut self) -> bool {
+        let had = self.capture != 0;
+        self.capture = 0;
+        had
+    }
+
+    pub fn set_focus(&mut self, hwnd: u64, now: u32) -> u64 {
+        let old = self.focus;
+        if hwnd != 0 && !self.wins.contains_key(&hwnd) { return old; }
+        if old == hwnd { return old; }
+        if old != 0 && self.wins.contains_key(&old) {
+            self.on_focus_loss(old, now);
+        }
+        self.focus = hwnd;
+        if hwnd != 0 {
+            self.post(Msg { hwnd, message: WM_SETFOCUS, wparam: old, time: now, ..Msg::default() });
+        }
+        old
+    }
+
+    /// Release held keys, dead-key state, and capture when `lost_hwnd` loses focus.
+    pub fn on_focus_loss(&mut self, lost_hwnd: u64, now: u32) -> usize {
+        let keyups = self.key_state.synth_focus_loss_keyups(lost_hwnd, now);
+        let n = keyups.len();
+        for m in keyups { self.post(m); }
+        if self.capture == lost_hwnd {
+            self.capture = 0;
+            self.post(Msg { hwnd: lost_hwnd, message: WM_CAPTURECHANGED, time: now, ..Msg::default() });
+        }
+        if self.wins.contains_key(&lost_hwnd) {
+            self.post(Msg { hwnd: lost_hwnd, message: WM_KILLFOCUS, time: now, ..Msg::default() });
+        }
+        n
+    }
+
+    /// DestroyWindow cleanup: clears DCs/timers/damage/layered/modal/capture/focus without leaks.
+    pub fn remove_with_cleanup(&mut self, hwnds: &[u64], now: u32) -> DestroyCleanup {
+        let mut out = DestroyCleanup::default();
+        let mut preferred_owner = 0u64;
+        for &h in hwnds {
+            if self.capture == h {
+                self.capture = 0;
+                out.lost_capture = true;
+            }
+            if self.focus == h {
+                self.focus = 0;
+                out.lost_focus = true;
+                if preferred_owner == 0 {
+                    preferred_owner = self.owners.get(&h).copied().or_else(|| self.wins.get(&h).map(|w| w.parent)).unwrap_or(0);
+                }
+            }
+            if let Some(owner) = self.leave_modal(h) {
+                if !hwnds.contains(&owner) && !out.released_owners.contains(&owner) {
+                    out.released_owners.push(owner);
+                }
+                if preferred_owner == 0 { preferred_owner = owner; }
+            }
+            let _ = self.key_state.synth_focus_loss_keyups(h, now);
+            self.menus.remove_window(h);
+            self.choices.remove(&h);
+            self.subclasses.remove(&h);
+            self.reports.remove(&h);
+            self.checks.remove(&h);
+            self.damage.remove(&h);
+            self.layered.remove(&h);
+            self.window_dpi.remove(&h);
+            self.owners.remove(&h);
+            self.owners.retain(|_, o| *o != h);
+            self.modal_owners.retain(|m, o| *m != h && *o != h);
+            self.wins.remove(&h);
+            self.dcs.retain(|_, d| d.hwnd != h);
+            self.timers.retain(|k, _| k.0 != h);
+        }
+        if out.lost_focus {
+            let fallback = if preferred_owner != 0 && self.wins.contains_key(&preferred_owner) {
+                preferred_owner
+            } else {
+                self.shown().next().map_or(0, |w| w.hwnd)
+            };
+            self.focus = fallback;
+            out.restored_focus = fallback;
+            if fallback != 0 {
+                self.post(Msg { hwnd: fallback, message: WM_SETFOCUS, time: now, ..Msg::default() });
+            }
+        }
+        out
+    }
+}
+
+impl KeyTranslator {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn pending_dead_key(&self) -> Option<char> { self.pending_dead }
+
+    pub fn held_count(&self, hwnd: u64) -> usize {
+        self.pressed.iter().filter(|&&(h, _)| h == hwnd).count()
+    }
+
+    pub fn record_key_down(&mut self, hwnd: u64, vk: u32) {
+        if vk == 0 || self.pressed.contains(&(hwnd, vk)) { return; }
+        if self.pressed.len() >= MAX_HELD_KEYS {
+            self.pressed.remove(0);
+        }
+        self.pressed.push((hwnd, vk));
+    }
+
+    pub fn record_key_up(&mut self, hwnd: u64, vk: u32) {
+        self.pressed.retain(|&entry| entry != (hwnd, vk));
+    }
+
+    /// Synthesize `WM_KEYUP` events for every key held by `lost_hwnd` on focus loss.
+    pub fn synth_focus_loss_keyups(&mut self, lost_hwnd: u64, time: u32) -> Vec<Msg> {
+        self.pending_dead = None;
+        let mut msgs = Vec::new();
+        let mut remaining = Vec::with_capacity(self.pressed.len());
+        for &(h, vk) in &self.pressed {
+            if h == lost_hwnd {
+                msgs.push(Msg {
+                    hwnd: lost_hwnd,
+                    message: WM_KEYUP,
+                    wparam: vk as u64,
+                    lparam: 0xC000_0001,
+                    time,
+                    ..Msg::default()
+                });
+            } else {
+                remaining.push((h, vk));
+            }
+        }
+        self.pressed = remaining;
+        msgs
+    }
+
+    /// Translate AltGr (`MOD_ALTGR` or `MOD_CTRL | MOD_ALT`) European/Romanian/Spanish characters.
+    pub fn translate_altgr(vk: u32, mods: u16, base_char: u32) -> u32 {
+        let is_altgr = (mods & MOD_ALTGR) != 0 || (mods & (MOD_CTRL | MOD_ALT)) == (MOD_CTRL | MOD_ALT);
+        if !is_altgr {
+            return base_char;
+        }
+        let shifted = (mods & MOD_SHIFT) != 0;
+        let mapped: Option<char> = match vk {
+            0x41 => Some(if shifted { 'Ă' } else { 'ă' }), // A
+            0x45 => Some('€'),                             // E
+            0x49 => Some(if shifted { 'Î' } else { 'î' }), // I
+            0x4E => Some(if shifted { 'Ñ' } else { 'ñ' }), // N
+            0x51 => Some('@'),                             // Q
+            0x53 => Some(if shifted { 'Ș' } else { 'ș' }), // S
+            0x54 => Some(if shifted { 'Ț' } else { 'ț' }), // T
+            0x32 => Some('²'),                             // 2
+            0x33 => Some('³'),                             // 3
+            _ => None,
+        };
+        mapped.map_or(base_char, |c| c as u32)
+    }
+
+    fn is_dead_key(ch: char) -> bool {
+        matches!(ch, '^' | '´' | '`' | '~' | '¨')
+    }
+
+    fn compose_dead(dead: char, base: char) -> Option<char> {
+        match (dead, base) {
+            ('^', 'a') => Some('â'), ('^', 'A') => Some('Â'),
+            ('^', 'e') => Some('ê'), ('^', 'E') => Some('Ê'),
+            ('^', 'i') => Some('î'), ('^', 'I') => Some('Î'),
+            ('^', 'o') => Some('ô'), ('^', 'O') => Some('Ô'),
+            ('^', 'u') => Some('û'), ('^', 'U') => Some('Û'),
+            ('´', 'a') => Some('á'), ('´', 'A') => Some('Á'),
+            ('´', 'e') => Some('é'), ('´', 'E') => Some('É'),
+            ('´', 'i') => Some('í'), ('´', 'I') => Some('Í'),
+            ('´', 'o') => Some('ó'), ('´', 'O') => Some('Ó'),
+            ('´', 'u') => Some('ú'), ('´', 'U') => Some('Ú'),
+            ('`', 'a') => Some('à'), ('`', 'A') => Some('À'),
+            ('`', 'e') => Some('è'), ('`', 'E') => Some('È'),
+            ('~', 'n') => Some('ñ'), ('~', 'N') => Some('Ñ'),
+            ('~', 'a') => Some('ã'), ('~', 'A') => Some('Ã'),
+            ('¨', 'a') => Some('ä'), ('¨', 'A') => Some('Ä'),
+            ('¨', 'o') => Some('ö'), ('¨', 'O') => Some('Ö'),
+            ('¨', 'u') => Some('ü'), ('¨', 'U') => Some('Ü'),
+            (d, ' ') => Some(d),
+            _ => None,
+        }
+    }
+
+    /// Feed a character through the dead-key state machine.
+    pub fn feed_dead_key(&mut self, ch: char) -> DeadKeyOutcome {
+        if let Some(dead) = self.pending_dead.take() {
+            if let Some(composed) = Self::compose_dead(dead, ch) {
+                DeadKeyOutcome::Composed(composed)
+            } else {
+                DeadKeyOutcome::Pair(dead, ch)
+            }
+        } else if Self::is_dead_key(ch) {
+            self.pending_dead = Some(ch);
+            DeadKeyOutcome::Pending(ch)
+        } else {
+            DeadKeyOutcome::PassThrough(ch)
+        }
+    }
+}
+
+#[cfg(test)]
+mod hkux_win32_tests {
+    use super::*;
+
+    fn mk_session() -> (Session, u64) {
+        let mut s = Session::new();
+        s.register_class(Class { name: "App".into(), wndproc: 0x2000, style: 0, background: 6, extra: 0 }).unwrap();
+        let h = s.create("App", "Main", WS_VISIBLE | WS_CAPTION | WS_THICKFRAME, 0, 10, 20, 400, 300, 0, 0).unwrap();
+        (s, h)
+    }
+
+    #[test]
+    fn dirty_rect_invalidation_and_take_damage() {
+        let (mut s, h) = mk_session();
+        assert_eq!(s.take_damage(h), vec![(0, 0, 400, 300)]);
+        assert!(s.take_damage(h).is_empty());
+
+        assert!(s.invalidate_rect(h, Some((10, 20, 50, 70)), false));
+        assert!(s.invalidate_rect(h, Some((40, 60, 90, 110)), false));
+        // Overlapping rects coalesce into one bounding rect (10,20,80,90).
+        assert_eq!(s.take_damage(h), vec![(10, 20, 80, 90)]);
+        assert!(s.peek_damage(h).is_empty());
+    }
+
+    #[test]
+    fn layered_alpha_and_nonclient_metrics() {
+        let (mut s, top) = mk_session();
+        let child = s.create("App", "Overlay", WS_VISIBLE | WS_CHILD, WS_EX_LAYERED, 0, 0, 4, 4, top, 1).unwrap();
+        s.wins.get_mut(&top).unwrap().surface.fill(0x000000);
+        s.wins.get_mut(&child).unwrap().surface.fill(0xFE0000);
+        s.wins.get_mut(&child).unwrap().surface[0] = 0xFF00FF;
+        assert!(s.set_layered_attributes(child, 0xFF00FF, 128, LWA_ALPHA | LWA_COLORKEY));
+        let px = s.composite(top);
+        assert_eq!(px[0], 0x000000); // color-keyed pixel skipped
+        assert!(((px[1] >> 16) & 0xFF) >= 120 && ((px[1] >> 16) & 0xFF) <= 135);
+
+        let m96 = nonclient_metrics(WS_CAPTION | WS_THICKFRAME, 0, true, 96);
+        assert_eq!((m96.caption_h, m96.border_x, m96.menu_h), (34, 4, 24));
+        let m192 = nonclient_metrics(WS_CAPTION | WS_THICKFRAME, 0, true, 192);
+        assert_eq!((m192.caption_h, m192.border_x, m192.menu_h), (68, 8, 48));
+        let outer = adjust_window_rect((100, 100, 500, 400), WS_CAPTION | WS_THICKFRAME, 0, true, 96);
+        assert_eq!(client_rect_from_window(outer, WS_CAPTION | WS_THICKFRAME, 0, true, 96), (100, 100, 500, 400));
+    }
+
+    #[test]
+    fn dpi_awareness_and_wm_dpichanged_delivery() {
+        let (mut s, h) = mk_session();
+        assert_eq!(s.dpi_for_window(h), 96);
+        assert!(s.notify_dpi_changed(h, 192, 0x5000, 10).is_none());
+        assert_eq!(s.dpi_for_window(h), 96); // Unaware virtualizes to 96
+
+        s.set_dpi_awareness(DpiAwareness::PerMonitorV2);
+        assert_eq!(s.dpi_for_window(h), 192);
+        let info = s.notify_dpi_changed(h, 96, 0x6000, 20).unwrap();
+        assert_eq!(info.msg.message, WM_DPICHANGED);
+        assert_eq!(info.msg.wparam, (96u64 << 16) | 96);
+        assert_eq!(info.suggested_rect, (10, 20, 210, 170));
+    }
+
+    #[test]
+    fn modal_owner_chain_and_destroy_focus_capture_cleanup() {
+        let (mut s, owner) = mk_session();
+        let dlg1 = s.create("App", "Dlg1", WS_VISIBLE, 0, 0, 0, 200, 100, 0, 0).unwrap();
+        let dlg2 = s.create("App", "Dlg2", WS_VISIBLE, 0, 0, 0, 150, 80, 0, 0).unwrap();
+        assert!(s.enter_modal(dlg1, owner));
+        assert!(s.enter_modal(dlg2, dlg1));
+        assert!(!s.set_owner(owner, dlg2)); // cycle rejected
+        assert_eq!(s.owner_chain(dlg2), vec![dlg1, owner]);
+        assert!(s.is_blocked_by_modal(owner));
+        assert_eq!(s.active_modal_for(owner), Some(dlg2));
+
+        s.set_capture(dlg2);
+        assert_eq!(s.get_capture(), dlg2);
+        let cleanup = s.remove_with_cleanup(&[dlg2], 42);
+        assert!(cleanup.lost_focus && cleanup.lost_capture);
+        assert_eq!(cleanup.restored_focus, dlg1);
+        assert_eq!(cleanup.released_owners, vec![dlg1]);
+        assert_eq!(s.get_capture(), 0);
+        assert_eq!(s.focus, dlg1);
+        assert_eq!(s.wins[&dlg1].style & WS_DISABLED, 0);
+    }
+
+    #[test]
+    fn altgr_dead_keys_and_focus_loss_keyups() {
+        assert_eq!(KeyTranslator::translate_altgr(0x45, MOD_ALTGR, b'e' as u32), '€' as u32);
+        assert_eq!(KeyTranslator::translate_altgr(0x53, MOD_CTRL | MOD_ALT, b's' as u32), 'ș' as u32);
+        assert_eq!(KeyTranslator::translate_altgr(0x54, MOD_ALTGR | MOD_SHIFT, b'T' as u32), 'Ț' as u32);
+
+        let (mut s, h) = mk_session();
+        assert_eq!(s.key_state.feed_dead_key('^'), DeadKeyOutcome::Pending('^'));
+        assert_eq!(s.key_state.feed_dead_key('a'), DeadKeyOutcome::Composed('â'));
+        assert_eq!(s.key_state.feed_dead_key('~'), DeadKeyOutcome::Pending('~'));
+        assert_eq!(s.key_state.feed_dead_key('n'), DeadKeyOutcome::Composed('ñ'));
+        assert_eq!(s.key_state.feed_dead_key('^'), DeadKeyOutcome::Pending('^'));
+        assert_eq!(s.key_state.feed_dead_key('z'), DeadKeyOutcome::Pair('^', 'z'));
+
+        s.key_state.record_key_down(h, 0x41);
+        s.key_state.record_key_down(h, 0x10);
+        s.set_capture(h);
+        assert_eq!(s.on_focus_loss(h, 99), 2);
+        assert_eq!(s.key_state.held_count(h), 0);
+        assert_eq!(s.get_capture(), 0);
+        assert_eq!(s.queue.iter().filter(|m| m.message == WM_KEYUP).count(), 2);
+    }
 }

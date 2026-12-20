@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "ticket_ids": ["HKUX-01-01.03", "HKUX-09-04"],
+  "captured_utc": "2026-12-19T21:03:00Z",
+  "baseline_commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+  "build_id": "cc1f4704a3472bc3d5302ed5019269aa",
+  "measurement_host": {
+    "cpu": "Intel Core i7-6700HQ (4C/8T @ 2.60GHz)",
+    "host_ram_gib": 31.94,
+    "accelerator": "QEMU 11.1.0 TCG (software emulation, virtualization=False)",
+    "display_backend": "software_framebuffer (PCI 1234:1111 Bochs/QEMU stdvga, 1280x800)"
+  },
+  "observed_boot_runs": [
+    {
+      "run": "boot-512-4",
+      "profile": "512 MiB / 4 vCPU / Q35 + HPET",
+      "cold_boot_uptime_ms": 5031,
+      "shell_stage_elapsed_ms": 7854,
+      "stage_elapsed_ms": {
+        "Hardware": 241,
+        "Processors": 75,
+        "Security": 201,
+        "Storage": 1442,
+        "Network": 14,
+        "Input": 17,
+        "Shell": 7854
+      },
+      "buddy_total_pages": 101471,
+      "buddy_total_mib": 396,
+      "conventional_pages": 90981,
+      "desktop_memory_used_mib_ui": 40,
+      "resolution": "1280x800",
+      "log": "build/boot-512-4.log"
+    },
+    {
+      "run": "boot-nohpet",
+      "profile": "512 MiB / 2 vCPU / Q35 no-HPET (PIT fallback)",
+      "cold_boot_uptime_ms": 4809,
+      "stage_elapsed_ms": {
+        "Hardware": 150,
+        "Processors": 45,
+        "Security": 246,
+        "Storage": 1319,
+        "Network": 41,
+        "Input": 42
+      },
+      "buddy_total_pages": 101487,
+      "buddy_total_mib": 396,
+      "resolution": "1280x800",
+      "log": "build/boot-nohpet.log"
+    },
+    {
+      "run": "userspace",
+      "profile": "512 MiB / 4 vCPU / Q35 + HPET",
+      "cold_boot_uptime_ms": 4977,
+      "shell_stage_elapsed_ms": 8536,
+      "buddy_total_pages": 101471,
+      "buddy_free_pages_after_m103": 90926,
+      "kernel_desktop_shell_used_pages": 10545,
+      "kernel_desktop_shell_used_mib": 41.19,
+      "init_pages": 38,
+      "sh_pages": 640,
+      "log": "build/userspace.log"
+    },
+    {
+      "run": "hkux-debug",
+      "profile": "2048 MiB / 2 vCPU / Q35 + HPET (Legacy 2vCPU/2GB target)",
+      "cold_boot_uptime_ms": 6138,
+      "shell_stage_elapsed_ms": 8768,
+      "stage_elapsed_ms": {
+        "Hardware": 240,
+        "Processors": 45,
+        "Security": 256,
+        "Storage": 1764,
+        "Network": 19,
+        "Input": 30,
+        "Shell": 8768
+      },
+      "buddy_total_pages": 493647,
+      "buddy_total_mib": 1928,
+      "desktop_memory_used_mib_ui": 40,
+      "desktop_idle_cpu_pct_ui": "39-50% (System Pulse gauge under 2vCPU QEMU TCG)",
+      "resolution": "1280x800",
+      "log": "build/hkux-debug.log"
+    },
+    {
+      "run": "dotnet-host-probe",
+      "profile": "1024 MiB / 2 vCPU / Q35 -cpu max",
+      "cold_boot_uptime_ms": 4005,
+      "shell_stage_elapsed_ms": 6125,
+      "buddy_total_pages": 232207,
+      "buddy_total_mib": 907,
+      "entropy": "hardware+jitter",
+      "log": "build/dotnet-host-probe.log"
+    },
+    {
+      "run": "pointer-performance",
+      "profile": "1024 MiB / 2 vCPU / Q35 TCG (kernel feature gfx-perf-test)",
+      "cold_boot_uptime_ms": 4752,
+      "buddy_total_pages": 232207,
+      "buddy_total_mib": 907,
+      "gfx_frame_stats_observed": {
+        "blank_area_motion_cursor_only_frames": 0,
+        "blank_area_motion_full_frames": 2,
+        "hover_transitions": 0,
+        "gate_result": "fail (expected pointer >= 10 and full <= 5; cursor-only fast path did not fire under TCG)"
+      },
+      "log": "build/pointer-performance.log"
+    },
+    {
+      "run": "boot-512-4-release",
+      "profile": "512 MiB / 4 vCPU / Q35 + HPET (release profile)",
+      "build_id": "c013f69774d4297a6adbf3ab4f75c938",
+      "cold_boot_uptime_ms": 4028,
+      "shell_stage_elapsed_ms": 5026,
+      "stage_elapsed_ms": {
+        "Hardware": 241,
+        "Processors": 81,
+        "Security": 186,
+        "Storage": 1438,
+        "Network": 11,
+        "Input": 26,
+        "Shell": 5026
+      },
+      "buddy_total_pages": 101811,
+      "buddy_total_mib": 397,
+      "conventional_pages": 91321,
+      "desktop_memory_used_mib_ui": 40,
+      "desktop_idle_cpu_pct_ui": "24% (System Pulse gauge under 4vCPU QEMU TCG release)",
+      "resolution": "1280x800",
+      "log": "build/boot-512-4.log"
+    },
+    {
+      "run": "boot-nohpet-release",
+      "profile": "512 MiB / 2 vCPU / Q35 no-HPET PIT fallback (release profile)",
+      "build_id": "c013f69774d4297a6adbf3ab4f75c938",
+      "cold_boot_uptime_ms": 3621,
+      "stage_elapsed_ms": {
+        "Hardware": 184,
+        "Processors": 47,
+        "Security": 156,
+        "Storage": 1177,
+        "Network": 7,
+        "Input": 16
+      },
+      "buddy_total_pages": 101827,
+      "buddy_total_mib": 397,
+      "resolution": "1280x800",
+      "log": "build/boot-nohpet.log"
+    }
+  ],
+  "observed_userspace_microbenchmarks": {
+    "threads_8x5000_ms": 51,
+    "ipc_200_roundtrips_ms": 120,
+    "ipc_avg_rtt_ms": 0.6,
+    "gc_68573_allocs_ms": 465,
+    "gc_major_pause_ms": { "p50": 3, "p90": 8, "max": 12 }
+  },
+  "unmeasured_at_baseline": [
+    "p95 shell input-to-visible latency (no per-event timestamp telemetry in default kernel yet)",
+    "steady-state FPS during window drag (no frame-time histogram logged in default kernel yet)",
+    "file transfer throughput and directory indexing latency (no 100k-file Explorer benchmark yet)",
+    "WHPX / hardware GPU / physical PC metrics (unavailable on Windows 10 Home without WHPX)"
+  ],
+  "calibrated_initial_budgets": {
+    "regression_threshold_rule": "Investigate any >10% regression vs baseline on identical QEMU TCG profile.",
+    "qemu_tcg_512m_4vcpu_debug": {
+      "cold_boot_uptime_ms_max": 5600,
+      "shell_stage_elapsed_ms_max": 9400,
+      "desktop_ram_used_mib_max": 52,
+      "notes": "Baseline observed 4977-5031 ms boot, 7854-8536 ms shell stage, 40-41.2 MiB RAM."
+    },
+    "qemu_tcg_2048m_2vcpu_legacy_debug": {
+      "cold_boot_uptime_ms_max": 6800,
+      "shell_stage_elapsed_ms_max": 9700,
+      "desktop_ram_used_mib_max": 64,
+      "idle_cpu_pct_target": "<=25% after M02 dirty-only scheduling (baseline 39-50% under TCG)",
+      "cursor_only_blank_motion": ">=10 cursor-only frames, <=5 full frames (currently failing at 0/2)"
+    },
+    "target_profiles_requiring_m02_instrumentation": {
+      "legacy_software_fps_target": 30,
+      "balanced_fps_target": 60,
+      "input_to_visible_p95_ms_target": 100,
+      "status": "proposed_uncalibrated_until_compositor_telemetry_lands"
+    }
+  },
+  "post_m01_m02_comparison": {
+    "report": "docs/hkos-ui/reports/ui/m01-m02/performance-comparison.json",
+    "build_id": "047727007394b9b2694a7873b007566c",
+    "pointer_perf_build_id": "ea59062e7579f946f69c9ec1d387b9e8",
+    "deltas_vs_baseline": {
+      "cold_boot_512m_4vcpu_quiet_ms": "4977 -> 4263 (-14.35%, PASS)",
+      "shell_stage_512m_4vcpu_quiet_ms": "8536 -> 9322 (+9.21%, PASS within 10% / 9400 ms budget)",
+      "memory_used_512m_post_m103_mib": "41.19 -> 41.45 (+0.26 MiB / +0.64%, PASS)",
+      "desktop_idle_cpu_2048m_2vcpu_ui": "39-50% -> 0-4% (2% observed in desktop.png, PASS)",
+      "pointer_perf_tcg_cursor_only_vs_full": "0/2 FAIL -> 40/1 PASS (hover 0 -> 1)"
+    },
+    "status": "pass_no_regression_over_10pct"
+  }
+}
