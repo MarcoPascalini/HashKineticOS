@@ -281,4 +281,237 @@ mod tests {
         assert_eq!(dup.active_count(), 1);
         assert_eq!(dup.fallback_count(), 13);
     }
+
+    #[test]
+    fn hk_18_03_to_07_pnp_staging_io_verify_unplug_rollback_offline_and_suspend_resume() {
+        let mut mgr = DeviceSetupManager::new();
+        mgr.on_detect("USB\\PORT1\\HID", "USB Mouse");
+        mgr.on_detect("PCI\\00:1F.3\\HDA", "HD Audio");
+
+        // Keyboard-accessible panel navigation.
+        assert_eq!(mgr.selected_entry().unwrap().instance_id, "USB\\PORT1\\HID");
+        mgr.select_next();
+        assert_eq!(mgr.selected_entry().unwrap().instance_id, "PCI\\00:1F.3\\HDA");
+        mgr.select_prev();
+        assert_eq!(mgr.selected_entry().unwrap().instance_id, "USB\\PORT1\\HID");
+
+        // Offline staging queues retry without pretending Ready.
+        assert!(!mgr.begin_stage_driver("USB\\PORT1\\HID", "usbhid_v1", false));
+        let st = mgr.get("USB\\PORT1\\HID").unwrap();
+        assert_eq!(st.stage, DeviceSetupStage::FailedOffline);
+        assert!(st.retry_queued && !st.io_verified);
+
+        // Retry offline succeeds -> StagingDriver -> VerifyingIo -> Ready (only after io_ok=true).
+        assert!(mgr.retry_offline("USB\\PORT1\\HID", "usbhid_v1"));
+        assert!(mgr.begin_verify_io("USB\\PORT1\\HID"));
+        assert!(mgr.complete_verify_io("USB\\PORT1\\HID", true));
+        assert_eq!(mgr.get("USB\\PORT1\\HID").unwrap().stage, DeviceSetupStage::Ready);
+        assert_eq!(mgr.get("USB\\PORT1\\HID").unwrap().active_driver.as_deref(), Some("usbhid_v1"));
+
+        // Upgrade to v2 fails real I/O verification -> rolls back to v1 cleanly.
+        assert!(mgr.begin_stage_driver("USB\\PORT1\\HID", "usbhid_v2", true));
+        assert!(mgr.begin_verify_io("USB\\PORT1\\HID"));
+        assert!(!mgr.complete_verify_io("USB\\PORT1\\HID", false));
+        let after_rb = mgr.get("USB\\PORT1\\HID").unwrap();
+        assert_eq!(after_rb.stage, DeviceSetupStage::Ready);
+        assert_eq!(after_rb.active_driver.as_deref(), Some("usbhid_v1"));
+
+        // Unplug mid-install on Audio device safely transitions to Unplugged.
+        assert!(mgr.begin_stage_driver("PCI\\00:1F.3\\HDA", "hda_native", true));
+        assert!(mgr.on_unplug("PCI\\00:1F.3\\HDA"));
+        assert_eq!(mgr.get("PCI\\00:1F.3\\HDA").unwrap().stage, DeviceSetupStage::Unplugged);
+        assert!(!mgr.begin_verify_io("PCI\\00:1F.3\\HDA"));
+
+        // Suspend quiesces in reverse order; resume wakes in forward order.
+        let quiesced = mgr.suspend_all();
+        assert_eq!(quiesced, alloc::vec!["USB\\PORT1\\HID"]);
+        assert_eq!(mgr.get("USB\\PORT1\\HID").unwrap().power, PowerQuiesceState::Quiesced);
+        let resumed = mgr.resume_all();
+        assert_eq!(resumed, alloc::vec!["USB\\PORT1\\HID"]);
+        assert_eq!(mgr.get("USB\\PORT1\\HID").unwrap().power, PowerQuiesceState::Active);
+    }
+}
+
+// ============================================================================
+// HK-18-03..07: PnP Hotplug, Driver Staging/Rollback, Suspend/Resume & Setup Panel
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceSetupStage {
+    Detected,
+    StagingDriver,
+    VerifyingIo,
+    Ready,
+    RollingBack,
+    FailedOffline,
+    Unplugged,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerQuiesceState {
+    Active,
+    Quiesced,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceSetupEntry {
+    pub instance_id: alloc::string::String,
+    pub label: alloc::string::String,
+    pub stage: DeviceSetupStage,
+    pub power: PowerQuiesceState,
+    pub active_driver: Option<alloc::string::String>,
+    pub previous_driver: Option<alloc::string::String>,
+    pub staged_driver: Option<alloc::string::String>,
+    pub io_verified: bool,
+    pub retry_queued: bool,
+    pub focus_order: u16,
+    pub last_error: Option<alloc::string::String>,
+}
+
+/// Manages PnP device setup, real I/O verification, unplug-mid-install recovery,
+/// offline retry queue, suspend/resume quiesce ordering, and keyboard-accessible setup panel (`HK-18-03..07`).
+#[derive(Debug, Default, Clone)]
+pub struct DeviceSetupManager {
+    entries: alloc::vec::Vec<DeviceSetupEntry>,
+    selected: usize,
+}
+
+impl DeviceSetupManager {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn on_detect(&mut self, instance_id: &str, label: &str) {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.instance_id == instance_id) {
+            if e.stage == DeviceSetupStage::Unplugged {
+                e.stage = DeviceSetupStage::Detected;
+                e.power = PowerQuiesceState::Active;
+            }
+            return;
+        }
+        let order = self.entries.len() as u16;
+        self.entries.push(DeviceSetupEntry {
+            instance_id: alloc::string::String::from(instance_id),
+            label: alloc::string::String::from(label),
+            stage: DeviceSetupStage::Detected,
+            power: PowerQuiesceState::Active,
+            active_driver: None,
+            previous_driver: None,
+            staged_driver: None,
+            io_verified: false,
+            retry_queued: false,
+            focus_order: order,
+            last_error: None,
+        });
+    }
+
+    pub fn get(&self, instance_id: &str) -> Option<&DeviceSetupEntry> {
+        self.entries.iter().find(|e| e.instance_id == instance_id)
+    }
+
+    pub fn begin_stage_driver(&mut self, instance_id: &str, driver: &str, package_available: bool) -> bool {
+        let Some(e) = self.entries.iter_mut().find(|e| e.instance_id == instance_id) else { return false };
+        if e.stage == DeviceSetupStage::Unplugged { return false; }
+        if !package_available {
+            e.stage = DeviceSetupStage::FailedOffline;
+            e.retry_queued = true;
+            e.last_error = Some(alloc::string::String::from("Driver package unavailable offline; queued for retry"));
+            return false;
+        }
+        e.staged_driver = Some(alloc::string::String::from(driver));
+        e.stage = DeviceSetupStage::StagingDriver;
+        e.retry_queued = false;
+        e.last_error = None;
+        true
+    }
+
+    pub fn retry_offline(&mut self, instance_id: &str, driver: &str) -> bool {
+        let queued = self.get(instance_id).is_some_and(|e| e.stage == DeviceSetupStage::FailedOffline && e.retry_queued);
+        if !queued { return false; }
+        self.begin_stage_driver(instance_id, driver, true)
+    }
+
+    pub fn begin_verify_io(&mut self, instance_id: &str) -> bool {
+        let Some(e) = self.entries.iter_mut().find(|e| e.instance_id == instance_id) else { return false };
+        if e.stage != DeviceSetupStage::StagingDriver { return false; }
+        e.stage = DeviceSetupStage::VerifyingIo;
+        true
+    }
+
+    /// Transition to `Ready` ONLY when real I/O verification succeeds; otherwise roll back to prior driver.
+    pub fn complete_verify_io(&mut self, instance_id: &str, io_ok: bool) -> bool {
+        let Some(e) = self.entries.iter_mut().find(|e| e.instance_id == instance_id) else { return false };
+        if e.stage != DeviceSetupStage::VerifyingIo { return false; }
+        if io_ok {
+            if let Some(staged) = e.staged_driver.take() {
+                if e.active_driver.as_deref() != Some(staged.as_str()) {
+                    e.previous_driver = e.active_driver.take();
+                    e.active_driver = Some(staged);
+                }
+            }
+            e.io_verified = true;
+            e.stage = DeviceSetupStage::Ready;
+            e.last_error = None;
+            true
+        } else {
+            e.stage = DeviceSetupStage::RollingBack;
+            e.staged_driver = None;
+            e.last_error = Some(alloc::string::String::from("I/O verification failed; rolled back"));
+            if e.active_driver.is_some() {
+                e.stage = DeviceSetupStage::Ready;
+            } else if let Some(prev) = e.previous_driver.take() {
+                e.active_driver = Some(prev);
+                e.io_verified = true;
+                e.stage = DeviceSetupStage::Ready;
+            } else {
+                e.io_verified = false;
+                e.stage = DeviceSetupStage::FailedOffline;
+            }
+            false
+        }
+    }
+
+    pub fn on_unplug(&mut self, instance_id: &str) -> bool {
+        let Some(e) = self.entries.iter_mut().find(|e| e.instance_id == instance_id) else { return false };
+        e.stage = DeviceSetupStage::Unplugged;
+        e.staged_driver = None;
+        e.io_verified = false;
+        true
+    }
+
+    /// Quiesce ready devices in reverse dependency order for suspend.
+    pub fn suspend_all(&mut self) -> alloc::vec::Vec<alloc::string::String> {
+        let mut order = alloc::vec::Vec::new();
+        for e in self.entries.iter_mut().rev() {
+            if e.stage == DeviceSetupStage::Ready && e.power == PowerQuiesceState::Active {
+                e.power = PowerQuiesceState::Quiesced;
+                order.push(e.instance_id.clone());
+            }
+        }
+        order
+    }
+
+    /// Wake quiesced devices in forward dependency order on resume.
+    pub fn resume_all(&mut self) -> alloc::vec::Vec<alloc::string::String> {
+        let mut order = alloc::vec::Vec::new();
+        for e in &mut self.entries {
+            if e.stage == DeviceSetupStage::Ready && e.power == PowerQuiesceState::Quiesced {
+                e.power = PowerQuiesceState::Active;
+                order.push(e.instance_id.clone());
+            }
+        }
+        order
+    }
+
+    pub fn select_next(&mut self) {
+        if self.selected + 1 < self.entries.len() { self.selected += 1; }
+    }
+
+    pub fn select_prev(&mut self) {
+        self.selected = self.selected.saturating_sub(1);
+    }
+
+    pub fn selected_entry(&self) -> Option<&DeviceSetupEntry> {
+        self.entries.get(self.selected)
+    }
+
+    pub fn panel_rows(&self) -> &[DeviceSetupEntry] { &self.entries }
 }
