@@ -231,6 +231,21 @@ impl LocalIndex {
         self.exclusions.iter().any(|ex| path.starts_with(ex.as_str()))
     }
 
+    pub fn exclusions(&self) -> &[String] {
+        &self.exclusions
+    }
+
+    pub fn remove_exclusion(&mut self, prefix: &str) -> bool {
+        let p = prefix.trim();
+        let before = self.exclusions.len();
+        self.exclusions.retain(|e| e != p);
+        self.exclusions.len() != before
+    }
+
+    pub fn get_doc(&self, doc_id: u64) -> Option<&IndexRecord> {
+        self.docs.get(&doc_id)
+    }
+
     /// Incrementally ingest or update a document obeying pause, owner, exclusion, and RAM budgets.
     pub fn ingest(&mut self, record: IndexRecord) -> Result<(), SmartError> {
         if self.paused {
@@ -592,6 +607,18 @@ impl SmartFolderStore {
         self.views.remove(&id).is_some()
     }
 
+    pub fn list(&self) -> Vec<&SmartFolder> {
+        self.views.values().collect()
+    }
+
+    pub fn update(&mut self, id: u64, name: &str, filter: SearchFilter, exclude_hidden: bool) -> bool {
+        let Some(v) = self.views.get_mut(&id) else { return false };
+        v.name = name.to_string();
+        v.filter = filter;
+        v.exclude_hidden = exclude_hidden;
+        true
+    }
+
     pub fn evaluate<F>(
         &self,
         id: u64,
@@ -659,6 +686,14 @@ impl FileGraph {
 
     pub fn edge_count(&self) -> usize {
         self.edges.len()
+    }
+
+    pub fn edges(&self) -> &[FileEdge] {
+        &self.edges
+    }
+
+    pub fn clear(&mut self) {
+        self.edges.clear();
     }
 
     pub fn add_edge(&mut self, edge: FileEdge) -> Result<(), SmartError> {
@@ -757,6 +792,10 @@ impl FileVersionTimeline {
 
     pub fn is_tracked(&self, path: &str) -> bool {
         self.tracked.contains_key(path)
+    }
+
+    pub fn tracked_paths(&self) -> Vec<&str> {
+        self.tracked.keys().map(String::as_str).collect()
     }
 
     pub fn record_version(
@@ -925,6 +964,19 @@ impl ClipboardHistory {
         let pos = self.items.iter().position(|i| i.id == id).ok_or(SmartError::NotFound)?;
         self.items.remove(pos);
         Ok(())
+    }
+
+    pub fn clear(&mut self, uid: u32, keep_pinned: bool) -> Result<usize, SmartError> {
+        if uid != self.active_uid {
+            return Err(SmartError::CrossUserDenied);
+        }
+        let before = self.items.len();
+        if keep_pinned {
+            self.items.retain(|it| it.pinned);
+        } else {
+            self.items.clear();
+        }
+        Ok(before.saturating_sub(self.items.len()))
     }
 
     /// Search clipboard history for `uid`, purging expired non-pinned items first.
@@ -1126,6 +1178,10 @@ pub struct DesktopTimeMachine {
 impl DesktopTimeMachine {
     pub fn new() -> Self {
         Self { next_id: 1, checkpoints: Vec::new() }
+    }
+
+    pub fn checkpoints(&self) -> &[DesktopCheckpoint] {
+        &self.checkpoints
     }
 
     pub fn capture_checkpoint(
@@ -1455,5 +1511,43 @@ mod tests {
             assert_eq!(*mapped_disp, DisplayId(1));
             assert!(disp1.work_area.contains(mapped_rect.x, mapped_rect.y));
         }
+    }
+
+    #[test]
+    fn hkux_07_ui_support_helpers_exclusions_rules_graph_clip_and_checkpoints() {
+        let mut idx = LocalIndex::new(1000, IndexBudget::default());
+        idx.add_exclusion("/home/.hkos");
+        idx.add_exclusion("/tmp");
+        assert_eq!(idx.exclusions().len(), 2);
+        assert!(idx.remove_exclusion("/tmp"));
+        assert!(!idx.remove_exclusion("/tmp"));
+        assert_eq!(idx.exclusions(), &["/home/.hkos".to_string()]);
+
+        let mut store = SmartFolderStore::new();
+        let id = store.create("Docs", SearchFilter { file_type: Some("txt".to_string()), ..SearchFilter::default() }, true);
+        assert_eq!(store.list().len(), 1);
+        assert!(store.update(id, "Markdown", SearchFilter { file_type: Some("md".to_string()), ..SearchFilter::default() }, true));
+        assert_eq!(store.list()[0].name, "Markdown");
+        assert!(store.delete_view(id));
+        assert!(store.list().is_empty());
+
+        let mut g = FileGraph::new();
+        g.add_edge(FileEdge { from_doc: 1, to_doc: 2, kind: RelationKind::SameProject, inferred: false, evidence: "same dir".to_string() }).unwrap();
+        assert_eq!(g.edges().len(), 1);
+        g.clear();
+        assert!(g.edges().is_empty());
+
+        let mut tl = FileVersionTimeline::new();
+        tl.enable_tracking("/home/user/notes.txt");
+        assert_eq!(tl.tracked_paths(), vec!["/home/user/notes.txt"]);
+
+        let mut ch = ClipboardHistory::new(1000, 4096, 60_000);
+        let a = ch.record(1000, CanonicalFormat::Utf8Text, WindowAbi::Native, b"keep", false, 1).unwrap();
+        let _b = ch.record(1000, CanonicalFormat::Utf8Text, WindowAbi::Native, b"drop", false, 2).unwrap();
+        ch.pin(1000, a, true).unwrap();
+        assert_eq!(ch.clear(1000, true).unwrap(), 1);
+        assert_eq!(ch.search(1000, "", 3).unwrap().len(), 1);
+        assert_eq!(ch.clear(1000, false).unwrap(), 1);
+        assert!(ch.search(1000, "", 4).unwrap().is_empty());
     }
 }

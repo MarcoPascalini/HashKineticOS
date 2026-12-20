@@ -425,6 +425,41 @@ impl Desktop {
         self.open(Kind::Text { body });
         if let Some(w) = self.windows.last_mut() { w.title = title.to_string(); }
     }
+    fn apply_smart_actions(&mut self) {
+        if let Some(path) = self.smart_ui.take_pending_open() {
+            let body = crate::fs::read_all(&path)
+                .map(|b| String::from_utf8_lossy(&b[..b.len().min(8192)]).into_owned())
+                .unwrap_or_else(|_| format!("Unable to read {}", path));
+            self.open_text(&path, body);
+            self.dirty = true;
+        }
+        if let Some(text) = self.smart_ui.take_pending_paste() {
+            let wid = self.focused().map(|w| w.id).unwrap_or(1);
+            let _ = self.wm.copy_text(wid, &text, crate::time::uptime_ms());
+            *TERM_CLIPBOARD.lock() = text.into_bytes();
+            self.dirty = true;
+        }
+        if let Some(title) = self.smart_ui.take_pending_focus() {
+            if let Some(id) = self.windows.iter().find(|w| w.title == title).map(|w| w.id) {
+                self.focus(id);
+                self.dirty = true;
+            }
+        }
+        let rects = self.smart_ui.take_pending_restore_rects();
+        if !rects.is_empty() {
+            let max_h = (self.h - TASKBAR_H).max(120);
+            for (title, rx, ry, rw, rh) in rects {
+                if let Some(w) = self.windows.iter_mut().find(|w| w.title == title) {
+                    w.w = rw.clamp(160, self.w.max(160));
+                    w.h = rh.clamp(120, max_h);
+                    w.x = rx.clamp(0, (self.w - w.w).max(0));
+                    w.y = ry.clamp(0, (max_h - w.h).max(0));
+                    w.minimized = false;
+                }
+            }
+            self.dirty = true;
+        }
+    }
     fn sync_wm_bridge(&mut self) {
         use hkos_kernel::wm_registry::WindowAbi;
         let desk = self.desks.cur as u16;
@@ -1218,7 +1253,10 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             if matches!(w.kind, Kind::SmartExplorer) {
                 let (wx, wy, ww) = (w.x + 2, w.y + TITLE_H, w.w - 4);
                 self.sync_wm_bridge();
-                self.smart_ui.on_click(x, y, wx, wy, ww, &self.wm.registry);
+                let uid = session_uid();
+                let home = session_home(uid);
+                self.smart_ui.on_click(x, y, wx, wy, ww, uid, &home, &self.wm.registry);
+                self.apply_smart_actions();
                 return;
             }
             if let Kind::Settings { row } = &mut w.kind {
@@ -2092,6 +2130,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let uid = session_uid();
             let home = session_home(uid);
             self.smart_ui.on_key(ev, uid, &home, &self.wm.registry);
+            self.apply_smart_actions();
             self.dirty = true;
             return;
         }
@@ -2450,7 +2489,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             }
             if self.window_at(self.mx,self.my).is_some_and(|i| matches!(self.windows[i].kind, Kind::Terminal)) {
                 let mut sel = TERM_SELECTION.lock();
-                if let Some(t) = sel.take() { if self.window_at(self.mx,self.my).is_some_and(|i| self.windows[i].id == t.id) && t.gen == crate::console::GENERATION.load(Ordering::Relaxed) { let text = t.text(); if !text.is_empty() { let s = String::from_utf8_lossy(&text).into_owned(); let _ = self.wm.copy_text(t.id, &s, crate::time::uptime_ms()); *TERM_CLIPBOARD.lock() = text; } } }
+                if let Some(t) = sel.take() { if self.window_at(self.mx,self.my).is_some_and(|i| self.windows[i].id == t.id) && t.gen == crate::console::GENERATION.load(Ordering::Relaxed) { let text = t.text(); if !text.is_empty() { let s = String::from_utf8_lossy(&text).into_owned(); let _ = self.wm.copy_text(t.id, &s, crate::time::uptime_ms()); self.smart_ui.record_clipboard(session_uid(), &s, hkos_kernel::wm_registry::WindowAbi::Native, false); *TERM_CLIPBOARD.lock() = text; } } }
                 self.dirty = true; return;
             }
             self.right_click(self.mx,self.my); return;
