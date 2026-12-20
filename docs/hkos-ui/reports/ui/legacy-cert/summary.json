@@ -5,8 +5,8 @@
     "memory_mb":  512,
     "vcpus":  2,
     "accelerator":  "tcg",
-    "boot_to_login_s":  22.16,
-    "boot_to_desktop_s":  27.38,
+    "boot_to_login_s":  22.15,
+    "boot_to_desktop_s":  27.37,
     "desktop_resolution":  "1280x800",
     "software_fallback_detected":  true,
     "guest_provenance_ok":  true,
@@ -17,5 +17,5 @@
                              "physical_battery_sensor":  "NOT RUN (no physical ACPI battery sensor in QEMU)",
                              "physical_multi_monitor_scanout":  "NOT RUN (single virtual GOP output in QEMU)"
                          },
-    "timestamp_utc":  "2026-12-20T04:11:28.8499045Z"
+    "timestamp_utc":  "2026-12-20T04:39:06.6636071Z"
 }

@@ -556,17 +556,17 @@
       "status": "partial",
       "completed_subtickets": [],
       "actual_source_paths": [
+        "kernel/src/linux_net.rs",
         "kernel/src/pure/wayland.rs",
-        "kernel/src/wayland_srv.rs",
         "kernel/src/ui/desktop.rs",
-        "scripts/test-foreign-surfaces.ps1",
-        "test-compat-e2e.ps1",
+        "kernel/src/wayland_srv.rs",
         "scripts/check-foreign-surfaces.py",
         "scripts/hkos.ps1",
-        "kernel/src/linux_net.rs",
+        "scripts/test-foreign-surfaces.ps1",
+        "test-compat-e2e.ps1",
         "tools/wayland_probe.rs"
       ],
-      "commit": null,
+      "commit": "721a23c",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
@@ -578,7 +578,7 @@
       "known_limitations": [
         "No GTK, Qt, X11, EGL, Vulkan, i386 or x32 graphical qualification. Interactive configure and resize remain open."
       ],
-      "notes": "A statically linked Linux x86_64 client connected to wayland-0, acknowledged configure, passed a memfd over SCM_RIGHTS, committed a damaged checkerboard and received frame and release events."
+      "notes": "Wayland SHM ARGB8888/XRGB8888 validation, alpha popup blending, parent/child/modal/popup teardown, wl_buffer.release accounting & honest X11TransportProbe verified (881/881 + test-foreign-surfaces PASS); held at partial pending live GTK/Qt ELF64 GUI fixtures."
     },
     "HKUX-02-13": {
       "status": "partial",
@@ -1184,9 +1184,10 @@
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/wayland.rs",
-        "kernel/src/wayland_srv.rs"
+        "kernel/src/wayland_srv.rs",
+        "tools/wayland_probe.rs"
       ],
-      "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
+      "commit": "721a23c",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json"
       ],
@@ -1195,7 +1196,7 @@
       "known_limitations": [
         "Linux graphical X11/Wayland/GTK/Qt client fixture pending."
       ],
-      "notes": "Wayland configure/decoration/modal lifecycle extended (#95); Linux GUI fixture pending."
+      "notes": "Wayland SHM ARGB8888/XRGB8888 validation, alpha popup blending, parent/child/modal/popup teardown, wl_buffer.release accounting & honest X11TransportProbe verified (881/881 + test-foreign-surfaces PASS); held at partial pending live GTK/Qt ELF64 GUI fixtures."
     },
     "HKUX-04-14": {
       "status": "implemented_unverified",
@@ -1410,14 +1411,18 @@
       "notes": "Verified by @verifier (#77, #103): Explorer virtualized details/list/sort view and 100k-entry pagination unit-tested and wired live."
     },
     "HKUX-05-05": {
-      "status": "planned",
+      "status": "implemented_unverified",
       "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
+      "actual_source_paths": [
+        "kernel/src/pure/explorer.rs",
+        "kernel/src/ui/explorer_ui.rs"
+      ],
+      "commit": "9365367",
       "tests": [],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [],
+      "notes": "Explorer PropertiesSummary (single & multi-select totals, POSIX mode/owner/mtime, SHA-256, FsCapabilities, cross-FS MetadataLossWarning) & 680px top-pill polish landed & verified (881/881 + full test-hkux); held pending upstream dep HKUX-05-12."
     },
     "HKUX-05-06": {
       "status": "implemented_unverified",
@@ -1487,14 +1492,26 @@
       "notes": "Bounded per-user PreviewProviderRegistry with magic-byte sniffing, no-exec binary guard & PNG/QOI/text preview landed & unit-tested; held pending upstream dep HKUX-05-05."
     },
     "HKUX-05-10": {
-      "status": "planned",
-      "completed_subtickets": [],
-      "actual_source_paths": [],
-      "commit": null,
-      "tests": [],
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-05-10.01",
+        "HKUX-05-10.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/installer_ui.rs",
+        "kernel/src/ui/explorer_ui.rs"
+      ],
+      "commit": "9365367",
+      "tests": [
+        "docs/hkos-ui/reports/ui/legacy-cert/summary.json",
+        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
+      ],
       "screenshots": [],
       "blockers": [],
-      "known_limitations": []
+      "known_limitations": [
+        "Online partition resize and foreign-FS conversion are honestly disabled; mutations require exact (serial, capacity_bytes, generation) confirmation on disposable targets."
+      ],
+      "notes": "Verified via host unit tests (881/881), full test-hkux visual regression (#98), and Wave 4 8/8 QEMU suites: DiskManagerModel displays real GPT/MBR layouts, protects live medium & non-blank foreign volumes, enforces exact target confirmation tokens, and honestly disables unsupported ops."
     },
     "HKUX-05-11": {
       "status": "planned",
@@ -2601,7 +2618,7 @@
         "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
       ],
       "status": "partial",
-      "next_action": "Audit the X11 transport provider, implement missing operations and validate XCB, EGL and Vulkan with clients."
+      "next_action": "X11TransportProbe & LINUX_SURFACE_CAPABILITIES landed (721a23c); implement X11 /tmp/.X11-unix/X0 wire transport and validate XCB, EGL, Vulkan & GTK/Qt clients."
     },
     {
       "id": "HKUX-03-08-E01",
@@ -2614,7 +2631,6 @@
     }
   ],
   "next_ready_tickets": [
-    "HKUX-02-12-E02",
-    "HKUX-05-10"
+    "HKUX-02-12-E02"
   ]
 }
