@@ -77,12 +77,18 @@ impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: 
 struct Library { entry: u64, base: u64, size: u64, path: String, exports: BTreeMap<String,u64>, ordinals: BTreeMap<u16,u64>, tls_callbacks: Vec<u64>, ref_count: u32, pinned: bool, as_datafile: bool }
 type DirectoryState = BTreeMap<String,(usize,u64,u32)>;
 struct DirectoryWatch {
+    subscriber_id:u64,
     path:String,
     recursive:bool,
     filter:u32,
     baseline:DirectoryState,
     signaled:bool,
     generation:u64,
+}
+impl Drop for DirectoryWatch {
+    fn drop(&mut self) {
+        crate::fs::WATCH_BROKER.lock().remove_subscriber(self.subscriber_id);
+    }
 }
 
 fn directory_state(p:&Process, root:&str, recursive:bool, filter:u32)->Result<DirectoryState,u32>{
@@ -115,7 +121,7 @@ fn directory_state(p:&Process, root:&str, recursive:bool, filter:u32)->Result<Di
 // invalidates an older poll, even if a duplicate handle performed the rearm.
 fn refresh_wait_source(p:&Arc<Process>,h:u64,rearm:bool)->Result<(),u32>{
     let event=with(p,|s|s.events.get(&h).cloned()).ok_or(ERROR_INVALID_HANDLE)?;
-    let (path,recursive,filter,generation)={
+    let (subscriber_id,path,recursive,filter,generation)={
         let obj=event.lock();
         if let WaitObject::Child{pid,code}=&*obj{
             if rearm{return Err(ERROR_INVALID_HANDLE)}
@@ -129,8 +135,26 @@ fn refresh_wait_source(p:&Arc<Process>,h:u64,rearm:bool)->Result<(),u32>{
         }
         let WaitObject::Directory(w)=&*obj else{return Err(ERROR_INVALID_HANDLE)};
         if !rearm && w.signaled{return Ok(())}
-        (w.path.clone(),w.recursive,w.filter,w.generation)
+        (w.subscriber_id,w.path.clone(),w.recursive,w.filter,w.generation)
     };
+    if !rearm {
+        let broker_hit = {
+            let mut b = crate::fs::WATCH_BROKER.lock();
+            if b.has_pending(subscriber_id) {
+                let _ = b.drain_subscriber(subscriber_id, hkos_kernel::fs_watch::MAX_EVENTS_PER_SUBSCRIBER);
+                true
+            } else { false }
+        };
+        if broker_hit {
+            let mut obj=event.lock();
+            if let WaitObject::Directory(w)=&mut *obj {
+                if generation==w.generation { w.signaled=true; }
+            }
+            return Ok(());
+        }
+    } else {
+        let _ = crate::fs::WATCH_BROKER.lock().drain_subscriber(subscriber_id, hkos_kernel::fs_watch::MAX_EVENTS_PER_SUBSCRIBER);
+    }
     let snapshot=directory_state(p,&path,recursive,filter);
     let mut obj=event.lock();
     let WaitObject::Directory(w)=&mut *obj else{return Err(ERROR_INVALID_HANDLE)};
@@ -6887,14 +6911,23 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let baseline=match directory_state(p,&path,recursive,filter){
                 Ok(state)=>state,Err(err)=>return fail(p,err,INVALID_HANDLE)
             };
+            let subscriber_id = crate::fs::alloc_watch_subscriber();
+            let _ = crate::fs::WATCH_BROKER.lock().add_watch(hkos_kernel::fs_watch::WatchSpec {
+                subscriber_id,
+                path: path.clone(),
+                recursive,
+                inotify_mask: 0,
+                win32_filter: filter,
+            });
             let handle=with(p,|s|{
                 if s.events.len()+s.pending_threads>=256 {return None}
                 let h=s.next_event;
                 s.next_event=h.checked_add(4).filter(|v|*v<0x20000000)?;
-                let watch=DirectoryWatch{path,recursive,filter,baseline,signaled:false,generation:0};
+                let watch=DirectoryWatch{subscriber_id,path,recursive,filter,baseline,signaled:false,generation:0};
                 s.events.insert(h,Arc::new(crate::sync::SpinLock::new(WaitObject::Directory(watch))));
                 Some(h)
             });
+            if handle.is_none() { crate::fs::WATCH_BROKER.lock().remove_subscriber(subscriber_id); }
             match handle{Some(h)=>Ok(h),None=>fail(p,ERROR_NOT_ENOUGH_MEMORY,INVALID_HANDLE)}
         }
         "FindNextChangeNotification" => match refresh_wait_source(p,a[0],true){

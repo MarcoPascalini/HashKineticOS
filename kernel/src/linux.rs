@@ -2819,6 +2819,7 @@ fn encode_itimerspec32(interval_ns: u64, value_ns: u64) -> [u8; 16] {
 
 struct InotifyWatch {
     wd: i32,
+    watch_id: u64,
     path: String,
     mask: u32,
 }
@@ -2829,15 +2830,23 @@ struct InotifyState {
     events: alloc::collections::VecDeque<Vec<u8>>,
 }
 
-/// Linux inotify instance (`anon_inode:inotify`).
+/// Linux inotify instance (`anon_inode:inotify`) backed by `crate::fs::WATCH_BROKER` (`HKUX-05-15`).
 pub struct Inotify {
+    subscriber_id: u64,
     state: crate::sync::SpinLock<InotifyState>,
     nonblock: AtomicBool,
+}
+
+impl Drop for Inotify {
+    fn drop(&mut self) {
+        crate::fs::WATCH_BROKER.lock().remove_subscriber(self.subscriber_id);
+    }
 }
 
 impl Inotify {
     pub fn new(nb: bool) -> Arc<Self> {
         Arc::new(Self {
+            subscriber_id: crate::fs::alloc_watch_subscriber(),
             state: crate::sync::SpinLock::new(InotifyState {
                 next_wd: 1,
                 watches: Vec::new(),
@@ -2851,28 +2860,76 @@ impl Inotify {
         const IN_MASK_CREATE: u32 = 0x1000_0000;
         const IN_MASK_ADD: u32 = 0x2000_0000;
         let clean_mask = mask & !(IN_MASK_CREATE | IN_MASK_ADD);
-        let mut st = self.state.lock();
-        if let Some(w) = st.watches.iter_mut().find(|w| w.path == path) {
-            if mask & IN_MASK_CREATE != 0 { return Err(EEXIST); }
-            if mask & IN_MASK_ADD != 0 { w.mask |= clean_mask; } else { w.mask = clean_mask; }
-            return Ok(w.wd as u64);
+        let norm_path = hkos_kernel::fs_watch::normalize_path(&path);
+        let existing = {
+            let mut st = self.state.lock();
+            if let Some(w) = st.watches.iter_mut().find(|w| w.path == norm_path) {
+                if mask & IN_MASK_CREATE != 0 { return Err(EEXIST); }
+                if mask & IN_MASK_ADD != 0 { w.mask |= clean_mask; } else { w.mask = clean_mask; }
+                Some((w.wd, w.watch_id, w.mask))
+            } else {
+                None
+            }
+        };
+        if let Some((wd, wid, updated_mask)) = existing {
+            crate::fs::WATCH_BROKER.lock().update_watch_mask(wid, updated_mask);
+            return Ok(wd as u64);
         }
+        let wid = crate::fs::WATCH_BROKER
+            .lock()
+            .add_watch(hkos_kernel::fs_watch::WatchSpec {
+                subscriber_id: self.subscriber_id,
+                path: norm_path.clone(),
+                recursive: false,
+                inotify_mask: clean_mask,
+                win32_filter: 0,
+            })
+            .map_err(|_| ENOMEM)?;
+        let mut st = self.state.lock();
         let wd = st.next_wd;
         st.next_wd = st.next_wd.checked_add(1).ok_or(ENOMEM)?;
-        st.watches.push(InotifyWatch { wd, path, mask: clean_mask });
+        st.watches.push(InotifyWatch { wd, watch_id: wid, path: norm_path, mask: clean_mask });
         Ok(wd as u64)
     }
 
     pub fn rm_watch(&self, wd: i32) -> Result<u64, i64> {
         const IN_IGNORED: u32 = 0x0000_8000;
-        let mut st = self.state.lock();
-        let Some(pos) = st.watches.iter().position(|w| w.wd == wd) else { return Err(EINVAL); };
-        st.watches.swap_remove(pos);
-        let mut ev = vec![0u8; 16];
-        ev[0..4].copy_from_slice(&wd.to_le_bytes());
-        ev[4..8].copy_from_slice(&IN_IGNORED.to_le_bytes());
-        st.events.push_back(ev);
+        let removed_wid = {
+            let mut st = self.state.lock();
+            let Some(pos) = st.watches.iter().position(|w| w.wd == wd) else { return Err(EINVAL); };
+            let wid = st.watches.swap_remove(pos).watch_id;
+            let mut ev = vec![0u8; 16];
+            ev[0..4].copy_from_slice(&wd.to_le_bytes());
+            ev[4..8].copy_from_slice(&IN_IGNORED.to_le_bytes());
+            if st.events.len() < hkos_kernel::fs_watch::MAX_EVENTS_PER_SUBSCRIBER {
+                st.events.push_back(ev);
+            }
+            wid
+        };
+        crate::fs::WATCH_BROKER.lock().remove_watch(removed_wid);
         Ok(0)
+    }
+
+    fn drain_broker(&self) {
+        let (evs, overflowed) = crate::fs::WATCH_BROKER
+            .lock()
+            .drain_subscriber(self.subscriber_id, hkos_kernel::fs_watch::MAX_EVENTS_PER_SUBSCRIBER);
+        if evs.is_empty() && !overflowed { return; }
+        let mut st = self.state.lock();
+        for ev in evs {
+            if st.events.len() >= hkos_kernel::fs_watch::MAX_EVENTS_PER_SUBSCRIBER { break; }
+            if let Some(wd) = st.watches.iter().find(|w| w.watch_id == ev.watch_id).map(|w| w.wd) {
+                let mask = ev.kind.to_inotify_mask(ev.is_dir);
+                st.events.push_back(hkos_kernel::fs_watch::encode_inotify_event(
+                    wd, mask, ev.cookie, &ev.name,
+                ));
+            }
+        }
+        if overflowed && st.events.len() < hkos_kernel::fs_watch::MAX_EVENTS_PER_SUBSCRIBER {
+            st.events.push_back(hkos_kernel::fs_watch::encode_inotify_event(
+                -1, hkos_kernel::fs_watch::IN_Q_OVERFLOW, 0, "",
+            ));
+        }
     }
 }
 
@@ -2880,6 +2937,7 @@ impl crate::linux_tty::Special for Inotify {
     fn read(&self, _p: &Process, max: usize) -> Result<Vec<u8>, i64> {
         if max < 16 { return Err(EINVAL); }
         loop {
+            self.drain_broker();
             {
                 let mut st = self.state.lock();
                 if let Some(front) = st.events.front() {
@@ -2898,12 +2956,16 @@ impl crate::linux_tty::Special for Inotify {
         }
     }
     fn write(&self, _p: &Process, _data: &[u8]) -> Result<u64, i64> { Err(EINVAL) }
-    fn ready(&self, _p: &Process) -> (bool, bool, bool) { (!self.state.lock().events.is_empty(), false, false) }
+    fn ready(&self, _p: &Process) -> (bool, bool, bool) {
+        self.drain_broker();
+        (!self.state.lock().events.is_empty(), false, false)
+    }
     fn nonblock(&self) -> &AtomicBool { &self.nonblock }
     fn stat(&self) -> (u32, u64, u64) { (0o0600, 0, 0x494e_4f54) }
     fn name(&self) -> String { String::from("anon_inode:inotify") }
     fn ioctl(&self, p: &Process, req: u64, arg: u64) -> Result<u64, i64> {
         if req == 0x541B { // FIONREAD
+            self.drain_broker();
             let bytes: usize = self.state.lock().events.iter().map(|e| e.len()).sum();
             copy_out(p, arg, &(bytes as i32).to_le_bytes())?;
             return Ok(0);

@@ -7,6 +7,25 @@ pub mod foreign;
 pub static DIRTY: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 fn touch() { DIRTY.fetch_add(1, core::sync::atomic::Ordering::Relaxed); }
 use crate::sync::SpinLock;
+/// Shared bounded directory-watch broker (`HKUX-05-15-E01` / `HKUX-05-15`).
+pub static WATCH_BROKER: SpinLock<hkos_kernel::fs_watch::WatchBroker> =
+    SpinLock::new(hkos_kernel::fs_watch::WatchBroker::new());
+static NEXT_WATCH_SUB: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+pub fn alloc_watch_subscriber() -> u64 {
+    NEXT_WATCH_SUB.fetch_add(1, core::sync::atomic::Ordering::Relaxed)
+}
+pub fn notify_watch(kind: hkos_kernel::fs_watch::WatchEventKind, path: &str, is_dir: bool) {
+    WATCH_BROKER.lock().emit(kind, path, is_dir, 0);
+    if !system_protected(path) {
+        crate::win_user::SHELL_REFRESH.store(true, core::sync::atomic::Ordering::Relaxed);
+    }
+}
+pub fn notify_rename(src: &str, dst: &str, is_dir: bool) {
+    WATCH_BROKER.lock().emit_rename(src, dst, is_dir);
+    if !system_protected(src) || !system_protected(dst) {
+        crate::win_user::SHELL_REFRESH.store(true, core::sync::atomic::Ordering::Relaxed);
+    }
+}
 static USAGE: SpinLock<BTreeMap<u32, u64>> = SpinLock::new(BTreeMap::new());
 pub const USER_QUOTA: u64 = 64 * 1024 * 1024;
 /// All sessions use a RAM-scaled logical per-user quota, not a preallocation.
@@ -272,7 +291,11 @@ fn insert(path: &str, node: Arc<Node>, system: bool) -> Result<Arc<Node>, FsErro
         Kind::File(_) => Err(FsError::NotDir),
     }
 }
-pub fn mkdir(path: &str) -> Result<(), FsError> { insert(path, new_dir(false), false).map(|_| ()) }
+pub fn mkdir(path: &str) -> Result<(), FsError> {
+    insert(path, new_dir(false), false)?;
+    notify_watch(hkos_kernel::fs_watch::WatchEventKind::Mkdir, path, true);
+    Ok(())
+}
 fn owned(mut n: Node, uid: u32, gid: u32) -> Arc<Node> { n.uid = uid; n.gid = gid; Arc::new(n) }
 fn new_dir_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o755), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) }, uid, gid) }
 fn new_file_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: None, secondary: None, loaded: true, size_hint: 0 })), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) }, uid, gid) }
@@ -373,7 +396,9 @@ pub fn mkdir_as(path: &str, uid: u32, gid: u32) -> Result<(), FsError> {
 pub fn mkdir_as_mode(path: &str, uid: u32, gid: u32, mode: u16) -> Result<(), FsError> {
     writable_parent(path, uid, gid)?;
     let node = new_dir_as(uid, gid); *node.mode.lock() = mode & 0o777;
-    insert(path, node, false).map(|_| ())
+    insert(path, node, false)?;
+    notify_watch(hkos_kernel::fs_watch::WatchEventKind::Mkdir, path, true);
+    Ok(())
 }
 pub fn remove_as(path: &str, uid: u32, gid: u32) -> Result<(), FsError> {
     writable_parent(path, uid, gid)?; remove(path)
@@ -396,13 +421,14 @@ pub fn rename_file_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: bool)
         }
         Ok(true)
     }
-    let removed = if Arc::ptr_eq(&sp, &dp) {
+    let (removed, was_dir) = if Arc::ptr_eq(&sp, &dp) {
         let mut children = sc.lock();
         let source = children.get(&sn).cloned().ok_or(FsError::NotFound)?;
+        let is_dir = source.is_dir();
         if sn == dn { return if noreplace { Err(FsError::Exists) } else { Ok(()) }; }
         if !validate(&source, children.get(&dn), noreplace)? { return Ok(()); }
         children.remove(&sn);
-        children.insert(dn, source)
+        (children.insert(dn, source), is_dir)
     } else {
         // All cross-directory renames acquire locks in the same order.
         let (first, second, source_first) = if node_key(&sp) < node_key(&dp) { (sc, dc, true) } else { (dc, sc, false) };
@@ -413,7 +439,7 @@ pub fn rename_file_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: bool)
         if source.is_dir() { return Err(FsError::Invalid); }
         if !validate(&source, dest_children.get(&dn), noreplace)? { return Ok(()); }
         source_children.remove(&sn);
-        dest_children.insert(dn, source)
+        (dest_children.insert(dn, source), false)
     };
     touch();
     if let Some(node) = removed {
@@ -422,6 +448,7 @@ pub fn rename_file_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: bool)
         if let Some(count) = links.get_mut(&key) { *count -= 1; if *count == 0 { links.remove(&key); } }
         else { drop(links); release_owner(&node); }
     }
+    notify_rename(src, dst, was_dir);
     Ok(())
 }
 /// Resolve the actual destination mount before staging any data. Unknown limits
@@ -722,13 +749,15 @@ fn remove_inner(path: &str, trash: bool, directory: Option<bool>) -> Result<(), 
         Kind::Dir(ch) => { let mut ch = ch.lock(); let n = ch.get(&name).cloned().ok_or(FsError::NotFound)?; if n.readonly { return Err(FsError::ReadOnly); } if let Some(want_dir) = directory { if want_dir != n.is_dir() { return Err(if want_dir { FsError::NotDir } else { FsError::IsDir }); } } if let Kind::Dir(c) = &n.kind { if !c.lock().is_empty() { return Err(FsError::Exists); } } ch.remove(&name); touch(); n },
         _ => return Err(FsError::NotDir),
     };
+    let deleted_is_dir = node.is_dir();
     // Another name still refers to the data: drop only this name (no Recycle Bin copy, quota kept).
-    { let mut l = LINKS.lock(); let k = node_key(&node); if let Some(c) = l.get_mut(&k) { *c -= 1; if *c == 0 { l.remove(&k); } return Ok(()); } }
+    { let mut l = LINKS.lock(); let k = node_key(&node); if let Some(c) = l.get_mut(&k) { *c -= 1; if *c == 0 { l.remove(&k); } drop(l); notify_watch(hkos_kernel::fs_watch::WatchEventKind::Delete, &canonical, deleted_is_dir); return Ok(()); } }
     if trash && !is_fat32 && !path.starts_with("/trash/") {
         let mut target = alloc::format!("/trash/{}", name); let mut k = 1;
         while lookup(&target).is_ok() { target = alloc::format!("/trash/{}.{}", name, k); k += 1; }
         if insert(&target, node.clone(), true).is_err() { release_owner(&node); }
     } else { release_owner(&node); }
+    notify_watch(hkos_kernel::fs_watch::WatchEventKind::Delete, &canonical, deleted_is_dir);
     Ok(())
 }
 
@@ -779,6 +808,7 @@ fn open_impl(path: &str, flags: u64, uid: u32, gid: u32, check: bool, mode: u16)
             }
             // A checked create belongs to the caller (root-created records stay root's).
             let n = if check { let n = new_file_as(uid, gid); *n.mode.lock() = mode & 0o777; insert(path, n, false)? } else { create(path)? };
+            notify_watch(hkos_kernel::fs_watch::WatchEventKind::Create, &canonical, false);
             if check { return open_new(path, n, flags, uid); }
             n
         }
@@ -811,6 +841,7 @@ fn finish_open(path: &str, node: Arc<Node>, flags: u64, uid: u32) -> Result<Arc<
             }
             data.clear(); data.size_hint = 0;
             drop(data); touch(); crate::mm::page_cache::invalidate(&node);
+            notify_watch(hkos_kernel::fs_watch::WatchEventKind::Modify, &canonical, false);
         }
     }
     let pos = if flags & O_APPEND != 0 { node.size() } else { 0 };
@@ -903,6 +934,7 @@ impl OpenFile {
                 if end > d.len() { d.resize(end, 0); }
                 d[*p..end].copy_from_slice(data); *p = end; d.size_hint = d.len(); touch();
                 drop(d); self.node.set_mtime(now_ts()); crate::mm::page_cache::invalidate(&self.node);
+                notify_watch(hkos_kernel::fs_watch::WatchEventKind::Modify, &canonical, false);
                 Ok(data.len())
             }
             Kind::Dir(_) => Err(FsError::IsDir),

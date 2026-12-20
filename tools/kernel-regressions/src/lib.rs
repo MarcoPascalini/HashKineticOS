@@ -60,7 +60,10 @@ pub mod windows32 {
     pub fn thread_reaped(p:&crate::process::Process,_:u64){assert!(p.windows32.lock().is_none());}
 }
 pub mod console {pub fn bind_new_native_group(_:u64,_:u64){} pub fn release_native_foreground(_:u64){}}
-pub mod win_user {pub fn gone(_:u64){panic!("Windows GUI teardown requires a real personality")}}
+pub mod win_user {
+    pub static SHELL_REFRESH: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+    pub fn gone(_:u64){panic!("Windows GUI teardown requires a real personality")}
+}
 #[path="../../../kernel/src/events.rs"] pub mod events;
 pub mod audit {pub fn log(_:&str){}}
 pub mod tcp {pub fn release_owner(_:u64){}}
