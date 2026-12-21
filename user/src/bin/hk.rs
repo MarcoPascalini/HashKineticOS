@@ -161,7 +161,19 @@ struct Lock;
 impl Drop for Lock { fn drop(&mut self) { let _ = unlink_permanent(&format!("{}/install-payload", LOCK)); let _ = unlink_permanent(LOCK); } }
 fn locked(f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     need_root()?;
-    mkdir(LOCK).map_err(|e| format!("cannot acquire package lock ({}); another hk operation may be running", errname(e)))?;
+    // Background device discovery may be publishing a signed package.
+    // Wait only on contention. Never remove another process's lock.
+    let mut retries = 50;
+    loop {
+        match mkdir(LOCK) {
+            Ok(_) => break,
+            Err(-17) if retries > 0 => {
+                retries -= 1;
+                sleep_ms(100);
+            }
+            Err(e) => return Err(format!("cannot acquire package lock ({}); another hk operation may be running", errname(e))),
+        }
+    }
     let _guard = Lock;
     match sync() { Ok(_) => {}, Err(-19) => println!("Live RAM mode: changes will be lost on reboot."), Err(e) => return Err(format!("storage preflight: {} (errno {})", errname(e), e)), }
     f()

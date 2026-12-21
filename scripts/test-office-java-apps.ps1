@@ -350,6 +350,19 @@ foreach ($sec in $sections) {
 }
 Write-Host "Full serial log: $log"
 if (!$Diagnostic) {
+    # A returned shell prompt and a completed batch can include failed launches.
+    foreach ($suite in @('libreoffice','openoffice')) {
+        if (!(Want-Suite $suite)) {continue}
+        $probe=$sections | Where-Object {$_.Groups[1].Value.Trim() -eq "$suite/soffice.exe"} | Select-Object -First 1
+        if (!$probe) {throw "Missing $suite launcher test. See $log"}
+        $body=$probe.Groups[2].Value
+        if ($body -match 'HKOS_(USER_FAULT|WIN_UNIMPLEMENTED|WIN_EXEC_REFUSED|WIN_DEPENDENCY_REFUSED)|not an executable|command not found' -or
+            $body -notmatch 'HKOS_PROCESS_EXIT pid=\d+ name=soffice\.exe code=0\s' -or
+            $body -notmatch '(?im)^(?:Apache )?(?:LibreOffice|OpenOffice)\s+\d+\.') {
+            throw "$suite did not report a version and exit cleanly. See $log"
+        }
+    }
+
     if ($logText -notmatch 'HKOS_FOREIGN_MOUNTED disk=1 partition=1 fs=FAT32') { throw "Office+Java FAT32 disk did not mount as FAT32. See $log" }
     if ($logText -notmatch 'HKOS_OFFICE_JAVA_SUITE_END') { throw "Suite did not reach HKOS_OFFICE_JAVA_SUITE_END. See $log" }
     if ($logText -match 'HKOS_PANIC|HKOS_KERNEL_FAULT') { throw "Guest panicked. See $log" }

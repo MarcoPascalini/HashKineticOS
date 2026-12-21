@@ -29,6 +29,7 @@ impl Session {
         self.bitmaps.insert(
             id,
             Win {
+                properties: Default::default(),
                 hwnd: id,
                 class: String::new(),
                 title: String::new(),

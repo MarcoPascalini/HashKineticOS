@@ -486,7 +486,9 @@ pub fn on_trap_exit(frame: &mut TrapFrame) {
 
 /// Terminate the current thread.
 pub fn exit_current(code: i64) -> ! {
-    let (tid, pid) = { let i = cpu_index(); let s = SCHED.lock(); let c = s.current[i]; (c, s.tasks.get(&c).map(|t| t.pid).unwrap_or(0)) };
+    // Pin the current CPU before reading its task ID. A preemption between
+    // cpu_index() and lock acquisition could mark a different task dead.
+    let (tid, pid) = { let s = SCHED.lock(); let i = cpu_index(); let c = s.current[i]; (c, s.tasks.get(&c).map(|t| t.pid).unwrap_or(0)) };
     if pid != 0 { crate::process::thread_exited(pid, tid, code); }
     cpu::disable_interrupts();
     {

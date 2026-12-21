@@ -154,7 +154,7 @@
         "HK-18-01",
         "HK-24-01"
       ],
-      "status": "implemented_unit_tested",
+      "status": "partial_verified",
       "source": null,
       "group": "Engineering",
       "paths": [
@@ -168,7 +168,9 @@
       "wave": "Wave B",
       "suggested_owner": "drivers-pnp",
       "commit": "8ce33c8",
-      "notes": "Deterministic driver ranking table & tie-breaking in pure/hw_drivers.rs (863/863 unit tests + 7/7 QEMU PASS)."
+      "notes": "Deterministic driver ranking table & tie-breaking in pure/hw_drivers.rs (863/863 unit tests + 7/7 QEMU PASS).",
+      "automatic_matching_evidence": "docs/hkos-ui/reports/driver-auto/summary.json",
+      "automatic_matching_note": "Automatic local signed catalog lookup and persistent staging verified in QEMU. HTTPS and hardware activation remain unverified."
     },
     {
       "id": "HK-18-03",
@@ -225,7 +227,9 @@
       "notes": "DeviceSetupManager transactional staging + real I/O verify before Ready & rollback in pure/hw_fallback.rs. Native integration: Built-in PCI claims, native probes and USB class setup tested. External package installation remains open.",
       "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json",
       "driver_store_evidence": "docs/hkos-ui/reports/driver-store/summary.json",
-      "driver_store_note": "VirtIO GPU and Intel HDA initialization passed. Signed external packages staged only."
+      "driver_store_note": "VirtIO GPU and Intel HDA initialization passed. Signed external packages staged only.",
+      "automatic_matching_evidence": "docs/hkos-ui/reports/driver-auto/summary.json",
+      "automatic_matching_note": "Automatic local signed catalog lookup and persistent staging verified in QEMU. HTTPS and hardware activation remain unverified."
     },
     {
       "id": "HK-18-05",
@@ -252,6 +256,8 @@
       "suggested_owner": "drivers-pnp",
       "commit": "51c70bf",
       "notes": "DeviceSetupManager hotplug/unplug mid-install recovery & suspend/resume quiesce in pure/hw_fallback.rs. Native integration: Live USB mouse unplug and replug with same identity and generation 1 to 3 verified.",
+      "hub_evidence": "docs/hkos-ui/reports/pnp-hub/summary.json",
+      "hub_note": "100 QEMU reconnects with identical mice on one hub. Stable identity, generations 1 through 201. Physical devices, DMA reclamation and concurrent storage removal remain open.",
       "native_evidence": "docs/hkos-ui/reports/native-pnp/summary.json",
       "driver_store_evidence": "docs/hkos-ui/reports/driver-store/summary.json",
       "driver_store_note": "USB Bluetooth tracks host and slot retirement. Controller transport and real pairing unverified."
@@ -368,7 +374,9 @@
       "commit": "7791be7",
       "notes": "OnlineDriverUpdateManager opt-in signed metadata refresh, downgrade/expiry checks, resumable downloads, metered controls, local admin pinning, offline fallback & rollback in pure/hw_drivers.rs (883/883 unit tests + 18/18 kernel-regressions + 9/9 test-register-qa PASS).",
       "driver_store_evidence": "docs/hkos-ui/reports/driver-store/summary.json",
-      "driver_store_note": "HTTPS input uses hk TLS and package verification. No trusted external feed tested."
+      "driver_store_note": "HTTPS input uses hk TLS and package verification. No trusted external feed tested.",
+      "automatic_matching_evidence": "docs/hkos-ui/reports/driver-auto/summary.json",
+      "automatic_matching_note": "Automatic local signed catalog lookup and persistent staging verified in QEMU. HTTPS and hardware activation remain unverified."
     },
     {
       "id": "HK-20-01",
@@ -557,6 +565,8 @@
         "HK-10-03",
         "HK-22-02"
       ],
+      "app_evidence": "docs/hkos-ui/reports/windows-apps/summary.json",
+      "guest_result": "7-Zip 26.06 CLI passed archive creation, integrity test and extraction with matching SHA-256. File Manager presented its main window. Graphical archive operations remain unverified.",
       "status": "partial_verified",
       "source": null,
       "group": "WIN qualification",
@@ -583,7 +593,9 @@
         "HK-10-03",
         "HK-22-02"
       ],
-      "status": "Not run",
+      "app_evidence": "docs/hkos-ui/reports/windows-apps/summary.json",
+      "guest_result": "Notepad++ 8.9.9.1 exited with code 3 during startup. Editing and saving remain blocked.",
+      "status": "implemented_unverified",
       "source": null,
       "group": "WIN qualification",
       "paths": [],
@@ -775,7 +787,9 @@
         "HK-10-04",
         "HK-22-02"
       ],
-      "status": "Not run",
+      "app_evidence": "docs/hkos-ui/reports/windows-apps/summary.json",
+      "guest_result": "LibreOffice failed during startup in the MSVC++ basic_ios constructor. Only launcher files were staged. VLC was not tested in this run.",
+      "status": "implemented_unverified",
       "source": null,
       "group": "WIN qualification",
       "paths": [],

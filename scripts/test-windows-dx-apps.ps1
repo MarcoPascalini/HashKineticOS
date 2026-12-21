@@ -69,6 +69,9 @@ Add-DiskItem 'SAMPLE  TXT' (Join-Path $script:Root 'tools\SumSquares.cs')
 Add-DiskItem '7Z      EXE' (Join-Path $FixturesDir '7zip\7z.exe')
 Add-DiskItem '7Z      DLL' (Join-Path $FixturesDir '7zip\7z.dll')
 Add-DiskItem '7ZFM    EXE' (Join-Path $FixturesDir '7zip\7zFM.exe')
+Add-DiskItem 'STYLERS XML' (Join-Path $FixturesDir 'notepadpp\stylers.model.xml')
+Add-DiskItem 'LANGS   XML' (Join-Path $FixturesDir 'notepadpp\langs.model.xml')
+Add-DiskItem 'LOCAL   XML' (Join-Path $FixturesDir 'notepadpp\doLocalConf.xml')
 Add-DiskItem 'NPP     EXE' (Join-Path $FixturesDir 'notepadpp\notepad++.exe')
 Add-DiskItem 'KEEPASS EXE' (Join-Path $FixturesDir 'keepass\KeePass.exe')
 Add-DiskItem 'SUIKA3  EXE' (Join-Path $FixturesDir 'suika3\suika3-win64.exe')
@@ -196,6 +199,7 @@ if (Want-Suite '7z') {
 if (Want-Suite '7zfm') {
     $cmds += @(
         'echo === RUN 7zFM.exe ===',
+        'cp /mnt/disk1p1/7Z.DLL /tmp/apps/7z.dll',
         'cp /mnt/disk1p1/7ZFM.EXE /tmp/apps/7zFM.exe',
         'chmod 755 /tmp/apps/7zFM.exe',
         '/tmp/apps/7zFM.exe &',
@@ -206,8 +210,11 @@ if (Want-Suite 'npp') {
     $cmds += @(
         'echo === RUN notepad++.exe ===',
         'cp /mnt/disk1p1/NPP.EXE /tmp/apps/notepad++.exe',
+        'cp /mnt/disk1p1/STYLERS.XML /tmp/apps/stylers.xml',
+        'cp /mnt/disk1p1/LANGS.XML /tmp/apps/langs.xml',
+        'cp /mnt/disk1p1/LOCAL.XML /tmp/apps/doLocalConf.xml',
         'chmod 755 /tmp/apps/notepad++.exe',
-        '/tmp/apps/notepad++.exe --help &',
+        '/tmp/apps/notepad++.exe -multiInst -nosession /tmp/apps/sample.txt &',
         'echo === END notepad++.exe ==='
     )
 }
@@ -404,7 +411,16 @@ try {
         if ($sent -lt $cmds.Count -and $completed) {
             # Give background GUI apps up to 6s to present before advancing to the next section.
             $prevCmd = if ($sent -gt 0) { $cmds[$sent - 1] } else { '' }
-            if ($prevCmd.EndsWith('&') -and ((Get-Date) - $cmdSentAt).TotalSeconds -lt 6) {
+            $waitSeconds = 6
+            if ($prevCmd -match '^/tmp/apps/(7zFM|notepad\+\+)\.exe .*&$') {
+                $waitSeconds = 45
+                $segment = $out.Substring($promptOffset)
+                if ($segment -match 'HKOS_WIN_EXEC pid=(\d+) ') {
+                    $appPid = $Matches[1]
+                    if ($segment -match "HKOS_(PROCESS_EXIT|WIN_PRESENT|USER_FAULT) pid=$appPid ") { $waitSeconds = 6 }
+                }
+            }
+            if ($prevCmd.EndsWith('&') -and ((Get-Date) - $cmdSentAt).TotalSeconds -lt $waitSeconds) {
                 Start-Sleep -Milliseconds 300
                 continue
             }
@@ -470,8 +486,29 @@ if (!$Diagnostic) {
         if ($logText -notmatch 'name=SumSquares\.exe code=0') { throw "SumSquares.exe did not exit 0. See $log" }
         if ($logText -notmatch 'name=ByteScan\.exe code=0') { throw "ByteScan.exe did not exit 0. See $log" }
     }
+    if (Want-Suite '7z') {
+        $expected=(Get-FileHash -LiteralPath (Join-Path $script:Root 'tools/SumSquares.cs') -Algorithm SHA256).Hash
+        if ([regex]::Matches($logText,'(?m)^HKOS_PROCESS_EXIT pid=\d+ name=7z\.exe code=0\s*$').Count -ne 4 -or
+            [regex]::Matches($logText,"(?i)$expected").Count -lt 2) {
+            throw "7-Zip failed to list, create, test or round-trip the sample file. See $log"
+        }
+    }
+    if (Want-Suite '7zfm') {
+        if ($logText -notmatch 'HKOS_WIN_EXEC pid=(\d+) path=/tmp/apps/7zFM\.exe ') { throw '7-Zip File Manager did not start' }
+        $fmPid = $Matches[1]
+        if ($logText -notmatch "HKOS_WIN_PRESENT pid=$fmPid " -or
+            $logText -match "HKOS_(WIN_UNIMPLEMENTED|USER_FAULT) pid=$fmPid |HKOS_PROCESS_EXIT pid=$fmPid .* code=(?!0\b)") {
+            throw "7-Zip File Manager failed to present or terminated abnormally. See $log"
+        }
+    }
     if (Want-Suite 'npp') {
-        if ($logText -notmatch 'HKOS_WIN_PRESENT pid=\d+ hwnd=0x') { throw "notepad++.exe did not present a Win32 GUI window. See $log" }
+        if ($logText -notmatch 'HKOS_WIN_EXEC pid=(\d+) path=/tmp/apps/notepad\+\+\.exe ') {throw 'Notepad++ did not start'}
+        $editorPid=$Matches[1]
+        if ($logText -notmatch "HKOS_WIN_WINDOW pid=$editorPid .*title=.*sample\.txt" -or
+            $logText -notmatch "HKOS_WIN_PRESENT pid=$editorPid " -or
+            $logText -match "HKOS_(WIN_UNIMPLEMENTED|USER_FAULT) pid=$editorPid ") {
+            throw "Notepad++ did not present the sample document. See $log"
+        }
     }
     if (Want-Suite 'suika3') {
         if ($logText -notmatch 'Cannot open file "main\.ray"') { throw "suika3-win64.exe did not reach engine startup. See $log" }

@@ -186,3 +186,103 @@ mod tests {
         assert_eq!(f("%hhd %I32d %td %.*d", &[0xFF, 0x1_0000_0007, (-5i64) as u64, (-2i64) as u64, 42]), "-1 7 -5 42");
     }
 }
+
+/// Round a binary32 value toward +infinity without using the kernel FPU.
+/// Preserve signed zeros, infinities and the payload of quiet NaNs.
+pub fn ceilf_bits(bits:u32)->u32 {
+    let magnitude=bits & 0x7fff_ffff;
+    let exponent=magnitude>>23;
+    if magnitude==0 || exponent>=150 {
+        return if magnitude>0x7f80_0000 {bits|0x0040_0000} else {bits};
+    }
+    if exponent<127 {return if bits>>31==0 {0x3f80_0000} else {0x8000_0000};}
+    let unit=1u32<<(150-exponent);
+    if bits&(unit-1)==0 {return bits;}
+    (bits+if bits>>31==0 {unit} else {0}) & !(unit-1)
+}
+
+#[test]
+fn ceilf_matches_native_rounding() {
+    for exponent in 0..255 {
+        for fraction in [0,1,0x123456,0x400000,0x7fffff] {
+            for sign in [0,0x80000000] {
+                let v=sign|(exponent<<23)|fraction;
+                assert_eq!(ceilf_bits(v),f32::from_bits(v).ceil().to_bits());
+            }
+        }
+    }
+    assert_eq!(ceilf_bits(0xff800000),0xff800000);
+    assert_eq!(ceilf_bits(0x7f800001),0x7fc00001);
+}
+
+/// Windows date and time pattern fields for the en-US desktop locale.
+pub fn calendar_format(fields:[u16;8], date:bool, flags:u32, custom:Option<&str>)->Option<String>{
+    use core::fmt::Write;
+    let [year,month,_,day,hour,minute,second,_]=fields;
+    let weekdays=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+    let months=["January","February","March","April","May","June","July","August","September","October","November","December"];
+    let mut weekday=0;
+    if date {
+        if year<1601 || year>9999 || month>12 || day>31 {return None;}
+        let y=if year<1970 {year+400} else {year};
+        weekday=((crate::civil_time::unix_seconds(y,month as u8,day as u8,0,0,0)?/86400+4)%7) as usize;
+    } else if hour>23 || minute>59 || second>59 {return None;}
+    let default;
+    let pattern=if let Some(pattern)=custom {
+        if flags!=0 {return None;}
+        pattern
+    } else if date {
+        match flags {0|1=>"M/d/yyyy",2=>"dddd, MMMM d, yyyy",8=>"MMMM yyyy",_=>return None}
+    } else {
+        if flags & !15 != 0 {return None;}
+        let mut time=String::from(if flags&8!=0 {"H"} else {"h"});
+        if flags&1==0 {time.push_str(":mm");if flags&2==0 {time.push_str(":ss");}}
+        if flags&4==0 {time.push_str(" tt");}
+        default=time;
+        &default
+    };
+    let mut chars=pattern.chars().peekable();
+    let mut literal=false;
+    let mut out=String::new();
+    while let Some(c)=chars.next(){
+        if c=='\'' {
+            if chars.peek()==Some(&c){chars.next();out.push(c);}else{literal=!literal;}
+            continue;
+        }
+        if literal {out.push(c);continue;}
+        let mut n=1usize;
+        while chars.peek()==Some(&c){chars.next();n+=1;}
+        match (date,c){
+            (true,'d'|'M') if n>=3=>{
+                let word=if c=='d'{weekdays[weekday]}else{months[month as usize-1]};
+                out.push_str(if n==3 {&word[..3]} else {word});
+            }
+            (true,'y')=>{
+                let y=if n<=2 {year%100}else{year};
+                write!(out,"{:0width$}",y,width=n.min(4)).ok()?;
+            }
+            (false,'t')=>{
+                out.push(if hour<12 {'A'}else{'P'});
+                if n>1 {out.push('M');}
+            }
+            (true,'d'|'M')|(false,'H'|'h'|'m'|'s')=>{
+                let number=match c {'d'=>day,'M'=>month,'H'=>hour,'h'=>(hour+11)%12+1,'m'=>minute,_=>second};
+                write!(out,"{:0width$}",number,width=n.min(2)).ok()?;
+            }
+            _=>for _ in 0..n {out.push(c);}
+        }
+    }
+    Some(out)
+}
+
+#[test]
+fn calendar_patterns_and_leap_dates(){
+    let mut d=[2024,2,0,29,0,3,7,0];
+    assert_eq!(calendar_format(d,true,2,None).as_deref(),Some("Thursday, February 29, 2024"));
+    assert_eq!(calendar_format(d,true,0,Some("yyyy'-'MM'-'dd")).as_deref(),Some("2024-02-29"));
+    assert_eq!(calendar_format(d,false,0,None).as_deref(),Some("12:03:07 AM"));
+    d[4]=13;
+    assert_eq!(calendar_format(d,false,14,None).as_deref(),Some("13:03"));
+    d[0]=2023;
+    assert_eq!(calendar_format(d,true,0,None),None);
+}

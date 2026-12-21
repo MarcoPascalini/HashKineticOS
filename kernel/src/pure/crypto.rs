@@ -18,6 +18,13 @@ pub fn zeroize_bytes(buf: &mut [u8]) {
     core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
 }
 
+#[derive(Clone)]
+pub struct Sha256Stream(sha2::Sha256);
+impl Sha256Stream {
+    pub fn new() -> Self { Self(sha2::Sha256::new()) }
+    pub fn update(&mut self, data: &[u8]) { self.0.update(data); }
+    pub fn finish(self) -> [u8;32] { self.0.finalize().into() }
+}
 pub fn sha256(d: &[u8]) -> [u8; 32] { sha2::Sha256::digest(d).into() }
 pub fn hmac_sha256(key: &[u8], d: &[u8]) -> [u8; 32] {
     let mut m = <hmac::Hmac<sha2::Sha256> as Mac>::new_from_slice(key).expect("any key length"); m.update(d); m.finalize().into_bytes().into()
@@ -163,6 +170,10 @@ fn hx(s: &str) -> alloc::vec::Vec<u8> { (0..s.len()).step_by(2).map(|i| u8::from
 
 /// Known-answer self tests. Returns the name of the first failing test.
 pub fn self_test() -> Result<(), &'static str> {
+    let mut stream = Sha256Stream::new();
+    stream.update(b"a");
+    stream.update(b"bc");
+    if stream.finish() != sha256(b"abc") { return Err("SHA-256 stream"); }
     // RFC 8032 section 7.1 TEST 1 (empty message).
     { let pk = hex32("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
       let mut sig = [0u8; 64]; sig[..32].copy_from_slice(&hex32("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155")); sig[32..].copy_from_slice(&hex32("5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"));

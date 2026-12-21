@@ -1,0 +1,60 @@
+{
+  "receipt": {
+    "sourceSha256": "50b9763b2f7a3749a6fd957555db38f6b5e9aabf43407e200d5f7d270a878c8d",
+    "profile": "release",
+    "id": "b1175c9b588a649be4933b56fca5cfb3",
+    "kernelSha256": "9C25A9548FD54F9DF364E4DA997A0447AB768B639310A8EDF6504A70C3056A12",
+    "kernelFeatures": "",
+    "loaderFeatures": ""
+  },
+  "evidence": {
+    "auto4": [
+      "HKOS_PNP_READY driver=intel-hda generation=1 id=PCI\\SEG0000\\00:04.0#VID_8086&PID_2668&REV_01",
+      "HKOS_PNP_READY driver=virtio-gpu generation=1 id=PCI\\SEG0000\\00:03.0#VID_1AF4&PID_1050&REV_01",
+      "HKOS_PNP_READY driver=nvme generation=1 id=PCI\\SEG0000\\00:02.0#VID_1B36&PID_0010&REV_02",
+      "HKOS_PNP_READY driver=ahci generation=1 id=PCI\\SEG0000\\00:1F.2#VID_8086&PID_2922&REV_02",
+      "HKOS_PERSIST_MOUNTED disk=0 fs=HKFS2 restored=0 free_blocks=31744",
+      "/home/user> [hk:3] HKOS_DRIVER_AUTO pci:8086:2930:0c05 smbtest.ko staged active=no"
+    ],
+    "auto2-install": [
+      "HKOS_PNP_READY driver=intel-hda generation=1 id=PCI\\SEG0000\\00:04.0#VID_8086&PID_2668&REV_01",
+      "HKOS_PNP_READY driver=virtio-gpu generation=1 id=PCI\\SEG0000\\00:03.0#VID_1AF4&PID_1050&REV_01",
+      "HKOS_PNP_READY driver=nvme generation=1 id=PCI\\SEG0000\\00:02.0#VID_1B36&PID_0010&REV_02",
+      "HKOS_PNP_READY driver=ahci generation=1 id=PCI\\SEG0000\\00:1F.2#VID_8086&PID_2922&REV_02",
+      "HKOS_PERSIST_MOUNTED disk=0 fs=HKFS2 restored=0 free_blocks=31744",
+      "[hk:3] driver pci:8086:2930:0c05: cannot acquire package lock (already exists); another hk operation may be running",
+      "[hk:3] HKOS_DRIVER_SCAN one or more driver packages unavailable",
+      "HKOS_DRIVER_STAGED sample.sys version=1 bytes=2048 rollback=false active=no",
+      "HKOS_DRIVER_STAGED sample.sys version=2 bytes=2048 rollback=false active=no",
+      "HKOS_DRIVER_STAGED sample.ko version=1 bytes=1008 rollback=false active=no",
+      "hk: driver signature rejected",
+      "HKOS_DRIVER_STAGED sample.sys version=1 bytes=2048 rollback=true active=no",
+      "hk: driver downgrade or replay",
+      "/home/user> [hk:3] HKOS_DRIVER_AUTO pci:8086:2930:0c05 smbtest.ko staged active=no"
+    ],
+    "auto2-reboot": [
+      "HKOS_PNP_READY driver=nvme generation=1 id=PCI\\SEG0000\\00:02.0#VID_1B36&PID_0010&REV_02",
+      "HKOS_PNP_READY driver=ahci generation=1 id=PCI\\SEG0000\\00:1F.2#VID_8086&PID_2922&REV_02",
+      "HKOS_PERSIST_MOUNTED disk=0 fs=HKFS2 restored=14 free_blocks=21137",
+      "[hk:3] HKOS_DRIVER_SCAN index.hki: no such file or directory",
+      "HKOS_DRIVER_STAGED smbtest.ko version=1 bytes=1008 rollback=false active=no",
+      "HKOS_DRIVER_STAGED sample.sys version=1 bytes=2048 rollback=true active=no",
+      "HKOS_DRIVER_STAGED sample.ko version=1 bytes=1008 rollback=false active=no"
+    ]
+  },
+  "host": [
+    "test driver_pkg::tests::malformed_images ... ok",
+    "test hkpkg::tests::universal_app_driver_game_lifecycle_update_and_rollback ... ok",
+    "test driver_pkg::tests::archive_integrity ... ok",
+    "test driver_pkg::tests::durable_selection ... ok",
+    "test driver_catalog::tests::signed_and_unambiguous ... ok",
+    "",
+    "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 103 filtered out; finished in 0.59s",
+    ""
+  ],
+  "limits": [
+    "First four-vCPU run stalled with concurrent interactive commands. Separate automatic four-vCPU run passed. Cause of initial watchdog stall unresolved.",
+    "Local signed fixture catalog only. HTTPS delivery unverified. No production repository provisioned.",
+    "Signed storage only. External kernel driver execution and device I/O remain open."
+  ]
+}

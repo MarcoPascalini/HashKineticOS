@@ -88,6 +88,7 @@ pub struct Dc { pub hwnd: u64, pub text: u32, pub bk: u32, pub opaque: bool, pub
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Win {
+    pub properties: BTreeMap<String,u64>,
     pub hwnd: u64, pub class: String, pub title: String, pub style: u32, pub ex_style: u32, pub parent: u64,
     pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub wndproc: u64, pub visible: bool, pub invalid: bool, pub erase: bool,
     pub user_data: u64, pub id: u64, pub surface: Vec<u32>, pub generation: u64, pub background: u64,
@@ -213,7 +214,7 @@ impl Session {
         let hwnd = self.next_hwnd; self.next_hwnd += 2;
         let bg = if c.background != 0 { c.background } else { 0 };
         let fill = self.brush_color(bg).unwrap_or(0xFFFFFF);
-        self.wins.insert(hwnd, Win { hwnd, class: c.name.clone(), title: title.into(), style, ex_style, parent, x, y, w, h, wndproc: c.wndproc,
+        self.wins.insert(hwnd, Win { properties: BTreeMap::new(), hwnd, class: c.name.clone(), title: title.into(), style, ex_style, parent, x, y, w, h, wndproc: c.wndproc,
             visible: style & WS_VISIBLE != 0, invalid: true, erase: true, user_data: 0, id, surface: vec![fill; (w * h) as usize], generation: 1, background: bg });
         self.record_damage(hwnd, (0, 0, w, h));
         self.window_dpi.insert(hwnd, self.system_dpi);

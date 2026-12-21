@@ -50,7 +50,9 @@ fn fmt_of(p: &Process, ptr: u64, wide: bool) -> Result<Vec<u8>, i64> { Ok(if wid
 
 fn iob(p: &Process) -> Result<u64, i64> {
     let cur = with(p, |s| s.crt.iob); if cur != 0 { return Ok(cur); }
-    let a = heap_alloc(p, FILE_SIZE * 3, true)?; with(p, |s| { s.crt.iob = a; for i in 0..3 { s.crt.files.insert(a + i * FILE_SIZE, i); } }); Ok(a)
+    // Imported _iob and the accessor APIs refer to the same three streams.
+    let a = with(p, |s| s.crt_data + 0x100);
+    with(p, |s| { s.crt.iob = a; for i in 0..3 { s.crt.files.insert(a + i * FILE_SIZE, i); } }); Ok(a)
 }
 fn fd_of(p: &Process, file: u64) -> Option<u64> { let _ = iob(p); with(p, |s| s.crt.files.get(&file).copied()) }
 fn write_stream(p: &Process, file: u64, data: &[u8]) -> Result<u64, i64> {
@@ -125,10 +127,70 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "memchr" => { let n = a[2].min(1 << 24); let b = copy_in(p, a[0], n)?; Ok(b.iter().position(|&c| c == a[1] as u8).map(|i| a[0] + i as u64).unwrap_or(0)) }
         "strlen" => Ok(cstr_bytes(p, a[0], 1 << 24)?.len() as u64),
         "strnlen" => Ok(cstr_bytes(p, a[0], a[1].min(1 << 24) as usize)?.len() as u64),
+        // The default CRT locale is C. Its locale-name slots are null.
+        "___lc_locale_name_func" => Ok(with(p,|s|s.crt_data+0x800)),
+        "___lc_codepage_func" => Ok(0),
+        "___mb_cur_max_func" => Ok(1),
+        "__pctype_func" => Ok(with(p,|s|s.crt_data+0x400)),
+        "ceilf" => Ok(win_fmt::ceilf_bits(a[1] as u32) as u64),
+        "_wsplitpath" | "_splitpath" => {
+            let wd=name=="_wsplitpath";
+            if a[0]==0 {set_errno(p,22);return Ok(0);}
+            let path=cstr(p,a[0],wd)?;
+            let split=if path.as_bytes().get(1)==Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic(){2}else{0};
+            let (drive,tail)=path.split_at(split);
+            let (dir,file)=tail.split_at(tail.rfind(['\\','/']).map_or(0,|i|i+1));
+            let (stem,ext)=file.split_at(file.rfind('.').unwrap_or(file.len()));
+            for (dest,value,cap) in [(a[1],drive,3),(a[2],dir,256),(a[3],stem,256),(arg(p,f,4)?,ext,256)] {
+                if dest!=0 && w::put_str(p,dest,cap,value,wd)?.is_err(){set_errno(p,34);return Ok(0);}
+            }
+            Ok(0)
+        }
+        "_wmakepath" | "_makepath" => {
+            let wd=name=="_wmakepath";
+            if a[0]==0 {set_errno(p,22);return Ok(0);}
+            let part=|ptr|if ptr==0 {Ok(String::new())}else{cstr(p,ptr,wd)};
+            let mut out=String::new();
+            if let Some(letter)=part(a[1])?.chars().next(){out.push(letter);out.push(':');}
+            let dir=part(a[2])?;
+            out.push_str(&dir);
+            if !dir.is_empty() && !dir.ends_with(['\\','/']) {out.push('\\');}
+            out.push_str(&part(a[3])?);
+            let ext=part(arg(p,f,4)?)?;
+            if !ext.is_empty() && !ext.starts_with('.') {out.push('.');}
+            out.push_str(&ext);
+            if w::put_str(p,a[0],260,&out,wd)?.is_err(){set_errno(p,34);}
+            Ok(0)
+        }
+        "wcsnlen" => {
+            if a[1]==0 {return Ok(0);}
+            Ok(read_units(p,a[0],true,a[1].min(1<<23) as usize)?.len() as u64)
+        }
         "wcslen" => Ok(read_units(p, a[0], true, 1 << 23)?.len() as u64),
         "strcpy" | "strcat" | "wcscpy" | "wcscat" => {
             let wd = name.starts_with("wcs"); let src = read_units(p, a[1], wd, 1 << 22)?; let dst = if name.ends_with("cat") { a[0] + read_units(p, a[0], wd, 1 << 22)?.len() as u64 * if wd { 2 } else { 1 } } else { a[0] };
             let mut b: Vec<u8> = if wd { src.iter().flat_map(|u| u.to_le_bytes()).collect() } else { src.iter().map(|&u| u as u8).collect() }; b.extend_from_slice(if wd { &[0, 0] } else { &[0] }); copy_out(p, dst, &b)?; Ok(a[0]) }
+        "wcsncpy" => {
+            if a[2] == 0 { return Ok(a[0]); }
+            if a[2] > 1 << 23 { return Err(-22); }
+            let n = a[2] as usize;
+            let src = read_units(p, a[1], true, n)?;
+            let mut out = vec![0u8; n*2];
+            for (dest,unit) in out.chunks_exact_mut(2).zip(src) {
+                dest.copy_from_slice(&unit.to_le_bytes());
+            }
+            copy_out(p,a[0],&out)?;
+            Ok(a[0])
+        }
+        "strcpy_s" => {
+            if a[0]==0 || a[1]==0 || a[1]>1<<24 {set_errno(p,22);return Ok(22);}
+            if a[2]==0 {copy_out(p,a[0],&[0])?;set_errno(p,22);return Ok(22);}
+            let mut bytes=cstr_bytes(p,a[2],a[1] as usize)?;
+            if bytes.len() as u64>=a[1] {copy_out(p,a[0],&[0])?;set_errno(p,34);return Ok(34);}
+            bytes.push(0);
+            copy_out(p,a[0],&bytes)?;
+            Ok(0)
+        }
         "strncpy" => { let n = a[2].min(1 << 24) as usize; let mut s = cstr_bytes(p, a[1], n)?; s.resize(n, 0); copy_out(p, a[0], &s)?; Ok(a[0]) }
         "strncat" => { let d = cstr_bytes(p, a[0], 1 << 22)?.len() as u64; let mut s = cstr_bytes(p, a[1], a[2].min(1 << 22) as usize)?; s.push(0); copy_out(p, a[0] + d, &s)?; Ok(a[0]) }
         "strcmp" | "strncmp" | "_stricmp" | "_strnicmp" | "stricmp" | "_strcmpi" | "wcscmp" | "wcsncmp" | "_wcsicmp" | "_wcsnicmp" => {
@@ -202,7 +264,7 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             if buf == 0 && cap == 0 && count == 0 { return Ok(0); }
             let fmt = arg(p, f, 4)?; let locale = arg(p, f, 5)?; let args = arg(p, f, 6)?;
             if buf == 0 || cap == 0 { set_errno(p, 22); return Ok(u64::MAX); }
-            if fmt == 0 || opts != 0 || locale != 0 { copy_out(p, buf, &[0, 0])?; set_errno(p, 22); return Ok(u64::MAX); }
+            if fmt == 0 || opts & !0x24 != 0 || locale != 0 { copy_out(p, buf, &[0, 0])?; set_errno(p, 22); return Ok(u64::MAX); }
             let fm = fmt_of(p, fmt, true)?;
             if !win_fmt::supported_secure_wide_format(&fm) { copy_out(p, buf, &[0, 0])?; set_errno(p, 22); return Ok(u64::MAX); }
             let mut reader = CheckedWideArgs { p, ptr: args, failed: false };
@@ -321,17 +383,47 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             if dst != 0 { copy_out(p, dst, &raw)?; }
             Ok(dst)
         }
-        "__dllonexit" => {
-            with(p, |s| if s.crt.atexit.len() < 256 && a[0] != 0 { s.crt.atexit.push(a[0]); });
-            Ok(a[0])
+        "__dllonexit" | "_register_onexit_function" => {
+            // The DLL owns its begin/end pointers and drains this array at detach.
+            // Process atexit must never call into an already unmapped module.
+            let table = name == "_register_onexit_function";
+            let failure = if table { u64::MAX } else { 0 };
+            let (cb,first,last) = if table { (a[1],a[0],a[0].saturating_add(8)) }
+                else { (a[0],a[1],a[2]) };
+            if cb == 0 || first == 0 || last == 0 { return Ok(failure); }
+            let start = get64(p,first)?;
+            let end = get64(p,last)?;
+            let Some(len) = end.checked_sub(start) else { return Ok(failure) };
+            if len % 8 != 0 || len >= 32768 || (start == 0 && len != 0) { return Ok(failure); }
+            if start != 0 && !with(p, |s| s.heap_live.get(&start).is_some_and(|&n| n >= len)) { return Ok(failure); }
+            let base = w::heap_realloc(p,start,len+8,false)?;
+            if base == 0 { return Ok(failure); }
+            put64(p,base+len,cb)?;
+            put64(p,first,base)?;
+            put64(p,last,base+len+8)?;
+            if table { put64(p,first+16,base+len+8)?; }
+            Ok(if table { 0 } else { cb })
         }
         "_initialize_onexit_table" => {
-            if a[0] != 0 { copy_out(p, a[0], &[0u8; 24])?; }
+            if a[0] == 0 { return Ok(u64::MAX); }
+            copy_out(p,a[0],&[0;24])?;
             Ok(0)
         }
-        "_register_onexit_function" => {
-            with(p, |s| if s.crt.atexit.len() < 256 && a[1] != 0 { s.crt.atexit.push(a[1]); });
-            Ok(0)
+        "_execute_onexit_table" => {
+            let start = get64(p,a[0])?;
+            let end = get64(p,a[0]+8)?;
+            let Some(len) = end.checked_sub(start) else { return Ok(u64::MAX) };
+            if len%8 != 0 || len > 32768 || (start != 0 && !with(p,|s|s.heap_live.get(&start).is_some_and(|&n|n>=len))) {
+                return Ok(u64::MAX);
+            }
+            let mut steps = VecDeque::new();
+            for i in (0..len/8).rev() {
+                let cb = get64(p,start+i*8)?;
+                if cb != 0 { steps.push_back((cb,[0;4])); }
+            }
+            copy_out(p,a[0],&[0;24])?;
+            if start != 0 { heap_free(p,start); }
+            w::run(p,f,Cont::new(f,steps,Finish::Value(0)))
         }
         "_register_thread_local_exe_atexit_callback" => Ok(0),
         "_get_wide_winmain_command_line" => Ok(with(p, |s| s.cmd_w)),

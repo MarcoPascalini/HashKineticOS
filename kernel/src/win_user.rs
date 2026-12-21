@@ -858,7 +858,10 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             b[32..36].copy_from_slice(&hh.to_le_bytes()); b[36..40].copy_from_slice(&ww.to_le_bytes()); b[40..44].copy_from_slice(&yy.to_le_bytes()); b[44..48].copy_from_slice(&xx.to_le_bytes());
             b[48..52].copy_from_slice(&style.to_le_bytes()); b[56..64].copy_from_slice(&a[2].to_le_bytes()); b[64..72].copy_from_slice(&a[1].to_le_bytes()); b[72..76].copy_from_slice(&ex.to_le_bytes());
             copy_out(p, cs, &b)?;
-            w::run(p, f, Cont::new(f, VecDeque::from([(proc_, [h, g::WM_CREATE as u64, 0, cs])]), Finish::Create(h)))
+            w::run(p, f, Cont::new(f, VecDeque::from([
+                (proc_, [h, g::WM_NCCREATE as u64, 0, cs]),
+                (proc_, [h, g::WM_CREATE as u64, 0, cs]),
+            ]), Finish::Create(h,cs)))
         }
         "DestroyWindow" => destroy(p, f, a[0]),
         "ShowWindow" => {
@@ -1071,6 +1074,7 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "SetCursor" | "DestroyCursor" | "DestroyIcon" => Ok(0),
         "ShowCursor" => Ok(1),
         "GetSystemMetrics" => { let (sw, sh) = crate::ui::fb::size().unwrap_or((1024, 768)); Ok(match a[0] { 0 | 16 => sw as u64, 1 => sh as u64, 17 => (sh as u64).saturating_sub(48), 4 => 34, 5 | 6 | 32 | 33 => 1, 11 | 12 => 32, 49 | 50 => 16, _ => 0 }) }
+        "GetCaretBlinkTime" => Ok(500), // matches the HKOS desktop caret period
         "GetSysColor" => Ok({ let c = g::sys_color_for_theme(a[0] as u32, crate::ui::kit::active_colors()); (((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)) as u64 }),
         "GetSysColorBrush" => Ok(a[0] + 1),
         "SetWindowLongPtrA" | "SetWindowLongPtrW" | "SetWindowLongA" | "SetWindowLongW" | "GetWindowLongPtrA" | "GetWindowLongPtrW" | "GetWindowLongA" | "GetWindowLongW" => {
@@ -1083,7 +1087,67 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
                 let old = *slot; if set { *slot = v; } Some(old) });
             match r { Some(v) => Ok(v), None => fail(p, ERROR_INVALID_WINDOW_HANDLE, 0) }
         }
-        "SetPropA" | "SetPropW" => Ok(1),
+        "SetPropA" | "SetPropW" | "GetPropA" | "GetPropW" | "RemovePropA" | "RemovePropW" => {
+            if a[1]==0 {return fail(p,87,0);}
+            let key=if a[1]<65536 {format!("atom:{}",a[1])} else {
+                let key=cstr(p,a[1],wide)?;
+                if key.is_empty() || key.len()>1024 {return fail(p,87,0);}
+                format!("name:{}",key.to_lowercase())
+            };
+            let result=with(p,|s|{
+                let win=s.gui.wins.get_mut(&a[0]).ok_or(1400u32)?;
+                let props=&mut win.properties;
+                if name.starts_with("Set") {
+                    if props.len()>=1024 && !props.contains_key(&key){return Err(8);}
+                    props.insert(key,a[2]);
+                    Ok(1)
+                } else if name.starts_with("Remove") {Ok(props.remove(&key).unwrap_or(0))}
+                else {Ok(props.get(&key).copied().unwrap_or(0))}
+            });
+            match result {Ok(v)=>Ok(v),Err(e)=>fail(p,e,0)}
+        }
+        "GetDoubleClickTime" => Ok(500),
+        "GetDlgCtrlID" => match with(p,|s|s.gui.wins.get(&a[0]).map(|w|w.id as u32 as u64)) {
+            Some(id)=>Ok(id),None=>fail(p,1400,0)
+        },
+        "GetAncestor" => Ok(with(p,|s|{
+            let gui=&s.gui;
+            let mut h=a[0];
+            if !(1..=3).contains(&a[1]) {return 0;}
+            for _ in 0..=gui.wins.len() {
+                let Some(win)=gui.wins.get(&h) else {return 0};
+                if a[1]==1 {return win.parent;}
+                let next=if win.parent==0 && a[1]==3 {gui.owners.get(&h).copied().unwrap_or(0)} else {win.parent};
+                if next==0 {return h;}
+                h=next;
+            }
+            0
+        })),
+        "PtInRect" => {
+            let (l,t,r,b)=read_rect(p,a[0])?;
+            let (x,y)=(a[1] as i32,(a[1]>>32) as i32);
+            Ok((l<=x && x<r && t<=y && y<b) as u64)
+        }
+        "EqualRect" => Ok((read_rect(p,a[0])?==read_rect(p,a[1])?) as u64),
+        "OffsetRect" | "InflateRect" => {
+            let (l,t,r,b)=read_rect(p,a[0])?;
+            let (x,y)=(a[1] as i32,a[2] as i32);
+            let (dx,dy)=if name=="InflateRect" {(x.wrapping_neg(),y.wrapping_neg())} else {(x,y)};
+            write_rect(p,a[0],(l.wrapping_add(dx),t.wrapping_add(dy),r.wrapping_add(x),b.wrapping_add(y)))?;
+            Ok(1)
+        }
+        "IntersectRect" => {
+            let (l,t,r,b)=read_rect(p,a[1])?;
+            let (x,y,z,w)=read_rect(p,a[2])?;
+            let rect=(l.max(x),t.max(y),r.min(z),b.min(w));
+            let hit=rect.0<rect.2 && rect.1<rect.3;
+            write_rect(p,a[0],if hit {rect} else {(0,0,0,0)})?;
+            Ok(hit as u64)
+        }
+        "IsCharLowerW" | "IsCharAlphaW" | "IsCharAlphaNumericW" => {
+            let Some(ch)=char::from_u32(a[0] as u16 as u32) else {return Ok(0)};
+            Ok(match name {"IsCharLowerW"=>ch.is_lowercase(),"IsCharAlphaW"=>ch.is_alphabetic(),_=>ch.is_alphanumeric()} as u64)
+        }
         "IsWindow" => Ok(with(p, |s| s.gui.wins.contains_key(&a[0])) as u64),
         "IsWindowVisible" => Ok(with(p, |s| s.gui.wins.get(&a[0]).is_some_and(|x| x.visible)) as u64),
         "IsWindowEnabled" | "EnableWindow" => Ok(with(p,|s|{
@@ -1315,6 +1379,55 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
         "GetTextExtentPoint32A" | "GetTextExtentPoint32W" | "GetTextExtentPointA" | "GetTextExtentPointW" => {
             let t = str_arg(p, a[1], a[2] as u32 as i32 as i64, wide)?; let (tw, th) = with(p, |s| { let size = font_px(s, a[0]); measure(&t, size) });
             put32(p, a[3], tw as u32)?; put32(p, a[3] + 4, th as u32)?; Ok(1) }
+        "EnumFontFamiliesExW" => {
+            if a[1]==0 || a[2]==0 || arg(p,f,4)? as u32!=0 {return fail(p,87,0);}
+            let Some(size)=with(p,|s|s.gui.dcs.contains_key(&a[0]).then(||font_px(s,a[0]))) else {return fail(p,6,0)};
+            let lf=copy_in(p,a[1],92)?;
+            let units:Vec<u16>=lf[28..].chunks_exact(2).map(|s|u16::from_le_bytes([s[0],s[1]])).take_while(|&u|u!=0).collect();
+            let family=String::from_utf16_lossy(&units);
+            if !matches!(lf[23],0|1) {return Ok(1);}
+            let mut rows=Vec::new();
+            for (face,family_name,style,weight,pitch) in [
+                (Face::Regular,"Inter","Regular",400i32,0x22u8),
+                (Face::Light,"Inter","Light",300,0x22),
+                (Face::Semibold,"Inter","SemiBold",600,0x22),
+                (Face::Mono,"JetBrains Mono","Regular",400,0x31)
+            ] {
+                if !family.is_empty() && !family.eq_ignore_ascii_case(family_name) {continue;}
+                // ENUMLOGFONTEXW (348 bytes) and NEWTEXTMETRICEXW at offset 352.
+                let mut row=[0u8;464];
+                let height=tx::line_h(face,size);
+                let avg=tx::measure("abcdefghijklmnopqrstuvwxyz",face,size)/26;
+                let max=tx::measure("W",face,size);
+                for (offset,value) in [(0,-size),(16,weight),(352,height),(356,height*4/5),
+                    (360,height-height*4/5),(372,avg),(376,max),(380,weight),(388,96),(392,96),
+                    (416,size),(420,height),(424,avg)] {
+                    row[offset..offset+4].copy_from_slice(&value.to_le_bytes());
+                }
+                row[27]=pitch;
+                let full=format!("{} {}",family_name,style);
+                for (offset,text) in [(28,family_name),(92,full.as_str()),(220,style),(284,"Western")] {
+                    for (i,u) in text.encode_utf16().enumerate(){row[offset+2*i..offset+2*i+2].copy_from_slice(&u.to_le_bytes());}
+                }
+                row[396..404].copy_from_slice(&[32,0,126,0,63,0,32,0]);
+                row[407]=if pitch==0x31 {0x34} else {0x27};
+                row[428]=1;
+                row[444]=1;
+                rows.push(row);
+            }
+            if rows.is_empty(){return Ok(1);}
+            let buf=w::heap_alloc(p,(rows.len()*464) as u64,true)?;
+            if buf==0 {return fail(p,8,0);}
+            let mut steps=VecDeque::new();
+            for (i,row) in rows.iter().enumerate(){
+                let at=buf+(i*464) as u64;
+                if let Err(e)=copy_out(p,at,row) {w::heap_free(p,buf);return Err(e);}
+                steps.push_back((a[2],[at,at+352,4,a[3]]));
+            }
+            let mut cont=Cont::new(f,steps,Finish::EnumFonts(buf));
+            cont.last=1;
+            w::run(p,f,cont)
+        }
         "GetTextMetricsA" | "GetTextMetricsW" => { let h = with(p, |s| { let size = font_px(s, a[0]); measure("M", size) }); let mut b = vec![0u8; if wide { 60 } else { 56 }];
             b[0..4].copy_from_slice(&(h.1 as u32).to_le_bytes()); b[4..8].copy_from_slice(&((h.1 * 4 / 5) as u32).to_le_bytes()); b[8..12].copy_from_slice(&((h.1 / 5) as u32).to_le_bytes()); b[20..24].copy_from_slice(&((h.0 * 3 / 4) as u32).to_le_bytes()); b[24..28].copy_from_slice(&(h.0 as u32).to_le_bytes());
             copy_out(p, a[1], &b)?; Ok(1) }

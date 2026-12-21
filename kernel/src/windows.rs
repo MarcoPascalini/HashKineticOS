@@ -70,7 +70,7 @@ const E_HANDLE: u64 = 0x8007_0006;
 pub(crate) enum ExceptionPhase { Veh, Unhandled, Vch }
 
 /// Program state finished after a sequence of callbacks into the program.
-pub(crate) enum Finish { Subclass { hwnd:u64, wide:bool, id:u64, data:u64, pending:Vec<(u64,u64)> }, Dialog(u64), Last, Value(u64), Create(u64), Destroy(Vec<u64>), Exit(i64), ExitThread(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64, phase: ExceptionPhase }, LookupFnEntry { out_image_base: u64, base_addr: u64 } }
+pub(crate) enum Finish { Subclass { hwnd:u64, wide:bool, id:u64, data:u64, pending:Vec<(u64,u64)> }, Dialog(u64), Last, Value(u64), Create(u64,u64), EnumFonts(u64), Destroy(Vec<u64>), Exit(i64), ExitThread(i64), Attach(u64), Detach(u64, u64), Exception { code: u32, buf: u64, phase: ExceptionPhase }, LookupFnEntry { out_image_base: u64, base_addr: u64 } }
 pub(crate) struct Cont { pub ret_rsp: u64, pub steps: VecDeque<(u64, [u64; 4])>, pub finish: Finish, pub last: u64, pub stop_nonzero: bool }
 impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: Finish) -> Self { Cont { ret_rsp: f.rsp, steps, finish, last: 0, stop_nonzero: false } } }
 
@@ -360,7 +360,12 @@ pub struct State {
     events: BTreeMap<u64, Arc<crate::sync::SpinLock<WaitObject>>>, next_event: u64,
     std_handles: [u64; 3], startup_handles: [u64; 3], worker_threads: BTreeMap<u64, Arc<crate::sync::SpinLock<WaitObject>>>, thread_creations: usize, pending_threads: usize,
     pub image_base: u64, pub(crate) image_size: u64, pub imports: Vec<(String, String)>, teb: u64,
-    pub(crate) cmd_a: u64, pub(crate) cmd_w: u64, crt_data: u64, heap_next: u64, heap_end: u64,
+    pub(crate) cmd_a: u64, pub(crate) cmd_w: u64, pub(crate) crt_data: u64, heap_next: u64, heap_end: u64,
+    primary_wait: Option<Arc<crate::sync::SpinLock<WaitObject>>>,
+    file_apis_oem: bool,
+    cng_next: u64,
+    cng_providers: alloc::collections::BTreeSet<u64>,
+    cng_hashes: BTreeMap<u64,Option<hkos_kernel::crypto::Sha256Stream>>,
     pub(crate) heap_live: BTreeMap<u64, u64>, heap_free: Vec<(u64, u64)>, virt: BTreeMap<u64, u64>, pub(crate) cwd: String,
     tbase: u64, cap: usize, conts: BTreeMap<u64, Vec<Cont>>,
     pub(crate) argv: Vec<String>, pub(crate) env: Vec<(String, String)>, module_path: String,
@@ -396,7 +401,8 @@ pub struct State {
     /// PE32+ TLS callbacks collected from the main executable: (module_base, callback_va).
     tls_callbacks: Vec<(u64, u64)>,
     /// Next PE32+ TLS directory index.
-    next_tls_index: u32,
+    dll_tls: BTreeMap<u64,(u32,Arc<Vec<u8>>,Vec<(u64,u64,u64)>)>,
+    worker_tebs: BTreeMap<u64,u64>,
     /// Per-thread COM initialization state: tid -> (refcount, coinit_flags).
     pub(crate) drop_targets: BTreeMap<u64,(u64,u64)>,
     com_init: BTreeMap<u64, (u32, u32)>,
@@ -1106,10 +1112,11 @@ fn init_crt_data(space: &mut AddressSpace, cmd_a: u64, cmd_w: u64, argc: u32) ->
     let ctype_tbl = base + 0x400;
     page[0x0A0..0x0A8].copy_from_slice(&ctype_tbl.to_le_bytes()); // _pctype
     page[0x0A8..0x0B0].copy_from_slice(&ctype_tbl.to_le_bytes()); // _pwctype
-    // Minimal 3 * 48-byte MSVC x64 _iob FILE entries (stdin=0, stdout=1, stderr=2 at offset 24).
+    // Minimal 3 * 48-byte MSVC x64 _iob FILE entries (stdin=0, stdout=1, stderr=2 at offset 28).
     for idx in 0..3usize {
         let off = 0x100 + idx * 48;
-        page[off + 24..off + 28].copy_from_slice(&(idx as i32).to_le_bytes());
+        page[off + 24] = if idx == 0 { 1 } else { 2 }; // _flag
+        page[off + 28..off + 32].copy_from_slice(&(idx as i32).to_le_bytes());
     }
     // Standard Windows CRT ASCII ctype bitmask table at 0x400..0x600.
     for c in 0u16..256 {
@@ -1134,6 +1141,9 @@ pub fn spawn(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Result<
     spawn_in(path,image,args,ppid,None)
 }
 fn spawn_in(path:&str,image:&[u8],args:&[u8],ppid:sched::Pid,cwd:Option<&str>)->Result<sched::Pid,i64>{
+    spawn_primary(path,image,args,ppid,cwd,None)
+}
+fn spawn_primary(path:&str,image:&[u8],args:&[u8],ppid:sched::Pid,cwd:Option<&str>,primary:Option<Arc<crate::sync::SpinLock<WaitObject>>>)->Result<sched::Pid,i64>{
     let clr_dir = pe::directory(image, pe::DIR_CLR).filter(|&(r, n)| r != 0 && n != 0);
     let parsed = if clr_dir.is_some() && pe::detect_bitness(image) == Ok(pe::PeBitness::Pe32) {
         pe::parse_pe32(image)
@@ -1158,7 +1168,13 @@ fn spawn_in(path:&str,image:&[u8],args:&[u8],ppid:sched::Pid,cwd:Option<&str>)->
                 let p=process::register(ppid,name,space,process::default_handles());
                 p.set_windows_personality(st);
                 crate::audit::log(&format!("exec windows clr pid={} parent={} path={}",p.pid,ppid,path));
-                if let Err(e) = process::add_windows_thread(&p, frame, teb) { process::discard_unstarted(&p); return Err(e); }
+                if let Err(e) = process::add_windows_thread_with(&p,frame,teb,|tid|{
+                    if let Some(obj)=&primary {
+                        *obj.lock()=WaitObject::Thread{tid,code:None};
+                        with(&p,|s|s.primary_wait=Some(obj.clone()));
+                    }
+                    Ok(())
+                }) { process::discard_unstarted(&p); return Err(e); }
                 Ok(p.pid)
             }
             Err(e) => { space.destroy(); crate::kprintln!("HKOS_WIN_EXEC_REFUSED path={} errno={}", path, e); Err(e) }
@@ -1181,7 +1197,13 @@ fn spawn_in(path:&str,image:&[u8],args:&[u8],ppid:sched::Pid,cwd:Option<&str>)->
             }
             crate::audit::log(&format!("exec windows pid={} parent={} path={}", p.pid, ppid, path));
             crate::kprintln!("HKOS_WIN_EXEC pid={} path={} base={:#x} imports={} subsystem={}", p.pid, path, img.image_base, n, if img.subsystem == pe::SUBSYSTEM_GUI { "gui" } else { "console" });
-            if let Err(e) = process::add_windows_thread(&p, frame, teb) { process::discard_unstarted(&p); return Err(e); }
+            if let Err(e) = process::add_windows_thread_with(&p,frame,teb,|tid|{
+                    if let Some(obj)=&primary {
+                        *obj.lock()=WaitObject::Thread{tid,code:None};
+                        with(&p,|s|s.primary_wait=Some(obj.clone()));
+                    }
+                    Ok(())
+                }) { process::discard_unstarted(&p); return Err(e); }
             Ok(p.pid)
         }
         Err(e) => { space.destroy(); crate::kprintln!("HKOS_WIN_EXEC_REFUSED path={} errno={}", path, e); Err(e) }
@@ -1333,6 +1355,19 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
     if !is_pe32_clr {
         resolve_delay_imports_static(image, &mut mem, base, tbase, cap, &mut imports);
     }
+    // A Windows x64 float travels in XMM0. Use a user-mode MOVD pair to
+    // shuttle the bits through EDX/EAX. Pre-bind for later LoadLibrary calls.
+    if !imports.iter().any(|(d,n)|group(d)==Some("msvcrt") && n=="ceilf") && imports.len()<cap {
+        imports.push((String::from("msvcrt.dll"),String::from("ceilf")));
+    }
+    for (i,(dll,name)) in imports.iter().enumerate() {
+        if group(dll)==Some("msvcrt") && name=="ceilf" {
+            let code=&mut thunks[i*16..i*16+16];
+            code[..5].copy_from_slice(&[0x66,0x0f,0x7e,0xc2,0xb8]);
+            code[5..9].copy_from_slice(&((THUNK_MAGIC as u32)|i as u32).to_le_bytes());
+            code[9..].copy_from_slice(&[0x0f,0x05,0x66,0x0f,0x6e,0xc0,0xc3]);
+        }
+    }
     thunks[cap * 16..cap * 16 + 16].copy_from_slice(&result_stub((THUNK_MAGIC | EXIT_SLOT) as u32));
     thunks[(cap + 1) * 16..(cap + 2) * 16].copy_from_slice(&result_stub((THUNK_MAGIC | CALLBACK_SLOT) as u32));
     // Headers read-only, each section with its own protection; writable+executable sections are refused (W^X).
@@ -1408,6 +1443,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         ("HKOS".into(), "1".into()), ("NUMBER_OF_PROCESSORS".into(), format!("{}", (crate::arch::percpu::ONLINE.load(core::sync::atomic::Ordering::Relaxed) as usize).max(1)))];
     let reg_keys = default_registry();
     Ok((f, State { managed_start:None, libraries: Vec::new(), loader_busy: false, loader_owner: None, critical_sections: BTreeMap::new(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, crt_data, heap_next: 0, heap_end: 0,
+        primary_wait:None, file_apis_oem:false, cng_next: 0x434e47000000, cng_providers: alloc::collections::BTreeSet::new(), cng_hashes: BTreeMap::new(),
         heap_live: BTreeMap::new(), heap_free: Vec::new(), virt: BTreeMap::new(), cwd, tbase, cap, conts: BTreeMap::new(), argv, env, module_path,
         tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gdip_images:BTreeMap::new(), accelerators:BTreeMap::new(), modifiers:0, dialogs:BTreeMap::new(), gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
@@ -1415,7 +1451,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         veh_handlers: Vec::new(), next_veh: 1, vch_handlers: Vec::new(), next_vch: 1,
         dyn_func_tables: Vec::new(), dyn_func_callbacks: Vec::new(),
         apcs: BTreeMap::new(), addr_waiters: BTreeMap::new(),
-        tls_callbacks, next_tls_index: 1, drop_targets:BTreeMap::new(), com_init: BTreeMap::new(),
+        tls_callbacks, dll_tls:BTreeMap::new(),worker_tebs:BTreeMap::new(), drop_targets:BTreeMap::new(), com_init: BTreeMap::new(),
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
         hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1,
@@ -1450,6 +1486,12 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
         s.addr_waiters.retain(|&(_, t), _| t != tid);
         s.critical_sections.retain(|_, (owner, _)| *owner != tid);
         s.srw.retain(|_, (writer, readers)| { if *writer == Some(tid) { *writer = None; } readers.remove(&tid); writer.is_some() || !readers.is_empty() });
+        if let Some(primary)=&s.primary_wait {
+            if let WaitObject::Thread{tid:owner,code:result}=&mut *primary.lock(){
+                if *owner==tid {*result=Some(code as u32);}
+            }
+        }
+        s.worker_tebs.remove(&tid);
         if let Some(object) = s.worker_threads.remove(&tid) { if let WaitObject::Thread { code: status, .. } = &mut *object.lock() { *status = Some(code as u32); } }
         for object in s.events.values() {
             if let WaitObject::Mutex { owner, depth, abandoned } = &mut *object.lock() {
@@ -2113,7 +2155,14 @@ fn callback_stub(p: &Process) -> u64 { with(p, |s| s.tbase + (s.cap as u64 + 1) 
 /// Runs the continuation's next callback (or finishes it). Returns the value for rax.
 pub(crate) fn run(p: &Arc<Process>, f: &mut TrapFrame, mut c: Cont) -> Result<u64, i64> {
     loop {
+        if matches!(&c.finish,Finish::Create(..)) && c.steps.len()==1 && c.last as u32==0 {
+            c.last=u64::MAX;
+            return finish(p,f,c);
+        }
         if matches!(&c.finish, Finish::Attach(_)) && c.last == 0 { exit(p.clone(), 1114); }
+        if matches!(&c.finish,Finish::EnumFonts(_)) && c.last as u32==0 {
+            return finish(p,f,c);
+        }
         if c.stop_nonzero && c.last as u32 != 0 {
             if matches!(c.finish, Finish::Exception { .. }) { return finish(p, f, c); }
             let v = c.last as u32 as u64; return finish(p, f, Cont { finish: Finish::Value(v), ..c });
@@ -2139,13 +2188,18 @@ fn finish(p: &Arc<Process>, f: &mut TrapFrame, c: Cont) -> Result<u64, i64> {
             Ok(value)=>value,
             Err(step)=>return run(p,f,Cont{ret_rsp:c.ret_rsp,steps:VecDeque::from([step]),finish:Finish::Dialog(h),last:0,stop_nonzero:false}),
         },
+        Finish::EnumFonts(buf) => {heap_free(p,buf);c.last as u32 as u64}
         Finish::Subclass { .. } | Finish::Last => c.last, Finish::Value(v) => v,
-        Finish::Create(h) => crate::win_user::create_done(p, h, c.last),
+        Finish::Create(h,cs) => {
+            heap_free(p,cs);
+            crate::win_user::create_done(p,h,c.last as i32 as i64 as u64)
+        },
         Finish::Destroy(list) => { crate::win_user::destroy_done(p, &list); 1 }
         Finish::Exit(code) => exit(p.clone(), code),
         Finish::ExitThread(code) => { let _ = (p, f); sched::exit_current(code); }
         Finish::Attach(h) => { release_loader(p); sched::set_win_last_error(0); h },
         Finish::Detach(base, size) => {
+            release_dll_tls(p,base);
             if p.space.lock().unmap(base, size)? { crate::arch::smp::shootdown(); }
             sched::set_win_last_error(0);
             1
@@ -2520,6 +2574,28 @@ fn load_library_inner(p: &Process, path: &str, active: &mut Vec<String>, startup
     active.pop();
     result
 }
+fn release_dll_tls(p:&Process,base:u64){
+    let mut space=p.space.lock();
+    let Some((index,_,blocks))=with(p,|s|s.dll_tls.remove(&base)) else {return};
+    let mut flush=false;
+    for (teb,addr,len) in blocks {
+        let _=space.copy_out(teb+0x200+8*index as u64,&[0;8]);
+        flush |= space.unmap(addr,len).unwrap_or(false);
+    }
+    drop(space);
+    if flush {crate::arch::smp::shootdown();}
+}
+
+fn map_dll_tls(space:&mut AddressSpace,teb:u64,index:u32,data:&[u8])->Result<(u64,u64),i64>{
+    let len=hkos_kernel::linux_abi::align_up(data.len() as u64);
+    let addr=space.find_free(len).ok_or(ENOMEM)?;
+    space.add_vma(addr,len,PROT_R|PROT_W)?;
+    if !space.copy_out(addr,data) || !space.copy_out(teb+0x200+8*index as u64,&addr.to_le_bytes()){
+        let _=space.unmap(addr,len);
+        return Err(ENOMEM);
+    }
+    Ok((addr,len))
+}
 fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool) -> Result<u64,i64> {
     let path=String::from(path);
     if let Some(base)=with(p,|s| s.libraries.iter().find(|l| l.path==path).map(|l| l.base)) { return Ok(base); }
@@ -2544,11 +2620,16 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
                 if let Some(slot) = crt_data_slot(with(p, |s| s.crt_data), &name) {
                     slot
                 } else {
-                    if !implemented(g, &name) && !name.starts_with('?') { return Err(ENOEXEC); }
+                    // These are function imports, never data. Like executable imports,
+                    // resolve their thunks now and fail explicitly if actually called.
+                    if !implemented(g, &name) && !name.starts_with('?') && !matches!(name.as_str(),
+                        "_seh_filter_dll"|"_wcserror_s"|"_invoke_watson"|
+                        "_lock_locales"|"_unlock_locales"|"setvbuf"|"_wfsopen"|"fputwc"|"_gmtime64_s"|"wcsftime"|
+                        "_free_locale"|"_create_locale") { crate::kprintln!("HKOS_WIN_IMPORT_REFUSED pid={} {}!{}",p.pid,im.dll,name); return Err(ENOEXEC); }
                     bind_dynamic(p, g, &name)
                 }
             } else {
-                if !implemented(g, &name) { return Err(ENOEXEC); }
+                if !implemented(g, &name) && !(g == "kernel32" && name == "InterlockedFlushSList") { crate::kprintln!("HKOS_WIN_IMPORT_REFUSED pid={} {}!{}",p.pid,im.dll,name); return Err(ENOEXEC); }
                 bind_dynamic(p, g, &name)
             }
         } else {
@@ -2605,8 +2686,23 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
     let mut sp=p.space.lock();
     let base=if img.relocs.is_empty() { img.image_base } else { sp.find_free(size).ok_or(ENOMEM)? };
     pe::relocate(&mut mem,&img,base);
-    let tls_index = with(p, |s| { let i = s.next_tls_index; s.next_tls_index = s.next_tls_index.saturating_add(1); i });
-    let (tls_callbacks, _, _) = init_pe_tls(&bytes, &mut mem, base, size, tls_index);
+    // TEB+0x200 has 32 pointers before the executable TLS data at +0x300.
+    // Allocate a private copy of each DLL template before any callbacks run.
+    let tls_index=with(p,|s|(1..32u32).find(|i|!s.dll_tls.values().any(|(slot,_,_)|slot==i))).ok_or(ENOMEM)?;
+    let (tls_callbacks,start,end)=init_pe_tls(&bytes,&mut mem,base,size,tls_index);
+    let mut template=None;
+    if let Some((rva,n))=pe::directory(&bytes,9).filter(|(r,n)|*r!=0 && *n>=32) {
+        let start_off=if start==0 && end==0 {0} else {start.checked_sub(base).ok_or(ENOEXEC)? as usize};
+        let raw=end.checked_sub(start).ok_or(ENOEXEC)? as usize;
+        let zero=if n>=36 {
+            let at=rva as usize+32;
+            u32::from_le_bytes(mem.get(at..at+4).ok_or(ENOEXEC)?.try_into().unwrap()) as usize
+        } else {0};
+        let total=raw.checked_add(zero).filter(|&v|v<=1<<20).ok_or(ENOEXEC)?;
+        let mut data=alloc::vec![0u8;total.max(1)];
+        data[..raw].copy_from_slice(mem.get(start_off..start_off.checked_add(raw).ok_or(ENOEXEC)?).ok_or(ENOEXEC)?);
+        template=Some(Arc::new(data));
+    }
     let (tbase, cap) = with(p, |s| (s.tbase, s.cap));
     with(p, |s| resolve_delay_imports_static(&bytes, &mut mem, base, tbase, cap, &mut s.imports));
     let mut mapped=Vec::new();
@@ -2623,7 +2719,18 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
             sp.add_vma(at,len,prot)?; mapped.push((at,len));
             let start=sec.rva as usize; let end=(start+len as usize).min(mem.len());
             sp.map_with_data(at,len,&mem[start..end],prot).map_err(|_| ENOMEM)?;
-        } Ok(())
+        }
+        if let Some(ref data)=template {
+            let tebs=with(p,|s|core::iter::once(s.teb).chain(s.worker_tebs.values().copied()).collect::<Vec<_>>());
+            let mut blocks=Vec::new();
+            for teb in tebs {
+                let allocation=map_dll_tls(&mut sp,teb,tls_index,data)?;
+                blocks.push((teb,allocation.0,allocation.1));
+                mapped.push(allocation);
+            }
+            with(p,|s|s.dll_tls.insert(base,(tls_index,data.clone(),blocks)));
+        }
+        Ok(())
     })();
     if let Err(e)=result { for (at,len) in mapped { let _=sp.unmap(at,len); } drop(sp); crate::arch::smp::shootdown(); return Err(e); }
     drop(sp);
@@ -2744,6 +2851,9 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         c.last = a[0]; return run(&p, f, c);
     }
     let Some((dll, name)) = with(&p, |s| s.imports.get(slot as usize).cloned()) else { return Err(-22) };
+    if matches!(name.as_str(), "_CxxThrowException"|"_purecall"|"terminate"|"abort"|"?terminate@@YAXXZ"|"?_Xlength_error@std@@YAXPEBD@Z") {
+        crate::kprintln!("HKOS_WIN_CRT_FAILURE pid={} function={} caller={:#x}", p.pid, name, get64(&p,f.rsp).unwrap_or(0));
+    }
     if dll == "__com" { return com_vtable_dispatch(&p, f, &name, a); }
     if group(&dll) == Some("kernel32") && name == "ExitThread" {
         let tid = sched::current_tid();
@@ -3891,6 +4001,26 @@ fn win32_prot_from_vm(prot: u8) -> Result<u32, u32> {
         x if x == (PROT_R | PROT_X) => Ok(0x20),
         _ => Err(ERROR_INVALID_PARAMETER),
     }
+}
+
+// Copy from an independent file position so mapping never moves the caller's cursor.
+fn populate_section(p:&Process,sec:&SectionObject,at:u64,offset:u64,raw:u64,len:u64,prot:u32)->Result<(),u32>{
+    if let Some(fobj)=&sec.file {
+        let positional=crate::fs::OpenFile{
+            node:fobj.node.clone(),pos:crate::sync::SpinLock::new(offset as usize),
+            writable:false,path:fobj.path.clone(),caller_uid:fobj.caller_uid,
+        };
+        let end=raw.min((fobj.node.size() as u64).saturating_sub(offset));
+        let mut done=0;
+        while done<end {
+            let data=positional.read((end-done).min(65536) as usize).map_err(|_|30u32)?;
+            if data.is_empty(){return Err(30);}
+            copy_out(p,at+done,&data).map_err(|_|998u32)?;
+            done+=data.len() as u64;
+        }
+    }
+    if prot!=4 {vm_protect(p,at,len,prot).map_err(|(err,_)|err)?;}
+    Ok(())
 }
 
 /// Shared virtual-memory allocator for VirtualAlloc and NtAllocateVirtualMemory.
@@ -6026,6 +6156,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                         c.last = 1;
                         return run(p, f, c);
                     }
+                    release_dll_tls(p,base);
                     if p.space.lock().unmap(base, size)? { crate::arch::smp::shootdown(); }
                     Ok(1)
                 }
@@ -6472,6 +6603,36 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "QueryPerformanceFrequency" => { if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); } if put64(p, a[0], 1_000_000_000).is_err() { return fail(p, ERROR_INVALID_PARAMETER, 0); } Ok(1) }
         "QueryPerformanceCounter" => { if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); } if put64(p, a[0], crate::time::uptime_ns()).is_err() { return fail(p, ERROR_INVALID_PARAMETER, 0); } Ok(1) }
         "GetSystemTimeAsFileTime" | "GetSystemTimePreciseAsFileTime" => { put64(p, a[0], (now_ms() + 11_644_473_600_000) * 10_000)?; Ok(0) }
+        "GetDateFormatW" | "GetDateFormatA" | "GetDateFormatEx" | "GetTimeFormatW" | "GetTimeFormatA" | "GetTimeFormatEx" => {
+            let extended=name.ends_with("Ex");
+            let wide=w || extended;
+            if extended && a[0]!=0 {
+                let locale=cstr(p,a[0],true)?;
+                if !locale.is_empty() && !locale.eq_ignore_ascii_case("en-US") && !locale.eq_ignore_ascii_case("en") && locale!="!x-sys-default-locale" {
+                    return fail(p,ERROR_INVALID_PARAMETER,0);
+                }
+            }
+            let date=name.starts_with("GetDate");
+            if date && extended && arg(p,f,6)?!=0 {return fail(p,ERROR_INVALID_PARAMETER,0);}
+            let fields=if a[2]==0 {
+                let t=crate::drivers::rtc::local_now();
+                [t.year,t.month as u16,0,t.day as u16,t.hour as u16,t.minute as u16,t.second as u16,0]
+            } else {
+                let bytes=copy_in(p,a[2],16)?;
+                core::array::from_fn(|i|u16::from_le_bytes([bytes[2*i],bytes[2*i+1]]))
+            };
+            let pattern=if a[3]==0 {None}else{Some(cstr(p,a[3],wide)?)};
+            let Some(text)=hkos_kernel::win_fmt::calendar_format(fields,date,a[1] as u32 & !0x80000000,pattern.as_deref()) else {
+                return fail(p,ERROR_INVALID_PARAMETER,0);
+            };
+            let out=arg(p,f,4)?;
+            let cap=arg(p,f,5)? as i32;
+            if cap<0 || (cap>0 && out==0) {return fail(p,ERROR_INVALID_PARAMETER,0);}
+            if cap==0 {return Ok(1+if wide {text.encode_utf16().count()} else {text.len()} as u64);}
+            match put_str(p,out,cap as u64,&text,wide)? {
+                Ok(n)=>Ok(n+1),Err(_)=>fail(p,ERROR_INSUFFICIENT_BUFFER,0)
+            }
+        }
         "GetSystemTime" => { let ms = now_ms(); systemtime(p, a[0], ms / 1000, ms % 1000)?; Ok(0) }
         "GetLocalTime" => { let ms = now_ms(); let t = crate::drivers::rtc::local_now(); let local = hkos_kernel::civil_time::unix_seconds(t.year, t.month, t.day, t.hour, t.minute, t.second).unwrap_or(ms / 1000); systemtime(p, a[0], local, ms % 1000)?; Ok(0) }
         "FileTimeToSystemTime" => {
@@ -6501,6 +6662,32 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(if x < y { u32::MAX as u64 } else if x > y { 1 } else { 0 })
         }
         "FileTimeToLocalFileTime" | "LocalFileTimeToFileTime" => { let ft = get64(p, a[0])?; put64(p, a[1], ft)?; Ok(1) }
+        "SystemTimeToTzSpecificLocalTime" => {
+            if a[1] == 0 || a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let input = copy_in(p, a[1], 16)?;
+            let field = |i: usize| u16::from_le_bytes([input[i*2],input[i*2+1]]);
+            let (y,m,d,h,mi,sec,ms) = (field(0),field(1),field(3),field(4),field(5),field(6),field(7));
+            if !(1601..=9999).contains(&y) || m > 12 || d > 31 || h > 23 || mi > 59 || sec > 59 || ms > 999 {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            // HKOS system zone is UTC. Honor explicit fixed offsets in minutes.
+            let bias = if a[0] == 0 { 0 } else {
+                let tz = copy_in(p,a[0],172)?;
+                if tz[70..72] != [0,0] || tz[154..156] != [0,0] {
+                    return fail(p, 50, 0); // transition rules not supported
+                }
+                i32::from_le_bytes(tz[..4].try_into().unwrap()) as i64
+            };
+            let shift = if y < 1970 {400} else {0};
+            let Some(t) = hkos_kernel::civil_time::unix_seconds(y+shift,m as u8,d as u8,h as u8,mi as u8,sec as u8)
+                else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
+            let local = t as i64 + if shift == 0 {12622780800} else {0} - bias*60;
+            if !(978307200..266025081600).contains(&local) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let (yr,mo,day,hr,min,s) = hkos_kernel::civil_time::civil(local as u64);
+            let fields = [yr-400, mo as u16, ((local/86400+4)%7) as u16, day as u16, hr as u16, min as u16, s as u16, ms];
+            copy_out(p,a[2],&fields.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>())?;
+            Ok(1)
+        }
         "GetTimeZoneInformation" => { copy_out(p, a[0], &[0u8; 172])?; Ok(0) } // TIME_ZONE_ID_UNKNOWN, UTC
         "GetProcessHeap" => Ok(1),
         "HeapCreate" => {
@@ -6594,7 +6781,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "MultiByteToWideChar" => { // (cp, flags, src, srclen, dst, dstlen) - ACP and UTF-8 are both UTF-8 on HKOS
             let (src, n) = (a[2], a[3] as u32 as i32); let dst = arg(p, f, 4)?; let cap = arg(p, f, 5)? as u32 as i32;
-            if !matches!(a[0], 0 | 65001) || a[1] & !8 != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            if !matches!(a[0] as u32, 0 | 1 | 3 | 65001) || a[1] & !8 != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             if src == 0 || n == 0 || n < -1 || n > 1 << 20 || cap < 0 || (cap > 0 && dst == 0) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let bytes = if n == -1 { let mut b = cstr_bytes(p, src, 1 << 20)?; b.push(0); b } else { copy_in(p, src, n as u64)? };
             if a[1] & 8 != 0 && core::str::from_utf8(&bytes).is_err() { return fail(p, 1113, 0); }
@@ -6604,7 +6791,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "WideCharToMultiByte" => { // (cp, flags, src, srclen, dst, dstlen, default, used)
             let (src, n) = (a[2], a[3] as u32 as i32); let dst = arg(p, f, 4)?; let cap = arg(p, f, 5)? as u32 as i32;
-            if !matches!(a[0], 0 | 65001) || a[1] & !0x80 != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            if !matches!(a[0] as u32, 0 | 1 | 3 | 65001) || a[1] & !0x80 != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             if src == 0 || n == 0 || n < -1 || n > 1 << 19 || cap < 0 || (cap > 0 && dst == 0) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             if a[0] == 65001 && (arg(p, f, 6)? != 0 || arg(p, f, 7)? != 0) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let u = if n == -1 { let mut v = read_units(p, src, true, 1 << 19)?; v.push(0); v } else { let raw = copy_in(p, src, n as u64 * 2)?; raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() };
@@ -6644,6 +6831,31 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             copy_out(p, out, &bytes)?;
             Ok(1)
         }
+        "CompareStringOrdinal" => {
+            let ignore=arg(p,f,4)? as u32;
+            if ignore>1 {return fail(p,ERROR_INVALID_PARAMETER,0);}
+            let load=|ptr:u64,n:i32|->Result<Vec<u16>,i64>{
+                let mut units=if n<0 {read_units(p,ptr,true,1<<20)?} else {
+                    copy_in(p,ptr,n as u64*2)?.chunks_exact(2).map(|c|u16::from_le_bytes([c[0],c[1]])).collect()
+                };
+                if ignore==1 {
+                    for u in &mut units {
+                        if let Some(ch)=char::from_u32(*u as u32) {
+                            let mut upper=ch.to_uppercase();
+                            if let Some(c)=upper.next() {
+                                if upper.next().is_none() && c.len_utf16()==1 {*u=c as u16;}
+                            }
+                        }
+                    }
+                }
+                Ok(units)
+            };
+            let (n,m)=(a[1] as i32,a[3] as i32);
+            if a[0]==0 || a[2]==0 || n>1<<20 || m>1<<20 {return fail(p,ERROR_INVALID_PARAMETER,0);}
+            Ok(match load(a[0],n)?.cmp(&load(a[2],m)?) {
+                core::cmp::Ordering::Less=>1,core::cmp::Ordering::Equal=>2,core::cmp::Ordering::Greater=>3
+            })
+        }
         "CompareStringW" => {
             let flags = a[1] as u32;
             let (p1, n1, p2) = (a[2], a[3] as u32 as i32, arg(p, f, 4)?);
@@ -6663,7 +6875,10 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let ord = s1.iter().map(|&u| norm(u)).cmp(s2.iter().map(|&u| norm(u)));
             Ok(match ord { core::cmp::Ordering::Less => 1, core::cmp::Ordering::Equal => 2, core::cmp::Ordering::Greater => 3 })
         }
-        "LCMapStringW" => {
+        "LCMapStringW" | "LCMapStringEx" => {
+            if name == "LCMapStringEx" && (arg(p,f,6)? != 0 || arg(p,f,7)? != 0 || arg(p,f,8)? != 0) {
+                return fail(p,ERROR_INVALID_PARAMETER,0);
+            }
             let flags = a[1] as u32;
             let (src_ptr, cch_src) = (a[2], a[3] as u32 as i32);
             let dst_ptr = arg(p, f, 4)?;
@@ -6785,7 +7000,118 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             }
             copy_out(p, a[0], &b)?; Ok(0)
         }
+        "CreateProcessW" | "CreateProcessA" => {
+            let startup=arg(p,f,8)?;
+            let info=arg(p,f,9)?;
+            if startup==0 || info==0 || get32(p,startup)?<104 || (a[0]==0 && a[1]==0){return fail(p,87,0);}
+            // The child receives the same console endpoints through default_handles.
+            // Never silently substitute the console for redirected streams.
+            let inherit=arg(p,f,4)? as u32!=0;
+            let startup_flags=get32(p,startup+60)?;
+            if a[2]!=0 || a[3]!=0 || arg(p,f,5)? as u32 & !0x400!=0 ||
+                arg(p,f,6)?!=0 || startup_flags & !0x100 !=0 {
+                return fail(p,50,0);
+            }
+            if inherit || startup_flags&0x100!=0 {
+                let handles=with(p,|s|s.std_handles);
+                for i in 0..3 {
+                    let h=handles[i];
+                    if h!=fd2h(i as u64) || (startup_flags&0x100!=0 && get64(p,startup+80+i as u64*8)?!=h)
+                        || !matches!(p.handles.lock().get(i as u64,0).map(|h|h.obj),Ok(Object::Console)){
+                        return fail(p,50,0);
+                    }
+                }
+            }
+            let read=|v|if v==0 {Ok(String::new())}else{cstr(p,v,w)};
+            let mut target=read(a[0])?;
+            let line=read(a[1])?;
+            let cmd=line.trim_start();
+            let (exe,args)=if let Some(rest)=cmd.strip_prefix('"'){
+                let Some(pair)=rest.split_once('"') else {return fail(p,87,0)};
+                pair
+            } else {cmd.split_once([' ','\t']).unwrap_or((cmd,""))};
+            if target.is_empty(){target=String::from(exe);}
+            if target.is_empty(){return fail(p,87,0);}
+            if !target.rsplit(['\\','/']).next().unwrap_or("").contains('.') {target.push_str(".exe");}
+            let cwd=read(arg(p,f,7)?)?;
+            copy_out(p,info,&[0;24])?;
+            let thread=Arc::new(crate::sync::SpinLock::new(WaitObject::Thread{tid:0,code:None}));
+            let Some(th)=with(p,|s|{
+                if s.events.len()+s.pending_threads>=255{return None;}
+                let h=s.next_event;
+                s.next_event=h.checked_add(4).filter(|v|*v<0x20000000)?;
+                s.events.insert(h,thread.clone());Some(h)
+            }) else {return fail(p,8,0)};
+            let ph=match launch_child(p,&target,args.trim_start(),&cwd,true,Some(thread.clone())){
+                Ok(h)=>h,Err(e)=>{with(p,|s|s.events.remove(&th));return fail(p,e,0);}
+            };
+            let pid=with(p,|s|match &*s.events.get(&ph)?.lock(){
+                WaitObject::Child{pid,..}=>Some(*pid),_=>None
+            }).ok_or(-9i64)?;
+            let tid=match &*thread.lock(){WaitObject::Thread{tid,..}=>*tid,_=>return Err(-9)};
+            put64(p,info,ph)?;put64(p,info+8,th)?;
+            put32(p,info+16,pid as u32)?;put32(p,info+20,tid as u32)?;
+            Ok(1)
+        }
+        "GetProductInfo" => {
+            let out=arg(p,f,4)?;
+            if out==0 {return fail(p,ERROR_INVALID_PARAMETER,0);}
+            // The Windows API level is independent of SKU. HKOS has no licensed Windows edition.
+            put32(p,out,0)?; // PRODUCT_UNDEFINED
+            Ok(1)
+        }
+        "QueryFullProcessImageNameW" | "QueryFullProcessImageNameA" => {
+            if a[0]!=u64::MAX {return fail(p,ERROR_INVALID_HANDLE,0);}
+            if a[1] as u32>1 || a[2]==0 || a[3]==0 {return fail(p,ERROR_INVALID_PARAMETER,0);}
+            let path=with(p,|s|s.module_path.clone());
+            let path=if a[1] as u32==1 {win_path(p,&path)} else {path};
+            let cap=get32(p,a[3])? as u64;
+            match put_str(p,a[2],cap,&path,w)? {
+                Ok(n)=>{put32(p,a[3],n as u32)?;Ok(1)}
+                Err(_)=>fail(p,ERROR_INSUFFICIENT_BUFFER,0)
+            }
+        }
         "GetVersion" => Ok((19045u64 << 16) | 10), // 10.0 build 19045 API level
+        "VerSetConditionMask" => {
+            let fields = a[1] as u32 & 255;
+            let op = a[2] & 7;
+            if fields == 0 || op == 0 { return Ok(a[0]); }
+            let shift = (31 - fields.leading_zeros()) * 3;
+            Ok(a[0] | (op << shift))
+        }
+        "VerifyVersionInfoW" | "VerifyVersionInfoA" => {
+            let wide = name.ends_with('W');
+            let size = if wide {284} else {156};
+            let mask = a[1] as u32;
+            if mask == 0 || mask & !255 != 0 || get32(p,a[0])? != size {
+                return fail(p,ERROR_INVALID_PARAMETER,0);
+            }
+            let b = copy_in(p,a[0],size as u64)?;
+            let dword = |i:usize| u32::from_le_bytes([b[i],b[i+1],b[i+2],b[i+3]]);
+            let word = |i:usize| u16::from_le_bytes([b[i],b[i+1]]) as u32;
+            let sp = size as usize - 8;
+            let requested = [dword(8),dword(4),dword(12),dword(16),word(sp+2),word(sp),word(sp+4),b[sp+6] as u32];
+            let actual = [0u32,10,19045,2,0,0,0,1];
+            let mut decided = false;
+            for i in [1usize,0,5,4,2,3,6,7] {
+                if mask & (1<<i) == 0 {continue;}
+                let (x,y) = (actual[i],requested[i]);
+                let op = (a[2] >> (3*i)) & 7;
+                if (i==6 && op<6) || (i!=6 && !(1..=5).contains(&op)) {
+                    return fail(p,ERROR_INVALID_PARAMETER,0);
+                }
+                // Compare major, minor and service pack as an ordered version.
+                if matches!(i,1|0|5|4) {
+                    if decided {continue;}
+                    let lower = match i {1=>0x31,0=>0x30,5=>0x10,_=>0};
+                    if x==y && mask & lower != 0 {continue;}
+                    decided = true;
+                }
+                let pass = match op {1=>x==y,2=>x>y,3=>x>=y,4=>x<y,5=>x<=y,6=>x&y==y,_=>x&y!=0};
+                if !pass {return fail(p,1150,0);}
+            }
+            Ok(1)
+        }
         "GetVersionExA" | "GetVersionExW" => {
             let size = get32(p, a[0])? as usize; let mut b = vec![0u8; size.clamp(20, 284)];
             b[0..4].copy_from_slice(&(size as u32).to_le_bytes()); b[4..8].copy_from_slice(&10u32.to_le_bytes()); b[12..16].copy_from_slice(&19045u32.to_le_bytes()); b[16..20].copy_from_slice(&2u32.to_le_bytes());
@@ -7045,6 +7371,12 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let steps = VecDeque::from([(uf, [a[0], 0, 0, 0])]);
             run(p, f, Cont::new(f, steps, Finish::Last))
         }
+        "DebugBreak" => raise_exception(p, f, [0x80000003,0,0,0]),
+        "RaiseFailFastException" => {
+            let code = if a[0] == 0 { 0xc0000602 } else { get32(p,a[0]).unwrap_or(0xc0000602) };
+            crate::kprintln!("HKOS_WIN_FAIL_FAST pid={} code={:#x}",p.pid,code);
+            exit(p.clone(),code as i64)
+        }
         "RaiseException" => raise_exception(p, f, a),
         "SetErrorMode" | "GetErrorMode" => Ok(0),
         "SetThreadErrorMode" => { put32(p, a[1], 0)?; Ok(1) }
@@ -7104,7 +7436,13 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if with(p, |s| { if let Some(e) = s.events.get(&a[0]) { if let WaitObject::Event { signaled, .. } = &mut *e.lock() { *signaled = name == "SetEvent"; return true; } } false }) { Ok(1) }
             else { fail(p, ERROR_INVALID_HANDLE, 0) }
         }
-        "CreateSemaphoreA" | "CreateSemaphoreW" => {
+        "CreateSemaphoreA" | "CreateSemaphoreW" | "CreateSemaphoreExA" | "CreateSemaphoreExW" => {
+            if name.starts_with("CreateSemaphoreEx") {
+                if arg(p,f,4)? as u32 != 0 { return fail(p,ERROR_INVALID_PARAMETER,0); }
+                // Do not hand out a fully capable handle for a restricted request.
+                let rights = arg(p,f,5)? as u32;
+                if !matches!(rights, 0x1f0003 | 0x10000000) { return fail(p,120,0); }
+            }
             if a[0] != 0 || a[3] != 0 { return fail(p, 120, 0); }
             let initial = a[1] as i32; let max = a[2] as i32;
             if initial < 0 || max <= 0 || initial > max { return fail(p, ERROR_INVALID_PARAMETER, 0); }
@@ -7275,6 +7613,15 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let needed=1+if w{value.encode_utf16().count()}else{value.len()};
             if cap>0 && put_str(p,out,cap as u64,&value,w)?.is_err(){return fail(p,122,0)}
             Ok(needed as u64)
+        }
+        "GetLocaleInfoEx" => {
+            if a[0]!=0 {
+                let locale=cstr(p,a[0],true)?;
+                if !locale.is_empty() && !locale.eq_ignore_ascii_case("en-US") && !locale.eq_ignore_ascii_case("en") && locale!="!x-sys-default-locale" {
+                    return fail(p,ERROR_INVALID_PARAMETER,0);
+                }
+            }
+            get_locale_info(p,a,true)
         }
         "GetLocaleInfoA" | "GetLocaleInfoW" => get_locale_info(p, a, w),
         "EncodePointer" | "DecodePointer" => Ok(a[0]),
@@ -7569,6 +7916,72 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             with(p, |s| {
                 for (&(addr, _), w) in s.addr_waiters.iter_mut() { if addr == a[0] { *w = true; } }
             });
+            Ok(0)
+        }
+        "BCryptOpenAlgorithmProvider" | "BCryptCreateHash" => {
+            let provider = name == "BCryptOpenAlgorithmProvider";
+            let out = if provider {a[0]} else {a[1]};
+            if out == 0 { return Ok(0xc000000d); }
+            if provider {
+                let algorithm = cstr(p,a[1],true)?;
+                if !algorithm.eq_ignore_ascii_case("SHA256") || a[2] != 0 || a[3] as u32 != 0 {
+                    return Ok(0xc00000bb);
+                }
+            } else {
+                if !with(p,|s|s.cng_providers.contains(&a[0])) {return Ok(0xc0000008);}
+                if arg(p,f,4)? != 0 || arg(p,f,5)? as u32 != 0 || arg(p,f,6)? as u32 != 0 {return Ok(0xc00000bb);}
+                if a[2]!=0 && (a[3] as u32)<256 {return Ok(0xc0000023);}
+            }
+            let id = with(p,|s|{
+                if s.cng_providers.len()+s.cng_hashes.len()>=1024 {return 0}
+                s.cng_next+=1;
+                if provider {s.cng_providers.insert(s.cng_next);}
+                else {s.cng_hashes.insert(s.cng_next,Some(hkos_kernel::crypto::Sha256Stream::new()));}
+                s.cng_next
+            });
+            if id == 0 {return Ok(0xc0000017);}
+            if put64(p,out,id).is_err(){
+                with(p,|s|{s.cng_providers.remove(&id);s.cng_hashes.remove(&id);});
+                return Ok(0xc000000d);
+            }
+            Ok(0)
+        }
+        "BCryptCloseAlgorithmProvider" | "BCryptDestroyHash" => {
+            if name == "BCryptCloseAlgorithmProvider" && a[1] as u32 != 0 { return Ok(0xc000000d); }
+            let removed=with(p,|s|if name=="BCryptDestroyHash" {s.cng_hashes.remove(&a[0]).is_some()} else {s.cng_providers.remove(&a[0])});
+            Ok(if removed {0} else {0xc0000008})
+        }
+        "BCryptGetProperty" => {
+            if !with(p,|s|s.cng_providers.contains(&a[0]) || s.cng_hashes.contains_key(&a[0])) {return Ok(0xc0000008);}
+            let value = match cstr(p,a[1],true)?.as_str() {
+                "ObjectLength"=>256, "HashDigestLength"=>32, "HashBlockLength"=>64, _=>return Ok(0xc00000bb)
+            };
+            let count=arg(p,f,4)?;
+            if count==0 || arg(p,f,5)? as u32 != 0 {return Ok(0xc000000d);}
+            put32(p,count,4)?;
+            if a[2]!=0 {
+                if (a[3] as u32)<4 {return Ok(0xc0000023);}
+                put32(p,a[2],value)?;
+            }
+            Ok(0)
+        }
+        "BCryptHashData" | "BCryptFinishHash" => {
+            if a[3] as u32 != 0 {return Ok(0xc000000d);}
+            let n=a[2] as u32 as u64;
+            if name=="BCryptFinishHash" {
+                if n!=32 || a[1]==0 {return Ok(0xc000000d);}
+                let Some(hash)=with(p,|s|s.cng_hashes.get_mut(&a[0]).and_then(Option::take)) else {return Ok(0xc0000008)};
+                copy_out(p,a[1],&hash.finish())?;
+            } else {
+                if !with(p,|s|s.cng_hashes.get(&a[0]).is_some_and(Option::is_some)){return Ok(0xc0000008);}
+                let mut pos=0;
+                while pos<n {
+                    let len=(n-pos).min(65536);
+                    let bytes=copy_in(p,a[1].checked_add(pos).ok_or(-14i64)?,len)?;
+                    if with(p,|s|s.cng_hashes.get_mut(&a[0]).and_then(Option::as_mut).map(|h|h.update(&bytes))).is_none(){return Ok(0xc0000008);}
+                    pos+=len;
+                }
+            }
             Ok(0)
         }
         "BCryptGenRandom" => {
@@ -8138,7 +8551,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let Some(view_len) = raw_view.checked_add(4095).map(|v| v & !4095) else {
                 return Ok(STATUS_INVALID_PARAMETER as u64);
             };
-            if view_len == 0 || view_len > max_avail { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            if view_len == 0 || raw_view > max_avail { return Ok(STATUS_INVALID_PARAMETER as u64); }
             let protect = arg(p, f, 9)? as u32;
             let target_prot = if protect != 0 { protect } else { sec.protect };
             if vm_prot_from_win32(target_prot).is_err() { return Ok(STATUS_INVALID_PARAMETER as u64); }
@@ -8147,20 +8560,9 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 Err((ERROR_ALREADY_EXISTS, _)) => return Ok(STATUS_CONFLICTING_ADDRESSES as u64),
                 Err((werr, _)) => return Ok(win32_to_ntstatus(werr) as u64),
             };
-            if let Some(ref fobj) = sec.file {
-                let positional = crate::fs::OpenFile {
-                    node: fobj.node.clone(),
-                    pos: crate::sync::SpinLock::new(offset as usize),
-                    writable: false,
-                    path: fobj.path.clone(),
-                    caller_uid: fobj.caller_uid,
-                };
-                if let Ok(data) = positional.read((len as usize).min(1 << 24)) {
-                    if !data.is_empty() { let _ = copy_out(p, at, &data); }
-                }
-            }
-            if target_prot != 4 {
-                let _ = vm_protect(p, at, len, target_prot);
+            if let Err(err)=populate_section(p,&sec,at,offset,raw_view,len,target_prot) {
+                let _=vm_free(p,at,0,0x8000);
+                return Ok(win32_to_ntstatus(err) as u64);
             }
             with(p, |s| { s.section_views.insert(at, len); });
             put64(p, a[2], at)?;
@@ -8820,7 +9222,11 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             });
             if ok { ok_clear(p, 1) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
         }
-        "SetFileApisToOEM" | "SetFileApisToANSI" => ok_clear(p, 0),
+        "SetFileApisToOEM" | "SetFileApisToANSI" => {
+            with(p,|s|s.file_apis_oem=name=="SetFileApisToOEM");
+            Ok(0)
+        }
+        "AreFileApisANSI" => Ok(with(p,|s|!s.file_apis_oem) as u64),
         "GetLargePageMinimum" => ok_clear(p, 0),
         "FlushInstructionCache" => ok_clear(p, 1),
         "GlobalMemoryStatusEx" => {
@@ -8854,37 +9260,58 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "OpenEventW" | "OpenEventA" => fail(p, ERROR_FILE_NOT_FOUND, 0),
         "CreateFileMappingW" | "CreateFileMappingA" => {
-            let max_hi = arg(p, f, 3)? as u32 as u64;
-            let max_lo = arg(p, f, 4)? as u32 as u64;
-            let size = ((max_hi << 32) | max_lo).max(4096).min(64 * 1024 * 1024);
+            let requested = ((a[3] as u32 as u64)<<32) | arg(p,f,4)? as u32 as u64;
+            let protect = a[2] as u32;
+            let file = if a[0]==INVALID_HANDLE { None } else {
+                let Some(file)=file_of(p,a[0]) else {return fail(p,ERROR_INVALID_HANDLE,0)};
+                // File-backed views are read-only or private copies. Shared writes
+                // require dirty-page writeback and must not silently lose changes.
+                if !matches!(protect,2|8) {return fail(p,ERROR_ACCESS_DENIED,0);}
+                Some(file)
+            };
+            let size = if let Some(ref file)=file {
+                let length=file.node.size() as u64;
+                if requested>length {return fail(p,ERROR_ACCESS_DENIED,0);}
+                if requested==0 {length} else {requested}
+            } else {requested};
+            if size==0 {return fail(p,if file.is_some(){1006}else{ERROR_INVALID_PARAMETER},0);}
             let h = with(p, |s| {
                 let h = s.next_section; s.next_section = h.wrapping_add(4);
-                s.sections.insert(h, SectionObject { size, protect: a[2] as u32, alloc_attrs: 0, file: None, name: None });
+                s.sections.insert(h, SectionObject { size, protect, alloc_attrs: 0, file, name: None });
                 h
             });
             ok_clear(p, h)
         }
         "OpenFileMappingW" | "OpenFileMappingA" => fail(p, ERROR_FILE_NOT_FOUND, 0),
-        "MapViewOfFile" => {
-            let bytes = arg(p, f, 4)?;
-            let sec_sz = with(p, |s| s.sections.get(&a[0]).map(|o| o.size)).unwrap_or(0);
-            if sec_sz == 0 { return fail(p, ERROR_INVALID_HANDLE, 0); }
-            let len = hkos_kernel::linux_abi::align_up((if bytes == 0 { sec_sz } else { bytes }).min(64 * 1024 * 1024));
-            let base = {
-                let mut sp = p.space.lock();
-                let Some(b) = sp.find_free(len) else { return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0); };
-                if sp.add_vma(b, len, PROT_R | PROT_W).is_err() { return fail(p, ERROR_NOT_ENOUGH_MEMORY, 0); }
-                b
+        "MapViewOfFile" | "MapViewOfFileEx" => {
+            let target = if name == "MapViewOfFileEx" { arg(p,f,5)? } else { 0 };
+            if target & 0xffff != 0 { return fail(p,1132,0); }
+            let Some(sec)=with(p,|s|s.sections.get(&a[0]).cloned()) else {return fail(p,ERROR_INVALID_HANDLE,0)};
+            let offset=((a[2] as u32 as u64)<<32) | a[3] as u32 as u64;
+            if offset&0xffff!=0 || offset>=sec.size {return fail(p,ERROR_INVALID_PARAMETER,0);}
+            let count=arg(p,f,4)?;
+            let raw=if count==0 {sec.size-offset} else {count};
+            if raw>sec.size-offset || raw>64*1024*1024 {return fail(p,ERROR_INVALID_PARAMETER,0);}
+            let access=a[1] as u32;
+            if sec.file.is_some() && (!matches!(access,1|4) || !matches!(sec.protect,2|8)) {
+                return fail(p,ERROR_ACCESS_DENIED,0);
+            }
+            let (base,len)=match vm_alloc(p,target,raw,0x3000,4,true) {
+                Ok(pair)=>pair, Err((err,_))=>return fail(p,err,0)
             };
-            with(p, |s| { s.section_views.insert(base, len); });
-            ok_clear(p, base)
+            let prot=if access==4 || (sec.file.is_none() && sec.protect==2) {2} else {4};
+            if let Err(err)=populate_section(p,&sec,base,offset,raw,len,prot) {
+                let _=vm_free(p,base,0,0x8000);
+                return fail(p,err,0);
+            }
+            with(p,|s|{s.section_views.insert(base,len);});
+            ok_clear(p,base)
         }
         "UnmapViewOfFile" => {
-            if let Some(len) = with(p, |s| s.section_views.remove(&a[0])) {
-                let _ = p.space.lock().unmap(a[0], len);
-                ok_clear(p, 1)
-            } else {
-                ok_clear(p, 1)
+            if !with(p,|s|s.section_views.contains_key(&a[0])) {return fail(p,ERROR_INVALID_PARAMETER,0);}
+            match vm_free(p,a[0],0,0x8000){
+                Ok(_)=>{with(p,|s|s.section_views.remove(&a[0]));ok_clear(p,1)}
+                Err((err,_))=>fail(p,err,0)
             }
         }
         "FileTimeToDosDateTime" => {
@@ -10553,6 +10980,12 @@ fn write_data_blob(p: &Process, ptr: u64, data: &[u8]) -> Result<Result<(), u32>
 // exports:crypt32
 fn crypt32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     Some((|| -> Result<u64, i64> { match name {
+        "WinVerifyTrust" => {
+            // HKOS has no Authenticode trust provider. A missing provider is
+            // an explicit trust failure, including when a file exists locally.
+            if a[1]==0 || a[2]==0 {return Ok(E_INVALIDARG as u64);}
+            Ok(0x800b0001) // TRUST_E_PROVIDER_UNKNOWN
+        }
         "CryptProtectData" => {
             let out_blob_ptr = arg(p, f, 6)?;
             if a[0] == 0 || out_blob_ptr == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
@@ -10807,6 +11240,13 @@ fn dwm_default_attr(attr: u32) -> Option<[u8; 4]> {
 // exports:dwmapi
 fn dwmapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     Some((|| -> Result<u64, i64> { match name {
+        "DwmGetColorizationColor" => {
+            if a[0]==0 || a[1]==0 {return Ok(E_INVALIDARG as u64);}
+            let color=crate::ui::kit::active_colors().accent;
+            put32(p,a[0],0xff000000 | color)?;
+            put32(p,a[1],1)?;
+            Ok(S_OK)
+        }
         "DwmIsCompositionEnabled" => {
             if a[0] == 0 { return Ok(E_INVALIDARG as u64); }
             put32(p, a[0], 1)?;
@@ -11629,6 +12069,9 @@ pub(crate) fn archive_args(path:&str)->String{
 // Resolve a PE target relative to the shell request's directory. Windows
 // names are case-insensitive, but ambiguous case-folded names are rejected.
 fn shell_launch(p:&Arc<Process>,target:&str,params:&str,dir:&str,keep:bool)->Result<u64,u32>{
+    launch_child(p,target,params,dir,keep,None)
+}
+fn launch_child(p:&Arc<Process>,target:&str,params:&str,dir:&str,keep:bool,primary:Option<Arc<crate::sync::SpinLock<WaitObject>>>)->Result<u64,u32>{
     if target.is_empty(){return Err(1155)}
     let cwd=if dir.is_empty(){with(p,|s|s.cwd.clone())}else{win_path(p,dir)};
     crate::fs::access(&cwd,p.uid,p.gid,1).map_err(|_|5u32)?;
@@ -11646,7 +12089,7 @@ fn shell_launch(p:&Arc<Process>,target:&str,params:&str,dir:&str,keep:bool)->Res
         path=format!("{}/{}",parent.trim_end_matches('/'),found.0);
     }
     if !path.to_ascii_lowercase().ends_with(".exe"){
-        if !params.is_empty() || !registered_archive(&path,p.uid){return Err(1155)}
+        if primary.is_some() || !params.is_empty() || !registered_archive(&path,p.uid){return Err(1155)}
         crate::fs::access(&path,p.uid,p.gid,4).map_err(|_|5u32)?;
         return shell_launch(p,ARCHIVER,&archive_args(&path),&cwd,keep)
     }
@@ -11662,7 +12105,7 @@ fn shell_launch(p:&Arc<Process>,target:&str,params:&str,dir:&str,keep:bool)->Res
             s.events.insert(h,event.clone());Some(h)
         }).ok_or(8u32)?
     }else{0};
-    match spawn_in(&path,&image,params.as_bytes(),p.pid,Some(&cwd)){
+    match spawn_primary(&path,&image,params.as_bytes(),p.pid,Some(&cwd),primary){
         Ok(pid)=>{*event.lock()=WaitObject::Child{pid,code:None};Ok(h)}
         Err(_)=>{if keep {with(p,|s|s.events.remove(&h));}Err(193)}
     }
@@ -11671,6 +12114,64 @@ fn shell_launch(p:&Arc<Process>,target:&str,params:&str,dir:&str,keep:bool)->Res
 // exports:shell32
 fn shell32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     Some((|| -> Result<u64, i64> { match name {
+        "CommandLineToArgvW" => {
+            if a[0] == 0 || a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let mut input = read_units(p, a[0], true, 32768)?;
+            if input.len() == 32768 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let mut args = Vec::new();
+            if input.is_empty() {
+                args.push(with(p, |s| s.module_path.encode_utf16().collect::<Vec<_>>()));
+            } else {
+                let mut it = input.drain(..).peekable();
+                let mut exe = Vec::new();
+                if it.peek() == Some(&34) {
+                    it.next();
+                    exe.extend(it.by_ref().take_while(|&u| u != 34));
+                } else {
+                    exe.extend(it.by_ref().take_while(|&u| u != 32 && u != 9));
+                }
+                args.push(exe);
+                while it.peek().is_some() {
+                    while matches!(it.peek(), Some(32 | 9)) { it.next(); }
+                    if it.peek().is_none() { break; }
+                    let mut word = Vec::new();
+                    let mut quoted = false;
+                    while let Some(&u) = it.peek() {
+                        if !quoted && matches!(u, 32 | 9) { break; }
+                        let mut slashes = 0;
+                        while it.peek() == Some(&92) { it.next(); slashes += 1; }
+                        if it.peek() != Some(&34) {
+                            word.resize(word.len()+slashes, 92);
+                            if slashes == 0 { word.push(it.next().unwrap()); }
+                            continue;
+                        }
+                        it.next();
+                        word.resize(word.len()+slashes/2, 92);
+                        if slashes % 2 == 1 { word.push(34); }
+                        else if quoted && it.peek() == Some(&34) {
+                            it.next(); word.push(34); quoted = false;
+                        } else { quoted = !quoted; }
+                    }
+                    args.push(word);
+                }
+            }
+            // One allocation, including the terminating null pointer, for LocalFree.
+            let table = 8 * (args.len()+1);
+            let bytes = table + args.iter().map(|arg| 2*(arg.len()+1)).sum::<usize>();
+            let base = heap_alloc(p, bytes as u64, true)?;
+            let mut data = alloc::vec![0u8;table];
+            for (i,arg) in args.iter().enumerate() {
+                let ptr = base + data.len() as u64;
+                data[i*8..i*8+8].copy_from_slice(&ptr.to_le_bytes());
+                for unit in arg { data.extend_from_slice(&unit.to_le_bytes()); }
+                data.extend_from_slice(&[0,0]);
+            }
+            if copy_out(p,base,&data).is_err() || put32(p,a[1],args.len() as u32).is_err() {
+                heap_free(p,base);
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            Ok(base)
+        }
         "SHGetFileInfoA" | "SHGetFileInfoW" => {
             let flags=arg(p,f,4)? as u32;
             let wide=name.ends_with('W');
@@ -11874,6 +12375,41 @@ fn imm32(_p: &Arc<Process>, _f: &mut TrapFrame, name: &str, _a: [u64; 4]) -> Opt
 // end exports
 
 // exports:shlwapi
+// Lexical shell operations must preserve drive and UNC roots without looking
+// the file up or translating names into the internal HKOS mount namespace.
+fn shell_path(base:&str,leaf:&str)->Option<String>{
+    let base=base.replace('/',"\\");
+    let leaf=leaf.replace('/',"\\");
+    let drive=|v:&str|v.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) && v.as_bytes().get(1)==Some(&b':');
+    let joined=if leaf.is_empty(){base}
+        else if base.is_empty() || drive(&leaf) || leaf.starts_with("\\\\"){leaf}
+        else if leaf.starts_with('\\') {
+            if drive(&base){format!("{}{}",&base[..2],leaf)}
+            else if let Some(unc)=base.strip_prefix("\\\\"){
+                let mut it=unc.split('\\');
+                format!("\\\\{}\\{}{}",it.next()?,it.next()?,leaf)
+            } else {leaf}
+        } else {format!("{}\\{}",base.trim_end_matches('\\'),leaf)};
+    let unc=joined.starts_with("\\\\");
+    let (mut prefix,rest)=if drive(&joined){(String::from(&joined[..2]),&joined[2..])}
+        else {(String::new(),joined.as_str())};
+    let rooted=rest.starts_with('\\');
+    if rooted {prefix.push('\\');}
+    if unc {prefix.push('\\');}
+    let mut parts:Vec<&str>=Vec::new();
+    for piece in rest.split('\\'){
+        match piece{
+            ""|"."=>{},
+            ".." if parts.len()>if unc {2}else{0} && parts.last()!=Some(&"..")=>{parts.pop();},
+            ".." if rooted=>{},
+            _=>parts.push(piece)
+        }
+    }
+    prefix.push_str(&parts.join("\\"));
+    if prefix.is_empty(){prefix.push('.');}
+    (prefix.encode_utf16().count()<260).then_some(prefix)
+}
+
 fn shlwapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     Some((|| -> Result<u64, i64> { match name {
         "SHAutoComplete" | "StrCmpLogicalW" => Ok(0),
@@ -11890,6 +12426,85 @@ fn shlwapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let trimmed = &s[..new_len];
             let _ = put_str(p, a[0], (s.len() + 1) as u64, trimmed, wide);
             Ok(1)
+        }
+        "ColorRGBToHLS" => {
+            let [r,g,b]=( [a[0]&255,(a[0]>>8)&255,(a[0]>>16)&255] ).map(|x|x as i32);
+            let hi=r.max(g).max(b);
+            let lo=r.min(g).min(b);
+            let sum=hi+lo;
+            let delta=hi-lo;
+            let light=(sum*120+127)/255;
+            let (hue,sat)=if delta==0 {(160,0)} else {
+                let denom=sum.min(510-sum);
+                let d=|c| ((hi-c)*40+delta/2)/delta;
+                let h=if hi==r {d(b)-d(g)} else if hi==g {80+d(r)-d(b)} else {160+d(g)-d(r)};
+                (h.rem_euclid(240),(delta*240+denom/2)/denom)
+            };
+            for (dst,v) in [(a[1],hue),(a[2],light),(a[3],sat)] {
+                if dst!=0 {copy_out(p,dst,&(v as u16).to_le_bytes())?;}
+            }
+            Ok(0)
+        }
+        "ColorHLSToRGB" => {
+            let (h,l,s)=((a[0] as u16 as i32)%240,(a[1] as u16 as i32).min(240),(a[2] as u16 as i32).min(240));
+            let hi=if l<=120 {(l*(240+s)+120)/240} else {l+s-(l*s+120)/240};
+            let lo=2*l-hi;
+            let channel=|angle:i32|{
+                let x=angle.rem_euclid(240);
+                let c=match x {0..=39=>lo+((hi-lo)*x+20)/40,40..=119=>hi,120..=159=>lo+((hi-lo)*(160-x)+20)/40,_=>lo};
+                ((c*255+120)/240) as u64
+            };
+            Ok(channel(h+80)|(channel(h)<<8)|(channel(h-80)<<16))
+        }
+        "PathIsRelativeW" | "PathIsRelativeA" => {
+            if a[0]==0 {return Ok(1);}
+            let path=cstr(p,a[0],name.ends_with('W'))?;
+            Ok((!path.starts_with(['\\','/']) && path.as_bytes().get(1)!=Some(&b':')) as u64)
+        }
+        "PathGetDriveNumberW" | "PathGetDriveNumberA" => {
+            if a[0]==0 {return Ok(u32::MAX as u64);}
+            let path=cstr(p,a[0],name.ends_with('W'))?;
+            let bytes=path.as_bytes();
+            if bytes.get(1)==Some(&b':') && bytes[0].is_ascii_alphabetic(){
+                Ok((bytes[0].to_ascii_uppercase()-b'A') as u64)
+            } else {Ok(u32::MAX as u64)}
+        }
+        "PathMatchSpecW" | "PathMatchSpecA" => {
+            if a[0]==0 || a[1]==0 {return Ok(0);}
+            let w=name.ends_with('W');
+            let path=cstr(p,a[0],w)?;
+            let spec=cstr(p,a[1],w)?;
+            if path.len()>1024 || spec.len()>4096 {return Ok(0);}
+            Ok(spec.split(';').any(|pat|pat.trim()=="*.*" || wildcard(pat.trim(),&path)) as u64)
+        }
+        "PathCanonicalizeW" | "PathCombineW" => {
+            let combine=name=="PathCombineW";
+            if a[0]==0 || (a[1]==0 && (!combine || a[2]==0)){return Ok(0);}
+            let base=if a[1]==0 {String::new()}else{cstr_w(p,a[1])?};
+            let leaf=if !combine || a[2]==0 {String::new()}else{cstr_w(p,a[2])?};
+            let Some(result)=shell_path(&base,&leaf) else {return fail(p,ERROR_INSUFFICIENT_BUFFER,0)};
+            if put_str(p,a[0],260,&result,true)?.is_err(){return Ok(0);}
+            Ok(if combine {a[0]} else {1})
+        }
+        "PathRemoveExtensionW" | "PathStripPathW" => {
+            if a[0]==0 {return Ok(0);}
+            let mut units=read_units(p,a[0],true,32768)?;
+            let leaf=units.iter().rposition(|&x|matches!(x,47|92|58)).map_or(0,|i|i+1);
+            if name=="PathStripPathW" {units.drain(..leaf);}
+            else if let Some(dot)=units[leaf..].iter().rposition(|&x|x==46){units.truncate(leaf+dot);}
+            units.push(0);
+            copy_out(p,a[0],&units.iter().flat_map(|x|x.to_le_bytes()).collect::<Vec<_>>())?;
+            Ok(0)
+        }
+        "PathIsNetworkPathW" | "PathIsNetworkPathA" => {
+            if a[0] == 0 { return Ok(0); }
+            let path = cstr(p, a[0], name.ends_with('W'))?;
+            // HKOS drive letters currently map local volumes only.
+            let unc = path.strip_prefix(r"\\").is_some_and(|tail| {
+                !tail.is_empty() && !tail.starts_with(r".\") &&
+                    (!tail.starts_with(r"?\") || tail.get(..6).is_some_and(|x| x.eq_ignore_ascii_case(r"?\UNC\")))
+            });
+            Ok(unc as u64)
         }
         "PathFileExistsW" | "PathFileExistsA" => {
             if a[0] == 0 { return Ok(0); }
@@ -11962,6 +12577,11 @@ pub(crate) fn create_win_thread(p: &Arc<Process>, stack_size: u64, start: u64, p
         tib[..8].copy_from_slice(&u64::MAX.to_le_bytes());
         tib[8..16].copy_from_slice(&top.to_le_bytes()); tib[16..24].copy_from_slice(&base.to_le_bytes());
         tib[0x30..0x38].copy_from_slice(&teb.to_le_bytes()); tib[0x58..0x60].copy_from_slice(&(teb + 0x200).to_le_bytes()); tib[0x60..0x68].copy_from_slice(&peb.to_le_bytes());
+        let templates=with(p,|s|s.dll_tls.iter().map(|(&module,(i,data,_))|(module,*i,data.clone())).collect::<Vec<_>>());
+        for (module,index,data) in templates {
+            let (at,len)=map_dll_tls(&mut space,teb,index,&data)?;
+            with(p,|s|if let Some((_,_,blocks))=s.dll_tls.get_mut(&module){blocks.push((teb,at,len));});
+        }
         if !space.copy_out(teb, &tib) || !space.copy_out(teb + 0x200, &(teb + 0x300).to_le_bytes()) || !space.copy_out(rsp, &ret.to_le_bytes()) { return Err(ENOMEM); }
         Ok((teb, rsp))
     })();
@@ -11980,6 +12600,7 @@ pub(crate) fn create_win_thread(p: &Arc<Process>, stack_size: u64, start: u64, p
             let object = Arc::new(crate::sync::SpinLock::new(WaitObject::Thread { tid, code: None }));
             s.pending_threads -= 1;
             s.events.insert(handle, object.clone());
+            s.worker_tebs.insert(tid,teb);
             s.worker_threads.insert(tid, object);
         });
         Ok(())
