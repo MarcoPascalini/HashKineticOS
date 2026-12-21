@@ -154,10 +154,32 @@ pub fn resolve_host(host: &str, fam: Family) -> Result<Vec<IpAddr>, i64> {
 }
 /// Connect to the first address of `host` that answers, trying IPv4 then IPv6 for `Family::Any`.
 pub fn connect_host(host: &str, port: u16, timeout_ms: u64, fam: Family) -> Result<(TcpStream, IpAddr), String> {
-    let addrs = resolve_host(host, fam).map_err(|e| format!("DNS lookup failed for {host} ({})", errname(e)))?;
-    let mut last = String::new();
-    for a in addrs.iter().take(4) { match TcpStream::connect_addr(a, port, timeout_ms) { Ok(s) => return Ok((s, *a)), Err(e) => last = format!("TCP connect to {}:{port} failed ({})", a.fmt(), errname(e)) } }
-    Err(last)
+    // Try IPv4 immediately instead of blocking it on an unanswered AAAA
+    // request. A long A record set must not starve IPv6 of all attempts.
+    let both = [Family::V4, Family::V6];
+    let families = if fam == Family::Any && IpAddr::parse(host).is_none() {
+        &both[..]
+    } else {
+        core::slice::from_ref(&fam)
+    };
+    let mut dns_error = -2;
+    let mut connection_error = None;
+    for &family in families {
+        let addrs = match resolve_host(host, family) {
+            Ok(addrs) => addrs,
+            Err(e) => {
+                if e != -2 { dns_error = e; }
+                continue;
+            }
+        };
+        for a in addrs.iter().take(4) {
+            match TcpStream::connect_addr(a, port, timeout_ms) {
+                Ok(s) => return Ok((s, *a)),
+                Err(e) => connection_error = Some(format!("TCP connect to {}:{port} failed ({})", a.fmt(), errname(e))),
+            }
+        }
+    }
+    Err(connection_error.unwrap_or_else(|| format!("DNS lookup failed for {host} ({})", errname(dns_error))))
 }
 /// Network text: 0 connections, 1 neighbours, 2 routes, 3 saved settings.
 pub fn net_query(kind: u64) -> String { let mut b = vec![0u8; 8192]; let n = sc(71, &[kind, b.as_mut_ptr() as u64, b.len() as u64]).max(0) as usize; String::from_utf8_lossy(&b[..n]).into_owned() }

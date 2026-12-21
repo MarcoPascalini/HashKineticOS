@@ -7,6 +7,14 @@ entry!(main);
 fn main(_: &str) -> i32 {
     println!("init: HashKineticOS user space started (pid {})", getpid());
     log("HKOS_USER_MODE_OK");
+    // Never execute package payloads on boot. hk verifies signed archives
+    // and recreates their files before exposing the interactive shell.
+    if stat(hkdb::RESTORE_LIST).is_ok() {
+        println!("Checking installed packages...");
+        if spawn("/bin/hk", "restore").and_then(wait) != Ok(0) {
+            println!("Package restore incomplete. Run hk restore for details.");
+        }
+    }
     // Only distributor-configured builds start an automatic driver worker.
     if option_env!("HKOS_DRIVER_PUBLIC_KEY").is_some() && option_env!("HKOS_DRIVER_REPOSITORY").is_some() {
         if spawn("/bin/hk","driver watch").is_err(){log("HKOS_DRIVER_WATCH_UNAVAILABLE");}

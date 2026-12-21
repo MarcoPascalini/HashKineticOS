@@ -12,14 +12,13 @@ use hkos_kernel::explorer::{self, ExplorerView, PaneId};
 use hkos_kernel::namespace::CallerPersona;
 use hkos_kernel::theme::Colors;
 use hkos_kernel::transfer_mgr::{
-    ConflictPolicy, FileOpAudit, RecycleJournal, TransferCenter, TransferItemSpec, TransferKind,
+    FileOpAudit, RecycleJournal,
 };
 use hkos_kernel::namespace::CanonicalObjectId;
 
 pub struct ExplorerHost {
     pub view: ExplorerView,
     pub persona: CallerPersona,
-    pub transfers: TransferCenter,
     pub audit: FileOpAudit,
     pub recycle: RecycleJournal,
     pub show_transfers: bool,
@@ -32,7 +31,7 @@ pub struct ExplorerHost {
     pub preview_body: String,
     pub properties: Option<hkos_kernel::explorer::PropertiesSummary>,
     pub disk_mgr: hkos_kernel::installer_ui::DiskManagerModel,
-    pub last_recycled: Option<(String, String)>,
+    recycled_paths: Vec<(u32,u64,String,String)>,
     pub status_note: String,
 }
 
@@ -41,26 +40,9 @@ impl ExplorerHost {
         let mut view = ExplorerView::new("/", Vec::new());
         let _ = view.open_tab("/home/user/Documents");
         let _ = view.switch_tab(1);
-        let mut transfers = TransferCenter::new(2);
-        let _ = transfers.enqueue_job(
-            1000,
-            TransferKind::Copy,
-            vec![TransferItemSpec {
-                source_id: CanonicalObjectId { mount_id: 1, object_id: 42 },
-                source_path: String::from("/home/user/Documents/notes.md"),
-                dest_mount_id: 2,
-                dest_path: String::from("/tmp/notes-backup.md"),
-                total_bytes: 128 * 1024,
-                expected_sha256: Some([0x5A; 32]),
-                conflict_policy: ConflictPolicy::KeepBoth,
-                metadata_warnings: Vec::new(),
-            }],
-            0,
-        );
         Self {
             view,
             persona: CallerPersona::Native,
-            transfers,
             audit: FileOpAudit::new(64),
             recycle: RecycleJournal::new(64),
             show_transfers: false,
@@ -73,7 +55,7 @@ impl ExplorerHost {
             preview_body: String::new(),
             properties: None,
             disk_mgr: hkos_kernel::installer_ui::DiskManagerModel::new(Vec::new()),
-            last_recycled: None,
+            recycled_paths: Vec::new(),
             status_note: String::from("P: Props | F1: Disks | F4: Queue | F5: Copy | F6: Preview | Del: Trash | R: Restore"),
         }
     }
@@ -198,12 +180,34 @@ impl ExplorerHost {
         }
     }
 
+    pub fn body_height(&self, ih: i32) -> i32 {
+        (ih - 72 - if self.show_transfers {94} else {30}).max(60)
+    }
+    pub fn volume_hit(&self, x:i32,y:i32,iw:i32,ih:i32)->Option<usize>{
+        if x<0 || x>=154.min(iw/4) || y<98 {return None;}
+        let index=(y-98)/42;
+        (index<((self.body_height(ih)-26)/42).max(1)).then_some(index as usize)
+    }
+    pub fn primary_hit(&self,x:i32,y:i32,iw:i32,ih:i32,selected:usize,entries:&[(String,bool,usize)])->Option<usize>{
+        let side=154.min(iw/4);
+        let width=iw-side-12;
+        let width=if self.view.dual_pane().enabled || self.show_preview || self.show_properties {(width-8)/2} else {width};
+        if self.show_disks || x<side+6 || x>=side+6+width || y<72 {return None;}
+        let visible=(self.body_height(ih)/26).max(1) as usize;
+        let row=((y-72)/26) as usize;
+        if row>=visible {return None;}
+        if row==0 {return Some(0);}
+        let start=super::desktop::file_first(selected,entries.len(),visible);
+        let q=self.view.search_query.to_ascii_lowercase();
+        (start+1..start+visible).filter(|i| entries.get(i-1).is_some_and(|e| q.is_empty() || e.0.to_ascii_lowercase().contains(&q))).nth(row-1)
+    }
+
     pub fn toggle_transfers(&mut self) {
         self.show_transfers = !self.show_transfers;
         crate::kprintln!(
             "HKOS_EXPLORER_TRANSFERS visible={} jobs={}",
             self.show_transfers,
-            self.transfers.jobs().len()
+            super::desktop::active_transfers(super::desktop::session_uid())
         );
     }
 
@@ -247,52 +251,33 @@ impl ExplorerHost {
         false
     }
 
-    pub fn verified_copy_vfs(&mut self, uid: u32, dir: &str, name: &str) -> bool {
-        let base = dir.trim_end_matches('/');
-        let src = format!("{}/{}", base, name);
-        let Ok(bytes) = crate::fs::read_all(&src) else { self.status_note = String::from("Copy failed: unreadable source"); return false; };
-        let src_sha = hkos_kernel::crypto::sha256(&bytes);
-        let dst = format!("{}/copy-{}", base, name);
-        let wrote = crate::fs::open_as_mode(&dst, crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_TRUNC, uid, uid, 0o644)
-            .and_then(|f| f.write(&bytes)).ok() == Some(bytes.len());
-        if !wrote { self.status_note = String::from("Copy failed: write error"); return false; }
-        let readback = crate::fs::read_all(&dst).unwrap_or_default();
-        let ok = hkos_kernel::crypto::ct_eq(&src_sha, &hkos_kernel::crypto::sha256(&readback));
-        let now = crate::time::uptime_ms();
-        let _ = self.transfers.enqueue_job(uid, TransferKind::Copy, vec![TransferItemSpec {
-            source_id: CanonicalObjectId { mount_id: 1, object_id: now },
-            source_path: src.clone(), dest_mount_id: 1, dest_path: dst.clone(),
-            total_bytes: bytes.len() as u64, expected_sha256: Some(src_sha),
-            conflict_policy: ConflictPolicy::KeepBoth, metadata_warnings: Vec::new(),
-        }], now);
-        self.status_note = format!("Verified copy -> {} (SHA-256 {})", dst, if ok { "OK" } else { "MISMATCH" });
-        crate::kprintln!("HKOS_EXPLORER_COPY_VERIFIED src={} dst={} bytes={} sha256_ok={}", src, dst, bytes.len(), ok);
-        ok
-    }
-
     pub fn recycle_vfs(&mut self, uid: u32, dir: &str, name: &str) -> bool {
         let src = format!("{}/{}", dir.trim_end_matches('/'), name);
         if crate::fs::lookup("/trash").is_err() { let _ = crate::fs::mkdir_as_mode("/trash", 0, 0, 0o777); }
-        let dst = format!("/trash/{}", name);
-        if crate::fs::rename_file_as(&src, &dst, uid, uid, true).is_ok() {
-            let now = crate::time::uptime_ms();
-            self.record_recycle(uid, &src, &dst, 0, now);
-            self.last_recycled = Some((src.clone(), dst));
-            crate::kprintln!("HKOS_EXPLORER_RECYCLED src={}", src);
-            return true;
+        for n in 0..100 {
+            let dst=if n==0 {format!("/trash/{}",name)} else {format!("/trash/{}-{}",n,name)};
+            match crate::fs::rename_file_as(&src,&dst,uid,uid,true) {
+                Ok(())=>{
+                    self.record_recycle(uid,&src,&dst,0,crate::time::uptime_ms());
+                    crate::kprintln!("HKOS_EXPLORER_RECYCLED src={}",src);
+                    return true;
+                }
+                Err(crate::fs::FsError::Exists)=>continue,
+                Err(_)=>return false,
+            }
         }
         false
     }
 
-    pub fn restore_latest_vfs(&mut self, uid: u32) -> bool {
-        let Some((orig, trash)) = self.last_recycled.take() else { return false; };
-        if crate::fs::rename_file_as(&trash, &orig, uid, uid, true).is_ok() {
-            self.status_note = format!("Restored {} from Recycle Bin", orig);
-            crate::kprintln!("HKOS_EXPLORER_RESTORED path={}", orig);
-            return true;
-        }
-        self.last_recycled = Some((orig, trash));
-        false
+    pub fn restore_latest_vfs(&mut self,uid:u32)->bool {
+        let Some(pos)=self.recycled_paths.iter().rposition(|r|r.0==uid) else{return false};
+        let (_,id,orig,trash)=&self.recycled_paths[pos];
+        if crate::fs::rename_file_as(trash,orig,uid,uid,true).is_err(){return false;}
+        let _=self.recycle.restore(uid,*id,&[1],&[],None);
+        self.status_note=format!("Restored {} from Recycle Bin",orig);
+        crate::kprintln!("HKOS_EXPLORER_RESTORED path={}",orig);
+        self.recycled_paths.remove(pos);
+        true
     }
 
     pub fn cycle_persona(&mut self) {
@@ -323,7 +308,7 @@ impl ExplorerHost {
     }
 
     pub fn record_recycle(&mut self, uid: u32, orig_path: &str, _trash_path: &str, size: u64, now_ms: u64) {
-        let _ = self.recycle.recycle(
+        let (id,_) = self.recycle.recycle(
             &mut self.audit,
             uid,
             CanonicalObjectId { mount_id: 1, object_id: now_ms },
@@ -332,6 +317,8 @@ impl ExplorerHost {
             None,
             now_ms,
         );
+        self.recycled_paths.retain(|r|self.recycle.entries().iter().any(|e|e.recycle_id==r.1));
+        self.recycled_paths.push((uid,id,String::from(orig_path),String::from(_trash_path)));
         self.status_note = format!("Recycled {} (R to restore)", orig_path);
     }
 
@@ -408,7 +395,7 @@ impl ExplorerHost {
         // 3. Left Mounted Drives Sidebar (real volumes from crate::fs::foreign::drives())
         let body_y = iy + 72;
         let foot_h = if self.show_transfers { 94 } else { 30 };
-        let body_h = (ih - 72 - foot_h).max(60);
+        let body_h = self.body_height(ih);
         let side_w = 154.min(iw / 4);
         c.fill(ix, body_y, side_w, body_h, pal.control_bg());
         c.fill(ix + side_w, body_y, 1, body_h, pal.divider());
@@ -509,12 +496,9 @@ impl ExplorerHost {
         c.fill(ix, fy, iw, foot_h, pal.control_bg());
         c.fill(ix, fy, iw, 1, pal.divider());
         if self.show_transfers {
-            let jobs = self.transfers.jobs();
-            tx::draw(c, ix + 12, fy + 6, &format!("Transfer Center ({} queued/tracked, SHA-256 verified)", jobs.len()), Face::Semibold, 12, pal.accent);
-            if let Some(job) = jobs.first() {
-                let pct = job.percent_x10() / 10;
-                tx::draw_fit(c, ix + 12, fy + 26, &format!("Job #{} ({:?}, {:?}): {}% | {} items", job.job_id, job.kind, job.state, pct, job.items.len()), Face::Regular, 12, pal.text, iw - 24);
-                kit::themed_progress(c, pal, ix + 12, fy + 48, iw - 24, (pct as i32 * 256 / 100).clamp(0, 256));
+            let summary = super::desktop::transfer_summary(uid);
+            for (row, line) in summary.lines().take(3).enumerate() {
+                tx::draw_fit(c, ix+12, fy+5+row as i32*19, line, Face::Regular, 12, pal.text, iw-24);
             }
             let rcnt = self.recycle.entries().iter().filter(|e| e.owner_uid == uid).count();
             tx::draw_fit(c, ix + 12, fy + 66, &format!("{} | Recycle Journal: {} items", self.status_note, rcnt), Face::Regular, 11, pal.text2, iw - 24);
@@ -545,7 +529,7 @@ impl ExplorerHost {
         let q = self.view.search_query.to_ascii_lowercase();
         let row_h = 26;
         let vis = (h / row_h).max(1) as usize;
-        let first = selected.saturating_sub(vis.saturating_sub(1)).min(entries.len().saturating_sub(vis.saturating_sub(1)));
+        let first = super::desktop::file_first(selected,entries.len(),vis);
         let mut draw_row = 0usize;
         for row_idx in 0..vis {
             let i = if row_idx == 0 { 0 } else { first + row_idx };

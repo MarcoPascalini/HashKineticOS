@@ -367,7 +367,13 @@ pub fn lookup(name: &str, qtype: u16) -> Result<Vec<Vec<u8>>, &'static str> {
             if !ok { udp4_unbind(port); continue; } sent = true;
             let r = wait(1500, || { let (src, sport, d) = udp_take(port)?; if src != srv || sport != 53 { return None; } if d.len() < q.len() || d[2] & 0x80 == 0 || d[2] & 0x7a != 0 || d[4..6] != [0, 1] || !d[12..q.len()].eq_ignore_ascii_case(&q[12..]) { return None; } p::dns_answers_ttl(&d, id, qtype) });
             udp4_unbind(port);
-            if let Some((r, ttl)) = r.filter(|r| !r.0.is_empty()) {
+            if let Some((r, ttl)) = r {
+                // A validated NXDOMAIN or NODATA is a reply, not packet loss.
+                if r.is_empty() {
+                    if DNS_EPOCH.load(Ordering::Relaxed) != epoch { return Err("network configuration changed during DNS lookup"); }
+                    DNS_OK.fetch_add(1, Ordering::Relaxed);
+                    return Ok(r);
+                }
                 if ttl > 0 { let mut cache = DNS_CACHE.lock(); if DNS_EPOCH.load(Ordering::Relaxed) == epoch { cache.retain(|e| e.0 != key || e.1 != qtype); if cache.len() >= 64 { cache.remove(0); } cache.push((key.clone(), qtype, crate::time::uptime_ms().saturating_add(u64::from(ttl.min(300))*1000), r.clone())); } }
                 if DNS_EPOCH.load(Ordering::Relaxed) != epoch { return Err("network configuration changed during DNS lookup"); }
                 DNS_OK.fetch_add(1, Ordering::Relaxed); return Ok(r); }

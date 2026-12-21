@@ -97,7 +97,7 @@ enum Ov { Goal, Organize, Tile(usize), Name(usize), Win(usize, usize), Close }
 #[derive(Clone)]
 enum ContextAction { Extract(String), Archive(String), Open(String, bool), Run(String), Properties(String), Refresh(u32, String), Computer, Resolution, Settings, ChangeTheme, Screenshot, Snip, ScreenRecord, ToggleProtected(u32), Terminal, ProcessManager, Icon(Icon), NewWindow(u32), Close(u32), DriveInfo(usize), DetachDrive(hkos_kernel::drive_letters::Volume), Copy(String), Paste(u32, String), NewFolder(u32, String), Delete(u32, String, String, bool), Minimize(u32), SystemInfo, Network, Duplicate(u32, String, String), MoveFile(u32, String), NetworkInfo, SelectParent(u32, String), Transfers, PauseTransfers, ResumeTransfers, CancelTransfers }
 struct ContextMenu { x: i32, y: i32, w: i32, row_h: i32, selected: usize, items: Vec<(&'static str, ContextAction)> }
-fn session_uid() -> u32 { crate::process::SESSION_UID.load(Ordering::Relaxed) }
+pub(super) fn session_uid() -> u32 { crate::process::SESSION_UID.load(Ordering::Relaxed) }
 fn session_home(uid: u32) -> String {
     if uid == 0 { return String::from("/home/root"); }
     if uid == hkos_kernel::login::FIRST_UID { return String::from("/home/user"); }
@@ -167,7 +167,10 @@ extern "C" fn transfer_worker(index: u64) {
     }
     crate::sched::exit_current(0);
 }
-fn transfer_summary(uid: u32) -> String {
+pub(super) fn active_transfers(uid:u32)->usize {
+    TRANSFERS.lock().iter().flatten().filter(|s|s.uid==uid && s.done.is_none()).count()
+}
+pub(super) fn transfer_summary(uid: u32) -> String {
     let slots = TRANSFERS.lock();
     let mut body = String::new();
     for (i, s) in slots.iter().enumerate() {
@@ -197,14 +200,8 @@ fn desktop_item_rect(i: usize, w: i32, h: i32) -> Option<R> {
     Some((104+(i/rows) as i32*84,90+(i%rows) as i32*76,80,72))
 }
 fn drive_first(selected: usize,len: usize,height: i32) -> usize { let visible=((height-TITLE_H-2-PC_TOP-30)/PC_ROW).max(1) as usize; selected.saturating_sub(visible-1).min(len.saturating_sub(visible)) }
-fn file_first(selected: usize, len: usize, visible: usize) -> usize {
+pub(super) fn file_first(selected: usize, len: usize, visible: usize) -> usize {
     selected.saturating_sub(visible.saturating_sub(1)).min(len.saturating_sub(visible.saturating_sub(1)))
-}
-fn file_hit(ry: i32, height: i32, selected: usize, len: usize) -> Option<usize> {
-    let y = ry - TITLE_H - 40; if y < 0 { return None; }
-    let visible = ((height - TITLE_H - 2 - 42 - 34) / 26).max(1) as usize;
-    let row = (y / 26) as usize; if row >= visible { return None; }
-    let i = if row == 0 { 0 } else { file_first(selected, len, visible) + row }; (i <= len).then_some(i)
 }
 struct DisplayPreview { old: (usize,usize), deadline: u64, canvas: Canvas, wallpaper: Vec<u32>, backdrop: Vec<u32> }
 struct DisplayDialog { modes: Vec<(usize,usize)>, selected: usize, preview: Option<DisplayPreview>, error: &'static str }
@@ -218,7 +215,7 @@ struct Desktop {
     super_alone: bool, mouse_mods: usize,
     /// Desktop names (saved with window assignments in DESKTOPS_FILE); overview state when open.
     desk_names: [String; WS], overview: Option<Overview>, restoring: bool,
-    mx: i32, my: i32, buttons: u8, context: Option<ContextMenu>, file_clipboard: Option<(u32, String)>,
+    mx: i32, my: i32, buttons: u8, context: Option<ContextMenu>, file_clipboard: Option<(u32, String)>, cut_pending: bool,
     extractions: Vec<(alloc::sync::Arc<crate::process::Process>,String)>,
     desktop_folder: String, desktop_entries: Vec<(String, bool, usize)>, desktop_selected: Option<usize>, file_drag: Option<(String, i32, i32)>,
     start_open: bool, start_hover: Option<usize>, start_query: String, start_sel: usize, start_recent: Vec<String>, start_cat: usize,
@@ -336,7 +333,7 @@ impl Desktop {
         crate::kprintln!("HKOS_THUMB_POOL_OK outputs={} slots={}", topology.outputs().len(), thumbs.slot_count());
         crate::kprintln!("HKOS_WM_REGISTRY_OK");
         let mut d = Desktop { display: None, w: w as i32, h: h as i32, wallpaper: wp.buf, canvas: Canvas::new(w, h), windows: Vec::new(), next_id: 1, desks: hkos_kernel::workspaces::Desks::new(), desk_at: 0, super_alone: false, mouse_mods: 0, desk_names: ws::default_names(), overview: None, restoring: false,
-            mx: w as i32 / 2, my: h as i32 / 2, buttons: 0, context: None, file_clipboard: None, extractions:Vec::new(), desktop_folder: String::new(), desktop_entries: Vec::new(), desktop_selected: None, file_drag: None, start_open: false, start_hover: None, start_query: String::new(), start_sel: 0, start_recent: Vec::new(), start_cat: 0, logo_brand: super::brand::logo(48), logo_orb: super::brand::logo(34), press: (0, 0, 0), drag: None,
+            mx: w as i32 / 2, my: h as i32 / 2, buttons: 0, context: None, file_clipboard: None, cut_pending: false, extractions:Vec::new(), desktop_folder: String::new(), desktop_entries: Vec::new(), desktop_selected: None, file_drag: None, start_open: false, start_hover: None, start_query: String::new(), start_sel: 0, start_recent: Vec::new(), start_cat: 0, logo_brand: super::brand::logo(48), logo_orb: super::brand::logo(34), press: (0, 0, 0), drag: None,
             last_click: (0, -100, -100), selected_icon: None, multi_icons: Vec::new(), marquee: None, snip: None, snip_anchor: None, capture_pending: None, dirty: true, cursor_at: (0, 0), cursor_under: [0; CUR_W * CUR_H], full_due: 0, console_gen: 0, win32_gen: 0, presented_win32: None, wayland_gen: 0, x11_gen: 0, clock: String::new(), installer: None,
             login: Some(login), backdrop: bk.buf, start_at: 0, hover_icon: None, can_lock,
             hub_focus:0, frame_pressure:0, smart_hub_open: false, smart_hub: hkos_kernel::smart_hub::SmartHub::new(), smart_hub_query: String::new(),
@@ -934,6 +931,7 @@ Chromium rendering is not available yet.".into()); },
     }
     fn lock(&mut self) {
         self.cancel_snip();
+        self.explorer_ui = super::explorer_ui::ExplorerHost::new();
         self.file_clipboard = None; self.file_drag = None; self.desktop_entries.clear(); self.desktop_selected = None; self.desktop_folder.clear(); self.multi_icons.clear(); self.marquee = None; *TERM_SELECTION.lock() = None; TERM_CLIPBOARD.lock().clear();
         self.start_open = false; self.drag = None; self.context = None;
         let mut l = super::login::Login::new(); l.relock();
@@ -1005,13 +1003,23 @@ Chromium rendering is not available yet.".into()); },
             ContextAction::Duplicate(id, folder, src) => {
                 self.start_transfer(id, folder, src, true);
             },
-            ContextAction::MoveFile(id, folder) => {
+            ContextAction::MoveFile(_id, folder) => {
                 if let Some((uid, src)) = self.file_clipboard.clone() {
                     if uid != session_uid() { self.file_clipboard = None; return; }
                     let dst = format!("{}/{}", folder.trim_end_matches('/'), src.rsplit('/').next().unwrap_or(""));
                     match crate::fs::rename_file_as(&src, &dst, uid, uid, true) {
-                        Ok(()) => { self.file_clipboard = None; self.navigate(id, &folder); },
-                        Err(e) => self.open_text("Move failed", format!("{:?}", e)),
+                        Ok(()) => {
+                            self.file_clipboard = None; self.cut_pending=false;
+                            let parent=src.rsplit_once('/').map(|(p,_)|if p.is_empty(){"/"}else{p}).unwrap_or("/");
+                            let refresh:Vec<_>=self.windows.iter().filter_map(|w| match &w.kind {
+                                Kind::Files{path,..} if path==parent || path==&folder => Some((w.id,path.clone())),
+                                _=>None,
+                            }).collect();
+                            for (win,path) in refresh {self.navigate(win,&path);}
+                            self.refresh_desktop();
+                            super::widgets::notify("Move complete",&dst);
+                        },
+                        Err(e) => self.open_text("Move failed", format!("{}\nDestination: {}\n{:?}. Check permissions and name conflicts. For another volume, copy first and verify before deleting the original.",src,dst,e)),
                     }
                 }
             },
@@ -1032,11 +1040,13 @@ Chromium rendering is not available yet.".into()); },
             },
             ContextAction::Close(id) => self.close(id),
             ContextAction::Minimize(id) => { if let Some(w) = self.windows.iter_mut().find(|w| w.id == id) { w.minimized = true; } },
-            ContextAction::Copy(p) => { self.file_clipboard = Some((session_uid(), p)); },
+            ContextAction::Copy(p) => { self.cut_pending=false; self.file_clipboard = Some((session_uid(), p)); },
             ContextAction::Paste(id, folder) => {
                 if let Some((uid, src)) = self.file_clipboard.clone() {
                     if uid != session_uid() { self.file_clipboard = None; return; }
-                    self.start_transfer(id, folder, src, false);
+                    if self.cut_pending {
+                        self.context_action(ContextAction::MoveFile(id,folder));
+                    } else { self.start_transfer(id, folder, src, false); }
                 }
             },
             ContextAction::NewFolder(id, folder) => {
@@ -1051,6 +1061,12 @@ Chromium rendering is not available yet.".into()); },
             },
             ContextAction::Delete(id, folder, p, dir) => {
                 let uid = session_uid();
+                if !dir && folder!="/trash" {
+                    if self.explorer_ui.recycle_vfs(uid,&folder,p.rsplit('/').next().unwrap_or("")) {
+                        self.navigate(id,&folder);self.refresh_desktop();
+                    } else {self.open_text("Cannot recycle",format!("{} could not be moved to the Recycle Bin. The original was kept.",p));}
+                    return;
+                }
                 match crate::fs::remove_typed_as(&p, uid, uid, dir) { Ok(()) => { self.navigate(id, &folder); self.refresh_desktop(); }, Err(e) => self.open_text("Delete failed", format!("{}: {:?}", p, e)) }
             },
             ContextAction::DetachDrive(v) => {
@@ -1093,7 +1109,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             if let Kind::Win32 { pid, hwnd } = w.kind { if ry >= TITLE_H { crate::win_user::right_click(pid,hwnd,x-w.x-2,ry-TITLE_H); return; } }
             match &w.kind {
                 Kind::Files { path, entries, selected } => {
-                    if let Some(row) = file_hit(ry,w.h,*selected,entries.len()) { if row > 0 { let (name,dir,_) = &entries[row-1]; let p = format!("{}/{}",path.trim_end_matches('/'),name); items.push(("Open",ContextAction::Open(p.clone(),*dir))); if !*dir && crate::windows::archive_target(&p,session_uid()).is_some(){items.push(("Open with WinRAR",ContextAction::Archive(p.clone())));items.push(("Extract to new folder",ContextAction::Extract(p.clone())));} if !*dir { items.push(("Run application",ContextAction::Run(p.clone()))); } items.push((if *dir { "Copy folder" } else { "Copy file" },ContextAction::Copy(p.clone()))); if !crate::fs::lookup(path).is_ok_and(|n| n.readonly) && !crate::fs::lookup(&p).is_ok_and(|n| n.readonly) { items.push((if *dir { "Duplicate folder" } else { "Duplicate file" },ContextAction::Duplicate(id,path.clone(),p.clone()))); items.push(("Delete",ContextAction::Delete(id,path.clone(),p.clone(),*dir))); } if *dir && self.file_clipboard.as_ref().is_some_and(|(u,_)| *u == session_uid()) { items.push(("Paste into folder",ContextAction::Paste(id,p.clone()))); } items.push(("Properties",ContextAction::Properties(p))); } }
+                    if let Some(row) = self.explorer_ui.primary_hit(x-w.x-2,ry-TITLE_H,w.w-4,w.h-TITLE_H-2,*selected,entries) { if row > 0 { let (name,dir,_) = &entries[row-1]; let p = format!("{}/{}",path.trim_end_matches('/'),name); items.push(("Open",ContextAction::Open(p.clone(),*dir))); if !*dir && crate::windows::archive_target(&p,session_uid()).is_some(){items.push(("Open with WinRAR",ContextAction::Archive(p.clone())));items.push(("Extract to new folder",ContextAction::Extract(p.clone())));} if !*dir { items.push(("Run application",ContextAction::Run(p.clone()))); } items.push((if *dir { "Copy folder" } else { "Copy file" },ContextAction::Copy(p.clone()))); if !crate::fs::lookup(path).is_ok_and(|n| n.readonly) && !crate::fs::lookup(&p).is_ok_and(|n| n.readonly) { items.push((if *dir { "Duplicate folder" } else { "Duplicate file" },ContextAction::Duplicate(id,path.clone(),p.clone()))); items.push(("Delete",ContextAction::Delete(id,path.clone(),p.clone(),*dir))); } if *dir && self.file_clipboard.as_ref().is_some_and(|(u,_)| *u == session_uid()) { items.push(("Paste into folder",ContextAction::Paste(id,p.clone()))); } items.push(("Properties",ContextAction::Properties(p))); } }
                     if !crate::fs::lookup(path).is_ok_and(|n| n.readonly) { if self.file_clipboard.as_ref().is_some_and(|(u,_)| *u == session_uid()) { items.push(("Paste",ContextAction::Paste(id,path.clone()))); items.push(("Move copied file here",ContextAction::MoveFile(id,path.clone()))); } items.push(("New folder",ContextAction::NewFolder(id,path.clone()))); } items.push(("Refresh",ContextAction::Refresh(id,path.clone()))); items.push(("Folder properties",ContextAction::Properties(path.clone()))); if path.starts_with('/') && path != "/" { items.push(("Parent folder",ContextAction::SelectParent(id,path.clone()))); } items.push(("File transfers",ContextAction::Transfers)); items.push(("Pause my transfers",ContextAction::PauseTransfers)); items.push(("Resume my transfers",ContextAction::ResumeTransfers)); items.push(("Cancel my transfers",ContextAction::CancelTransfers));
                 }
                 Kind::ThisPc { selected } => { if ry >= TITLE_H+PC_TOP && ry < w.h-30 { let row = ((ry-TITLE_H-PC_TOP)/PC_ROW) as usize + drive_first(*selected,crate::fs::foreign::drives().len(),w.h); if let Some(d) = crate::fs::foreign::drives().get(row) { if let Some(p) = &d.vol.path { items.push(("Open drive",ContextAction::Open(p.clone(),true))); if d.vol.writable && self.file_clipboard.as_ref().is_some_and(|(u,_)| *u == session_uid()) { items.push(("Paste into drive",ContextAction::Paste(0,p.clone()))); } } items.push(("Drive properties",ContextAction::DriveInfo(row))); if d.vol.disk != usize::MAX && d.vol.fs == "HKFS2" && d.vol.path.is_some() && !d.vol.writable && crate::process::SESSION_ADMIN.load(Ordering::SeqCst) { items.push(("Detach volume",ContextAction::DetachDrive(d.vol.clone()))); } } } }
@@ -1364,10 +1380,20 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                     }
                     return;
                 }
-                let list_y = ry - TITLE_H - 72;
-                let side_w = 154.min((w.w - 4) / 4);
-                if !self.explorer_ui.show_disks && list_y >= 0 && rx > side_w + 6 {
-                    let row = (list_y / 26) as usize;
+                let (px,py,iw,ih) = (rx-2,ry-TITLE_H,w.w-4,w.h-TITLE_H-2);
+                if let Some(index)=self.explorer_ui.volume_hit(px,py,iw,ih) {
+                    let id=w.id;
+                    if let Some(d)=crate::fs::foreign::drives().get(index) {
+                        if let Some(target)=d.vol.path.as_deref() {
+                            self.explorer_ui.show_disks=false;
+                            self.navigate(id,target);
+                        } else {
+                            super::widgets::notify("Volume not mounted","Open My Computer to inspect this drive. No files were changed.");
+                        }
+                    }
+                    return;
+                }
+                if let Some(row)=self.explorer_ui.primary_hit(px,py,iw,ih,*selected,entries) {
                     if row <= entries.len() {
                         *selected = row;
                         if row > 0 && self.explorer_ui.show_preview {
@@ -1438,7 +1464,11 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             if ry < TITLE_H { return None; }
             match &w.kind {
                 Kind::Files { path, entries, selected } => {
-                    let folder = match file_hit(ry,w.h,*selected,entries.len()) {
+                    if let Some(row)=self.explorer_ui.volume_hit(x-w.x-2,ry-TITLE_H,w.w-4,w.h-TITLE_H-2) {
+                        return crate::fs::foreign::drives().get(row).and_then(|d|d.vol.path.clone()).map(|p|(0,p));
+                    }
+                    if self.explorer_ui.show_disks {return None;}
+                    let folder = match self.explorer_ui.primary_hit(x-w.x-2,ry-TITLE_H,w.w-4,w.h-TITLE_H-2,*selected,entries) {
                         Some(row) if row > 0 && entries[row-1].1 => format!("{}/{}",path.trim_end_matches('/'),entries[row-1].0),
                         _ => path.clone(),
                     }; Some((w.id,folder))
@@ -1483,7 +1513,8 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                         self.refresh_desktop();
                         super::widgets::notify("File transfer", "Copy completed.");
                     }
-                    Err(e) => self.open_text("Copy failed",format!("{:?}; destination was not published. Check destination quota and source availability; refresh drives if the source changed.",e)),
+                    Err(crate::fs::FsError::Exists) => self.open_text("Copy stopped",format!("An item with that name already exists in {}. Choose another folder or rename the item. Existing files were kept.",d.folder)),
+                    Err(e) => self.open_text("Copy failed",format!("Destination: {}\nReason: {:?}\nCheck available space, write access and whether both drives are still connected.",d.folder,e)),
                 }
                 self.dirty=true;
             }
@@ -2136,7 +2167,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if ev.key == Key::F(5) && self.focused().is_none() { self.refresh_desktop(); return; }
         if ev.key == Key::F(6) && self.focused().is_none() { quick_switch_theme(if ev.shift { -1 } else { 1 }); return; }
         if ev.key == Key::Escape { self.file_drag = None; }
-        if ev.ctrl && matches!(ev.key,Key::Char(b'c'|b'C'|b'v'|b'V')) {
+        if ev.ctrl && matches!(ev.key,Key::Char(b'c'|b'C'|b'v'|b'V'|b'x'|b'X')) {
             let target = match self.focused().map(|w| (&w.kind,w.id)) {
                 Some((Kind::Files { path, entries, selected },id)) => Some((id,path.clone(),selected.checked_sub(1).and_then(|i| entries.get(i)).map(|e| format!("{}/{}",path.trim_end_matches('/'),e.0)))),
                 Some((Kind::ThisPc { selected },_)) => crate::fs::foreign::drives().get(*selected).and_then(|d| d.vol.path.clone()).map(|p| (0,p,None)),
@@ -2144,7 +2175,13 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 _ => None,
             };
             if let Some((id,folder,source)) = target {
-                if matches!(ev.key,Key::Char(b'c'|b'C')) { if let Some(p) = source { self.context_action(ContextAction::Copy(p)); } }
+                if matches!(ev.key,Key::Char(b'c'|b'C'|b'x'|b'X')) {
+                    if let Some(p)=source {
+                        self.context_action(ContextAction::Copy(p));
+                        self.cut_pending=matches!(ev.key,Key::Char(b'x'|b'X'));
+                        if self.cut_pending {super::widgets::notify("Ready to move","Press Ctrl+V in the destination folder.");}
+                    }
+                }
                 else { self.context_action(ContextAction::Paste(id,folder)); }
                 self.dirty = true; return;
             }
@@ -2249,13 +2286,17 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 }
                 Key::Char(b'z' | b'Z') if ev.ctrl => {
                     let p = if let Kind::Files { path, .. } = &self.windows[top].kind { path.clone() } else { String::from("/") };
-                    if self.explorer_ui.restore_latest_vfs(uid) { self.navigate(id, &p); }
+                    if self.explorer_ui.restore_latest_vfs(uid) {
+                        self.navigate(id, &p); self.refresh_desktop();
+                    } else {super::widgets::notify("Restore unavailable","Check for an existing file or a missing original folder.");}
                     self.dirty = true;
                     return;
                 }
                 Key::Char(b'r' | b'R') if !ev.ctrl => {
                     let p = if let Kind::Files { path, .. } = &self.windows[top].kind { path.clone() } else { String::from("/") };
-                    if self.explorer_ui.restore_latest_vfs(uid) { self.navigate(id, &p); }
+                    if self.explorer_ui.restore_latest_vfs(uid) {
+                        self.navigate(id, &p); self.refresh_desktop();
+                    } else {super::widgets::notify("Restore unavailable","Check for an existing file or a missing original folder.");}
                     self.dirty = true;
                     return;
                 }
@@ -2439,19 +2480,17 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                         } else {
                             crate::fs::remove_as(&p, uid, uid).is_ok()
                         };
+                        if !ok {super::widgets::notify("Delete failed","Check file permissions and the Recycle Bin.");}
                         super::sound::play(if ok { Sound::FileOp } else { Sound::Error });
                         let path = path.clone();
                         self.navigate(id, &path);
                     }
                     Key::F(5) => {
-                        let uid = session_uid();
-                        let path_c = path.clone();
-                        if *selected > 0 && !entries[*selected - 1].1 {
-                            let nm = entries[*selected - 1].0.clone();
-                            let _ = self.explorer_ui.verified_copy_vfs(uid, &path_c, &nm);
-                            super::sound::play(Sound::FileOp);
+                        if *selected > 0 {
+                            let src=format!("{}/{}",path.trim_end_matches('/'),entries[*selected-1].0);
+                            let folder=path.clone();
+                            self.start_transfer(id,folder,src,true);
                         }
-                        self.navigate(id, &path_c);
                     }
                     Key::Backspace => { let path = path.clone(); let parent = match path.rfind('/') { Some(0) | None => "/".to_string(), Some(i) => path[..i].to_string() }; self.navigate(id, &parent); }
                     Key::Enter => {
@@ -3833,8 +3872,8 @@ fn save_user_settings(s: &hkos_kernel::appearance::UserSettings) -> bool {
     let _ = hkos_kernel::appearance::save_profile_atomic(&mut store, APPEARANCE_FILE, s);
     let ok = ok_prof;
     super::widgets::notify(
-        if ok { "Settings saved" } else { "Settings not saved" },
-        if ok { "Theme and appearance profile stored atomically." } else { "Changes apply now but could not be written." },
+        if ok && !crate::fs::persist::mounted() { "Live session settings" } else if ok { "Settings saved" } else { "Settings not saved" },
+        if ok && !crate::fs::persist::mounted() { "Settings apply until restart. Use a persistent HKOS volume to keep them." } else if ok { "Theme and appearance profile stored atomically." } else { "Changes apply now but could not be written." },
     );
     crate::kprintln!(
         "HKOS_APPEARANCE_SAVED ok={} schema={} uid={} theme={} opacity={} blur={} text={} animations={} dock={} widgets={} focus={} sounds={} developer={}",
@@ -3880,6 +3919,7 @@ fn quick_switch_theme(dir: i32) {
         pv.commit()
     });
     apply_user_settings_live(&updated);
+    save_user_settings(&updated);
     let t = hkos_kernel::theme::Theme::by_name(name);
     super::widgets::notify("Theme changed", &t.name);
 }

@@ -7,6 +7,7 @@ use crate::sync::SpinLock;
 use alloc::{format, string::String, vec::Vec};
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use hkos_kernel::storage as st;
+use hkos_kernel::hkdb::{self, RESOURCE_IMAGE};
 use hkos_kernel::disk_safety::{self, Scan};
 use hkos_kernel::hkfs2::{self, BlockDev, Block, Fs, BS};
 use alloc::collections::BTreeMap;
@@ -26,6 +27,41 @@ fn driver_record(path:&str)->bool {
     let Some(name)=path.strip_prefix("/var/lib/hk/driver-").and_then(|n|n.strip_suffix(".hds")) else{return false};
     let Some(stem)=name.strip_suffix(".sys").or_else(||name.strip_suffix(".ko")) else{return false};
     !stem.is_empty() && stem.len()<=48 && stem.bytes().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||matches!(c,b'-'|b'_'))
+}
+// Rebuild only new, root-owned resource files. No system file replacement,
+// executable mode, absolute symlink or path supplied outside the allowlist.
+fn restore_resources() -> Option<usize> {
+    let data = super::read_all(RESOURCE_IMAGE).ok()?;
+    if data == [0;4] { return Some(0); }
+    let (status, files) = hkdb::decode_resources(&data)?;
+    let count = files.len();
+    let mut pending = Vec::new();
+    for (name,link,bytes) in files {
+        let path = format!("/{}",name);
+        if super::lookup(&path).is_ok() { return None; }
+        let mut dir = String::new();
+        for part in name.rsplit_once('/')?.0.split('/') {
+            dir.push('/'); dir.push_str(part);
+            if super::lookup(&dir).is_err() { super::mkdir_as(&dir,0,0).ok()?; }
+            let n = super::lookup(&dir).ok()?;
+            // These fixed VFS roots are created by fs::init before userspace starts.
+            let builtin = matches!(dir.as_str(), "/usr" | "/usr/share" | "/etc" | "/lib");
+            if !n.is_dir() || (!builtin && (n.uid != 0 || *n.mode.lock() & 0o022 != 0)) { return None; }
+        }
+        let node = super::owned(alloc::sync::Arc::into_inner(super::new_file(bytes.to_vec(),false))?,0,0);
+        if link { *node.mode.lock() = super::MODE_SYMLINK | 0o777; }
+        pending.push((path,node));
+    }
+    pending.push((String::from("/var/lib/hk/status"),super::owned(alloc::sync::Arc::into_inner(super::new_file(status.to_vec(),false))?,0,0)));
+    let mut added = Vec::<String>::new();
+    for (path,node) in pending {
+        if super::insert(&path,node,false).is_err() {
+            for old in added { let _ = super::remove_permanent_as(&old,0,0); }
+            return None;
+        }
+        added.push(path);
+    }
+    Some(count)
 }
 fn package_parents() -> bool {
     for path in ["/var", "/var/lib", "/var/lib/hk"] {
@@ -225,7 +261,7 @@ pub fn init() {
         let mut items = Vec::new();
         let r = FS.lock().as_mut().map(|fs| fs.walk_meta(hkfs2::ROOT, "", &mut items));
         if let Some(Err(e)) = r { crate::kprintln!("HKOS_FS_WALK_ERROR {:?}", e); }
-        items.retain(|(path, _, _, _)| disk_safety::persistent_path(path) || path == PACKAGE_INDEX || driver_record(path));
+        items.retain(|(path, _, _, _)| disk_safety::persistent_path(path) || path == PACKAGE_INDEX || path == RESOURCE_IMAGE || driver_record(path) || hkdb::package_record_limit(path).is_some());
         let mut synced = SYNCED.lock();
         // A newly mounted volume needs its own snapshot; stale paths from a prior
         // mount must not suppress or redirect writes on this one.
@@ -233,7 +269,9 @@ pub fn init() {
         let mut links = Vec::new();
         for (path, kind, ino, size) in items {
             let dir = kind == hkfs2::KIND_DIR;
-            if path == PACKAGE_INDEX || driver_record(&path) {
+            if path == PACKAGE_INDEX || path == RESOURCE_IMAGE || driver_record(&path) || hkdb::package_record_limit(&path).is_some() {
+                if hkdb::package_record_limit(&path).is_some_and(|max| size > max as u64) { continue; }
+                if path == RESOURCE_IMAGE && size > hkdb::RESOURCE_LIMIT as u64 { continue; }
                 if driver_record(&path) && size > (32 << 20) + 9 { continue; }
                 let meta = FS.lock().as_mut().and_then(|fs| fs.inode(ino).ok());
                 if kind != hkfs2::KIND_FILE || !meta.is_some_and(|m| m.uid == 0 && m.mode & (crate::fs::MODE_HARDLINK | crate::fs::MODE_SYMLINK | 0o022) == 0) || !package_parents() {
@@ -260,6 +298,12 @@ pub fn init() {
             if let Err(e) = r { crate::kprintln!("HKOS_FS_LINK_ERROR path={} {:?}", path, e); }
         }
     }
+    if crate::fs::lookup(RESOURCE_IMAGE).is_ok() {
+        match restore_resources() {
+            Some(n) => crate::kprintln!("HKOS_PACKAGE_RESOURCES restored={}",n),
+            None => crate::kprintln!("HKOS_PACKAGE_RESOURCES restore refused"),
+        }
+    }
     let free = FS.lock().as_ref().map(|f| f.free_blocks()).unwrap_or(0);
     crate::kprintln!("HKOS_PERSIST_MOUNTED disk={} fs=HKFS2 restored={} free_blocks={}", v.disk, restored, free);
     *STATUS.lock() = format!("disk {} HKOSDATA (HKFS2, journaled), {} entries, {} MiB free", v.disk, restored, free * BS as u64 / (1024 * 1024));
@@ -274,9 +318,12 @@ pub fn init() {
 pub fn usage() -> Option<(u64, u64)> { let g = FS.try_lock()?; g.as_ref().map(|f| f.usage()) }
 pub fn mounted() -> bool { FS.lock().is_some() }
 
+// Serialise a streamed commit AND its publication in the VFS with the
+// complete sync walk. Otherwise an older walk can remove the new inode
+// between insertion into SYNCED and insertion into the parent directory.
+pub(super) static SYNC_LOCK: SpinLock<()> = SpinLock::new(());
 /// Write changes since the last sync; each batch is one journaled transaction.
 pub fn sync() -> Result<u64, &'static str> {
-    static SYNC_LOCK: crate::sync::SpinLock<()> = crate::sync::SpinLock::new(());
     let _serial = SYNC_LOCK.lock();
     if FS.lock().is_none() { *STATUS.lock() = String::from("No persistent HKFS2 volume mounted"); return Err("no volume"); }
     let mark = crate::fs::DIRTY.load(Ordering::SeqCst);
@@ -285,21 +332,27 @@ pub fn sync() -> Result<u64, &'static str> {
         if let Ok(node) = crate::fs::lookup(r) { items.push(crate::fs::UserEntry { is_dir: true, path: String::from(r), node }); }
         crate::fs::walk_user_entries(r, &mut items);
     }
-    if let Ok(node) = crate::fs::lookup(PACKAGE_INDEX) {
+    for record in [PACKAGE_INDEX, RESOURCE_IMAGE] {
+    if let Ok(node) = crate::fs::lookup(record) {
         if node.is_dir() || *node.mode.lock() & crate::fs::MODE_SYMLINK != 0 || crate::fs::nlink(&node) > 1 { return Err("unsafe package index"); }
-        items.push(crate::fs::UserEntry { is_dir: false, path: String::from(PACKAGE_INDEX), node });
+        items.push(crate::fs::UserEntry { is_dir: false, path: String::from(record), node });
     }
-    // Keep only published driver containers. Neither lock files nor staging
+    }
+    // Keep published archives and signed repository evidence as inert files. Neither lock files nor staging
     // names may reappear after reboot. hk verifies both signatures on read.
     if crate::fs::lookup("/var/lib/hk").is_ok() {
         let entries = crate::fs::list("/var/lib/hk").map_err(|_| "invalid package directory")?;
         for (name,_,_) in entries {
             let path=format!("/var/lib/hk/{}",name);
-            if !driver_record(&path) { continue; }
-            let node=crate::fs::lookup(&path).map_err(|_| "driver record changed during sync")?;
-            if !package_parents() || node.is_dir() || node.uid != 0 || node.size() > (32<<20)+9 ||
+            let limit = match hkdb::package_record_limit(&path) {
+                Some(limit) => limit,
+                None if driver_record(&path) => (32<<20)+9,
+                None => continue,
+            };
+            let node=crate::fs::lookup(&path).map_err(|_| "package record changed during sync")?;
+            if !package_parents() || node.is_dir() || node.uid != 0 || node.size() > limit ||
                 *node.mode.lock() & (crate::fs::MODE_SYMLINK | crate::fs::MODE_HARDLINK | 0o022) != 0 ||
-                crate::fs::nlink(&node)!=1 {return Err("unsafe driver record");}
+                crate::fs::nlink(&node)!=1 {return Err("unsafe package record");}
             items.push(crate::fs::UserEntry{is_dir:false,path,node});
         }
     }
@@ -330,7 +383,7 @@ pub fn sync() -> Result<u64, &'static str> {
     let mut g = FS.lock(); let fs = g.as_mut().ok_or("no volume")?;
     // Finish retained intent from a previous failed commit before staging changes.
     fs.commit().map_err(|e| { crate::kprintln!("HKOS_FS_COMMIT_RETRY {:?}", e); persist_error(e) })?;
-    if current.keys().any(|k| (k == PACKAGE_INDEX || driver_record(k)) && !synced.contains_key(k)) {
+    if current.keys().any(|k| (k == PACKAGE_INDEX || k == RESOURCE_IMAGE || driver_record(k) || hkdb::package_record_limit(k).is_some()) && !synced.contains_key(k)) {
         for path in ["/var", "/var/lib", "/var/lib/hk"] {
             fs.edit(|fs| {
                 match fs.lookup(path) {

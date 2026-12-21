@@ -1,0 +1,6 @@
+ready
+DNS b' \x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x06mirror\x04test\x00\x00\x01\x00\x01'
+DNS b' \x01\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07missing\x04test\x00\x00\x01\x00\x01'
+127.0.0.1 - - [21/Dec/2026 21:59:33] "GET /InRelease HTTP/1.0" 200 -
+127.0.0.1 - - [21/Dec/2026 21:59:35] "GET /Packages.gz HTTP/1.0" 200 -
+127.0.0.1 - - [21/Dec/2026 21:59:39] "GET /ncurses-base_6.4-4_all.deb HTTP/1.0" 200 -

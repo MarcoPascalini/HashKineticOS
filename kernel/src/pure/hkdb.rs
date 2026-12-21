@@ -48,6 +48,85 @@ pub fn check_entry(raw: &str, kind: Kind, link: Option<&str>, mode: u32) -> Resu
     Ok(Some(p))
 }
 
+// Only non-executable resources are eligible for early-boot restoration.
+// Never accept service definitions, application launchers or system binaries.
+pub const RESTORE_LIST: &str = "/var/lib/hk/restore.v1";
+pub const ONLINE_PROOF: &str = "/var/lib/hk/repository.v1";
+pub fn digest_id(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+/// Exact published names only. Staging files and locks are never mounted.
+pub fn package_record_limit(path: &str) -> Option<usize> {
+    if path == RESTORE_LIST { return Some(1 << 20); }
+    if path == ONLINE_PROOF { return Some(258 << 20); }
+    let file = path.strip_prefix("/var/lib/hk/")?;
+    if file.strip_prefix("proof-").is_some_and(digest_id) { return Some(258 << 20); }
+    if file.strip_prefix("deb-").is_some_and(digest_id) { return Some(128 << 20); }
+    None
+}
+#[test]
+fn package_records_exclude_staging_and_other_directories() {
+    let path = alloc::format!("/var/lib/hk/deb-{}", "a".repeat(64));
+    assert_eq!(package_record_limit(&path), Some(128 << 20));
+    assert_eq!(package_record_limit(&(path.clone()+".new")), None);
+    assert_eq!(package_record_limit(&path.replace("/var/lib/hk/", "/home/")), None);
+    assert_eq!(package_record_limit("/var/lib/hk/lock"), None);
+    assert_eq!(package_record_limit("/var/lib/hk/proof-../status"), None);
+}
+pub const RESOURCE_IMAGE: &str = "/var/lib/hk/resources.v1";
+pub const RESOURCE_LIMIT: usize = 32 << 20;
+pub fn resource_path(path: &str) -> bool {
+    path.len() <= 512 && super::hkpkg::safe_path(path) &&
+    !path.chars().any(char::is_control) &&
+    ["usr/share/doc/", "usr/share/man/", "usr/share/X11/", "usr/share/tabset/",
+     "usr/share/lintian/", "usr/share/terminfo/", "lib/terminfo/", "etc/terminfo/"]
+        .iter().any(|prefix| path.starts_with(prefix))
+}
+pub fn resource_link(target: &str) -> bool {
+    !target.contains('/') && super::hkpkg::safe_path(target) && !target.chars().any(char::is_control)
+}
+fn take_blob<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let n = u32::from_le_bytes(input.get(..4)?.try_into().ok()?) as usize;
+    let bytes = input.get(4..4usize.checked_add(n)?)?;
+    *input = &input[4+n..];
+    Some(bytes)
+}
+pub fn decode_resources(mut input: &[u8]) -> Option<(&[u8], Vec<(String, bool, &[u8])>)> {
+    if input.len() > RESOURCE_LIMIT { return None; }
+    let status = take_blob(&mut input)?;
+    if status.len() > 2 << 20 { return None; }
+    let db = Db::parse(core::str::from_utf8(status).ok()?).ok()?;
+    db.verify().ok()?;
+    let mut files = Vec::new();
+    for pkg in db.pkgs.values() {
+        for path in &pkg.files {
+            if !resource_path(path) || path.ends_with('/') { return None; }
+            let link = match input.first()? { 0 => false, 1 => true, _ => return None };
+            input = &input[1..];
+            let data = take_blob(&mut input)?;
+            if link && !resource_link(core::str::from_utf8(data).ok()?) { return None; }
+            files.push((path.clone(), link, data));
+        }
+    }
+    input.is_empty().then_some((status,files))
+}
+
+#[test]
+fn resource_image_rejects_bad_paths_and_truncation() {
+    assert!(!resource_path("usr/share/doc/../../bin/hk"));
+    assert!(!resource_path("usr/bin/hk"));
+    assert!(!resource_link("../../etc/passwd"));
+    let mut db = Db::default();
+    db.commit_install("docs", "1.0", alloc::vec![String::from("usr/share/doc/docs/README")]).unwrap();
+    let status = db.serialize();
+    let mut image = (status.len() as u32).to_le_bytes().to_vec();
+    image.extend_from_slice(status.as_bytes());
+    image.extend_from_slice(&[0,1,0,0,0,42]);
+    assert_eq!(decode_resources(&image).unwrap().1[0].2, &[42]);
+    image.pop();
+    assert!(decode_resources(&image).is_none());
+}
+
 impl Db {
     pub fn parse(text: &str) -> Result<Db, DbError> {
         let mut db = Db::default();

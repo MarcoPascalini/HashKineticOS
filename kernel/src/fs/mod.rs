@@ -494,7 +494,13 @@ pub fn copy_controlled_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: b
     let mut live = foreign::copy_source(src).transpose()?;
     let size = live.as_ref().map_or_else(|| input.node.size(), |b| b.size());
     let mode = *input.node.mode.lock() & 0o777;
-    let stream_to_disk = size > 0 && hkos_kernel::disk_safety::persistent_path(dst) && crate::fs::persist::mounted();
+    // A lazy primary source needs SYNCED and FS for each bounded read.
+    // Avoid re-entering those locks from inside the destination writer.
+    let primary_source = input.node.backing().is_some() && !input.node.loaded();
+    let stream_to_disk = size > 0 && !primary_source
+        && hkos_kernel::disk_safety::persistent_path(dst) && persist::mounted();
+    // Keep this guard until the destination is visible, including touch().
+    let _publication = stream_to_disk.then(|| persist::SYNC_LOCK.lock());
     let node = if stream_to_disk {
         if volume.max_file_bytes().is_some_and(|max| size as u64 > max) { return Err(FsError::Invalid); }
         if size as u64 > quota_available(uid) { return Err(FsError::Quota); }
