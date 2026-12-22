@@ -30,7 +30,9 @@ fn main(args: &str) -> i32 {
     let a: Vec<&str> = args.split_whitespace().collect();
     let yes = a.iter().any(|x| *x == "-y" || *x == "--yes");
     let rest: Vec<&str> = a.iter().skip(1).copied().filter(|x| !x.starts_with('-')).collect();
-    if a.iter().skip(1).any(|x| x.starts_with('-') && *x != "-y" && *x != "--yes") { return usage(); }
+    // The validated package-window protocol uses '-' for an empty search.
+    let empty_search = matches!(a.as_slice(), ["ui-browse", _, "-", _]) && programs::command_ok(args);
+    if !empty_search && a.iter().skip(1).any(|x| x.starts_with('-') && *x != "-y" && *x != "--yes") { return usage(); }
     let r = match a.first().copied() {
         Some("driver") if rest.as_slice()==["missing"] => driver_inventory().map(|s|print!("{}",s)),
         Some("driver") if rest.as_slice()==["watch"] => driver_watch(),
@@ -45,7 +47,7 @@ fn main(args: &str) -> i32 {
         Some("offline") if rest.len() >= 2 && rest[0].starts_with('/') => locked(|| {
             let dir = rest[0].trim_end_matches('/');
             if dir == STATE { return Err("select a media directory outside hk state".into()); }
-            let (st, proof) = offline_index(dir)?;
+            let (st, proof) = offline_index(dir, false)?;
             install_from(st, &rest[1..], yes, None, Some(dir), Some(proof))
         }),
         Some("update") if rest.is_empty() => locked(update),
@@ -426,7 +428,7 @@ fn restore_packages() -> Result<(),String> {
 
 // A flat removable-media directory. Only signed stanzas feed the resolver.
 // Never publish a partial media catalog as the online package list.
-fn offline_index(dir: &str) -> Result<(Vec<debpkg::Stanza>, Vec<u8>), String> {
+fn offline_index(dir: &str, quiet: bool) -> Result<(Vec<debpkg::Stanza>, Vec<u8>), String> {
     let read = |file: &str, limit| read_bounded(&format!("{}/{}", dir, file), limit)
         .map_err(|e| format!("read {}/{}: {}", dir, file, errname(e)));
     let listing = readdir(if dir.is_empty() { "/" } else { dir }).map_err(|e| format!("media: {}", errname(e)))?;
@@ -434,7 +436,7 @@ fn offline_index(dir: &str) -> Result<(Vec<debpkg::Stanza>, Vec<u8>), String> {
         .filter(|f| f.ends_with(".deb")).collect();
     if files.is_empty() { return Err("no .deb archives on media".into()); }
     files.sort_unstable();
-    println!("Verifying offline Debian release...");
+    if !quiet { println!("Verifying offline Debian release..."); }
     let release = read("InRelease", 2 << 20)?;
     let now = time_unix().map_err(|_| String::from("clock unavailable"))?;
     let signed = pgp::verify_inrelease(&release, &keys()?, now, &[])
@@ -446,7 +448,7 @@ fn offline_index(dir: &str) -> Result<(Vec<debpkg::Stanza>, Vec<u8>), String> {
     if !hkpkg::check_download(&entry, compressed.len() as u64, &sha256(&compressed)) {
         return Err("offline index checksum mismatch".into());
     }
-    println!("Signed index verified. Matching local archives...");
+    if !quiet { println!("Signed index verified. Matching local archives..."); }
     let plain = debx::gunzip(&compressed, MAX_INDEX).map_err(|e| format!("offline index: {:?}", e))?;
     let proof = pack_proof(&release, &compressed, 0);
     drop(compressed);
@@ -719,6 +721,36 @@ fn check_review(reviewed: Option<&str>, actual: &str) -> Result<(), String> {
     if !programs::review_matches(reviewed, actual) { return Err(String::from("package state or dependency plan changed; review again before continuing")); } Ok(())
 }
 fn clean(s: &str) -> String { s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect() }
+// No online index yet. Select only an unambiguous mounted media root.
+// Re-verify on browse, review and apply. The plan token includes archive hashes.
+fn ui_media() -> Result<Option<String>, String> {
+    match stat(LIST) {
+        Ok(_) => return Ok(None),
+        Err(-2) => {},
+        Err(e) => return Err(format!("package index: {}",errname(e))),
+    }
+    let Ok(mounts) = readdir("/mnt") else { return Ok(None) };
+    let mut found = None;
+    // READDIR appends a slash to directories before the tab-separated size.
+    for name in mounts.lines().filter_map(|line|line.split_once('\t')?.0.strip_suffix('/')) {
+        if !name.starts_with("disk") || !name.bytes().all(|c|c.is_ascii_alphanumeric()) { continue; }
+        let dir = format!("/mnt/{}",name);
+        if stat(&format!("{}/InRelease",dir)).is_err() || stat(&format!("{}/Packages.gz",dir)).is_err() { continue; }
+        if found.is_some() { return Err("Multiple Debian media detected. Keep one mounted or use hk offline with a directory.".into()); }
+        found = Some(dir);
+    }
+    Ok(found)
+}
+
+fn ui_catalog() -> Result<(Vec<debpkg::Stanza>, Option<String>), String> {
+    let dir = ui_media()?;
+    let st = match &dir {
+        Some(path) => offline_index(path, true)?.0,
+        None => load_index()?,
+    };
+    Ok((st,dir))
+}
+
 fn ui_command(a: &[&str]) -> Result<(), String> {
     if a[0] == "ui-browse" {
         let query = programs::unhex(a[2]).ok_or_else(|| String::from("invalid search"))?.to_ascii_lowercase();
@@ -728,10 +760,10 @@ fn ui_command(a: &[&str]) -> Result<(), String> {
         if a[1] == "installed" {
             for p in db.pkgs.values() { if query.split_whitespace().all(|w| p.name.contains(w)) { rows.push(programs::Row { name: p.name.clone(), version: p.version.clone(), description: format!("{} tracked files", p.files.len()), installed: true, depends: p.depends.clone() }); } }
         } else {
-            let st = load_index()?;
+            let (st, media) = ui_catalog()?;
             for p in st { let name = p.get("Package").unwrap_or(""); let desc = first_line(&p);
                 if programs::name_ok(name) && query.split_whitespace().all(|w| format!("{} {}", name, desc).to_ascii_lowercase().contains(w)) {
-                    rows.push(programs::Row { name: name.into(), version: p.get("Version").unwrap_or("").into(), description: clean(desc), installed: db.pkgs.contains_key(name), depends: clean(p.get("Depends").unwrap_or("")) });
+                    rows.push(programs::Row { name: name.into(), version: p.get("Version").unwrap_or("").into(), description: if let Some(dir) = &media { format!("Offline {} | {}",dir,clean(desc)) } else { clean(desc) }, installed: db.pkgs.contains_key(name), depends: clean(p.get("Depends").unwrap_or("")) });
                 }
             }
             rows.sort_by(|a,b| a.name.cmp(&b.name));
@@ -741,13 +773,22 @@ fn ui_command(a: &[&str]) -> Result<(), String> {
         return Ok(());
     }
     let names = [a[2]];
-    if a[0] == "ui-apply" { return locked(|| if a[1] == "install" { get(&names, true, Some(a[3])) } else { remove(&names, true, Some(a[3])) }); }
+    if a[0] == "ui-apply" { return locked(|| {
+        if a[1] != "install" { return remove(&names, true, Some(a[3])); }
+        need_root()?;
+        if let Some(dir) = ui_media()? {
+            let (st,proof) = offline_index(&dir,false)?;
+            install_from(st,&names,true,Some(a[3]),Some(&dir),Some(proof))
+        } else { get(&names,true,Some(a[3])) }
+    }); }
     let db = load_db()?;
     if a[1] == "install" {
-        let plan = resolve(load_index()?, &db, &names)?;
+        let (st,media) = ui_catalog()?;
+        let plan = resolve(st, &db, &names)?;
         if plan.is_empty() { println!("Already installed and up to date."); return Ok(()); }
         println!("Review: {}", install_review(&db, &names, &plan));
-        println!("Install {} with dependencies: {} packages, {} KiB download.", a[2], plan.len(), plan.iter().map(|p| p.size).sum::<u64>() / 1024);
+        if let Some(dir) = media { println!("Signed offline media: {}", dir); }
+        println!("Install {} with dependencies: {} packages, {} KiB of archives.", a[2], plan.len(), plan.iter().map(|p| p.size).sum::<u64>() / 1024);
         for p in &plan { println!("{} {}{}", p.package, p.version, if p.package == a[2] { " (requested)" } else { " (dependency)" }); }
         println!("Dependency conflicts and unavailable versions stop installation. Signed checksums are verified before unpacking.");
     } else {

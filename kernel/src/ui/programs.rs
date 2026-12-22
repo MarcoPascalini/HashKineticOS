@@ -45,18 +45,36 @@ fn run(args: &str, job: &Job, live: bool) -> Result<(i64,String), String> {
 fn browse_args(s: &State) -> String { format!("ui-browse {} {} {}", if s.available { "available" } else { "installed" }, model::hex(&s.query), s.offset) }
 fn request(args: String) {
     let mut s = STATE.lock(); if s.busy { return; }
-    s.busy = true; s.error = false; s.report = "Working…".into(); s.review = None; s.accepted = false; s.review_scroll = 0;
+    s.busy = true; s.error = false; s.report = if args.starts_with("ui-browse available") { "Reading packages. Signed media verification may take a few minutes.".into() } else { "Working...".into() }; s.review = None; s.accepted = false; s.review_scroll = 0;
     *JOB.lock() = Some(Job { args, uid: process::SESSION_UID.load(Ordering::SeqCst), admin: admin() });
     drop(s); changed();
     if crate::sched::spawn_kernel("hk-window", worker, 0, 2).is_none() { JOB.lock().take(); let mut s = STATE.lock(); s.busy = false; s.error = true; s.report = "Could not start package task. Try again.".into(); changed(); }
 }
 fn refresh() { let args = browse_args(&STATE.lock()); request(args); }
+pub fn find_available(query: &str) -> bool {
+    let args = {
+        let mut s = STATE.lock();
+        if s.busy || s.review.is_some() { return false; }
+        s.available = true;
+        s.query = query.into();
+        s.rows.clear();
+        s.selected = 0;
+        s.offset = 0;
+        s.total = 0;
+        s.scroll = 0;
+        s.search_focus = true;
+        browse_args(&s)
+    };
+    crate::kprintln!("HKOS_PROGRAMS_SEARCH query={}",query);
+    request(args);
+    true
+}
 pub fn open() { crate::kprintln!("HKOS_PROGRAMS_OPEN"); if !STATE.lock().busy { refresh(); } }
 extern "C" fn worker(_: u64) {
     let Some(job) = JOB.lock().take() else { crate::sched::exit_current(0); };
     let result = run(&job.args, &job, !job.args.starts_with("ui-browse"));
     *LIVE.lock() = None;
-    let (code,text) = result.unwrap_or_else(|e| (1,e));
+    let (code,mut text) = result.unwrap_or_else(|e| (1,e));
     if job.args.starts_with("ui-browse") {
         let mut s = STATE.lock();
         if code == 0 { if let Some(c) = model::catalog(&text) { s.total = c.total; s.rows = c.rows; s.selected = 0; s.scroll = 0; s.report = if s.rows.is_empty() { "No matching packages.".into() } else { String::new() }; } else { s.error = true; s.rows.clear(); s.report = "Invalid package catalog response.".into(); } }
@@ -64,9 +82,22 @@ extern "C" fn worker(_: u64) {
         s.busy = false;
     } else {
         let is_plan = job.args.starts_with("ui-plan");
+        if code == 0 && job.args.starts_with("ui-apply install ") {
+            let mut s = STATE.lock();
+            s.available=false; s.query.clear(); s.offset=0; s.selected=0;
+        }
         if !is_plan { // Refresh real installed state even after a partial/failing operation; keep its exact report.
             let args = browse_args(&STATE.lock());
-            if let Ok((0,b)) = run(&args,&job,false) { if let Some(c) = model::catalog(&b) { let mut s = STATE.lock(); s.total=c.total; s.rows=c.rows; s.selected=0; s.scroll=0; } }
+            let catalog = run(&args,&job,false).ok().filter(|(code,_)|*code == 0).and_then(|(_,b)|model::catalog(&b));
+            let mut s = STATE.lock();
+            s.selected=0; s.scroll=0;
+            if let Some(c) = catalog {
+                crate::kprintln!("HKOS_PROGRAMS_REFRESH installed={} rows={}",!s.available,c.rows.len());
+                s.total=c.total; s.rows=c.rows;
+            } else {
+                s.total=0; s.rows.clear();
+                text.push_str("\nPackage list could not be refreshed. Select the tab again.");
+            }
         }
         let mut s = STATE.lock(); s.busy = false; s.error = code != 0; s.report = text;
         if is_plan && code == 0 { if let Some(token) = model::review_token(&s.report) { let a: Vec<&str> = job.args.split_whitespace().collect(); s.review = Some((a[1].into(),a[2].into(),token)); s.search_focus = false; } }

@@ -29,10 +29,51 @@ pub struct ExplorerHost {
     pub secondary_entries: Vec<(String, bool, usize)>,
     pub preview_title: String,
     pub preview_body: String,
+    preview_source: Option<(u32,String)>,
+    thumbnail: Option<(usize, usize, Vec<u32>)>,
     pub properties: Option<hkos_kernel::explorer::PropertiesSummary>,
     pub disk_mgr: hkos_kernel::installer_ui::DiskManagerModel,
     recycled_paths: Vec<(u32,u64,String,String)>,
     pub status_note: String,
+}
+
+// Decode only uncompressed BGR/BGRX. Never allocate at source resolution.
+fn bmp_thumbnail(b: &[u8]) -> Option<(usize, usize, Vec<u32>)> {
+    let word = |i: usize| Some(u32::from_le_bytes(b.get(i..i+4)?.try_into().ok()?));
+    if b.get(..2)? != b"BM" || word(14)? < 40 || word(30)? != 0 { return None; }
+    let off = word(10)? as usize;
+    if off < 14 + word(14)? as usize { return None; }
+    let step = match word(26)? { 0x180001 => 3, 0x200001 => 4, _ => return None };
+    let (w, signed) = (word(18)? as usize, word(22)? as i32);
+    let h = signed.unsigned_abs() as usize;
+    if !(1..=16384).contains(&w) || !(1..=16384).contains(&h) { return None; }
+    let stride = (w * step + 3) & !3;
+    let data = b.get(off..off.checked_add(stride*h)?)?;
+    let scale = w.max(h).max(192);
+    let (tw, th) = ((w*192/scale).max(1), (h*192/scale).max(1));
+    let mut pixels = Vec::with_capacity(tw*th);
+    for y in 0..th {
+        let row = y*h/th;
+        let base = if signed < 0 { row } else { h-1-row } * stride;
+        for x in 0..tw {
+            let i = base + (x*w/tw)*step;
+            pixels.push(u32::from_le_bytes([data[i],data[i+1],data[i+2],0]));
+        }
+    }
+    Some((tw, th, pixels))
+}
+
+fn file_icon(name: &str) -> IconId {
+    let ext = name.rsplit_once('.').map_or("",|(_,e)|e);
+    let is = |kinds: &[&str]| kinds.iter().any(|e|ext.eq_ignore_ascii_case(e));
+    if is(&["bmp","png","jpg","jpeg","gif","webp","svg"]) { IconId::FileImage }
+    else if is(&["wav","ogg","mp3","flac"]) { IconId::FileAudio }
+    else if is(&["mp4","avi","mkv","webm"]) { IconId::FileVideo }
+    else if is(&["exe","elf","msi","com"]) { IconId::FileExecutable }
+    else if is(&["deb","zip","tar","gz","xz","rar","7z","iso"]) { IconId::FileArchive }
+    else if is(&["rs","py","c","cpp","sh","json","js","html"]) { IconId::FileCode }
+    else if is(&["txt","md","log","ini","conf","csv"]) { IconId::FileText }
+    else { IconId::FileGeneric }
 }
 
 impl ExplorerHost {
@@ -52,7 +93,7 @@ impl ExplorerHost {
             search_active: false,
             secondary_entries: Vec::new(),
             preview_title: String::new(),
-            preview_body: String::new(),
+            preview_body: String::new(), thumbnail: None, preview_source: None,
             properties: None,
             disk_mgr: hkos_kernel::installer_ui::DiskManagerModel::new(Vec::new()),
             recycled_paths: Vec::new(),
@@ -212,17 +253,30 @@ impl ExplorerHost {
     }
 
     pub fn load_preview(&mut self, full_path: &str, is_dir: bool) {
+        self.thumbnail = None;
+        self.preview_source = Some((super::desktop::session_uid(),full_path.into()));
         self.preview_title = String::from(full_path.rsplit('/').next().unwrap_or(full_path));
         crate::kprintln!("HKOS_EXPLORER_PREVIEW path={} is_dir={} title={}", full_path, is_dir, self.preview_title);
         if is_dir {
             self.preview_body = format!("Directory: {}\nUse double-click or Enter to open.", full_path);
             return;
         }
-        match crate::fs::read_all(full_path) {
-            Ok(bytes) => {
-                let sha = hkos_kernel::crypto::sha256(&bytes);
+        let uid = super::desktop::session_uid();
+        match crate::fs::open_as(full_path,0,uid,uid).and_then(|f| {
+            let len = f.node.size();
+            let cap = if self.preview_title.to_ascii_lowercase().ends_with(".bmp") && len <= 8<<20 { len } else { 4096 };
+            f.read(cap).map(|data|(len,data))
+        }) {
+            Ok((len,bytes)) => {
+                if let Some((w,h,pixels)) = bmp_thumbnail(&bytes) {
+                    crate::kprintln!("HKOS_BMP_PREVIEW {}x{} bytes={}",w,h,len);
+                    self.thumbnail = Some((w,h,pixels));
+                    self.preview_body = format!("Bitmap | {} bytes",len);
+                    return;
+                }
                 let head = &bytes[..bytes.len().min(320)];
-                let is_text = head.iter().all(|&b| b == b'\n' || b == b'\r' || b == b'\t' || (0x20..0x7f).contains(&b));
+                let is_text = core::str::from_utf8(head).map_or_else(|e|e.error_len().is_none(), |_|true)
+                    && head.iter().all(|&b| matches!(b,9|10|13|32..=255));
                 let body = if is_text {
                     String::from_utf8_lossy(head).into_owned()
                 } else {
@@ -230,7 +284,7 @@ impl ExplorerHost {
                     for b in head.iter().take(48) { hex.push_str(&format!("{:02x} ", b)); }
                     hex
                 };
-                self.preview_body = format!("Size: {} B | SHA256: {:02x}{:02x}{:02x}{:02x}...\n\n{}", bytes.len(), sha[0], sha[1], sha[2], sha[3], body);
+                self.preview_body = format!("{} bytes | First {} bytes\n\n{}", len, if is_text {head.len()} else {head.len().min(48)}, body);
             }
             Err(e) => { self.preview_body = format!("Preview unavailable: {:?}", e); }
         }
@@ -476,11 +530,21 @@ impl ExplorerHost {
                 let px2 = list_x + pane_w + 8;
                 c.fill_rounded(px2, body_y, pane_w, body_h, [10; 4], pal.control_bg(), 235);
                 c.stroke_rounded(px2, body_y, pane_w, body_h, 10, 1, pal.border(false), 200);
-                let title = if self.preview_title.is_empty() { "Safe Preview (read-only)" } else { &self.preview_title };
+                let matches_selection = selected.checked_sub(1).and_then(|i| entries.get(i)).is_some_and(|(name,_,_)|
+                    self.preview_source.as_ref().is_some_and(|(owner,source)| *owner == uid &&
+                        source.rsplit_once('/').is_some_and(|(dir,file)|dir == path.trim_end_matches('/') && file == name)));
+                let title = if !matches_selection || self.preview_title.is_empty() { "Safe Preview (read-only)" } else { &self.preview_title };
                 tx::draw_fit(c, px2 + 10, body_y + 8, title, Face::Semibold, 12, pal.accent, pane_w - 20);
-                tx::draw_fit(c, px2 + 10, body_y + 26, "Zero execution; plain text/hex + SHA-256", Face::Regular, 10, pal.text2, pane_w - 20);
+                tx::draw_fit(c, px2 + 10, body_y + 26, "Read only  |  Bitmap, text or binary", Face::Regular, 10, pal.text2, pane_w - 20);
                 c.fill(px2 + 10, body_y + 42, pane_w - 20, 1, pal.divider());
-                let body = if self.preview_body.is_empty() { "Select a file and press F6 or click Preview." } else { &self.preview_body };
+                let body = if !matches_selection || self.preview_body.is_empty() { "Select a file and press F6 or click Preview." } else { &self.preview_body };
+                if let Some((w,h,pixels)) = self.thumbnail.as_ref().filter(|_| matches_selection) {
+                    let scale = ((pane_w-20).max(0) as usize * 1024 / w).min((body_h-90).max(0) as usize * 1024 / h).min(1024);
+                    let (dw,dh) = (w*scale/1024,h*scale/1024);
+                    for y in 0..dh { for x in 0..dw {
+                        c.put(px2+(pane_w-dw as i32)/2+x as i32,body_y+78+y as i32,pixels[(y*h/dh)*w+x*w/dw]);
+                    }}
+                }
                 tx::draw_wrapped(c, px2 + 10, body_y + 50, pane_w - 20, (body_h - 58).max(20), body, Face::Regular, 11, pal.text);
             } else if dual_on {
                 let px2 = list_x + pane_w + 8;
@@ -543,7 +607,7 @@ impl ExplorerHost {
                 tx::draw_fit(c, x + 28, ry + 4, ".. (Parent Folder)", Face::Regular, 13, pal.text2, w - 34);
             } else {
                 let (name, dir, sz) = &entries[i - 1];
-                let ic = if *dir { IconId::Folder } else if name.ends_with(".exe") || name.ends_with(".elf") { IconId::FileExecutable } else if name.ends_with(".zip") || name.ends_with(".tar") || name.ends_with(".gz") { IconId::FileArchive } else { IconId::FileText };
+                let ic = if *dir { IconId::Folder } else { file_icon(name) };
                 brand::draw_icon(c, ic, 16, x + 6, ry + 4, ipal);
                 tx::draw_fit(c, x + 28, ry + 4, name, Face::Regular, 13, pal.text, w - 104);
                 let meta = if *dir { String::from("Folder") } else { hkos_kernel::drive_letters::bytes_text(*sz as u64) };

@@ -1239,20 +1239,17 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 let ih = w.h - TITLE_H - 2;
                 let max_scroll = (total_h - (ih - 86)).max(0);
                 let sy_off = w.scroll.clamp(0, max_scroll);
-                let mut install_hit: Option<(String, String)> = None;
-                for (i, item) in items.iter().enumerate() {
-                    let row_y = TITLE_H + 86 - sy_off + i as i32 * 72;
-                    if ry >= row_y + 14 && ry < row_y + 48 && rx >= w.w - 134 && rx < w.w - 28 {
-                        install_hit = Some((item.id.clone(), item.name.clone()));
-                        break;
+                let offset = ry - TITLE_H - 86 + sy_off;
+                if ry >= TITLE_H + 86 && offset >= 0 && (14..48).contains(&(offset%72))
+                    && (w.w-132..w.w-36).contains(&rx) {
+                    if let Some(item) = items.get((offset/72) as usize) {
+                        if item.source == hkos_kernel::software_home::StoreSource::LinuxRepo {
+                            let name = item.id.rsplit('/').next().unwrap_or("").split('_').next().unwrap_or("").trim_end_matches(".deb");
+                            if super::programs::find_available(name) { self.open(Kind::Programs); }
+                            else { super::widgets::notify("Programs", "Finish the current operation or review first."); }
+                            self.dirty = true;
+                        }
                     }
-                }
-                if let Some((pkg_id, pkg_name)) = install_hit {
-                    self.open(Kind::Terminal);
-                    let cmd = format!("hk install {}\n", pkg_id);
-                    crate::console::input_sequence(cmd.as_bytes());
-                    super::widgets::notify("Installing package", &pkg_name);
-                    self.dirty = true;
                 }
                 return;
             }
@@ -1572,7 +1569,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         self.open(Kind::SoftwareHome);
         super::widgets::notify(
             "Debian package (.deb)",
-            &format!("Review {} in Software Home before installing.", file_name),
+            &format!("Find the repository package for {} in Software Home.", file_name),
         );
     }
     fn open_compat_diagnostic_notice(&mut self, path: &str, fmt: hkos_kernel::compat_diag::DetectedFormat) {
@@ -2209,6 +2206,10 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if matches!(self.windows[top].kind, Kind::Programs) { super::programs::key(ev, self.windows[top].h - TITLE_H - 2); return; }
         if matches!(self.windows[top].kind, Kind::SoftwareHome) {
             match ev.key {
+                Key::Enter => {
+                    if super::programs::find_available(&self.store_query) { self.open(Kind::Programs); }
+                    else { super::widgets::notify("Programs","Finish the current operation or review first."); }
+                }
                 Key::Backspace => { self.store_query.pop(); self.windows[top].scroll = 0; }
                 Key::Escape => { self.store_query.clear(); self.windows[top].scroll = 0; }
                 Key::Char(c) if (32..127).contains(&c) => { if self.store_query.len() < 48 { self.store_query.push(c as char); self.windows[top].scroll = 0; } }
@@ -2451,26 +2452,21 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             Kind::Files { entries, selected, path } => {
                 let n = entries.len() + 1;
                 match ev.key {
-                    Key::Down | Key::Right => {
-                        *selected = (*selected + 1).min(n - 1);
+                    Key::Down | Key::Right | Key::Up | Key::Left | Key::Home | Key::End | Key::PageUp | Key::PageDown => {
+                        *selected = match ev.key {
+                            Key::Down | Key::Right => (*selected + 1).min(n - 1),
+                            Key::Up | Key::Left => selected.saturating_sub(1),
+                            Key::Home => 0, Key::End => n - 1,
+                            Key::PageUp => selected.saturating_sub(10),
+                            _ => (*selected + 10).min(n - 1),
+                        };
                         if *selected > 0 && (self.explorer_ui.show_preview || self.explorer_ui.show_properties) {
                             let (nm, dir, _) = &entries[*selected - 1];
-                            let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
+                            let full = format!("{}/{}",path.trim_end_matches('/'),nm);
                             if self.explorer_ui.show_preview { self.explorer_ui.load_preview(&full, *dir); }
                             if self.explorer_ui.show_properties { self.explorer_ui.load_properties(&full, *dir); }
                         }
                     }
-                    Key::Up | Key::Left => {
-                        *selected = selected.saturating_sub(1);
-                        if *selected > 0 && (self.explorer_ui.show_preview || self.explorer_ui.show_properties) {
-                            let (nm, dir, _) = &entries[*selected - 1];
-                            let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
-                            if self.explorer_ui.show_preview { self.explorer_ui.load_preview(&full, *dir); }
-                            if self.explorer_ui.show_properties { self.explorer_ui.load_properties(&full, *dir); }
-                        }
-                    }
-                    Key::Home => *selected = 0, Key::End => *selected = n - 1,
-                    Key::PageUp => *selected = selected.saturating_sub(10), Key::PageDown => *selected = (*selected + 10).min(n - 1),
                     Key::Delete if *selected > 0 => {
                         let (nm, dir, _) = entries[*selected - 1].clone();
                         let p = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
@@ -3167,9 +3163,13 @@ fn sysinfo_text() -> String {
 /// Kinetic Glass desktop icons: frosted tile, vector icon pipeline (`ui::brand::draw_icon`), hover lift and selection ring.
 fn draw_icon(c: &mut Canvas, i: Icon, x: i32, y: i32, selected: bool, hover: bool) {
     let pal = kit::active_colors();
-    let lift = if hover { 2 } else { 0 };
+    let effects = visual_settings();
+    let lift = if hover && effects.animations_enabled && !Desktop::reduced() && !pal.is_high_contrast() { 2 } else { 0 };
     let (tx, ty) = (x + 16, y + 2 - lift);
-    let eb = effective_blur(4);
+    let eb = if hover || selected { effective_blur(4) } else { 0 };
+    if effects.shadows_enabled && !pal.is_high_contrast() && !Desktop::reduced() {
+        c.fill_rounded(tx+1,ty+3,40,40,[10;4],0x061831,if hover {100} else {55});
+    }
     if eb > 0 && !pal.is_light() && !pal.is_high_contrast() { c.blur(tx, ty, 40, 40, eb); }
     let tile_bg = if pal.is_light() || pal.is_high_contrast() { pal.surface } else if hover { 0x1A3A6A } else { KG_NAVY };
     c.tint(tx, ty, 40, 40, tile_bg, if pal.is_light() || pal.is_high_contrast() { 235 } else { 150 });
@@ -3204,17 +3204,19 @@ fn load_debian_packages_into_store(store: &mut hkos_kernel::software_home::Softw
     let mut added = 0usize;
     for stanza in text.split("\n\n") {
         if added >= 200 { break; }
+        let mut size = 0u64;
         let (mut pkg, mut ver, mut sec) = ("", "1.0", "Linux");
         for line in stanza.lines() {
             if let Some(v) = line.strip_prefix("Package: ") { pkg = v.trim(); }
             else if let Some(v) = line.strip_prefix("Version: ") { ver = v.trim(); }
             else if let Some(v) = line.strip_prefix("Section: ") { sec = v.trim(); }
+            else if let Some(v) = line.strip_prefix("Size: ") { size = v.trim().parse::<u64>().unwrap_or(0).div_ceil(1024); }
         }
         if pkg.is_empty() || store.browse(None, false, "").iter().any(|l| l.id == pkg) { continue; }
         store.add_listing(hkos_kernel::software_home::StoreListing {
             id: String::from(pkg), name: String::from(pkg), version: String::from(ver),
             source: hkos_kernel::software_home::StoreSource::LinuxRepo,
-            price: hkos_kernel::software_home::PriceModel::Free, size_kb: 1024, category: String::from(sec),
+            price: hkos_kernel::software_home::PriceModel::Free, size_kb: size, category: String::from(sec),
         });
         added += 1;
     }
@@ -3337,8 +3339,9 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
             tx::draw_fit(c, ix + 18, iy + 10, &format!("Software Home ({} apps)  \u{2022}  Linux, Android & HashKinetic Store", items.len()), Face::Semibold, 15, pal.accent, iw - 36);
             c.fill_rounded(ix + 14, iy + 38, iw - 28, 34, [8; 4], pal.control_bg(), inner_a);
             c.stroke_rounded(ix + 14, iy + 38, iw - 28, 34, 8, 1, pal.accent, 190);
-            let qtext = if store_query.is_empty() { "Type to search Linux, Android & HKOS apps..." } else { store_query };
+            let qtext = if store_query.is_empty() { "Filter catalog or press Enter to search Debian packages" } else { store_query };
             tx::draw_fit(c, ix + 24, iy + 46, qtext, Face::Regular, 13, if store_query.is_empty() { pal.text2 } else { pal.text }, iw - 48);
+            if items.is_empty() { tx::draw_fit(c,ix+20,iy+96,"No catalog results. Press Enter to search Debian packages.",Face::Regular,13,pal.text,iw-40); }
             let list_top = iy + 86;
             let list_h = (ih - 86).max(40);
             let total_h = items.len() as i32 * 72 + 12;
@@ -3357,8 +3360,12 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
                 };
                 tx::draw_fit(c, ix + 26, ry + 10, &format!("{}  v{}", item.name, item.version), Face::Semibold, 14, pal.text, iw - 165);
                 tx::draw_fit(c, ix + 26, ry + 34, &format!("{}  \u{2022}  {}  \u{2022}  {} KB  \u{2022}  {}", src, item.category, item.size_kb, if item.price.is_free() { "Free" } else { "Paid" }), Face::Regular, 12, pal.text2, iw - 165);
+                if item.source != hkos_kernel::software_home::StoreSource::LinuxRepo {
+                    tx::draw_center(c, ix+iw-82, ry+23,96,"Catalog only",Face::Regular,12,pal.text2);
+                    continue;
+                }
                 c.fill_rounded(ix + iw - 130, ry + 14, 96, 34, [8; 4], pal.accent, 235);
-                tx::draw_center(c, ix + iw - 82, ry + 23, 90, "Install", Face::Semibold, 13, pal.on_accent());
+                tx::draw_center(c, ix + iw - 82, ry + 23, 90, "Find package", Face::Semibold, 13, pal.on_accent());
             }
             if max_scroll > 0 {
                 let track_h = (list_h - 12).max(20);
@@ -3776,7 +3783,7 @@ static COMPOSITOR_BACKEND_NAME: SpinLock<&'static str> = SpinLock::new("Software
 pub fn visual_settings() -> hkos_kernel::ecosystem::VisualProfileSettings { VISUAL_GOV.lock().settings() }
 pub fn effective_blur(requested: usize) -> usize {
     let s = visual_settings();
-    if !s.blur_enabled { 0 } else { requested.min(s.blur_radius as usize) }
+    if !s.blur_enabled || Desktop::reduced() { 0 } else { requested.min(s.blur_radius as usize) }
 }
 fn visual_profile_label(p: hkos_kernel::ecosystem::VisualProfile) -> &'static str {
     use hkos_kernel::ecosystem::VisualProfile::*;
@@ -4742,8 +4749,13 @@ fn draw_taskmgr(c: &mut Canvas, ix: i32, iy: i32, iw: i32, ih: i32, selected: u6
     let st = crate::mm::frame::stats();
     let (used, total) = ((st.total - st.free) * 4096, st.total * 4096);
     tx::draw(c, ix + 16, iy + 10, &format!("CPU {}   Memory {} of {} MiB   {} processes", pct_text(busy), used >> 20, total >> 20, rows.len()), Face::Semibold, 14, pal.text);
-    let bw = iw - 32; c.fill_rounded(ix + 16, iy + 34, bw, 8, [4; 4], pal.control_bg(), 210);
-    let pm = if total > 0 { (used * 1000 / total) as i32 } else { 0 }; c.fill_rounded(ix + 16, iy + 34, (bw * pm / 1000).max(2), 8, [4; 4], pal.accent, 255);
+    let bw = ((iw - 44)/2).max(1);
+    let pm = if total > 0 { (used * 1000 / total) as i32 } else { 0 };
+    for (x,value) in [(ix+16,busy.min(1000) as i32),(ix+28+bw,pm)] {
+        c.fill_rounded(x, iy+34, bw, 8, [4;4], pal.control_bg(), 210);
+        let width = bw * value / 1000;
+        if width > 0 { c.fill_rounded(x,iy+34,width,8,[4;4],if value>=900 {pal.warning} else {pal.accent},255); }
+    }
     let gs = crate::drivers::virtio_gpu::stats();
     tx::draw_fit(c, ix + 208, iy + 47, &format!("GPU: {} | {} presents | {} KiB", crate::drivers::display::backend_name(), gs.frames, gs.bytes / 1024), Face::Semibold, 12, pal.text, (iw - 224).max(0));
     tm_tabs(c, ix, iy, false);
@@ -4791,6 +4803,8 @@ fn draw_taskmgr(c: &mut Canvas, ix: i32, iy: i32, iw: i32, ih: i32, selected: u6
         } else { r.name.clone() };
         tx::draw_fit(c, ix + 16, y + 4, &label, Face::Regular, 13, pal.text, iw - 360);
         tx::draw(c, ix + iw - 330, y + 4, &format!("{}", r.pid), Face::Regular, 13, pal.text);
+        let load = r.cpu_permille.min(1000) as i32;
+        if load > 0 { c.fill(ix+iw-250,y+TM_ROW-4,(72*load/1000).max(1),2,pal.accent); }
         tx::draw(c, ix + iw - 250, y + 4, &pct_text(r.cpu_permille), Face::Regular, 13, pal.text);
         tx::draw(c, ix + iw - 160, y + 4, &format!("{}.{} MiB", r.mem_bytes >> 20, (r.mem_bytes & 0xFFFFF) * 10 >> 20), Face::Regular, 13, pal.text);
         tx::draw(c, ix + iw - 70, y + 4, &format!("{}", r.threads), Face::Regular, 13, pal.text);
