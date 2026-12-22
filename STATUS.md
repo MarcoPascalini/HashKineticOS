@@ -1,7 +1,17 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-13 (kernel 0.1.0, Wave 11 release-gate qualified at commit `cff86bd`). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-22 (kernel 0.1.0, version 0.1.41). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Production Hardware Discovery, HKCAT2 Driver Store & Device Center Wave (0.1.41)
+
+Observed on Windows 10 (QEMU TCG):
+- **Implemented:**
+  - `kernel/src/drivers/pnp.rs`, `peripherals.rs`, `xhci.rs`, `virtio_rng.rs`, `virtio_rng_modern.rs`, `power_state.rs`, `syscall.rs`: live PnP generation/notifications (`take_notifications`, `enable_notifications`), deterministic built-in candidate ranking (`hw_drivers::select_best_driver`), `pnp::rescan()`, `pnp::inventory()` (`DEVINFO` `a2=2`), `pnp::suspend_all()`/`resume_all()` wired into ACPI sleep, USB peripheral registration/unregistration, and `virtio-rng` stateless ready marking.
+  - `user/src/driver_catalog.rs`, `user/src/driver_state.rs`, `user/src/bin/hk.rs`, `user/src/bin/init.rs`, `kernel/src/pure/hkdb.rs`, `tools/make-driver-catalog.py`: `HKCAT2` signed catalogs (monotonic serial, expiry, SHA-256 revocations, subsystem-qualified PCI keys), persistent `DriverConfig`/`DriverState` in HKFS2, lock-safe `hk driver` downloads/reads, `inventory`/`list`/`pin`/`unpin`/`config` subcommands, and `ui-status`/`ui-auto`/`ui-rollback`/`ui-pin`/`ui-unpin` protocol.
+  - `kernel/src/pure/devices.rs`, `kernel/src/ui/devices.rs`, `kernel/src/pure/programs.rs`, `kernel/src/pure/launcher.rs`, `kernel/src/ui/desktop.rs`: Device Center desktop UI (`App::Devices` / `Kind::Devices`) and post-login PnP hotplug notifications.
+- **Host unit & regression tests:** `kernel` lib **889 passed, 0 failed, 2 ignored** (`cargo test --manifest-path kernel/Cargo.toml --locked --lib`); `hk-tests` **38 passed, 0 failed** (`driver_pkg`, `driver_catalog`, `driver_state`, `hkdb`, `hkpkg`); `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored** (`--test-threads=1`).
+- **QEMU acceptance & regression:** `.\scripts\test-driver-store.ps1` (`drivers-install` & `drivers-reboot` **PASS** on 4 vCPUs with `HKCAT2`, revocation rejection, pin/unpin, rollback, and reboot persistence), `.\scripts\test-hub-pnp.ps1 -NoBuild` (**PASS**), `.\scripts\test-native-pnp.ps1 -Profile release -NoBuild` (**PASS**), `.\scripts\test-native-pnp-pci.ps1` (**PASS**), `.\test-boot.ps1 -NoBuild` (**PASS**), `.\test-userspace.ps1 -NoBuild` (**PASS**), `.\test-storage.ps1 -NoBuild` (all 8 cases **PASS**), `.\test-usb.ps1 -NoBuild` (**PASS**), and `.\test-security.ps1 -NoBuild` (**PASS**).
 `HKOS_TECHNICAL_ARCHITECTURE.md` and the complete implementation handoff.
 
 **Where evidence comes from.** Historical sections below marked "observed" were originally run in a Linux sandbox with QEMU 10.2 (TCG). On **2026-12-13** (Wave 11, commit `cff86bd` on `master`), the full Windows 10 host qualification (`scripts/release-gate.ps1` + `scripts/verify-release.ps1`, Rust 1.95.0, QEMU 11.1.0 TCG) passed **41/41 steps** (0 failed, 0 skipped) with **95 preserved logs**, **15 preserved screenshots**, and `EVIDENCE-SHA256SUMS.txt` in `build/qualification/80cc7fdb2101463a9cfd66fa89c58006` (package `dist/preview-0.1.0`, `manifest_sha256`: `1241238163D4E0BF2FF6D8D8C7704406368D0AA6D018C227A5598B5D0026B912`; `verify-release.ps1` exit 0). Physical hardware remains **unqualified** (explicit backup and approval required).

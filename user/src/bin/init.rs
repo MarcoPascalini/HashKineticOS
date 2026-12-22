@@ -16,7 +16,9 @@ fn main(_: &str) -> i32 {
         }
     }
     // Only distributor-configured builds start an automatic driver worker.
-    if option_env!("HKOS_DRIVER_PUBLIC_KEY").is_some() && option_env!("HKOS_DRIVER_REPOSITORY").is_some() {
+    if option_env!("HKOS_DRIVER_PUBLIC_KEY").is_some()
+        && (option_env!("HKOS_DRIVER_REPOSITORY").is_some() || stat(hkdb::DRIVER_CONFIG).is_ok())
+    {
         if spawn("/bin/hk","driver watch").is_err(){log("HKOS_DRIVER_WATCH_UNAVAILABLE");}
     }
     let mut restarts = 0;

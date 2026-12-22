@@ -10,7 +10,35 @@ pub struct Entry<'a> {
     pub file: &'a str,
     pub hash: [u8; 32],
 }
-pub fn parse<'a>(data: &'a [u8], key: &[u8; 32]) -> Result<Vec<Entry<'a>>> {
+#[derive(Clone, Debug)]
+pub struct Catalog<'a> {
+    pub format: u8,
+    pub serial: u64,
+    pub expires_unix: u64,
+    pub entries: Vec<Entry<'a>>,
+    pub revocations: Vec<[u8; 32]>,
+}
+fn valid_hw_key(hardware: &str) -> bool {
+    let mut ids = hardware.split(':');
+    let Some(bus) = ids.next() else { return false };
+    if !matches!(bus, "pci" | "usb") {
+        return false;
+    }
+    let hex4 = |s: &str| {
+        s.len() == 4
+            && s.bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    };
+    if !(0..3).all(|_| ids.next().is_some_and(hex4)) {
+        return false;
+    }
+    match (ids.next(), ids.next(), ids.next()) {
+        (None, None, None) => true,
+        (Some(sv), Some(sd), None) if bus == "pci" => hex4(sv) && hex4(sd),
+        _ => false,
+    }
+}
+pub fn parse_catalog<'a>(data: &'a [u8], key: &[u8; 32]) -> Result<Catalog<'a>> {
     if !(64..=MAX_INDEX).contains(&data.len()) {
         return Err("invalid driver catalog size");
     }
@@ -22,28 +50,48 @@ pub fn parse<'a>(data: &'a [u8], key: &[u8; 32]) -> Result<Vec<Entry<'a>>> {
     let mut lines = core::str::from_utf8(body)
         .map_err(|_| "invalid catalog encoding")?
         .lines();
-    if lines.next() != Some("HKCAT1 x86_64") {
+    let hdr = lines.next().ok_or("incompatible catalog")?;
+    let (format, serial, expires_unix) = if hdr == "HKCAT1 x86_64" {
+        (1u8, 0u64, 0u64)
+    } else if let Some(rest) = hdr.strip_prefix("HKCAT2 x86_64 ") {
+        let mut parts = rest.split(' ');
+        let (Some(s), Some(e), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Err("incompatible catalog");
+        };
+        let serial = s.parse::<u64>().map_err(|_| "invalid catalog serial")?;
+        let expires = e.parse::<u64>().map_err(|_| "invalid catalog expiry")?;
+        if serial == 0 {
+            return Err("invalid catalog serial");
+        }
+        (2u8, serial, expires)
+    } else {
         return Err("incompatible catalog");
-    }
+    };
     let mut entries = Vec::new();
+    let mut revocations = Vec::new();
     for line in lines {
+        if format >= 2 {
+            if let Some(hash_hex) = line.strip_prefix("revoke ") {
+                if hash_hex.bytes().any(|b| b.is_ascii_uppercase()) {
+                    return Err("invalid revocation hash");
+                }
+                let hash = pkg::key(hash_hex)?;
+                if revocations.len() >= 2048 {
+                    return Err("too many revocations");
+                }
+                if !revocations.contains(&hash) {
+                    revocations.push(hash);
+                }
+                continue;
+            }
+        }
         let mut f = line.split(' ');
         let (Some(hardware), Some(name), Some(file), Some(hash), Some("free"), None) =
             (f.next(), f.next(), f.next(), f.next(), f.next(), f.next())
         else {
             return Err("invalid catalog policy");
         };
-        let mut ids = hardware.split(':');
-        if !matches!(ids.next(), Some("pci" | "usb"))
-            || !(0..3).all(|_| {
-                ids.next().is_some_and(|s| {
-                    s.len() == 4
-                        && s.bytes()
-                            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-                })
-            })
-            || ids.next().is_some()
-        {
+        if !valid_hw_key(hardware) {
             return Err("bad hardware ID");
         }
         let stem = file.strip_suffix(".hkd").ok_or("bad archive filename")?;
@@ -67,7 +115,48 @@ pub fn parse<'a>(data: &'a [u8], key: &[u8; 32]) -> Result<Vec<Entry<'a>>> {
     if entries.windows(2).any(|p| p[0].hardware == p[1].hardware) {
         return Err("ambiguous device selection");
     }
-    Ok(entries)
+    Ok(Catalog {
+        format,
+        serial,
+        expires_unix,
+        entries,
+        revocations,
+    })
+}
+pub fn parse<'a>(data: &'a [u8], key: &[u8; 32]) -> Result<Vec<Entry<'a>>> {
+    Ok(parse_catalog(data, key)?.entries)
+}
+pub fn validate_freshness(
+    cat: &Catalog<'_>,
+    now_unix: Option<u64>,
+    min_serial: u64,
+    offline: bool,
+) -> Result<()> {
+    if cat.format >= 2 && cat.serial < min_serial {
+        return Err("driver catalog rollback rejected");
+    }
+    if !offline && cat.expires_unix > 0 {
+        let now = now_unix.ok_or("clock unavailable for catalog expiry check")?;
+        if now >= cat.expires_unix {
+            return Err("driver catalog expired");
+        }
+    }
+    Ok(())
+}
+pub fn lookup<'a>(
+    entries: &'a [Entry<'a>],
+    base_key: &str,
+    subsys_key: Option<&str>,
+) -> Option<&'a Entry<'a>> {
+    if let Some(sub) = subsys_key {
+        if let Ok(pos) = entries.binary_search_by_key(&sub, |e| e.hardware) {
+            return Some(&entries[pos]);
+        }
+    }
+    entries
+        .binary_search_by_key(&base_key, |e| e.hardware)
+        .ok()
+        .map(|pos| &entries[pos])
 }
 #[cfg(test)]
 mod tests {
@@ -95,5 +184,43 @@ mod tests {
         assert!(!check(&row.replace("free", "paid"), false));
         assert!(!check(&row.replace("smb.hkd", "../smb.hkd"), false));
         assert!(!check(&row.replace("8086", "*"), false));
+    }
+
+    #[test]
+    fn hkcat2_freshness_revocations_and_subsys_lookup() {
+        let k = SigningKey::from_bytes(&[19; 32]);
+        let pk = k.verifying_key().to_bytes();
+        let h_base = "aa".repeat(32);
+        let h_sub = "bb".repeat(32);
+        let h_rev = "cc".repeat(32);
+        let body = alloc::format!(
+            "HKCAT2 x86_64 4 2000\n\
+             revoke {h_rev}\n\
+             pci:10ec:8168:0200 r8169.ko r8169.hkd {h_base} free\n\
+             pci:10ec:8168:0200:1043:200f asusnic.ko asusnic.hkd {h_sub} free\n"
+        );
+        let mut blob = body.into_bytes();
+        blob.extend_from_slice(&k.sign(&blob).to_bytes());
+        let cat = parse_catalog(&blob, &pk).unwrap();
+        assert_eq!(cat.format, 2);
+        assert_eq!(cat.serial, 4);
+        assert_eq!(cat.expires_unix, 2000);
+        assert_eq!(cat.revocations.len(), 1);
+        assert!(validate_freshness(&cat, Some(1500), 4, false).is_ok());
+        assert!(validate_freshness(&cat, Some(1500), 5, false).is_err());
+        assert!(validate_freshness(&cat, Some(2000), 4, false).is_err());
+        assert!(validate_freshness(&cat, Some(2000), 4, true).is_ok());
+        assert_eq!(
+            lookup(&cat.entries, "pci:10ec:8168:0200", Some("pci:10ec:8168:0200:1043:200f"))
+                .unwrap()
+                .name,
+            "asusnic.ko"
+        );
+        assert_eq!(
+            lookup(&cat.entries, "pci:10ec:8168:0200", Some("pci:10ec:8168:0200:9999:9999"))
+                .unwrap()
+                .name,
+            "r8169.ko"
+        );
     }
 }

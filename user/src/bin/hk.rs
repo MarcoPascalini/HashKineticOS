@@ -23,7 +23,7 @@ const CACHE: &str = "/var/lib/hk/cache";
 const LOCK: &str = "/var/lib/hk/lock";
 
 fn usage() -> i32 {
-    println!("hk - HKOS package manager (Debian 12 packages)\n  hk driver missing | auto [directory|https://...] | install <path|https://...> | status <name> | rollback <name>\n  hk restore           verify and restore saved packages\n  hk offline /directory <pkg...> [-y]  install from signed Bookworm media\n  hk update            download the signed package list\n  hk search <words>    find packages\n  hk show <package>    package details\n  hk get <pkg...> [-y] download and install with dependencies\n  hk remove <pkg...> [-y]  remove installed packages\n  hk download <pkg...> download verified packages only\n  hk plan <pkg...>     preview dependencies\n  hk list              installed packages\n  hk upgradable        list available upgrades\n  hk upgrade [-y]      upgrade installed packages\n  hk check             check installed file presence\n  hk verify-cache      verify cached archives against current index");
+    println!("hk - HKOS package manager (Debian 12 packages)\n  hk driver missing | inventory | list | auto [directory|https://...] | install <path|https://...> | status <name> | rollback <name> | pin <name> | unpin <name> | config ...\n  hk restore           verify and restore saved packages\n  hk offline /directory <pkg...> [-y]  install from signed Bookworm media\n  hk update            download the signed package list\n  hk search <words>    find packages\n  hk show <package>    package details\n  hk get <pkg...> [-y] download and install with dependencies\n  hk remove <pkg...> [-y]  remove installed packages\n  hk download <pkg...> download verified packages only\n  hk plan <pkg...>     preview dependencies\n  hk list              installed packages\n  hk upgradable        list available upgrades\n  hk upgrade [-y]      upgrade installed packages\n  hk check             check installed file presence\n  hk verify-cache      verify cached archives against current index");
     2
 }
 fn main(args: &str) -> i32 {
@@ -35,14 +35,21 @@ fn main(args: &str) -> i32 {
     if !empty_search && a.iter().skip(1).any(|x| x.starts_with('-') && *x != "-y" && *x != "--yes") { return usage(); }
     let r = match a.first().copied() {
         Some("driver") if rest.as_slice()==["missing"] => driver_inventory().map(|s|print!("{}",s)),
+        Some("driver") if rest.as_slice()==["inventory"] => driver_full_inventory().map(|s|print!("{}",s)),
+        Some("driver") if rest.as_slice()==["list"] => driver_list(),
         Some("driver") if rest.as_slice()==["watch"] => driver_watch(),
+        Some("driver") if rest.as_slice()==["ui-status"] && programs::command_ok(args) => driver_ui_status(),
+        Some("driver") if rest.as_slice()==["ui-auto"] && programs::command_ok(args) => driver_ui_auto(),
+        Some("driver") if rest.len()==2 && matches!(rest[0], "ui-rollback"|"ui-pin"|"ui-unpin") && programs::command_ok(args) => driver_ui_action(rest[0], rest[1]),
         Some("driver") if rest.first()==Some(&"auto") && rest.len()<=2 => {
-            match rest.get(1).copied().or(option_env!("HKOS_DRIVER_REPOSITORY")){
-                Some(base)=>driver_inventory().and_then(|s|auto_scan(base,&s,false)),
-                None=>Err("configure HKOS_DRIVER_REPOSITORY or supply a directory or HTTPS base".into()),
-            }
+            let cfg = load_driver_config().unwrap_or_default();
+            resolve_driver_repo(rest.get(1).copied(), &cfg).and_then(|opt| match opt {
+                Some(base) => driver_inventory().and_then(|s| auto_scan(&base, &s, false)),
+                None => Err("configure HKOS_DRIVER_REPOSITORY, run 'hk driver config repo <dir|https://...>', or supply a source".into()),
+            })
         },
-        Some("driver") => locked(|| driver(&rest)),
+        Some("driver") if rest.first()==Some(&"config") => driver_config_cmd(&rest[1..]),
+        Some("driver") => driver(&rest),
         Some("restore") if rest.is_empty() => locked(restore_packages),
         Some("offline") if rest.len() >= 2 && rest[0].starts_with('/') => locked(|| {
             let dir = rest[0].trim_end_matches('/');
@@ -803,20 +810,171 @@ fn ui_command(a: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+fn load_driver_config() -> Result<hkos_rt::driver_state::DriverConfig, String> {
+    match read_bounded(hkdb::DRIVER_CONFIG, 64 << 10) {
+        Ok(b) => hkos_rt::driver_state::DriverConfig::parse(&b).map_err(String::from),
+        Err(-2) => Ok(hkos_rt::driver_state::DriverConfig::default()),
+        Err(e) => Err(format!("read driver config: {}", errname(e))),
+    }
+}
+fn save_driver_config(cfg: &hkos_rt::driver_state::DriverConfig) -> Result<(), String> {
+    need_root()?;
+    atomic_write(hkdb::DRIVER_CONFIG, &cfg.serialize())
+}
+fn load_driver_state() -> Result<hkos_rt::driver_state::DriverState, String> {
+    match read_bounded(hkdb::DRIVER_STATE, 256 << 10) {
+        Ok(b) => hkos_rt::driver_state::DriverState::parse(&b).map_err(String::from),
+        Err(-2) => Ok(hkos_rt::driver_state::DriverState::default()),
+        Err(e) => Err(format!("read driver state: {}", errname(e))),
+    }
+}
+fn save_driver_state(st: &hkos_rt::driver_state::DriverState) -> Result<(), String> {
+    need_root()?;
+    atomic_write(hkdb::DRIVER_STATE, &st.serialize())
+}
+fn driver_media() -> Result<Option<String>, String> {
+    let Ok(mounts) = readdir("/mnt") else { return Ok(None) };
+    let mut found = None;
+    for name in mounts.lines().filter_map(|line| line.split_once('\t')?.0.strip_suffix('/')) {
+        if !name.starts_with("disk") || !name.bytes().all(|c| c.is_ascii_alphanumeric()) { continue; }
+        let dir = format!("/mnt/{}", name);
+        if stat(&format!("{}/index.hki", dir)).is_err() { continue; }
+        if found.is_some() { return Err("Multiple driver media detected. Keep one mounted or pass a directory.".into()); }
+        found = Some(dir);
+    }
+    Ok(found)
+}
+fn resolve_driver_repo(explicit: Option<&str>, cfg: &hkos_rt::driver_state::DriverConfig) -> Result<Option<String>, String> {
+    if let Some(b) = explicit { return Ok(Some(String::from(b))); }
+    if let Some(b) = option_env!("HKOS_DRIVER_REPOSITORY") { return Ok(Some(String::from(b))); }
+    if let Some(ref b) = cfg.repository { return Ok(Some(b.clone())); }
+    driver_media()
+}
+fn driver_list() -> Result<(), String> {
+    use hkos_rt::driver_pkg as pkg;
+    let key = pkg::key(option_env!("HKOS_DRIVER_PUBLIC_KEY").ok_or("No driver signing key provisioned in this build")?)?;
+    let cfg = load_driver_config().unwrap_or_default();
+    let Ok(listing) = readdir(STATE) else { println!("No staged drivers."); return Ok(()); };
+    let mut names: Vec<String> = listing.lines().filter_map(|l| l.split_once('\t').map(|x| x.0))
+        .filter_map(|f| f.strip_prefix("driver-").and_then(|s| s.strip_suffix(".hds")).map(String::from))
+        .collect();
+    names.sort();
+    if names.is_empty() { println!("No staged drivers."); return Ok(()); }
+    for name in names {
+        let path = format!("{}/driver-{}.hds", STATE, name);
+        if let Ok(b) = read_bounded(&path, 2 * pkg::LIMIT + 9) {
+            if let Ok(st) = pkg::Store::parse(&b, &name, &key) {
+                if let Ok(sel) = pkg::verify(st.selected(), &key) {
+                    let pinned = cfg.pinned_version(&name).is_some();
+                    println!("HKOS_DRIVER_STAGED {} version={} bytes={} rollback={} pinned={} fallback={} active=no",
+                        name, sel.version, sel.image.len(), st.rolled, pinned, !st.previous.is_empty());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+fn driver_config_cmd(args: &[&str]) -> Result<(), String> {
+    let mut cfg = load_driver_config()?;
+    match args {
+        [] | ["show"] => {
+            println!("repository: {}", cfg.repository.as_deref().or(option_env!("HKOS_DRIVER_REPOSITORY")).unwrap_or("(none)"));
+            println!("auto_online: {}", cfg.auto_online);
+            println!("allow_metered: {}", cfg.allow_metered);
+            println!("metered_network: {}", cfg.metered_network);
+            println!("pins: {}", cfg.pins.len());
+            for (n, v) in &cfg.pins { println!("  pin {} v{}", n, v); }
+            Ok(())
+        }
+        ["repo", "clear"] => { cfg.set_repository(None)?; locked(|| save_driver_config(&cfg)) }
+        ["repo", r] => { cfg.set_repository(Some(r))?; locked(|| save_driver_config(&cfg)) }
+        ["online", v @ ("on" | "off")] => { cfg.auto_online = *v == "on"; locked(|| save_driver_config(&cfg)) }
+        ["metered", v @ ("allow" | "block")] => { cfg.allow_metered = *v == "allow"; locked(|| save_driver_config(&cfg)) }
+        ["network", v @ ("metered" | "unmetered")] => { cfg.metered_network = *v == "metered"; locked(|| save_driver_config(&cfg)) }
+        _ => Err("usage: hk driver config [show | repo <url|path|clear> | online <on|off> | metered <allow|block> | network <metered|unmetered>]".into()),
+    }
+}
+fn driver_ui_status() -> Result<(), String> {
+    use hkos_rt::driver_pkg as pkg;
+    let cfg = load_driver_config().unwrap_or_default();
+    let st = load_driver_state().unwrap_or_default();
+    let key_str = option_env!("HKOS_DRIVER_PUBLIC_KEY");
+    println!("Key: {}", if key_str.is_some() { "yes" } else { "no" });
+    println!("Repo: {}", cfg.repository.as_deref().or(option_env!("HKOS_DRIVER_REPOSITORY")).unwrap_or("-"));
+    println!("Serial: {}", st.catalog_serial);
+    println!("Revoked: {}", st.revoked.len());
+    let Some(key) = key_str.and_then(|s| pkg::key(s).ok()) else { return Ok(()); };
+    let Ok(listing) = readdir(STATE) else { return Ok(()); };
+    let mut names: Vec<String> = listing.lines().filter_map(|l| l.split_once('\t').map(|x| x.0))
+        .filter_map(|f| f.strip_prefix("driver-").and_then(|s| s.strip_suffix(".hds")).map(String::from))
+        .collect();
+    names.sort();
+    for name in names {
+        let path = format!("{}/driver-{}.hds", STATE, name);
+        if let Ok(b) = read_bounded(&path, 2 * pkg::LIMIT + 9) {
+            if let Ok(store) = pkg::Store::parse(&b, &name, &key) {
+                if let Ok(sel) = pkg::verify(store.selected(), &key) {
+                    let pinned = cfg.pinned_version(&name).is_some();
+                    println!("Staged: {} {} {} {} {} {}", name, sel.version, sel.image.len(), store.rolled, pinned, !store.previous.is_empty());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+fn driver_ui_auto() -> Result<(), String> {
+    let cfg = load_driver_config().unwrap_or_default();
+    let Some(base) = resolve_driver_repo(None, &cfg)? else {
+        return Err("No driver repository or signed media configured.".into());
+    };
+    let inv = driver_inventory()?;
+    auto_scan(&base, &inv, false)
+}
+fn driver_ui_action(action: &str, name: &str) -> Result<(), String> {
+    match action {
+        "ui-rollback" => driver(&["rollback", name]),
+        "ui-pin" => driver(&["pin", name]),
+        "ui-unpin" => driver(&["unpin", name]),
+        _ => Err("unsupported driver action".into()),
+    }
+}
 fn driver(args:&[&str])->Result<(),String>{
  use hkos_rt::driver_pkg as pkg;
  let key=pkg::key(option_env!("HKOS_DRIVER_PUBLIC_KEY").ok_or("No driver signing key provisioned in this build")?)?;
- let [action,arg]=args else{return Err("hk driver missing | auto [directory|https://...] | install <path|https://...> | status <name> | rollback <name>".into())};
- let mut incoming=Vec::new();
- let name=match *action{
+ let [action,arg]=args else{return Err("hk driver missing | inventory | list | auto [directory|https://...] | install <path|https://...> | status <name> | rollback <name> | pin <name> | unpin <name> | config ...".into())};
+ match *action{
   "install"=>{
-   incoming=if arg.starts_with("https://"){fetch(arg,pkg::LIMIT)?}else if arg.starts_with('/') {read_bounded(arg,pkg::LIMIT).map_err(|e|format!("read driver: {}",errname(e)))?}else{return Err("use an absolute local path or HTTPS URL".into())};
-   pkg::verify(&incoming,&key)?.name
+   let incoming=if arg.starts_with("https://"){fetch(arg,pkg::LIMIT)?}else if arg.starts_with('/') {read_bounded(arg,pkg::LIMIT).map_err(|e|format!("read driver: {}",errname(e)))?}else{return Err("use an absolute local path or HTTPS URL".into())};
+   let pkg_info=pkg::verify(&incoming,&key)?;
+   let state=load_driver_state()?;
+   if state.is_revoked(&sha256(&incoming)){return Err("driver package is revoked".into());}
+   let cfg=load_driver_config()?;
+   if let Some(pv)=cfg.pinned_version(pkg_info.name){
+    if pv!=pkg_info.version{return Err("driver is pinned by administrator; run 'hk driver unpin <name>' first".into());}
+   }
+   locked(|| publish_driver("install",pkg_info.name,&incoming,&key,false))
   }
-  "rollback"|"status" if pkg::valid(arg)=>*arg,
-  _=>return Err("invalid driver action or name".into())
- };
- publish_driver(action,name,&incoming,&key,false)
+  "rollback"|"status" if pkg::valid(arg)=>locked(|| publish_driver(action,arg,&[],&key,false)),
+  "pin" if pkg::valid(arg)=>{
+   let path=format!("{}/driver-{}.hds",STATE,arg);
+   let b=read_bounded(&path,2*pkg::LIMIT+9).map_err(|_|"driver not installed")?;
+   let st=pkg::Store::parse(&b,arg,&key)?;
+   let sel=pkg::verify(st.selected(),&key)?;
+   let mut cfg=load_driver_config()?;
+   cfg.pin(arg,sel.version)?;
+   locked(|| save_driver_config(&cfg))?;
+   println!("Pinned {} at version {}",arg,sel.version);
+   Ok(())
+  }
+  "unpin" if pkg::valid(arg)=>{
+   let mut cfg=load_driver_config()?;
+   if !cfg.unpin(arg){return Err("driver is not pinned".into());}
+   locked(|| save_driver_config(&cfg))?;
+   println!("Unpinned {}",arg);
+   Ok(())
+  }
+  _=>Err("invalid driver action or name".into())
+ }
 }
 fn publish_driver(action:&str,name:&str,incoming:&[u8],key:&[u8;32],quiet:bool)->Result<(),String>{
  use hkos_rt::driver_pkg::{self as pkg,Store};
@@ -861,13 +1019,43 @@ fn auto_scan(base:&str,inventory:&str,quiet:bool)->Result<(),String>{
  need_root()?;
  let key=pkg::key(option_env!("HKOS_DRIVER_PUBLIC_KEY").ok_or("missing driver signing key")?)?;
  if inventory.is_empty(){return Ok(())}
+ let cfg=load_driver_config()?;
+ let is_online=base.starts_with("https://");
+ if is_online {
+  if !cfg.auto_online && option_env!("HKOS_DRIVER_REPOSITORY").is_none() {
+   return Err("online driver updates require opt-in ('hk driver config online on')".into());
+  }
+  if cfg.metered_network && !cfg.allow_metered {
+   return Err("online driver updates blocked on metered network".into());
+  }
+ }
  let catalog=repo_get(base,"index.hki",cat::MAX_INDEX)?;
- let entries=cat::parse(&catalog,&key)?;
+ let parsed=cat::parse_catalog(&catalog,&key)?;
+ let mut drv_state=load_driver_state()?;
+ cat::validate_freshness(&parsed,time_unix().ok(),drv_state.catalog_serial,!is_online)?;
+ if drv_state.merge_catalog(parsed.serial,&parsed.revocations) {
+  let _=locked(|| save_driver_state(&drv_state));
+ }
+ let entries=&parsed.entries;
+ let full_inv=driver_full_inventory().unwrap_or_default();
  let mut failed=false;
  for row in inventory.lines(){
-   let Some((id,_))=row.split_once(' ') else{continue};
-   let Ok(pos)=entries.binary_search_by_key(&id,|e|e.hardware) else{continue};
-   let entry=&entries[pos];
+   let Some((id,rest))=row.split_once(' ') else{continue};
+   let inst_id=rest.rsplit_once(' ').map(|x|x.0).unwrap_or("");
+   let subsys=full_inv.lines().find_map(|line|{
+    let mut cols=line.split('\t');
+    let (_hw,sub,iid)=(cols.next()?,cols.next()?,cols.next()?);
+    if iid==inst_id && sub!="-" {Some(sub)} else {None}
+   });
+   let Some(entry)=cat::lookup(entries,id,subsys) else{continue};
+   if drv_state.is_revoked(&entry.hash){
+    if !quiet{println!("driver {}: catalog entry {} is revoked",id,entry.name);}
+    failed=true; continue;
+   }
+   if cfg.pinned_version(entry.name).is_some(){
+    if !quiet{println!("{} pinned by administrator, skipping auto-update",entry.name);}
+    continue;
+   }
    let path=format!("{}/driver-{}.hds",STATE,entry.name);
    let outcome=(||->Result<(),String>{
      match stat(&path){
@@ -879,6 +1067,7 @@ fn auto_scan(base:&str,inventory:&str,quiet:bool)->Result<(),String>{
      }
      let data=repo_get(base,entry.file,pkg::LIMIT)?;
      if sha256(&data)!=entry.hash || pkg::verify(&data,&key)?.name!=entry.name{return Err("driver catalog mismatch".into())}
+     if drv_state.is_revoked(&sha256(&data)){return Err("driver package is revoked".into())}
      locked(||{
        if !matches!(stat(&path),Err(-2)){return Err("driver selection changed".into())}
        if !driver_inventory()?.lines().any(|v|v==row){return Err("device changed".into())}
@@ -897,18 +1086,24 @@ fn auto_scan(base:&str,inventory:&str,quiet:bool)->Result<(),String>{
  if failed{Err("one or more driver packages unavailable".into())}else{Ok(())}
 }
 fn driver_watch()->Result<(),String>{
- let base=option_env!("HKOS_DRIVER_REPOSITORY").ok_or("no driver repository configured")?;
  if getuid()!=0{return Err("administrator required".into())}
+ sleep_ms(500);
  let mut previous=String::new();
  let mut retry=0u32;
  loop{
-  let current=driver_inventory()?;
-  if previous!=current || retry==0{
-   retry=match auto_scan(base,&current,true){
-    Ok(())=>1800,
-    Err(e)=>{log(&format!("HKOS_DRIVER_SCAN {}",e));30}
-   };
-   previous=current;
+  let cfg=load_driver_config().unwrap_or_default();
+  if let Ok(Some(base))=resolve_driver_repo(None,&cfg){
+   let current=driver_inventory()?;
+   if previous!=current || retry==0{
+    retry=match auto_scan(&base,&current,true){
+     Ok(())=>1800,
+     Err(e)=>{
+      log(&format!("HKOS_DRIVER_SCAN {}",e));
+      if e.contains("cannot acquire package lock"){2}else{30}
+     }
+    };
+    previous=current;
+   }
   }
   sleep_ms(2000); retry=retry.saturating_sub(1);
  }

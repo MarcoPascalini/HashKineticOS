@@ -181,7 +181,10 @@ pub fn request_sleep(state: SleepState) -> Result<(), SuspendError> {
     );
     match state {
         SleepState::S3SuspendToRam => {
-            if !crate::acpi::enter_sleep(slp_typ) {
+            crate::drivers::pnp::suspend_all();
+            let entered = crate::acpi::enter_sleep(slp_typ);
+            crate::drivers::pnp::resume_all();
+            if !entered {
                 return Err(SuspendError::Unsupported);
             }
             Ok(())
@@ -197,7 +200,10 @@ pub fn request_sleep(state: SleepState) -> Result<(), SuspendError> {
                 image_sha256: [0; 32],
             };
             *LAST_HIBERNATE.lock() = Some(hdr);
-            if !crate::acpi::enter_sleep(slp_typ) {
+            crate::drivers::pnp::suspend_all();
+            let entered = crate::acpi::enter_sleep(slp_typ);
+            crate::drivers::pnp::resume_all();
+            if !entered {
                 return Err(SuspendError::Unsupported);
             }
             Ok(())

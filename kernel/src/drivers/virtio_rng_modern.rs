@@ -3,6 +3,7 @@ use crate::mm::{frame,phys_to_virt,paging};
 use core::{ptr::{read_volatile,write_volatile},sync::atomic::{fence,Ordering,AtomicBool}};
 use super::pci;
 static QUARANTINED: AtomicBool = AtomicBool::new(false);
+static PNP_MARKED: AtomicBool = AtomicBool::new(false);
 fn r8(a:u64)->u8 {unsafe{read_volatile(a as *const u8)}}
 fn r16(a:u64)->u16 {unsafe{read_volatile(a as *const u16)}}
 fn r32(a:u64)->u32 {unsafe{read_volatile(a as *const u32)}}
@@ -64,5 +65,7 @@ pub(super) fn seed(out:&mut [u8;64])->bool {
     if !reset(c){QUARANTINED.store(true,Ordering::Release);pci::write32(d.bus,d.dev,d.func,4,cmd & !4);out.fill(0);return false;}
     fence(Ordering::SeqCst);if let Some(q)=dma{frame::free(q);}
     pci::write32(d.bus,d.dev,d.func,4,cmd);
-    if !ok{out.fill(0);}ok
+    if !ok{out.fill(0);}
+    else if !PNP_MARKED.swap(true, Ordering::AcqRel) { super::pnp::mark_stateless_ready(d, "virtio-rng"); }
+    ok
 }

@@ -10,6 +10,7 @@ pub mod sound;
 pub mod brand;
 pub mod linux_apps;
 pub mod programs;
+pub mod devices;
 pub mod gallery;
 pub mod switcher_ui;
 pub mod explorer_ui;

@@ -54,6 +54,7 @@ impl UsbPeripheralKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UsbPeripheralDevice {
+    pub host: u8,
     pub usb_slot: u8,
     pub vendor: u16,
     pub product: u16,
@@ -100,6 +101,7 @@ pub fn init() -> usize {
                 d.device,
                 name
             );
+            super::pnp::candidate(*d, "r8169");
             found.push(R8168Adapter {
                 bus: d.bus,
                 dev: d.dev,
@@ -120,6 +122,7 @@ pub fn init() -> usize {
 
 /// Register a USB peripheral (Printer 0x07, UVC Camera 0x0E, Audio 0x01, HID 0x03).
 pub fn register_usb_peripheral(
+    host: u8,
     usb_slot: u8,
     vendor: u16,
     product: u16,
@@ -131,10 +134,11 @@ pub fn register_usb_peripheral(
         return false;
     };
     let mut st = STATE.lock();
-    if st.usb.iter().any(|u| u.usb_slot == usb_slot && u.class == class) {
+    if st.usb.iter().any(|u| u.host == host && u.usb_slot == usb_slot && u.class == class) {
         return false;
     }
     st.usb.push(UsbPeripheralDevice {
+        host,
         usb_slot,
         vendor,
         product,
@@ -152,6 +156,10 @@ pub fn register_usb_peripheral(
         kind.linux_driver()
     );
     true
+}
+
+pub fn unregister_usb_peripheral(host: u8, slot: u8) {
+    STATE.lock().usb.retain(|u| u.host != host || u.usb_slot != slot);
 }
 
 pub fn r8168_adapters() -> Vec<R8168Adapter> {

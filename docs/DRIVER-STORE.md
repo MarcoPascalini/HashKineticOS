@@ -64,4 +64,10 @@ This workflow installs packages into the persistent store. It does not execute e
 
 HKOS polls downstream xHCI hub ports in rotation at a nominal 40 ms per port across all hubs. Disconnect retires the matching route and descendants first. Unbound devices use the first default interface class and subclass when available. Bluetooth uses e001. Rebuild catalogs that relied on zero subclasses. Composite devices still have one selection per device. Package transactions retry a busy lock for up to 50 sleeps of 100 ms.
 
-Run scripts/test-driver-store.ps1 for an isolated release build with temporary test trust. Then run scripts/test-hub-pnp.ps1 -NoBuild, scripts/test-hub-cycles.ps1 and scripts/test-native-pnp.ps1 -Profile release -NoBuild. Rebuild without fixture trust for distribution. See docs/hkos-ui/reports/pnp-hub/summary.json for guest results and limits.
+Run `scripts/test-driver-store.ps1` for an isolated release build with temporary test trust. Then run `scripts/test-hub-pnp.ps1 -NoBuild`, `scripts/test-hub-cycles.ps1` and `scripts/test-native-pnp.ps1 -Profile release -NoBuild`. Rebuild without fixture trust for distribution. See `docs/hkos-ui/reports/pnp-hub/summary.json` for guest results and limits.
+
+## Production catalog v2, persistent config, and Device Center
+
+- `HKCAT2 x86_64 <serial> <expires_unix>` adds monotonic catalog serials, online expiry checks, `revoke <sha256>` entries, and subsystem-qualified `pci:VVVV:DDDD:CCSS:SVVV:SDDD` mappings while keeping `HKCAT1` compatible.
+- `hk driver inventory`, `hk driver list`, `hk driver pin <name>`, `hk driver unpin <name>`, and `hk driver config ...` manage hardware inventory, staged packages, administrator pins, and opt-in online/metered policy persisted in HKFS2 (`/var/lib/hk/driver-config.v1` and `/var/lib/hk/driver-state.v1`).
+- The **Device Center** desktop window (`HK-18-07`) displays live PnP hardware state, deterministic match tiers, and staged packages, and delegates all driver actions to `/bin/hk` via `spawn_package_ui`. External `.sys`/`.ko` packages remain staged-as-data (`active=no`).

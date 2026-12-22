@@ -19,6 +19,16 @@ pub fn unhex(s: &str) -> Option<String> {
 pub fn token_ok(s: &str) -> bool { s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) }
 pub fn can_confirm(admin: bool, busy: bool, acknowledged: bool, token: Option<&str>) -> bool { admin && !busy && acknowledged && token.is_some_and(token_ok) }
 pub fn review_matches(reviewed: Option<&str>, actual: &str) -> bool { reviewed.is_none_or(|r| r == actual) }
+pub fn driver_name_ok(s: &str) -> bool {
+    let Some(stem) = s.strip_suffix(".sys").or_else(|| s.strip_suffix(".ko")) else {
+        return false;
+    };
+    !stem.is_empty()
+        && stem.len() <= 48
+        && stem
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_'))
+}
 pub fn command_ok(args: &str) -> bool {
     let a: Vec<&str> = args.split_whitespace().collect();
     match a.as_slice() {
@@ -26,6 +36,8 @@ pub fn command_ok(args: &str) -> bool {
         ["ui-plan", op, name] => matches!(*op, "install" | "remove") && name_ok(name),
         ["ui-apply", op, name, token] => matches!(*op, "install" | "remove") && name_ok(name) && token_ok(token),
         ["update"] => true,
+        ["driver", "ui-status"] | ["driver", "ui-auto"] => true,
+        ["driver", "ui-rollback" | "ui-pin" | "ui-unpin", name] => driver_name_ok(name),
         _ => false,
     }
 }
@@ -49,7 +61,12 @@ pub fn visible(selected: usize, len: usize, capacity: usize) -> (usize, usize) {
     use super::*;
     #[test] fn only_fixed_hk_operations_are_allowed() {
         assert!(command_ok("ui-plan install hello")); assert!(command_ok("ui-apply remove hello 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
-        for bad in ["ui-plan install ../etc", "ui-apply install hello -y", "get hello -y", "ui-browse installed ff 0", "ui-plan remove hello extra"] { assert!(!command_ok(bad), "{}", bad); }
+        assert!(command_ok("driver ui-status"));
+        assert!(command_ok("driver ui-auto"));
+        assert!(command_ok("driver ui-rollback sample.sys"));
+        assert!(command_ok("driver ui-pin smbtest.ko"));
+        assert!(command_ok("driver ui-unpin smbtest.ko"));
+        for bad in ["ui-plan install ../etc", "ui-apply install hello -y", "get hello -y", "ui-browse installed ff 0", "ui-plan remove hello extra", "driver ui-rollback ../bad.sys", "driver ui-pin X.ko", "driver ui-auto extra"] { assert!(!command_ok(bad), "{}", bad); }
     }
     #[test] fn query_roundtrips_without_shell_arguments() { assert_eq!(unhex(&hex("gnu hello")), Some(String::from("gnu hello"))); assert_eq!(unhex(&hex("")), Some(String::new())); }
     #[test] fn catalog_preserves_installed_and_dependencies() {

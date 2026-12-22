@@ -203,6 +203,9 @@ impl Xhci {
             subsys_vendor_id:0,subsys_device_id:0,subclass,prog_if,serial:None,capabilities:Vec::new()
         };
         let binding = super::pnp::stage(identity,driver);
+        if driver.is_empty() && !is_hub {
+            super::peripherals::register_usb_peripheral(self.host, slot, vid, pid, fallback.1, fallback.2, fallback.3);
+        }
         let result = (|| {
         if is_hub { crate::kprintln!("HKOS_USB_HUB port={} route={:#x} slot={} speed={} id={:04x}:{:04x}", port + 1, dev.route, slot, speed, vid, pid); return self.setup_hub(slot, input, cfg_val); }
         crate::kprintln!("HKOS_USB_DEVICE port={} route={:#x} slot={} speed={} id={:04x}:{:04x} hid={}", port + 1, dev.route, slot, speed, vid, pid,
@@ -338,6 +341,7 @@ impl Xhci {
             let slot=i as u8;
             self.hubs.retain(|h|h.slot!=slot);
             super::wireless::unregister_usb_bt(self.host,slot);
+            super::peripherals::unregister_usb_peripheral(self.host, slot);
             if let Some(binding)=self.bindings.remove(&slot){binding.unplug();}
             for (m,x) in self.mscs.iter_mut().enumerate(){
                 if x.slot==slot && !x.gone {x.gone=true;gone.push(m);}

@@ -443,9 +443,16 @@ pub fn pipeline_park_snapshot(group: u64) -> Result<u64,i64> { res(sc(94, &[grou
 
 pub mod driver_pkg;
 pub mod driver_catalog;
+pub mod driver_state;
 pub fn driver_inventory()->Result<String,String>{
     let mut b=vec![0u8;65536];
     let n=res(sc(44,&[b.as_mut_ptr() as u64,b.len() as u64,1])).map_err(|_|String::from("inventory unavailable"))? as usize;
+    if n>=b.len(){return Err(String::from("inventory exceeds capacity"))}
+    b.truncate(n); String::from_utf8(b).map_err(|_|String::from("invalid inventory"))
+}
+pub fn driver_full_inventory()->Result<String,String>{
+    let mut b=vec![0u8;65536];
+    let n=res(sc(44,&[b.as_mut_ptr() as u64,b.len() as u64,2])).map_err(|_|String::from("inventory unavailable"))? as usize;
     if n>=b.len(){return Err(String::from("inventory exceeds capacity"))}
     b.truncate(n); String::from_utf8(b).map_err(|_|String::from("invalid inventory"))
 }

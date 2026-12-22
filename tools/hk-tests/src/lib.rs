@@ -508,3 +508,4 @@ mod crypto {
     }
 }
 #[path = "../../../user/src/driver_catalog.rs"] pub mod driver_catalog;
+#[path = "../../../user/src/driver_state.rs"] pub mod driver_state;

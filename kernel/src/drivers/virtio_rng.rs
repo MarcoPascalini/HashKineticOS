@@ -6,6 +6,7 @@ use core::ptr::{read_volatile,write_volatile};
 use core::sync::atomic::{fence,Ordering,AtomicBool};
 static BUSY: AtomicBool = AtomicBool::new(false);
 static FAILED_RESET: AtomicBool = AtomicBool::new(false);
+static PNP_MARKED: AtomicBool = AtomicBool::new(false);
 struct Lease;
 impl Drop for Lease { fn drop(&mut self) { BUSY.store(false, Ordering::Release); } }
 
@@ -59,6 +60,8 @@ pub fn seed(out: &mut [u8;64]) -> bool {
         }
         outb(io+0x12,0);
         if (0..100000).any(|_|inb(io+0x12)==0){fence(Ordering::SeqCst);frame::free_order(q,order);frame::free(b);} else {FAILED_RESET.store(true,Ordering::Release);super::pci::write32(d.bus,d.dev,d.func,4,cmd & !4);ok=false;}
-        if !ok {out.fill(0);}ok
+        if !ok {out.fill(0);}
+        else if !PNP_MARKED.swap(true, Ordering::AcqRel) { super::pnp::mark_stateless_ready(d, "virtio-rng"); }
+        ok
     }
 }

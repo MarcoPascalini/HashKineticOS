@@ -41,6 +41,7 @@ extern crate alloc;
 #[path = "pure/launcher.rs"] pub mod launcher;
 #[path = "pure/taskmgr.rs"] pub mod taskmgr;
 #[path = "pure/programs.rs"] pub mod programs;
+#[path = "pure/devices.rs"] pub mod devices;
 #[path = "pure/desktop_entry.rs"] pub mod desktop_entry;
 #[path = "pure/png.rs"] pub mod png;
 #[path = "pure/kinetic_fx.rs"] pub mod kinetic_fx;

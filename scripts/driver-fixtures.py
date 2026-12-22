@@ -21,8 +21,11 @@ for version,ext,file in [(1,'sys','a'),(2,'sys','b'),(1,'ko','c')]:
  blob=data+key.sign(data)
  (p/(file+'.hkd')).write_bytes(blob)
 (p/'bad.hkd').write_bytes(blob[:-1]+bytes([blob[-1]^1]))
-import hashlib
-rows=["HKCAT1 x86_64"]
+rev_data=b'HKDRV1 revoked.sys 1\n'+(p/'sample.sys').read_bytes()
+rev_blob=rev_data+key.sign(rev_data)
+(p/'revoked.hkd').write_bytes(rev_blob)
+import hashlib, time
+rows=[f"HKCAT2 x86_64 2 {int(time.time()) + 86400}", f"revoke {hashlib.sha256(rev_blob).hexdigest()}"]
 for hw,name,image,file in [('pci:8086:2930:0c05','smbtest.ko','sample.ko','smb.hkd'),('pci:8086:2668:0403','bound.sys','sample.sys','bound.hkd')]:
  data=f'HKDRV1 {name} 1\n'.encode()+(p/image).read_bytes()
  blob=data+key.sign(data)

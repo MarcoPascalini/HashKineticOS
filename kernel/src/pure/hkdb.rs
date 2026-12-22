@@ -52,6 +52,8 @@ pub fn check_entry(raw: &str, kind: Kind, link: Option<&str>, mode: u32) -> Resu
 // Never accept service definitions, application launchers or system binaries.
 pub const RESTORE_LIST: &str = "/var/lib/hk/restore.v1";
 pub const ONLINE_PROOF: &str = "/var/lib/hk/repository.v1";
+pub const DRIVER_CONFIG: &str = "/var/lib/hk/driver-config.v1";
+pub const DRIVER_STATE: &str = "/var/lib/hk/driver-state.v1";
 pub fn digest_id(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
@@ -59,6 +61,8 @@ pub fn digest_id(s: &str) -> bool {
 pub fn package_record_limit(path: &str) -> Option<usize> {
     if path == RESTORE_LIST { return Some(1 << 20); }
     if path == ONLINE_PROOF { return Some(258 << 20); }
+    if path == DRIVER_CONFIG { return Some(64 << 10); }
+    if path == DRIVER_STATE { return Some(256 << 10); }
     let file = path.strip_prefix("/var/lib/hk/")?;
     if file.strip_prefix("proof-").is_some_and(digest_id) { return Some(258 << 20); }
     if file.strip_prefix("deb-").is_some_and(digest_id) { return Some(128 << 20); }
@@ -72,6 +76,10 @@ fn package_records_exclude_staging_and_other_directories() {
     assert_eq!(package_record_limit(&path.replace("/var/lib/hk/", "/home/")), None);
     assert_eq!(package_record_limit("/var/lib/hk/lock"), None);
     assert_eq!(package_record_limit("/var/lib/hk/proof-../status"), None);
+    assert_eq!(package_record_limit(DRIVER_CONFIG), Some(64 << 10));
+    assert_eq!(package_record_limit(DRIVER_STATE), Some(256 << 10));
+    assert_eq!(package_record_limit(&(String::from(DRIVER_CONFIG) + ".new")), None);
+    assert_eq!(package_record_limit(&(String::from(DRIVER_STATE) + ".new")), None);
 }
 pub const RESOURCE_IMAGE: &str = "/var/lib/hk/resources.v1";
 pub const RESOURCE_LIMIT: usize = 32 << 20;
