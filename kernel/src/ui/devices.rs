@@ -464,7 +464,14 @@ pub fn draw(c: &mut Canvas, x: i32, y: i32, w: i32, h: i32) {
     let cap = capacity(h);
     let total = filtered_count(&s);
     let (first, end) = pkg_proto::visible(s.selected, total, cap);
-    if s.filter == Filter::Staged {
+    if total == 0 {
+        let empty_msg = match s.filter {
+            Filter::All => "No PnP devices detected. Press F5 to rescan.",
+            Filter::NeedsDriver => "All detected devices have drivers.",
+            Filter::Staged => "No staged driver packages.",
+        };
+        tx::draw_fit(c, x + 20, y + 96, empty_msg, Face::Regular, 13, kit::MUTED, w - 40);
+    } else if s.filter == Filter::Staged {
         for i in first..end {
             let d = &s.status.staged[i];
             let yy = y + 84 + (i - first) as i32 * 30;

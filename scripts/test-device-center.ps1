@@ -67,9 +67,15 @@ try {
     }
     if ($raw -notmatch 'HKOS_PNP_RESCAN') { throw "Device Center rescan missing; see $log" }
     Invoke-HkosMonitor $port @('sendkey tab', 'sendkey a')
+    Start-Sleep -Seconds 2
+    $shotProgress = Join-Path $script:Root 'build/device-center-progress.ppm'
+    Remove-Item -LiteralPath $shotProgress -ErrorAction SilentlyContinue
+    Invoke-HkosMonitor $port @("screendump `"$($shotProgress.Replace('\','/'))`"")
     Start-Sleep -Seconds 4
     Invoke-HkosMonitor $port @("screendump `"$($shot.Replace('\','/'))`"")
     Start-Sleep -Seconds 2
+    & $script:Python (Join-Path $script:Root 'scripts/check-screenshot.py') $shotProgress
+    if ($LASTEXITCODE -ne 0) { throw "Progress screenshot check failed for $shotProgress" }
     & $script:Python (Join-Path $script:Root 'scripts/check-screenshot.py') $shot
     if ($LASTEXITCODE -ne 0) { throw "Screenshot check failed for $shot" }
 

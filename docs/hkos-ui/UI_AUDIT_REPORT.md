@@ -29,11 +29,17 @@
    - **Gap Found**: Explorer previously only decoded uncompressed BMP thumbnails, leaving PNG and JPEG files with generic hex/text previews.
    - **Fixed**: Wired real PNG and JPEG decoding + bounded 192px thumbnail scaling into `explorer_ui.rs` and `preview_providers.rs`.
    - **Strengths**: Properties, Transfers, and Disk Manager tabs verified in live QEMU (`26/26` M05–M07 checks).
-3. **Settings & Device Center**:
+3. **Settings & Device Center (`devices.rs`, `desktop.rs`)**:
+   - **Gap Found**: Device Center (`devices.rs`) showed a blank list area when a filter (`All`, `Needs driver`, `Staged packages`) had zero items, giving no guidance on what to do next. Also, `DriverProgressOverlay` in `desktop.rs` displayed `"Installing driver"` even when `state == "error"` and did not distinguish `"downloading"` / `"verifying"` / `"error"` states visually.
+   - **Fixed**: Added filter-specific empty-state messages in `devices.rs` (`"No PnP devices detected. Press F5 to rescan."`, `"All detected devices have drivers."`, `"No staged driver packages."`). Updated `DriverProgressOverlay` in `desktop.rs` to show distinct titles (`"Downloading driver"`, `"Verifying driver"`, `"Installing driver"`, `"Driver installed"`, `"Driver install failed"`), error-colored progress bar (`kit::RED`) on failure, and automatic 2.5s dismissal on completion/error.
    - **Strengths**: Settings window opens/closes/reopens cleanly with persistent state, Daylight theme propagation, and accessible contrast.
-4. **Programs & Task Manager**:
-   - **Strengths**: Programs list and Task Manager process/resource views are integrated into the desktop shell with consistent `ui::kit` styling.
-5. **Accessibility (`a11y_ui.rs`, `F8`)**:
+4. **Add/Remove Programs (`programs.rs`) & Task Manager (`desktop.rs`)**:
+   - **Gap Found**: `programs.rs` left the package list area blank when no packages matched the current filter/search, and pressing `Escape` while focused on the search box did not clear an active query.
+   - **Fixed**: Added empty-state guidance (`"No packages match your filter. Press Ctrl+I (Installed) or Ctrl+A (Available)."`) in `programs.rs` and wired `Escape` in search-focus mode to clear the query and refresh.
+   - **Strengths**: Task Manager process/resource views and Programs review/confirmation flow are integrated into the desktop shell with consistent `ui::kit` styling.
+5. **Taskbar & Virtual Desktops (`desktop.rs`)**:
+   - **Strengths**: Floating Kinetic Glass dock / full-width taskbar, workspace switcher pills (`1..4`), live clock, and active-window indicators all obey `REDUCED_MOTION` and `pure/theme.rs` palettes.
+6. **Accessibility (`a11y_ui.rs`, `F8`)**:
    - **Strengths**: 11-row keyboard-navigable panel (Screen Reader, High Contrast, Text Scale, Reduced Motion, Magnifier, OSK, Adaptive Complexity, Audience Preset, Per-App Target/Override, Emergency Reset `E`). Live QEMU verified High Contrast, Per-App Override, OSK routing, and Emergency Reset.
-6. **Smart Hub (`smart_ui.rs`, `F9`)**:
-   - **Strengths**: 5-tab interface (Search, Folders/Org, Graph/Versions, Clipboard, Workspaces/Time Machine) with keyboard tab switching and live QEMU verification.
+7. **Smart Hub (`smart_ui.rs`, `F9`)**:
+   - **Strengths**: 5-tab interface (Search, Folders/Org, Graph/Versions, Clipboard, Workspaces/Time Machine) with keyboard tab switching, `Escape` dismissal, and live QEMU verification.

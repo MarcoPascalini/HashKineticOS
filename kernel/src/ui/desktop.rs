@@ -2875,7 +2875,13 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let bx = (w - bw - 18).max(16);
             let by = (h - TASKBAR_H - bh - 18).max(16);
             kit::themed_card(c, pal, bx, by, bw, bh, 14, ap.alpha().max(210), (ap.blur as usize).max(6), false);
-            let title = if dp.state == "done" { "Driver installed" } else { "Installing driver" };
+            let title = match dp.state.as_str() {
+                "done" => "Driver installed",
+                "error" => "Driver install failed",
+                "downloading" => "Downloading driver",
+                "verifying" => "Verifying driver",
+                _ => "Installing driver",
+            };
             tx::draw_fit(c, bx + 14, by + 12, title, Face::Semibold, 14, pal.text, bw - 28);
             let sub = format!("{} ({})", dp.driver, dp.device);
             tx::draw_fit(c, bx + 14, by + 34, &sub, Face::Regular, 12, pal.text, bw - 28);
@@ -2885,7 +2891,8 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             c.fill_rounded(bx + 14, by + 78, bar_w, 10, [5; 4], pal.control_bg(), 220);
             let fill_w = (bar_w * dp.pct as i32 / 100).max(if dp.pct > 0 { 8 } else { 0 });
             if fill_w > 0 {
-                c.fill_rounded(bx + 14, by + 78, fill_w, 10, [5; 4], pal.accent, 255);
+                let bar_col = if dp.state == "error" { kit::RED } else { pal.accent };
+                c.fill_rounded(bx + 14, by + 78, fill_w, 10, [5; 4], bar_col, 255);
             }
         }
         {

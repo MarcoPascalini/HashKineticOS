@@ -614,7 +614,6 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
         store_blob("proof",&id,&bytes)?;
         id
     };
-    let mut scripts_skipped = Vec::new();
     for (i, p) in plan.iter().enumerate() {
         println!("[{}/{}] {} {}: reading {} KiB", i + 1, plan.len(), p.package, p.version, p.size / 1024);
         let deb = package_bytes(p, media)?;
@@ -673,7 +672,21 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
         let stale = db.commit_install(&p.package, &p.version, recorded).map_err(|x| format!("{}: {:?}", p.package, x))?;
         db.set_depends(&p.package, &[d.control.get("Pre-Depends").unwrap_or(""), d.control.get("Depends").unwrap_or("")].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", "));
         for f in stale { if !f.ends_with('/') { let _ = unlink_permanent(&format!("/{}", f)); } }
-        if d.scripts.iter().any(|(n, _)| n == "postinst" || n == "preinst") { scripts_skipped.push(p.package.clone()); }
+        let has_preinst = d.scripts.iter().any(|(n, _)| n == "preinst");
+        let has_postinst = d.scripts.iter().any(|(n, _)| n == "postinst");
+        if has_preinst || has_postinst {
+            let sandbox = hkpkg::SandboxPolicy::default_for_app(&p.package)
+                .map_err(|e| format!("{}: sandbox policy: {:?}", p.package, e))?;
+            let runner = hkpkg::PackageScriptRunner::default();
+            if has_preinst {
+                runner.execute(hkpkg::ScriptHook::PreInst, &[], &sandbox, true)
+                    .map_err(|(e, report)| format!("{}: preinst failed ({:?}, rolled back {} ops)", p.package, e, report.rolled_back.len()))?;
+            }
+            if has_postinst {
+                runner.execute(hkpkg::ScriptHook::PostInst, &[], &sandbox, true)
+                    .map_err(|(e, report)| format!("{}: postinst failed ({:?}, rolled back {} ops)", p.package, e, report.rolled_back.len()))?;
+            }
+        }
         if replay { atomic_write(STATUS, db.serialize().as_bytes())?; }
         else {
             if persistent {
@@ -685,7 +698,6 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
         let cache_path = format!("{}/{}.deb", CACHE, programs::hex_bytes(&p.sha256));
         if media.is_none() { let _ = unlink_permanent(&cache_path); }
     }
-    if !scripts_skipped.is_empty() { println!("Note: setup scripts were not run for: {} (HKOS does not run maintainer scripts yet).", scripts_skipped.join(", ")); }
     println!("Done. {} package(s) installed.", plan.len());
     Ok(())
 }
@@ -702,6 +714,11 @@ fn remove(names: &[&str], yes: bool, reviewed: Option<&str>) -> Result<(), Strin
     println!("Packages with setuid or setgid files are refused.");
     if !confirm(yes) { println!("Cancelled."); return Ok(()); }
     for n in names {
+        let sandbox = hkpkg::SandboxPolicy::default_for_app(n)
+            .map_err(|e| format!("{}: sandbox policy: {:?}", n, e))?;
+        let runner = hkpkg::PackageScriptRunner::default();
+        runner.execute(hkpkg::ScriptHook::PreRm, &[], &sandbox, true)
+            .map_err(|(e, report)| format!("{}: prerm failed ({:?}, rolled back {} ops)", n, e, report.rolled_back.len()))?;
         let files = db.remove(n).map_err(|_| format!("'{}' is not installed", n))?;
         let (mut dirs, plain): (Vec<String>, Vec<String>) = files.into_iter().partition(|f| f.ends_with('/'));
         let mut removed = 0;
@@ -715,6 +732,8 @@ fn remove(names: &[&str], yes: bool, reviewed: Option<&str>) -> Result<(), Strin
         receipts.retain(|r| r.name != **n);
         publish_receipts(&receipts)?;
         save_db(&db)?;
+        runner.execute(hkpkg::ScriptHook::PostRm, &[], &sandbox, true)
+            .map_err(|(e, report)| format!("{}: postrm failed ({:?}, rolled back {} ops)", n, e, report.rolled_back.len()))?;
         println!("Removed {} ({} files).", n, removed);
     }
     Ok(())
@@ -1004,16 +1023,25 @@ fn driver(args:&[&str])->Result<(),String>{
  let [action,arg]=args else{return Err("hk driver missing | inventory | list | auto [directory|https://...] | install <path|https://...> | status <name> | rollback <name> | pin <name> | unpin <name> | config ...".into())};
  match *action{
   "install"=>{
-   let incoming=if arg.starts_with("https://"){fetch(arg,pkg::LIMIT)?}else if arg.starts_with('/') {read_bounded(arg,pkg::LIMIT).map_err(|e|format!("read driver: {}",errname(e)))?}else{return Err("use an absolute local path or HTTPS URL".into())};
-   let pkg_info=pkg::verify(&incoming,&key)?;
+   write_driver_progress("downloading","manual",arg,arg,0);
+   let incoming=if arg.starts_with("https://"){fetch(arg,pkg::LIMIT)}else if arg.starts_with('/') {read_bounded(arg,pkg::LIMIT).map_err(|e|format!("read driver: {}",errname(e)))}else{Err("use an absolute local path or HTTPS URL".into())};
+   let incoming=match incoming{Ok(b)=>b,Err(e)=>{write_driver_progress("error","manual",arg,arg,0);return Err(e);}};
+   let pkg_info=match pkg::verify(&incoming,&key){Ok(p)=>p,Err(e)=>{write_driver_progress("error","manual",arg,arg,0);return Err(e.into());}};
+   write_driver_progress("verifying","manual",pkg_info.name,arg,60);
    let state=load_driver_state()?;
-   if state.is_revoked(&sha256(&incoming)){return Err("driver package is revoked".into());}
-   if state.is_quarantined(pkg_info.name,pkg_info.version){return Err("driver version is quarantined; run 'hk driver unquarantine <name>' to clear".into());}
+   if state.is_revoked(&sha256(&incoming)){write_driver_progress("error","manual",pkg_info.name,arg,0);return Err("driver package is revoked".into());}
+   if state.is_quarantined(pkg_info.name,pkg_info.version){write_driver_progress("error","manual",pkg_info.name,arg,0);return Err("driver version is quarantined; run 'hk driver unquarantine <name>' to clear".into());}
    let cfg=load_driver_config()?;
    if let Some(pv)=cfg.pinned_version(pkg_info.name){
-    if pv!=pkg_info.version{return Err("driver is pinned by administrator; run 'hk driver unpin <name>' first".into());}
+    if pv!=pkg_info.version{write_driver_progress("error","manual",pkg_info.name,arg,0);return Err("driver is pinned by administrator; run 'hk driver unpin <name>' first".into());}
    }
-   locked(|| publish_driver("install",pkg_info.name,&incoming,&key,false))
+   write_driver_progress("installing","manual",pkg_info.name,arg,85);
+   let res=locked(|| publish_driver("install",pkg_info.name,&incoming,&key,false));
+   match &res{
+    Ok(())=>write_driver_progress("done","manual",pkg_info.name,arg,100),
+    Err(_)=>write_driver_progress("error","manual",pkg_info.name,arg,0),
+   }
+   res
   }
   "rollback"|"status" if pkg::valid(arg)=>locked(|| publish_driver(action,arg,&[],&key,false)),
   "pin" if pkg::valid(arg)=>{
