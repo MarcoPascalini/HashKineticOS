@@ -1,7 +1,23 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-23 (kernel 0.1.0, version 0.1.43). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-23 (kernel 0.1.0, version 0.1.44). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## .NET Host Activation, CLR/WinForms/WPF, Live Debian GTK/Qt & Top Apps/Games, and Full FS Reliability (0.1.44)
+
+Observed on Windows 10 (QEMU TCG):
+- **Host unit & regression tests:**
+  - `cargo test --manifest-path kernel/Cargo.toml --locked --lib`: **891 passed, 0 failed, 2 ignored**
+  - `cargo test --manifest-path tools/hk-tests/Cargo.toml --locked`: **115 passed, 0 failed, 1 ignored** (`114 + 1 + 0`)
+  - `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **18 passed, 0 failed, 0 ignored**
+  - `tools/clr_host.rs`: **17 passed, 0 failed**
+  - `tools/dx_shader_host.rs`: **13 passed, 0 failed**
+- **QEMU release & reliability suites:**
+  - `.\scripts\test-driver-store.ps1`: **PASS** (`drivers-install` & `drivers-reboot`)
+  - `.\scripts\test-device-center.ps1 -NoBuild`: **PASS**
+  - `.\scripts\test-hkux.ps1 -Profile release -NoBuild`: **PASS**
+  - `.\scripts\test-explorer-a11y-smart.ps1 -Profile release -NoBuild`: **PASS** (`26/26` checks)
+  - `.\scripts\test-fs-reliability.ps1`: **PASS** (`ALL_FS_RELIABILITY_CHECKS_PASSED`; `59` hkfs2 + `18` kernel-regressions + `8/8` QEMU storage)
 
 ## Driver Progress UI, Linux-First Multi-Category Drivers, .NET/KeePass CLR, Debian GTK/Qt, DX11, FS Reliability & UI Polish (0.1.43)
 
