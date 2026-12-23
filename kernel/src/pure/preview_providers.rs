@@ -58,6 +58,7 @@ impl Default for PreviewPolicy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SniffedKind {
     Png,
+    Jpeg,
     Qoi,
     Zip,
     Tar,
@@ -180,6 +181,9 @@ pub fn validate_archive_entry_path(raw: &str) -> Result<String, ArchiveParseErro
 pub fn sniff_mime(bytes: &[u8]) -> SniffedKind {
     if bytes.len() >= 8 && &bytes[..8] == b"\x89PNG\r\n\x1a\n" {
         return SniffedKind::Png;
+    }
+    if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
+        return SniffedKind::Jpeg;
     }
     if bytes.len() >= 4 && &bytes[..4] == b"qoif" {
         return SniffedKind::Qoi;
@@ -595,6 +599,15 @@ impl PreviewProviderRegistry {
                 None => PreviewPayload::Fallback {
                     icon: FallbackIcon::Corrupt,
                     reason: String::from("Malformed or corrupt PNG image."),
+                },
+            },
+            SniffedKind::Jpeg => match crate::jpeg::inspect_jpeg(bytes) {
+                Some((width, height, channels)) => {
+                    PreviewPayload::ImageMeta { format: "JPEG", width, height, channels }
+                }
+                None => PreviewPayload::Fallback {
+                    icon: FallbackIcon::Corrupt,
+                    reason: String::from("Malformed or unsupported JPEG image."),
                 },
             },
             SniffedKind::Qoi => {

@@ -3,7 +3,7 @@ import subprocess, tempfile
 src=Path('kernel/src/ui/explorer_ui.rs').read_text(encoding='utf-8')
 with tempfile.TemporaryDirectory() as tmp:
     source=Path(tmp)/'thumbnail.rs'
-    source.write_text(src[src.index('fn bmp_thumbnail'):src.index('fn file_icon')]+"""
+    source.write_text(src[src.index('fn bmp_thumbnail'):src.index('fn image_thumbnail')]+"""
 #[test]
 fn bmp_bounds_and_orientation() {
     for step in [3usize,4] {
