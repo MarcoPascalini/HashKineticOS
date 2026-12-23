@@ -511,6 +511,26 @@ fn builtin_ordinal_name(group: &str, ord: u16) -> Option<&'static str> {
         ("oleaut32", 10) => Some("VariantCopy"),
         ("oleaut32", 149) => Some("SysStringByteLen"),
         ("oleaut32", 150) => Some("SysAllocStringByteLen"),
+        ("oleaut32", 12) => Some("VariantChangeType"),
+        ("oleaut32", 16) => Some("SafeArrayDestroy"),
+        ("oleaut32", 17) => Some("SafeArrayGetDim"),
+        ("oleaut32", 18) => Some("SafeArrayGetElemsize"),
+        ("oleaut32", 20) => Some("SafeArrayGetLBound"),
+        ("oleaut32", 26) => Some("SafeArrayPutElement"),
+        ("oleaut32", 37) => Some("SafeArrayAllocData"),
+        ("oleaut32", 41) => Some("SafeArrayAllocDescriptorEx"),
+        ("oleaut32", 44) => Some("SafeArraySetRecordInfo"),
+        ("oleaut32", 77) => Some("SafeArrayGetVartype"),
+        ("oleaut32", 147) => Some("VariantChangeTypeEx"),
+        ("oleaut32", 162) => Some("LoadRegTypeLib"),
+        ("oleaut32", 164) => Some("QueryPathOfRegTypeLib"),
+        ("oleaut32", 183) => Some("LoadTypeLibEx"),
+        ("oleaut32", 200) => Some("GetErrorInfo"),
+        ("oleaut32", 201) => Some("SetErrorInfo"),
+        ("oleaut32", 202) => Some("CreateErrorInfo"),
+        ("oleaut32", 228) => Some("VarCyFromDec"),
+        ("oleaut32", 323) => Some("GetRecordInfoFromTypeInfo"),
+        ("oleaut32", 411) => Some("SafeArrayCreateVector"),
         ("comctl32", 17) => Some("InitCommonControls"),
         _ => None,
     }
@@ -2876,7 +2896,7 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("kernel32") => kernel32(&p, f, &name, a),
         Some("user32") => user32_extra(&p, f, &name, a).or_else(|| crate::win_user::user32(&p, f, &name, a)),
         Some("gdi32") => crate::win_user::gdi32(&p, f, &name, a),
-        Some("msvcrt") => crate::win_crt::msvcrt(&p, f, &name, a),
+        Some("msvcrt") => msvcrt_extra(&p, f, &name, a).or_else(|| crate::win_crt::msvcrt(&p, f, &name, a)),
         Some("ws2_32") => ws2_32(&p, f, &name, a),
         Some("winmm") => winmm(&p, f, &name, a),
         Some("xinput") => xinput(&p, f, &name, a),
@@ -9558,6 +9578,70 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "CreateToolhelp32Snapshot" => fail(p, 50, u64::MAX),
         "Process32FirstW" | "Process32NextW" => fail(p, 18, 0),
+        // ---- CoreCLR / .NET 8 host activation (kernel32 / advapi32 / ole32) ----
+        "GetTickCount64" => Ok((crate::arch::x86_64::pit::ticks() as u64).saturating_mul(10)),
+        "DisableThreadLibraryCalls" | "SetThreadStackGuarantee" | "VirtualUnlock"
+        | "SetThreadIdealProcessorEx" | "GetThreadIdealProcessorEx"
+        | "WerRegisterRuntimeExceptionModule" | "RtlUnwind" => Ok(1),
+        "GetNumaHighestNodeNumber" => { if a[0] != 0 { put32(p, a[0], 0)?; } Ok(1) }
+        "GetNumaProcessorNodeEx" => { if a[1] != 0 { put16(p, a[1], 0)?; } Ok(1) }
+        "VirtualAllocExNuma" => {
+            // (hProcess, lpAddress, dwSize, flAllocationType, flProtect, nndPreferred) -> same as VirtualAlloc
+            let size = a[2];
+            if size == 0 { return fail(p, 87, 0); }
+            let base = if a[1] != 0 { a[1] & !0xFFF } else {
+                with(p, |s| { let b = (s.next_mmap + 0xFFF) & !0xFFF; s.next_mmap = b + ((size + 0xFFF) & !0xFFF); b })
+            };
+            let _ = alloc_zeroed(p, base, ((size + 0xFFF) & !0xFFF) as usize);
+            Ok(base)
+        }
+        "GetUserDefaultLocaleName" => {
+            // (lpLocaleName, cchLocaleName) -> write "en-US\0", return 6
+            let cch = a[1] as u32 as usize;
+            if a[0] != 0 && cch >= 6 {
+                let mut w = Vec::with_capacity(12);
+                for ch in "en-US\0".encode_utf16() { w.extend_from_slice(&ch.to_le_bytes()); }
+                copy_out(p, a[0], &w)?;
+            }
+            Ok(6)
+        }
+        "GetStringTypeExW" => {
+            // (Locale, dwInfoType, lpSrcStr, cchSrc, lpCharType)
+            let cch = a[3] as i32;
+            let len = if cch < 0 { read_units(p, a[2], true, 4096)?.len() + 1 } else { cch as usize };
+            if a[4] != 0 && len > 0 {
+                let zeros = alloc::vec![0u8; len * 2];
+                copy_out(p, a[4], &zeros)?;
+            }
+            Ok(1)
+        }
+        "CreateMemoryResourceNotification" => Ok(0x5000_0001),
+        "CreateThreadpoolTimer" => Ok(0x5000_0002),
+        "SetThreadpoolTimer" | "CloseThreadpoolTimer" => Ok(0),
+        "SuspendThread" | "ResumeThread" => Ok(0),
+        "SignalObjectAndWait" => Ok(0),
+        "InterlockedPushEntrySList" | "InterlockedPopEntrySList" | "InterlockedFlushSList" => Ok(0),
+        "QueryThreadCycleTime" => { if a[1] != 0 { put64(p, a[1], crate::arch::x86_64::pit::ticks() as u64 * 1000)?; } Ok(1) }
+        "K32GetProcessMemoryInfo" => {
+            if a[1] != 0 && a[2] >= 40 {
+                let zeros = alloc::vec![0u8; a[2] as usize];
+                copy_out(p, a[1], &zeros)?;
+                put32(p, a[1], a[2] as u32)?;
+            }
+            Ok(1)
+        }
+        "GetLogicalProcessorInformation" => fail(p, 122, 0), // ERROR_INSUFFICIENT_BUFFER
+        // advapi32
+        "RegisterEventSourceW" => Ok(0x5000_0010),
+        "DeregisterEventSource" | "ReportEventW" | "SetKernelObjectSecurity"
+        | "SetThreadToken" | "RevertToSelf" => Ok(1),
+        "EventRegister" | "EventWriteTransfer" | "EventWrite" => Ok(0),
+        // ole32
+        "CoCreateFreeThreadedMarshaler" | "CoRevokeInitializeSpy" | "CoGetContextToken"
+        | "CoGetObjectContext" | "CoUnmarshalInterface" | "CoGetMarshalSizeMax"
+        | "CLSIDFromProgID" | "CoReleaseMarshalData" | "CoRegisterInitializeSpy"
+        | "CoMarshalInterface" => Ok(0x8000_4001), // E_NOTIMPL
+        "CoWaitForMultipleHandles" => Ok(0),
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
@@ -12139,6 +12223,48 @@ fn oleaut32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Op
                 if bstr >= 4 { heap_free(p, bstr - 4); }
             }
             copy_out(p, a[0], &[0u8; 24])?;
+            Ok(0)
+        }
+        "VariantChangeType" | "VariantChangeTypeEx" | "SafeArrayDestroy"
+        | "SafeArrayGetDim" | "SafeArrayGetElemsize" | "SafeArrayGetLBound"
+        | "SafeArrayPutElement" | "SafeArrayAllocData" | "SafeArrayAllocDescriptorEx"
+        | "SafeArraySetRecordInfo" | "SafeArrayGetVartype" | "LoadRegTypeLib"
+        | "QueryPathOfRegTypeLib" | "LoadTypeLibEx" | "GetErrorInfo"
+        | "SetErrorInfo" | "CreateErrorInfo" | "VarCyFromDec"
+        | "GetRecordInfoFromTypeInfo" | "SafeArrayCreateVector" => Ok(0x8000_4001), // E_NOTIMPL
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:msvcrt
+fn msvcrt_extra(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "_invalid_parameter_noinfo" | "_flushall" | "qsort" => Ok(0),
+        "_seh_filter_dll" => Ok(0), // EXCEPTION_CONTINUE_SEARCH
+        "_ltow_s" | "_itow_s" | "__stdio_common_vsnprintf_s" | "__stdio_common_vsprintf_s"
+        | "__stdio_common_vsscanf" | "_fdopen" | "_dup" | "setvbuf"
+        | "strtok_s" | "wcstok_s" | "strncpy_s" | "strcat_s" | "wcsncpy_s"
+        | "wcscpy_s" | "wcscat_s" | "strncat_s" | "wcsncat_s" => Ok(0),
+        "iswupper" => Ok(if (a[0] as u32) >= b'A' as u32 && (a[0] as u32) <= b'Z' as u32 { 1 } else { 0 }),
+        "iswspace" => Ok(if matches!(a[0] as u32, 0x20 | 0x09..=0x0D) { 1 } else { 0 }),
+        "iswascii" => Ok(if (a[0] as u32) < 0x80 { 1 } else { 0 }),
+        "towlower" => {
+            let c = a[0] as u32;
+            Ok(if c >= b'A' as u32 && c <= b'Z' as u32 { (c + 32) as u64 } else { c as u64 })
+        }
+        "towupper" => {
+            let c = a[0] as u32;
+            Ok(if c >= b'a' as u32 && c <= b'z' as u32 { (c - 32) as u64 } else { c as u64 })
+        }
+        "pow" | "powf" | "cosh" | "coshf" | "cos" | "cosf" | "ceil" | "atanf" | "atan2f"
+        | "atan2" | "atan" | "asinf" | "asin" | "acosf" | "acos" | "logf" | "exp" | "sin"
+        | "expf" | "log2f" | "log2" | "floor" | "floorf" | "tanhf" | "log10f" | "tanh"
+        | "tanf" | "log10" | "fmaf" | "log" | "tan" | "fmodf" | "sinf" | "acoshf" | "cbrtf"
+        | "sinh" | "sinhf" | "modff" | "modf" | "_finite" | "_isnan" | "_isnanf" | "_copysign"
+        | "_copysignf" | "atanhf" | "asinhf" | "asinh" | "cbrt" | "acosh" | "atanh" | "fmod"
+        | "sqrt" | "sqrtf" | "fma" | "trunc" | "truncf" | "ilogb" | "ilogbf" => {
+            let _ = p;
             Ok(0)
         }
         _ => return Err(i64::MIN),
