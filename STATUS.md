@@ -1,7 +1,26 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-23 (kernel 0.1.0, version 0.1.45). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-23 (kernel 0.1.0, version 0.1.46). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Interactive `hk install chromium`, .NET/CLR Runtime Fixes, and Live Debian GTK/Qt Validation (0.1.46)
+
+Observed on Windows 10 (QEMU TCG):
+- **Host unit & regression tests:**
+  - `cargo test --manifest-path kernel/Cargo.toml --lib --target x86_64-pc-windows-msvc`: **891 passed, 0 failed, 2 ignored**
+  - `cargo test --manifest-path tools/hk-tests/Cargo.toml --target x86_64-pc-windows-msvc`: **114 passed, 0 failed, 1 ignored** (`lib.rs`)
+  - `tools/clr_host.rs`: **17 passed, 0 failed**
+  - `tools/dx_shader_host.rs`: **13 passed, 0 failed**
+  - `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --target x86_64-pc-windows-msvc`: **9 passed, 9 failed** (pre-existing `package_window_inherits_nonadmin_and_elevates_only_admin` `left: 0, right: 1000` poisoning remaining 8 tests)
+- **QEMU release & reliability suites:**
+  - `.\scripts\test-hk-chromium.ps1 -Profile release -TimeoutSeconds 900`: **PASS** (`Done. 239 package(s) installed.`, exit code 0)
+  - `.\scripts\test-real-apps.ps1 -Runtime`: **PASS** (`HKOS_INVOKE_OK`, classic & modern reflection/thread/task/async); `-Forms`: **PASS**; `-Wpf`: **PASS**
+  - `.\scripts\test-linux-gui-apps.ps1 -Profile release`: **PASS** (`/usr/bin/xeyes`, `/usr/bin/galculator`, `/usr/bin/featherpad` via `HKOS_LINUX_TEST_ROOT` overlay, exit code 0)
+  - `.\scripts\test-driver-store.ps1`: **PASS** (`drivers-install` & `drivers-reboot`)
+  - `.\scripts\test-device-center.ps1 -NoBuild`: **PASS**
+  - `.\scripts\test-hkux.ps1 -Profile release -NoBuild`: **PASS**
+  - `.\scripts\test-explorer-a11y-smart.ps1 -Profile release -NoBuild`: **PASS** (`26/26` checks)
+
 
 ## WinForms/WPF Qualification, .NET CoreCLR, Linux GUI & Top Apps, and Elevation (0.1.45)
 

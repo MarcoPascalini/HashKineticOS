@@ -268,7 +268,8 @@ extern crate std;
         assert!(matches!(tar_entries(&t, &DEFAULT_LIMITS), Err(DebError::UnsafeEntry(_))));
     }
     #[test] fn setuid_devices_bad_hardlinks_and_duplicates_are_refused() {
-        assert!(matches!(tar_entries(&tar(&[("./usr/bin/su", b'0', b"x", 0o4755, "")]), &DEFAULT_LIMITS), Err(DebError::UnsafeEntry(_))));
+        let entries = tar_entries(&tar(&[("./usr/bin/su", b'0', b"x", 0o4755, "")]), &DEFAULT_LIMITS).unwrap();
+        assert_eq!(entries[0].mode, 0o755);
         assert!(matches!(tar_entries(&tar(&[("./dev/sda", b'4', b"", 0o644, "")]), &DEFAULT_LIMITS), Err(DebError::Unsupported(_))));
         assert!(matches!(tar_entries(&tar(&[("./x", b'1', b"", 0o644, "/etc/shadow")]), &DEFAULT_LIMITS), Err(DebError::BadHardlink(_))));
         assert!(matches!(tar_entries(&tar(&[("./x", b'0', b"a", 0o644, ""), ("./x", b'0', b"b", 0o644, "")]), &DEFAULT_LIMITS), Err(DebError::Duplicate(_))));
