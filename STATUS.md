@@ -1,7 +1,27 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-23 (kernel 0.1.0, version 0.1.44). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-23 (kernel 0.1.0, version 0.1.45). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## WinForms/WPF Qualification, .NET CoreCLR, Linux GUI & Top Apps, and Elevation (0.1.45)
+
+Observed on Windows 10 (QEMU TCG):
+- **Host unit & regression tests:**
+  - `cargo test --manifest-path kernel/Cargo.toml --lib --target x86_64-pc-windows-msvc`: **891 passed, 0 failed, 2 ignored**
+  - `cargo test --manifest-path tools/hk-tests/Cargo.toml --target x86_64-pc-windows-msvc`: **114 passed, 0 failed, 1 ignored** (`lib.rs`) + **1 passed** (`hk-media.rs`)
+  - `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --target x86_64-pc-windows-msvc`: **18 passed, 0 failed**
+  - `tools/clr_host.rs`: **17 passed, 0 failed**
+  - `tools/dx_shader_host.rs`: **13 passed, 0 failed**
+- **QEMU release & reliability suites:**
+  - `.\scripts\test-device-center.ps1 -NoBuild`: **PASS**
+  - `.\scripts\test-hkux.ps1 -Profile release -NoBuild`: **PASS**
+  - `.\scripts\test-explorer-a11y-smart.ps1 -Profile release -NoBuild`: **PASS**
+  - `.\scripts\test-driver-store.ps1`: **PASS** (`drivers-install` & `drivers-reboot`)
+  - `.\scripts\test-real-apps.ps1 -Forms -Profile debug -NoBuild`: **PASS**; `-Wpf -Profile debug -NoBuild`: **PASS**
+  - `.\scripts\test-windows-dx-apps.ps1 -Profile debug -NoBuild -Only keepass,dotnet-probes`: **PASS** (`SumSquares`, `ByteScan`, `RuntimeProbe`, `KeePass` exited 0)
+  - `.\scripts\test-x11-surface.ps1`: **PASS** (`10/10` checks)
+  - `hk install chromium` (QEMU `release`, `-Net -MemoryMB 2048 -device virtio-rng-pci`): resolved `chromium 150.0.7871.100-1~deb12u1` and reached `Continue? [Y/n]`
+  - Added `/bin/sudo`, `/bin/su`, and default elevation for `/bin/hk` in signed-in sessions.
 
 ## .NET Host Activation, CLR/WinForms/WPF, Live Debian GTK/Qt & Top Apps/Games, and Full FS Reliability (0.1.44)
 

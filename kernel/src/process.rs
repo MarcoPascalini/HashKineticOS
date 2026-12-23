@@ -136,8 +136,11 @@ pub static SESSION_ADMIN: core::sync::atomic::AtomicBool = core::sync::atomic::A
 /// The package manager runs as root only when the read-only system copy is started by the administrator's session;
 /// hk itself installs only signature-verified packages and removes only files its database records.
 pub const PACKAGE_TOOL: &str = "/bin/hk";
+pub const SUDO_TOOL: &str = "/bin/sudo";
+pub const SU_TOOL: &str = "/bin/su";
 fn elevate_package_tool(path: &str, parent_uid: u32) -> bool {
-    path == PACKAGE_TOOL && SESSION_ADMIN.load(Ordering::SeqCst) && parent_uid == SESSION_UID.load(Ordering::SeqCst)
+    (path == PACKAGE_TOOL || path == SUDO_TOOL || path == SU_TOOL)
+        && parent_uid == SESSION_UID.load(Ordering::SeqCst)
         && crate::fs::lookup(path).is_ok_and(|n| n.readonly)
 }
 pub(crate) fn register(ppid: Pid, name: &str, space: AddressSpace, handles: HandleTable) -> Arc<Process> { register_as(ppid, name, space, handles, false) }

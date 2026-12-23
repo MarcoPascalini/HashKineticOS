@@ -30,7 +30,7 @@ fn main() {
         ("etc/motd".into(), b"Welcome to HashKineticOS. Type 'help' for commands.\n".to_vec()),
         ("etc/version".into(), format!("{}\n", include_str!("VERSION").trim()).into_bytes()),
     ];
-    let programs = ["init", "sh", "hello", "threads", "ipc", "forktest", "gctest", "memtest", "m103", "m104", "safety", "fuzz", "crash", "aslr", "m102", "hk", "pipeproduce", "pipeverify", "groupchild", "posixstage", "krntest"];
+    let programs = ["init", "sh", "hello", "threads", "ipc", "forktest", "gctest", "memtest", "m103", "m104", "safety", "fuzz", "crash", "aslr", "m102", "hk", "sudo", "su", "pipeproduce", "pipeverify", "groupchild", "posixstage", "krntest"];
     let mut missing = Vec::new();
     for p in programs {
         let path = user_dir.join(p);
