@@ -150,6 +150,7 @@ pub fn key(ev: KeyEvent,h:i32) {
     }
     if ev.ctrl { let a=match ev.key { Key::Char(b'i')=>Some(Act::Installed), Key::Char(b'a')=>Some(Act::Available), Key::Char(b'u')=>Some(Act::Update), Key::Char(b'f')=>Some(Act::Search), Key::Char(b'r')=>Some(Act::Review), _=>None }; if let Some(a)=a { drop(s); action(a); return; } }
     match ev.key {
+        Key::Escape if s.search_focus && !s.query.is_empty() => { s.query.clear(); s.offset = 0; drop(s); action(Act::Find); return; }
         Key::Tab => s.search_focus=!s.search_focus,
         Key::Char(c) if s.search_focus && (32..127).contains(&c) && s.query.len()<80 => { s.query.push(c as char); }
         Key::Backspace if s.search_focus => { s.query.pop(); }
@@ -186,6 +187,9 @@ pub fn draw(c:&mut Canvas,x:i32,y:i32,w:i32,h:i32) {
     }
     tx::draw_fit(c,x+16,y+88,&format!("Debian 12 · main · amd64    {} matching packages{}",s.total,if admin(){""}else{" · Administrator required for changes"}),Face::Regular,12,kit::MUTED,w-32);
     let cap=capacity(h); let (first,end)=model::visible(s.selected,s.rows.len(),cap);
+    if s.rows.is_empty() && !s.busy {
+        tx::draw_fit(c, x + 20, y + 116, "No packages match your filter. Press Ctrl+I (Installed) or Ctrl+A (Available).", Face::Regular, 13, kit::MUTED, w - 40);
+    }
     for i in first..end { let r=&s.rows[i]; let yy=y+108+(i-first) as i32*30;
         if i==s.selected { c.fill_rounded(x+12,yy,w-24,28,[4;4],kit::CYAN,35); }
         tx::draw_fit(c,x+20,yy+4,&r.name,Face::Semibold,13,kit::TEXT,w/2-30);
