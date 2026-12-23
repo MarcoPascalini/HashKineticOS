@@ -628,7 +628,7 @@ where
             }
             let intr = match (ns, tname, name.as_str()) {
                 ("System", "Console", "WriteLine") => match sig.get(3) {
-                    Some(0x0E) => Some(IntrinsicMethod::ConsoleWriteLineString),
+                    Some(0x0E | 0x1C) => Some(IntrinsicMethod::ConsoleWriteLineString),
                     Some(0x08) => Some(IntrinsicMethod::ConsoleWriteLineInt32),
                     Some(0x0A) => Some(IntrinsicMethod::ConsoleWriteLineInt64),
                     _ => None,

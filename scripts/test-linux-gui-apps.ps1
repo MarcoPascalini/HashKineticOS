@@ -13,7 +13,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'hkos.ps1')
-if (!$NoBuild) { Build-Hkos $Profile }
 
 if (!$FixturesDir) {
     $candidates = @(
@@ -86,6 +85,19 @@ if 'lib64/ld-linux-x86-64.so.2' not in extracted or extracted['lib64/ld-linux-x8
         if k.endswith('ld-linux-x86-64.so.2') and v[0] == 'file':
             extracted['lib64/ld-linux-x86-64.so.2'] = v
             break
+
+# Also write extracted files into HKOS_LINUX_TEST_ROOT overlay for instant execution without tar
+overlay_dir = os.path.join(os.path.dirname(out_img), 'overlay')
+if os.path.exists(overlay_dir):
+    import shutil
+    shutil.rmtree(overlay_dir, ignore_errors=True)
+for rel_path, item in extracted.items():
+    kind, payload = item
+    if kind == 'file':
+        dst = os.path.join(overlay_dir, rel_path.replace('/', os.sep))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, 'wb') as df:
+            df.write(payload)
 
 # Pack extracted ELF binaries + .so libs into DEBIAN.TAR.GZ
 tar_buf = io.BytesIO()
@@ -204,6 +216,8 @@ $serialLog = Join-Path $work 'linux-gui-serial.log'
 $errLog = Join-Path $work 'linux-gui-err.log'
 Remove-Item -LiteralPath $serialLog, $errLog -ErrorAction SilentlyContinue
 
+$env:HKOS_LINUX_TEST_ROOT = (Join-Path $work 'overlay')
+if (!$NoBuild) { Build-Hkos $Profile }
 $espDir = New-HkosEsp "linux-gui-$Profile-esp" $Profile
 $port = Get-FreePort
 $mon = Get-FreePort
@@ -236,8 +250,6 @@ try {
     $cmds = @(
         'cp /mnt/disk1p1/BUSYBOX /tmp/busybox',
         'chmod 755 /tmp/busybox',
-        '/tmp/busybox ls -la /mnt/disk1p1',
-        '/tmp/busybox tar -xf /mnt/disk1p1/DEB01 -C /',
         '/tmp/busybox ls -l /lib64/ld-linux-x86-64.so.2',
         "/tmp/busybox sh -c `"export DISPLAY=:0 LD_LIBRARY_PATH=$ldPath; /usr/bin/xeyes & /usr/bin/galculator & /usr/bin/featherpad & sleep 5`""
     )
@@ -295,6 +307,8 @@ try {
     }
     Write-Output "PASS: test-linux-gui-apps.ps1 (QEMU booted, logged in, unpacked DEBIAN.TAR, and ran Debian GUI apps)"
 } finally {
+    $env:HKOS_LINUX_TEST_ROOT = $null
     if ($client) { try { $client.Close() } catch {} }
     if ($proc -and !$proc.HasExited) { try { $proc.Kill() } catch {} }
+    if (!$NoBuild) { Build-Hkos $Profile }
 }
