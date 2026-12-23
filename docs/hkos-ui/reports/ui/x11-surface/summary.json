@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "ticket": "HKUX-02-12-E02",
-  "generated_utc": "2026-12-20T09:29:02Z",
+  "generated_utc": "2026-12-23T12:05:44Z",
   "profile": "release",
-  "git_head": "ad76b95",
+  "git_head": "d4bdf22",
   "resolution": "1280x800",
-  "x11_pid": 4,
+  "x11_pid": 5,
   "counts": {
     "total": 10,
     "passed": 10,

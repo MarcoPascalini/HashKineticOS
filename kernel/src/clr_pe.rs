@@ -7,6 +7,7 @@
 extern crate alloc;
 
 use alloc::collections::BTreeMap;
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -708,7 +709,12 @@ where
                 ("System.Reflection", "Assembly", "GetExecutingAssembly")
                 | ("System.Reflection", "Assembly", "GetEntryAssembly")
                 | ("System.Reflection", "Assembly", "GetCallingAssembly") => {
-                    Some(IntrinsicMethod::NoopRetNull(0))
+                    Some(IntrinsicMethod::Runtime(RuntimeOp::AssemblyObject))
+                }
+                ("System.Reflection", "Assembly", "get_Location")
+                | ("System.Reflection", "Assembly", "get_CodeBase")
+                | ("System.Reflection", "AssemblyName", "get_CodeBase") => {
+                    Some(IntrinsicMethod::Runtime(RuntimeOp::AssemblyLocation))
                 }
                 ("System.Reflection", "Assembly", "GetName") => {
                     Some(IntrinsicMethod::NoopRetNull(1))

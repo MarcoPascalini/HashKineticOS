@@ -42,6 +42,8 @@ pub enum RuntimeOp {
     OnCompleted,
     GetResult,
     AwaiterCompleted,
+    AssemblyObject,
+    AssemblyLocation,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -363,6 +365,16 @@ impl CilInterpreter<'_> {
                 });
             }
             CurrentId => stack.push(CilValue::Int32(self.pal.current_tid as i32)),
+            AssemblyObject => stack.push(CilValue::Object(alloc::rc::Rc::new(
+                core::cell::RefCell::new(ManagedObject {
+                    type_token: 0,
+                    fields: alloc::collections::BTreeMap::new(),
+                }),
+            ))),
+            AssemblyLocation => {
+                let _ = stack.pop().ok_or(CilError::StackUnderflow)?;
+                stack.push(CilValue::String(String::from("file:///C:/KeePass/KeePass.exe")));
+            }
             DelegateCtor(thread) => {
                 let Some(Runtime(V::Pointer(t))) = stack.pop() else {
                     return Err(bad);

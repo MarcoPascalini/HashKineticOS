@@ -114,6 +114,7 @@ extern crate alloc;
 #[path = "pure/iommu.rs"] pub mod iommu;
 #[path = "pure/vulkan_icd.rs"] pub mod vulkan_icd;
 #[path = "pure/clr_runtime.rs"] pub mod clr_runtime;
+pub mod clr_pe;
 pub mod graphics {
     #[derive(Clone, Copy)] pub enum Format { Rgb, Bgr }
     pub struct Surface<'a> { pixels: &'a mut [u32], width: usize, height: usize, stride: usize, format: Format }

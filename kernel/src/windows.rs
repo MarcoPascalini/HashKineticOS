@@ -599,416 +599,17 @@ fn clr_blob(heap: &[u8], idx: u32) -> Option<&[u8]> {
 /// Parse ECMA-335 metadata streams/tables from a laid-out PE32+ image and execute `clr.entry_point_token`
 /// via `hkos_kernel::clr_runtime`, returning `(exit_code, stdout_lines)`.
 fn execute_clr_pe(mem: &[u8], clr: &pe::ClrHeader, args:&[u8], parent:Option<&Arc<Process>>, cwd:&str) -> Result<(i32, Vec<String>), i64> {
-    use hkos_kernel::clr_runtime::{CilAssembly, CilInterpreter, CilMethod, CilValue, CoreClrPal, IntrinsicMethod, ParsedMethodHeader};
+    use hkos_kernel::clr_runtime::{CilInterpreter, CilValue, CoreClrPal};
 
-    let meta_end = (clr.metadata_rva as usize).checked_add(clr.metadata_size as usize).ok_or(ENOEXEC)?;
-    let meta = mem.get(clr.metadata_rva as usize..meta_end).ok_or(ENOEXEC)?;
-    if clr_u32(meta, 0) != Some(0x424A_5342) { return Err(ENOEXEC); } // "BSJB"
-    let ver_len = clr_u32(meta, 12).ok_or(ENOEXEC)? as usize;
-    let ver_padded = (ver_len.checked_add(3).ok_or(ENOEXEC)?) & !3;
-    let hdr_after_ver = 16usize.checked_add(ver_padded).ok_or(ENOEXEC)?;
-    let stream_count = clr_u16(meta, hdr_after_ver + 2).ok_or(ENOEXEC)? as usize;
-    let mut cur = hdr_after_ver + 4;
-
-    let mut s_tables: &[u8] = &[];
-    let mut s_strings: &[u8] = &[];
-    let mut s_us: &[u8] = &[];
-    let mut s_blob: &[u8] = &[];
-
-    for _ in 0..stream_count {
-        let off = clr_u32(meta, cur).ok_or(ENOEXEC)? as usize;
-        let sz = clr_u32(meta, cur + 4).ok_or(ENOEXEC)? as usize;
-        cur += 8;
-        let name_end = meta.get(cur..).ok_or(ENOEXEC)?.iter().position(|&b| b == 0).ok_or(ENOEXEC)?;
-        let name = core::str::from_utf8(&meta[cur..cur + name_end]).map_err(|_| ENOEXEC)?;
-        cur += (name_end + 1 + 3) & !3;
-        let slice = meta.get(off..off.checked_add(sz).ok_or(ENOEXEC)?).ok_or(ENOEXEC)?;
-        match name {
-            "#~" | "#-" => s_tables = slice,
-            "#Strings" => s_strings = slice,
-            "#US" => s_us = slice,
-            "#Blob" => s_blob = slice,
-            _ => {}
-        }
-    }
-    if s_tables.len() < 24 { return Err(ENOEXEC); }
-
-    let mut asm = CilAssembly::new();
-    // Populate #US user strings (token 0x7000_0000 | offset).
-    if s_us.len() > 1 {
-        let mut us_off = 1usize;
-        while us_off < s_us.len() {
-            let tok_off = us_off as u32;
-            let mut val_off = us_off;
-            let Some(blen) = clr_compressed_uint(s_us, &mut val_off) else { break; };
-            if blen == 0 {
-                us_off = val_off;
-                continue;
-            }
-            let Some(raw) = s_us.get(val_off..val_off + blen) else { break; };
-            let units: Vec<u16> = raw[..blen & !1]
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .collect();
-            asm.add_user_string(0x7000_0000 | tok_off, &String::from_utf16_lossy(&units));
-            us_off = val_off + blen;
-        }
-    }
-
-    // Parse #~ compressed metadata tables header.
-    let heap_sizes = s_tables[6];
-    let str_sz = if heap_sizes & 0x01 != 0 { 4 } else { 2 };
-    let guid_sz = if heap_sizes & 0x02 != 0 { 4 } else { 2 };
-    let blob_sz = if heap_sizes & 0x04 != 0 { 4 } else { 2 };
-    let valid = clr_u64(s_tables, 8).ok_or(ENOEXEC)?;
-
-    let mut rows = [0u32; 64];
-    let mut tcur = 24usize;
-    for t in 0..64 {
-        if (valid >> t) & 1 != 0 {
-            rows[t] = clr_u32(s_tables, tcur).ok_or(ENOEXEC)?;
-            tcur += 4;
-        }
-    }
-    let idx_sz = |t: usize| -> usize { if rows[t] >= 65536 { 4 } else { 2 } };
-    let coded_sz = |tbls: &[usize], tag_bits: u32| -> usize {
-        let max_r = tbls.iter().map(|&t| rows[t]).max().unwrap_or(0);
-        if max_r >= (1u32 << (16 - tag_bits)) { 4 } else { 2 }
+    let clr_info = hkos_kernel::clr_pe::ClrHeaderInfo {
+        metadata_rva: clr.metadata_rva,
+        metadata_size: clr.metadata_size,
+        entry_point_token: clr.entry_point_token,
+        flags: clr.flags,
     };
-    let resolution_scope_sz = coded_sz(&[0x00, 0x1A, 0x23, 0x01], 2);
-    let type_def_or_ref_sz = coded_sz(&[0x02, 0x01, 0x1B], 2);
-    let member_ref_parent_sz = coded_sz(&[0x02, 0x01, 0x1A, 0x06, 0x1B], 3);
-
-    let mut types_off=None;
-    let mut fields_off=None;
-    let mut method_def_off = None;
-    let mut member_ref_off = None;
-    let mut type_ref_off = None;
-    for t in 0..=0x0A {
-        if (valid >> t) & 1 == 0 { continue; }
-        let row_sz = match t {
-            0x00 => 2 + str_sz + guid_sz * 3,
-            0x01 => { type_ref_off = Some(tcur); resolution_scope_sz + str_sz * 2 }
-            0x02 => { types_off=Some(tcur); 4 + str_sz * 2 + type_def_or_ref_sz + idx_sz(0x04) + idx_sz(0x06) },
-            0x03 => idx_sz(0x04),
-            0x04 => { fields_off=Some(tcur); 2 + str_sz + blob_sz },
-            0x05 => idx_sz(0x06),
-            0x06 => { method_def_off = Some(tcur); 4 + 2 + 2 + str_sz + blob_sz + idx_sz(0x08) }
-            0x07 => idx_sz(0x08),
-            0x08 => 2 + 2 + str_sz,
-            0x09 => idx_sz(0x02) + type_def_or_ref_sz,
-            0x0A => { member_ref_off = Some(tcur); member_ref_parent_sz + str_sz + blob_sz }
-            _ => 0,
-        };
-        tcur = tcur.checked_add((rows[t] as usize).checked_mul(row_sz).ok_or(ENOEXEC)?).ok_or(ENOEXEC)?;
-        if tcur > s_tables.len() { return Err(ENOEXEC); }
-    }
-
-    // Collect TypeRef names (1-based) so MemberRef can verify Console.WriteLine.
-    let mut type_ref_names = Vec::new();
-    if let Some(mut off) = type_ref_off {
-        for _ in 0..rows[0x01] {
-            let _scope = clr_idx(s_tables, &mut off, resolution_scope_sz).ok_or(ENOEXEC)?;
-            let name_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
-            let ns_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
-            let ns=clr_cstr(s_strings,ns_i);
-            let name=clr_cstr(s_strings,name_i);
-            if ns=="System" && matches!(name.as_str(),"Byte"|"Int32"){
-                asm.array_types.insert(0x01000001+type_ref_names.len() as u32,if name=="Byte"{5}else{8});
-            }
-            type_ref_names.push((ns,name));
-        }
-    }
-
-    for (i,pair) in type_ref_names.iter().enumerate(){
-        asm.type_names.insert(0x01000001+i as u32,pair.clone());
-    }
-    let mut type_methods=Vec::new();
-    let mut builders=BTreeMap::new();
-    if let Some(mut off)=types_off{
-        for row in 1..=rows[2]{
-            off+=4;
-            let name=clr_idx(s_tables,&mut off,str_sz).ok_or(ENOEXEC)?;
-            let ns=clr_idx(s_tables,&mut off,str_sz).ok_or(ENOEXEC)?;
-            asm.type_names.insert(0x02000000|row,(clr_cstr(s_strings,ns),clr_cstr(s_strings,name)));
-            off+=type_def_or_ref_sz+idx_sz(4);
-            type_methods.push(clr_idx(s_tables,&mut off,idx_sz(6)).ok_or(ENOEXEC)?);
-        }
-    }
-    if let Some(mut off)=fields_off{
-        for row in 1..=rows[4]{
-            let flags=clr_idx(s_tables,&mut off,2).ok_or(ENOEXEC)?;
-            off+=str_sz;
-            let sig=clr_idx(s_tables,&mut off,blob_sz).ok_or(ENOEXEC)?;
-            if flags&0x150==0x10 && clr_blob(s_blob,sig)==Some(&[6,8][..]){
-                asm.static_ints.insert(0x04000000|row,0);
-            }
-        }
-    }
-    // Parse MethodDef rows (tokens 0x0600_0001..).
-    if let Some(mut off) = method_def_off {
-        for row_i in 1..=rows[0x06] {
-            let rva = clr_u32(s_tables, off).ok_or(ENOEXEC)?;
-            let flags=*s_tables.get(off+6).ok_or(ENOEXEC)?;
-            off += 8; // rva(4) + impl_flags(2) + flags(2)
-            let name_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
-            let sig_i = clr_idx(s_tables, &mut off, blob_sz).ok_or(ENOEXEC)?;
-            let _param = clr_idx(s_tables, &mut off, idx_sz(0x08)).ok_or(ENOEXEC)?;
-            if rva == 0 { continue; }
-            let mbytes = mem.get(rva as usize..).ok_or(ENOEXEC)?;
-            let parsed = ParsedMethodHeader::parse(mbytes).map_err(|_| ENOEXEC)?;
-            let mut arg_count = 0u16;
-            if let Some(sig) = clr_blob(s_blob, sig_i) {
-                if flags&7==6{
-                    let owner=type_methods.partition_point(|&first|first<=row_i) as u32;
-                    let name=clr_cstr(s_strings,name_i);
-                    // A name collision is ambiguous even if only one overload
-                    // currently has an invocable signature.
-                    if owner!=0 && !name.starts_with('.') {
-                        let callable=flags&16!=0 && matches!(sig,[0,0,1|14]);
-                        asm.public_methods.entry((0x02000000|owner,name))
-                            .and_modify(|v|*v=None).or_insert(callable.then_some(0x06000000|row_i));
-                    }
-                }
-                if flags&16!=0 && sig==[0,0,1] {asm.callbacks.insert(0x06000000|row_i,());}
-                let mut sc = 0usize;
-                if let Some(cc) = clr_compressed_uint(sig, &mut sc) {
-                    if let Some(pc) = clr_compressed_uint(sig, &mut sc) {
-                        arg_count = pc as u16 + if cc & 0x20 != 0 { 1 } else { 0 };
-                    }
-                }
-            }
-            let local_count = if (mbytes[0] & 0x03) == 0x03 && clr_u32(mbytes, 8).unwrap_or(0) != 0 { 16 } else { 4 };
-            asm.add_method(0x0600_0000 | row_i, CilMethod {
-                name: clr_cstr(s_strings, name_i),
-                arg_count,
-                local_count,
-                code: parsed.code.to_vec(),
-            });
-        }
-    }
-
-    // Parse MemberRef rows (tokens 0x0A00_0001..) for Console.WriteLine intrinsics.
-    if let Some(mut off) = member_ref_off {
-        for row_i in 1..=rows[0x0A] {
-            let class_coded = clr_idx(s_tables, &mut off, member_ref_parent_sz).ok_or(ENOEXEC)?;
-            let name_i = clr_idx(s_tables, &mut off, str_sz).ok_or(ENOEXEC)?;
-            let sig_i = clr_idx(s_tables, &mut off, blob_sz).ok_or(ENOEXEC)?;
-            let mname = clr_cstr(s_strings, name_i);
-            // Match declaring type and complete ECMA-335 signature, including instance flags.
-            if class_coded&7!=1{continue}
-            let Some((ns,ty))=type_ref_names.get(((class_coded>>3) as usize).wrapping_sub(1)) else{continue};
-            let Some(sig)=clr_blob(s_blob,sig_i) else{continue};
-            use hkos_kernel::clr_runtime::RuntimeOp as R;
-            let class=|coded:u8,namespace:&str,name:&str|{
-                coded&3==1 && type_ref_names.get(((coded>>2) as usize).wrapping_sub(1))
-                    .is_some_and(|(n,t)|n==namespace && t==name)
-            };
-            if ns=="System.Runtime.CompilerServices" && ty=="AsyncTaskMethodBuilder" {
-                let action=match (mname.as_str(),sig){
-                    ("Create",[0,0,17,b]) if class(*b,ns,ty)=>R::BuilderCreate,
-                    ("get_Task",[32,0,18,t]) if class(*t,"System.Threading.Tasks","Task")=>R::BuilderTask,
-                    ("SetResult",[32,0,1])=>R::Complete,
-                    ("Start",[48,1,1,1,16,30,0])=>{builders.insert(row_i,false);continue}
-                    ("AwaitUnsafeOnCompleted",[48,2,2,1,16,30,0,16,30,1])=>{builders.insert(row_i,true);continue}
-                    _=>continue
-                };
-                asm.register_intrinsic(0x0a000000|row_i,IntrinsicMethod::Runtime(action));
-                continue
-            }
-            let runtime=(||Some(match (ns.as_str(),ty.as_str(),mname.as_str(),sig){
-                ("System","Type","GetTypeFromHandle",[0,1,18,t,17,h])
-                    if class(*t,"System","Type") && class(*h,"System","RuntimeTypeHandle")=>R::TypeFromHandle,
-                ("System","Type","GetMethod",[32,1,18,t,14]) if class(*t,"System.Reflection","MethodInfo")=>R::GetMethod,
-                ("System.Reflection","MemberInfo","get_DeclaringType",[32,0,18,t]) if class(*t,"System","Type")=>R::DeclaringType,
-                ("System.Reflection","MethodBase","Invoke",[32,2,28,28,29,28])=>R::Invoke,
-                ("System","Type","get_FullName",[32,0,14])=>R::FullName,
-                ("System","Type","get_Namespace",[32,0,14])=>R::Namespace,
-                ("System.Reflection","MemberInfo","get_Name",[32,0,14])|
-                ("System","Type","get_Name",[32,0,14])=>R::Name,
-                ("System","Environment","get_CurrentManagedThreadId",[0,0,8])=>R::CurrentId,
-                ("System","Action",".ctor",[32,2,1,28,24])=>R::DelegateCtor(false),
-                ("System.Threading","ThreadStart",".ctor",[32,2,1,28,24])=>R::DelegateCtor(true),
-                ("System.Threading","Thread",".ctor",[32,1,1,18,t]) if class(*t,ns,"ThreadStart")=>R::ThreadCtor,
-                ("System.Threading","Thread","Start",[32,0,1])=>R::Start,
-                ("System.Threading","Thread","Join",[32,0,1])=>R::Join,
-                ("System.Threading","Thread","Sleep",[0,1,1,8])=>R::Sleep,
-                ("System.Threading.Tasks","Task","Run",[0,1,18,t,18,a])
-                    if class(*t,ns,"Task") && class(*a,"System","Action")=>R::Run,
-                ("System.Threading.Tasks","Task","Delay",[0,1,18,t,8]) if class(*t,ns,"Task")=>R::Delay,
-                ("System.Threading.Tasks","Task","GetAwaiter",[32,0,17,t])
-                    if class(*t,"System.Runtime.CompilerServices","TaskAwaiter")=>R::GetAwaiter,
-                ("System.Runtime.CompilerServices","TaskAwaiter","OnCompleted",[32,1,1,18,t])
-                    if class(*t,"System","Action")=>R::OnCompleted,
-                ("System.Runtime.CompilerServices","TaskAwaiter","GetResult",[32,0,1])=>R::GetResult,
-                ("System.Runtime.CompilerServices","TaskAwaiter","get_IsCompleted",[32,0,2])=>R::AwaiterCompleted,
-                ("System.Threading.Tasks","Task","Wait",[32,0,1])=>R::Wait,
-                ("System.Threading.Tasks","Task","get_IsCompleted",[32,0,2])=>R::IsCompleted,
-                _=>return None
-            }))();
-            if let Some(action)=runtime{
-                asm.register_intrinsic(0x0A00_0000|row_i,IntrinsicMethod::Runtime(action));
-                continue
-            }
-            use hkos_kernel::clr_runtime::DesktopOp as D;
-            let class_arg=|name:&str|{
-                let mut pos=4;
-                let Some(t)=clr_compressed_uint(sig,&mut pos) else{return false};
-                pos==sig.len() && t&3==1 && type_ref_names.get((t>>2).wrapping_sub(1)).is_some_and(|(n,c)|n==ns && c==name)
-            };
-            let desktop=(||Some(match (ns.as_str(),ty.as_str(),mname.as_str(),sig){
-                ("System.Windows.Forms","Form",".ctor",[32,0,1])=>D::Form,
-                ("System.Windows","Window",".ctor",[32,0,1])=>D::Window,
-                ("System.Windows","Application",".ctor",[32,0,1])=>D::Application,
-                ("System.Windows.Forms"|"System.Windows.Controls","TextBox",".ctor",[32,0,1])=>D::TextBox,
-                ("System.Windows","Window","set_Title",[32,1,1,14])=>D::SetText,
-                ("System.Windows","Window","get_Title",[32,0,14])=>D::GetText,
-                ("System.Windows.Forms","Control"|"Form"|"TextBox"|"TextBoxBase","set_Text",[32,1,1,14])|
-                ("System.Windows.Controls","TextBox","set_Text",[32,1,1,14])=>D::SetText,
-                ("System.Windows.Forms","Control"|"Form"|"TextBox"|"TextBoxBase","get_Text",[32,0,14])|
-                ("System.Windows.Controls","TextBox","get_Text",[32,0,14])=>D::GetText,
-                ("System.Windows.Forms","Control","get_Controls",[32,0,18,..])=>D::Controls,
-                (""|"System.Windows.Forms","ControlCollection","Add",[32,1,1,18,..])=>D::Attach,
-                ("System.Windows.Controls","ContentControl","set_Content",[32,1,1,28])=>D::Attach,
-                ("System.Windows.Forms","Application","Run",[0,1,1,18,..]) if class_arg("Form")=>D::RunForms,
-                ("System.Windows","Application","Run",[32,1,8,18,..]) if class_arg("Window")=>D::RunWpf,
-                _=>return None
-            }))();
-            if let Some(desktop)=desktop{
-                asm.register_intrinsic(0x0A00_0000|row_i,IntrinsicMethod::Desktop(desktop));
-                continue
-            }
-            if ty=="MessageBox" && mname=="Show" && matches!(ns.as_str(),"System.Windows.Forms"|"System.Windows") {
-                let (result,buttons)=if ns=="System.Windows.Forms" {("DialogResult","MessageBoxButtons")}else{("MessageBoxResult","MessageBoxButton")};
-                let enum_at=|pos:&mut usize,want:&str|{
-                    if sig.get(*pos)!=Some(&0x11){return false}
-                    *pos+=1;
-                    let Some(token)=clr_compressed_uint(sig,pos) else{return false};
-                    token&3==1 && type_ref_names.get((token>>2).wrapping_sub(1)).is_some_and(|(n,t)|n==ns && t==want)
-                };
-                if sig.first()!=Some(&0) || !matches!(sig.get(1),Some(1..=3)){continue}
-                let argc=sig[1];
-                let mut pos=2;
-                if !enum_at(&mut pos,result){continue}
-                let strings=argc.min(2) as usize;
-                if !sig.get(pos..pos+strings).is_some_and(|args|args.iter().all(|&v|v==0x0e)){continue}
-                pos+=strings;
-                if argc==3 && !enum_at(&mut pos,buttons){continue}
-                if pos==sig.len(){asm.register_intrinsic(0x0A00_0000|row_i,IntrinsicMethod::MessageBox(argc))}
-                continue
-            }
-            if ns=="System.IO" && ty=="File" {
-                let op=match (mname.as_str(),sig){
-                    ("Exists",[0,1,2,0x0e])=>IntrinsicMethod::FileExists,
-                    ("ReadAllBytes",[0,1,0x1d,5,0x0e])=>IntrinsicMethod::FileReadBytes,
-                    ("WriteAllBytes",[0,2,1,0x0e,0x1d,5])=>IntrinsicMethod::FileWriteBytes,
-                    ("ReadAllText",[0,1,0x0e,0x0e])=>IntrinsicMethod::FileReadText,
-                    ("WriteAllText",[0,2,1,0x0e,0x0e])=>IntrinsicMethod::FileWriteText,
-                    ("AppendAllText",[0,2,1,0x0e,0x0e])=>IntrinsicMethod::FileAppendText,
-                    _=>continue,
-                };
-                asm.register_intrinsic(0x0A00_0000|row_i,op);
-                continue
-            }
-            if ns=="System.IO" && ty=="Path" && mname=="Combine" && sig==[0,2,0x0e,0x0e,0x0e]{
-                asm.register_intrinsic(0x0A00_0000|row_i,IntrinsicMethod::PathCombine);
-                continue
-            }
-            if ns=="System.IO" && ty=="Path" && sig==[0,1,0x0e,0x0e] {
-                let op=match mname.as_str(){
-                    "GetFileName"=>IntrinsicMethod::PathFile,
-                    "GetExtension"=>IntrinsicMethod::PathExtension,
-                    "GetFileNameWithoutExtension"=>IntrinsicMethod::PathStem,
-                    _=>continue,
-                };
-                asm.register_intrinsic(0x0A00_0000|row_i,op);
-                continue
-            }
-            if ns!="System"{continue}
-            let intr=match (ty.as_str(),mname.as_str(),sig){
-                ("Console","WriteLine",[0,1,1,0x0e|28])=>IntrinsicMethod::ConsoleWriteLineString,
-                ("Console","WriteLine",[0,1,1,10])=>IntrinsicMethod::ConsoleWriteLineInt64,
-                ("Console","WriteLine",[0,1,1,8])=>IntrinsicMethod::ConsoleWriteLineInt32,
-                ("String","get_Length",[0x20,0,8])=>IntrinsicMethod::StringLength,
-                ("String","get_Chars",[0x20,1,3,8])=>IntrinsicMethod::StringChar,
-                ("String","op_Equality",[0,2,2,0x0e,0x0e])=>IntrinsicMethod::StringEqual,
-                ("String","op_Inequality",[0,2,2,0x0e,0x0e])=>IntrinsicMethod::StringNotEqual,
-                ("String","Equals",[0,2,2,0x0e,0x0e])=>IntrinsicMethod::StringEqual,
-                ("String","IsNullOrEmpty",[0,1,2,0x0e])=>IntrinsicMethod::StringIsNullOrEmpty,
-                ("String","Concat",[0,2,0x0e,0x0e,0x0e])=>IntrinsicMethod::StringConcat,
-                _=>continue
-            };
-            asm.register_intrinsic(0x0A00_0000|row_i,intr);
-        }
-    }
-
-    // MethodSpec refers to the generic MemberRef and names the concrete
-    // state-machine value type. Resolve MoveNext in that TypeDef only.
-    if rows[43]>0 && !builders.is_empty(){
-        let method_ref=coded_sz(&[6,10],1);
-        let implementation=coded_sz(&[38,35,39],2);
-        for t in 11..43 {
-            if rows[t]==0 {continue}
-            let width=match t{
-                11=>2+coded_sz(&[4,8,23],2)+blob_sz,
-                12=>coded_sz(&[6,4,1,2,8,9,10,0,14,23,20,17,26,27,32,35,38,39,40,42,44,43],5)+coded_sz(&[6,10],3)+blob_sz,
-                13=>coded_sz(&[4,8],1)+blob_sz,
-                14=>2+coded_sz(&[2,6,32],2)+blob_sz,
-                15=>6+idx_sz(2),
-                16=>4+idx_sz(4),
-                17|27=>blob_sz,
-                18=>idx_sz(2)+idx_sz(20),
-                19=>idx_sz(20),
-                20=>2+str_sz+type_def_or_ref_sz,
-                21=>idx_sz(2)+idx_sz(23),
-                22=>idx_sz(23),
-                23=>2+str_sz+blob_sz,
-                24=>2+idx_sz(6)+coded_sz(&[20,23],1),
-                25=>idx_sz(2)+2*method_ref,
-                26=>str_sz,
-                28=>2+coded_sz(&[4,6],1)+str_sz+idx_sz(26),
-                29=>4+idx_sz(4),
-                30=>8,31|33=>4,
-                32=>16+blob_sz+2*str_sz,
-                34=>12,
-                35=>12+2*blob_sz+2*str_sz,
-                36=>4+idx_sz(35),
-                37=>12+idx_sz(35),
-                38=>4+str_sz+blob_sz,
-                39=>8+2*str_sz+implementation,
-                40=>8+str_sz+implementation,
-                41=>2*idx_sz(2),
-                42=>4+coded_sz(&[2,6],1)+str_sz,
-                _=>return Err(ENOEXEC)
-            };
-            tcur=tcur.checked_add(width.checked_mul(rows[t] as usize).ok_or(ENOEXEC)?).ok_or(ENOEXEC)?;
-        }
-        for row in 1..=rows[43]{
-            let method=clr_idx(s_tables,&mut tcur,method_ref).ok_or(ENOEXEC)?;
-            let blob=clr_idx(s_tables,&mut tcur,blob_sz).ok_or(ENOEXEC)?;
-            if method&1!=1{continue}
-            let Some(&suspend)=builders.get(&(method>>1)) else{continue};
-            let Some(sig)=clr_blob(s_blob,blob) else{continue};
-            if !sig.starts_with(&[10,if suspend{2}else{1},17]){continue}
-            let mut pos=3;
-            if suspend{
-                let Some(t)=clr_compressed_uint(sig,&mut pos) else{continue};
-                if t&3!=1 || !type_ref_names.get((t>>2).wrapping_sub(1)).is_some_and(|(n,c)|n=="System.Runtime.CompilerServices" && c=="TaskAwaiter") || sig.get(pos)!=Some(&17){continue}
-                pos+=1;
-            }
-            let Some(t)=clr_compressed_uint(sig,&mut pos) else{continue};
-            if t&3!=0 || t==0 || pos!=sig.len(){continue}
-            let index=(t>>2)-1;
-            let Some(&begin)=type_methods.get(index) else{continue};
-            let end=type_methods.get(index+1).copied().unwrap_or(rows[6]+1);
-            if begin==0 || end<=begin || end>rows[6]+1{continue}
-            let Some((&target,_))=asm.methods.range((0x06000000|begin)..(0x06000000|end))
-                .find(|(_,m)|m.name=="MoveNext" && m.arg_count==1) else{continue};
-            use hkos_kernel::clr_runtime::RuntimeOp;
-            let op=if suspend{RuntimeOp::Suspend(target)}else{RuntimeOp::BuilderStart(target)};
-            asm.register_intrinsic(0x2b000000|row,IntrinsicMethod::Runtime(op));
-        }
-    }
+    let asm = hkos_kernel::clr_pe::parse_pe_clr_mapped(mem, &clr_info, false)
+        .map_err(|_| ENOEXEC)?
+        .asm;
     let entry = asm.methods.get(&clr.entry_point_token).ok_or(ENOEXEC)?;
     let init_args=match entry.arg_count{
         0=>Vec::new(),
@@ -9579,21 +9180,16 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "CreateToolhelp32Snapshot" => fail(p, 50, u64::MAX),
         "Process32FirstW" | "Process32NextW" => fail(p, 18, 0),
         // ---- CoreCLR / .NET 8 host activation (kernel32 / advapi32 / ole32) ----
-        "GetTickCount64" => Ok((crate::arch::x86_64::pit::ticks() as u64).saturating_mul(10)),
-        "DisableThreadLibraryCalls" | "SetThreadStackGuarantee" | "VirtualUnlock"
-        | "SetThreadIdealProcessorEx" | "GetThreadIdealProcessorEx"
-        | "WerRegisterRuntimeExceptionModule" | "RtlUnwind" => Ok(1),
+        "DisableThreadLibraryCalls" | "SetThreadStackGuarantee" | "VirtualUnlock" | "SetThreadIdealProcessorEx" | "GetThreadIdealProcessorEx" | "WerRegisterRuntimeExceptionModule" | "RtlUnwind" => Ok(1),
         "GetNumaHighestNodeNumber" => { if a[0] != 0 { put32(p, a[0], 0)?; } Ok(1) }
-        "GetNumaProcessorNodeEx" => { if a[1] != 0 { put16(p, a[1], 0)?; } Ok(1) }
+        "GetNumaProcessorNodeEx" => { if a[1] != 0 { copy_out(p, a[1], &0u16.to_le_bytes())?; } Ok(1) }
         "VirtualAllocExNuma" => {
             // (hProcess, lpAddress, dwSize, flAllocationType, flProtect, nndPreferred) -> same as VirtualAlloc
-            let size = a[2];
-            if size == 0 { return fail(p, 87, 0); }
-            let base = if a[1] != 0 { a[1] & !0xFFF } else {
-                with(p, |s| { let b = (s.next_mmap + 0xFFF) & !0xFFF; s.next_mmap = b + ((size + 0xFFF) & !0xFFF); b })
-            };
-            let _ = alloc_zeroed(p, base, ((size + 0xFFF) & !0xFFF) as usize);
-            Ok(base)
+            let protect = arg(p, f, 4)? as u32;
+            match vm_alloc(p, a[1], a[2], a[3] as u32, protect, false) {
+                Ok((addr, _)) => Ok(addr),
+                Err(_) => fail(p, 8, 0),
+            }
         }
         "GetUserDefaultLocaleName" => {
             // (lpLocaleName, cchLocaleName) -> write "en-US\0", return 6
@@ -9609,19 +9205,20 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             // (Locale, dwInfoType, lpSrcStr, cchSrc, lpCharType)
             let cch = a[3] as i32;
             let len = if cch < 0 { read_units(p, a[2], true, 4096)?.len() + 1 } else { cch as usize };
-            if a[4] != 0 && len > 0 {
+            let lp_char_type = arg(p, f, 4)?;
+            if lp_char_type != 0 && len > 0 {
                 let zeros = alloc::vec![0u8; len * 2];
-                copy_out(p, a[4], &zeros)?;
+                copy_out(p, lp_char_type, &zeros)?;
             }
             Ok(1)
         }
         "CreateMemoryResourceNotification" => Ok(0x5000_0001),
         "CreateThreadpoolTimer" => Ok(0x5000_0002),
         "SetThreadpoolTimer" | "CloseThreadpoolTimer" => Ok(0),
-        "SuspendThread" | "ResumeThread" => Ok(0),
+        "SuspendThread" => Ok(0),
         "SignalObjectAndWait" => Ok(0),
         "InterlockedPushEntrySList" | "InterlockedPopEntrySList" | "InterlockedFlushSList" => Ok(0),
-        "QueryThreadCycleTime" => { if a[1] != 0 { put64(p, a[1], crate::arch::x86_64::pit::ticks() as u64 * 1000)?; } Ok(1) }
+        "QueryThreadCycleTime" => { if a[1] != 0 { put64(p, a[1], crate::time::uptime_ms() * 1000)?; } Ok(1) }
         "K32GetProcessMemoryInfo" => {
             if a[1] != 0 && a[2] >= 40 {
                 let zeros = alloc::vec![0u8; a[2] as usize];
@@ -9633,14 +9230,12 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "GetLogicalProcessorInformation" => fail(p, 122, 0), // ERROR_INSUFFICIENT_BUFFER
         // advapi32
         "RegisterEventSourceW" => Ok(0x5000_0010),
-        "DeregisterEventSource" | "ReportEventW" | "SetKernelObjectSecurity"
-        | "SetThreadToken" | "RevertToSelf" => Ok(1),
+        "DeregisterEventSource" | "ReportEventW" | "SetKernelObjectSecurity" | "SetThreadToken" | "RevertToSelf" => Ok(1),
         "EventRegister" | "EventWriteTransfer" | "EventWrite" => Ok(0),
         // ole32
-        "CoCreateFreeThreadedMarshaler" | "CoRevokeInitializeSpy" | "CoGetContextToken"
-        | "CoGetObjectContext" | "CoUnmarshalInterface" | "CoGetMarshalSizeMax"
-        | "CLSIDFromProgID" | "CoReleaseMarshalData" | "CoRegisterInitializeSpy"
-        | "CoMarshalInterface" => Ok(0x8000_4001), // E_NOTIMPL
+        "CoCreateFreeThreadedMarshaler" | "CoRevokeInitializeSpy" | "CoGetContextToken" | "CoGetObjectContext" => Ok(0x8000_4001),
+        "CoUnmarshalInterface" | "CoGetMarshalSizeMax" | "CLSIDFromProgID" | "CoReleaseMarshalData" => Ok(0x8000_4001),
+        "CoRegisterInitializeSpy" | "CoMarshalInterface" => Ok(0x8000_4001),
         "CoWaitForMultipleHandles" => Ok(0),
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })

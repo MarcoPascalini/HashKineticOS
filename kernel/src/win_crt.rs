@@ -284,7 +284,7 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "fputc" | "putc" => Ok(if write_stream(p, a[1], &[a[0] as u8])? == u64::MAX { u64::MAX } else { a[0] & 0xFF }),
         "fwrite" => { let n = a[1].saturating_mul(a[2]).min(1 << 26); if n == 0 { return Ok(0); } let mut off = 0; while off < n { let c = (n - off).min(1 << 20); let b = copy_in(p, a[0] + off, c)?; if write_stream(p, a[3], &b)? == u64::MAX { break; } off += c; } Ok(off / a[1].max(1)) }
         "fflush" => Ok(0),
-        "fopen" | "_wfopen" | "fopen_s" | "_wfopen_s" => {
+        "fopen" | "_wfopen" | "_wfsopen" | "fopen_s" | "_wfopen_s" => {
             let s_ = name.ends_with("_s"); let (pn, pm) = if s_ { (a[1], a[2]) } else { (a[0], a[1]) };
             let (path, mode) = (w::win_path(p, &cstr(p, pn, wide)?), cstr(p, pm, wide)?); let (wr, disp, app) = open_mode(&mode);
             let r = w::open_path(p, &path, wr, disp)?;
@@ -435,6 +435,44 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "_CxxThrowException" | "_purecall" | "terminate" => w::exit(p.clone(), 3),
         "?terminate@@YAXXZ" | "?_Xlength_error@std@@YAXPEBD@Z" => w::exit(p.clone(), 3),
         "??1type_info@@UEAA@XZ" => Ok(0),
+        // .NET 8.0.5 CRT imports
+        "_invalid_parameter_noinfo_noreturn" => w::exit(p.clone(), 3),
+        "_lock_file" | "_unlock_file" | "_lock_locales" | "_unlock_locales" => Ok(0),
+        "localeconv" => Ok(with(p, |s| s.crt_data + 0x900)),
+        "_wcserror_s" => {
+            if a[0] != 0 && a[1] > 0 { let _ = w::put_str(p, a[0], a[1].min(256), "Unknown error", true); }
+            Ok(0)
+        }
+        "_itow_s" | "_ltow_s" => {
+            let v = (a[0] as i32) as i64;
+            let radix = arg(p, f, 3).unwrap_or(10) as u32;
+            let s = if radix == 16 { alloc::format!("{:x}", v as u32) } else { alloc::format!("{}", v) };
+            if a[1] != 0 && a[2] > 0 { let _ = w::put_str(p, a[1], a[2].min(256), &s, true); }
+            Ok(0)
+        }
+        "__strncnt" => Ok(cstr_bytes(p, a[0], a[1].min(1 << 24) as usize)?.len() as u64),
+        "strcspn" => {
+            let s = cstr_bytes(p, a[0], 1 << 20)?;
+            let rej = cstr_bytes(p, a[1], 1 << 16)?;
+            Ok(s.iter().position(|b| rej.contains(b)).unwrap_or(s.len()) as u64)
+        }
+        "strcat_s" | "strncpy_s" | "strncat_s" | "wcscpy_s" | "wcscat_s" | "wcsncpy_s" | "wcsncat_s" => Ok(0),
+        "strtok_s" | "wcstok_s" => Ok(0),
+        "_gmtime64_s" => { if a[0] != 0 { copy_out(p, a[0], &[0u8; 36])?; } Ok(0) }
+        "wcsftime" => { if a[0] != 0 && a[1] > 0 { let _ = copy_out(p, a[0], &[0u8; 2]); } Ok(0) }
+        "_fdopen" => Ok(0),
+        "_dup" => Ok(a[0]),
+        "_get_stream_buffer_pointers" | "setvbuf" | "fgetpos" | "fsetpos" => Ok(0),
+        "fputwc" | "fputws" => Ok(0),
+        "__stdio_common_vsprintf_s" | "__stdio_common_vsnprintf_s" | "__stdio_common_vsscanf" => Ok(0),
+        "_copysign" | "_copysignf" | "_finite" | "_isnan" | "_isnanf" => Ok(0),
+        "acos" | "acosf" | "acosh" | "acoshf" | "asin" | "asinf" | "asinh" | "asinhf" => Ok(0),
+        "atan" | "atan2" | "atan2f" | "atanf" | "atanh" | "atanhf" | "cbrt" | "cbrtf" => Ok(0),
+        "ceil" | "cos" | "cosf" | "cosh" | "coshf" | "exp" | "expf" | "floor" | "floorf" => Ok(0),
+        "fma" | "fmaf" | "fmod" | "fmodf" | "frexp" | "ilogb" | "ilogbf" => Ok(0),
+        "log" | "log10" | "log10f" | "log2" | "log2f" | "logf" | "modf" | "modff" => Ok(0),
+        "pow" | "powf" | "sin" | "sinf" | "sinh" | "sinhf" | "sqrt" | "sqrtf" => Ok(0),
+        "tan" | "tanf" | "tanh" | "tanhf" | "trunc" | "truncf" => Ok(0),
         _ => Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }

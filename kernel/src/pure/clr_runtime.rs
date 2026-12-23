@@ -508,6 +508,7 @@ pub enum CilError {
     UnknownMethodToken(u32),
     StepLimitExceeded,
     RecursionLimitExceeded,
+    UnhandledException,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1040,7 +1041,7 @@ impl<'a> CilInterpreter<'a> {
                         stack.push(exc);
                         pc = clause.handler_offset as usize;
                     } else {
-                        return Ok(None);
+                        return Err(CilError::UnhandledException);
                     }
                 }
                 0xdc => {
@@ -1421,8 +1422,24 @@ impl<'a> CilInterpreter<'a> {
                             }
                             let split = stack.len() - argc;
                             let call_args: Vec<CilValue> = stack.drain(split..).collect();
-                            if let Some(ret) = self.exec_frame(token, &call_args, depth + 1, steps)? {
-                                stack.push(ret);
+                            let call_pc = (pc - 5) as u32;
+                            match self.exec_frame(token, &call_args, depth + 1, steps) {
+                                Ok(Some(ret)) => stack.push(ret),
+                                Ok(None) => {}
+                                Err(CilError::UnhandledException) => {
+                                    if let Some(clause) = method.eh_clauses.iter().find(|c| {
+                                        c.flags == 0
+                                            && call_pc >= c.try_offset
+                                            && call_pc < c.try_offset.saturating_add(c.try_length)
+                                    }) {
+                                        stack.clear();
+                                        stack.push(CilValue::Null);
+                                        pc = clause.handler_offset as usize;
+                                        continue;
+                                    }
+                                    return Err(CilError::UnhandledException);
+                                }
+                                Err(e) => return Err(e),
                             }
                         }
                     } else {
