@@ -59,4 +59,11 @@ if ($LASTEXITCODE -ne 0) { throw 'test-x11-surface.ps1 failed' }
 & (Join-Path $PSScriptRoot 'test-linux-gui-apps.ps1') -Profile $Profile -NoBuild -TimeoutSeconds $TimeoutSeconds
 if ($LASTEXITCODE -ne 0) { throw 'test-linux-gui-apps.ps1 failed' }
 
+# 4. Run live QEMU Windows apps, DirectX, and Office/Java validation
+& (Join-Path $PSScriptRoot 'test-windows-dx-apps.ps1') -Profile $Profile -NoBuild -TimeoutSeconds $TimeoutSeconds
+if ($LASTEXITCODE -ne 0) { throw 'test-windows-dx-apps.ps1 failed' }
+
+& (Join-Path $PSScriptRoot 'test-office-java-apps.ps1') -Profile $Profile -NoBuild -TimeoutSeconds $TimeoutSeconds
+if ($LASTEXITCODE -ne 0) { throw 'test-office-java-apps.ps1 failed' }
+
 Write-Output 'PASS: test-top-apps-games.ps1'

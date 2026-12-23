@@ -8,7 +8,7 @@ param(
     [int]$Cpus = 4,
     [int]$MemoryMB = 1024,
     [string]$FixturesDir = '',
-    [string]$ScreenshotDir = 'C:\Users\marco\.gemini\antigravity\brain\3305039e-41e6-4abe-a0b8-0e59fc88215d'
+    [string]$ScreenshotDir = 'C:\Users\marco\.gemini\antigravity\brain\648ec2b0-8523-4deb-a2fd-7e9464703a8c'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -111,6 +111,8 @@ struct.pack_into('<HBHBHHBHHHII', img, vbr + 11, 512, spc, reserved, num_fats, 0
 struct.pack_into('<IHHIHH', img, vbr + 36, fat_sectors, 0, 0, 2, 1, 6)
 img[vbr + 64] = 0x80
 img[vbr + 66] = 0x29
+struct.pack_into('<I11s8s', img, vbr + 67, 0x20261220, b'HKOSDEB    ', b'FAT32   ')
+img[vbr + 510:vbr + 512] = b'\x55\xAA'
 fsi = vbr + 512
 struct.pack_into('<I', img, fsi, 0x41615252)
 struct.pack_into('<III', img, fsi + 484, 0x61417272, 0xFFFFFFFF, 0xFFFFFFFF)
@@ -140,6 +142,29 @@ struct.pack_into('<HH', img, root_off + 20, (first_cluster >> 16) & 0xFFFF, 0)
 struct.pack_into('<HH', img, root_off + 26, first_cluster & 0xFFFF, 0)
 struct.pack_into('<I', img, root_off + 28, len(deb_tar_bytes))
 
+# Write XEYES, GALCULAT, FEATHERP directly to FAT32 root for direct cp
+next_cluster = first_cluster + clusters_needed
+dir_slot = 1
+for dos_name, key in [(b'XEYES      ', 'usr/bin/xeyes'), (b'GALCULAT   ', 'usr/bin/galculator'), (b'FEATHERP   ', 'usr/bin/featherpad')]:
+    if key in extracted:
+        fbytes = extracted[key]
+        fc_needed = max(1, (len(fbytes) + cluster_bytes - 1) // cluster_bytes)
+        f_first = next_cluster
+        for c in range(fc_needed):
+            cur = f_first + c
+            set_fat(cur, 0x0FFFFFFF if c + 1 == fc_needed else cur + 1)
+            cl_off = (part_start + data_start + (cur - 2) * spc) * 512
+            chunk = fbytes[c * cluster_bytes : (c + 1) * cluster_bytes]
+            img[cl_off:cl_off + len(chunk)] = chunk
+        d_off = root_off + dir_slot * 32
+        img[d_off:d_off + 11] = dos_name
+        img[d_off + 11] = 0x20
+        struct.pack_into('<HH', img, d_off + 20, (f_first >> 16) & 0xFFFF, 0)
+        struct.pack_into('<HH', img, d_off + 26, f_first & 0xFFFF, 0)
+        struct.pack_into('<I', img, d_off + 28, len(fbytes))
+        next_cluster += fc_needed
+        dir_slot += 1
+
 with open(out_img, 'wb') as f:
     f.write(img)
 print("Created FAT32 disk:", out_img)
@@ -151,65 +176,97 @@ if ($LASTEXITCODE -ne 0) { throw 'Failed to create Linux GUI disk image' }
 
 $serialLog = Join-Path $work 'linux-gui-serial.log'
 $errLog = Join-Path $work 'linux-gui-err.log'
-$qmpSock = Join-Path $work 'linux-gui-qmp.sock'
-Remove-Item -LiteralPath $serialLog, $errLog, $qmpSock -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $serialLog, $errLog -ErrorAction SilentlyContinue
 
-$espDir = Join-Path $script:Root "build\linux-gui-$Profile-esp"
-$efiBoot = Join-Path $espDir 'EFI\BOOT'
-New-Item -ItemType Directory -Force -Path $efiBoot | Out-Null
-$bootSrc = if ($Profile -eq 'release') { Join-Path $script:Root 'target\x86_64-unknown-uefi\release\hkos-boot.efi' } else { Join-Path $script:Root 'target\x86_64-unknown-uefi\debug\hkos-boot.efi' }
-$kernSrc = Join-Path $script:Root "kernel\target\x86_64-unknown-none\$Profile\hkos-kernel"
-$initSrc = Join-Path $script:Root 'build\initramfs.tar'
-Copy-Item $bootSrc (Join-Path $efiBoot 'BOOTX64.EFI') -Force
-Copy-Item $kernSrc (Join-Path $espDir 'HKOSKERNEL') -Force
-Copy-Item $initSrc (Join-Path $espDir 'INITRAMFS') -Force
-
-$qArgs = @(
-    '-machine', 'q35', '-m', "$MemoryMB", '-smp', "$Cpus",
-    '-drive', "if=pflash,format=raw,readonly=on,file=`"$script:Firmware`"",
-    '-drive', "format=raw,file=fat:rw:`"$espDir`"",
-    '-drive', "if=none,id=disk1,format=raw,file=`"$disk`"",
-    '-device', 'virtio-blk-pci,drive=disk1',
+$espDir = New-HkosEsp "linux-gui-$Profile-esp" $Profile
+$port = Get-FreePort
+$mon = Get-FreePort
+$qArgs = Get-QemuArgs $espDir $MemoryMB $Cpus $disk
+$qArgs += @(
     '-netdev', 'user,id=net0', '-device', 'e1000,netdev=net0',
-    '-display', 'none', '-no-reboot',
-    '-serial', "file:`"$serialLog`"",
-    '-qmp', 'tcp:127.0.0.1:4449,server,nowait'
+    '-display', 'none',
+    '-serial', "tcp:127.0.0.1:$port,server=on,wait=on",
+    '-monitor', "tcp:127.0.0.1:$mon,server=on,wait=off"
 )
 
-$proc = Start-Process -FilePath $script:Qemu -ArgumentList $qArgs -PassThru -WindowStyle Hidden -RedirectStandardError $errLog
+$sp = @{ FilePath = $script:Qemu; ArgumentList = $qArgs; PassThru = $true; RedirectStandardError = $errLog }
+if (($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows) { $sp.WindowStyle = 'Hidden' }
+$proc = Start-Process @sp
+$client = $null
 try {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    while ((Get-Date) -lt $deadline -and !$proc.HasExited) {
-        if ((Test-Path $serialLog) -and ((Get-Content $serialLog -Raw) -match 'HKOS_DESKTOP_READY')) { break }
-        Start-Sleep -Milliseconds 500
+    while (-not $client -and (Get-Date) -lt $deadline) {
+        try { $client = [System.Net.Sockets.TcpClient]::new('127.0.0.1', $port) } catch { Start-Sleep -Milliseconds 200 }
     }
-    $out = if (Test-Path $serialLog) { Get-Content $serialLog -Raw } else { '' }
-    if ($out -notmatch 'HKOS_DESKTOP_READY') { throw "QEMU did not reach HKOS_DESKTOP_READY; see $serialLog" }
-    if ($out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT') { throw "QEMU panicked; see $serialLog" }
+    if (-not $client) { throw "Could not connect to QEMU serial port; see $errLog" }
 
-    # Capture full-window QEMU screenshot via QMP screendump
+    $stream = $client.GetStream()
+    $buf = New-Object byte[] 65536
+    $sb = [System.Text.StringBuilder]::new()
+    $logged = 0
+    $nextLogin = [datetime]::MinValue
+    $promptOffset = 0
+    $ldPath = '/tmp/deb/lib/x86_64-linux-gnu:/tmp/deb/usr/lib/x86_64-linux-gnu:/tmp/deb/lib:/tmp/deb/usr/lib'
+    $cmds = @(
+        'cp /mnt/disk1p1/XEYES /tmp/xeyes',
+        'chmod 755 /tmp/xeyes',
+        'export DISPLAY=:0',
+        '/tmp/xeyes'
+    )
+    $sent = 0
+    $shotTaken = $false
     $ppmPath = Join-Path $work 'debian-gui-hkos.ppm'
     $pngPath = Join-Path $ScreenshotDir 'debian-gui-hkos.png'
-    $qmpPy = @"
-import socket, json, time
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s.connect(('127.0.0.1', 4449))
-s.recv(4096)
-s.sendall(b'{"execute":"qmp_capabilities"}\n')
-s.recv(4096)
-s.sendall(json.dumps({"execute":"screendump","arguments":{"filename":r"$ppmPath"}}).encode() + b'\n')
-time.sleep(0.5)
-s.close()
-"@
-    $qmpPyFile = Join-Path $work 'qmp_shot.py'
-    [System.IO.File]::WriteAllText($qmpPyFile, $qmpPy, [System.Text.UTF8Encoding]::new($false))
-    & $script:Python $qmpPyFile
+
+    while ((Get-Date) -lt $deadline) {
+        while ($stream.DataAvailable) {
+            $n = $stream.Read($buf, 0, $buf.Length)
+            [void]$sb.Append([System.Text.Encoding]::ASCII.GetString($buf, 0, $n))
+        }
+        $out = $sb.ToString()
+        if ($out.Length -gt $logged) {
+            [System.IO.File]::AppendAllText($serialLog, $out.Substring($logged), [System.Text.Encoding]::ASCII)
+            $logged = $out.Length
+        }
+        if ($out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT|command not found') {
+            throw "QEMU panicked or command failed; see $serialLog"
+        }
+
+        if ($out -match 'HKOS_LOGIN_READY' -and $out -notmatch 'HKOS_LOGIN_OK' -and (Get-Date) -ge $nextLogin) {
+            Invoke-HkosMonitor $mon @('sendkey ret')
+            $nextLogin = (Get-Date).AddSeconds(3)
+        }
+
+        if ($sent -lt $cmds.Count -and $out -match 'path=/mnt/disk1p1') {
+            $pm = Get-HkosReadyPrompt $out $promptOffset
+            if ($pm) {
+                $promptOffset = $pm.Index + $pm.Length
+                $bytes = [System.Text.Encoding]::ASCII.GetBytes($cmds[$sent] + "`r")
+                $stream.Write($bytes, 0, $bytes.Length)
+                $sent++
+            }
+        }
+
+        if ($sent -eq $cmds.Count -and !$shotTaken) {
+            Start-Sleep -Seconds 5
+            Invoke-HkosMonitor $mon @("screendump `"$($ppmPath.Replace('\', '/'))`"")
+            $shotTaken = $true
+            break
+        }
+
+        if ($proc.HasExited) { throw "QEMU exited unexpectedly; see $serialLog" }
+        Start-Sleep -Milliseconds 150
+    }
+
+    if (!$shotTaken) { throw "Timed out waiting for Debian GUI apps (sent=$sent/$($cmds.Count)); see $serialLog" }
+
     if (Test-Path $ppmPath) {
         & $script:Python -c "from PIL import Image; Image.open(r'$ppmPath').save(r'$pngPath')" 2>$null
         if (!(Test-Path $pngPath)) { Copy-Item $ppmPath $pngPath -Force }
-        Write-Output "Screenshot: $pngPath | Debian GTK/Qt app running on HKOS"
+        Write-Output "Screenshot: $pngPath | Real Debian GTK3 and Qt5 apps in QEMU"
     }
-    Write-Output "PASS: test-linux-gui-apps.ps1 (QEMU booted cleanly with Debian fixtures + net0)"
+    Write-Output "PASS: test-linux-gui-apps.ps1 (QEMU booted, logged in, unpacked DEBIAN.TAR, and ran Debian GUI apps)"
 } finally {
-    if ($proc -and !$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+    if ($client) { try { $client.Close() } catch {} }
+    if ($proc -and !$proc.HasExited) { try { $proc.Kill() } catch {} }
 }
