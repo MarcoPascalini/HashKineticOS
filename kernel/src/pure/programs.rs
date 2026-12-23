@@ -37,7 +37,7 @@ pub fn command_ok(args: &str) -> bool {
         ["ui-apply", op, name, token] => matches!(*op, "install" | "remove") && name_ok(name) && token_ok(token),
         ["update"] => true,
         ["driver", "ui-status"] | ["driver", "ui-auto"] => true,
-        ["driver", "ui-rollback" | "ui-pin" | "ui-unpin", name] => driver_name_ok(name),
+        ["driver", "ui-rollback" | "ui-pin" | "ui-unpin" | "ui-quarantine" | "ui-unquarantine", name] => driver_name_ok(name),
         _ => false,
     }
 }
@@ -66,6 +66,8 @@ pub fn visible(selected: usize, len: usize, capacity: usize) -> (usize, usize) {
         assert!(command_ok("driver ui-rollback sample.sys"));
         assert!(command_ok("driver ui-pin smbtest.ko"));
         assert!(command_ok("driver ui-unpin smbtest.ko"));
+        assert!(command_ok("driver ui-quarantine sample.sys"));
+        assert!(command_ok("driver ui-unquarantine sample.sys"));
         for bad in ["ui-plan install ../etc", "ui-apply install hello -y", "get hello -y", "ui-browse installed ff 0", "ui-plan remove hello extra", "driver ui-rollback ../bad.sys", "driver ui-pin X.ko", "driver ui-auto extra"] { assert!(!command_ok(bad), "{}", bad); }
     }
     #[test] fn query_roundtrips_without_shell_arguments() { assert_eq!(unhex(&hex("gnu hello")), Some(String::from("gnu hello"))); assert_eq!(unhex(&hex("")), Some(String::new())); }

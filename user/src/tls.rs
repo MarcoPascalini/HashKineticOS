@@ -67,7 +67,11 @@ pub fn get_with(url: &str, max_body: usize, timeout_ms: u64, fam: Family) -> Res
     get_progress(url, max_body, timeout_ms, fam, |_, _| {})
 }
 /// Callback receives HTTP body bytes received and optional Content-Length. Chunked bodies report no total.
-pub fn get_progress(url: &str, max_body: usize, timeout_ms: u64, fam: Family, mut progress: impl FnMut(usize, Option<usize>)) -> Result<Response, String> {
+pub fn get_progress(url: &str, max_body: usize, timeout_ms: u64, fam: Family, progress: impl FnMut(usize, Option<usize>)) -> Result<Response, String> {
+    get_range(url, None, max_body, timeout_ms, fam, progress)
+}
+/// GET over HTTPS with optional `Range: bytes=<start>-` header for resumable downloads.
+pub fn get_range(url: &str, range_start: Option<u64>, max_body: usize, timeout_ms: u64, fam: Family, mut progress: impl FnMut(usize, Option<usize>)) -> Result<Response, String> {
     let mut header: Option<(usize, Option<usize>)> = None;
     let (host, port, path) = parse_url(url)?;
     let _now = time_unix().ok().filter(|&s| s >= MIN_SANE_TIME).unwrap_or(1_796_083_200);
@@ -75,7 +79,11 @@ pub fn get_progress(url: &str, max_body: usize, timeout_ms: u64, fam: Family, mu
     let name = ServerName::try_from(host.clone()).map_err(|_| "bad server name".to_string())?;
     let mut conn = UnbufferedClientConnection::new(config()?, name).map_err(|e| format!("tls: {e}"))?;
     let host_hdr = if host.contains(':') { format!("[{host}]") } else { host.clone() };
-    let request = format!("GET {path} HTTP/1.1\r\nHost: {host_hdr}\r\nUser-Agent: HashKineticOS\r\nAccept: */*\r\nConnection: close\r\n\r\n");
+    let range_hdr = match range_start {
+        Some(off) if off > 0 => format!("Range: bytes={off}-\r\n"),
+        _ => String::new(),
+    };
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {host_hdr}\r\nUser-Agent: HashKineticOS\r\nAccept: */*\r\n{range_hdr}Connection: close\r\n\r\n");
 
     let mut incoming = vec![0u8; 32 * 1024]; let mut in_len = 0usize;
     let mut outgoing = vec![0u8; 32 * 1024]; let mut out_len = 0usize;

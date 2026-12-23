@@ -61,6 +61,12 @@ pub fn init(bsp_apic: u32) {
     HAS_KEYBOARD.store(kbd && keyboard_active.is_some(), Ordering::SeqCst);
     HAS_MOUSE.store(mouse && mouse_active.is_some(), Ordering::SeqCst);
     crate::kprintln!("HKOS_PS2 keyboard={} mouse={}", kbd && keyboard_active.is_some(), mouse && mouse_active.is_some());
+    if kbd && keyboard_active.is_some() {
+        super::pnp::register_acpi("PNP0303", "0", "ps2-keyboard", "PS/2 Keyboard");
+    }
+    if mouse && mouse_active.is_some() {
+        super::pnp::register_acpi("PNP0F13", "0", "ps2-mouse", "PS/2 Mouse");
+    }
 }
 
 fn keyboard_irq() {

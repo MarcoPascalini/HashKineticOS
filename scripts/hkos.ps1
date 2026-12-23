@@ -11,7 +11,7 @@ $script:Firmware = if ($env:HKOS_FIRMWARE) { $env:HKOS_FIRMWARE } else { 'C:\Pro
 # A bare prompt can be followed by asynchronous persistence telemetry before polling.
 # Only this known kernel record is allowed; never accept arbitrary command output.
 function Get-HkosReadyPrompt([string]$Output, [int]$ConsumedOffset) {
-    $pattern = '(?m)^/[^\r\n>\x1b]*[>$] (?=(?:(?:(?:HKOS_PERSIST_SYNC_FAILED read failed\r?\n)?HKOS_PERSIST_SYNC changes=[0-9]+|HKOS_DESKTOPS_SAVED ok=(?:true|false) windows=[0-9]+)\r?\n)*\z)'
+    $pattern = '(?m)^/[^\r\n>\x1b]*[>$] (?=(?:(?:(?:HKOS_PERSIST_SYNC_FAILED read failed\r?\n)?HKOS_PERSIST_SYNC changes=[0-9]+|HKOS_DESKTOPS_SAVED ok=(?:true|false) windows=[0-9]+|\[hk:[0-9]+\] HKOS_DRIVER_(?:SCAN|AUTO) [^\r\n]*|HKOS_PNP_(?:READY|REMOVED|NOTIFY|RESCAN) [^\r\n]*)\r?\n)*\z)'
     $match = [regex]::Match($Output, $pattern)
     if ($match.Success -and $match.Index -ge $ConsumedOffset) { return $match }
     return $null

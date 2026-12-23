@@ -42,7 +42,16 @@ impl Login {
         let mode = if !crate::fs::persist::mounted() { Mode::Live } else {
             match crate::fs::read_all(RECORD).ok().and_then(|b| rec::parse_accounts(&String::from_utf8_lossy(&b))) { Some(l) => Mode::Unlock(l, 0), None => Mode::Create { first: None } }
         };
-        let msg = match &mode { Mode::Live => "Live session: nothing is saved to a disk, so there is no password.".into(), Mode::Create { .. } => "Choose a password for this computer (at least 6 characters).".into(), _ => String::new() };
+        let mut msg: String = match &mode { Mode::Live => "Live session: nothing is saved to a disk, so there is no password.".into(), Mode::Create { .. } => "Choose a password for this computer (at least 6 characters).".into(), _ => String::new() };
+        if let Ok(b) = crate::fs::read_all(hkos_kernel::hkdb::DRIVER_STATE) {
+            if b.len() <= (256 << 10) {
+                let q = String::from_utf8_lossy(&b).lines().filter(|l| l.starts_with("quarantine ")).count();
+                if q > 0 {
+                    if !msg.is_empty() { msg.push(' '); }
+                    msg.push_str(&alloc::format!("Driver recovery: {} quarantined version(s) rolled back.", q));
+                }
+            }
+        }
         Login { mode, input: String::new(), reveal: false, msg, failures: 0, wait_until: 0, shown_at: crate::time::uptime_ms(), busy: false }
     }
     pub fn needs_busy_frame(&self, ev: &KeyEvent) -> bool { ev.pressed && ev.key == Key::Enter && matches!(self.mode, Mode::Unlock(..) | Mode::Create { first: Some(_) } | Mode::Add { step: AddStep::Admin | AddStep::Confirm, .. }) }

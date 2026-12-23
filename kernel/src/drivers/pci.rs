@@ -172,6 +172,39 @@ pub fn enumerate() -> usize {
     let n = list.len(); *DEVICES.lock() = list; n
 }
 
+pub fn rescan_new() -> Vec<Device> {
+    let mut added = Vec::new();
+    let mut devices = DEVICES.lock();
+    for bus in 0..=255u8 {
+        for dev in 0..32u8 {
+            let id = read32(bus, dev, 0, 0);
+            if id & 0xffff == 0xffff { continue; }
+            let multi = (read32(bus, dev, 0, 0x0c) >> 16) & 0x80 != 0;
+            for func in 0..if multi { 8 } else { 1 } {
+                let id = read32(bus, dev, func, 0);
+                if id & 0xffff == 0xffff { continue; }
+                if devices.iter().any(|d| d.bus == bus && d.dev == dev && d.func == func) {
+                    continue;
+                }
+                let class = read32(bus, dev, func, 8);
+                let irq = read32(bus, dev, func, 0x3c) as u8;
+                let d = Device {
+                    bus, dev, func,
+                    vendor: id as u16,
+                    device: (id >> 16) as u16,
+                    class: (class >> 24) as u8,
+                    subclass: (class >> 16) as u8,
+                    prog_if: (class >> 8) as u8,
+                    irq_line: irq,
+                };
+                devices.push(d);
+                added.push(d);
+            }
+        }
+    }
+    added
+}
+
 pub fn interrupt_caps(d: &Device) -> hkos_kernel::msi::PciInterruptCaps {
     hkos_kernel::msi::parse_caps(|off| read32(d.bus, d.dev, d.func, off))
 }

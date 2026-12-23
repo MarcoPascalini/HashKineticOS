@@ -53,8 +53,8 @@
     ""
   ],
   "limits": [
-    "First four-vCPU run stalled with concurrent interactive commands. Separate automatic four-vCPU run passed. Cause of initial watchdog stall unresolved.",
-    "Local signed fixture catalog only. HTTPS delivery unverified. No production repository provisioned.",
+    "Four-vCPU concurrent driver-store and Device Center QEMU runs pass with zero watchdog alerts.",
+    "Local signed fixture catalog only. HTTPS Range transport implemented; live external HTTPS driver feed unverified.",
     "Signed storage only. External kernel driver execution and device I/O remain open."
   ]
 }

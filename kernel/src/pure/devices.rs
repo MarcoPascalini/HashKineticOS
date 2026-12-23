@@ -24,6 +24,7 @@ pub struct UiStatus {
     pub repo: String,
     pub catalog_serial: u64,
     pub revoked_count: usize,
+    pub quarantined_count: usize,
     pub staged: Vec<StagedDriver>,
 }
 
@@ -38,6 +39,8 @@ pub fn parse_ui_status(text: &str) -> UiStatus {
             out.catalog_serial = v.trim().parse::<u64>().unwrap_or(0);
         } else if let Some(v) = line.strip_prefix("Revoked: ") {
             out.revoked_count = v.trim().parse::<usize>().unwrap_or(0);
+        } else if let Some(v) = line.strip_prefix("Quarantined: ") {
+            out.quarantined_count = v.trim().parse::<usize>().unwrap_or(0);
         } else if let Some(rest) = line.strip_prefix("Staged: ") {
             let mut f = rest.split_whitespace();
             let (Some(name), Some(ver), Some(bytes), Some(rolled), Some(pinned), Some(fb), None) =
@@ -93,6 +96,7 @@ Key: yes
 Repo: /mnt/disk1p1
 Serial: 3
 Revoked: 1
+Quarantined: 2
 Staged: sample.sys 2 2048 false true true
 Staged: smbtest.ko 1 1008 false false false
 ";
@@ -101,6 +105,7 @@ Staged: smbtest.ko 1 1008 false false false
         assert_eq!(st.repo, "/mnt/disk1p1");
         assert_eq!(st.catalog_serial, 3);
         assert_eq!(st.revoked_count, 1);
+        assert_eq!(st.quarantined_count, 2);
         assert_eq!(st.staged.len(), 2);
         assert!(st.staged[0].pinned);
         assert!(st.staged[0].has_fallback);

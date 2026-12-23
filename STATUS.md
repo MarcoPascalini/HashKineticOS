@@ -1,7 +1,17 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-22 (kernel 0.1.0, version 0.1.41). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-23 (kernel 0.1.0, version 0.1.42). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Multi-Bus PnP, Driver Quarantine Recovery, Resumable HTTPS & Live Device Center Wave (0.1.42)
+
+Observed on Windows 10 (QEMU TCG):
+- **Implemented:**
+  - `kernel/src/drivers/pci.rs`, `pnp.rs`, `ps2.rs`, `block.rs`, `power_state.rs`: multi-bus PnP registration (`register_acpi` for CMOS RTC, PS/2 keyboard/mouse, ACPI power/sleep buttons, thermal zones, batteries; `register_storage` / `unregister_storage` for NVMe/AHCI/USB disks) and live `pci::rescan_new()` in `pnp::rescan()`.
+  - `user/src/driver_state.rs`, `user/src/tls.rs`, `user/src/bin/hk.rs`, `user/src/bin/init.rs`, `kernel/src/ui/login.rs`: boot-loop trial tracking & quarantine (`boot-check`, `quarantine`, `unquarantine`, `verify`, `confirm`), pre-login quarantine recovery notice, `tls::get_range` resumable HTTPS `Range` transfers, deduplicated `driver_watch()` error logging, and `scripts/hkos.ps1` async prompt tolerance.
+  - `kernel/src/ui/devices.rs`, `kernel/src/ui/desktop.rs`, `scripts/test-device-center.ps1`: live `sync_pnp()` refresh, `HKOS_DEVICES_RESULT` / `HKOS_PNP_NOTIFY` telemetry, and automated QEMU GUI verification.
+- **Host unit & regression tests:** `kernel` lib **889 passed, 0 failed, 2 ignored**; `hk-tests` **39 passed, 0 failed**; `tools/kernel-regressions` **18 passed, 0 failed, 0 ignored**.
+- **QEMU acceptance & regression:** `.\scripts\test-driver-store.ps1` (`drivers-install` & `drivers-reboot` **PASS** on 4 vCPUs), `.\scripts\test-device-center.ps1 -NoBuild` (**PASS**, 1280x800 screenshot + Rescan + Auto-install + USB hotplug notifications), `.\scripts\test-hub-pnp.ps1 -NoBuild` (**PASS**), `.\scripts\test-native-pnp.ps1 -Profile release -NoBuild` (**PASS**), `.\scripts\test-native-pnp-pci.ps1` (**PASS**), `.\test-boot.ps1 -NoBuild` (**PASS**), `.\test-userspace.ps1 -NoBuild` (**PASS**), `.\test-storage.ps1 -NoBuild` (8/8 **PASS**), `.\test-usb.ps1 -NoBuild` (**PASS**), and `.\test-security.ps1 -NoBuild` (**PASS**).
 
 ## Production Hardware Discovery, HKCAT2 Driver Store & Device Center Wave (0.1.41)
 

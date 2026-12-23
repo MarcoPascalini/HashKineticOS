@@ -48,6 +48,7 @@ static STATE: SpinLock<State> = SpinLock::new(State {
         repo: String::new(),
         catalog_serial: 0,
         revoked_count: 0,
+        quarantined_count: 0,
         staged: Vec::new(),
     },
 });
@@ -196,7 +197,20 @@ extern "C" fn worker(_: u64) {
     s.busy = false;
     drop(s);
     changed();
+    crate::kprintln!("HKOS_DEVICES_RESULT command={} code={}", job.args, code);
     crate::sched::exit_current(0);
+}
+
+pub fn sync_pnp() {
+    let devs = pnp::entries();
+    let mut s = STATE.lock();
+    s.devices = devs;
+    let total = filtered_count(&s);
+    if s.selected >= total {
+        s.selected = total.saturating_sub(1);
+    }
+    drop(s);
+    changed();
 }
 
 pub fn open() {
@@ -438,11 +452,12 @@ pub fn draw(c: &mut Canvas, x: i32, y: i32, w: i32, h: i32) {
     }
 
     let hdr = format!(
-        "Key: {}  Repo: {}  Catalog serial: {}  Revoked: {}",
+        "Key: {}  Repo: {}  Catalog serial: {}  Revoked: {}  Quarantined: {}",
         if s.status.key_provisioned { "provisioned" } else { "none" },
         if s.status.repo.is_empty() { "-" } else { &s.status.repo },
         s.status.catalog_serial,
-        s.status.revoked_count
+        s.status.revoked_count,
+        s.status.quarantined_count
     );
     tx::draw_fit(c, x + 16, y + 52, &hdr, Face::Regular, 12, kit::MUTED, w - 32);
 

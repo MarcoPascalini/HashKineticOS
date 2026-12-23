@@ -176,6 +176,7 @@ pub fn discover() {
     crate::kprintln!("HKOS_PNP_DISCOVER pci={}", count);
     *STATE.lock() = Some(state);
     GENERATION.fetch_add(1, Ordering::AcqRel);
+    register_acpi("PNP0B00", "0", "cmos-rtc", "CMOS Real-Time Clock");
 }
 pub fn stage(input: DeviceIdentityInput, driver: &'static str) -> Option<Binding> {
     let is_usb = matches!(input.location, BusLocation::Usb { .. });
@@ -300,6 +301,7 @@ pub fn mark_stateless_ready(d: Device, driver: &'static str) {
 }
 
 pub fn rescan() -> usize {
+    let added = pci::rescan_new();
     let devices = pci::DEVICES.lock().clone();
     let rules = builtin_rank_rules();
     let mut guard = STATE.lock();
@@ -316,9 +318,95 @@ pub fn rescan() -> usize {
     let present = state.bus.present_devices().len();
     drop(guard);
     let unbound_count = unbound().lines().count();
-    crate::kprintln!("HKOS_PNP_RESCAN devices={} unbound={}", present, unbound_count);
+    crate::kprintln!("HKOS_PNP_RESCAN devices={} unbound={} new_pci={}", present, unbound_count, added.len());
     notify_change(present as u64, format!("hardware rescan: {} devices", present), None);
     present
+}
+
+pub fn register_acpi(hid: &str, uid: &str, driver: &'static str, label: &str) {
+    let input = DeviceIdentityInput {
+        location: BusLocation::Acpi {
+            hid: String::from(hid),
+            uid: String::from(uid),
+        },
+        parent_id: None,
+        vendor_id: 0,
+        device_id: 0,
+        subsys_vendor_id: 0,
+        subsys_device_id: 0,
+        class: 0,
+        subclass: 0,
+        prog_if: 0,
+        revision: 0,
+        serial: None,
+        capabilities: Vec::new(),
+    };
+    let mut guard = STATE.lock();
+    let Some(state) = guard.as_mut() else { return; };
+    let (id, generation) = state.bus.attach(input);
+    state.setup.on_detect(&id, label);
+    let ok = state.setup.begin_stage_driver(&id, driver, true)
+        && state.setup.begin_verify_io(&id)
+        && state.setup.complete_verify_io(&id, true)
+        && state.bus.bind_driver(&id, generation, driver).is_ok();
+    drop(guard);
+    if ok {
+        crate::kprintln!("HKOS_PNP_READY driver={} generation={} id={}", driver, generation, id);
+        GENERATION.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+pub fn register_storage(
+    controller: &str,
+    channel: u16,
+    lun: u16,
+    serial: Option<&str>,
+    model: &str,
+    driver: &'static str,
+) -> Option<String> {
+    let clean_serial = serial.map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    let input = DeviceIdentityInput {
+        location: BusLocation::Storage {
+            controller_id: String::from(controller),
+            channel,
+            lun,
+        },
+        parent_id: None,
+        vendor_id: 0,
+        device_id: 0,
+        subsys_vendor_id: 0,
+        subsys_device_id: 0,
+        class: 0x01,
+        subclass: 0,
+        prog_if: 0,
+        revision: 0,
+        serial: clean_serial,
+        capabilities: Vec::new(),
+    };
+    let mut guard = STATE.lock();
+    let state = guard.as_mut()?;
+    let (id, generation) = state.bus.attach(input);
+    state.setup.on_detect(&id, model);
+    let ok = state.setup.begin_stage_driver(&id, driver, true)
+        && state.setup.begin_verify_io(&id)
+        && state.setup.complete_verify_io(&id, true)
+        && state.bus.bind_driver(&id, generation, driver).is_ok();
+    drop(guard);
+    if ok {
+        crate::kprintln!("HKOS_PNP_READY driver={} generation={} id={}", driver, generation, id);
+        GENERATION.fetch_add(1, Ordering::AcqRel);
+    }
+    Some(id)
+}
+
+pub fn unregister_storage(instance_id: &str) {
+    let mut guard = STATE.lock();
+    let Some(state) = guard.as_mut() else { return; };
+    let gen = state.bus.detach(instance_id).unwrap_or(0);
+    state.setup.on_unplug(instance_id);
+    drop(guard);
+    crate::kprintln!("HKOS_PNP_REMOVED driver=storage id={}", instance_id);
+    notify_change(gen, format!("storage removed: {}", instance_id), None);
 }
 
 pub fn suspend_all() -> usize {

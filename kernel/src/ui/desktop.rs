@@ -4296,8 +4296,10 @@ extern "C" fn desktop_thread(_: u64) {
         let pnp_g = crate::drivers::pnp::GENERATION.load(Ordering::Relaxed);
         if pnp_g != pnp_gen {
             pnp_gen = pnp_g;
+            super::devices::sync_pnp();
             if d.login.is_none() {
                 for (title, body) in crate::drivers::pnp::take_notifications() {
+                    crate::kprintln!("HKOS_PNP_NOTIFY title={}", title);
                     super::widgets::notify(&title, &body);
                 }
             }

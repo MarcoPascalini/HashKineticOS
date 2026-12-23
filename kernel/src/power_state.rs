@@ -41,6 +41,20 @@ pub fn init() {
         caps.dts, caps.ptm, caps.turbo, caps.hwp, caps.mwait, temp,
         LAST_AML_TEMPS.lock().len(), LAST_BATTERIES.lock().len()
     );
+    if let Some(e) = crate::acpi::fixed_event_layout() {
+        if e.power_button_fixed {
+            crate::drivers::pnp::register_acpi("PNP0C0C", "0", "acpi-power-btn", "ACPI Power Button");
+        }
+        if e.sleep_button_fixed {
+            crate::drivers::pnp::register_acpi("PNP0C0E", "0", "acpi-sleep-btn", "ACPI Sleep Button");
+        }
+    }
+    for (idx, (path, _)) in LAST_AML_TEMPS.lock().clone().iter().enumerate() {
+        crate::drivers::pnp::register_acpi("THERMAL", &format!("{}", idx), "acpi-thermal", path);
+    }
+    for (idx, (path, _)) in LAST_BATTERIES.lock().clone().iter().enumerate() {
+        crate::drivers::pnp::register_acpi("PNP0C0A", &format!("{}", idx), "acpi-battery", path);
+    }
 }
 
 /// Evaluate AML thermal zones and batteries in task context (never IRQ context).
