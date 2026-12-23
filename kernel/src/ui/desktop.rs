@@ -205,6 +205,16 @@ pub(super) fn file_first(selected: usize, len: usize, visible: usize) -> usize {
 }
 struct DisplayPreview { old: (usize,usize), deadline: u64, canvas: Canvas, wallpaper: Vec<u32>, backdrop: Vec<u32> }
 struct DisplayDialog { modes: Vec<(usize,usize)>, selected: usize, preview: Option<DisplayPreview>, error: &'static str }
+#[derive(Clone, PartialEq, Eq)]
+struct DriverProgressOverlay {
+    state: String,
+    device: String,
+    driver: String,
+    file: String,
+    pct: u8,
+    done_at_ms: Option<u64>,
+}
+
 struct Desktop {
     display: Option<DisplayDialog>,
     w: i32, h: i32, wallpaper: Vec<u32>, canvas: Canvas,
@@ -248,6 +258,8 @@ struct Desktop {
     thumbs: hkos_kernel::compositor::ThumbnailPool,
     wallpaper_policy: hkos_kernel::compositor::WallpaperPolicy,
     surfaces: hkos_kernel::compositor::SurfaceRegistry,
+    driver_progress: Option<DriverProgressOverlay>,
+    driver_progress_poll_ms: u64,
 }
 
 /// What a Start menu hit target does.
@@ -347,10 +359,77 @@ impl Desktop {
             explorer_ui: super::explorer_ui::ExplorerHost::new(),
             a11y: super::a11y_ui::A11yHost::new(),
             smart_ui: super::smart_ui::SmartHost::new(),
-            anim_clock, fx_budget, topology, thumbs, wallpaper_policy, surfaces };
+            anim_clock, fx_budget, topology, thumbs, wallpaper_policy, surfaces, driver_progress: None, driver_progress_poll_ms: 0 };
         // The terminal opens at sign-in only in developer mode (Settings); otherwise from Start or the dock.
         if saved.appearance.developer { d.open(Kind::Terminal); }
         d
+    }
+
+    fn poll_driver_progress(&mut self, now: u64) {
+        if self.login.is_some() || now.saturating_sub(self.driver_progress_poll_ms) < 200 {
+            return;
+        }
+        self.driver_progress_poll_ms = now;
+        if let Some(dp) = &self.driver_progress {
+            if matches!(dp.state.as_str(), "done" | "error") {
+                if let Some(t) = dp.done_at_ms {
+                    if now.saturating_sub(t) >= 2500 {
+                        self.driver_progress = None;
+                        self.dirty = true;
+                        return;
+                    }
+                }
+            }
+        }
+        let Ok(bytes) = crate::fs::read_all("/var/lib/hk/driver-progress") else {
+            return;
+        };
+        if bytes.len() > 512 {
+            return;
+        }
+        let Ok(text) = core::str::from_utf8(&bytes) else {
+            return;
+        };
+        let mut lines = text.lines();
+        let (Some(state), Some(device), Some(driver), Some(file), Some(pct_s)) =
+            (lines.next(), lines.next(), lines.next(), lines.next(), lines.next())
+        else {
+            return;
+        };
+        let pct = pct_s.trim().parse::<u8>().unwrap_or(0).min(100);
+        if matches!(state, "done" | "error") {
+            let done_at = self
+                .driver_progress
+                .as_ref()
+                .filter(|d| d.state == state && d.driver == driver && d.file == file)
+                .and_then(|d| d.done_at_ms)
+                .or(Some(now));
+            let next = DriverProgressOverlay {
+                state: String::from(state),
+                device: String::from(device),
+                driver: String::from(driver),
+                file: String::from(file),
+                pct: if state == "done" { 100 } else { pct },
+                done_at_ms: done_at,
+            };
+            if self.driver_progress.as_ref() != Some(&next) {
+                self.driver_progress = Some(next);
+                self.dirty = true;
+            }
+        } else if matches!(state, "downloading" | "verifying" | "installing") {
+            let next = DriverProgressOverlay {
+                state: String::from(state),
+                device: String::from(device),
+                driver: String::from(driver),
+                file: String::from(file),
+                pct,
+                done_at_ms: None,
+            };
+            if self.driver_progress.as_ref() != Some(&next) {
+                self.driver_progress = Some(next);
+                self.dirty = true;
+            }
+        }
     }
 
     fn open(&mut self, kind: Kind) {
@@ -2790,6 +2869,25 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         c.reset_clip();
         let ap = *APPEARANCE.lock();
         let (_, pal) = active_theme();
+        if let Some(dp) = &self.driver_progress {
+            let bw = 340.min(w - 32);
+            let bh = 104;
+            let bx = (w - bw - 18).max(16);
+            let by = (h - TASKBAR_H - bh - 18).max(16);
+            kit::themed_card(c, pal, bx, by, bw, bh, 14, ap.alpha().max(210), (ap.blur as usize).max(6), false);
+            let title = if dp.state == "done" { "Driver installed" } else { "Installing driver" };
+            tx::draw_fit(c, bx + 14, by + 12, title, Face::Semibold, 14, pal.text, bw - 28);
+            let sub = format!("{} ({})", dp.driver, dp.device);
+            tx::draw_fit(c, bx + 14, by + 34, &sub, Face::Regular, 12, pal.text, bw - 28);
+            let file_line = format!("File: {}  ({}%)", dp.file, dp.pct);
+            tx::draw_fit(c, bx + 14, by + 54, &file_line, Face::Regular, 12, pal.text, bw - 28);
+            let bar_w = (bw - 28).max(16);
+            c.fill_rounded(bx + 14, by + 78, bar_w, 10, [5; 4], pal.control_bg(), 220);
+            let fill_w = (bar_w * dp.pct as i32 / 100).max(if dp.pct > 0 { 8 } else { 0 });
+            if fill_w > 0 {
+                c.fill_rounded(bx + 14, by + 78, fill_w, 10, [5; 4], pal.accent, 255);
+            }
+        }
         {
             let (x, y, ww, hh) = dock_r;
             kit::themed_card(c, pal, x, y, ww, hh, if dock { 24 } else { 22 }, ap.alpha().max(150), (ap.blur as usize).max(4), !dock);
@@ -4283,7 +4381,7 @@ extern "C" fn desktop_thread(_: u64) {
                 None => break
             }
         }
-        if d.login.is_none() { d.sync_win32(); d.sync_wayland(); d.sync_x11(); d.poll_transfers(); d.poll_extractions();
+        if d.login.is_none() { d.sync_win32(); d.sync_wayland(); d.sync_x11(); d.poll_transfers(); d.poll_extractions(); d.poll_driver_progress(crate::time::uptime_ms());
             if d.windows.iter().any(|w| w.title == "File transfers (live)") {
                 let summary = transfer_summary(session_uid());
                 for w in &mut d.windows { if w.title == "File transfers (live)" {

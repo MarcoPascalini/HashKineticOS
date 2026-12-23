@@ -111,8 +111,15 @@ pub fn parse_catalog<'a>(data: &'a [u8], key: &[u8; 32]) -> Result<Catalog<'a>> 
             hash: pkg::key(hash)?,
         });
     }
-    entries.sort_unstable_by_key(|e| e.hardware);
-    if entries.windows(2).any(|p| p[0].hardware == p[1].hardware) {
+    entries.sort_unstable_by(|a, b| {
+        a.hardware
+            .cmp(b.hardware)
+            .then_with(|| b.name.ends_with(".ko").cmp(&a.name.ends_with(".ko")))
+    });
+    if entries.windows(2).any(|p| {
+        p[0].hardware == p[1].hardware
+            && p[0].name.ends_with(".ko") == p[1].name.ends_with(".ko")
+    }) {
         return Err("ambiguous device selection");
     }
     Ok(Catalog {
@@ -143,20 +150,62 @@ pub fn validate_freshness(
     }
     Ok(())
 }
+pub fn hardware_category(hardware: &str) -> &'static str {
+    let mut ids = hardware.split(':');
+    let Some(bus) = ids.next() else { return "Other" };
+    let (_ven, _dev, cls) = (ids.next(), ids.next(), ids.next().unwrap_or(""));
+    if cls.len() < 4 {
+        return "Other";
+    }
+    let class = &cls[..2];
+    let sub = &cls[2..4];
+    match (bus, class, sub) {
+        ("pci", "01", _) | ("usb", "08", _) => "Storage",
+        ("pci", "02", _) | ("usb", "02", _) | ("usb", "e0", _) => "Network",
+        ("pci", "03", _) => "Display/GPU",
+        ("pci", "04", "01") | ("pci", "04", "03") | ("usb", "01", _) => "Audio",
+        ("pci", "0c", "03") | ("usb", "03", _) | ("usb", "09", _) | ("usb", "00", _) => "USB/HID",
+        ("pci", "0c", "05") | ("pci", "05", _) | ("pci", "06", _) | ("pci", "08", _) | ("pci", "0b", _) => "Chipset/SMBus",
+        _ => "Other",
+    }
+}
+
+fn lookup_exact<'a>(entries: &'a [Entry<'a>], key: &str, linux_only: bool) -> Option<&'a Entry<'a>> {
+    let start = entries.partition_point(|e| e.hardware < key);
+    let mut fallback = None;
+    for e in &entries[start..] {
+        if e.hardware != key {
+            break;
+        }
+        if e.name.ends_with(".ko") {
+            return Some(e);
+        }
+        if !linux_only && fallback.is_none() {
+            fallback = Some(e);
+        }
+    }
+    fallback
+}
+
 pub fn lookup<'a>(
     entries: &'a [Entry<'a>],
     base_key: &str,
     subsys_key: Option<&str>,
 ) -> Option<&'a Entry<'a>> {
     if let Some(sub) = subsys_key {
-        if let Ok(pos) = entries.binary_search_by_key(&sub, |e| e.hardware) {
-            return Some(&entries[pos]);
+        if let Some(e) = lookup_exact(entries, sub, true) {
+            return Some(e);
         }
     }
-    entries
-        .binary_search_by_key(&base_key, |e| e.hardware)
-        .ok()
-        .map(|pos| &entries[pos])
+    if let Some(e) = lookup_exact(entries, base_key, true) {
+        return Some(e);
+    }
+    if let Some(sub) = subsys_key {
+        if let Some(e) = lookup_exact(entries, sub, false) {
+            return Some(e);
+        }
+    }
+    lookup_exact(entries, base_key, false)
 }
 #[cfg(test)]
 mod tests {
@@ -222,5 +271,31 @@ mod tests {
                 .name,
             "r8169.ko"
         );
+    }
+
+    #[test]
+    fn linux_first_and_multi_category() {
+        let k = SigningKey::from_bytes(&[23; 32]);
+        let pk = k.verifying_key().to_bytes();
+        let h1 = "11".repeat(32);
+        let h2 = "22".repeat(32);
+        let h3 = "33".repeat(32);
+        let body = alloc::format!(
+            "HKCAT2 x86_64 1 0\n\
+             pci:8086:2930:0c05 smbwin.sys smbwin.hkd {h1} free\n\
+             pci:8086:2930:0c05 smblin.ko smblin.hkd {h2} free\n\
+             pci:10de:1234:0300 nvwin.sys nvwin.hkd {h3} free\n"
+        );
+        let mut blob = body.into_bytes();
+        blob.extend_from_slice(&k.sign(&blob).to_bytes());
+        let cat = parse_catalog(&blob, &pk).unwrap();
+        assert_eq!(lookup(&cat.entries, "pci:8086:2930:0c05", None).unwrap().name, "smblin.ko");
+        assert_eq!(lookup(&cat.entries, "pci:10de:1234:0300", None).unwrap().name, "nvwin.sys");
+        assert_eq!(hardware_category("pci:8086:2922:0106"), "Storage");
+        assert_eq!(hardware_category("pci:10ec:8168:0200"), "Network");
+        assert_eq!(hardware_category("pci:10de:1234:0300"), "Display/GPU");
+        assert_eq!(hardware_category("pci:8086:2668:0403"), "Audio");
+        assert_eq!(hardware_category("usb:046d:c077:0301"), "USB/HID");
+        assert_eq!(hardware_category("pci:8086:2930:0c05"), "Chipset/SMBus");
     }
 }
