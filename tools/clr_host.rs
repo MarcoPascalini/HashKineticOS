@@ -2,6 +2,8 @@
 extern crate alloc;
 #[path = "../kernel/src/pure/clr_runtime.rs"]
 mod clr_runtime;
+#[path = "../kernel/src/clr_pe.rs"]
+mod clr_pe;
 use clr_runtime::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -15,6 +17,7 @@ fn program(main: Vec<u8>, worker: Vec<u8>) -> CilAssembly {
                 arg_count: 0,
                 local_count: 2,
                 code,
+                eh_clauses: Vec::new(),
             },
         );
     }
@@ -132,5 +135,29 @@ fn ordinary_leave_is_not_a_branch() {
     assert_eq!(
         CilInterpreter::new(&mut pal, &a).execute_method(1, &[]),
         Err(CilError::InvalidOpcode(0xde))
+    );
+}
+
+#[test]
+fn keepass_help_runs_on_host() {
+    let path = r"d:\Proiecte-AI\MadOS\build\real-app-fixtures\windows\keepass\KeePass.exe";
+    let bytes = std::fs::read(path).expect("KeePass.exe fixture must exist");
+    let loaded = clr_pe::parse_pe_clr_raw(&bytes).expect("parse KeePass.exe CLR");
+    let mut pal = CoreClrPal::new();
+    let mut vm = CilInterpreter::new(&mut pal, &loaded.asm);
+    let args = CilValue::Arguments(alloc::sync::Arc::from(vec![String::from("--help")]));
+    let res = vm.execute_method(loaded.entry_token, &[args]);
+    if let Err(CilError::UnknownMethodToken(tok)) = res {
+        for ((t, name), _) in &loaded.asm.public_methods {
+            if *t == tok {
+                panic!("UnknownMethodToken(0x{tok:08X}) = {name}");
+            }
+        }
+    }
+    assert!(
+        res.is_ok(),
+        "KeePass.exe --help failed: {:?} at {:?}",
+        res,
+        vm.last_fault.map(|(m, pc, op)| format!("method=0x{m:08X} pc=0x{pc:X} op=0x{op:02X}"))
     );
 }
