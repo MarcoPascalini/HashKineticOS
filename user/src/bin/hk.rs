@@ -1095,13 +1095,19 @@ fn write_driver_progress(state: &str, device: &str, driver: &str, file: &str, pc
 // Network transfers never hold the package lock. The signature, digest,
 // current device generation and existing selection are checked before publication.
 fn repo_get(base:&str,file:&str,max:usize)->Result<Vec<u8>,String>{
+ repo_get_with_progress(base, file, max, |_, _| {})
+}
+fn repo_get_with_progress(base:&str,file:&str,max:usize,mut on_progress:impl FnMut(u64,Option<u64>))->Result<Vec<u8>,String>{
  let path=format!("{}/{}",base.trim_end_matches('/'),file);
  if base.starts_with("https://") {
    let mut last=String::new();
    let mut partial=Vec::new();
    for attempt in 0..3{
     let off=(!partial.is_empty()).then_some(partial.len() as u64);
-    match tls::get_range(&path,off,max,30_000,Family::Any,|_,_|{}){
+    let base_done = partial.len() as u64;
+    match tls::get_range(&path,off,max,30_000,Family::Any,|done,total|{
+     on_progress(base_done.saturating_add(done as u64), total.map(|t| base_done.saturating_add(t as u64)));
+    }){
      Ok(r) if r.status==200=>return Ok(r.body),
      Ok(r) if r.status==206 && off.is_some()=>{
       if partial.len().saturating_add(r.body.len())>max{return Err("driver download exceeds limit".into())}
@@ -1171,7 +1177,16 @@ fn auto_scan(base:&str,inventory:&str,quiet:bool)->Result<(),String>{
       Err(-2)=>{},Err(e)=>return Err(format!("store lookup {}",errname(e)))
      }
      write_driver_progress("downloading", id, entry.name, entry.file, 25);
-     let data=repo_get(base,entry.file,pkg::LIMIT)?;
+     let mut last_pct = 25u8;
+     let data=repo_get_with_progress(base,entry.file,pkg::LIMIT,|done,total|{
+      if let Some(tot) = total.filter(|&t| t > 0) {
+       let p = 25 + ((done.min(tot) * 35) / tot) as u8;
+       if p > last_pct {
+        last_pct = p;
+        write_driver_progress("downloading", id, entry.name, entry.file, p);
+       }
+      }
+     })?;
      write_driver_progress("verifying", id, entry.name, entry.file, 65);
      let pkg_info=pkg::verify(&data,&key)?;
      if sha256(&data)!=entry.hash || pkg_info.name!=entry.name{return Err("driver catalog mismatch".into())}

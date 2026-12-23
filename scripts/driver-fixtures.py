@@ -26,7 +26,15 @@ rev_blob=rev_data+key.sign(rev_data)
 (p/'revoked.hkd').write_bytes(rev_blob)
 import hashlib, time
 rows=[f"HKCAT2 x86_64 2 {int(time.time()) + 86400}", f"revoke {hashlib.sha256(rev_blob).hexdigest()}"]
-for hw,name,image,file in [('pci:8086:2930:0c05','smbtest.ko','sample.ko','smb.hkd'),('pci:8086:2930:0c05','smbwin.sys','sample.sys','smbwin.hkd'),('pci:8086:2668:0403','bound.sys','sample.sys','bound.hkd')]:
+for hw,name,image,file in [
+ ('pci:8086:2930:0c05','smbtest.ko','sample.ko','smb.hkd'),
+ ('pci:8086:2930:0c05','smbwin.sys','sample.sys','smbwin.hkd'),
+ ('pci:8086:2668:0403','bound.sys','sample.sys','bound.hkd'),
+ ('pci:8086:2922:0106','ahcilin.ko','sample.ko','ahcilin.hkd'),
+ ('pci:10ec:8168:0200','r8169.ko','sample.ko','r8169.hkd'),
+ ('pci:10de:1234:0300','nvwin.sys','sample.sys','nvwin.hkd'),
+ ('usb:046d:c077:0301','usbhid.ko','sample.ko','usbhid.hkd'),
+]:
  data=f'HKDRV1 {name} 1\n'.encode()+(p/image).read_bytes()
  blob=data+key.sign(data)
  (p/file).write_bytes(blob)

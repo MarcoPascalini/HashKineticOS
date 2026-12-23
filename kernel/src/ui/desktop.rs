@@ -371,7 +371,7 @@ impl Desktop {
         }
         self.driver_progress_poll_ms = now;
         if let Some(dp) = &self.driver_progress {
-            if dp.state == "done" {
+            if matches!(dp.state.as_str(), "done" | "error") {
                 if let Some(t) = dp.done_at_ms {
                     if now.saturating_sub(t) >= 2500 {
                         self.driver_progress = None;
@@ -397,11 +397,11 @@ impl Desktop {
             return;
         };
         let pct = pct_s.trim().parse::<u8>().unwrap_or(0).min(100);
-        if state == "done" {
+        if matches!(state, "done" | "error") {
             let done_at = self
                 .driver_progress
                 .as_ref()
-                .filter(|d| d.state == "done" && d.driver == driver && d.file == file)
+                .filter(|d| d.state == state && d.driver == driver && d.file == file)
                 .and_then(|d| d.done_at_ms)
                 .or(Some(now));
             let next = DriverProgressOverlay {
@@ -409,7 +409,7 @@ impl Desktop {
                 device: String::from(device),
                 driver: String::from(driver),
                 file: String::from(file),
-                pct: 100,
+                pct: if state == "done" { 100 } else { pct },
                 done_at_ms: done_at,
             };
             if self.driver_progress.as_ref() != Some(&next) {
