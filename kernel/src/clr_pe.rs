@@ -656,25 +656,27 @@ where
                 | ("System", "StringComparer", "get_CurrentCultureIgnoreCase") => {
                     Some(IntrinsicMethod::NoopRetNull(0))
                 }
-                ("System.Windows.Forms", "MessageBox", "Show") => {
+                ("System.Windows.Forms" | "System.Windows", "MessageBox", "Show") => {
                     Some(IntrinsicMethod::MessageBox(sig.get(1).copied().unwrap_or(1)))
                 }
                 ("System.Windows.Forms", "Form", ".ctor") => {
                     Some(IntrinsicMethod::Desktop(DesktopOp::Form))
                 }
-                ("System.Windows.Forms", "TextBox", ".ctor") => {
+                ("System.Windows.Forms" | "System.Windows.Controls", "TextBox", ".ctor") => {
                     Some(IntrinsicMethod::Desktop(DesktopOp::TextBox))
                 }
                 ("System.Windows.Forms", "Control", "get_Controls") => {
                     Some(IntrinsicMethod::Desktop(DesktopOp::Controls))
                 }
-                ("System.Windows.Forms", "Control", "set_Text") => {
+                ("System.Windows.Forms", "Control" | "Form" | "TextBox" | "TextBoxBase", "set_Text")
+                | ("System.Windows.Controls", "TextBox", "set_Text") => {
                     Some(IntrinsicMethod::Desktop(DesktopOp::SetText))
                 }
-                ("System.Windows.Forms", "Control", "get_Text") => {
+                ("System.Windows.Forms", "Control" | "Form" | "TextBox" | "TextBoxBase", "get_Text")
+                | ("System.Windows.Controls", "TextBox", "get_Text") => {
                     Some(IntrinsicMethod::Desktop(DesktopOp::GetText))
                 }
-                ("System.Windows.Forms.Control", "ControlCollection", "Add") => {
+                ("" | "System.Windows.Forms" | "System.Windows.Forms.Control", "ControlCollection", "Add") => {
                     Some(IntrinsicMethod::Desktop(DesktopOp::Attach))
                 }
                 ("System.Windows.Forms", "Application", "Run") => {
@@ -686,7 +688,11 @@ where
                 ("System.Windows", "Window", "set_Title") => {
                     Some(IntrinsicMethod::Desktop(DesktopOp::SetText))
                 }
-                ("System.Windows", "Window", "set_Content") => {
+                ("System.Windows", "Window", "get_Title") => {
+                    Some(IntrinsicMethod::Desktop(DesktopOp::GetText))
+                }
+                ("System.Windows", "Window", "set_Content")
+                | ("System.Windows.Controls", "ContentControl", "set_Content") => {
                     Some(IntrinsicMethod::Desktop(DesktopOp::Attach))
                 }
                 ("System.Windows", "Application", ".ctor") => {

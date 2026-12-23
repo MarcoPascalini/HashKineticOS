@@ -340,7 +340,7 @@ $logPath = Join-Path $script:Root 'build\real-apps.log'
 if (!(Test-Path -LiteralPath $logPath)) {
     throw "Serial log not found: $logPath"
 }
-$logText = Get-Content -Raw -LiteralPath $logPath
+$logText = (Get-Content -Raw -LiteralPath $logPath) -replace "`r", ""
 if ($Runtime) {
     if ($bootErr) {throw $bootErr}
     foreach ($fixture in 'classic','modern') {
