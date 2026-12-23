@@ -44,11 +44,11 @@ opt-level = 1
 debug = "line-directives-only"
 [profile.release]
 panic = "abort"
-debug = 1
+debug = "line-directives-only"
 
 # Keep third-party/reference dependency debug sections out of the boot ELF;
 # the UEFI loader accepts at most 64 MiB, while kernel symbols remain intact.
 [profile.dev.package."*"]
 debug = false
-[profile.release.package.hkos-ext4]
+[profile.release.package."*"]
 debug = false
