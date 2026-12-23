@@ -32,40 +32,82 @@ New-Item -ItemType Directory -Force -Path $ScreenshotDir | Out-Null
 $work = Join-Path $env:TEMP 'hkos-linux-gui-work'
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 
-# Stage a clean FAT32 disk with extracted Debian rootfs (x11-apps, galculator, featherpad + libs)
+# Stage a clean FAT32 disk with extracted Debian ELF binaries + .so libraries (x11-apps, galculator, featherpad)
 $disk = Join-Path $work 'linux-gui-disk.img'
 $pyFile = Join-Path $work 'make_debian_disk.py'
 
 $py = @'
-import os, sys, struct, subprocess, shutil, tempfile
+import os, sys, struct, io, tarfile, lzma, gzip
 
 fixtures_dir = sys.argv[1]
 out_img = sys.argv[2]
 
-# Create a 256 MiB FAT32 disk image with a single Debian rootfs tar or key binaries
-# For fast QEMU staging, we pack a minimal /mnt/disk1p1/DEBIAN.TAR or individual files
-root_stage = tempfile.mkdtemp(prefix='hkos-deb-')
-try:
-    debs = [f for f in os.listdir(fixtures_dir) if f.endswith('.deb') and not f.startswith('openoffice')]
-    # Use python tarfile/ar or 7z if available; otherwise stage .deb list
-    print(f"Found {len(debs)} .deb packages in {fixtures_dir}")
-finally:
-    shutil.rmtree(root_stage, ignore_errors=True)
+def extract_deb_data(deb_path, out_tar_files):
+    with open(deb_path, 'rb') as f:
+        magic = f.read(8)
+        if magic != b'!<arch>\n':
+            return
+        while True:
+            hdr = f.read(60)
+            if len(hdr) < 60:
+                break
+            name = hdr[:16].decode('ascii', errors='ignore').strip().rstrip('/')
+            size = int(hdr[48:58].decode('ascii', errors='ignore').strip())
+            data = f.read(size)
+            if size % 2 == 1:
+                f.read(1)
+            if name.startswith('data.tar'):
+                bio = io.BytesIO(data)
+                if name.endswith('.xz'):
+                    raw = lzma.decompress(data)
+                    tf = tarfile.open(fileobj=io.BytesIO(raw), mode='r:')
+                elif name.endswith('.gz'):
+                    tf = tarfile.open(fileobj=bio, mode='r:gz')
+                else:
+                    continue
+                for m in tf.getmembers():
+                    if m.isfile() and (m.name.startswith('./usr/bin/') or m.name.startswith('./lib/') or m.name.startswith('./usr/lib/')):
+                        if any(k in m.name for k in ['xeyes', 'xcalc', 'galculator', 'featherpad', '.so']):
+                            out_tar_files[m.name.lstrip('./')] = tf.extractfile(m).read()
+                tf.close()
+                break
 
-# Build 64 MiB FAT32 disk with a test script and .deb samples
+extracted = {}
+for fn in sorted(os.listdir(fixtures_dir)):
+    if fn.endswith('.deb') and not fn.startswith('openoffice'):
+        if any(fn.startswith(p) for p in ['x11-apps_', 'galculator_', 'featherpad_', 'libc6_', 'libx11-6_', 'libxcb', 'libqt5', 'libgtk-3-0_']):
+            try:
+                extract_deb_data(os.path.join(fixtures_dir, fn), extracted)
+            except Exception as e:
+                print(f"warn: {fn}: {e}")
+
+# Pack extracted ELF binaries + .so libs into DEBIAN.TAR
+tar_buf = io.BytesIO()
+with tarfile.open(fileobj=tar_buf, mode='w') as tf:
+    for rel_path, content in extracted.items():
+        ti = tarfile.TarInfo(name=rel_path)
+        ti.size = len(content)
+        ti.mode = 0o755 if '/bin/' in rel_path else 0o644
+        tf.addfile(ti, io.BytesIO(content))
+deb_tar_bytes = tar_buf.getvalue()
+print(f"Extracted {len(extracted)} Debian ELF/.so files ({len(deb_tar_bytes)} bytes) into DEBIAN.TAR")
+
+# Build 256 MiB FAT32 disk image with DEBIAN.TAR
 part_start = 2048
-total_sectors = 64 * 1024 * 2
+total_sectors = 256 * 1024 * 2
 part_sectors = total_sectors - part_start
 reserved = 32
 num_fats = 2
-fat_sectors = 1024
+fat_sectors = 4096
 data_start = reserved + num_fats * fat_sectors
+spc = 8
+cluster_bytes = spc * 512
 img = bytearray(total_sectors * 512)
 struct.pack_into('<BBBBBBBBII', img, 446, 0x00, 0x20, 0x21, 0x00, 0x0C, 0xFE, 0xFF, 0xFF, part_start, part_sectors)
 img[510:512] = b'\x55\xAA'
 vbr = part_start * 512
 img[vbr:vbr+11] = b'\xEB\x58\x90MSDOS5.0'
-struct.pack_into('<HBHBHHBHHHII', img, vbr + 11, 512, 1, reserved, num_fats, 0, 0, 0xF8, 0, 63, 255, part_start, part_sectors)
+struct.pack_into('<HBHBHHBHHHII', img, vbr + 11, 512, spc, reserved, num_fats, 0, 0, 0xF8, 0, 63, 255, part_start, part_sectors)
 struct.pack_into('<IHHIHH', img, vbr + 36, fat_sectors, 0, 0, 2, 1, 6)
 img[vbr + 64] = 0x80
 img[vbr + 66] = 0x29
@@ -81,6 +123,22 @@ def set_fat(c, v):
 set_fat(0, 0x0FFFFFF8)
 set_fat(1, 0x0FFFFFFF)
 set_fat(2, 0x0FFFFFFF)
+
+clusters_needed = max(1, (len(deb_tar_bytes) + cluster_bytes - 1) // cluster_bytes)
+first_cluster = 3
+for c in range(clusters_needed):
+    cur = first_cluster + c
+    set_fat(cur, 0x0FFFFFFF if c + 1 == clusters_needed else cur + 1)
+    cl_off = (part_start + data_start + (cur - 2) * spc) * 512
+    chunk = deb_tar_bytes[c * cluster_bytes : (c + 1) * cluster_bytes]
+    img[cl_off:cl_off + len(chunk)] = chunk
+
+root_off = (part_start + data_start) * 512
+img[root_off:root_off + 11] = b'DEBIAN  TAR'
+img[root_off + 11] = 0x20
+struct.pack_into('<HH', img, root_off + 20, (first_cluster >> 16) & 0xFFFF, 0)
+struct.pack_into('<HH', img, root_off + 26, first_cluster & 0xFFFF, 0)
+struct.pack_into('<I', img, root_off + 28, len(deb_tar_bytes))
 
 with open(out_img, 'wb') as f:
     f.write(img)
