@@ -249,6 +249,7 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("kernel32", "FlushConsoleInputBuffer"),
     ("kernel32", "FlushFileBuffers"),
     ("kernel32", "FlushInstructionCache"),
+    ("kernel32", "FlushProcessWriteBuffers"),
     ("kernel32", "FormatMessageA"),
     ("kernel32", "FormatMessageW"),
     ("kernel32", "FreeConsole"),

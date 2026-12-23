@@ -6552,6 +6552,10 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             put32(p, a[0] + 48, a[1] as u32)?;
             Ok(1)
         }
+        "FlushProcessWriteBuffers" => {
+            core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+            Ok(0)
+        }
         "GetCurrentProcessorNumber" => Ok(crate::arch::percpu::index() as u64),
         "GetCurrentProcessorNumberEx" => {
             // PROCESSOR_NUMBER: WORD Group, BYTE Number, BYTE Reserved.
