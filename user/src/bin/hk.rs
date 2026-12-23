@@ -1085,6 +1085,13 @@ fn publish_driver(action:&str,name:&str,incoming:&[u8],key:&[u8;32],quiet:bool)-
  if !quiet {println!("HKOS_DRIVER_STAGED {} version={} bytes={} rollback={} active=no",name,selected.version,selected.image.len(),store.rolled);}
  Ok(())
 }
+const DRIVER_PROGRESS: &str = "/var/lib/hk/driver-progress";
+
+fn write_driver_progress(state: &str, device: &str, driver: &str, file: &str, pct: u8) {
+ let body = format!("{}\n{}\n{}\n{}\n{}\n", state, device, driver, file, pct.min(100));
+ let _ = write_all(DRIVER_PROGRESS, body.as_bytes());
+}
+
 // Network transfers never hold the package lock. The signature, digest,
 // current device generation and existing selection are checked before publication.
 fn repo_get(base:&str,file:&str,max:usize)->Result<Vec<u8>,String>{
@@ -1163,16 +1170,20 @@ fn auto_scan(base:&str,inventory:&str,quiet:bool)->Result<(),String>{
        return Ok(())},
       Err(-2)=>{},Err(e)=>return Err(format!("store lookup {}",errname(e)))
      }
+     write_driver_progress("downloading", id, entry.name, entry.file, 25);
      let data=repo_get(base,entry.file,pkg::LIMIT)?;
+     write_driver_progress("verifying", id, entry.name, entry.file, 65);
      let pkg_info=pkg::verify(&data,&key)?;
      if sha256(&data)!=entry.hash || pkg_info.name!=entry.name{return Err("driver catalog mismatch".into())}
      if drv_state.is_revoked(&sha256(&data)){return Err("driver package is revoked".into())}
      if drv_state.is_quarantined(pkg_info.name,pkg_info.version){return Err("driver version is quarantined".into())}
+     write_driver_progress("installing", id, entry.name, entry.file, 85);
      locked(||{
        if !matches!(stat(&path),Err(-2)){return Err("driver selection changed".into())}
        if !driver_inventory()?.lines().any(|v|v==row){return Err("device changed".into())}
        publish_driver("install",entry.name,&data,&key,quiet)
      })?;
+     write_driver_progress("done", id, entry.name, entry.file, 100);
      let message=format!("HKOS_DRIVER_AUTO {} {} staged active=no",id,entry.name);
      if quiet{log(&message)}else{println!("{}",message)}
      Ok(())
