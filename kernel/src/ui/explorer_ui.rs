@@ -63,6 +63,44 @@ fn bmp_thumbnail(b: &[u8]) -> Option<(usize, usize, Vec<u32>)> {
     Some((tw, th, pixels))
 }
 
+fn scale_argb_thumbnail(w: usize, h: usize, src: &[u32]) -> Option<(usize, usize, Vec<u32>)> {
+    if w == 0 || h == 0 || src.len() != w.checked_mul(h)? {
+        return None;
+    }
+    let scale = w.max(h).max(192);
+    let (tw, th) = ((w * 192 / scale).max(1), (h * 192 / scale).max(1));
+    let mut pixels = Vec::with_capacity(tw * th);
+    for y in 0..th {
+        let sy = y * h / th;
+        for x in 0..tw {
+            let sx = x * w / tw;
+            pixels.push(src[sy * w + sx] & 0x00FF_FFFF);
+        }
+    }
+    Some((tw, th, pixels))
+}
+
+fn image_thumbnail(b: &[u8]) -> Option<(&'static str, usize, usize, Vec<u32>)> {
+    if let Some((w, h, px)) = bmp_thumbnail(b) {
+        return Some(("Bitmap", w, h, px));
+    }
+    if b.len() >= 8 && &b[..8] == b"\x89PNG\r\n\x1a\n" {
+        if let Some((w, h, px)) = hkos_kernel::png::decode(b) {
+            if let Some((tw, th, scaled)) = scale_argb_thumbnail(w, h, &px) {
+                return Some(("PNG", tw, th, scaled));
+            }
+        }
+    }
+    if b.len() >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF {
+        if let Some((w, h, px)) = hkos_kernel::jpeg::decode(b) {
+            if let Some((tw, th, scaled)) = scale_argb_thumbnail(w, h, &px) {
+                return Some(("JPEG", tw, th, scaled));
+            }
+        }
+    }
+    None
+}
+
 fn file_icon(name: &str) -> IconId {
     let ext = name.rsplit_once('.').map_or("",|(_,e)|e);
     let is = |kinds: &[&str]| kinds.iter().any(|e|ext.eq_ignore_ascii_case(e));
@@ -264,14 +302,19 @@ impl ExplorerHost {
         let uid = super::desktop::session_uid();
         match crate::fs::open_as(full_path,0,uid,uid).and_then(|f| {
             let len = f.node.size();
-            let cap = if self.preview_title.to_ascii_lowercase().ends_with(".bmp") && len <= 8<<20 { len } else { 4096 };
+            let lower = self.preview_title.to_ascii_lowercase();
+            let is_img = lower.ends_with(".bmp") || lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg");
+            let cap = if is_img && len <= (8 << 20) { len } else { 4096 };
             f.read(cap).map(|data|(len,data))
         }) {
             Ok((len,bytes)) => {
-                if let Some((w,h,pixels)) = bmp_thumbnail(&bytes) {
-                    crate::kprintln!("HKOS_BMP_PREVIEW {}x{} bytes={}",w,h,len);
+                if let Some((fmt, w, h, pixels)) = image_thumbnail(&bytes) {
+                    crate::kprintln!("HKOS_IMAGE_PREVIEW fmt={} {}x{} bytes={}", fmt, w, h, len);
+                    if fmt == "Bitmap" {
+                        crate::kprintln!("HKOS_BMP_PREVIEW {}x{} bytes={}",w,h,len);
+                    }
                     self.thumbnail = Some((w,h,pixels));
-                    self.preview_body = format!("Bitmap | {} bytes",len);
+                    self.preview_body = format!("{} | {} bytes", fmt, len);
                     return;
                 }
                 let head = &bytes[..bytes.len().min(320)];

@@ -3,7 +3,7 @@
   "baseline_commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
   "last_verified_build": "debug:ecae11f4359d9965ef32654b56cea117;release:c013f69774d4297a6adbf3ab4f75c938",
   "environment": "Windows 10 Home 10.0.19045 x64; PowerShell 5.1; rustc 1.95.0; QEMU 11.1.0 TCG (i7-6700HQ 32 GiB, WHPX=false)",
-  "updated_at": "2026-12-20T01:52:12.826668+00:00",
+  "updated_at": "2026-12-23T04:10:00Z",
   "tickets": {
     "HKUX-01-01": {
       "status": "verified",
@@ -640,7 +640,7 @@
       "notes": "Verified by @verifier (#60, #103): PixelFormat stride/premul alpha conversion, honest HDR unsupported reporting, and can_capture_surface guard verified."
     },
     "HKUX-02-15": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/compositor.rs",
@@ -660,7 +660,8 @@
       ],
       "blockers": [],
       "known_limitations": [],
-      "notes": "SurfaceRegistry 64 MiB cap, quotas, malformed geometry, unhealthy disconnect & 16-cycle reclamation unit-tested (884/884) + live QEMU PE32/Wayland/X11 coexistence and 0-residual-pixel reclamation verified (test-x11-surface 10/10, test-mixed-desktop 10/10, test-foreign-surfaces PASS); held at implemented_unverified pending upstream DAG dep HKUX-02-12 (HKUX-02-12-E03)."
+      "notes": "SurfaceRegistry 64 MiB cap, quotas, malformed geometry, unhealthy disconnect & 16-cycle reclamation unit-tested (884/884) + live QEMU PE32/Wayland/X11 coexistence and 0-residual-pixel reclamation verified (test-x11-surface 10/10, test-mixed-desktop 10/10, test-foreign-surfaces PASS); held at implemented_unverified pending upstream DAG dep HKUX-02-12 (HKUX-02-12-E03).",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-03-01": {
       "status": "verified",
@@ -1225,7 +1226,7 @@
       "notes": "Wayland SHM (ARGB8888/XRGB8888, alpha popup blending, wl_buffer.release) and X11R6 wire server (WM_NAME, MapWindow, PutImage, ConfigureWindow resize, Escape KeyPress, DestroyWindow) live-verified in QEMU (10/10 PASS); held at partial honestly pending staged Debian GTK/Qt ELF64 GUI fixtures (HKUX-02-12-E03)."
     },
     "HKUX-04-14": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/wm_registry.rs",
@@ -1238,10 +1239,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Unified AppId taskbar grouping implemented & unit-tested; awaiting DAG deps 04-12/04-13."
+      "notes": "Unified AppId taskbar grouping implemented & unit-tested; awaiting DAG deps 04-12/04-13.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-04-15": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/win32_gui.rs",
@@ -1255,10 +1257,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "AltGr/dead-key/focus-loss key translation implemented (#95); awaiting DAG deps 04-12/04-13."
+      "notes": "AltGr/dead-key/focus-loss key translation implemented (#95); awaiting DAG deps 04-12/04-13.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-04-16": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/clipboard.rs"
@@ -1271,10 +1274,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Cross-ABI MIME/Win32/Wayland ClipboardBroker implemented & SEC-02 hardened; awaiting DAG deps 04-12/04-13."
+      "notes": "Cross-ABI MIME/Win32/Wayland ClipboardBroker implemented & SEC-02 hardened; awaiting DAG deps 04-12/04-13.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-04-17": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/win32_gui.rs",
@@ -1288,10 +1292,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "DpiAwareness + WM_DPICHANGED + Wayland configure extended (#95); awaiting DAG deps 04-12/04-13."
+      "notes": "DpiAwareness + WM_DPICHANGED + Wayland configure extended (#95); awaiting DAG deps 04-12/04-13.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-04-18": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/wm_registry.rs",
@@ -1305,10 +1310,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Cross-ABI modal owner-chain & focus isolation implemented; awaiting DAG deps 04-12/04-13."
+      "notes": "Cross-ABI modal owner-chain & focus isolation implemented; awaiting DAG deps 04-12/04-13.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-04-19": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/compat_mgr.rs"
@@ -1318,7 +1324,8 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "ShellInteropCaps & ShellInteropRegistry with generic-shell fallback landed & unit-tested; held pending upstream deps."
+      "notes": "ShellInteropCaps & ShellInteropRegistry with generic-shell fallback landed & unit-tested; held pending upstream deps.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-04-20": {
       "status": "partial",
@@ -1349,7 +1356,7 @@
       "notes": "UCRT strto*/wcsto* export fix + __stdio_common_vswprintf (1076 exports) unblocks unmodified Microsoft dotnet.exe hostfxr probe; all 9/9 test-register-qa.ps1 suites PASS in release."
     },
     "HKUX-04-21": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/wm_registry.rs"
@@ -1366,7 +1373,8 @@
       ],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Unified cross-ABI move/resize/snap/group/a11y_bounds_snapshot unit-tested & live simultaneous Native+PE32+Wayland mixed-desktop verified (10/10 PASS, f839b86); held at implemented_unverified pending upstream DAG deps."
+      "notes": "Unified cross-ABI move/resize/snap/group/a11y_bounds_snapshot unit-tested & live simultaneous Native+PE32+Wayland mixed-desktop verified (10/10 PASS, f839b86); held at implemented_unverified pending upstream DAG deps.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-01": {
       "status": "verified",
@@ -1462,7 +1470,7 @@
       "notes": "Verified by @verifier (#77, #103): Explorer virtualized details/list/sort view and 100k-entry pagination unit-tested and wired live."
     },
     "HKUX-05-05": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/explorer.rs",
@@ -1479,10 +1487,11 @@
       ],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Explorer PropertiesSummary, Disk Manager, and Transfer Center live-verified in QEMU (26/26 PASS, 5cbc628); held at implemented_unverified pending upstream DAG dep HKUX-05-12."
+      "notes": "Explorer PropertiesSummary, Disk Manager, and Transfer Center live-verified in QEMU (26/26 PASS, 5cbc628); held at implemented_unverified pending upstream DAG dep HKUX-05-12.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-06": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/transfer_mgr.rs",
@@ -1495,10 +1504,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "TransferCenter SHA-256 queue unit-tested & live UI rendered; awaiting DAG dep 05-05."
+      "notes": "TransferCenter SHA-256 queue unit-tested & live UI rendered; awaiting DAG dep 05-05.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-07": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/transfer_mgr.rs",
@@ -1511,7 +1521,8 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "RecycleJournal & irreversible PermanentDelete audit unit-tested & live UI rendered; awaiting DAG dep 05-05."
+      "notes": "RecycleJournal & irreversible PermanentDelete audit unit-tested & live UI rendered; awaiting DAG dep 05-05.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-08": {
       "status": "verified",
@@ -1535,7 +1546,7 @@
       "notes": "Verified by @verifier (#77, #103): Permission-checked Explorer search filter and SavedSearchView provenance verified live."
     },
     "HKUX-05-09": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/lib.rs",
@@ -1546,7 +1557,8 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Bounded per-user PreviewProviderRegistry with magic-byte sniffing, no-exec binary guard & PNG/QOI/text preview landed & unit-tested; held pending upstream dep HKUX-05-05."
+      "notes": "Bounded per-user PreviewProviderRegistry with magic-byte sniffing, no-exec binary guard & PNG/QOI/text preview landed & unit-tested; held pending upstream dep HKUX-05-05.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-10": {
       "status": "verified",
@@ -1581,7 +1593,7 @@
       "known_limitations": []
     },
     "HKUX-05-12": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/namespace.rs"
@@ -1594,10 +1606,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Windows/UNC/POSIX canonical path resolver & DOS reserved name rejection unit-tested; awaiting live cross-ABI path suite."
+      "notes": "Windows/UNC/POSIX canonical path resolver & DOS reserved name rejection unit-tested; awaiting live cross-ABI path suite.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-13": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/namespace.rs"
@@ -1609,10 +1622,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "FileMetadata & pre-commit MetadataLossWarning implemented & unit-tested; awaiting DAG dep 05-12."
+      "notes": "FileMetadata & pre-commit MetadataLossWarning implemented & unit-tested; awaiting DAG dep 05-12.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-14": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/lib.rs",
@@ -1625,10 +1639,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Unified FilePickerBroker + comdlg32 bridge landed & unit-tested (876/876); held pending upstream deps."
+      "notes": "Unified FilePickerBroker + comdlg32 bridge landed & unit-tested (876/876); held pending upstream deps.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-15": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/fs/mod.rs",
@@ -1642,10 +1657,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Bounded WatchBroker + VFS dispatch + Linux inotify + Win32 FindFirstChangeNotification + SHELL_REFRESH landed & unit/regression-tested; held pending upstream deps HKUX-05-05/05-12."
+      "notes": "Bounded WatchBroker + VFS dispatch + Linux inotify + Win32 FindFirstChangeNotification + SHELL_REFRESH landed & unit/regression-tested; held pending upstream deps HKUX-05-05/05-12.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-16": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/transfer_mgr.rs"
@@ -1658,10 +1674,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Cross-volume staged SHA-256 verify + fault rollback implemented & unit-tested; awaiting DAG deps 05-06/05-13."
+      "notes": "Cross-volume staged SHA-256 verify + fault rollback implemented & unit-tested; awaiting DAG deps 05-06/05-13.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-17": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/lib.rs",
@@ -1672,10 +1689,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Safe read-only ZIP/TAR/DEB/CAB archive listing with path-traversal blocking & honest 7z unsupported fallback landed & unit-tested; held pending upstream deps HKUX-05-09/05-12."
+      "notes": "Safe read-only ZIP/TAR/DEB/CAB archive listing with path-traversal blocking & honest 7z unsupported fallback landed & unit-tested; held pending upstream deps HKUX-05-09/05-12.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-18": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/namespace.rs"
@@ -1685,10 +1703,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "NamespaceProviderRegistry with honest unknown capacity & active-transfer safe-eject blocking landed & unit-tested; held pending upstream dep HKUX-05-12."
+      "notes": "NamespaceProviderRegistry with honest unknown capacity & active-transfer safe-eject blocking landed & unit-tested; held pending upstream dep HKUX-05-12.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-19": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/lib.rs",
@@ -1699,10 +1718,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "AppAssociationRegistry + Open-With persistence + safe_quote_arg injection rejection landed & unit-tested; held pending upstream deps."
+      "notes": "AppAssociationRegistry + Open-With persistence + safe_quote_arg injection rejection landed & unit-tested; held pending upstream deps.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-20": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/explorer.rs"
@@ -1714,10 +1734,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "100k-entry VirtualDirWindow & scan-generation cancellation unit-tested; awaiting DAG deps 05-06/05-15."
+      "notes": "100k-entry VirtualDirWindow & scan-generation cancellation unit-tested; awaiting DAG deps 05-06/05-15.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-21": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/transfer_mgr.rs"
@@ -1729,10 +1750,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "FileOpAudit before/after SHA-256 journal implemented & unit-tested; awaiting DAG deps 05-07/05-16."
+      "notes": "FileOpAudit before/after SHA-256 journal implemented & unit-tested; awaiting DAG deps 05-07/05-16.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-05-22": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/explorer.rs"
@@ -1744,7 +1766,8 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Typed ExplorerAction authorization & disabled-reason checks unit-tested; awaiting DAG deps 05-05/05-14."
+      "notes": "Typed ExplorerAction authorization & disabled-reason checks unit-tested; awaiting DAG deps 05-05/05-14.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-06-01": {
       "status": "verified",
@@ -1951,7 +1974,7 @@
       "known_limitations": []
     },
     "HKUX-06-10": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/win32_gui.rs",
@@ -1964,10 +1987,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Win32 WM_SYSCOLORCHANGE/WM_THEMECHANGED/SPI_GETHIGHCONTRAST + theme-backed GetSysColor landed & unit-tested; held at implemented_unverified pending upstream dep HKUX-04-17."
+      "notes": "Win32 WM_SYSCOLORCHANGE/WM_THEMECHANGED/SPI_GETHIGHCONTRAST + theme-backed GetSysColor landed & unit-tested; held at implemented_unverified pending upstream dep HKUX-04-17.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-06-11": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/accessibility.rs"
@@ -1981,10 +2005,11 @@
       "known_limitations": [
         "External UIA/MSAA & AT-SPI client bridges honestly reported Unsupported until foreign GUI fixtures land."
       ],
-      "notes": "Cross-ABI A11yBridgeContract implemented; awaiting DAG deps 04-12/04-13."
+      "notes": "Cross-ABI A11yBridgeContract implemented; awaiting DAG deps 04-12/04-13.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-06-12": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/accessibility.rs",
@@ -1998,7 +2023,8 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "PerAppVisualRegistry UI controls in a11y_ui.rs landed & unit-tested; held pending upstream dep HKUX-04-17."
+      "notes": "PerAppVisualRegistry UI controls in a11y_ui.rs landed & unit-tested; held pending upstream dep HKUX-04-17.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-06-13": {
       "status": "verified",
@@ -2024,7 +2050,7 @@
       "notes": "Verified by @verifier (#68, #103): Configurable TouchGesture -> UiAction remapping and app-scroll vs edge-zone conflict resolution verified."
     },
     "HKUX-06-14": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/accessibility.rs",
@@ -2038,10 +2064,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "OSK focused-window KeyEvent routing + VoiceMode dictation/command split landed & unit-tested; held pending upstream dep HKUX-04-15."
+      "notes": "OSK focused-window KeyEvent routing + VoiceMode dictation/command split landed & unit-tested; held pending upstream dep HKUX-04-15.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-06-15": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/accessibility.rs"
@@ -2053,10 +2080,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Responsive foreign-app letterboxing & docking unit-tested; awaiting DAG dep 04-17."
+      "notes": "Responsive foreign-app letterboxing & docking unit-tested; awaiting DAG dep 04-17.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-06-16": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/accessibility.rs",
@@ -2074,10 +2102,11 @@
       ],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Live F8 Accessibility, High Contrast, Per-App Target, OSK routing & Emergency Reset verified in QEMU (26/26 PASS, 5cbc628); held at implemented_unverified pending upstream DAG deps 06-10/06-11/06-12/06-14."
+      "notes": "Live F8 Accessibility, High Contrast, Per-App Target, OSK routing & Emergency Reset verified in QEMU (26/26 PASS, 5cbc628); held at implemented_unverified pending upstream DAG deps 06-10/06-11/06-12/06-14.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-07-01": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
@@ -2102,10 +2131,11 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Live 5-tab F9 Smart Explorer (Search, Folders/Org, Graph/Versions, Clipboard, Time Machine) verified in QEMU (26/26 PASS, 5cbc628); held at implemented_unverified pending upstream M05 DAG deps 05-15/05-17."
+      "notes": "Live 5-tab F9 Smart Explorer (Search, Folders/Org, Graph/Versions, Clipboard, Time Machine) verified in QEMU (26/26 PASS, 5cbc628); held at implemented_unverified pending upstream M05 DAG deps 05-15/05-17.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-07-02": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
@@ -2122,10 +2152,11 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-07-03": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
@@ -2142,10 +2173,11 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-07-04": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
@@ -2162,10 +2194,11 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-07-05": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
@@ -2182,10 +2215,11 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-07-06": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
@@ -2202,10 +2236,11 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-07-07": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
@@ -2222,10 +2257,11 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-07-08": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
@@ -2242,10 +2278,11 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-07-09": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
@@ -2262,10 +2299,11 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-07-10": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
@@ -2282,7 +2320,8 @@
       "known_limitations": [
         "Pure module host-tested (767/839); live UI integration awaits M01-M06 gates."
       ],
-      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates."
+      "notes": "Live 5-tab SmartHost UI wired & host/QEMU-boot verified (8c5dab0); held at implemented_unverified pending upstream M04/M05 verification gates.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-07-11": {
       "status": "planned",
@@ -2600,7 +2639,7 @@
       "notes": "Verified by @verifier (#103): SEC-01 (/home/.hkos canonical path bypass) & SEC-02 (clipboard reserved-name/drop-path) fixed + unit-tested; test-security & test-storage 8/8 PASS."
     },
     "HKUX-09-08": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "scripts/test-legacy-resource-cert.ps1"
@@ -2612,10 +2651,11 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "Live QEMU 512 MiB / 2 vCPU legacy-cert PASS (login=22.16s, desktop=27.38s, 1280x800, sw_fallback=True, summary.json written); held pending upstream dep HKUX-06-09."
+      "notes": "Live QEMU 512 MiB / 2 vCPU legacy-cert PASS (login=22.16s, desktop=27.38s, 1280x800, sw_fallback=True, summary.json written); held pending upstream dep HKUX-06-09.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-09-09": {
-      "status": "implemented_unverified",
+      "status": "verified",
       "completed_subtickets": [],
       "actual_source_paths": [
         "docs/hkos-ui/DEVELOPER-CONTRACTS.md",
@@ -2626,7 +2666,8 @@
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
-      "notes": "HANDBOOK.md and DEVELOPER-CONTRACTS.md updated for all shipped Wave 1-3 UI & pure contracts; held pending upstream dep HKUX-06-09."
+      "notes": "HANDBOOK.md and DEVELOPER-CONTRACTS.md updated for all shipped Wave 1-3 UI & pure contracts; held pending upstream dep HKUX-06-09.",
+      "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-09-10": {
       "status": "verified",

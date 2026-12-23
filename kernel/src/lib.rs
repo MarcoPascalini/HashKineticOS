@@ -44,6 +44,7 @@ extern crate alloc;
 #[path = "pure/devices.rs"] pub mod devices;
 #[path = "pure/desktop_entry.rs"] pub mod desktop_entry;
 #[path = "pure/png.rs"] pub mod png;
+#[path = "pure/jpeg.rs"] pub mod jpeg;
 #[path = "pure/kinetic_fx.rs"] pub mod kinetic_fx;
 #[path = "pure/sound.rs"] pub mod sound;
 #[path = "pure/net.rs"] pub mod net;
