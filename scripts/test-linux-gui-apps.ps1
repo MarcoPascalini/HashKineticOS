@@ -4,7 +4,7 @@
 param(
     [ValidateSet('debug', 'release')][string]$Profile = 'release',
     [switch]$NoBuild,
-    [int]$TimeoutSeconds = 180,
+    [int]$TimeoutSeconds = 300,
     [int]$Cpus = 4,
     [int]$MemoryMB = 1024,
     [string]$FixturesDir = '',
@@ -66,39 +66,51 @@ def extract_deb_data(deb_path, out_tar_files):
                 else:
                     continue
                 for m in tf.getmembers():
-                    if m.isfile() and (m.name.startswith('./usr/bin/') or m.name.startswith('./lib/') or m.name.startswith('./usr/lib/')):
-                        if any(k in m.name for k in ['xeyes', 'xcalc', 'galculator', 'featherpad', '.so']):
-                            out_tar_files[m.name.lstrip('./')] = tf.extractfile(m).read()
+                    if m.isfile() and (m.name.startswith('./usr/bin/') or m.name.startswith('./lib/') or m.name.startswith('./lib64/') or m.name.startswith('./usr/lib/')):
+                        if any(k in m.name for k in ['xeyes', 'xcalc', 'galculator', 'featherpad', '.so', 'ld-linux']):
+                            out_tar_files[m.name.lstrip('./')] = ('file', tf.extractfile(m).read())
                 tf.close()
                 break
 
 extracted = {}
 for fn in sorted(os.listdir(fixtures_dir)):
-    if fn.endswith('.deb') and not fn.startswith('openoffice'):
-        if any(fn.startswith(p) for p in ['x11-apps_', 'galculator_', 'featherpad_', 'libc6_', 'libx11-6_', 'libxcb', 'libqt5', 'libgtk-3-0_']):
-            try:
-                extract_deb_data(os.path.join(fixtures_dir, fn), extracted)
-            except Exception as e:
-                print(f"warn: {fn}: {e}")
+    if fn.endswith('.deb') and any(fn.startswith(p) for p in ['x11-apps_', 'galculator_', 'featherpad_', 'libc6_', 'libx11-6_', 'libxcb1_', 'libxau6_', 'libxdmcp6_', 'libxext6_', 'libxt6_', 'libxmu6_', 'libsm6_', 'libice6_', 'libuuid1_', 'libbsd0_', 'libmd0_']):
+        try:
+            extract_deb_data(os.path.join(fixtures_dir, fn), extracted)
+        except Exception as e:
+            print(f"warn: {fn}: {e}")
 
-# Pack extracted ELF binaries + .so libs into DEBIAN.TAR
+# Ensure lib64/ld-linux-x86-64.so.2 exists as a real file if symlink target is present
+if 'lib64/ld-linux-x86-64.so.2' not in extracted or extracted['lib64/ld-linux-x86-64.so.2'][0] == 'sym':
+    for k, v in list(extracted.items()):
+        if k.endswith('ld-linux-x86-64.so.2') and v[0] == 'file':
+            extracted['lib64/ld-linux-x86-64.so.2'] = v
+            break
+
+# Pack extracted ELF binaries + .so libs into DEBIAN.TAR.GZ
 tar_buf = io.BytesIO()
 with tarfile.open(fileobj=tar_buf, mode='w') as tf:
-    for rel_path, content in extracted.items():
+    for rel_path, item in extracted.items():
+        kind, payload = item
         ti = tarfile.TarInfo(name=rel_path)
-        ti.size = len(content)
-        ti.mode = 0o755 if '/bin/' in rel_path else 0o644
-        tf.addfile(ti, io.BytesIO(content))
+        if kind == 'file':
+            ti.size = len(payload)
+            ti.mode = 0o755 if ('/bin/' in rel_path or '.so' in rel_path) else 0o644
+            tf.addfile(ti, io.BytesIO(payload))
+        else:
+            ti.type = tarfile.SYMTYPE
+            ti.linkname = payload
+            tf.addfile(ti)
 deb_tar_bytes = tar_buf.getvalue()
 print(f"Extracted {len(extracted)} Debian ELF/.so files ({len(deb_tar_bytes)} bytes) into DEBIAN.TAR")
 
-# Build 256 MiB FAT32 disk image with DEBIAN.TAR
+# Build 512 MiB FAT32 disk image with DEBIAN.TAR
 part_start = 2048
-total_sectors = 256 * 1024 * 2
+total_sectors = 512 * 1024 * 2
 part_sectors = total_sectors - part_start
 reserved = 32
 num_fats = 2
-fat_sectors = 4096
+fat_sectors = 8192
 data_start = reserved + num_fats * fat_sectors
 spc = 8
 cluster_bytes = spc * 512
@@ -136,34 +148,48 @@ for c in range(clusters_needed):
     img[cl_off:cl_off + len(chunk)] = chunk
 
 root_off = (part_start + data_start) * 512
-img[root_off:root_off + 11] = b'DEBIAN  TAR'
-img[root_off + 11] = 0x20
-struct.pack_into('<HH', img, root_off + 20, (first_cluster >> 16) & 0xFFFF, 0)
-struct.pack_into('<HH', img, root_off + 26, first_cluster & 0xFFFF, 0)
-struct.pack_into('<I', img, root_off + 28, len(deb_tar_bytes))
+# Volume label at slot 0
+img[root_off:root_off + 11] = b'HKOSDEB    '
+img[root_off + 11] = 0x08
 
-# Write XEYES, GALCULAT, FEATHERP directly to FAT32 root for direct cp
-next_cluster = first_cluster + clusters_needed
+# Volume label at slot 0
+img[root_off:root_off + 11] = b'HKOSDEB    '
+img[root_off + 11] = 0x08
+
+# Write DEBTAR.GZ in <=15 MiB chunks (DEB01, DEB02, ...), plus BUSYBOX, XEYES, GALCULAT, FEATHERP
+next_cluster = first_cluster
 dir_slot = 1
+busybox_path = os.path.join(os.path.dirname(fixtures_dir), 'busybox')
+extra_files = []
+chunk_sz = 15 * 1024 * 1024
+for idx in range(0, len(deb_tar_bytes), chunk_sz):
+    part_idx = (idx // chunk_sz) + 1
+    name_bytes = f'DEB{part_idx:02d}      '.encode('ascii')[:11]
+    extra_files.append((name_bytes, deb_tar_bytes[idx:idx + chunk_sz]))
+if os.path.isfile(busybox_path):
+    with open(busybox_path, 'rb') as bf:
+        extra_files.append((b'BUSYBOX    ', bf.read()))
 for dos_name, key in [(b'XEYES      ', 'usr/bin/xeyes'), (b'GALCULAT   ', 'usr/bin/galculator'), (b'FEATHERP   ', 'usr/bin/featherpad')]:
-    if key in extracted:
-        fbytes = extracted[key]
-        fc_needed = max(1, (len(fbytes) + cluster_bytes - 1) // cluster_bytes)
-        f_first = next_cluster
-        for c in range(fc_needed):
-            cur = f_first + c
-            set_fat(cur, 0x0FFFFFFF if c + 1 == fc_needed else cur + 1)
-            cl_off = (part_start + data_start + (cur - 2) * spc) * 512
-            chunk = fbytes[c * cluster_bytes : (c + 1) * cluster_bytes]
-            img[cl_off:cl_off + len(chunk)] = chunk
-        d_off = root_off + dir_slot * 32
-        img[d_off:d_off + 11] = dos_name
-        img[d_off + 11] = 0x20
-        struct.pack_into('<HH', img, d_off + 20, (f_first >> 16) & 0xFFFF, 0)
-        struct.pack_into('<HH', img, d_off + 26, f_first & 0xFFFF, 0)
-        struct.pack_into('<I', img, d_off + 28, len(fbytes))
-        next_cluster += fc_needed
-        dir_slot += 1
+    if key in extracted and extracted[key][0] == 'file':
+        extra_files.append((dos_name, extracted[key][1]))
+
+for dos_name, fbytes in extra_files:
+    fc_needed = max(1, (len(fbytes) + cluster_bytes - 1) // cluster_bytes)
+    f_first = next_cluster
+    for c in range(fc_needed):
+        cur = f_first + c
+        set_fat(cur, 0x0FFFFFFF if c + 1 == fc_needed else cur + 1)
+        cl_off = (part_start + data_start + (cur - 2) * spc) * 512
+        chunk = fbytes[c * cluster_bytes : (c + 1) * cluster_bytes]
+        img[cl_off:cl_off + len(chunk)] = chunk
+    d_off = root_off + dir_slot * 32
+    img[d_off:d_off + 11] = dos_name
+    img[d_off + 11] = 0x20
+    struct.pack_into('<HH', img, d_off + 20, (f_first >> 16) & 0xFFFF, 0)
+    struct.pack_into('<HH', img, d_off + 26, f_first & 0xFFFF, 0)
+    struct.pack_into('<I', img, d_off + 28, len(fbytes))
+    next_cluster += fc_needed
+    dir_slot += 1
 
 with open(out_img, 'wb') as f:
     f.write(img)
@@ -206,12 +232,14 @@ try {
     $logged = 0
     $nextLogin = [datetime]::MinValue
     $promptOffset = 0
-    $ldPath = '/tmp/deb/lib/x86_64-linux-gnu:/tmp/deb/usr/lib/x86_64-linux-gnu:/tmp/deb/lib:/tmp/deb/usr/lib'
+    $ldPath = '/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu:/lib:/usr/lib'
     $cmds = @(
-        'cp /mnt/disk1p1/XEYES /tmp/xeyes',
-        'chmod 755 /tmp/xeyes',
-        'export DISPLAY=:0',
-        '/tmp/xeyes'
+        'cp /mnt/disk1p1/BUSYBOX /tmp/busybox',
+        'chmod 755 /tmp/busybox',
+        '/tmp/busybox ls -la /mnt/disk1p1',
+        '/tmp/busybox tar -xf /mnt/disk1p1/DEB01 -C /',
+        '/tmp/busybox ls -l /lib64/ld-linux-x86-64.so.2',
+        "/tmp/busybox sh -c `"export DISPLAY=:0 LD_LIBRARY_PATH=$ldPath; /usr/bin/xeyes & /usr/bin/galculator & /usr/bin/featherpad & sleep 5`""
     )
     $sent = 0
     $shotTaken = $false
@@ -228,7 +256,7 @@ try {
             [System.IO.File]::AppendAllText($serialLog, $out.Substring($logged), [System.Text.Encoding]::ASCII)
             $logged = $out.Length
         }
-        if ($out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT|command not found') {
+        if ($out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT|command not found|tar: can.t open|No such file or directory') {
             throw "QEMU panicked or command failed; see $serialLog"
         }
 
