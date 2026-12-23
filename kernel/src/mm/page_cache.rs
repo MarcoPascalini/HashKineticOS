@@ -20,9 +20,10 @@ fn read_node(id: u64, page: u64) -> Option<Vec<u8>> {
         let mut out = vec![0u8; PAGE_SIZE]; out[..bytes.len().min(PAGE_SIZE)].copy_from_slice(&bytes[..bytes.len().min(PAGE_SIZE)]); return Some(out);
     }
     let data = data.lock(); let start = page.checked_mul(PAGE_SIZE as u64)? as usize;
-    if start >= data.len() { return None; }
-    let mut out = vec![0u8; PAGE_SIZE]; let n = (data.len() - start).min(PAGE_SIZE);
-    out[..n].copy_from_slice(&data[start..start + n]); Some(out)
+    if start >= data.bytes.len() { return None; }
+    let mut out = vec![0u8; PAGE_SIZE]; let n = (data.bytes.len() - start).min(PAGE_SIZE);
+    let slice = data.bytes.read_range(start, start + n);
+    out[..n].copy_from_slice(&slice); Some(out)
 }
 pub fn read(id: u64, page: u64) -> Option<Vec<u8>> {
     CACHE.lock().as_mut()?.get(id, page, &mut |p| read_node(id, p)).map(|d| d.to_vec())
@@ -39,9 +40,8 @@ pub fn write(id: u64, page: u64, data: &[u8]) -> Result<(), crate::fs::FsError> 
     let end = start.checked_add(PAGE_SIZE).ok_or(FsError::Invalid)?;
     {
         let mut f = file.lock();
-        crate::fs::charge(node.uid, f.len(), f.len().max(end))?;
-        if f.len() < end { f.resize(end, 0); }
-        f[start..end].copy_from_slice(data); f.size_hint = f.len();
+        crate::fs::charge(node.uid, f.bytes.len(), f.bytes.len().max(end))?;
+        f.bytes.write_at(start, data); f.size_hint = f.bytes.len();
     }
     crate::fs::DIRTY.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     let mut cache = CACHE.lock();
@@ -58,9 +58,8 @@ fn write_node(id: u64, page: u64, data: &[u8]) -> bool {
     let Some(start) = usize::try_from(page).ok().and_then(|p| p.checked_mul(PAGE_SIZE)) else { return false; };
     let Some(end) = start.checked_add(data.len()) else { return false; };
     let mut f = file.lock();
-    if crate::fs::charge(node.uid, f.len(), f.len().max(end)).is_err() { return false; }
-    if f.len() < end { f.resize(end, 0); }
-    f[start..end].copy_from_slice(data); f.size_hint = f.len(); true
+    if crate::fs::charge(node.uid, f.bytes.len(), f.bytes.len().max(end)).is_err() { return false; }
+    f.bytes.write_at(start, data); f.size_hint = f.bytes.len(); true
 }
 pub fn invalidate(node: &Arc<Node>) {
     let id = Arc::as_ptr(node) as u64;

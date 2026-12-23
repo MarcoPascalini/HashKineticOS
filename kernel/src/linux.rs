@@ -1276,7 +1276,7 @@ fn dev_stat(d: u8) -> [u8; 144] { abi::object_stat(abi::ObjectStatKind::Dev(d)) 
 fn console_stat() -> [u8; 144] { abi::object_stat(abi::ObjectStatKind::Console) }
 fn pread(file: &OpenFile, off: u64, len: usize) -> Result<Vec<u8>, i64> {
     file.node.ensure_loaded().map_err(|e| e.errno())?;
-    match &file.node.kind { Kind::File(d) => { let d = d.lock(); let s = (off as usize).min(d.len()); let e = s.saturating_add(len).min(d.len()); Ok(d[s..e].to_vec()) }, Kind::Dir(_) => Err(-21) }
+    match &file.node.kind { Kind::File(d) => { let d = d.lock(); let s = (off as usize).min(d.bytes.len()); let e = s.saturating_add(len).min(d.bytes.len()); Ok(d.bytes.read_range(s, e)) }, Kind::Dir(_) => Err(-21) }
 }
 fn pread64_impl(p: &Process, fd: u64, buf: u64, count: u64, off: u64) -> Result<u64, i64> {
     if off > i64::MAX as u64 { return Err(EINVAL); }
@@ -1408,7 +1408,7 @@ fn mmap(p: &Process, addr: u64, len: u64, prot: u64, flags: u64, fd: u64, off: u
                 let d = f.lock();
                 let start = (rel_off as usize).min(d.bytes.len());
                 let end = start.saturating_add(len as usize).min(d.bytes.len());
-                Some(d.bytes[start..end].to_vec())
+                Some(d.bytes.read_range(start, end))
             }
             _ => return Err(ENODEV),
         }
@@ -4110,7 +4110,7 @@ fn execve_with_fd(p: &Arc<Process>, f: &mut TrapFrame, path: String, fd_file: Op
                 if perm & 1 == 0 || file.node.is_dir() { return Err(EACCES); }
                 file.node.ensure_loaded().map_err(|e| e.errno())?;
                 image = match &file.node.kind {
-                    Kind::File(d) => d.lock().bytes.clone(),
+                    Kind::File(d) => d.lock().bytes.to_vec(),
                     Kind::Dir(_) => return Err(EACCES),
                 };
             } else {

@@ -1434,7 +1434,7 @@ fn read_shm_pixels(h: &Handle, buf: &hkos_kernel::wayland::WlBuffer) -> Option<V
         if row_end > bytes.len() {
             return None;
         }
-        let row = &bytes[row_off..row_end];
+        let row = bytes.read_range(row_off, row_end);
         for chunk in row.chunks_exact(4) {
             let raw = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
             pixels.push(if opaque { 0xFF00_0000 | (raw & 0x00FF_FFFF) } else { raw });

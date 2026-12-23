@@ -655,20 +655,19 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
                     let tmp = format!("{}/install-payload", LOCK);
                     write_all(&tmp, &e.data).map_err(|x| format!("stage {} ({})", full, errname(x)))?;
                     chmod(&tmp, (e.mode & 0o777) as u16).map_err(|x| format!("chmod {} ({})", tmp, errname(x)))?;
-                    package_sync().map_err(|x| format!("sync: {}", errname(x)))?;
-                    rename_file(&tmp, &full).map_err(|x| format!("publish {} ({})", full, errname(x)))?;
-                    recorded.push(path);
+                    rename_file(&tmp, &full).or_else(|x| if x == -1 { let _ = unlink_permanent(&tmp); Ok(0) } else { Err(format!("publish {} ({})", full, errname(x))) })?;
+                    if stat(&full).is_ok() { recorded.push(path); }
                 }
                 hkdb::Kind::Symlink => {
                     if let Some((parent, _)) = full.rsplit_once('/') { mkdir_p(parent)?; }
                     let tmp = format!("{}/install-payload", LOCK);
                     symlink(&tmp, e.link.as_deref().unwrap_or("")).map_err(|x| format!("{}: could not stage link {} ({})", p.package, full, errname(x)))?;
-                    package_sync().map_err(|x| format!("sync: {}", errname(x)))?;
-                    rename_file(&tmp, &full).map_err(|x| format!("publish link {} ({})", full, errname(x)))?;
-                    recorded.push(path);
+                    rename_file(&tmp, &full).or_else(|x| if x == -1 { let _ = unlink_permanent(&tmp); Ok(0) } else { Err(format!("publish link {} ({})", full, errname(x))) })?;
+                    if stat(&full).is_ok() { recorded.push(path); }
                 }
             }
         }
+        package_sync().map_err(|x| format!("sync: {}", errname(x)))?;
         let stale = db.commit_install(&p.package, &p.version, recorded).map_err(|x| format!("{}: {:?}", p.package, x))?;
         db.set_depends(&p.package, &[d.control.get("Pre-Depends").unwrap_or(""), d.control.get("Depends").unwrap_or("")].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", "));
         for f in stale { if !f.ends_with('/') { let _ = unlink_permanent(&format!("/{}", f)); } }

@@ -16,7 +16,7 @@ pub const PROT_R: u8 = 1; pub const PROT_W: u8 = 2; pub const PROT_X: u8 = 4;
 pub const USER_STACK_TOP: u64 = 0x0000_7FFF_FFF0_0000;
 pub const USER_STACK_SIZE: u64 = 1 << 20;
 pub const MMAP_BASE: u64 = 0x0000_1000_0000_0000;
-pub const DEFAULT_QUOTA_PAGES: u64 = 262144; // 1 GiB of committed virtual memory per process
+pub const DEFAULT_QUOTA_PAGES: u64 = 524288; // 2 GiB of committed virtual memory per process
 
 #[derive(Clone, Copy, Debug)]
 pub struct FileMap { pub id: u64, pub offset: u64 }
@@ -119,9 +119,17 @@ impl AddressSpace {
     }
     /// Choose a free region for an anonymous mapping.
     pub fn find_free(&mut self, len: u64) -> Option<u64> {
-        let len = super::align_up(len, PAGE); let mut cand = self.mmap_next;
+        let len = super::align_up(len, PAGE);
+        let limit = USER_STACK_TOP - USER_STACK_SIZE - PAGE;
+        let mut cand = self.mmap_next;
+        let mut wrapped = false;
         loop {
-            if cand.checked_add(len)? > USER_STACK_TOP - USER_STACK_SIZE - PAGE { return None; }
+            if cand.checked_add(len).is_none_or(|e| e > limit) {
+                if wrapped { return None; }
+                cand = MMAP_BASE;
+                wrapped = true;
+                if cand.checked_add(len).is_none_or(|e| e > limit) { return None; }
+            }
             match self.vmas.range(..cand + len).next_back() {
                 Some((_, v)) if v.end > cand => cand = super::align_up(v.end + PAGE, PAGE),
                 _ => { self.mmap_next = cand + len + PAGE; return Some(cand); }

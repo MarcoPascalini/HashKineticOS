@@ -61,15 +61,124 @@ pub fn quota_info(uid: u32) -> String {
 use alloc::{collections::BTreeMap, string::{String, ToString}, sync::Arc, vec::Vec};
 use core::ops::{Deref, DerefMut};
 
+const CHUNK_SIZE: usize = 1024 * 1024;
+
+#[derive(Clone, Default)]
+pub struct ChunkedBytes {
+    chunks: Vec<Vec<u8>>,
+    len: usize,
+}
+
+impl ChunkedBytes {
+    pub fn new() -> Self { Self { chunks: Vec::new(), len: 0 } }
+    pub fn from_vec(v: Vec<u8>) -> Self {
+        let len = v.len();
+        if len <= CHUNK_SIZE {
+            return Self { chunks: if len == 0 { Vec::new() } else { alloc::vec![v] }, len };
+        }
+        let mut chunks = Vec::with_capacity(len.div_ceil(CHUNK_SIZE));
+        for c in v.chunks(CHUNK_SIZE) { chunks.push(c.to_vec()); }
+        Self { chunks, len }
+    }
+    pub fn to_vec(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.len);
+        for c in &self.chunks { out.extend_from_slice(c); }
+        out
+    }
+    pub fn len(&self) -> usize { self.len }
+    pub fn is_empty(&self) -> bool { self.len == 0 }
+    pub fn clear(&mut self) { self.chunks.clear(); self.len = 0; }
+    pub fn try_reserve_for(&mut self, new_len: usize) -> Result<(), FsError> {
+        if new_len <= self.len { return Ok(()); }
+        let need_chunks = new_len.div_ceil(CHUNK_SIZE);
+        if need_chunks > self.chunks.len() {
+            self.chunks.try_reserve(need_chunks - self.chunks.len()).map_err(|_| FsError::Quota)?;
+        }
+        let cur_chunks = self.chunks.len();
+        for i in 0..need_chunks {
+            let target = if i + 1 == need_chunks {
+                let rem = new_len % CHUNK_SIZE;
+                if rem == 0 { CHUNK_SIZE } else { rem }
+            } else {
+                CHUNK_SIZE
+            };
+            if i < cur_chunks {
+                let clen = self.chunks[i].len();
+                if target > clen {
+                    self.chunks[i].try_reserve(target - clen).map_err(|_| FsError::Quota)?;
+                }
+            } else {
+                let mut c = Vec::new();
+                c.try_reserve_exact(target).map_err(|_| FsError::Quota)?;
+                self.chunks.push(c);
+            }
+        }
+        Ok(())
+    }
+    pub fn resize(&mut self, new_len: usize, val: u8) {
+        if new_len == self.len { return; }
+        if new_len < self.len {
+            let keep_chunks = new_len.div_ceil(CHUNK_SIZE);
+            self.chunks.truncate(keep_chunks);
+            if let Some(last) = self.chunks.last_mut() {
+                let rem = new_len % CHUNK_SIZE;
+                if rem != 0 { last.truncate(rem); }
+            }
+            self.len = new_len;
+            return;
+        }
+        let need_chunks = new_len.div_ceil(CHUNK_SIZE);
+        while self.chunks.len() < need_chunks { self.chunks.push(Vec::new()); }
+        for i in 0..need_chunks {
+            let target = if i + 1 == need_chunks {
+                let rem = new_len % CHUNK_SIZE;
+                if rem == 0 { CHUNK_SIZE } else { rem }
+            } else {
+                CHUNK_SIZE
+            };
+            if self.chunks[i].len() < target {
+                self.chunks[i].resize(target, val);
+            }
+        }
+        self.len = new_len;
+    }
+    pub fn read_range(&self, start: usize, end: usize) -> Vec<u8> {
+        let end = end.min(self.len);
+        if start >= end { return Vec::new(); }
+        let mut out = Vec::with_capacity(end - start);
+        let mut pos = start;
+        while pos < end {
+            let ci = pos / CHUNK_SIZE;
+            let off = pos % CHUNK_SIZE;
+            let take = (CHUNK_SIZE - off).min(end - pos);
+            out.extend_from_slice(&self.chunks[ci][off..off + take]);
+            pos += take;
+        }
+        out
+    }
+    pub fn write_at(&mut self, offset: usize, src: &[u8]) {
+        let end = offset + src.len();
+        if end > self.len { self.resize(end, 0); }
+        let mut pos = offset;
+        let mut src_off = 0;
+        while src_off < src.len() {
+            let ci = pos / CHUNK_SIZE;
+            let off = pos % CHUNK_SIZE;
+            let take = (CHUNK_SIZE - off).min(src.len() - src_off);
+            self.chunks[ci][off..off + take].copy_from_slice(&src[src_off..src_off + take]);
+            pos += take;
+            src_off += take;
+        }
+    }
+}
+
 pub struct FileData {
-    pub bytes: Vec<u8>,
+    pub bytes: ChunkedBytes,
     pub backing: Option<u32>,
     pub secondary: Option<foreign::SecondaryFile>,
     pub loaded: bool,
     pub size_hint: usize,
 }
-impl Deref for FileData { type Target = Vec<u8>; fn deref(&self) -> &Vec<u8> { &self.bytes } }
-impl DerefMut for FileData { fn deref_mut(&mut self) -> &mut Vec<u8> { &mut self.bytes } }
 
 pub const F_SEAL_SEAL: u32 = 1;
 pub const F_SEAL_SHRINK: u32 = 2;
@@ -182,7 +291,7 @@ impl Node {
     /// Target of a symbolic link node.
     pub fn link_target(&self) -> Option<String> {
         if !self.is_symlink() || self.ensure_loaded().is_err() { return None; }
-        match &self.kind { Kind::File(d) => String::from_utf8(d.lock().bytes.clone()).ok(), _ => None }
+        match &self.kind { Kind::File(d) => String::from_utf8(d.lock().bytes.to_vec()).ok(), _ => None }
     }
     /// Names and directory flags of a directory node's children.
     pub fn children(&self) -> Vec<(String, bool)> { match &self.kind { Kind::Dir(c) => c.lock().iter().map(|(k, v)| (k.clone(), v.is_dir())).collect(), _ => Vec::new() } }
@@ -200,7 +309,7 @@ impl Node {
         if let Some(handle) = secondary {
             let mut data = Vec::new();
             while data.len() < handle.size { let chunk = handle.read(data.len(), 65536)?; if chunk.is_empty() { return Err(FsError::Io); } data.extend_from_slice(&chunk); }
-            let mut f = file.lock(); f.bytes = data; f.loaded = true; return Ok(());
+            let mut f = file.lock(); f.bytes = ChunkedBytes::from_vec(data); f.loaded = true; return Ok(());
         }
         let backing = { let f = file.lock(); if f.loaded { return Ok(()); } f.backing };
         let Some(ino) = backing else {
@@ -209,7 +318,7 @@ impl Node {
         let data = crate::fs::persist::read_backing(ino).ok_or(FsError::Io)?;
         let mut f = file.lock();
         // A concurrent writer may have loaded and changed the file while I/O was in flight.
-        if !f.loaded { f.bytes = data; f.loaded = true; f.size_hint = f.bytes.len(); }
+        if !f.loaded { f.bytes = ChunkedBytes::from_vec(data); f.loaded = true; f.size_hint = f.bytes.len(); }
         Ok(())
     }
     pub fn set_backing(&self, ino: u32) {
@@ -241,10 +350,10 @@ fn new_dir(readonly: bool) -> Arc<Node> {
 }
 fn new_file(data: Vec<u8>, readonly: bool) -> Arc<Node> {
     let size = data.len();
-    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: data, backing: None, secondary: None, loaded: true, size_hint: size })), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o644 }), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
+    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::from_vec(data), backing: None, secondary: None, loaded: true, size_hint: size })), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o644 }), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
 }
 pub fn lazy_file(ino: u32, size: usize) -> Arc<Node> {
-    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false, uid: 1000, gid: 1000, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
+    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false, uid: 1000, gid: 1000, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -298,13 +407,13 @@ pub fn mkdir(path: &str) -> Result<(), FsError> {
 }
 fn owned(mut n: Node, uid: u32, gid: u32) -> Arc<Node> { n.uid = uid; n.gid = gid; Arc::new(n) }
 fn new_dir_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o755), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) }, uid, gid) }
-fn new_file_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: None, secondary: None, loaded: true, size_hint: 0 })), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) }, uid, gid) }
+fn new_file_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: None, secondary: None, loaded: true, size_hint: 0 })), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) }, uid, gid) }
 /// Create a symbolic link owned by the caller (checked like file creation).
 pub fn symlink_as(path: &str, target: &str, uid: u32, gid: u32) -> Result<(), FsError> {
     if target.is_empty() || target.len() > 4095 || target.contains('\0') { return Err(FsError::Invalid); }
     writable_parent(path, uid, gid)?;
     let n = new_file_as(uid, gid);
-    if let Kind::File(d) = &n.kind { let mut d = d.lock(); d.bytes = target.as_bytes().to_vec(); d.size_hint = target.len(); }
+    if let Kind::File(d) = &n.kind { let mut d = d.lock(); d.bytes = ChunkedBytes::from_vec(target.as_bytes().to_vec()); d.size_hint = target.len(); }
     *n.mode.lock() = MODE_SYMLINK | 0o777;
     account_restore(uid, 0);
     insert(path, n, false).map(|_| ())
@@ -354,19 +463,19 @@ pub fn add_lazy_file(path: &str, ino: u32, size: usize, mode: u16, uid: u32, gid
     if let Ok(existing) = lookup(path) {
         if existing.readonly { return Err(FsError::Exists); }
         if let Kind::File(f) = &existing.kind {
-            *f.lock() = FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size };
+            *f.lock() = FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size };
             if mode != 0 { *existing.mode.lock() = mode & (0o777 | MODE_SYMLINK); }
             return Ok(());
         }
         return Err(FsError::Exists);
     }
-    let node = Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false,
+    let node = Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false,
         uid: if mode == 0 { 1000 } else { uid }, gid: if mode == 0 { 1000 } else { gid }, mode: SpinLock::new(if mode == 0 { 0o644 } else { mode & (0o777 | MODE_SYMLINK) }), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) });
     insert(path, node, true).map(|_| ())
 }
 pub fn read_all(path: &str) -> Result<Vec<u8>, FsError> {
     let n = lookup(path)?; n.ensure_loaded()?;
-    match &n.kind { Kind::File(d) => Ok(d.lock().bytes.clone()), Kind::Dir(_) => Err(FsError::IsDir) }
+    match &n.kind { Kind::File(d) => Ok(d.lock().bytes.to_vec()), Kind::Dir(_) => Err(FsError::IsDir) }
 }
 pub fn list(path: &str) -> Result<Vec<(String, bool, usize)>, FsError> {
     let n = lookup(path)?;
@@ -526,7 +635,7 @@ pub fn copy_controlled_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: b
         if live.is_none() && input.node.size() != size { return Err(FsError::Io); }
         charge(uid, 0, size)?;
         owned(Node {
-            kind: Kind::File(SpinLock::new(FileData { bytes: Vec::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })),
+            kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })),
             readonly: false,
             uid: 0,
             gid: 0,
@@ -706,7 +815,7 @@ fn search_directory(path: &str, query: &str, uid: u32, gid: u32, out: &mut Strin
         if node.is_dir() { search_directory(&child, query, uid, gid, out); continue; }
         if access(&child, uid, gid, 4).is_err() || node.ensure_loaded().is_err() { continue; }
         let Kind::File(file) = &node.kind else { continue; };
-        let matched = tokens(&file.lock().bytes).iter().any(|token| token == query);
+        let matched = tokens(&file.lock().bytes.to_vec()).iter().any(|token| token == query);
         if matched && access(&child, uid, gid, 4).is_ok() { out.push_str(&child); out.push('\n'); }
     }
 }
@@ -837,7 +946,7 @@ fn finish_open(path: &str, node: Arc<Node>, flags: u64, uid: u32) -> Result<Arc<
         node.ensure_loaded()?;
         if let Kind::File(d) = &node.kind {
             let mut data = d.lock();
-            let old = data.len();
+            let old = data.bytes.len();
             charge(node.uid, old, 0)?;
             if canonical.starts_with("/mnt/") {
                 if let Some(Err(e)) = foreign::fat32_write(&canonical, &[]) {
@@ -845,7 +954,7 @@ fn finish_open(path: &str, node: Arc<Node>, flags: u64, uid: u32) -> Result<Arc<
                     return Err(e);
                 }
             }
-            data.clear(); data.size_hint = 0;
+            data.bytes.clear(); data.size_hint = 0;
             drop(data); touch(); crate::mm::page_cache::invalidate(&node);
             notify_watch(hkos_kernel::fs_watch::WatchEventKind::Modify, &canonical, false);
         }
@@ -886,7 +995,7 @@ impl OpenFile {
         }
         self.node.ensure_loaded()?;
         match &self.node.kind {
-            Kind::File(d) => { let d = d.lock(); let mut p = self.pos.lock(); if *p >= d.len() || max == 0 { return Ok(Vec::new()); } let s = *p; let e = (s.saturating_add(max)).min(d.len()); *p = e; Ok(d[s..e].to_vec()) }
+            Kind::File(d) => { let d = d.lock(); let mut p = self.pos.lock(); if *p >= d.bytes.len() || max == 0 { return Ok(Vec::new()); } let s = *p; let e = (s.saturating_add(max)).min(d.bytes.len()); *p = e; Ok(d.bytes.read_range(s, e)) }
             Kind::Dir(_) => Err(FsError::IsDir),
         }
     }
@@ -921,13 +1030,13 @@ impl OpenFile {
             Kind::File(d) => {
                 if data.is_empty() { return Ok(0); }
                 let mut d = d.lock(); let mut p = self.pos.lock();
-                let old = d.len(); let end = p.checked_add(data.len()).ok_or(FsError::Invalid)?.max(*p);
+                let old = d.bytes.len(); let end = p.checked_add(data.len()).ok_or(FsError::Invalid)?.max(*p);
                 let new_size = old.max(end);
                 if new_size > old && (seals & F_SEAL_GROW != 0) { return Err(FsError::ReadOnly); }
-                if end > old { reserve_growth(end - old)?; d.bytes.try_reserve(end - old).map_err(|_| FsError::Quota)?; }
+                if end > old { reserve_growth(end - old)?; d.bytes.try_reserve_for(end)?; }
                 charge(self.node.uid, old, new_size)?;
                 if canonical.starts_with("/mnt/") {
-                    let mut staged = d.bytes.clone();
+                    let mut staged = d.bytes.to_vec();
                     if *p > staged.len() { staged.resize(*p, 0); }
                     if end > staged.len() { staged.resize(end, 0); }
                     staged[*p..end].copy_from_slice(data);
@@ -936,9 +1045,7 @@ impl OpenFile {
                         return Err(e);
                     }
                 }
-                if *p > d.len() { d.resize(*p, 0); }
-                if end > d.len() { d.resize(end, 0); }
-                d[*p..end].copy_from_slice(data); *p = end; d.size_hint = d.len(); touch();
+                d.bytes.write_at(*p, data); *p = end; d.size_hint = d.bytes.len(); touch();
                 drop(d); self.node.set_mtime(now_ts()); crate::mm::page_cache::invalidate(&self.node);
                 notify_watch(hkos_kernel::fs_watch::WatchEventKind::Modify, &canonical, false);
                 Ok(data.len())
@@ -956,20 +1063,20 @@ impl OpenFile {
         self.node.ensure_loaded()?;
         let canonical = alloc::format!("/{}", components(&self.path)?.join("/"));
         let Kind::File(d) = &self.node.kind else { return Err(FsError::IsDir) };
-        let mut d = d.lock(); let old = d.len();
+        let mut d = d.lock(); let old = d.bytes.len();
         if len > old && (seals & F_SEAL_GROW != 0) { return Err(FsError::ReadOnly); }
         if len < old && (seals & F_SEAL_SHRINK != 0) { return Err(FsError::ReadOnly); }
-        if len > old { reserve_growth(len - old)?; d.bytes.try_reserve(len - old).map_err(|_| FsError::Quota)?; }
+        if len > old { reserve_growth(len - old)?; d.bytes.try_reserve_for(len)?; }
         charge(self.node.uid, old, len)?;
         if canonical.starts_with("/mnt/") {
-            let mut staged = d.bytes.clone();
+            let mut staged = d.bytes.to_vec();
             staged.resize(len, 0);
             if let Some(Err(e)) = foreign::fat32_write(&canonical, &staged) {
                 if charge(self.node.uid, len, old).is_err() && old > len { account_restore(self.node.uid, old - len); }
                 return Err(e);
             }
         }
-        d.resize(len, 0); d.size_hint = len; touch(); drop(d);
+        d.bytes.resize(len, 0); d.size_hint = len; touch(); drop(d);
         self.node.set_mtime(now_ts());
         crate::mm::page_cache::invalidate(&self.node); Ok(())
     }
@@ -1036,11 +1143,11 @@ pub fn walk_user(path: &str, out: &mut Vec<(bool, String, Vec<u8>)>) {
     let mut entries = Vec::new(); walk_user_entries(path, &mut entries);
     for e in entries {
         if e.is_dir { out.push((true, e.path, Vec::new())); }
-        else if e.node.ensure_loaded().is_ok() { if let Kind::File(d) = &e.node.kind { out.push((false, e.path, d.lock().bytes.clone())); } }
+        else if e.node.ensure_loaded().is_ok() { if let Kind::File(d) = &e.node.kind { out.push((false, e.path, d.lock().bytes.to_vec())); } }
     }
 }
 /// Replace or create a user file (used by legacy snapshot migration and tests).
 pub fn put_user_file(path: &str, data: Vec<u8>) {
-    if let Ok(n) = lookup(path) { if let Kind::File(d) = &n.kind { if !n.readonly { *d.lock() = FileData { size_hint: data.len(), bytes: data, backing: None, secondary: None, loaded: true }; } } return; }
+    if let Ok(n) = lookup(path) { if let Kind::File(d) = &n.kind { if !n.readonly { *d.lock() = FileData { size_hint: data.len(), bytes: ChunkedBytes::from_vec(data), backing: None, secondary: None, loaded: true }; } } return; }
     let _ = add_system_file(path, data, false);
 }
