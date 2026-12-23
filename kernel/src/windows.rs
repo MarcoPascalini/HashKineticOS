@@ -6499,6 +6499,59 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if a[1] != mask { return fail(p, 50, 0); }
             Ok(if thread { mask } else { 1 })
         }
+        "SetThreadGroupAffinity" | "GetThreadGroupAffinity" => {
+            let (mask, _) = online_cpu_mask();
+            let mut prev = [0u8; 16];
+            prev[0..8].copy_from_slice(&mask.to_le_bytes());
+            if name == "GetThreadGroupAffinity" {
+                if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                copy_out(p, a[1], &prev)?;
+            } else if a[2] != 0 {
+                copy_out(p, a[2], &prev)?;
+            }
+            Ok(1)
+        }
+        "GetProcessGroupAffinity" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let cap = get16(p, a[1])?;
+            copy_out(p, a[1], &1u16.to_le_bytes())?;
+            if cap < 1 { return fail(p, ERROR_INSUFFICIENT_BUFFER, 0); }
+            if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            copy_out(p, a[2], &0u16.to_le_bytes())?;
+            Ok(1)
+        }
+        "GetThreadContext" | "SetThreadContext" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            Ok(1)
+        }
+        "LocateXStateFeature" => {
+            if a[2] != 0 { put32(p, a[2], 0)?; }
+            Ok(0)
+        }
+        "InitializeContext" | "InitializeContext2" => {
+            if a[3] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let cap = get32(p, a[3])?;
+            put32(p, a[3], 1232)?;
+            if a[0] == 0 || cap < 1232 { return fail(p, ERROR_INSUFFICIENT_BUFFER, 0); }
+            rtl_fill(p, a[0], 1232, 0)?;
+            put32(p, a[0] + 48, a[1] as u32)?;
+            if a[2] != 0 { put64(p, a[2], a[0])?; }
+            Ok(1)
+        }
+        "GetEnabledXStateFeatures" => Ok(0),
+        "GetXStateFeaturesMask" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            put64(p, a[1], 0)?;
+            Ok(1)
+        }
+        "SetXStateFeaturesMask" => Ok(1),
+        "CopyContext" => {
+            if a[0] == 0 || a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let bytes = copy_in(p, a[2], 1232)?;
+            copy_out(p, a[0], &bytes)?;
+            put32(p, a[0] + 48, a[1] as u32)?;
+            Ok(1)
+        }
         "GetCurrentProcessorNumber" => Ok(crate::arch::percpu::index() as u64),
         "GetCurrentProcessorNumberEx" => {
             // PROCESSOR_NUMBER: WORD Group, BYTE Number, BYTE Reserved.
@@ -7165,6 +7218,78 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             b[24..32].copy_from_slice(&mask.to_le_bytes()); b[32..36].copy_from_slice(&n.to_le_bytes());
             b[36..40].copy_from_slice(&8664u32.to_le_bytes()); b[40..44].copy_from_slice(&0x10000u32.to_le_bytes()); b[44..46].copy_from_slice(&6u16.to_le_bytes());
             copy_out(p, a[0], &b)?; Ok(0)
+        }
+        "GetLogicalProcessorInformationEx" => {
+            let rel = a[0] as u32;
+            let buf_ptr = a[1];
+            let len_ptr = a[2];
+            if len_ptr == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let cap = get32(p, len_ptr)?;
+            let (mask, n) = online_cpu_mask();
+            let mut out = Vec::<u8>::new();
+            let push_proc = |out: &mut Vec<u8>, kind: u32, flags: u8| {
+                let mut rec = [0u8; 48];
+                rec[0..4].copy_from_slice(&kind.to_le_bytes());
+                rec[4..8].copy_from_slice(&48u32.to_le_bytes());
+                rec[8] = flags;
+                rec[30..32].copy_from_slice(&1u16.to_le_bytes()); // GroupCount
+                rec[32..40].copy_from_slice(&mask.to_le_bytes()); // GroupMask[0].Mask
+                out.extend_from_slice(&rec);
+            };
+            let push_numa = |out: &mut Vec<u8>, kind: u32| {
+                let mut rec = [0u8; 48];
+                rec[0..4].copy_from_slice(&kind.to_le_bytes());
+                rec[4..8].copy_from_slice(&48u32.to_le_bytes());
+                rec[30..32].copy_from_slice(&1u16.to_le_bytes()); // GroupCount
+                rec[32..40].copy_from_slice(&mask.to_le_bytes());
+                out.extend_from_slice(&rec);
+            };
+            let push_cache = |out: &mut Vec<u8>| {
+                let mut rec = [0u8; 56];
+                rec[0..4].copy_from_slice(&2u32.to_le_bytes()); // RelationCache
+                rec[4..8].copy_from_slice(&56u32.to_le_bytes());
+                rec[8] = 1; // Level 1
+                rec[9] = 8; // Associativity
+                rec[10..12].copy_from_slice(&64u16.to_le_bytes()); // LineSize
+                rec[12..16].copy_from_slice(&(32 * 1024u32).to_le_bytes()); // CacheSize
+                rec[16..20].copy_from_slice(&0u32.to_le_bytes()); // CacheUnified
+                rec[38..40].copy_from_slice(&1u16.to_le_bytes()); // GroupCount
+                rec[40..48].copy_from_slice(&mask.to_le_bytes());
+                out.extend_from_slice(&rec);
+            };
+            let push_group = |out: &mut Vec<u8>| {
+                let mut rec = [0u8; 80];
+                rec[0..4].copy_from_slice(&4u32.to_le_bytes()); // RelationGroup
+                rec[4..8].copy_from_slice(&80u32.to_le_bytes());
+                rec[8..10].copy_from_slice(&1u16.to_le_bytes()); // MaximumGroupCount
+                rec[10..12].copy_from_slice(&1u16.to_le_bytes()); // ActiveGroupCount
+                rec[32] = n.min(64) as u8; // MaximumProcessorCount
+                rec[33] = n.min(64) as u8; // ActiveProcessorCount
+                rec[72..80].copy_from_slice(&mask.to_le_bytes()); // ActiveProcessorMask
+                out.extend_from_slice(&rec);
+            };
+            match rel {
+                0 => push_proc(&mut out, 0, 0),
+                1 | 6 => push_numa(&mut out, rel),
+                2 => push_cache(&mut out),
+                3 => push_proc(&mut out, 3, 0),
+                4 => push_group(&mut out),
+                0xffff => {
+                    push_proc(&mut out, 0, 0);
+                    push_numa(&mut out, 1);
+                    push_cache(&mut out);
+                    push_proc(&mut out, 3, 0);
+                    push_group(&mut out);
+                }
+                _ => return fail(p, ERROR_INVALID_PARAMETER, 0),
+            }
+            let need = out.len() as u32;
+            put32(p, len_ptr, need)?;
+            if buf_ptr == 0 || cap < need {
+                return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
+            }
+            copy_out(p, buf_ptr, &out)?;
+            Ok(1)
         }
         "IsProcessorFeaturePresent" => Ok(matches!(a[0], 6 | 7 | 10 | 13) as u64), // SSE, 3DNow-free x64 baseline: XMMI, XMMI64, SSE3 reported
         "GetComputerNameA" | "GetComputerNameW" => { let cap = get32(p, a[1])? as u64; match put_str(p, a[0], cap, "HKOS", w)? { Ok(n) => { put32(p, a[1], n as u32)?; Ok(1) } Err(need) => { put32(p, a[1], need as u32)?; fail(p, 111, 0) } } }
