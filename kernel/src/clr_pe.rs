@@ -360,8 +360,10 @@ where
     let mut method_def_off = None;
     let mut member_ref_off = None;
     let mut standalone_sig_off = None;
+    let mut method_spec_off = None;
+    let method_def_or_ref_sz = coded_sz(&[0x06, 0x0A], 1);
 
-    for t in 0..=0x11 {
+    for t in 0..=0x2B {
         if (valid >> t) & 1 == 0 {
             continue;
         }
@@ -403,6 +405,25 @@ where
             0x11 => {
                 standalone_sig_off = Some(tcur);
                 blob_sz
+            }
+            0x12 => idx_sz(0x02) + idx_sz(0x14),
+            0x14 => 2 + str_sz + type_def_or_ref_sz,
+            0x15 => idx_sz(0x02) + idx_sz(0x17),
+            0x17 => 2 + str_sz + blob_sz,
+            0x18 => 2 + idx_sz(0x06) + coded_sz(&[0x14, 0x17], 1),
+            0x19 => idx_sz(0x02) + method_def_or_ref_sz * 2,
+            0x1A => str_sz,
+            0x1B => blob_sz,
+            0x1C => 2 + coded_sz(&[0x04, 0x06], 1) + str_sz + idx_sz(0x1A),
+            0x1D => 4 + idx_sz(0x04),
+            0x20 => 16 + blob_sz + str_sz * 2,
+            0x23 => 12 + blob_sz * 2 + str_sz * 2,
+            0x28 => 8 + str_sz + coded_sz(&[0x26, 0x23, 0x27], 2),
+            0x29 => idx_sz(0x02) * 2,
+            0x2A => 4 + coded_sz(&[0x02, 0x06], 1) + str_sz,
+            0x2B => {
+                method_spec_off = Some(tcur);
+                method_def_or_ref_sz + blob_sz
             }
             _ => 0,
         };
@@ -493,6 +514,7 @@ where
     }
 
     // MethodDef (0x0600_0001..)
+    let mut move_next_by_type: BTreeMap<u32, u32> = BTreeMap::new();
     if let Some(mut off) = method_def_off {
         for row_i in 1..=rows[0x06] {
             let rva = u32_le(s_tables, off).ok_or(ClrPeError::InvalidMetadata)?;
@@ -547,12 +569,15 @@ where
                 .unwrap_or(32);
             let mname = read_cstr(s_strings, name_i);
             let token = 0x0600_0000 | row_i;
+            let owner = type_methods
+                .iter()
+                .rposition(|&m| m <= row_i as usize)
+                .map(|i| 0x0200_0001 + i as u32)
+                .unwrap_or(0);
+            if mname == "MoveNext" && owner != 0 {
+                move_next_by_type.insert(owner, token);
+            }
             if flags & 0x07 == 0x06 {
-                let owner = type_methods
-                    .iter()
-                    .rposition(|&m| m <= row_i as usize)
-                    .map(|i| 0x0200_0001 + i as u32)
-                    .unwrap_or(0);
                 asm.public_methods
                     .entry((owner, mname.clone()))
                     .and_modify(|e| *e = None)
@@ -572,6 +597,7 @@ where
     }
 
     // MemberRef (0x0A00_0001..)
+    let mut builder_start_refs: BTreeMap<u32, bool> = BTreeMap::new();
     if let Some(mut off) = member_ref_off {
         for row_i in 1..=rows[0x0A] {
             let parent_coded = read_idx(s_tables, &mut off, member_ref_parent_sz)
@@ -722,7 +748,13 @@ where
                 ("System.Threading", "ThreadStart", ".ctor") => {
                     Some(IntrinsicMethod::Runtime(RuntimeOp::DelegateCtor(true)))
                 }
+                ("System", "Environment", "get_CurrentManagedThreadId") => {
+                    Some(IntrinsicMethod::Runtime(RuntimeOp::CurrentId))
+                }
                 ("System.Threading", "ParameterizedThreadStart", ".ctor") => {
+                    Some(IntrinsicMethod::Runtime(RuntimeOp::DelegateCtor(false)))
+                }
+                ("System", "Action", ".ctor") => {
                     Some(IntrinsicMethod::Runtime(RuntimeOp::DelegateCtor(false)))
                 }
                 ("System.Threading", "Thread", ".ctor") => {
@@ -764,6 +796,17 @@ where
                 ("System.Runtime.CompilerServices", "TaskAwaiter", "GetResult") => {
                     Some(IntrinsicMethod::Runtime(RuntimeOp::GetResult))
                 }
+                ("System.Runtime.CompilerServices", "AsyncTaskMethodBuilder", "Start") => {
+                    builder_start_refs.insert(0x0A00_0000 | row_i, true);
+                    None
+                }
+                ("System.Runtime.CompilerServices", "AsyncTaskMethodBuilder", "AwaitUnsafeOnCompleted") => {
+                    builder_start_refs.insert(0x0A00_0000 | row_i, false);
+                    None
+                }
+                ("System.Runtime.CompilerServices", "TaskAwaiter", "OnCompleted") => {
+                    Some(IntrinsicMethod::Runtime(RuntimeOp::OnCompleted))
+                }
                 ("System.Threading.Tasks", "Task", "GetAwaiter") => {
                     Some(IntrinsicMethod::Runtime(RuntimeOp::GetAwaiter))
                 }
@@ -792,6 +835,51 @@ where
                 asm.register_intrinsic(token, op);
             } else {
                 asm.public_methods.insert((token, format!("{ns}.{tname}::{name}")), None);
+            }
+        }
+    }
+
+    // MethodSpec (0x2B00_0001..)
+    if let Some(mut off) = method_spec_off {
+        for row_i in 1..=rows[0x2B] {
+            let method_coded = read_idx(s_tables, &mut off, method_def_or_ref_sz)
+                .ok_or(ClrPeError::InvalidMetadata)?;
+            let inst_i = read_idx(s_tables, &mut off, blob_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let method_tok = if method_coded & 1 == 0 {
+                0x0600_0000 | (method_coded as u32 >> 1)
+            } else {
+                0x0A00_0000 | (method_coded as u32 >> 1)
+            };
+            if let Some(&is_start) = builder_start_refs.get(&method_tok) {
+                if let Some(sig) = read_blob(s_blob, inst_i) {
+                    let mut s_off = 0usize;
+                    if sig.get(s_off) == Some(&0x0A) {
+                        s_off += 1;
+                        let argc = compressed_uint(sig, &mut s_off).unwrap_or(0);
+                        let mut last_type = 0u32;
+                        for _ in 0..argc {
+                            let Some(elem) = sig.get(s_off).copied() else {
+                                break;
+                            };
+                            s_off += 1;
+                            if matches!(elem, 0x11 | 0x12) {
+                                if let Some(enc) = compressed_uint(sig, &mut s_off) {
+                                    if enc & 3 == 0 {
+                                        last_type = 0x0200_0000 | (enc as u32 >> 2);
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(&move_next) = move_next_by_type.get(&last_type) {
+                            let op = if is_start {
+                                RuntimeOp::BuilderStart(move_next)
+                            } else {
+                                RuntimeOp::Suspend(move_next)
+                            };
+                            asm.register_intrinsic(0x2B00_0000 | row_i, IntrinsicMethod::Runtime(op));
+                        }
+                    }
+                }
             }
         }
     }

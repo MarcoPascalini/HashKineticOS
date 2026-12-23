@@ -1606,7 +1606,7 @@ impl<'a> CilInterpreter<'a> {
                     let op2 = read_u8(code, &mut pc)?;
                     if op2==6 {
                         let token=read_u32(code,&mut pc)?;
-                        if !self.assembly.callbacks.contains_key(&token){return Err(CilError::UnknownMethodToken(token))}
+                        if !self.assembly.callbacks.contains_key(&token) && !self.assembly.methods.contains_key(&token){return Err(CilError::UnknownMethodToken(token))}
                         stack.push(CilValue::Runtime(RuntimeValue::Pointer(token)));
                         continue
                     }
