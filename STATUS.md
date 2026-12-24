@@ -1,7 +1,24 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-23 (kernel 0.1.0, version 0.1.46). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-24 (kernel 0.1.0, version 0.1.47). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Release v0.1.47: Restore `kernel-regressions` 18/18 + Full FS Reliability & .NET 8.0.5 `hostfxr`/CoreCLR Activation (0.1.47)
+
+Observed on Windows 10 (QEMU TCG):
+- **Host unit & regression tests:**
+  - `cargo test --manifest-path kernel/Cargo.toml --locked --lib`: **PASS** (exit 0)
+  - `cargo test --manifest-path tools/hk-tests/Cargo.toml --locked`: **PASS** (exit 0)
+  - `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **18 passed, 0 failed**
+  - `tools/clr_host.rs`: **17 passed, 0 failed**
+  - `tools/dx_shader_host.rs`: **13 passed, 0 failed**
+- **QEMU release & reliability suites:**
+  - `.\scripts\test-fs-reliability.ps1 -NoBuild`: **PASS** (`ALL_FS_RELIABILITY_CHECKS_PASSED`, including `kernel-regressions` 18/18 and QEMU `test-storage.ps1` 8/8)
+  - `.\scripts\test-driver-store.ps1`: **PASS** (`drivers-install` & `drivers-reboot`)
+  - `.\scripts\test-device-center.ps1 -NoBuild`: **PASS**
+  - `.\scripts\test-hkux.ps1 -Profile release -NoBuild`: **PASS**
+  - `.\scripts\test-explorer-a11y-smart.ps1 -Profile release -NoBuild`: **PASS** (`26/26` checks, 9 PNGs)
+  - `.NET 8.0.5` `hostfxr` activation (`kernel/src/win_crt.rs` `_get_stream_buffer_pointers`): advanced past `hostfxr.dll` RVA `0x28e86` `#PF` to `Hello.runtimeconfig.json` JSON parsing
 
 ## Interactive `hk install chromium`, .NET/CLR Runtime Fixes, and Live Debian GTK/Qt Validation (0.1.46)
 
