@@ -462,7 +462,15 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "wcsftime" => { if a[0] != 0 && a[1] > 0 { let _ = copy_out(p, a[0], &[0u8; 2]); } Ok(0) }
         "_fdopen" => Ok(0),
         "_dup" => Ok(a[0]),
-        "_get_stream_buffer_pointers" | "setvbuf" | "fgetpos" | "fsetpos" => Ok(0),
+        "_get_stream_buffer_pointers" => {
+            let fl = a[0];
+            if fl == 0 { return Ok(22); }
+            if a[1] != 0 { put64(p, a[1], fl + 8)?; }
+            if a[2] != 0 { put64(p, a[2], fl)?; }
+            if a[3] != 0 { put64(p, a[3], fl + 16)?; }
+            Ok(0)
+        }
+        "setvbuf" | "fgetpos" | "fsetpos" => Ok(0),
         "fputwc" | "fputws" => Ok(0),
         "__stdio_common_vsprintf_s" | "__stdio_common_vsnprintf_s" | "__stdio_common_vsscanf" => Ok(0),
         "_copysign" | "_copysignf" | "_finite" | "_isnan" | "_isnanf" => Ok(0),

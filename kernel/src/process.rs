@@ -140,6 +140,7 @@ pub const SUDO_TOOL: &str = "/bin/sudo";
 pub const SU_TOOL: &str = "/bin/su";
 fn elevate_package_tool(path: &str, parent_uid: u32) -> bool {
     (path == PACKAGE_TOOL || path == SUDO_TOOL || path == SU_TOOL)
+        && SESSION_ADMIN.load(Ordering::SeqCst)
         && parent_uid == SESSION_UID.load(Ordering::SeqCst)
         && crate::fs::lookup(path).is_ok_and(|n| n.readonly)
 }
