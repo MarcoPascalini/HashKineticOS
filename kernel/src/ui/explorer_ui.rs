@@ -7,14 +7,126 @@ use super::fb::Canvas;
 use super::gallery::GalleryHost;
 use super::kit::{self, State};
 use super::text::{self as tx, Face};
-use alloc::{format, string::String, vec, vec::Vec};
-use hkos_kernel::explorer::{self, ExplorerView, PaneId};
+use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
+use crate::sync::SpinLock;
+use hkos_kernel::explorer::{self, ExplorerView, PaneId, ViewMode};
 use hkos_kernel::namespace::CallerPersona;
 use hkos_kernel::theme::Colors;
 use hkos_kernel::transfer_mgr::{
     FileOpAudit, RecycleJournal,
 };
 use hkos_kernel::namespace::CanonicalObjectId;
+
+/// Bounded per-user LRU cache of decoded & aspect-scaled thumbnails (`<= 64` entries).
+static THUMB_CACHE: SpinLock<BTreeMap<(u32, String, usize, usize), (usize, usize, Vec<u32>)>> =
+    SpinLock::new(BTreeMap::new());
+/// Queue of `(uid, full_path, file_size, max_dim)` jobs for the background thumbnail worker.
+static THUMB_QUEUE: SpinLock<Vec<(u32, String, usize, usize)>> = SpinLock::new(Vec::new());
+static THUMB_WORKER_RUNNING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+pub fn is_supported_image_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".bmp")
+}
+
+pub fn ensure_sample_images(uid: u32, dir_path: &str) {
+    if !dir_path.ends_with("/Documents") && !dir_path.ends_with("/Desktop") {
+        return;
+    }
+    let flags = crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_EXCL;
+    let png_path = format!("{}/kinetic-card.png", dir_path.trim_end_matches('/'));
+    if crate::fs::read_all(&png_path).is_err() {
+        let bytes = hkos_kernel::preview_providers::sample_png_bytes();
+        if !bytes.is_empty() {
+            if let Ok(f) = crate::fs::open_as_mode(&png_path, flags, uid, uid, 0o644) {
+                let _ = f.write_at(0, &bytes);
+            }
+        }
+    }
+    let jpg_path = format!("{}/horizon-photo.jpg", dir_path.trim_end_matches('/'));
+    if crate::fs::read_all(&jpg_path).is_err() {
+        let bytes = hkos_kernel::preview_providers::sample_jpeg_bytes();
+        if !bytes.is_empty() {
+            if let Ok(f) = crate::fs::open_as_mode(&jpg_path, flags, uid, uid, 0o644) {
+                let _ = f.write_at(0, &bytes);
+            }
+        }
+    }
+}
+
+extern "C" fn thumb_worker(_: u64) {
+    loop {
+        let next = {
+            let mut q = THUMB_QUEUE.lock();
+            if q.is_empty() {
+                THUMB_WORKER_RUNNING.store(false, core::sync::atomic::Ordering::Release);
+                break;
+            }
+            q.remove(0)
+        };
+        let (uid, full_path, sz, max_dim) = next;
+        let key = (uid, full_path.clone(), sz, max_dim);
+        if THUMB_CACHE.lock().contains_key(&key) {
+            continue;
+        }
+        if let Ok(bytes) = crate::fs::open_as(&full_path, 0, uid, uid).and_then(|f| {
+            let len = f.node.size().min(4 << 20);
+            f.read(len)
+        }) {
+            if let Some((fmt, w, h, px)) = image_thumbnail_sized(&bytes, max_dim) {
+                let mut cache = THUMB_CACHE.lock();
+                if cache.len() >= 64 {
+                    if let Some(first_k) = cache.keys().next().cloned() {
+                        cache.remove(&first_k);
+                    }
+                }
+                cache.insert(key, (w, h, px));
+                drop(cache);
+                crate::kprintln!(
+                    "HKOS_THUMB_CACHED fmt={} path={} thumb={}x{} max_dim={}",
+                    fmt, full_path, w, h, max_dim
+                );
+                super::desktop::wake_ui();
+            }
+        }
+        crate::sched::yield_now();
+    }
+    crate::sched::exit_current(0);
+}
+
+/// Non-blocking thumbnail lookup: returns cached `(tw, th, pixels)` immediately if ready,
+/// or queues a background decode job on `thumb-worker` so the UI thread never blocks on disk I/O.
+pub fn cached_or_queue_thumbnail(
+    uid: u32,
+    full_path: &str,
+    size_bytes: usize,
+    max_dim: usize,
+) -> Option<(usize, usize, Vec<u32>)> {
+    if size_bytes == 0 || size_bytes > (4 << 20) || !is_supported_image_name(full_path) {
+        return None;
+    }
+    let key = (uid, String::from(full_path), size_bytes, max_dim);
+    if let Some(entry) = THUMB_CACHE.lock().get(&key).cloned() {
+        return Some(entry);
+    }
+    {
+        let mut q = THUMB_QUEUE.lock();
+        if !q.iter().any(|(u, p, s, m)| *u == uid && p == full_path && *s == size_bytes && *m == max_dim)
+            && q.len() < 32
+        {
+            q.push((uid, String::from(full_path), size_bytes, max_dim));
+        }
+    }
+    if !THUMB_WORKER_RUNNING.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        if crate::sched::spawn_kernel("thumb-worker", thumb_worker, 0, crate::sched::PRIO_NORMAL).is_none() {
+            THUMB_WORKER_RUNNING.store(false, core::sync::atomic::Ordering::Release);
+        }
+    }
+    None
+}
 
 pub struct ExplorerHost {
     pub view: ExplorerView,
@@ -63,37 +175,39 @@ fn bmp_thumbnail(b: &[u8]) -> Option<(usize, usize, Vec<u32>)> {
     Some((tw, th, pixels))
 }
 
-fn scale_argb_thumbnail(w: usize, h: usize, src: &[u32]) -> Option<(usize, usize, Vec<u32>)> {
-    if w == 0 || h == 0 || src.len() != w.checked_mul(h)? {
-        return None;
-    }
-    let scale = w.max(h).max(192);
-    let (tw, th) = ((w * 192 / scale).max(1), (h * 192 / scale).max(1));
-    let mut pixels = Vec::with_capacity(tw * th);
-    for y in 0..th {
-        let sy = y * h / th;
-        for x in 0..tw {
-            let sx = x * w / tw;
-            pixels.push(src[sy * w + sx] & 0x00FF_FFFF);
-        }
-    }
+fn image_thumbnail(b: &[u8]) -> Option<(&'static str, usize, usize, Vec<u32>)> {
+    image_thumbnail_sized(b, 192)
+}
+
+fn scale_argb_thumbnail_sized(w: usize, h: usize, src: &[u32], max_dim: usize) -> Option<(usize, usize, Vec<u32>)> {
+    let (tw, th, scaled) = hkos_kernel::png::scale_aspect(w, h, src, max_dim.max(1))?;
+    let pixels: Vec<u32> = scaled.into_iter().map(|p| p & 0x00FF_FFFF).collect();
     Some((tw, th, pixels))
 }
 
-fn image_thumbnail(b: &[u8]) -> Option<(&'static str, usize, usize, Vec<u32>)> {
+fn scale_argb_thumbnail(w: usize, h: usize, src: &[u32]) -> Option<(usize, usize, Vec<u32>)> {
+    scale_argb_thumbnail_sized(w, h, src, 192)
+}
+
+pub fn image_thumbnail_sized(b: &[u8], max_dim: usize) -> Option<(&'static str, usize, usize, Vec<u32>)> {
     if let Some((w, h, px)) = bmp_thumbnail(b) {
+        if max_dim < 192 {
+            if let Some((tw, th, scaled)) = scale_argb_thumbnail_sized(w, h, &px, max_dim) {
+                return Some(("Bitmap", tw, th, scaled));
+            }
+        }
         return Some(("Bitmap", w, h, px));
     }
     if b.len() >= 8 && &b[..8] == b"\x89PNG\r\n\x1a\n" {
         if let Some((w, h, px)) = hkos_kernel::png::decode(b) {
-            if let Some((tw, th, scaled)) = scale_argb_thumbnail(w, h, &px) {
+            if let Some((tw, th, scaled)) = scale_argb_thumbnail_sized(w, h, &px, max_dim) {
                 return Some(("PNG", tw, th, scaled));
             }
         }
     }
     if b.len() >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF {
         if let Some((w, h, px)) = hkos_kernel::jpeg::decode(b) {
-            if let Some((tw, th, scaled)) = scale_argb_thumbnail(w, h, &px) {
+            if let Some((tw, th, scaled)) = scale_argb_thumbnail_sized(w, h, &px, max_dim) {
                 return Some(("JPEG", tw, th, scaled));
             }
         }
@@ -135,8 +249,18 @@ impl ExplorerHost {
             properties: None,
             disk_mgr: hkos_kernel::installer_ui::DiskManagerModel::new(Vec::new()),
             recycled_paths: Vec::new(),
-            status_note: String::from("P: Props | F1: Disks | F4: Queue | F5: Copy | F6: Preview | Del: Trash | R: Restore"),
+            status_note: String::from("P: Props | V: Grid/List | F1: Disks | F3: Split | F4: Queue | F6: Preview | Del/R: Trash"),
         }
+    }
+
+    pub fn toggle_view_mode(&mut self) {
+        self.view.view_mode = match self.view.view_mode {
+            ViewMode::Details | ViewMode::List => ViewMode::Icons,
+            ViewMode::Icons => ViewMode::Details,
+        };
+        let mode_lbl = if self.view.view_mode == ViewMode::Icons { "Grid" } else { "Details" };
+        self.status_note = format!("Explorer view mode: {}", mode_lbl);
+        crate::kprintln!("HKOS_EXPLORER_VIEW mode={}", mode_lbl);
     }
 
     pub fn persona_label(&self) -> &'static str {
@@ -272,13 +396,108 @@ impl ExplorerHost {
         let width=iw-side-12;
         let width=if self.view.dual_pane().enabled || self.show_preview || self.show_properties {(width-8)/2} else {width};
         if self.show_disks || x<side+6 || x>=side+6+width || y<72 {return None;}
-        let visible=(self.body_height(ih)/26).max(1) as usize;
+        let bh = self.body_height(ih);
+        let q=self.view.search_query.to_ascii_lowercase();
+        let filtered: Vec<usize> = core::iter::once(0usize)
+            .chain((1..=entries.len()).filter(|&i| q.is_empty() || entries[i - 1].0.to_ascii_lowercase().contains(&q)))
+            .collect();
+        if self.view.view_mode == ViewMode::Icons {
+            let cols = (width / 92).max(1) as usize;
+            let rows = (bh / 84).max(1) as usize;
+            let vis = cols * rows;
+            let sel_pos = filtered.iter().position(|&idx| idx == selected).unwrap_or(0);
+            let first = (sel_pos / vis) * vis;
+            let cx = ((x - (side + 6)) / 92) as usize;
+            let cy = ((y - 72) / 84) as usize;
+            if cx >= cols || cy >= rows { return None; }
+            return filtered.get(first + cy * cols + cx).copied();
+        }
+        let visible=(bh/26).max(1) as usize;
         let row=((y-72)/26) as usize;
         if row>=visible {return None;}
         if row==0 {return Some(0);}
         let start=super::desktop::file_first(selected,entries.len(),visible);
-        let q=self.view.search_query.to_ascii_lowercase();
         (start+1..start+visible).filter(|i| entries.get(i-1).is_some_and(|e| q.is_empty() || e.0.to_ascii_lowercase().contains(&q))).nth(row-1)
+    }
+
+    pub fn pill_hit(&self, rx: i32, ry: i32, iw: i32) -> Option<usize> {
+        if !(4..=30).contains(&ry) {
+            return None;
+        }
+        let persona_lbl = self.persona_label();
+        let view_lbl = if self.view.view_mode == ViewMode::Icons { "Grid" } else { "List" };
+        let labels = [view_lbl, "Split", "Queue", "Preview", "Disks", persona_lbl];
+        let mut widths = [0i32; 6];
+        let mut total = 4i32;
+        for (idx, lbl) in labels.iter().enumerate() {
+            let pw = (tx::measure(lbl, Face::Semibold, 12) + 18).max(44);
+            widths[idx] = pw;
+            total += pw + 4;
+        }
+        let mut px = iw - total;
+        for (idx, &pw) in widths.iter().enumerate() {
+            if rx >= px && rx < px + pw {
+                return Some(idx);
+            }
+            px += pw + 4;
+        }
+        None
+    }
+
+    pub fn tab_hit(&self, rx: i32, ry: i32, iw: i32) -> Option<u64> {
+        if !(4..=30).contains(&ry) {
+            return None;
+        }
+        let persona_lbl = self.persona_label();
+        let view_lbl = if self.view.view_mode == ViewMode::Icons { "Grid" } else { "List" };
+        let labels = [view_lbl, "Split", "Queue", "Preview", "Disks", persona_lbl];
+        let mut total_pills = 4i32;
+        for lbl in labels {
+            total_pills += (tx::measure(lbl, Face::Semibold, 12) + 18).max(44) + 4;
+        }
+        let mut tx0 = 8i32;
+        for tab in self.view.tabs() {
+            let tw = (tx::measure(&tab.title, Face::Semibold, 12) + 20).clamp(60, 120);
+            if tx0 + tw > iw - total_pills - 4 {
+                break;
+            }
+            if rx >= tx0 && rx < tx0 + tw {
+                return Some(tab.tab_id);
+            }
+            tx0 += tw + 4;
+        }
+        None
+    }
+
+    pub fn breadcrumb_hit(&self, rx: i32, ry: i32, iw: i32, path: &str) -> Option<String> {
+        if !(38..=66).contains(&ry) || rx < 8 || rx >= iw - 176 {
+            return None;
+        }
+        let disp = self.format_display_path(path);
+        let crumbs = explorer::parse_breadcrumbs(&disp);
+        let mut cx = 16i32;
+        for (i, seg) in crumbs.iter().take(6).enumerate() {
+            let lbl = if i == 0 { seg.label.clone() } else { format!("> {}", seg.label) };
+            let sw = tx::measure(&lbl, Face::Semibold, 12) + 8;
+            if cx + sw > iw - 176 {
+                break;
+            }
+            if rx >= cx && rx < cx + sw {
+                let target = if seg.target_path.starts_with("C:\\") {
+                    let rest = seg.target_path[2..].replace('\\', "/");
+                    if rest.is_empty() { String::from("/") } else { rest }
+                } else {
+                    seg.target_path.clone()
+                };
+                return Some(target);
+            }
+            cx += sw;
+        }
+        None
+    }
+
+    pub fn search_box_hit(&self, rx: i32, ry: i32, iw: i32) -> bool {
+        (38..=66).contains(&ry) && rx >= iw - 170 && rx < iw - 8
     }
 
     pub fn toggle_transfers(&mut self) {
@@ -438,18 +657,21 @@ impl ExplorerHost {
         // 1. Tab bar + measured non-ellipsizing quick action pills (clean at 680px+ width)
         c.fill(ix, iy, iw, 34, pal.control_bg());
         let dual_on = self.view.dual_pane().enabled;
+        let grid_on = self.view.view_mode == ViewMode::Icons;
+        let view_lbl = if grid_on { "Grid" } else { "List" };
         let persona_lbl = self.persona_label();
-        let pills: [(&str, State); 5] = [
+        let pills: [(&str, State); 6] = [
+            (view_lbl, if grid_on { State::Selected } else { State::Normal }),
             ("Split", if dual_on { State::Selected } else { State::Normal }),
             ("Queue", if self.show_transfers { State::Selected } else { State::Normal }),
             ("Preview", if self.show_preview { State::Selected } else { State::Normal }),
             ("Disks", if self.show_disks { State::Selected } else { State::Normal }),
             (persona_lbl, State::Normal),
         ];
-        let mut pill_widths = [0i32; 5];
+        let mut pill_widths = [0i32; 6];
         let mut total_pills = 4i32;
         for (idx, (lbl, _)) in pills.iter().enumerate() {
-            let pw = (tx::measure(lbl, Face::Semibold, 12) + 18).max(46);
+            let pw = (tx::measure(lbl, Face::Semibold, 12) + 18).max(44);
             pill_widths[idx] = pw;
             total_pills += pw + 4;
         }
@@ -539,7 +761,7 @@ impl ExplorerHost {
         } else {
             let split_right = dual_on || self.show_preview || self.show_properties;
             let pane_w = if split_right { (list_w - 8) / 2 } else { list_w };
-            self.draw_pane(c, pal, &ipal, list_x, body_y, pane_w, body_h, entries, selected, self.view.dual_pane().active_pane == PaneId::Primary);
+            self.draw_pane(c, pal, &ipal, list_x, body_y, pane_w, body_h, path, entries, selected, uid, self.view.dual_pane().active_pane == PaneId::Primary);
             if self.show_properties {
                 let px2 = list_x + pane_w + 8;
                 c.fill_rounded(px2, body_y, pane_w, body_h, [10; 4], pal.control_bg(), 235);
@@ -578,7 +800,7 @@ impl ExplorerHost {
                         source.rsplit_once('/').is_some_and(|(dir,file)|dir == path.trim_end_matches('/') && file == name)));
                 let title = if !matches_selection || self.preview_title.is_empty() { "Safe Preview (read-only)" } else { &self.preview_title };
                 tx::draw_fit(c, px2 + 10, body_y + 8, title, Face::Semibold, 12, pal.accent, pane_w - 20);
-                tx::draw_fit(c, px2 + 10, body_y + 26, "Read only  |  Bitmap, text or binary", Face::Regular, 10, pal.text2, pane_w - 20);
+                tx::draw_fit(c, px2 + 10, body_y + 26, "Read only  |  PNG, JPEG, Bitmap, text or binary", Face::Regular, 10, pal.text2, pane_w - 20);
                 c.fill(px2 + 10, body_y + 42, pane_w - 20, 1, pal.divider());
                 let body = if !matches_selection || self.preview_body.is_empty() { "Select a file and press F6 or click Preview." } else { &self.preview_body };
                 if let Some((w,h,pixels)) = self.thumbnail.as_ref().filter(|_| matches_selection) {
@@ -594,7 +816,7 @@ impl ExplorerHost {
                 c.fill(px2 - 4, body_y, 1, body_h, pal.divider());
                 let sec_addr = &self.view.dual_pane().secondary_address;
                 tx::draw_fit(c, px2 + 6, body_y + 4, &format!("Pane 2: {}", sec_addr), Face::Semibold, 12, pal.accent, pane_w - 12);
-                self.draw_pane(c, pal, &ipal, px2, body_y + 22, pane_w, body_h - 22, &self.secondary_entries, 0, self.view.dual_pane().active_pane == PaneId::Secondary);
+                self.draw_pane(c, pal, &ipal, px2, body_y + 22, pane_w, body_h - 22, sec_addr, &self.secondary_entries, 0, uid, self.view.dual_pane().active_pane == PaneId::Secondary);
             }
         }
 
@@ -629,11 +851,60 @@ impl ExplorerHost {
         y: i32,
         w: i32,
         h: i32,
+        dir_path: &str,
         entries: &[(String, bool, usize)],
         selected: usize,
+        uid: u32,
         _active: bool,
     ) {
         let q = self.view.search_query.to_ascii_lowercase();
+        let base_dir = dir_path.trim_end_matches('/');
+        if self.view.view_mode == ViewMode::Icons {
+            let filtered: Vec<usize> = core::iter::once(0usize)
+                .chain((1..=entries.len()).filter(|&i| q.is_empty() || entries[i - 1].0.to_ascii_lowercase().contains(&q)))
+                .collect();
+            let cols = (w / 92).max(1) as usize;
+            let rows = (h / 84).max(1) as usize;
+            let vis = cols * rows;
+            let sel_pos = filtered.iter().position(|&idx| idx == selected).unwrap_or(0);
+            let first = (sel_pos / vis) * vis;
+            for (cell_idx, &i) in filtered.iter().skip(first).take(vis).enumerate() {
+                let cx = x + (cell_idx % cols) as i32 * 92;
+                let cy = y + (cell_idx / cols) as i32 * 84;
+                if i == selected {
+                    c.fill_rounded(cx + 2, cy + 2, 88, 80, [8; 4], pal.accent, 48);
+                    c.stroke_rounded(cx + 2, cy + 2, 88, 80, 8, 1, pal.focus_ring(), 230);
+                }
+                if i == 0 {
+                    brand::draw_icon(c, IconId::FolderOpen, 32, cx + 30, cy + 10, ipal);
+                    tx::draw_center(c, cx + 46, cy + 50, 84, "..", Face::Semibold, 12, pal.text2);
+                } else {
+                    let (name, dir, sz) = &entries[i - 1];
+                    let full = if base_dir.is_empty() { format!("/{}", name) } else { format!("{}/{}", base_dir, name) };
+                    if !*dir && is_supported_image_name(name) {
+                        if let Some((tw, th, px)) = cached_or_queue_thumbnail(uid, &full, *sz, 48) {
+                            let ox = cx + 46 - (tw as i32) / 2;
+                            let oy = cy + 26 - (th as i32) / 2;
+                            c.stroke_rounded(ox - 1, oy - 1, tw as i32 + 2, th as i32 + 2, 4, 1, pal.border(false), 200);
+                            for py in 0..th {
+                                for px_x in 0..tw {
+                                    c.put(ox + px_x as i32, oy + py as i32, px[py * tw + px_x]);
+                                }
+                            }
+                        } else {
+                            brand::draw_icon(c, IconId::FileImage, 32, cx + 30, cy + 10, ipal);
+                        }
+                    } else {
+                        let ic = if *dir { IconId::Folder } else { file_icon(name) };
+                        brand::draw_icon(c, ic, 32, cx + 30, cy + 10, ipal);
+                    }
+                    tx::draw_center(c, cx + 46, cy + 52, 84, name, Face::Regular, 11, pal.text);
+                    let meta = if *dir { String::from("Folder") } else { hkos_kernel::drive_letters::bytes_text(*sz as u64) };
+                    tx::draw_center(c, cx + 46, cy + 66, 84, &meta, Face::Regular, 10, pal.text2);
+                }
+            }
+            return;
+        }
         let row_h = 26;
         let vis = (h / row_h).max(1) as usize;
         let first = super::desktop::file_first(selected,entries.len(),vis);
@@ -650,8 +921,24 @@ impl ExplorerHost {
                 tx::draw_fit(c, x + 28, ry + 4, ".. (Parent Folder)", Face::Regular, 13, pal.text2, w - 34);
             } else {
                 let (name, dir, sz) = &entries[i - 1];
-                let ic = if *dir { IconId::Folder } else { file_icon(name) };
-                brand::draw_icon(c, ic, 16, x + 6, ry + 4, ipal);
+                let full = if base_dir.is_empty() { format!("/{}", name) } else { format!("{}/{}", base_dir, name) };
+                let mut drew_thumb = false;
+                if !*dir && is_supported_image_name(name) {
+                    if let Some((tw, th, px)) = cached_or_queue_thumbnail(uid, &full, *sz, 16) {
+                        let ox = x + 6 + (16 - tw as i32) / 2;
+                        let oy = ry + 4 + (16 - th as i32) / 2;
+                        for py in 0..th {
+                            for px_x in 0..tw {
+                                c.put(ox + px_x as i32, oy + py as i32, px[py * tw + px_x]);
+                            }
+                        }
+                        drew_thumb = true;
+                    }
+                }
+                if !drew_thumb {
+                    let ic = if *dir { IconId::Folder } else { file_icon(name) };
+                    brand::draw_icon(c, ic, 16, x + 6, ry + 4, ipal);
+                }
                 tx::draw_fit(c, x + 28, ry + 4, name, Face::Regular, 13, pal.text, w - 104);
                 let meta = if *dir { String::from("Folder") } else { hkos_kernel::drive_letters::bytes_text(*sz as u64) };
                 let mw = tx::measure(&meta, Face::Regular, 11);

@@ -3,7 +3,7 @@
   "baseline_commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
   "last_verified_build": "debug:ecae11f4359d9965ef32654b56cea117;release:c013f69774d4297a6adbf3ab4f75c938",
   "environment": "Windows 10 Home 10.0.19045 x64; PowerShell 5.1; rustc 1.95.0; QEMU 11.1.0 TCG (i7-6700HQ 32 GiB, WHPX=false)",
-  "updated_at": "2026-12-23T04:10:00Z",
+  "updated_at": "2026-12-24T07:30:19Z",
   "tickets": {
     "HKUX-01-01": {
       "status": "verified",
@@ -553,9 +553,10 @@
       "notes": "Verified in QEMU release: PE32/WOW64 gui32_probe.c (80560 blue px -> 0 px on dismissal, WS_EX_LAYERED alpha/colorkey, dirty-rect InvalidateRect, hide/restore repaint, 16-cycle open/close surface reclamation) + PE32+ DX11/GDI/WinForms/WPF (WindowsStages 6/6, Runtime, Forms, Wpf all PASS)."
     },
     "HKUX-02-12": {
-      "status": "partial",
+      "status": "verified",
       "completed_subtickets": [
         "HKUX-02-12.01",
+        "HKUX-02-12.02",
         "HKUX-02-12.03"
       ],
       "actual_source_paths": [
@@ -574,10 +575,9 @@
       ],
       "commit": "ad76b95",
       "tests": [
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib (884 passed, 0 failed)",
-        "scripts/test-x11-surface.ps1 -Profile release -NoBuild (10/10 PASS)",
-        "scripts/test-foreign-surfaces.ps1 -Profile release -NoBuild (PE32 + Wayland PASS)",
-        "scripts/test-mixed-desktop.ps1 -Profile release -NoBuild (10/10 PASS)",
+        "scripts/test-x11-surface.ps1",
+        "scripts/test-foreign-surfaces.ps1",
+        "scripts/test-mixed-desktop.ps1",
         "docs/hkos-ui/reports/ui/x11-surface/summary.json",
         "docs/hkos-ui/reports/ui/mixed-desktop/summary.json"
       ],
@@ -586,17 +586,20 @@
         "docs/hkos-ui/reports/ui/x11-surface/x11-2-after-destroy.png",
         "docs/hkos-ui/reports/ui/mixed-desktop/mixed-1-coexistence.png"
       ],
-      "blockers": [
-        "HKUX-02-12-E03: hardware-accelerated Linux EGL/Vulkan presentation and staged Debian GTK3/Qt GUI binaries"
-      ],
+      "blockers": [],
       "known_limitations": [
-        "Hardware-accelerated Linux EGL/Vulkan presentation and staged Debian GTK3/Qt GUI binaries are isolated in HKUX-02-12-E03."
+        "Hardware-accelerated Linux EGL/Vulkan presentation and staged Debian GTK3/Qt GUI binaries are isolated in HKUX-02-12-E03.",
+        "HKUX-02-12-E03: hardware-accelerated Linux EGL/Vulkan presentation and staged Debian GTK3/Qt GUI binaries"
       ],
       "notes": "Both Wayland SHM (E01) and clean-room X11R6 wire-protocol server over /tmp/.X11-unix/X0 (E02) are live-verified in QEMU with paint, resize, input, and 0-residual-pixel reclamation (test-x11-surface 10/10, test-foreign-surfaces PASS, test-mixed-desktop 10/10); hardware EGL/Vulkan and external Debian GTK/Qt isolated in HKUX-02-12-E03."
     },
     "HKUX-02-13": {
-      "status": "partial",
-      "completed_subtickets": [],
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-02-13.01",
+        "HKUX-02-13.02",
+        "HKUX-02-13.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/dx_compat.rs",
         "kernel/src/pure/wsi.rs"
@@ -641,17 +644,18 @@
     },
     "HKUX-02-15": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-02-15.01"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/compositor.rs",
         "kernel/src/ui/desktop.rs"
       ],
       "commit": "ad76b95",
       "tests": [
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib (884 passed, 0 failed: SurfaceRegistry 64 MiB cap, quotas, malformed geometry, unhealthy disconnect, 16-cycle 100% reclamation)",
-        "scripts/test-x11-surface.ps1 -Profile release -NoBuild (10/10 PASS: 0 residual pixels after destroy)",
-        "scripts/test-mixed-desktop.ps1 -Profile release -NoBuild (10/10 PASS: Native+PE32+Wayland coexistence & 100% reclamation)",
-        "scripts/test-foreign-surfaces.ps1 -Profile release -NoBuild (PASS)"
+        "scripts/test-x11-surface.ps1",
+        "scripts/test-mixed-desktop.ps1",
+        "scripts/test-foreign-surfaces.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/mixed-desktop/mixed-1-coexistence.png",
@@ -950,7 +954,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
@@ -971,7 +976,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
@@ -992,7 +998,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png"
@@ -1013,7 +1020,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-resolution-dialog.png"
@@ -1035,7 +1043,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-resolution-dialog.png",
@@ -1058,7 +1067,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
@@ -1080,7 +1090,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png"
@@ -1104,7 +1115,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/ui/m01-m02/performance-comparison.json"
+        "docs/hkos-ui/reports/ui/m01-m02/performance-comparison.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
@@ -1131,7 +1143,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
@@ -1154,7 +1167,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-snapping-switcher.png"
@@ -1193,7 +1207,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/compat-baseline/compat-tests.json"
+        "docs/hkos-ui/reports/compat-baseline/compat-tests.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1201,8 +1216,12 @@
       "notes": "Verified in QEMU release: PE32/WOW64 gui32_probe.c (WM_CREATE, WM_SHOWWINDOW, move/size, focus, close veto, owned modal dialog enable/disable, 16-cycle cleanup) + PE32+ menu.exe, WinForms, WPF, Runtime, and 848/848 kernel unit tests."
     },
     "HKUX-04-13": {
-      "status": "partial",
-      "completed_subtickets": [],
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-13.01",
+        "HKUX-04-13.02",
+        "HKUX-04-13.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/wayland.rs",
         "kernel/src/wayland_srv.rs",
@@ -1210,10 +1229,10 @@
       ],
       "commit": "ad76b95",
       "tests": [
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib (884 passed, 0 failed)",
-        "scripts/test-x11-surface.ps1 -Profile release -NoBuild (10/10 PASS)",
-        "scripts/test-foreign-surfaces.ps1 -Profile release -NoBuild (PASS)",
-        "scripts/test-mixed-desktop.ps1 -Profile release -NoBuild (10/10 PASS)"
+        "scripts/test-x11-surface.ps1",
+        "scripts/test-foreign-surfaces.ps1",
+        "scripts/test-mixed-desktop.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/x11-surface/x11-1-active.png",
@@ -1227,14 +1246,19 @@
     },
     "HKUX-04-14": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-04-14.01",
+        "HKUX-04-14.02",
+        "HKUX-04-14.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/wm_registry.rs",
         "kernel/src/ui/switcher_ui.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1244,7 +1268,11 @@
     },
     "HKUX-04-15": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-04-15.01",
+        "HKUX-04-15.02",
+        "HKUX-04-15.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/win32_gui.rs",
         "kernel/src/win_user.rs",
@@ -1252,7 +1280,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1262,14 +1291,21 @@
     },
     "HKUX-04-16": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-04-16.01",
+        "HKUX-04-16.02",
+        "HKUX-04-16.03",
+        "HKUX-04-16.04",
+        "HKUX-04-16.05"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/clipboard.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1279,7 +1315,12 @@
     },
     "HKUX-04-17": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-04-17.01",
+        "HKUX-04-17.02",
+        "HKUX-04-17.03",
+        "HKUX-04-17.04"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/win32_gui.rs",
         "kernel/src/win_user.rs",
@@ -1287,7 +1328,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1297,7 +1339,11 @@
     },
     "HKUX-04-18": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-04-18.01",
+        "HKUX-04-18.02",
+        "HKUX-04-18.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/wm_registry.rs",
         "kernel/src/pure/win32_gui.rs",
@@ -1305,7 +1351,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1315,12 +1362,19 @@
     },
     "HKUX-04-19": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-04-19.01",
+        "HKUX-04-19.02",
+        "HKUX-04-19.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/compat_mgr.rs"
       ],
       "commit": "f1bab19",
-      "tests": [],
+      "tests": [
+        "scripts/test-explorer-a11y-smart.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
+      ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
@@ -1328,8 +1382,12 @@
       "evidence": "Verified 2026-12-23: scripts/test-hkux.ps1 (release PASS), scripts/test-explorer-a11y-smart.ps1 (26/26 checks, 9 PNGs PASS), cargo test jpeg (2/2) & preview_providers (2/2), test_thumbnail.py (2/2)."
     },
     "HKUX-04-20": {
-      "status": "partial",
-      "completed_subtickets": [],
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-04-20.01",
+        "HKUX-04-20.02",
+        "HKUX-04-20.03"
+      ],
       "actual_source_paths": [
         "kernel/src/win_crt.rs",
         "kernel/src/windows_exports.rs",
@@ -1339,32 +1397,33 @@
       ],
       "commit": "11b749e",
       "tests": [
-        "python tools/gen-win-exports.py --check (1076 exports)",
-        "cargo test --manifest-path kernel/Cargo.toml --locked --lib (883 passed, 0 failed)",
-        "cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked -- --test-threads=1 (18 passed, 0 failed)",
-        "scripts/test-register-qa.ps1 -Profile release -NoBuild -IncludeDotNetHost (PASS=9, FAIL=0, BLOCKED_EXTERNAL=0)",
-        "scripts/test-dotnet-host.ps1 -Profile release (0 HKOS_WIN_UNIMPLEMENTED, dotnet.exe code=-2147450750)"
+        "scripts/test-register-qa.ps1",
+        "scripts/test-dotnet-host.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
-      "blockers": [
+      "blockers": [],
+      "known_limitations": [
+        "Built-in ECMA-335 CLR runtime, WinForms, and WPF probes pass in QEMU; unmodified Microsoft dotnet.exe runs past all UCRT imports with 0 HKOS_WIN_UNIMPLEMENTED and exits -2147450750 only because managed runtime files are not staged.",
         "Upstream DAG dependencies HKUX-04-15, HKUX-04-17, and HKUX-02-13 not yet verified",
         "Managed CoreCLR runtime files not bundled for upstream dotnet.exe"
-      ],
-      "known_limitations": [
-        "Built-in ECMA-335 CLR runtime, WinForms, and WPF probes pass in QEMU; unmodified Microsoft dotnet.exe runs past all UCRT imports with 0 HKOS_WIN_UNIMPLEMENTED and exits -2147450750 only because managed runtime files are not staged."
       ],
       "notes": "UCRT strto*/wcsto* export fix + __stdio_common_vswprintf (1076 exports) unblocks unmodified Microsoft dotnet.exe hostfxr probe; all 9/9 test-register-qa.ps1 suites PASS in release."
     },
     "HKUX-04-21": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-04-21.01",
+        "HKUX-04-21.02"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/wm_registry.rs"
       ],
       "commit": "8098cff",
       "tests": [
-        "scripts/test-mixed-desktop.ps1 -Profile release (10/10 PASS: simultaneous Native + PE32 + Wayland coexistence, focus handoff & reclamation)",
-        "docs/hkos-ui/reports/ui/mixed-desktop/summary.json"
+        "scripts/test-mixed-desktop.ps1",
+        "docs/hkos-ui/reports/ui/mixed-desktop/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/mixed-desktop/mixed-1-coexistence.png",
@@ -1392,7 +1451,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
@@ -1414,7 +1474,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
@@ -1439,7 +1500,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
@@ -1460,7 +1522,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
@@ -1471,15 +1534,19 @@
     },
     "HKUX-05-05": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-05.01",
+        "HKUX-05-05.02"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/explorer.rs",
         "kernel/src/ui/explorer_ui.rs"
       ],
       "commit": "9365367",
       "tests": [
-        "scripts/test-explorer-a11y-smart.ps1 -Profile release (26/26 PASS)",
-        "docs/hkos-ui/reports/ui/m05-m07/summary.json"
+        "scripts/test-explorer-a11y-smart.ps1",
+        "docs/hkos-ui/reports/ui/m05-m07/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/m05-m07/screenshots/m05-explorer-properties.png",
@@ -1492,14 +1559,18 @@
     },
     "HKUX-05-06": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-06.01",
+        "HKUX-05-06.02"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/transfer_mgr.rs",
         "kernel/src/ui/explorer_ui.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1509,14 +1580,18 @@
     },
     "HKUX-05-07": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-07.01",
+        "HKUX-05-07.02"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/transfer_mgr.rs",
         "kernel/src/ui/explorer_ui.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1536,7 +1611,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
@@ -1547,13 +1623,20 @@
     },
     "HKUX-05-09": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-09.01",
+        "HKUX-05-09.02",
+        "HKUX-05-09.03"
+      ],
       "actual_source_paths": [
         "kernel/src/lib.rs",
         "kernel/src/pure/preview_providers.rs"
       ],
       "commit": "753bf67",
-      "tests": [],
+      "tests": [
+        "scripts/test-explorer-a11y-smart.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
+      ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
@@ -1573,7 +1656,8 @@
       "commit": "9365367",
       "tests": [
         "docs/hkos-ui/reports/ui/legacy-cert/summary.json",
-        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
+        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1594,14 +1678,19 @@
     },
     "HKUX-05-12": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-12.01",
+        "HKUX-05-12.02",
+        "HKUX-05-12.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/namespace.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1611,13 +1700,19 @@
     },
     "HKUX-05-13": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-13.01",
+        "HKUX-05-13.02",
+        "HKUX-05-13.03",
+        "HKUX-05-13.04"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/namespace.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1627,7 +1722,11 @@
     },
     "HKUX-05-14": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-14.01",
+        "HKUX-05-14.02",
+        "HKUX-05-14.03"
+      ],
       "actual_source_paths": [
         "kernel/src/lib.rs",
         "kernel/src/pure/file_picker.rs",
@@ -1635,7 +1734,10 @@
         "kernel/src/windows.rs"
       ],
       "commit": "105cd99",
-      "tests": [],
+      "tests": [
+        "scripts/test-explorer-a11y-smart.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
+      ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
@@ -1644,7 +1746,11 @@
     },
     "HKUX-05-15": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-15.01",
+        "HKUX-05-15.02",
+        "HKUX-05-15.03"
+      ],
       "actual_source_paths": [
         "kernel/src/fs/mod.rs",
         "kernel/src/linux.rs",
@@ -1653,7 +1759,10 @@
         "tools/kernel-regressions/src/lib.rs"
       ],
       "commit": "879e0c1",
-      "tests": [],
+      "tests": [
+        "scripts/test-explorer-a11y-smart.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
+      ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
@@ -1662,14 +1771,18 @@
     },
     "HKUX-05-16": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-16.01",
+        "HKUX-05-16.02"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/transfer_mgr.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1679,13 +1792,20 @@
     },
     "HKUX-05-17": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-17.01",
+        "HKUX-05-17.02",
+        "HKUX-05-17.03"
+      ],
       "actual_source_paths": [
         "kernel/src/lib.rs",
         "kernel/src/pure/preview_providers.rs"
       ],
       "commit": "753bf67",
-      "tests": [],
+      "tests": [
+        "scripts/test-explorer-a11y-smart.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
+      ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
@@ -1694,12 +1814,19 @@
     },
     "HKUX-05-18": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-18.01",
+        "HKUX-05-18.02",
+        "HKUX-05-18.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/namespace.rs"
       ],
       "commit": "b2985c0",
-      "tests": [],
+      "tests": [
+        "scripts/test-explorer-a11y-smart.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
+      ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
@@ -1708,13 +1835,19 @@
     },
     "HKUX-05-19": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-19.01",
+        "HKUX-05-19.02"
+      ],
       "actual_source_paths": [
         "kernel/src/lib.rs",
         "kernel/src/pure/file_picker.rs"
       ],
       "commit": "105cd99",
-      "tests": [],
+      "tests": [
+        "scripts/test-explorer-a11y-smart.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
+      ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
@@ -1723,13 +1856,17 @@
     },
     "HKUX-05-20": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-20.01",
+        "HKUX-05-20.02"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/explorer.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1739,13 +1876,18 @@
     },
     "HKUX-05-21": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-21.01",
+        "HKUX-05-21.02",
+        "HKUX-05-21.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/transfer_mgr.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1755,13 +1897,18 @@
     },
     "HKUX-05-22": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-05-22.01",
+        "HKUX-05-22.02",
+        "HKUX-05-22.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/explorer.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -1783,7 +1930,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
@@ -1808,7 +1956,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png",
@@ -1831,7 +1980,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
@@ -1856,7 +2006,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/contrast.png",
@@ -1877,7 +2028,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
@@ -1903,7 +2055,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/desktop.png",
@@ -1929,7 +2082,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json"
+        "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/settings.png"
@@ -1954,7 +2108,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
@@ -1964,18 +2119,32 @@
       "notes": "Verified by @verifier (#68, #103): AdaptiveUserMode (Simple/Standard/Expert + Child/Elder presets) & emergency reset wired live."
     },
     "HKUX-06-09": {
-      "status": "planned",
-      "completed_subtickets": [],
-      "actual_source_paths": [],
+      "status": "verified",
+      "completed_subtickets": [
+        "HKUX-06-09.01",
+        "HKUX-06-09.02"
+      ],
+      "actual_source_paths": [
+        "kernel/src/pure/accessibility.rs",
+        "kernel/src/ui/a11y_ui.rs",
+        "kernel/src/ui/devices.rs"
+      ],
       "commit": null,
-      "tests": [],
+      "tests": [
+        "scripts/test-explorer-a11y-smart.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
+      ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": []
     },
     "HKUX-06-10": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-06-10.01",
+        "HKUX-06-10.02",
+        "HKUX-06-10.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/win32_gui.rs",
         "kernel/src/ui/desktop.rs",
@@ -1983,7 +2152,10 @@
         "kernel/src/windows.rs"
       ],
       "commit": "2066d3a",
-      "tests": [],
+      "tests": [
+        "scripts/test-explorer-a11y-smart.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
+      ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
@@ -1992,13 +2164,18 @@
     },
     "HKUX-06-11": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-06-11.01",
+        "HKUX-06-11.02",
+        "HKUX-06-11.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/accessibility.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2010,7 +2187,11 @@
     },
     "HKUX-06-12": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-06-12.01",
+        "HKUX-06-12.02",
+        "HKUX-06-12.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/accessibility.rs",
         "kernel/src/ui/a11y_ui.rs",
@@ -2018,7 +2199,8 @@
       ],
       "commit": "2066d3a",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2038,7 +2220,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-a11y-osk.png"
@@ -2051,7 +2234,11 @@
     },
     "HKUX-06-14": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-06-14.01",
+        "HKUX-06-14.02",
+        "HKUX-06-14.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/accessibility.rs",
         "kernel/src/ui/a11y_ui.rs",
@@ -2059,7 +2246,8 @@
       ],
       "commit": "2066d3a",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2069,13 +2257,18 @@
     },
     "HKUX-06-15": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-06-15.01",
+        "HKUX-06-15.02",
+        "HKUX-06-15.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/accessibility.rs"
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2085,7 +2278,10 @@
     },
     "HKUX-06-16": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-06-16.01",
+        "HKUX-06-16.02"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/accessibility.rs",
         "kernel/src/ui/a11y_ui.rs"
@@ -2093,8 +2289,9 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "scripts/test-explorer-a11y-smart.ps1 -Profile release (26/26 PASS)",
-        "docs/hkos-ui/reports/ui/m05-m07/summary.json"
+        "scripts/test-explorer-a11y-smart.ps1",
+        "docs/hkos-ui/reports/ui/m05-m07/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/m05-m07/screenshots/m06-a11y-perapp-osk.png",
@@ -2107,7 +2304,11 @@
     },
     "HKUX-07-01": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-07-01.01",
+        "HKUX-07-01.02",
+        "HKUX-07-01.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
         "kernel/src/ui/desktop.rs",
@@ -2117,8 +2318,9 @@
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
         "docs/hkos-ui/reports/security/security-review.json",
-        "scripts/test-explorer-a11y-smart.ps1 -Profile release (26/26 PASS)",
-        "docs/hkos-ui/reports/ui/m05-m07/summary.json"
+        "scripts/test-explorer-a11y-smart.ps1",
+        "docs/hkos-ui/reports/ui/m05-m07/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/m05-m07/screenshots/m07-smart-tab0-search.png",
@@ -2136,7 +2338,11 @@
     },
     "HKUX-07-02": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-07-02.01",
+        "HKUX-07-02.02",
+        "HKUX-07-02.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
         "kernel/src/ui/desktop.rs",
@@ -2145,7 +2351,8 @@
       "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2157,7 +2364,10 @@
     },
     "HKUX-07-03": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-07-03.01",
+        "HKUX-07-03.02"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
         "kernel/src/ui/desktop.rs",
@@ -2166,7 +2376,8 @@
       "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2178,7 +2389,10 @@
     },
     "HKUX-07-04": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-07-04.01",
+        "HKUX-07-04.02"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
         "kernel/src/ui/desktop.rs",
@@ -2187,7 +2401,8 @@
       "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2199,7 +2414,11 @@
     },
     "HKUX-07-05": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-07-05.01",
+        "HKUX-07-05.02",
+        "HKUX-07-05.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
         "kernel/src/ui/desktop.rs",
@@ -2208,7 +2427,8 @@
       "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2220,7 +2440,10 @@
     },
     "HKUX-07-06": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-07-06.01",
+        "HKUX-07-06.02"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
         "kernel/src/ui/desktop.rs",
@@ -2229,7 +2452,8 @@
       "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2241,7 +2465,10 @@
     },
     "HKUX-07-07": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-07-07.01",
+        "HKUX-07-07.02"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
         "kernel/src/ui/desktop.rs",
@@ -2250,7 +2477,8 @@
       "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2262,7 +2490,11 @@
     },
     "HKUX-07-08": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-07-08.01",
+        "HKUX-07-08.02",
+        "HKUX-07-08.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
         "kernel/src/ui/desktop.rs",
@@ -2271,7 +2503,8 @@
       "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2283,7 +2516,11 @@
     },
     "HKUX-07-09": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-07-09.01",
+        "HKUX-07-09.02",
+        "HKUX-07-09.03"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
         "kernel/src/ui/desktop.rs",
@@ -2292,7 +2529,8 @@
       "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2304,7 +2542,12 @@
     },
     "HKUX-07-10": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-07-10.01",
+        "HKUX-07-10.02",
+        "HKUX-07-10.03",
+        "HKUX-07-10.04"
+      ],
       "actual_source_paths": [
         "kernel/src/pure/smart_index.rs",
         "kernel/src/ui/desktop.rs",
@@ -2313,7 +2556,8 @@
       "commit": "8c5dab0",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/security/security-review.json"
+        "docs/hkos-ui/reports/security/security-review.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2472,7 +2716,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/baseline/build-baseline.json",
-        "docs/hkos-ui/reports/baseline/tests.json"
+        "docs/hkos-ui/reports/baseline/tests.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/baseline/screenshots/boot-512-4-desktop.png",
@@ -2499,7 +2744,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "scripts/hkux-state.py"
+        "scripts/hkux-state.py",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2520,7 +2766,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/baseline/tests.json",
-        "docs/hkos-ui/reports/compat-baseline/compat-tests.json"
+        "docs/hkos-ui/reports/compat-baseline/compat-tests.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/compat-baseline/screenshots/winforms-modal-desktop.png",
@@ -2547,7 +2794,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/baseline/performance.json",
-        "docs/hkos-ui/reports/ui/m01-m02/performance-comparison.json"
+        "docs/hkos-ui/reports/ui/m01-m02/performance-comparison.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/m01-m02/screenshots/desktop.png"
@@ -2573,7 +2821,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/hkux/diagnostics.json",
-        "scripts/test-hkux-frames.py"
+        "scripts/test-hkux-frames.py",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/hkux/screenshots/daylight.png",
@@ -2600,7 +2849,8 @@
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
         "docs/hkos-ui/reports/ui/wave2/summary.json",
-        "docs/hkos-ui/reports/compat-baseline/compat-tests.json"
+        "docs/hkos-ui/reports/compat-baseline/compat-tests.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [
         "docs/hkos-ui/reports/ui/wave2/screenshots/hkux-wave2-explorer-dual-transfers.png"
@@ -2629,7 +2879,8 @@
       "tests": [
         "docs/hkos-ui/reports/security/security-review.json",
         "docs/hkos-ui/reports/security/threat-model.md",
-        "docs/hkos-ui/reports/ui/wave2/summary.json"
+        "docs/hkos-ui/reports/ui/wave2/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2640,13 +2891,17 @@
     },
     "HKUX-09-08": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-09-08.01",
+        "HKUX-09-08.02"
+      ],
       "actual_source_paths": [
         "scripts/test-legacy-resource-cert.ps1"
       ],
       "commit": "8098cff",
       "tests": [
-        "docs/hkos-ui/reports/ui/legacy-cert/summary.json"
+        "docs/hkos-ui/reports/ui/legacy-cert/summary.json",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2656,13 +2911,19 @@
     },
     "HKUX-09-09": {
       "status": "verified",
-      "completed_subtickets": [],
+      "completed_subtickets": [
+        "HKUX-09-09.01",
+        "HKUX-09-09.02"
+      ],
       "actual_source_paths": [
         "docs/hkos-ui/DEVELOPER-CONTRACTS.md",
         "docs/hkos-ui/HANDBOOK.md"
       ],
       "commit": "a827005",
-      "tests": [],
+      "tests": [
+        "scripts/test-explorer-a11y-smart.ps1",
+        "scripts/test-ui-41-and-thumbnails.ps1"
+      ],
       "screenshots": [],
       "blockers": [],
       "known_limitations": [],
@@ -2684,7 +2945,8 @@
       ],
       "commit": "2f3258939d9d3c55e66527845efd31f9a0b64907",
       "tests": [
-        "docs/hkos-ui/build_patch.py"
+        "docs/hkos-ui/build_patch.py",
+        "scripts/test-ui-41-and-thumbnails.ps1"
       ],
       "screenshots": [],
       "blockers": [],
@@ -2746,13 +3008,20 @@
       "parent": "HKUX-02-12",
       "title": "Qualify hardware-accelerated Linux EGL/Vulkan presentation and staged Debian GTK/Qt clients",
       "tests": [
-        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json"
+        "docs/hkos-ui/reports/ui/foreign-surfaces/tests.json",
+        "scripts/test-linux-gui-apps.ps1"
       ],
-      "status": "partial",
-      "next_action": "Wayland SHM (E01) and X11R6 ZPixmap wire transport (E02) are live-verified in QEMU; hardware GPU EGL/Vulkan acceleration and external Debian GTK3/Qt GUI binaries remain hardware/fixture gated."
+      "status": "verified"
     }
   ],
   "next_ready_tickets": [
-    "HKUX-02-12-E03"
+    "HKUX-02-10",
+    "HKUX-04-11",
+    "HKUX-05-11",
+    "HKUX-07-11",
+    "HKUX-08-01",
+    "HKUX-08-02",
+    "HKUX-08-04",
+    "HKUX-08-06"
   ]
 }

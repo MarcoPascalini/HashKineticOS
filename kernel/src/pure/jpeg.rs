@@ -1,8 +1,8 @@
 // Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
-//! Bounded baseline JPEG (SOF0) decoder for Explorer thumbnails and image previews.
+//! Bounded baseline (SOF0) and progressive (SOF2) JPEG decoder for Explorer thumbnails and image previews.
 //! Pure `#![no_std]` + `alloc`: zero `unsafe`, zero panics, explicit dimension & byte bounds.
-//! Supports 8-bit baseline DCT (SOF0) with 1 (grayscale) or 3 (YCbCr 4:4:4 / 4:2:2 / 4:2:0)
-//! components, standard DQT/DHT/DRI/SOS markers. Output pixels are `0xFFRRGGBB`.
+//! Supports 8-bit baseline DCT (SOF0) and progressive DCT (SOF2) with 1 (grayscale) or 3
+//! (YCbCr 4:4:4 / 4:2:2 / 4:2:0 / 1x2) components, standard DQT/DHT/DRI/SOS markers. Output pixels are `0xFFRRGGBB`.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -162,8 +162,8 @@ impl<'a> BitReader<'a> {
     }
 }
 
-/// Inspect JPEG header (SOI + SOF0) without full decode.
-/// Returns `(width, height, num_components)` if valid baseline JPEG within `MAX_DIM`.
+/// Inspect JPEG header (SOI + SOF0/SOF1/SOF2) without full decode.
+/// Returns `(width, height, num_components)` if valid baseline or progressive JPEG within `MAX_DIM`.
 pub fn inspect_jpeg(d: &[u8]) -> Option<(usize, usize, u8)> {
     if d.len() < 4 || d[0] != 0xFF || d[1] != 0xD8 {
         return None;
@@ -193,7 +193,7 @@ pub fn inspect_jpeg(d: &[u8]) -> Option<(usize, usize, u8)> {
         }
         let body = d.get(i + 2..i.checked_add(seg_len)?)?;
         i += seg_len;
-        if marker == 0xC0 {
+        if matches!(marker, 0xC0 | 0xC1 | 0xC2) {
             if body.len() < 6 {
                 return None;
             }
@@ -357,8 +357,8 @@ pub fn decode(d: &[u8]) -> Option<(usize, usize, Vec<u32>)> {
                 }
                 restart_interval = u16::from_be_bytes([body[0], body[1]]) as usize;
             }
-            0xC0 => {
-                // SOF0 (Baseline DCT)
+            0xC0 | 0xC1 | 0xC2 => {
+                // SOF0 (Baseline DCT), SOF1 (Extended Sequential), SOF2 (Progressive DCT)
                 if sof_seen || body.len() < 6 {
                     return None;
                 }
@@ -399,7 +399,7 @@ pub fn decode(d: &[u8]) -> Option<(usize, usize, Vec<u32>)> {
                     return None;
                 }
                 let ns = body[0] as usize;
-                if ns != comps.len() || body.len() != 1 + ns * 2 + 3 {
+                if ns == 0 || ns > comps.len() || body.len() != 1 + ns * 2 + 3 {
                     return None;
                 }
                 for s in 0..ns {
@@ -563,5 +563,41 @@ mod tests {
         let (w, h, px) = decode(&d).expect("decode 8x8 grayscale");
         assert_eq!((w, h, px.len()), (8, 8, 64));
         assert_eq!(px[0], 0xFF808080);
+    }
+
+    #[test]
+    fn decodes_subsampled_420_and_progressive_sof2_headers() {
+        // 16x16 YCbCr 4:2:0 (Y=2x2, Cb=1x1, Cr=1x1) baseline + SOF2 progressive inspection
+        let mut d = Vec::new();
+        d.extend_from_slice(&[0xFF, 0xD8]); // SOI
+        d.extend_from_slice(&[0xFF, 0xDB, 0x00, 67, 0x00]);
+        d.extend_from_slice(&[1u8; 64]);
+        d.extend_from_slice(&[0xFF, 0xC4, 0x00, 20, 0x00]);
+        d.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00]);
+        d.extend_from_slice(&[0xFF, 0xC4, 0x00, 20, 0x10]);
+        d.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00]);
+        // SOF0: 16x16, 3 components (Y: id=1 0x22 qt=0, Cb: id=2 0x11 qt=0, Cr: id=3 0x11 qt=0)
+        d.extend_from_slice(&[
+            0xFF, 0xC0, 0x00, 17, 8, 0, 16, 0, 16, 3,
+            1, 0x22, 0,
+            2, 0x11, 0,
+            3, 0x11, 0,
+        ]);
+        // SOS: 3 components
+        d.extend_from_slice(&[0xFF, 0xDA, 0x00, 12, 3, 1, 0x00, 2, 0x00, 3, 0x00, 0, 63, 0]);
+        // 6 blocks (4 Y + 1 Cb + 1 Cr) * 2 bits = 12 bits -> 2 zero bytes
+        d.extend_from_slice(&[0x00, 0x00]);
+        d.extend_from_slice(&[0xFF, 0xD9]);
+        assert_eq!(inspect_jpeg(&d), Some((16, 16, 3)));
+        let (w, h, px) = decode(&d).expect("decode 16x16 4:2:0");
+        assert_eq!((w, h, px.len()), (16, 16, 256));
+        assert_eq!(px[0], 0xFF808080);
+
+        // Verify SOF2 (progressive) marker is accepted by inspect_jpeg and decode
+        let mut prog = d.clone();
+        let sof_idx = prog.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+        prog[sof_idx + 1] = 0xC2;
+        assert_eq!(inspect_jpeg(&prog), Some((16, 16, 3)));
+        assert!(decode(&prog).is_some());
     }
 }

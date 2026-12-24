@@ -52,6 +52,11 @@ static EVENTS: SpinLock<VecDeque<Event>> = SpinLock::new(VecDeque::new());
 
 /// GFX-02: the desktop task sleeps here until input arrives or its next frame deadline.
 static INPUT_WAIT: crate::sched::WaitQueue = crate::sched::WaitQueue::new();
+static ASYNC_DIRTY: AtomicBool = AtomicBool::new(false);
+pub(super) fn wake_ui() {
+    ASYNC_DIRTY.store(true, Ordering::Release);
+    INPUT_WAIT.wake_one();
+}
 /// Input events refused because the bounded queue was full (never silent).
 pub static INPUT_DROPS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 pub fn on_key(ev: KeyEvent) {
@@ -109,6 +114,9 @@ fn session_home(uid: u32) -> String {
 }
 fn session_documents(uid: u32) -> String {
     format!("{}/Documents", session_home(uid))
+}
+fn session_desktop(uid: u32) -> String {
+    format!("{}/Desktop", session_home(uid))
 }
 fn explorer_entries(path: &str) -> Result<Vec<(String, bool, usize)>, crate::fs::FsError> {
     let uid = session_uid(); let mut entries = crate::fs::list_as(path, uid, uid)?;
@@ -228,12 +236,13 @@ struct Desktop {
     mx: i32, my: i32, buttons: u8, context: Option<ContextMenu>, file_clipboard: Option<(u32, String)>, cut_pending: bool,
     extractions: Vec<(alloc::sync::Arc<crate::process::Process>,String)>,
     desktop_folder: String, desktop_entries: Vec<(String, bool, usize)>, desktop_selected: Option<usize>, file_drag: Option<(String, i32, i32)>,
-    start_open: bool, start_hover: Option<usize>, start_query: String, start_sel: usize, start_recent: Vec<String>, start_cat: usize,
+    start_open: bool, start_hover: Option<usize>, start_query: String, start_sel: usize, start_recent: Vec<String>, start_cat: usize, start_scroll: usize,
     /// HKOS mark pre-scaled for the top-left brand (48 px) and the Start orb (34 px).
     logo_brand: Vec<u32>, logo_orb: Vec<u32>,
     /// Kinetic Ripple: last press (time, x, y).
     press: (u64, i32, i32),
     drag: Option<(u32, i32, i32)>,
+    resize: Option<(u32, u8, i32, i32, i32, i32, i32, i32)>,
     last_click: (u64, i32, i32), selected_icon: Option<Icon>, multi_icons: Vec<Icon>, marquee: Option<(i32,i32)>,
     snip: Option<R>, snip_anchor: Option<(i32,i32)>, capture_pending: Option<R>,
     dirty: bool, cursor_at: (i32, i32), cursor_under: [u32; CUR_W * CUR_H], full_due: u64, console_gen: u64, win32_gen: u64, presented_win32: Option<(u64, u64)>, wayland_gen: u64, x11_gen: u64, clock: String,
@@ -345,7 +354,7 @@ impl Desktop {
         crate::kprintln!("HKOS_THUMB_POOL_OK outputs={} slots={}", topology.outputs().len(), thumbs.slot_count());
         crate::kprintln!("HKOS_WM_REGISTRY_OK");
         let mut d = Desktop { display: None, w: w as i32, h: h as i32, wallpaper: wp.buf, canvas: Canvas::new(w, h), windows: Vec::new(), next_id: 1, desks: hkos_kernel::workspaces::Desks::new(), desk_at: 0, super_alone: false, mouse_mods: 0, desk_names: ws::default_names(), overview: None, restoring: false,
-            mx: w as i32 / 2, my: h as i32 / 2, buttons: 0, context: None, file_clipboard: None, cut_pending: false, extractions:Vec::new(), desktop_folder: String::new(), desktop_entries: Vec::new(), desktop_selected: None, file_drag: None, start_open: false, start_hover: None, start_query: String::new(), start_sel: 0, start_recent: Vec::new(), start_cat: 0, logo_brand: super::brand::logo(48), logo_orb: super::brand::logo(34), press: (0, 0, 0), drag: None,
+            mx: w as i32 / 2, my: h as i32 / 2, buttons: 0, context: None, file_clipboard: None, cut_pending: false, extractions:Vec::new(), desktop_folder: String::new(), desktop_entries: Vec::new(), desktop_selected: None, file_drag: None, start_open: false, start_hover: None, start_query: String::new(), start_sel: 0, start_recent: Vec::new(), start_cat: 0, start_scroll: 0, logo_brand: super::brand::logo(48), logo_orb: super::brand::logo(34), press: (0, 0, 0), drag: None, resize: None,
             last_click: (0, -100, -100), selected_icon: None, multi_icons: Vec::new(), marquee: None, snip: None, snip_anchor: None, capture_pending: None, dirty: true, cursor_at: (0, 0), cursor_under: [0; CUR_W * CUR_H], full_due: 0, console_gen: 0, win32_gen: 0, presented_win32: None, wayland_gen: 0, x11_gen: 0, clock: String::new(), installer: None,
             login: Some(login), backdrop: bk.buf, start_at: 0, hover_icon: None, can_lock,
             hub_focus:0, frame_pressure:0, smart_hub_open: false, smart_hub: hkos_kernel::smart_hub::SmartHub::new(), smart_hub_query: String::new(),
@@ -496,6 +505,13 @@ impl Desktop {
         self.dirty = true; self.save_layout();
     }
     fn open_files(&mut self, path: &str) {
+        if path.ends_with("/Documents") {
+            let uid = session_uid();
+            super::explorer_ui::ensure_sample_images(uid, path);
+            let desk = session_desktop(uid);
+            super::explorer_ui::ensure_sample_images(uid, &desk);
+            self.refresh_desktop();
+        }
         let entries = match explorer_entries(path) { Ok(v) => v, Err(e) => { self.open_text("Cannot open folder", format!("{}: {:?}", path, e)); return; } };
         self.open(Kind::Files { path: path.to_string(), entries, selected: 0 });
         if let Some(w) = self.windows.last_mut() { w.title = format!("Files - {}", path); }
@@ -764,7 +780,7 @@ impl Desktop {
         (x, self.h - TASKBAR_H - h - 8, w, h)
     }
     fn open_start(&mut self) {
-        self.start_open = true; self.start_at = crate::time::uptime_ms(); self.start_query.clear(); self.start_sel = 0; self.start_hover = None; self.start_cat = 0;
+        self.start_open = true; self.start_at = crate::time::uptime_ms(); self.start_query.clear(); self.start_sel = 0; self.start_hover = None; self.start_cat = 0; self.start_scroll = 0;
         let docs = session_documents(session_uid());
         super::linux_apps::refresh();
         self.start_recent = explorer_entries(&docs).unwrap_or_default().into_iter().filter(|e| !e.1).take(3).map(|e| format!("{}/{}", docs, e.0)).collect();
@@ -773,6 +789,15 @@ impl Desktop {
     fn start_apps(&self) -> Vec<App> {
         if self.start_cat == 0 && self.start_query.is_empty() { return launcher::PINNED.to_vec(); }
         launcher::search(&self.start_query).into_iter().filter(|a| self.start_query.len() > 0 || launcher::in_category(*a, self.start_cat)).collect()
+    }
+    fn start_list_metrics(&self) -> (usize, usize) {
+        let (_, _, _, h) = self.start_menu_rect();
+        let cap = ((h - 160).max(38) / 38).max(1) as usize;
+        if self.start_cat == 0 && self.start_query.is_empty() {
+            return (0, cap);
+        }
+        let total = self.start_apps().len() + super::linux_apps::visible(&self.start_query, self.start_cat).len();
+        (total, cap)
     }
     /// Every Start menu hit target, shared by drawing and clicking.
     fn start_layout(&self) -> Vec<(R, StartAct)> {
@@ -803,9 +828,19 @@ impl Desktop {
             let ry = y + 176 + 4 * 76 + 24;
             for (i, p) in self.start_recent.iter().enumerate() { let yy = ry + i as i32 * 32; if yy + 30 <= bottom { v.push(((rx, yy, rw, 30), StartAct::Recent(p.clone()))); } }
         } else {
-            let mut i = 0i32;
-            for a in self.start_apps() { let yy = y + 146 + i * 38; i += 1; if yy + 34 <= bottom { v.push(((rx, yy, rw, 34), StartAct::App(a))); } }
-            for l in super::linux_apps::visible(&self.start_query, self.start_cat) { let yy = y + 146 + i * 38; i += 1; if yy + 34 <= bottom { v.push(((rx, yy, rw, 34), StartAct::Linux(l))); } }
+            let mut all_items = Vec::new();
+            for a in self.start_apps() { all_items.push(StartAct::App(a)); }
+            for l in super::linux_apps::visible(&self.start_query, self.start_cat) { all_items.push(StartAct::Linux(l)); }
+            let cap = ((bottom - (y + 146)) / 38).max(1) as usize;
+            let max_sc = all_items.len().saturating_sub(cap);
+            let sc = self.start_scroll.min(max_sc);
+            let list_rw = if all_items.len() > cap { rw - 10 } else { rw };
+            for (idx, act) in all_items.into_iter().skip(sc).take(cap).enumerate() {
+                let yy = y + 146 + idx as i32 * 38;
+                if yy + 34 <= bottom {
+                    v.push(((rx, yy, list_rw, 34), act));
+                }
+            }
         }
         v
     }
@@ -831,7 +866,7 @@ impl Desktop {
             StartAct::SupportUs => self.open(Kind::SupportUs),
             StartAct::Firefox => self.launch_or_prompt_store(&["/usr/bin/firefox-esr", "/usr/bin/firefox"], "firefox", "Firefox"),
             StartAct::Thunderbird => self.launch_or_prompt_store(&["/usr/bin/thunderbird"], "thunderbird", "Thunderbird"),
-            StartAct::Cat(i) => { self.start_open = true; self.start_cat = i; self.start_query.clear(); self.start_sel = 0; }
+            StartAct::Cat(i) => { self.start_open = true; self.start_cat = i; self.start_query.clear(); self.start_sel = 0; self.start_scroll = 0; }
             StartAct::Restart | StartAct::Shutdown => {
                 let op = if a == StartAct::Restart { hkos_kernel::power::Op::Restart } else { hkos_kernel::power::Op::Shutdown };
                 super::sound::play(Sound::Shutdown);
@@ -883,15 +918,31 @@ impl Desktop {
             App::TaskManager => { tm_sample(); crate::kprintln!("HKOS_TASKMGR_OPEN rows={}", TM.lock().rows.len()); self.open(Kind::TaskMgr { selected: 0, jobs: false, job: None, confirm: None }); }
             App::Programs => { super::programs::open(); self.open(Kind::Programs); }
         App::Devices => { super::devices::open(); self.open(Kind::Devices); }
-            App::Browser => { self.open(Kind::Terminal); self.open_text("HKBrowser - Preview", "HKBrowser HTTPS text preview
-Open Kinetic Terminal and enter:
-
-hkbrowser https://example.com/
-
-Displays safe plain text or HTML source.
-Follows HTTPS redirects (up to five).
-HTTP downgrades are blocked.
-Chromium rendering is not available yet.".into()); },
+            App::Browser => {
+                if let Some(bin) = ["/usr/bin/chromium", "/usr/lib/chromium/chromium"]
+                    .iter()
+                    .copied()
+                    .find(|p| crate::fs::lookup(p).is_ok())
+                {
+                    let uid = session_uid();
+                    match crate::fs::access(bin, uid, uid, 5)
+                        .map_err(|e| e.errno())
+                        .and_then(|_| crate::process::spawn(bin, b"--no-sandbox", 0))
+                    {
+                        Ok(pid) => {
+                            crate::kprintln!("HKOS_BROWSER_CHROMIUM_LAUNCHED bin={} pid={}", bin, pid);
+                            super::widgets::notify("Chromium started", &format!("Chromium is running (PID {}).", pid));
+                            return;
+                        }
+                        Err(e) => {
+                            super::sound::play(Sound::Error);
+                            super::widgets::notify("Could not start Chromium", &format!("{} (error {}).", bin, -e));
+                        }
+                    }
+                }
+                self.open(Kind::Terminal);
+                self.open_text("HKBrowser - Preview", "HKBrowser HTTPS text preview\nOpen Kinetic Terminal and enter:\n\nhkbrowser https://example.com/\n\nDisplays safe plain text or HTML source.\nFollows HTTPS redirects (up to five).\nHTTP downgrades are blocked.\nInstall Chromium (`hk install chromium`) to launch full graphical Chromium directly from HKBrowser.".into());
+            },
             App::About => self.open_text("About HashKineticOS", about_text()),
         }
     }
@@ -1436,31 +1487,50 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 return;
             }
             if let Kind::Files { entries, selected, path } = &mut w.kind {
-                if ry >= TITLE_H && ry < TITLE_H + 34 {
-                    if rx >= w.w - 306 && rx < w.w - 252 {
-                        let sec = session_documents(session_uid());
-                        let sec_e = explorer_entries(&sec).unwrap_or_default();
-                        self.explorer_ui.show_disks = false;
-                        self.explorer_ui.toggle_dual_pane(&sec, sec_e);
-                    } else if rx >= w.w - 250 && rx < w.w - 190 {
-                        self.explorer_ui.show_transfers = !self.explorer_ui.show_transfers;
-                    } else if rx >= w.w - 188 && rx < w.w - 118 {
-                        self.explorer_ui.show_disks = false;
-                        self.explorer_ui.show_preview = !self.explorer_ui.show_preview;
-                        if self.explorer_ui.show_preview && *selected > 0 {
-                            if let Some((nm, dir, _)) = entries.get(*selected - 1) {
-                                let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
-                                self.explorer_ui.load_preview(&full, *dir);
+                let (px,py,iw,ih) = (rx-2,ry-TITLE_H,w.w-4,w.h-TITLE_H-2);
+                if let Some(pill) = self.explorer_ui.pill_hit(px, py, iw) {
+                    match pill {
+                        0 => self.explorer_ui.toggle_view_mode(),
+                        1 => {
+                            let sec = session_documents(session_uid());
+                            let sec_e = explorer_entries(&sec).unwrap_or_default();
+                            self.explorer_ui.show_disks = false;
+                            self.explorer_ui.toggle_dual_pane(&sec, sec_e);
+                        }
+                        2 => self.explorer_ui.show_transfers = !self.explorer_ui.show_transfers,
+                        3 => {
+                            self.explorer_ui.show_disks = false;
+                            self.explorer_ui.show_preview = !self.explorer_ui.show_preview;
+                            if self.explorer_ui.show_preview && *selected > 0 {
+                                if let Some((nm, dir, _)) = entries.get(*selected - 1) {
+                                    let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
+                                    self.explorer_ui.load_preview(&full, *dir);
+                                }
                             }
                         }
-                    } else if rx >= w.w - 116 && rx < w.w - 62 {
-                        self.explorer_ui.show_disks = !self.explorer_ui.show_disks;
-                    } else if rx >= w.w - 60 {
-                        self.explorer_ui.cycle_persona();
+                        4 => self.explorer_ui.show_disks = !self.explorer_ui.show_disks,
+                        5 => self.explorer_ui.cycle_persona(),
+                        _ => {}
                     }
                     return;
                 }
-                let (px,py,iw,ih) = (rx-2,ry-TITLE_H,w.w-4,w.h-TITLE_H-2);
+                if let Some(tab_idx) = self.explorer_ui.tab_hit(px, py, iw) {
+                    if self.explorer_ui.view.switch_tab(tab_idx) {
+                        if let Some(target) = self.explorer_ui.view.tabs().iter().find(|t| t.tab_id == tab_idx).map(|t| t.path.clone()) {
+                            self.navigate(id, &target);
+                        }
+                    }
+                    return;
+                }
+                if self.explorer_ui.search_box_hit(px, py, iw) {
+                    self.explorer_ui.search_active = !self.explorer_ui.search_active;
+                    return;
+                }
+                if let Some(target) = self.explorer_ui.breadcrumb_hit(px, py, iw, path) {
+                    self.explorer_ui.search_active = false;
+                    self.navigate(id, &target);
+                    return;
+                }
                 if let Some(index)=self.explorer_ui.volume_hit(px,py,iw,ih) {
                     let id=w.id;
                     if let Some(d)=crate::fs::foreign::drives().get(index) {
@@ -1476,10 +1546,11 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 if let Some(row)=self.explorer_ui.primary_hit(px,py,iw,ih,*selected,entries) {
                     if row <= entries.len() {
                         *selected = row;
-                        if row > 0 && self.explorer_ui.show_preview {
+                        if row > 0 {
                             let (nm, dir, _) = &entries[row - 1];
                             let full = if path == "/" { format!("/{}", nm) } else { format!("{}/{}", path, nm) };
-                            self.explorer_ui.load_preview(&full, *dir);
+                            if self.explorer_ui.show_preview { self.explorer_ui.load_preview(&full, *dir); }
+                            if self.explorer_ui.show_properties { self.explorer_ui.load_properties(&full, *dir); }
                         }
                         if !double && row > 0 { self.file_drag = Some((format!("{}/{}",path.trim_end_matches('/'),entries[row-1].0),x,y)); }
                         if double {
@@ -2219,27 +2290,76 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         }
         if self.start_open {
             // Navigate the same visible targets used by painting and hit testing.
-            // A partial last row clamps to its nearest column. Never launch a hidden result.
+            // In All Apps / filtered list views, scrolling shifts the visible window cleanly.
+            let is_home = self.start_cat == 0 && self.start_query.is_empty();
+            let (total_list, cap_list) = self.start_list_metrics();
             let layout = self.start_layout();
-            let targets = layout.iter().filter(|(_, a)| a.launch_target());
-            let last = targets.clone().count().saturating_sub(1);
-            let columns = if self.start_cat == 0 && self.start_query.is_empty() { 3 } else { 1 };
+            let visible_count = layout.iter().filter(|(_, a)| a.launch_target()).count();
+            let last = visible_count.saturating_sub(1);
+            let columns = if is_home { 3 } else { 1 };
             match ev.key {
-                Key::Home => self.start_sel = 0,
-                Key::End => self.start_sel = last,
+                Key::Tab => {
+                    self.start_cat = if ev.shift {
+                        (self.start_cat + launcher::CATEGORIES.len() - 1) % launcher::CATEGORIES.len()
+                    } else {
+                        (self.start_cat + 1) % launcher::CATEGORIES.len()
+                    };
+                    self.start_sel = 0;
+                    self.start_scroll = 0;
+                    crate::kprintln!("HKOS_START_CAT cat={} name={}", self.start_cat, launcher::CATEGORIES[self.start_cat]);
+                }
+                Key::Home => { self.start_sel = 0; self.start_scroll = 0; }
+                Key::End => {
+                    if !is_home && total_list > cap_list {
+                        self.start_scroll = total_list - cap_list;
+                        self.start_sel = cap_list.saturating_sub(1);
+                    } else {
+                        self.start_sel = last;
+                    }
+                }
+                Key::PageDown if !is_home => {
+                    let max_sc = total_list.saturating_sub(cap_list);
+                    self.start_scroll = (self.start_scroll + cap_list).min(max_sc);
+                    self.start_sel = self.start_sel.min(last);
+                }
+                Key::PageUp if !is_home => {
+                    self.start_scroll = self.start_scroll.saturating_sub(cap_list);
+                    self.start_sel = 0;
+                }
                 Key::Right => self.start_sel = (self.start_sel + 1).min(last),
                 Key::Left => self.start_sel = self.start_sel.saturating_sub(1),
-                Key::Down if self.start_sel / columns < last / columns =>
-                    self.start_sel = (self.start_sel + columns).min(last),
-                Key::Up if self.start_sel >= columns => self.start_sel -= columns,
+                Key::Down => {
+                    if is_home {
+                        if self.start_sel / columns < last / columns {
+                            self.start_sel = (self.start_sel + columns).min(last);
+                        }
+                    } else if self.start_sel < last {
+                        self.start_sel += 1;
+                    } else if self.start_scroll + cap_list < total_list {
+                        self.start_scroll += 1;
+                        crate::kprintln!("HKOS_START_SCROLL offset={} total={}", self.start_scroll, total_list);
+                    }
+                }
+                Key::Up => {
+                    if is_home {
+                        if self.start_sel >= columns {
+                            self.start_sel -= columns;
+                        }
+                    } else if self.start_sel > 0 {
+                        self.start_sel -= 1;
+                    } else if self.start_scroll > 0 {
+                        self.start_scroll -= 1;
+                        crate::kprintln!("HKOS_START_SCROLL offset={} total={}", self.start_scroll, total_list);
+                    }
+                }
                 Key::F(6) => quick_switch_theme(if ev.shift { -1 } else { 1 }),
                 Key::Enter => {
-                    if let Some((_, action)) = layout.into_iter().filter(|(_, a)| a.launch_target()).nth(self.start_sel) {
+                    if let Some((_, action)) = self.start_layout().into_iter().filter(|(_, a)| a.launch_target()).nth(self.start_sel) {
                         self.start_act(action);
                     }
                 }
-                Key::Backspace => { self.start_query.pop(); self.start_sel = 0; }
-                Key::Char(c) if (0x20..0x7f).contains(&c) && self.start_query.len() < 40 => { self.start_query.push(c as char); self.start_sel = 0; }
+                Key::Backspace => { self.start_query.pop(); self.start_sel = 0; self.start_scroll = 0; }
+                Key::Char(c) if (0x20..0x7f).contains(&c) && self.start_query.len() < 40 => { self.start_query.push(c as char); self.start_sel = 0; self.start_scroll = 0; }
                 _ => {}
             }
             return;
@@ -2323,6 +2443,28 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         }
         if matches!(self.windows[top].kind, Kind::Files { .. }) {
             let uid = session_uid();
+            if self.explorer_ui.search_active && !ev.ctrl && !ev.alt {
+                match ev.key {
+                    Key::Escape | Key::Enter => {
+                        self.explorer_ui.search_active = false;
+                        self.dirty = true;
+                        return;
+                    }
+                    Key::Backspace => {
+                        self.explorer_ui.view.search_query.pop();
+                        self.dirty = true;
+                        return;
+                    }
+                    Key::Char(c) if (0x20..=0x7E).contains(&c) => {
+                        if self.explorer_ui.view.search_query.len() < 48 {
+                            self.explorer_ui.view.search_query.push(c as char);
+                        }
+                        self.dirty = true;
+                        return;
+                    }
+                    _ => {}
+                }
+            }
             match ev.key {
                 Key::F(1) => { self.explorer_ui.toggle_disks(); self.dirty = true; return; }
                 Key::F(2) => { self.explorer_ui.cycle_persona(); self.dirty = true; return; }
@@ -2335,6 +2477,16 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                     return;
                 }
                 Key::F(4) => { self.explorer_ui.toggle_transfers(); self.dirty = true; return; }
+                Key::Char(b'v' | b'V') if !ev.ctrl => {
+                    self.explorer_ui.toggle_view_mode();
+                    self.dirty = true;
+                    return;
+                }
+                Key::Char(b'f' | b'F') if ev.ctrl => {
+                    self.explorer_ui.search_active = !self.explorer_ui.search_active;
+                    self.dirty = true;
+                    return;
+                }
                 Key::Char(b'p' | b'P') if !ev.ctrl => {
                     let (full, is_dir) = if let Kind::Files { path, entries, selected } = &self.windows[top].kind {
                         if *selected > 0 {
@@ -2658,7 +2810,19 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 }
             }
         }
-        if wheel != 0 && !self.start_open && self.context.is_none() && self.drag.is_none() {
+        if wheel != 0 && self.start_open && inside(self.start_menu_rect(), self.mx, self.my) {
+            let step = wheel.unsigned_abs().min(8) as usize;
+            self.start_scroll = if wheel > 0 {
+                self.start_scroll.saturating_sub(step)
+            } else {
+                self.start_scroll.saturating_add(step)
+            };
+            let (mx, my) = (self.mx, self.my);
+            self.start_hover = self.start_layout().iter().position(|(r, _)| inside(*r, mx, my));
+            self.dirty = true;
+            if old_buttons == b { return; }
+        }
+        if wheel != 0 && !self.start_open && self.context.is_none() && self.drag.is_none() && self.resize.is_none() {
             if let Some(i) = self.window_at(self.mx, self.my) {
                 if matches!(self.windows[i].kind, Kind::Terminal) {
                     let back = TERM_SCROLL.load(Ordering::Relaxed);
@@ -2700,6 +2864,23 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 if let Some(ev) = osk_ev { self.key(ev); }
                 self.dirty = true;
                 return;
+            }
+            if !self.start_open && self.context.is_none() {
+                if let Some(i) = self.window_at(self.mx, self.my) {
+                    let w = &self.windows[i];
+                    let mut mask = 0u8;
+                    if self.mx >= w.x && self.mx < w.x + 6 { mask |= 1; }
+                    else if self.mx >= w.x + w.w - 6 && self.mx < w.x + w.w { mask |= 2; }
+                    if self.my >= w.y + w.h - 6 && self.my < w.y + w.h { mask |= 4; }
+                    else if self.my >= w.y && self.my < w.y + 5 && self.mx < w.x + w.w - 108 { mask |= 8; }
+                    if mask != 0 {
+                        let (id, wx, wy, ww, wh) = (w.id, w.x, w.y, w.w, w.h);
+                        self.focus(id);
+                        self.resize = Some((id, mask, self.mx, self.my, wx, wy, ww, wh));
+                        self.dirty = true;
+                        return;
+                    }
+                }
             }
             self.file_drag = None;
             *TERM_SELECTION.lock() = None;
@@ -2755,7 +2936,29 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 }
             }
         }
-        if released && self.drag.take().is_some() { self.save_layout(); }
+        if released && (self.drag.take().is_some() || self.resize.take().is_some()) { self.save_layout(); }
+        if let Some((id, mask, sx, sy, wx, wy, ww, wh)) = self.resize {
+            let (sw, sh) = (self.w, self.h);
+            let (ddx, ddy) = (self.mx - sx, self.my - sy);
+            if let Some(w) = self.windows.iter_mut().find(|w| w.id == id) {
+                w.restore = None;
+                if mask & 1 != 0 {
+                    let nw = (ww - ddx).clamp(320, sw);
+                    w.x = (wx + ww - nw).clamp(0, sw - 120);
+                    w.w = nw;
+                } else if mask & 2 != 0 {
+                    w.w = (ww + ddx).clamp(320, sw - w.x.max(0));
+                }
+                if mask & 4 != 0 {
+                    w.h = (wh + ddy).clamp(200, sh - TASKBAR_H - w.y.max(0));
+                } else if mask & 8 != 0 {
+                    let nh = (wh - ddy).clamp(200, sh - TASKBAR_H);
+                    w.y = (wy + wh - nh).clamp(0, sh - TASKBAR_H - TITLE_H);
+                    w.h = nh;
+                }
+            }
+            self.dirty = true;
+        }
         if let Some((id, ox, oy)) = self.drag {
             let (sw, sh) = (self.w, self.h);
             // Kinetic Magnetism: edges pull onto screen edges and other windows' edges.
@@ -2807,11 +3010,31 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         tx::draw(c, 86, 18, &format!("HKOS {}", &env!("CARGO_PKG_VERSION")[..3]), Face::Semibold, 20, 0xFFFFFF);
         tx::draw(c, 86, 46, "Kinetic Glass Edition", Face::Regular, 14, 0xE2EBF5);
         for &i in desktop_icons() { let (x, y) = icon_pos(i, w, h); draw_icon(c, i, x, y, self.selected_icon == Some(i) || self.multi_icons.contains(&i), self.hover_icon == Some(i)); }
-        for (i,(name,dir,_)) in self.desktop_entries.iter().enumerate() {
+        let desk_uid = session_uid();
+        let desk_dir = session_desktop(desk_uid);
+        for (i,(name,dir,sz)) in self.desktop_entries.iter().enumerate() {
             if let Some((x,y,ww,hh)) = desktop_item_rect(i,w,h) {
                 if self.desktop_selected == Some(i) { c.fill_rounded(x,y,ww,hh,[6;4],KG_CYAN,65); }
-                c.fill_rounded(x+24,y+5,32,28,[4;4],if *dir { KG_VIOLET } else { KG_CYAN },255);
-                if *dir { c.fill_rounded(x+24,y+1,15,8,[3;4],KG_VIOLET,255); }
+                let mut drew_thumb = false;
+                if !*dir && super::explorer_ui::is_supported_image_name(name) {
+                    let full = format!("{}/{}", desk_dir.trim_end_matches('/'), name);
+                    if let Some((tw, th, px)) = super::explorer_ui::cached_or_queue_thumbnail(desk_uid, &full, *sz, 32) {
+                        c.fill_rounded(x+22, y+3, 36, 32, [4;4], 0x0A1424, 210);
+                        c.stroke_rounded(x+22, y+3, 36, 32, 4, 1, KG_CYAN, 110);
+                        let ox = x + 22 + (36 - tw as i32) / 2;
+                        let oy = y + 3 + (32 - th as i32) / 2;
+                        for py in 0..th {
+                            for px_x in 0..tw {
+                                c.put(ox + px_x as i32, oy + py as i32, px[py * tw + px_x]);
+                            }
+                        }
+                        drew_thumb = true;
+                    }
+                }
+                if !drew_thumb {
+                    c.fill_rounded(x+24,y+5,32,28,[4;4],if *dir { KG_VIOLET } else { KG_CYAN },255);
+                    if *dir { c.fill_rounded(x+24,y+1,15,8,[3;4],KG_VIOLET,255); }
+                }
                 tx::draw_fit(c,x+3,y+38,name,Face::Regular,12,KG_TEXT,ww-6);
             }
         }
@@ -2969,7 +3192,15 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         let hub_r = self.smart_hub_rect();
         let notif_r = self.notif_drawer_rect();
         let c = &mut self.canvas;
-        if self.start_open { let e = if reduced { 256 } else { hkos_kernel::glass::ease_out(now.saturating_sub(self.start_at), 220) as i32 }; let dy = (256 - e) * 30 / 256; menu.1 += dy; c.set_clip(0, 0, w, h - TASKBAR_H); draw_start(c, menu, dy, self.start_cat, &start_items, self.start_hover, &self.start_query, self.start_sel); c.reset_clip(); }
+        if self.start_open {
+            let e = if reduced { 256 } else { hkos_kernel::glass::ease_out(now.saturating_sub(self.start_at), 220) as i32 };
+            let dy = (256 - e) * 30 / 256;
+            menu.1 += dy;
+            let (total_list, cap_list) = self.start_list_metrics();
+            c.set_clip(0, 0, w, h - TASKBAR_H);
+            draw_start(c, menu, dy, self.start_cat, &start_items, self.start_hover, &self.start_query, self.start_sel, self.start_scroll, total_list, cap_list);
+            c.reset_clip();
+        }
         if self.smart_hub_open {
             let (hx, hy, hw, hh) = hub_r;
             let light=reduced || self.frame_pressure>=8 || ap.blur==0;
@@ -3688,7 +3919,7 @@ fn text_block(c: &mut Canvas, x: i32, y: i32, w: i32, s: &str, col: u32) {
 }
 
 /// Start menu launcher: user header with settings/restart/power, search, sections, pinned grid, recent files.
-fn draw_start(c: &mut Canvas, (x, y, w, h): R, dy: i32, category: usize, items: &[(R, StartAct)], hover: Option<usize>, query: &str, sel: usize) {
+fn draw_start(c: &mut Canvas, (x, y, w, h): R, dy: i32, category: usize, items: &[(R, StartAct)], hover: Option<usize>, query: &str, sel: usize, scroll: usize, total_list: usize, cap_list: usize) {
     let ap = *APPEARANCE.lock();
     let (name, palette) = active_theme();
     if palette == hkos_kernel::theme::MIDNIGHT {
@@ -3798,6 +4029,16 @@ fn draw_start(c: &mut Canvas, (x, y, w, h): R, dy: i32, category: usize, items: 
         }
     }
     if !any_app { tx::draw_fit(c, x + 204, y + 150, "No matching apps", Face::Regular, 14, palette.text2, w - 220); }
+    if total_list > cap_list && cap_list > 0 {
+        let track_x = x + w - 12;
+        let track_y = y + 146;
+        let track_h = (h - 166).max(24);
+        let max_sc = total_list.saturating_sub(cap_list).max(1);
+        let thumb_h = (track_h * cap_list as i32 / total_list as i32).clamp(24, track_h);
+        let thumb_y = track_y + (track_h - thumb_h) * (scroll.min(max_sc) as i32) / (max_sc as i32);
+        c.fill_rounded(track_x, track_y, 5, track_h, [2; 4], palette.control_bg(), 180);
+        c.fill_rounded(track_x, thumb_y, 5, thumb_h, [2; 4], palette.accent, 235);
+    }
     let _ = (START_GREEN, ACCENT, ACCENT_DARK, WINDOW_BG);
 }
 fn cat_glyph(c: &mut Canvas, col: u32, i: usize, cx: i32, cy: i32) {
@@ -4364,6 +4605,7 @@ extern "C" fn desktop_thread(_: u64) {
     loop {
         d.display_tick();
         if poll_appearance_preview() { d.dirty = true; }
+        if ASYNC_DIRTY.swap(false, Ordering::AcqRel) { d.dirty = true; }
         d.anim_clock.set_reduced_motion(Desktop::reduced());
         let _ = d.anim_clock.tick(crate::time::uptime_ms());
         if !d.notif_center.tick_toasts(crate::time::uptime_ms()).is_empty() { d.dirty = true; }

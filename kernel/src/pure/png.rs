@@ -1,9 +1,9 @@
 // Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
-//! Bounded PNG decoder for application icons (8-bit grey/RGB/palette/grey+alpha/RGBA,
-//! non-interlaced, at most 512x512). Output pixels are 0xAARRGGBB. CRCs are not trusted for
+//! Bounded PNG decoder for application icons and thumbnails (8-bit grey/RGB/palette/grey+alpha/RGBA,
+//! non-interlaced, at most 2048x2048). Output pixels are 0xAARRGGBB. CRCs are not trusted for
 //! safety; every length and index is bounds-checked and malformed input returns None.
 use alloc::vec::Vec;
-pub const MAX_DIM: usize = 512;
+pub const MAX_DIM: usize = 2048;
 pub const MAX_ENCODE_DIM: usize = 4096;
 
 fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
@@ -175,15 +175,52 @@ pub fn decode(d: &[u8]) -> Option<(usize, usize, Vec<u32>)> {
 }
 /// Box-filter scale of an ARGB image to an n x n square (premultiplied averaging).
 pub fn scale(w: usize, h: usize, px: &[u32], n: usize) -> Vec<u32> {
-    let mut o = Vec::with_capacity(n * n);
-    for oy in 0..n { for ox in 0..n {
-        let (x0, x1, y0, y1) = (ox * w / n, ((ox + 1) * w / n).max(ox * w / n + 1), oy * h / n, ((oy + 1) * h / n).max(oy * h / n + 1));
-        let (mut s, mut cnt) = ([0u32; 4], 0u32);
-        for y in y0..y1.min(h) { for x in x0..x1.min(w) { let p = px[y * w + x]; let a = p >> 24; s[0] += a; s[1] += (p >> 16 & 255) * a; s[2] += (p >> 8 & 255) * a; s[3] += (p & 255) * a; cnt += 1; } }
-        let a = s[0] / cnt.max(1); let d = s[0].max(1);
-        o.push(a << 24 | (s[1] / d) << 16 | (s[2] / d) << 8 | s[3] / d);
-    } }
+    scale_rect(w, h, px, n, n)
+}
+
+/// Box-filter scale of an ARGB image to a `tw x th` rectangle (premultiplied averaging).
+pub fn scale_rect(w: usize, h: usize, px: &[u32], tw: usize, th: usize) -> Vec<u32> {
+    let mut o = Vec::with_capacity(tw.saturating_mul(th));
+    if w == 0 || h == 0 || tw == 0 || th == 0 || px.len() < w.saturating_mul(h) {
+        return o;
+    }
+    for oy in 0..th {
+        for ox in 0..tw {
+            let (x0, x1, y0, y1) = (
+                ox * w / tw,
+                ((ox + 1) * w / tw).max(ox * w / tw + 1),
+                oy * h / th,
+                ((oy + 1) * h / th).max(oy * h / th + 1),
+            );
+            let (mut s, mut cnt) = ([0u64; 4], 0u64);
+            for y in y0..y1.min(h) {
+                for x in x0..x1.min(w) {
+                    let p = px[y * w + x];
+                    let a = (p >> 24) as u64;
+                    s[0] += a;
+                    s[1] += ((p >> 16) & 255) as u64 * a;
+                    s[2] += ((p >> 8) & 255) as u64 * a;
+                    s[3] += (p & 255) as u64 * a;
+                    cnt += 1;
+                }
+            }
+            let a = (s[0] / cnt.max(1)) as u32;
+            let d = s[0].max(1);
+            o.push(a << 24 | ((s[1] / d) as u32) << 16 | ((s[2] / d) as u32) << 8 | (s[3] / d) as u32);
+        }
+    }
     o
+}
+
+/// Scale an ARGB image preserving aspect ratio so its longest side is at most `max_dim`.
+pub fn scale_aspect(w: usize, h: usize, px: &[u32], max_dim: usize) -> Option<(usize, usize, Vec<u32>)> {
+    if w == 0 || h == 0 || max_dim == 0 || px.len() != w.checked_mul(h)? {
+        return None;
+    }
+    let scale = w.max(h).max(max_dim);
+    let tw = (w.saturating_mul(max_dim) / scale).max(1);
+    let th = (h.saturating_mul(max_dim) / scale).max(1);
+    Some((tw, th, scale_rect(w, h, px, tw, th)))
 }
 #[cfg(test)] mod tests {
     use super::*;
