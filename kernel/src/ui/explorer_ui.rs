@@ -42,7 +42,7 @@ pub fn ensure_sample_images(uid: u32, dir_path: &str) {
         let bytes = hkos_kernel::preview_providers::sample_png_bytes();
         if !bytes.is_empty() {
             if let Ok(f) = crate::fs::open_as_mode(&png_path, flags, uid, uid, 0o644) {
-                let _ = f.write_at(0, &bytes);
+                let _ = f.write(&bytes);
             }
         }
     }
@@ -51,7 +51,7 @@ pub fn ensure_sample_images(uid: u32, dir_path: &str) {
         let bytes = hkos_kernel::preview_providers::sample_jpeg_bytes();
         if !bytes.is_empty() {
             if let Ok(f) = crate::fs::open_as_mode(&jpg_path, flags, uid, uid, 0o644) {
-                let _ = f.write_at(0, &bytes);
+                let _ = f.write(&bytes);
             }
         }
     }

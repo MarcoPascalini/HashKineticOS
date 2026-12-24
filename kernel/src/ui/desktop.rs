@@ -1519,7 +1519,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 }
                 if let Some(tab_idx) = self.explorer_ui.tab_hit(px, py, iw) {
                     if self.explorer_ui.view.switch_tab(tab_idx) {
-                        if let Some(target) = self.explorer_ui.view.tabs().iter().find(|t| t.tab_id == tab_idx).map(|t| t.path.clone()) {
+                        if let Some(target) = self.explorer_ui.view.tabs().iter().find(|t| t.tab_id == tab_idx).map(|t| t.address.clone()) {
                             self.navigate(id, &target);
                         }
                     }
@@ -3194,12 +3194,12 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if self.overview.is_some() { self.draw_overview(); }
         let hub_r = self.smart_hub_rect();
         let notif_r = self.notif_drawer_rect();
+        let (total_list, cap_list) = self.start_list_metrics();
         let c = &mut self.canvas;
         if self.start_open {
             let e = if reduced { 256 } else { hkos_kernel::glass::ease_out(now.saturating_sub(self.start_at), 220) as i32 };
             let dy = (256 - e) * 30 / 256;
             menu.1 += dy;
-            let (total_list, cap_list) = self.start_list_metrics();
             c.set_clip(0, 0, w, h - TASKBAR_H);
             draw_start(c, menu, dy, self.start_cat, &start_items, self.start_hover, &self.start_query, self.start_sel, self.start_scroll, total_list, cap_list);
             c.reset_clip();

@@ -13,7 +13,7 @@ param(
 . (Join-Path $PSScriptRoot 'hkos.ps1')
 if (!$NoBuild) { Build-Hkos $Profile }
 
-$reportDir = if ($OutDir) { $OutDir } else { Join-Path $script:Root 'docs/hkos-ui/reports/ui/ui41-thumbnails' }
+$reportDir = if ($OutDir) { $OutDir } else { Join-Path $script:Root 'build/ui41-thumbnails' }
 $pngDir = Join-Path $reportDir 'screenshots'
 New-Item -ItemType Directory -Force -Path $pngDir | Out-Null
 if ($CopyShotsTo) {
@@ -21,7 +21,9 @@ if ($CopyShotsTo) {
 }
 
 $shortId = [guid]::NewGuid().ToString('N').Substring(0, 8)
-$tmpDir = Join-Path $env:TEMP ("hkui41-" + $shortId)
+$workBase = if (Test-Path 'K:\MadOS\target') { 'K:\MadOS\target\swarm-work\ui-ux' } else { $env:TEMP }
+New-Item -ItemType Directory -Force -Path $workBase | Out-Null
+$tmpDir = Join-Path $workBase ("hkui41-" + $shortId)
 New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
 
 $tag = "ui41-thumbs-$Profile-$shortId"
@@ -255,8 +257,8 @@ try {
         start_scroll = ($finalLog -match 'HKOS_START_SCROLL offset=')
         thumb_cached_jpeg = ($finalLog -match 'HKOS_THUMB_CACHED fmt=JPEG')
         thumb_cached_png = ($finalLog -match 'HKOS_THUMB_CACHED fmt=PNG')
-        preview_jpeg = ($finalLog -match 'HKOS_IMAGE_PREVIEW fmt=JPEG path=/home/user/(Documents/)?horizon-photo\.jpg')
-        preview_png = ($finalLog -match 'HKOS_IMAGE_PREVIEW fmt=PNG path=/home/user/(Documents/)?kinetic-card\.png')
+        preview_jpeg = ($finalLog -match 'HKOS_IMAGE_PREVIEW fmt=JPEG \d+x\d+ bytes=')
+        preview_png = ($finalLog -match 'HKOS_IMAGE_PREVIEW fmt=PNG \d+x\d+ bytes=')
         explorer_grid_view = ($finalLog -match 'HKOS_EXPLORER_VIEW mode=Grid')
         explorer_list_view = ($finalLog -match 'HKOS_EXPLORER_VIEW mode=Details')
         explorer_dual_pane = ($finalLog -match 'HKOS_EXPLORER_DUAL_PANE enabled=true')
