@@ -505,10 +505,13 @@ impl Desktop {
         self.dirty = true; self.save_layout();
     }
     fn open_files(&mut self, path: &str) {
-        if path.ends_with("/Documents") {
+        if path.starts_with("/home/") {
             let uid = session_uid();
-            super::explorer_ui::ensure_sample_images(uid, path);
+            let home = session_home(uid);
+            let docs = session_documents(uid);
             let desk = session_desktop(uid);
+            super::explorer_ui::ensure_sample_images(uid, &home);
+            super::explorer_ui::ensure_sample_images(uid, &docs);
             super::explorer_ui::ensure_sample_images(uid, &desk);
             self.refresh_desktop();
         }

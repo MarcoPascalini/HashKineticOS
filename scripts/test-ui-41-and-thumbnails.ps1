@@ -134,13 +134,16 @@ try {
     # --- Phase 2: Explorer PNG & JPEG Thumbnails (List, Preview, Grid) + Dual-Pane & Properties ---
     Invoke-HkosMonitor $port @('sendkey meta_l-e')
     Start-Sleep -Seconds 4
-    # Toggle Preview pane (F6) and select horizon-photo.jpg (row 1)
+    # Toggle Preview pane (F6) and select horizon-photo.jpg (past 4 folders in /home/user -> row 5)
     Invoke-HkosMonitor $port @('sendkey f6')
     Start-Sleep -Seconds 1
-    Invoke-HkosMonitor $port @('sendkey down')
+    for ($k = 0; $k -lt 5; $k++) {
+        Invoke-HkosMonitor $port @('sendkey down')
+        Start-Sleep -Milliseconds 250
+    }
     Save-ShortFrame 'ui-4-explorer-jpeg-preview' 3
 
-    # Select kinetic-card.png (row 2)
+    # Select kinetic-card.png (row 6)
     Invoke-HkosMonitor $port @('sendkey down')
     Save-ShortFrame 'ui-5-explorer-png-preview' 3
 
@@ -252,8 +255,8 @@ try {
         start_scroll = ($finalLog -match 'HKOS_START_SCROLL offset=')
         thumb_cached_jpeg = ($finalLog -match 'HKOS_THUMB_CACHED fmt=JPEG')
         thumb_cached_png = ($finalLog -match 'HKOS_THUMB_CACHED fmt=PNG')
-        preview_jpeg = ($finalLog -match 'HKOS_IMAGE_PREVIEW fmt=JPEG path=/home/user/Documents/horizon-photo\.jpg')
-        preview_png = ($finalLog -match 'HKOS_IMAGE_PREVIEW fmt=PNG path=/home/user/Documents/kinetic-card\.png')
+        preview_jpeg = ($finalLog -match 'HKOS_IMAGE_PREVIEW fmt=JPEG path=/home/user/(Documents/)?horizon-photo\.jpg')
+        preview_png = ($finalLog -match 'HKOS_IMAGE_PREVIEW fmt=PNG path=/home/user/(Documents/)?kinetic-card\.png')
         explorer_grid_view = ($finalLog -match 'HKOS_EXPLORER_VIEW mode=Grid')
         explorer_list_view = ($finalLog -match 'HKOS_EXPLORER_VIEW mode=Details')
         explorer_dual_pane = ($finalLog -match 'HKOS_EXPLORER_DUAL_PANE enabled=true')

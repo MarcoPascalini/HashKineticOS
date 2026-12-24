@@ -33,7 +33,7 @@ pub fn is_supported_image_name(name: &str) -> bool {
 }
 
 pub fn ensure_sample_images(uid: u32, dir_path: &str) {
-    if !dir_path.ends_with("/Documents") && !dir_path.ends_with("/Desktop") {
+    if !dir_path.starts_with("/home/") {
         return;
     }
     let flags = crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_EXCL;
