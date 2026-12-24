@@ -34,6 +34,7 @@ pub mod nr {
     pub const SHM_CREATE: u64 = 95; pub const SHM_MAP: u64 = 96; pub const EVENT_CREATE: u64 = 97; pub const EVENT_CTL: u64 = 98;
     pub const SET_AFFINITY: u64 = 99; pub const GET_AFFINITY: u64 = 100; pub const SET_SCHED_POLICY: u64 = 101; pub const GET_SCHED_POLICY: u64 = 102;
     pub const KERNEL_EVENTS: u64 = 103; pub const KERNEL_MODULES: u64 = 104; pub const KERNEL_TOPOLOGY: u64 = 105; pub const SLEEP_NS: u64 = 106;
+    pub const DRIVER_CTL: u64 = 107;
 }
 
 const MAX_IO: usize = 1 << 20;
@@ -441,6 +442,43 @@ fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
             let b = s.as_bytes(); let n = b.len().min(a1 as usize); copy_out(&p, a0, &b[..n])?; Ok(n as u64)
         }
         nr::SLEEP_NS => { drop(p); crate::timer::sleep_ns(a0.min(3_600_000_000_000)); Ok(0) }
+        nr::DRIVER_CTL => {
+            if p.uid != 0 { return Err(EPERM); }
+            match a0 {
+                0 => {
+                    let raw = copy_in(&p, a1, 56)?;
+                    let u64_at = |o: usize| u64::from_le_bytes(raw[o..o + 8].try_into().unwrap());
+                    let name = user_str(&p, u64_at(0), u64_at(8))?;
+                    let hw_key = user_str(&p, u64_at(16), u64_at(24))?;
+                    let inst = user_str(&p, u64_at(32), u64_at(40))?;
+                    let version = u64_at(48);
+                    let img = if a3 > 0 && a3 <= 8 << 20 {
+                        let mut b = vec![0u8; a3 as usize];
+                        if !p.space.lock().copy_in(a2, &mut b) { return Err(EFAULT); }
+                        b
+                    } else { return Err(EINVAL); };
+                    drop(p);
+                    crate::modules::activate_external_driver(&name, &hw_key, &inst, version, &img)
+                        .map(|_| 0)
+                        .map_err(|_| EIO)
+                }
+                1 => {
+                    let name = user_str(&p, a1, a2)?;
+                    drop(p);
+                    crate::modules::deactivate_external_driver(&name)
+                        .map(|_| 0)
+                        .map_err(|_| ENOENT)
+                }
+                2 => {
+                    let s = crate::modules::external_report();
+                    let b = s.as_bytes();
+                    let n = b.len().min(a2 as usize);
+                    copy_out(&p, a1, &b[..n])?;
+                    Ok(n as u64)
+                }
+                _ => Err(EINVAL),
+            }
+        }
         _ => Err(ENOSYS),
     }
 }

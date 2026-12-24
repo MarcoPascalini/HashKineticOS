@@ -16,6 +16,7 @@ pub struct StagedDriver {
     pub rollback: bool,
     pub pinned: bool,
     pub has_fallback: bool,
+    pub active: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -43,11 +44,15 @@ pub fn parse_ui_status(text: &str) -> UiStatus {
             out.quarantined_count = v.trim().parse::<usize>().unwrap_or(0);
         } else if let Some(rest) = line.strip_prefix("Staged: ") {
             let mut f = rest.split_whitespace();
-            let (Some(name), Some(ver), Some(bytes), Some(rolled), Some(pinned), Some(fb), None) =
-                (f.next(), f.next(), f.next(), f.next(), f.next(), f.next(), f.next())
+            let (Some(name), Some(ver), Some(bytes), Some(rolled), Some(pinned), Some(fb)) =
+                (f.next(), f.next(), f.next(), f.next(), f.next(), f.next())
             else {
                 continue;
             };
+            let active = f.next() == Some("true");
+            if f.next().is_some() {
+                continue;
+            }
             let Ok(version) = ver.parse::<u64>() else { continue };
             let Ok(bytes) = bytes.parse::<usize>() else { continue };
             out.staged.push(StagedDriver {
@@ -57,6 +62,7 @@ pub fn parse_ui_status(text: &str) -> UiStatus {
                 rollback: rolled == "true",
                 pinned: pinned == "true",
                 has_fallback: fb == "true",
+                active,
             });
         }
     }

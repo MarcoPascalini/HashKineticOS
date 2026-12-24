@@ -479,10 +479,16 @@ pub fn draw(c: &mut Canvas, x: i32, y: i32, w: i32, h: i32) {
                 c.fill_rounded(x + 12, yy, w - 24, 28, [4; 4], kit::CYAN, 35);
             }
             tx::draw_fit(c, x + 20, yy + 4, &d.name, Face::Semibold, 13, kit::TEXT, w / 2 - 30);
+            let kind_tag = if d.active {
+                if d.name.ends_with(".ko") { "Active (Linux .ko)" } else { "Active (Windows .sys)" }
+            } else {
+                "Staged"
+            };
             let meta = format!(
-                "v{} · {} B{}{}",
+                "v{} · {} B · {}{}{}",
                 d.version,
                 d.bytes,
+                kind_tag,
                 if d.pinned { " · Pinned" } else { "" },
                 if d.rollback { " · Rolled back" } else { "" }
             );

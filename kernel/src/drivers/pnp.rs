@@ -300,6 +300,77 @@ pub fn mark_stateless_ready(d: Device, driver: &'static str) {
     let _ = install(d, driver, || Some(()));
 }
 
+pub fn has_native_driver(instance_id: &str) -> bool {
+    let guard = STATE.lock();
+    let Some(s) = guard.as_ref() else { return false; };
+    let Some(dev) = s.bus.get(instance_id) else { return false; };
+    if let Some(ref drv) = dev.active_driver {
+        !drv.ends_with(".ko") && !drv.ends_with(".sys")
+    } else {
+        false
+    }
+}
+
+pub fn activate_external(instance_id: &str, driver: &str) -> bool {
+    let mut guard = STATE.lock();
+    let Some(s) = guard.as_mut() else { return false; };
+    let Some(dev) = s.bus.get(instance_id) else { return false; };
+    if !dev.present {
+        return false;
+    }
+    let generation = dev.removal_generation;
+    if let Some(ref cur) = dev.active_driver {
+        if !cur.ends_with(".ko") && !cur.ends_with(".sys") {
+            return false;
+        }
+    }
+    let ok = s.setup.begin_stage_driver(instance_id, driver, true)
+        && s.setup.begin_verify_io(instance_id)
+        && s.setup.complete_verify_io(instance_id, true)
+        && s.bus.bind_driver(instance_id, generation, driver).is_ok();
+    drop(guard);
+    if ok {
+        crate::kprintln!(
+            "HKOS_PNP_READY driver={} generation={} id={}",
+            driver,
+            generation,
+            instance_id
+        );
+        notify_change(
+            generation,
+            format!("{} ready: {}", driver, instance_id),
+            Some(("Device ready", format!("{} bound to {}", driver, instance_id))),
+        );
+    }
+    ok
+}
+
+pub fn deactivate_external(instance_id: &str, driver: &str, rollback_driver: Option<&str>) -> bool {
+    let mut guard = STATE.lock();
+    let Some(s) = guard.as_mut() else { return false; };
+    let Some(dev) = s.bus.get(instance_id) else { return false; };
+    let generation = dev.removal_generation;
+    if dev.active_driver.as_deref() != Some(driver) {
+        return false;
+    }
+    if let Some(rb) = rollback_driver {
+        let _ = s.setup.begin_stage_driver(instance_id, rb, true)
+            && s.setup.begin_verify_io(instance_id)
+            && s.setup.complete_verify_io(instance_id, true);
+        let _ = s.bus.bind_driver(instance_id, generation, rb);
+    } else {
+        let _ = s.setup.begin_stage_driver(instance_id, driver, false);
+        let _ = s.bus.bind_driver(instance_id, generation, "");
+    }
+    drop(guard);
+    notify_change(
+        generation,
+        format!("{} deactivated: {}", driver, instance_id),
+        None,
+    );
+    true
+}
+
 pub fn rescan() -> usize {
     let added = pci::rescan_new();
     let devices = pci::DEVICES.lock().clone();
