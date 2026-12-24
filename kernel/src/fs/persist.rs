@@ -197,6 +197,9 @@ pub fn owns_partition(disk: usize, first: u64) -> bool { *SYSTEM_PARTITION.lock(
 static FS: SpinLock<Option<Fs<PartDev>>> = SpinLock::new(None);
 /// What was last written to disk: path -> (is_dir, crc, len).
 static SYNCED: SpinLock<BTreeMap<String, (bool, u32, usize)>> = SpinLock::new(BTreeMap::new());
+/// Pending sync state & backing inodes retained when `fs.commit()` fails so retry publishes atomically.
+type RetainedBatch = (BTreeMap<String, (bool, u32, usize)>, Vec<(alloc::sync::Arc<crate::fs::Node>, u32)>);
+static RETAINED_COMMIT: SpinLock<Option<RetainedBatch>> = SpinLock::new(None);
 
 /// Read a legacy HKFS0001 two-slot snapshot (format used before HKFS2).
 fn legacy_snapshot(v: &Volume) -> Option<Vec<st::Record>> {
@@ -266,6 +269,7 @@ pub fn init() {
         // A newly mounted volume needs its own snapshot; stale paths from a prior
         // mount must not suppress or redirect writes on this one.
         synced.clear();
+        *RETAINED_COMMIT.lock() = None;
         let mut links = Vec::new();
         for (path, kind, ino, size) in items {
             let dir = kind == hkfs2::KIND_DIR;
@@ -357,7 +361,6 @@ pub fn sync() -> Result<u64, &'static str> {
         }
     }
     let mut synced = SYNCED.lock();
-    let mut pending = synced.clone();
     let mut backings = Vec::new();
     let mut current = BTreeMap::new();
     // Hard links: the first path of a shared node is stored normally, later ones as markers.
@@ -378,11 +381,12 @@ pub fn sync() -> Result<u64, &'static str> {
         let crc = if e.is_dir { 0 } else { st::crc32(&crate::fs::read_all(&e.path).map_err(|_| "read failed")?) };
         current.insert(e.path.clone(), (e.is_dir, crc, size));
     }
+    let mut g = FS.lock(); let fs = g.as_mut().ok_or("no volume")?;
+    // Finish retained intent from a previous failed commit and publish its sync/backing state before staging changes.
+    let mut ops = retry_retained_commit(fs, &mut synced)?;
+    let mut pending = synced.clone();
     let mut removed: Vec<String> = synced.keys().filter(|k| !current.contains_key(*k)).cloned().collect();
     removed.sort_by_key(|p| core::cmp::Reverse(p.len()));
-    let mut g = FS.lock(); let fs = g.as_mut().ok_or("no volume")?;
-    // Finish retained intent from a previous failed commit before staging changes.
-    fs.commit().map_err(|e| { crate::kprintln!("HKOS_FS_COMMIT_RETRY {:?}", e); persist_error(e) })?;
     if current.keys().any(|k| (k == PACKAGE_INDEX || k == RESOURCE_IMAGE || driver_record(k) || hkdb::package_record_limit(k).is_some()) && !synced.contains_key(k)) {
         for path in ["/var", "/var/lib", "/var/lib/hk"] {
             fs.edit(|fs| {
@@ -395,9 +399,20 @@ pub fn sync() -> Result<u64, &'static str> {
         }
         fs.commit().map_err(persist_error)?;
     }
-    let mut ops = 0u64; let mut batch = 0;
+    let mut batch = 0;
     for p in &removed {
-        match fs.edit(|fs| fs.remove(p, now())) { Ok(()) | Err(hkfs2::Error::NotFound) => {} Err(e) => { crate::kprintln!("HKOS_FS_REMOVE {} {:?}", p, e); return Err(persist_error(e)); } }
+        let mut r = fs.edit(|fs| fs.remove(p, now()));
+        if matches!(r, Err(hkfs2::Error::TooLarge)) && batch > 0 {
+            commit_batch(fs, &mut synced, &pending, &mut backings)?; batch = 0;
+            r = fs.edit(|fs| fs.remove(p, now()));
+        }
+        match r {
+            Ok(()) | Err(hkfs2::Error::NotFound) => {}
+            Err(e) => {
+                if batch > 0 { let _ = commit_batch(fs, &mut synced, &pending, &mut backings); }
+                crate::kprintln!("HKOS_FS_REMOVE {} {:?}", p, e); return Err(persist_error(e));
+            }
+        }
         pending.remove(p); ops += 1; batch += 1;
         if batch >= 32 { commit_batch(fs, &mut synced, &pending, &mut backings)?; batch = 0; }
     }
@@ -417,31 +432,43 @@ pub fn sync() -> Result<u64, &'static str> {
         }
         if !dir && !e.node.loaded() && e.node.backing().is_some() && synced.contains_key(path) { continue; }
         let data = if dir { Vec::new() } else { crate::fs::read_all(path).map_err(|_| "read failed")? };
-        let r = fs.edit(|fs| {
-            let ino = match if dir { fs.mkdir(path, now()) } else {
-                // The snapshot is already resident; feed the native block writer
-                // without another full-file allocation or VFS reentry under FS.
-                let mut offset = 0usize;
-                fs.write_file_stream(path, data.len(), now(), |out| {
-                    let end = offset.checked_add(out.len()).ok_or(hkfs2::Error::TooLarge)?;
-                    out.copy_from_slice(data.get(offset..end).ok_or(hkfs2::Error::Io)?);
-                    offset = end;
-                    Ok(())
-                })
-            } {
-                Ok(ino) => ino,
-                Err(hkfs2::Error::Exists) => {
-                    return Err(hkfs2::Error::Exists);
-                }
-                Err(e) => return Err(e),
-            };
-            fs.set_metadata(ino, *e.node.mode.lock(), e.node.uid, e.node.gid)?;
-            Ok(ino)
-        });
+        let stage_item = |fs: &mut Fs<PartDev>| {
+            fs.edit(|fs| {
+                let write_entry = |fs: &mut Fs<PartDev>| {
+                    if dir { fs.mkdir(path, now()) } else {
+                        let mut offset = 0usize;
+                        fs.write_file_stream(path, data.len(), now(), |out| {
+                            let end = offset.checked_add(out.len()).ok_or(hkfs2::Error::TooLarge)?;
+                            out.copy_from_slice(data.get(offset..end).ok_or(hkfs2::Error::Io)?);
+                            offset = end;
+                            Ok(())
+                        })
+                    }
+                };
+                let ino = match write_entry(fs) {
+                    Ok(ino) => ino,
+                    Err(hkfs2::Error::Exists) => {
+                        fs.remove(path, now())?;
+                        write_entry(fs)?
+                    }
+                    Err(e) => return Err(e),
+                };
+                fs.set_metadata(ino, *e.node.mode.lock(), e.node.uid, e.node.gid)?;
+                Ok(ino)
+            })
+        };
+        let mut r = stage_item(fs);
+        if matches!(r, Err(hkfs2::Error::TooLarge)) && batch > 0 {
+            commit_batch(fs, &mut synced, &pending, &mut backings)?; batch = 0;
+            r = stage_item(fs);
+        }
         match r {
             Ok(ino) => { if !dir { backings.push((e.node.clone(), ino)); } }
-            Err(hkfs2::Error::NoSpace) => return Err("disk full"),
-            Err(e) => { crate::kprintln!("HKOS_FS_WRITE {} {:?}", path, e); return Err(persist_error(e)); },
+            Err(e) => {
+                if batch > 0 { let _ = commit_batch(fs, &mut synced, &pending, &mut backings); }
+                if matches!(e, hkfs2::Error::NoSpace) { return Err("disk full"); }
+                crate::kprintln!("HKOS_FS_WRITE {} {:?}", path, e); return Err(persist_error(e));
+            }
         }
         pending.insert(path.clone(), meta); ops += 1; batch += 1;
         if batch >= 32 { commit_batch(fs, &mut synced, &pending, &mut backings)?; batch = 0; }
@@ -457,8 +484,20 @@ pub fn sync() -> Result<u64, &'static str> {
 fn persist_error(e: hkfs2::Error) -> &'static str {
     match e { hkfs2::Error::NoSpace => "disk full", hkfs2::Error::TooLarge => "transaction too large", hkfs2::Error::Corrupt => "filesystem corrupt", hkfs2::Error::Exists => "path conflict", hkfs2::Error::NotDir => "not a directory", hkfs2::Error::IsDir => "is a directory", hkfs2::Error::NotFound => "path missing", hkfs2::Error::Invalid => "invalid storage operation", hkfs2::Error::Io => "storage I/O failure" }
 }
+fn retry_retained_commit(fs: &mut Fs<PartDev>, synced: &mut BTreeMap<String, (bool, u32, usize)>) -> Result<u64, &'static str> {
+    fs.commit().map_err(|e| { crate::kprintln!("HKOS_FS_COMMIT_RETRY {:?}", e); persist_error(e) })?;
+    if let Some((retained_synced, mut retained_backings)) = RETAINED_COMMIT.lock().take() {
+        let count = retained_backings.len().max(1) as u64;
+        *synced = retained_synced;
+        for (node, ino) in retained_backings.drain(..) { node.set_backing(ino); }
+        return Ok(count);
+    }
+    Ok(0)
+}
 fn commit_batch(fs: &mut Fs<PartDev>, synced: &mut BTreeMap<String, (bool, u32, usize)>, pending: &BTreeMap<String, (bool, u32, usize)>, backings: &mut Vec<(alloc::sync::Arc<crate::fs::Node>, u32)>) -> Result<(), &'static str> {
+    *RETAINED_COMMIT.lock() = Some((pending.clone(), backings.clone()));
     fs.commit().map_err(|e| { crate::kprintln!("HKOS_FS_COMMIT {:?}", e); persist_error(e) })?;
+    *RETAINED_COMMIT.lock() = None;
     *synced = pending.clone();
     for (node, ino) in backings.drain(..) { node.set_backing(ino); }
     Ok(())
@@ -543,6 +582,7 @@ pub fn stream_copy_to_disk(
     let mut synced = SYNCED.lock();
     let mut g = FS.lock();
     let fs = g.as_mut().ok_or(crate::fs::FsError::NotFound)?;
+    retry_retained_commit(fs, &mut synced).map_err(|_| crate::fs::FsError::Io)?;
     let mut src_digest = [0u8; 32];
     let chain = |acc: &mut [u8; 32], chunk: &[u8]| {
         let h = hkos_kernel::crypto::sha256(chunk);

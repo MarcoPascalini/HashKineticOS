@@ -320,14 +320,45 @@ impl BackupManifest {
         }
         let mut blocks = Vec::with_capacity(count as usize);
         let mut off = count_end;
+        let mut prev_logical: Option<u64> = None;
         for _ in 0..count {
             let logical = u64::from_le_bytes(p[off..off + 8].try_into().unwrap());
+            if prev_logical.is_some_and(|prev| logical <= prev) {
+                return Err(SnapshotError::CorruptManifest);
+            }
+            prev_logical = Some(logical);
             let phys = u64::from_le_bytes(p[off + 8..off + 16].try_into().unwrap());
             let crc = u32::from_le_bytes(p[off + 16..off + 20].try_into().unwrap());
             blocks.push((logical, phys, crc));
             off += 20;
         }
         Ok(Self { snap_id, created_at, block_size, label: String::from(label), blocks })
+    }
+
+    /// Verify every block entry in the manifest against a physical-block reader
+    /// before allowing a backup restore to proceed.
+    pub fn verify_blocks<F>(&self, mut read_phys: F) -> Result<(), SnapshotError>
+    where
+        F: FnMut(u64) -> Option<Vec<u8>>,
+    {
+        if self.block_size == 0 {
+            return Err(SnapshotError::InvalidBlockSize);
+        }
+        let mut prev_logical: Option<u64> = None;
+        for &(logical, phys, expected_crc) in &self.blocks {
+            if prev_logical.is_some_and(|prev| logical <= prev) {
+                return Err(SnapshotError::CorruptManifest);
+            }
+            prev_logical = Some(logical);
+            let data = read_phys(phys).ok_or(SnapshotError::CorruptManifest)?;
+            if data.len() != self.block_size as usize {
+                return Err(SnapshotError::InvalidBlockSize);
+            }
+            if super::super::storage::crc32(&data) != expected_crc {
+                return Err(SnapshotError::CorruptManifest);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -410,5 +441,16 @@ mod tests {
             BackupManifest::deserialize(&bytes[..20]),
             Err(SnapshotError::CorruptManifest)
         );
+
+        // Verify physical block payload CRCs and reject tampered data or unsorted logical blocks
+        assert_eq!(manifest.verify_blocks(|p| store.blocks.get(&p).cloned()), Ok(()));
+        assert_eq!(
+            manifest.verify_blocks(|p| store.blocks.get(&p).map(|b| vec![b[0] ^ 1, b[1], b[2], b[3]])),
+            Err(SnapshotError::CorruptManifest)
+        );
+        let mut dup = manifest.clone();
+        dup.blocks = vec![(5, 1, 0), (5, 2, 0)];
+        let dup_bytes = dup.serialize();
+        assert_eq!(BackupManifest::deserialize(&dup_bytes), Err(SnapshotError::CorruptManifest));
     }
 }

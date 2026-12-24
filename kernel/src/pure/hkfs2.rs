@@ -223,20 +223,28 @@ fn format_layout<D: BlockDev>(mut dev: D, sb: Super) -> R<Fs<D>> {
     let total = sb.total;
     let bmblocks = sb.bmblocks;
     let zero = [0u8; BS];
-    // Initialize journal and inode areas once; bitmap pages are written separately.
+    let root_blk = sb.istart + ROOT as u64 / IPB as u64;
+    let root_off = (ROOT as usize % IPB) * INODE_SIZE;
+    let root = Inode { kind: KIND_DIR, ..Default::default() };
+    // Initialize journal and inode areas once (writing ROOT inode before publishing superblock block 0
+    // so the formatted volume becomes valid atomically when block 0 is flushed).
     for b in (1..sb.bmstart).chain(sb.istart..sb.dstart) {
-        if !dev.write(b, &zero) { return Err(Error::Io); }
+        if b == root_blk {
+            let mut iblk = [0u8; BS];
+            root.encode(&mut iblk[root_off..root_off + INODE_SIZE]);
+            if !dev.write(b, &iblk) { return Err(Error::Io); }
+        } else if !dev.write(b, &zero) {
+            return Err(Error::Io);
+        }
     }
     let bitmap = BTreeMap::new();
     for i in 0..bmblocks as usize {
         let page = initial_bitmap_page(i as u64, sb.dstart, total);
         if !dev.write(sb.bmstart + i as u64, &page) { return Err(Error::Io); }
     }
-    if !dev.write(0, &sb.encode()) || !dev.flush() { return Err(Error::Io); }
+    if !dev.flush() || !dev.write(0, &sb.encode()) || !dev.flush() { return Err(Error::Io); }
     let free_count = sb.total - sb.dstart;
-    let mut fs = Fs { dev, sb, bitmap, free_count, overlay: BTreeMap::new(), pending_free: BTreeSet::new(), alloc_hint: sb.dstart, swap_blocks: Vec::new(), retry_commit: false, dirty_bitmap: BTreeSet::new() };
-    let root = Inode { kind: KIND_DIR, ..Default::default() };
-    fs.put_inode(ROOT, &root)?; fs.commit()?; Ok(fs)
+    Ok(Fs { dev, sb, bitmap, free_count, overlay: BTreeMap::new(), pending_free: BTreeSet::new(), alloc_hint: sb.dstart, swap_blocks: Vec::new(), retry_commit: false, dirty_bitmap: BTreeSet::new() })
 }
 
 pub fn is_hkfs2<D: BlockDev>(dev: &mut D) -> bool { let mut b = [0u8; BS]; dev.read(0, &mut b) && Super::decode(&b).is_some() }
@@ -585,6 +593,14 @@ impl<D: BlockDev> Fs<D> {
         // Zero previously meant legacy metadata, so explicitly mark new metadata as present.
         // Retain the VFS hard-link/symlink flags as well as permission bits.
         let mut i = self.inode(ino)?; i.mode = (mode & 0o140777) | 0o020000; i.uid = uid; i.gid = gid; self.put_inode(ino, &i)
+    }
+    pub fn set_metadata_with_mtime(&mut self, ino: u32, mode: u16, uid: u32, gid: u32, mtime: u64) -> R<()> {
+        let mut i = self.inode(ino)?;
+        i.mode = (mode & 0o140777) | 0o020000;
+        i.uid = uid;
+        i.gid = gid;
+        i.mtime = mtime;
+        self.put_inode(ino, &i)
     }
     pub fn read_path(&mut self, path: &str) -> R<Vec<u8>> { let i = self.lookup(path)?; self.read_file(i) }
     pub fn list_path(&mut self, path: &str) -> R<Vec<(String, u32, u16)>> { let i = self.lookup(path)?; self.list(i) }
@@ -1355,4 +1371,131 @@ fn owner_charged_quota_invariants_across_overwrite_and_truncate() {
     let persisted = remounted.inode(ino).unwrap();
     assert_eq!(persisted.uid, owner_uid);
     assert_eq!(persisted.size, 512);
+}
+
+#[cfg(test)]
+#[test]
+fn torn_journal_boundaries_idempotent_replay_and_metadata_mtime() {
+    #[derive(Clone)]
+    struct ReplayDev {
+        b: Vec<Block>,
+        fail_after: Option<usize>,
+    }
+    impl BlockDev for ReplayDev {
+        fn blocks(&self) -> u64 { self.b.len() as u64 }
+        fn read(&mut self, blk: u64, out: &mut Block) -> bool {
+            let Some(src) = self.b.get(blk as usize) else { return false; };
+            *out = *src;
+            true
+        }
+        fn write(&mut self, blk: u64, data: &Block) -> bool {
+            if let Some(rem) = &mut self.fail_after {
+                if *rem == 0 { return false; }
+                *rem -= 1;
+            }
+            let Some(dst) = self.b.get_mut(blk as usize) else { return false; };
+            *dst = *data;
+            true
+        }
+        fn flush(&mut self) -> bool {
+            if let Some(rem) = &mut self.fail_after {
+                if *rem == 0 { return false; }
+                *rem -= 1;
+            }
+            true
+        }
+    }
+
+    // 1. Interrupted format before final superblock write leaves block 0 zeroed (is_hkfs2 == false).
+    let mut fmt_cut = 0usize;
+    loop {
+        let mut d = ReplayDev { b: vec![[0u8; BS]; 128], fail_after: Some(fmt_cut) };
+        match format(d.clone()) {
+            Err(_) => {
+                // If superblock wasn't written yet, is_hkfs2 is false; if it was written before final flush,
+                // mounting immediately finds a valid fsck-clean empty root!
+                d.fail_after = None;
+                if is_hkfs2(&mut d) {
+                    let (mut fs, _) = mount(d).unwrap();
+                    assert!(fs.fsck().ok());
+                }
+                fmt_cut += 1;
+            }
+            Ok(mut fs) => {
+                assert!(fs.fsck().ok());
+                break;
+            }
+        }
+        assert!(fmt_cut < 1024);
+    }
+
+    // 2. Duplicate home block in journal header & torn payload CRC must be rejected with Corrupt.
+    let mut fs = format(ReplayDev { b: vec![[0u8; BS]; 256], fail_after: None }).unwrap();
+    let ino = fs.write_file("/meta.txt", b"payload", 100).unwrap();
+    fs.set_metadata_with_mtime(ino, 0o640, 1000, 1001, 1_700_000_555).unwrap();
+    fs.commit().unwrap();
+    let clean_dev = fs.dev.clone();
+
+    let mut dup_j = clean_dev.clone();
+    let mut h = [0u8; BS];
+    h[..4].copy_from_slice(JMAGIC);
+    p32(&mut h, 4, 2);
+    p64(&mut h, 16, fs.sb.bmstart);
+    p64(&mut h, 24, fs.sb.bmstart); // duplicate target home block
+    let mut crc_in = Vec::new();
+    crc_in.extend_from_slice(&h[..8]);
+    crc_in.extend_from_slice(&h[16..32]);
+    crc_in.extend_from_slice(&dup_j.b[2]);
+    crc_in.extend_from_slice(&dup_j.b[3]);
+    p32(&mut h, 8, super::storage::crc32(&crc_in));
+    dup_j.b[fs.sb.jstart as usize] = h;
+    assert!(matches!(mount(dup_j), Err(Error::Corrupt)));
+
+    // 3. Torn journal payload (1 byte flipped after valid header) refuses mount without writing home blocks.
+    let mut torn_j = clean_dev.clone();
+    let mut h2 = [0u8; BS];
+    h2[..4].copy_from_slice(JMAGIC);
+    p32(&mut h2, 4, 1);
+    p64(&mut h2, 16, fs.sb.istart);
+    let mut crc2 = Vec::new();
+    crc2.extend_from_slice(&h2[..8]);
+    crc2.extend_from_slice(&h2[16..24]);
+    crc2.extend_from_slice(&torn_j.b[fs.sb.istart as usize]);
+    p32(&mut h2, 8, super::storage::crc32(&crc2));
+    torn_j.b[fs.sb.jstart as usize] = h2;
+    torn_j.b[(fs.sb.jstart + 1) as usize] = torn_j.b[fs.sb.istart as usize];
+    torn_j.b[(fs.sb.jstart + 1) as usize][512] ^= 0xFF; // torn second sector of 4 KiB journal payload
+    let home_before = torn_j.b[fs.sb.istart as usize];
+    assert!(matches!(mount(torn_j.clone()), Err(Error::Corrupt)));
+    assert_eq!(torn_j.b[fs.sb.istart as usize], home_before);
+
+    // 4. Repeated interrupted journal replay is 100% idempotent, and mtime/mode/uid/gid persist.
+    let (mut fs2, _) = mount(clean_dev).unwrap();
+    let got = fs2.inode(ino).unwrap();
+    assert_eq!((got.mode & 0o777, got.uid, got.gid, got.mtime), (0o640, 1000, 1001, 1_700_000_555));
+    fs2.set_metadata_with_mtime(ino, 0o600, 1002, 1003, 1_700_000_999).unwrap();
+    // Cut right after journal header commit, before journal retirement completes:
+    let mut replay_state = None;
+    for cut in 1..32 {
+        let mut attempt = fs2.dev.clone();
+        let (mut m, _) = mount(attempt).unwrap();
+        m.set_metadata_with_mtime(ino, 0o600, 1002, 1003, 1_700_000_999).unwrap();
+        m.dev.fail_after = Some(cut);
+        let _ = m.commit();
+        if m.dev.b[m.sb.jstart as usize][..4] == *JMAGIC {
+            replay_state = Some(m.dev);
+            break;
+        }
+    }
+    let mut mid_replay = replay_state.expect("must capture committed journal before retirement");
+    // Interrupt replay itself after 1 write (before jstart zeroing), then replay again to completion.
+    mid_replay.fail_after = Some(1);
+    assert!(mount(mid_replay.clone()).is_err());
+    mid_replay.fail_after = None;
+    let (mut rec, replayed) = mount(mid_replay).unwrap();
+    assert!(replayed);
+    assert!(rec.fsck().ok());
+    let final_meta = rec.inode(ino).unwrap();
+    assert_eq!((final_meta.mode & 0o777, final_meta.uid, final_meta.gid, final_meta.mtime), (0o600, 1002, 1003, 1_700_000_999));
+    assert_eq!(rec.read_file(ino).unwrap(), b"payload");
 }

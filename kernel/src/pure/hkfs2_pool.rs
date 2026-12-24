@@ -170,6 +170,54 @@ impl StoragePool {
         Err(PoolError::DegradedUnreadable)
     }
 
+    /// Write a logical block across mapped physical targets.
+    /// In `Mirror` mode, writes to all `Online` members, degrading any failing replica
+    /// so long as at least one `Online` replica commits; fails if zero replicas succeed.
+    /// In `Single` or `Stripe` mode, requires the mapped member to be `Online` and succeed.
+    pub fn write_block<W>(&mut self, logical_lba: u64, data: &[u8], mut write_phys: W) -> Result<usize, PoolError>
+    where
+        W: FnMut(u32, u64, &[u8]) -> bool,
+    {
+        if data.len() != self.config.block_size as usize {
+            return Err(PoolError::InvalidConfig);
+        }
+        let locs = self.map_block(logical_lba)?;
+        match self.config.mode {
+            RaidMode::Mirror => {
+                let mut written = 0usize;
+                let mut failed_ids = Vec::new();
+                for loc in locs {
+                    if self.member_state(loc.member_id) != Some(MemberState::Online) {
+                        continue;
+                    }
+                    if write_phys(loc.member_id, loc.lba, data) {
+                        written += 1;
+                    } else {
+                        failed_ids.push(loc.member_id);
+                    }
+                }
+                if written == 0 {
+                    return Err(PoolError::DegradedUnreadable);
+                }
+                for id in failed_ids {
+                    let _ = self.set_member_state(id, MemberState::Degraded);
+                }
+                Ok(written)
+            }
+            RaidMode::Single | RaidMode::Stripe { .. } => {
+                let loc = locs[0];
+                if self.member_state(loc.member_id) != Some(MemberState::Online) {
+                    return Err(PoolError::DegradedUnreadable);
+                }
+                if write_phys(loc.member_id, loc.lba, data) {
+                    Ok(1)
+                } else {
+                    Err(PoolError::DegradedUnreadable)
+                }
+            }
+        }
+    }
+
     /// Scrub `[start_lba, start_lba + blocks)`: verify readability and (for Mirror) replica equality.
     pub fn scrub_range<F>(&self, start_lba: u64, blocks: u64, mut read_phys: F) -> Result<ScrubReport, PoolError>
     where
@@ -515,5 +563,42 @@ mod tests {
             ],
         };
         assert_eq!(pool.plan_rebalance(&small), Err(PoolError::InvalidConfig));
+    }
+
+    #[test]
+    fn mirror_degraded_write_marks_faulty_member_and_recovers_via_resilver() {
+        let mut pool = StoragePool::new(PoolConfig {
+            block_size: 512,
+            mode: RaidMode::Mirror,
+            members: alloc::vec![
+                PoolMember { id: 1, total_blocks: 8, state: MemberState::Online },
+                PoolMember { id: 2, total_blocks: 8, state: MemberState::Online },
+            ],
+        }).unwrap();
+        let mut disks: BTreeMap<(u32, u64), Vec<u8>> = BTreeMap::new();
+        let payload = alloc::vec![0x5Au8; 512];
+        // Member 2 fails write -> degraded, while Member 1 commits.
+        let written = pool.write_block(3, &payload, |m, lba, d| {
+            if m == 2 { return false; }
+            disks.insert((m, lba), d.to_vec());
+            true
+        }).unwrap();
+        assert_eq!(written, 1);
+        assert_eq!(pool.config().members[1].state, MemberState::Degraded);
+        assert_eq!(pool.read_block(3, |m, lba| disks.get(&(m, lba)).cloned()).unwrap(), payload);
+
+        // Initialize remaining blocks on member 1, resilver member 2, and verify zero scrub mismatches.
+        for lba in 0..8u64 {
+            disks.entry((1, lba)).or_insert_with(|| alloc::vec![lba as u8; 512]);
+        }
+        let snap = disks.clone();
+        pool.resilver_member(
+            2,
+            |m, lba| snap.get(&(m, lba)).cloned(),
+            |m, lba, d| { disks.insert((m, lba), d.to_vec()); true },
+        ).unwrap();
+        assert_eq!(pool.config().members[1].state, MemberState::Online);
+        let rep = pool.scrub_range(0, 8, |m, lba| disks.get(&(m, lba)).cloned()).unwrap();
+        assert_eq!(rep, ScrubReport { checked_blocks: 8, mismatches: 0, unreadable_blocks: 0 });
     }
 }

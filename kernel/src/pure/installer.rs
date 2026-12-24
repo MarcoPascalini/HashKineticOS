@@ -512,15 +512,66 @@ pub fn whole_disk_zero(dev: &mut dyn SectorDev, sectors: u64) -> bool {
 
 /// Last primary-GPT entry sector: unused by our small tables and rewritten (zeroed) when the table is published.
 pub const INTENT_LBA: u64 = 33;
-fn intent_marker(plan: &Plan) -> Vec<u8> {
+const INTENT_MAGIC: &[u8; 16] = b"HKOS-INSTALL-IN2";
+const ROOT_OWN_MAGIC: &[u8; 16] = b"HKOS-ROOT-OWN001";
+const INTENT_PHASE_PRE_FORMAT: u8 = 1;
+const INTENT_PHASE_ROOT_FORMATTED: u8 = 2;
+
+fn plan_tx_hash(d: &DiskIdentity, plan: &Plan) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for p in &plan.parts { for b in p.first.to_le_bytes().iter().chain(p.last.to_le_bytes().iter()).chain(p.type_guid.iter()) { h = (h ^ *b as u64).wrapping_mul(0x100_0000_01b3); } }
-    let mut m = vec![0u8; 512]; m[..16].copy_from_slice(b"HKOS-INSTALL-IN1"); m[16..24].copy_from_slice(&h.to_le_bytes()); m
+    for b in d.model.as_bytes().iter().chain(d.serial.as_bytes()).chain(&d.sectors.to_le_bytes()) {
+        h = (h ^ *b as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    for p in &plan.parts {
+        for b in p.first.to_le_bytes().iter().chain(p.last.to_le_bytes().iter()).chain(p.type_guid.iter()) {
+            h = (h ^ *b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    h
+}
+fn intent_marker(d: &DiskIdentity, plan: &Plan, phase: u8) -> Vec<u8> {
+    let h = plan_tx_hash(d, plan);
+    let mut m = vec![0u8; 512];
+    m[..16].copy_from_slice(INTENT_MAGIC);
+    m[16..24].copy_from_slice(&h.to_le_bytes());
+    m[24] = phase;
+    m
+}
+fn intent_phase(dev: &mut dyn SectorDev, d: &DiskIdentity, plan: &Plan) -> Option<u8> {
+    let mut m = vec![0u8; 512];
+    if !dev.read(INTENT_LBA, &mut m) { return None; }
+    for phase in [INTENT_PHASE_PRE_FORMAT, INTENT_PHASE_ROOT_FORMATTED] {
+        if m == intent_marker(d, plan, phase) { return Some(phase); }
+    }
+    None
+}
+fn root_pre_format_marker(d: &DiskIdentity, plan: &Plan) -> Vec<u8> {
+    let h = plan_tx_hash(d, plan);
+    let mut m = vec![0u8; 512];
+    m[..16].copy_from_slice(ROOT_OWN_MAGIC);
+    m[16..24].copy_from_slice(&h.to_le_bytes());
+    m
+}
+fn has_root_pre_format_marker(dev: &mut dyn SectorDev, last_lba: u64, d: &DiskIdentity, plan: &Plan) -> bool {
+    let mut m = vec![0u8; 512];
+    dev.read(last_lba, &mut m) && m == root_pre_format_marker(d, plan)
+}
+fn region_all_zero(dev: &mut dyn SectorDev, first: u64, sectors: u64) -> bool {
+    let mut buf = vec![0u8; (CHUNK * SECTOR) as usize];
+    let mut off = 0;
+    while off < sectors {
+        let n = CHUNK.min(sectors - off);
+        let b = &mut buf[..(n * SECTOR) as usize];
+        if !dev.read(first + off, b) || b.iter().any(|&x| x != 0) { return false; }
+        off += n;
+    }
+    true
 }
 /// An interrupted install of this same plan: our intent marker is present and every sector outside the
 /// GPT areas and the plan's new partitions is still zero. Data appearing anywhere else still refuses.
-fn resumable_blank(dev: &mut dyn SectorDev, sectors: u64, plan: &Plan) -> bool {
-    let mut m = vec![0u8; 512]; if !dev.read(INTENT_LBA, &mut m) || m != intent_marker(plan) { return false; }
+fn resumable_blank(dev: &mut dyn SectorDev, d: &DiskIdentity, plan: &Plan) -> bool {
+    if intent_phase(dev, d, plan).is_none() { return false; }
+    let sectors = d.sectors;
     let ours = |l: u64| l < 34 || l + 33 >= sectors || plan.parts.iter().any(|p| p.role != Role::Keep && l >= p.first && l <= p.last);
     let mut b = vec![0u8; 512]; let mut l = 0;
     while l < sectors {
@@ -554,7 +605,7 @@ fn verify_wipe_binding(
     let cur = effective_table(&mut rd(dev), d.sectors);
     let ok = match b.layout {
         ReviewedLayout::Blank => {
-            cur.is_none() && (whole_disk_zero(dev, d.sectors) || resumable_blank(dev, d.sectors, plan))
+            cur.is_none() && (whole_disk_zero(dev, d.sectors) || resumable_blank(dev, d, plan))
         }
         ReviewedLayout::Unrecognised => cur.is_none(),
         ReviewedLayout::Gpt(want_digest) => cur.as_ref().is_some_and(|t| {
@@ -595,7 +646,7 @@ pub fn execute(dev: &mut dyn SectorDev, d: &DiskIdentity, ex: &Existing, plan: &
     } else {
         let unchanged = match ex {
             // The review's blank verdict came from a complete scan; repeat that complete scan now, not just the GPT area.
-            Existing::Blank => cur.is_none() && (whole_disk_zero(dev, d.sectors) || resumable_blank(dev, d.sectors, plan)),
+            Existing::Blank => cur.is_none() && (whole_disk_zero(dev, d.sectors) || resumable_blank(dev, d, plan)),
             Existing::Gpt(t) => cur.as_ref().is_some_and(|c| c == t && c.iter().zip(t.iter()).all(|(a, b)| a.unique == b.unique)),
             Existing::Unrecognised => false,
             Existing::WipeConfirmed(_) => unreachable!(),
@@ -650,12 +701,11 @@ pub fn execute(dev: &mut dyn SectorDev, d: &DiskIdentity, ex: &Existing, plan: &
             }
         }
     }
-    // Record our intent before the first content write so an interrupted install can be resumed
-    // without weakening the complete blank check (see resumable_blank).
-    if matches!(ex, Existing::Blank) && !resuming {
-        let m = intent_marker(&plan); let mut cur_m = vec![0u8; 512];
-        if !dev.read(INTENT_LBA, &mut cur_m) { return Err(InstallError::Io("intent")); }
-        if cur_m != m && (!dev.write(INTENT_LBA, &m) || !dev.flush()) { return Err(InstallError::Io("intent")); }
+    // Record our pre-format intent before the first content write so an interrupted install can be resumed
+    // without weakening the complete blank check or reformatting an already-formatted root (AUD-019).
+    if matches!(ex, Existing::Blank) && !resuming && intent_phase(dev, d, &plan).is_none() {
+        let m = intent_marker(d, &plan, INTENT_PHASE_PRE_FORMAT);
+        if !dev.write(INTENT_LBA, &m) || !dev.flush() { return Err(InstallError::Io("intent")); }
     }
     // 1. New ESP: clone with per-chunk CRC readback.
     let mut crcs = Vec::new(); let mut buf = vec![0u8; (CHUNK * SECTOR) as usize];
@@ -683,10 +733,12 @@ pub fn execute(dev: &mut dyn SectorDev, d: &DiskIdentity, ex: &Existing, plan: &
         let mut back = vec![0u8; padded.len()]; if !dev.read(bp.first, &mut back) || back != padded { return Err(InstallError::Verify("bios readback")); }
         crcs.extend_from_slice(&crc32(&padded).to_le_bytes());
     }
-    // 2. Root HKFS2 (never reformat an already-completed, fsck-clean root when resuming,
-    //    and fail closed if an existing/resumed root fails mount or fsck).
+    // 2. Root HKFS2 (AUD-019: never reformat an existing or damaged root on retry unless
+    //    pre-format transaction ownership is proven; fail closed on any mount/fsck error).
     let blocks = root.sectors() * SECTOR / crate::hkfs2::BS as u64;
+    let tx_phase = intent_phase(dev, d, &plan);
     let existing_root_matches = resuming
+        || tx_phase == Some(INTENT_PHASE_ROOT_FORMATTED)
         || (!plan.erase_whole_disk
             && cur.as_ref().is_some_and(|t| {
                 t.iter().any(|p| p.first == root.first && p.last == root.last && p.type_guid == root.type_guid)
@@ -698,9 +750,24 @@ pub fn execute(dev: &mut dyn SectorDev, d: &DiskIdentity, ex: &Existing, plan: &
             return Err(InstallError::Verify("root fsck"));
         }
     } else {
+        let pre_format_owned = tx_phase == Some(INTENT_PHASE_PRE_FORMAT)
+            || has_root_pre_format_marker(dev, root.last, d, &plan);
+        if !pre_format_owned && wipe_binding.is_none() && !region_all_zero(dev, root.first, root.sectors()) {
+            return Err(InstallError::Verify("root not blank without transaction ownership"));
+        }
+        if !has_root_pre_format_marker(dev, root.last, d, &plan) {
+            let own = root_pre_format_marker(d, &plan);
+            if !dev.write(root.last, &own) || !dev.flush() { return Err(InstallError::Io("root intent")); }
+        }
         progress(Stage::Root);
         drop(crate::hkfs2::format(Window { dev: &mut *dev, first: root.first, blocks }).map_err(|_| InstallError::Format)?);
         if !dev.flush() { return Err(InstallError::Io("root flush")); }
+        let zero = [0u8; 512];
+        if !dev.write(root.last, &zero) || !dev.flush() { return Err(InstallError::Io("root intent clear")); }
+        if matches!(ex, Existing::Blank) {
+            let done_m = intent_marker(d, &plan, INTENT_PHASE_ROOT_FORMATTED);
+            if !dev.write(INTENT_LBA, &done_m) || !dev.flush() { return Err(InstallError::Io("intent phase")); }
+        }
     }
     // 3. GPT publication, flushed write by write (protective MBR keeps existing or adds our boot code).
     for (i, (lba, b)) in gpt_writes_with(d, &plan, crc32(&crcs), &code).iter().enumerate() {
@@ -725,7 +792,9 @@ pub fn execute(dev: &mut dyn SectorDev, d: &DiskIdentity, ex: &Existing, plan: &
     if !fs.fsck().ok() { return Err(InstallError::Verify("root fsck")); }
     // Ensure any incomplete-install intent marker is cleared on completion.
     let mut cur_m = vec![0u8; 512];
-    if dev.read(INTENT_LBA, &mut cur_m) && cur_m.starts_with(b"HKOS-INSTALL-IN1") {
+    if dev.read(INTENT_LBA, &mut cur_m)
+        && (cur_m.starts_with(b"HKOS-INSTALL-IN1") || cur_m.starts_with(INTENT_MAGIC))
+    {
         let zero = [0u8; 512];
         if !dev.write(INTENT_LBA, &zero) || !dev.flush() { return Err(InstallError::Io("intent clear")); }
     }
@@ -901,7 +970,7 @@ mod tests {
         let last = m.s.len() - 1 - 40 * 512; m.s[at] = 0; m.s[last] = 1;
         assert_eq!(execute(&mut m, &d, &Existing::Blank, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}), Err(InstallError::DeviceChanged));
         // Even with our intent marker (an interrupted install), data outside the new partitions refuses.
-        m.s[last] = 0; m.s[(d.sectors as usize / 2) * 512] = 9; let mk = intent_marker(&p); m.s[INTENT_LBA as usize * 512..INTENT_LBA as usize * 512 + 512].copy_from_slice(&mk);
+        m.s[last] = 0; m.s[(d.sectors as usize / 2) * 512] = 9; let mk = intent_marker(&d, &p, INTENT_PHASE_PRE_FORMAT); m.s[INTENT_LBA as usize * 512..INTENT_LBA as usize * 512 + 512].copy_from_slice(&mk);
         m.s[(d.sectors as usize / 2) * 512] = 0; assert!(p.parts.iter().all(|x| x.first > 100)); m.s[100 * 512] = 9;
         assert_eq!(execute(&mut m, &d, &Existing::Blank, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {}), Err(InstallError::DeviceChanged));
     }
@@ -1094,7 +1163,7 @@ mod tests {
         // Intent marker must not remain after completion.
         let mut intent_sec = [0u8; 512];
         assert!(m.read(INTENT_LBA, &mut intent_sec));
-        assert!(!intent_sec.starts_with(b"HKOS-INSTALL-IN1"));
+        assert!(!intent_sec.starts_with(b"HKOS-INSTALL-IN1") && !intent_sec.starts_with(INTENT_MAGIC));
         // Write a sentinel file into the installed HKFS2 root partition.
         let root = p.parts.iter().find(|x| x.role == Role::Root).unwrap();
         let blocks = root.sectors() * SECTOR / crate::hkfs2::BS as u64;
@@ -1129,6 +1198,53 @@ mod tests {
         // Retrying execute must fail closed without overwriting any bytes in the root partition.
         let res = execute(&mut m, &d, &Existing::Blank, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {});
         assert_eq!(res, Err(InstallError::Verify("root mount")));
+        assert_eq!(m.s[root_start..root_end], root_before);
+    }
+
+    #[test] fn damaged_root_after_format_phase_before_gpt_refuses_without_reformatting() {
+        let (d, p) = small();
+        let mut m = Mem { s: vec![0; (d.sectors * 512) as usize], budget: None };
+        let root = p.parts.iter().find(|x| x.role == Role::Root).unwrap();
+        let blocks = root.sectors() * SECTOR / crate::hkfs2::BS as u64;
+        // Simulate a root that completed formatting (ROOT_FORMATTED intent) before GPT publication,
+        // then suffered superblock damage before retry.
+        let done_m = intent_marker(&d, &p, INTENT_PHASE_ROOT_FORMATTED);
+        m.s[INTENT_LBA as usize * 512..INTENT_LBA as usize * 512 + 512].copy_from_slice(&done_m);
+        {
+            let mut fs = crate::hkfs2::format(Window { dev: &mut m, first: root.first, blocks }).unwrap();
+            fs.write_file("/keep.txt", b"pre-gpt-data", 7).unwrap();
+            fs.commit().unwrap();
+        }
+        let root_start = (root.first * 512) as usize;
+        let root_end = ((root.last + 1) * 512) as usize;
+        m.s[root_start..root_start + 8].fill(0xCC);
+        let root_before = m.s[root_start..root_end].to_vec();
+        assert!(effective_table(&mut rd(&mut m), d.sectors).is_none());
+        let res = execute(&mut m, &d, &Existing::Blank, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {});
+        assert_eq!(res, Err(InstallError::Verify("root mount")));
+        assert_eq!(m.s[root_start..root_end], root_before);
+    }
+
+    #[test] fn side_by_side_gpt_refuses_nonblank_damaged_root_without_transaction_ownership() {
+        let d = DiskIdentity { model: "T".into(), serial: "S".into(), sectors: 300 * 2048 };
+        let old = Plan {
+            parts: vec![Planned { role: Role::Keep, first: 2048, last: 50_000, name: "Linux".into(), type_guid: LINUX_FS_GUID, format: false, keep_id: Some(([0x11; 16], 0)) }],
+            erase_whole_disk: false,
+            disk_guid: Some([0x22; 16]),
+            wipe_binding: None,
+        };
+        let mut m = Mem { s: vec![0; (d.sectors * 512) as usize], budget: None };
+        for (lba, b) in gpt_writes(&d, &old, 9) { let o = (lba * 512) as usize; m.s[o..o + b.len()].copy_from_slice(&b); }
+        let ex = Existing::Gpt(effective_table(&mut rd(&mut m), d.sectors).unwrap());
+        let p = suggest_with(&d, &ex, MIN_ESP).unwrap();
+        let root = p.parts.iter().find(|x| x.role == Role::Root).unwrap();
+        let root_start = (root.first * 512) as usize;
+        let root_end = ((root.last + 1) * 512) as usize;
+        // Seed non-zero orphaned/damaged root bytes with no pre-format ownership marker.
+        m.s[root_start..root_start + 16].copy_from_slice(b"DAMAGED-ROOT-DAT");
+        let root_before = m.s[root_start..root_end].to_vec();
+        let res = execute(&mut m, &d, &ex, &p, Payload { esp_src: &mut esp_src(), efi_files: &[], bios: None }, &mut |_| {});
+        assert_eq!(res, Err(InstallError::Verify("root not blank without transaction ownership")));
         assert_eq!(m.s[root_start..root_end], root_before);
     }
 
