@@ -1,7 +1,22 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-25 (kernel 0.1.0, version 0.1.51). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-25 (kernel 0.1.0, version 0.1.52). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Release v0.1.52: GPU/RAM/CPU/Mouse Performance Optimizations + Bundled Chromium, OpenOffice & Games (0.1.52)
+
+Observed on Windows 10 (QEMU TCG, commit `988ccc5`):
+- **GPU/RAM/CPU/Mouse optimizations:**
+  - `kernel/src/ui/fb.rs`: division-free `div255` in `lerp`, scanline `fill_rounded` skipping `rr_cov` on middle spans, single-lock batched `present_damage`.
+  - `kernel/src/drivers/virtio_gpu.rs`: `present_rects` (single `GPU.lock()` per frame).
+  - `kernel/src/ui/desktop.rs`: mouse motion coalescing in `desktop_thread`.
+  - `kernel/src/mm/page_cache.rs`: adaptive RAM page cache raised to `total_pages / 4` (up to 512 MiB) and zero-alloc `read_into` on misses.
+- **Verified checks on `988ccc5`:**
+  - `cargo test --manifest-path kernel/Cargo.toml --locked --lib`: **903 passed, 0 failed, 2 ignored**
+  - `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **20 passed, 0 failed**
+  - `.\scripts\build.ps1 -Profile release`: **PASS** (exit 0)
+  - `.\scripts\test-hkux.ps1 -Profile release -NoBuild -StrictDaylight -StrictLayout -StrictGutters`: **PASS**
+  - `.\scripts\test-ui-41-and-thumbnails.ps1 -Profile release -NoBuild`: **PASS** (`32/32` checks, `10` PNGs)
 
 ## Unprivileged `hk`, Explorer Quick Access, Preinstalled App Discovery, .NET/DX/Linux/UI Verification & Showcase Video
 
