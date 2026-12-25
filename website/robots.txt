@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://hashkinetic.com/sitemap.xml

@@ -1,0 +1,281 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Technical Architecture, Benchmarks &amp; Test Charts | HashKineticOS</title>
+  <meta name="description" content="In-depth technical architecture of HashKineticOS: hybrid Rust kernel, ABI personalities, HKFS2, security, and live v0.1.56 test charts." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="icon" type="image/png" href="assets/logo-icon.png" />
+  <link rel="apple-touch-icon" href="assets/logo-icon.png" />
+  <link rel="canonical" href="https://hashkinetic.com/architecture.html" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="HashKineticOS" />
+  <meta property="og:title" content="Technical Architecture, Benchmarks &amp; Test Charts | HashKineticOS" />
+  <meta property="og:description" content="In-depth technical architecture of HashKineticOS: hybrid Rust kernel, ABI personalities, HKFS2, security, and live v0.1.56 test charts." />
+  <meta property="og:url" content="https://hashkinetic.com/architecture.html" />
+  <meta property="og:image" content="https://hashkinetic.com/assets/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Technical Architecture, Benchmarks &amp; Test Charts | HashKineticOS" />
+  <meta name="twitter:description" content="In-depth technical architecture of HashKineticOS: hybrid Rust kernel, ABI personalities, HKFS2, security, and live v0.1.56 test charts." />
+  <meta name="twitter:image" content="https://hashkinetic.com/assets/og-card.png" />
+  <meta name="theme-color" content="#090d1a" />
+  <link rel="manifest" href="site.webmanifest" />
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-K76HCDZM"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/logo-icon.png" width="32" height="32" alt="HashKineticOS logo" />
+        <span>HashKineticOS</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">&#9776;</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="features.html">For Users</a>
+        <a class="active" href="architecture.html">Architecture</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="sdk.html">Developers</a>
+        <a href="custom-development.html">Custom Dev</a>
+        <a href="about.html">About Me</a>
+        <a class="btn btn-amber btn-sm" href="donate.html">Donate</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero">
+      <div class="container">
+        <div class="pill">Technical Deep Dive &bull; Preview 0.1.56 &bull; Rust 1.95.0</div>
+        <h1>Hybrid Rust Kernel &amp; Multi-ABI Architecture.</h1>
+        <p class="hero-sub">
+          A from-scratch soft-float x86-64 Rust kernel with unified UEFI/BIOS boot, isolated per-process
+          ABI personalities, HKFS2 journaled storage, and 1,068+ automated host tests.
+        </p>
+      </div>
+    </section>
+
+    <!-- Architecture Diagram -->
+    <section>
+      <div class="container">
+        <div class="section-head">
+          <h2>System Architecture</h2>
+          <p>Windows PE32+/Win64, Linux ELF, and native HKOS processes share one kernel through isolated ABI personalities.</p>
+        </div>
+
+        <div class="glass arch-diagram reveal">
+          <div class="arch-columns">
+            <div class="arch-col">
+              <div class="arch-box arch-box-win">
+                <strong>Windows apps</strong>
+                <span>PE32+ / Win64</span>
+              </div>
+              <div class="arch-arrow">&#8595;</div>
+              <div class="arch-box arch-box-win">
+                <strong>Isolated process</strong>
+                <span>ABI personality</span>
+              </div>
+            </div>
+            <div class="arch-col">
+              <div class="arch-box arch-box-linux">
+                <strong>Linux apps</strong>
+                <span>ELF / Linux ABI</span>
+              </div>
+              <div class="arch-arrow">&#8595;</div>
+              <div class="arch-box arch-box-linux">
+                <strong>Isolated process</strong>
+                <span>ABI personality</span>
+              </div>
+            </div>
+            <div class="arch-col">
+              <div class="arch-box arch-box-hkos">
+                <strong>HKOS apps</strong>
+                <span>Native ABI</span>
+              </div>
+              <div class="arch-arrow">&#8595;</div>
+              <div class="arch-box arch-box-hkos">
+                <strong>Isolated process</strong>
+                <span>ABI personality</span>
+              </div>
+            </div>
+          </div>
+          <div class="arch-arrow">&#8595;</div>
+          <div class="arch-dispatch">Per-process syscall dispatch</div>
+          <div class="arch-arrow">&#8595;</div>
+          <div class="arch-kernel">
+            <div class="arch-kernel-title">HashKineticOS hybrid kernel</div>
+            <div class="arch-subsystems">
+              <div class="arch-sub">SMP scheduler</div>
+              <div class="arch-sub">Virtual memory</div>
+              <div class="arch-sub">Filesystem</div>
+              <div class="arch-sub">Networking</div>
+              <div class="arch-sub">Graphics*</div>
+              <div class="arch-sub">Audio*</div>
+            </div>
+          </div>
+          <p class="arch-note">*Software framebuffer &amp; silent HDA backend verified in QEMU; physical GPU/audio acceleration in progress.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Real Data Charts -->
+    <section>
+      <div class="container">
+        <div class="section-head">
+          <h2>Verified Test &amp; Qualification Charts (v0.1.56)</h2>
+          <p>Exact numbers recorded in <code>STATUS.md</code> (2026-12-25) on Windows 10 + QEMU TCG.</p>
+        </div>
+
+        <div class="grid-2">
+          <div class="glass chart-card reveal">
+            <h3>1,068 Passing Host Unit &amp; Regression Tests</h3>
+            <p>Zero failures across all 5 automated host test suites.</p>
+            <div class="bar-list">
+              <div class="bar-row">
+                <div class="bar-head"><span><code>kernel --lib</code> (unit tests)</span><strong>903 / 903</strong></div>
+                <div class="bar-track"><div class="bar-fill bar-cyan" style="width: 100%;"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><span><code>tools/hk-tests</code> (package &amp; catalog)</span><strong>115 / 115</strong></div>
+                <div class="bar-track"><div class="bar-fill bar-emerald" style="width: 13%;"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><span><code>tools/kernel-regressions</code></span><strong>20 / 20</strong></div>
+                <div class="bar-track"><div class="bar-fill bar-violet" style="width: 4%;"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><span><code>tools/clr_host.rs</code> (.NET CIL)</span><strong>17 / 17</strong></div>
+                <div class="bar-track"><div class="bar-fill bar-amber" style="width: 3.5%;"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><span><code>tools/dx_shader_host.rs</code> (DX11)</span><strong>13 / 13</strong></div>
+                <div class="bar-track"><div class="bar-fill bar-cyan" style="width: 3%;"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="glass chart-card reveal">
+            <h3>Software &amp; Hardware Qualification Progress</h3>
+            <p>Tracked in <code>docs/TICKET_STATUS.json</code> with non-blocking <code>hw_fallback</code>.</p>
+            <div class="bar-list">
+              <div class="bar-row">
+                <div class="bar-head"><span>Software &amp; Policy Tickets</span><strong>269 / 269 (100%)</strong></div>
+                <div class="bar-track"><div class="bar-fill bar-emerald" style="width: 100%;"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><span>Wave 11 Release Gate (QEMU)</span><strong>41 / 41 (100%)</strong></div>
+                <div class="bar-track"><div class="bar-fill bar-cyan" style="width: 100%;"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><span>Physical Hardware / Vendor Tickets</span><strong>22 Pending (Fallback Active)</strong></div>
+                <div class="bar-track"><div class="bar-fill bar-amber" style="width: 24%;"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- QEMU Acceptance Matrix -->
+    <section>
+      <div class="container">
+        <div class="section-head">
+          <h2>14 Passing QEMU Acceptance Suites</h2>
+          <p>Every suite below passed in QEMU TCG on v0.1.56.</p>
+        </div>
+        <div class="status-grid reveal">
+          <div class="status-chip"><span>test-security.ps1</span><strong>PASS</strong></div>
+          <div class="status-chip"><span>test-fs-reliability.ps1</span><strong>PASS (61+20+8)</strong></div>
+          <div class="status-chip"><span>test-mixed-desktop.ps1</span><strong>PASS (10/10)</strong></div>
+          <div class="status-chip"><span>test-linux-gui-apps.ps1</span><strong>PASS</strong></div>
+          <div class="status-chip"><span>test-x11-surface.ps1</span><strong>PASS (10/10)</strong></div>
+          <div class="status-chip"><span>test-hk-chromium.ps1</span><strong>PASS (239 pkgs)</strong></div>
+          <div class="status-chip"><span>test-real-apps.ps1</span><strong>PASS (CLR/Forms/WPF)</strong></div>
+          <div class="status-chip"><span>test-windows-dx-apps.ps1</span><strong>PASS (DX11/KeePass)</strong></div>
+          <div class="status-chip"><span>test-ui-41-and-thumbnails.ps1</span><strong>PASS (32/32)</strong></div>
+          <div class="status-chip"><span>test-explorer-a11y-smart.ps1</span><strong>PASS (26/26)</strong></div>
+          <div class="status-chip"><span>test-hkux.ps1</span><strong>PASS</strong></div>
+          <div class="status-chip"><span>test-device-center.ps1</span><strong>PASS</strong></div>
+          <div class="status-chip"><span>test-driver-store.ps1</span><strong>PASS (HKCAT2)</strong></div>
+          <div class="status-chip"><span>test-all-disk-formats.ps1</span><strong>PASS</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Subsystem Deep Dive -->
+    <section>
+      <div class="container">
+        <div class="section-head">
+          <h2>Subsystem Internals</h2>
+          <p>How boot, memory, storage, security, and compatibility layers fit together.</p>
+        </div>
+        <div class="grid-2">
+          <div class="glass feature-card reveal">
+            <h3>Boot &amp; Kernel Core</h3>
+            <p>Both UEFI (<code>src/</code>) and Legacy BIOS (<code>bios/</code>) hand off the same <code>BootInfo v2</code> struct. The kernel runs soft-float Rust 1.95.0 with preemptive SMP, NUMA-aware <code>BuddyCore::alloc_in</code>, copy-on-write fork, futexes, and eager user FPU/SSE + FS-base switching.</p>
+          </div>
+          <div class="glass feature-card reveal">
+            <h3>Security &amp; Cryptography</h3>
+            <p>Software RustCrypto (AES, ChaCha20, SHA-256, Ed25519, Argon2id) with KATs in <code>self_test</code>, ASLR, W^X memory protection, per-owner storage quotas, and root-only <code>/home/.hkos</code> configuration.</p>
+          </div>
+          <div class="glass feature-card reveal">
+            <h3>Storage &amp; Filesystems</h3>
+            <p>HKFS2 journaled persistence with atomic commits, full zero-byte scan before any automatic format, and clean ACPI flush-before-poweroff. Foreign NTFS/ext4 writes remain gated behind opt-in test features.</p>
+          </div>
+          <div class="glass feature-card reveal">
+            <h3>Compatibility &amp; Graphics</h3>
+            <p>Isolated PE32/PE32+ Windows loader, cooperative CIL/.NET interpreter + <code>hostfxr</code> activation, Linux ELF/X11/Wayland/GTK3/Qt5 support, and software framebuffer + D3D11 shader probes.</p>
+          </div>
+        </div>
+
+        <div class="donate-cta-strip reveal">
+          <div>
+            <h3>Fund Physical Hardware &amp; Kernel Engineering</h3>
+            <p>
+              Software tests pass 1,068/1,068 â€” the next leap requires real PCs, laptops, GPUs, and network cards.
+              Support Marco's independent work today.
+            </p>
+          </div>
+          <div class="donate-cta-actions">
+            <a class="btn btn-primary" href="https://buy.stripe.com/8x214o2ojeJMfAj07X38400" target="_blank" rel="noopener noreferrer">Donate via Stripe</a>
+            <a class="btn btn-secondary" href="https://www.paypal.com/donate/?business=marco@pascalini.com" target="_blank" rel="noopener noreferrer">PayPal</a>
+            <a class="btn btn-amber" href="donate.html">All Donation Options &amp; Tiers</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>&copy; 2026 HashKineticOS &bull; Created by Marco PASCALINI &bull; Apache-2.0</div>
+      <div class="nav-links">
+        <a href="index.html">Home</a>
+        <a href="features.html">For Users</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="sdk.html">Developers</a>
+        <a href="custom-development.html">Custom Dev</a>
+        <a href="donate.html">Donate</a>
+        <a href="about.html">About Me</a>
+        <a href="downloads/">Downloads</a>
+        <a href="updates/">Updates</a>
+        <a href="store/">Store</a>
+        <a href="https://github.com/MarcoPascalini/HashKineticOS" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://www.linkedin.com/in/pascalini/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+        <a href="https://www.youtube.com/@quantum-alchemy" target="_blank" rel="noopener noreferrer">YouTube</a>
+      </div>
+    </div>
+  </footer>
+  <script src="app.js?v=8"></script>
+</body>
+</html>

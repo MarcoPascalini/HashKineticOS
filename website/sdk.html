@@ -1,178 +1,112 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HKOS App SDK &amp; Software Home Marketplace | hashkinetic.com</title>
-  <meta name="description" content="Build and publish apps for HashKineticOS. Keep 90% revenue with the Software Home Marketplace, $29/yr Verified Developer License, and .hk/.deb/.exe/.msi support." />
-  <link rel="stylesheet" href="styles.css" />
+  <title>Developers &amp; Build From Source | HashKineticOS</title>
+  <meta name="description" content="Build HashKineticOS from source with Rust 1.95.0, run QEMU acceptance suites, and explore the hk package manager and HKCAT2 driver store." />
+  <link rel="icon" type="image/png" href="assets/logo-icon.png" />
+  <link rel="canonical" href="https://hashkinetic.com/sdk.html" />
+  <meta name="theme-color" content="#090d1a" />
+  <link rel="manifest" href="site.webmanifest" />
+  <link rel="stylesheet" href="styles.css?v=10" />
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-K76HCDZM"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="nav">
     <div class="container nav-inner">
       <a class="brand" href="index.html">
-        <span class="brand-mark">HK</span>
+        <img class="brand-logo" src="assets/logo-icon.png" width="32" height="32" alt="HashKineticOS logo" />
         <span>HashKineticOS</span>
       </a>
+      <button class="nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">&#9776;</button>
       <nav class="nav-links" aria-label="Primary">
-        <a href="index.html#downloads">Downloads</a>
-        <a href="index.html#pricing">Pricing &amp; Business</a>
-        <a class="active" href="sdk.html">Developer SDK</a>
-        <a href="index.html#support">Support Us</a>
+        <a href="features.html">For Users</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a class="active" href="sdk.html">Developers</a>
+        <a href="custom-development.html">Custom Dev</a>
+        <a href="about.html">About Me</a>
+        <a class="btn btn-amber btn-sm" href="donate.html">Donate</a>
       </nav>
     </div>
   </header>
 
-  <main>
+  <main id="main-content">
     <section class="hero">
       <div class="container">
-        <div class="pill">HKOS App SDK &bull; Software Home Marketplace</div>
-        <h1>Ship Fast. Keep 90% of Every Sale.</h1>
+        <div class="pill">Developers &bull; Rust 1.95.0 &bull; Apache-2.0</div>
+        <h1>Build, Test &amp; Contribute to HashKineticOS.</h1>
         <p class="hero-sub">
-          Publish native Rust/C/C++ apps or package existing <code>.hk</code>, <code>.deb</code>,
-          <code>.exe</code>, and <code>.msi</code> software directly to HashKineticOS users through
-          <strong>Software Home</strong>.
+          Everything is open source on GitHub. Clone the repository, build the user-space, kernel, and
+          UEFI/BIOS bootloaders on Windows x64, and boot straight into QEMU.
         </p>
-        <div class="hero-meta">
-          <span><strong>90 / 10</strong> Developer Revenue Split</span>
-          <span>&bull;</span>
-          <span><strong>$29/yr</strong> Verified Developer License</span>
-          <span>&bull;</span>
-          <span>SHA-256 Signed Packages</span>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/MarcoPascalini/HashKineticOS" target="_blank" rel="noopener noreferrer">View GitHub Repository</a>
+          <a class="btn btn-secondary" href="architecture.html">Architecture &amp; Tests</a>
         </div>
       </div>
     </section>
 
-    <!-- Marketplace Economics -->
-    <section>
-      <div class="container">
-        <div class="grid-3">
-          <div class="glass feature-card">
-            <span class="badge">90 / 10 Split</span>
-            <h3>Developers Keep 90%</h3>
-            <p>
-              No 30% app-store tax. You keep 90% of net revenue on paid apps and add-ons; 10% covers
-              payment processing, CDN mirroring, and automated security scanning.
-            </p>
-          </div>
-          <div class="glass feature-card">
-            <span class="badge badge-amber">$29 / Year</span>
-            <h3>Verified Developer License</h3>
-            <p>
-              One flat $29/yr license unlocks cryptographic signing keys, the Verified Publisher badge
-              in Software Home, and automated delta updates. Free open-source repos remain free to host.
-            </p>
-          </div>
-          <div class="glass feature-card">
-            <span class="badge">Multi-Format</span>
-            <h3>Native &amp; Familiar Formats</h3>
-            <p>
-              Ship native <code>.hk</code> packages for peak speed, or submit existing
-              <code>.deb</code>, <code>.exe</code>, and <code>.msi</code> installers with a declarative
-              manifest and sandbox profile.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Supported Formats Table -->
-    <section>
+    <section id="build">
       <div class="container">
         <div class="section-head">
-          <h2>Supported Package Formats</h2>
-          <p>Every submission is hash-verified by the <code>hk</code> resolver and reviewed for safe installation boundaries.</p>
-        </div>
-        <div class="glass table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Format</th>
-                <th>Best For</th>
-                <th>Execution &amp; Isolation</th>
-                <th>Required Metadata</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><code>.hk</code></td>
-                <td>Native Rust, C, C++, Go, Python HKOS apps</td>
-                <td>Native HKOS user-space binary + capability sandbox</td>
-                <td><code>hkpkg.toml</code>, SHA-256, Ed25519 signature</td>
-              </tr>
-              <tr>
-                <td><code>.deb</code></td>
-                <td>Linux CLI tools &amp; desktop utilities</td>
-                <td>Extracted &amp; mapped through HKOS compatibility layer</td>
-                <td><code>control</code> manifest + HKOS wrapper manifest</td>
-              </tr>
-              <tr>
-                <td><code>.exe</code></td>
-                <td>Portable Windows tools &amp; indie apps</td>
-                <td>Isolated Windows compatibility runner</td>
-                <td>Entrypoint, silent flags, SHA-256 checksum</td>
-              </tr>
-              <tr>
-                <td><code>.msi</code></td>
-                <td>Enterprise &amp; commercial Windows installers</td>
-                <td>Unattended MSI staging in isolated app prefix</td>
-                <td>ProductCode, uninstall command, SHA-256 checksum</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- 3-Step Submission Guide -->
-    <section>
-      <div class="container">
-        <div class="section-head">
-          <h2>1-Page Submission Guide</h2>
-          <p>Go from local build to live in Software Home in three steps.</p>
+          <h2>Build From Source (Windows x64 + Rust 1.95.0)</h2>
+          <p>Requires PowerShell, Git, Python 3, Rustup, MSVC C++ build tools, and QEMU for Windows.</p>
         </div>
 
         <div class="grid-2">
-          <div class="glass feature-card">
-            <h3>1. Declare Your Manifest (<code>hkpkg.toml</code>)</h3>
-            <p>Define your package name, version, format, dependencies, and optional script-warning disclosure.</p>
-            <pre class="code-block">[package]
-name = "kinetic-notes"
-version = "1.0.0"
-format = "hk" # hk | deb | exe | msi
-license = "MIT"
-publisher = "your-verified-id"
-
-[security]
-sha256 = "auto"
-post_install_scripts = false</pre>
+          <div class="glass feature-card reveal">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+              <h3 style="margin:0;">1. Clone &amp; Package</h3>
+              <button class="btn btn-outline btn-sm" type="button" data-copy="git clone https://github.com/MarcoPascalini/HashKineticOS.git
+Set-Location HashKineticOS
+rustup target add x86_64-unknown-none x86_64-unknown-uefi
+.\scripts\doctor.ps1
+.\scripts\package.ps1">Copy</button>
+            </div>
+            <pre class="code-block">git clone https://github.com/MarcoPascalini/HashKineticOS.git
+Set-Location HashKineticOS
+rustup target add x86_64-unknown-none x86_64-unknown-uefi
+.\scripts\doctor.ps1
+.\scripts\package.ps1</pre>
           </div>
 
-          <div class="glass feature-card">
-            <h3>2. Pack, Sign &amp; Submit</h3>
-            <p>Bundle your artifact, sign with your Verified Developer key, and push to Software Home.</p>
-            <pre class="code-block"># Build &amp; package (.hk, .deb, .exe, or .msi)
-hk sdk pack --manifest hkpkg.toml --out dist/
+          <div class="glass feature-card reveal">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+              <h3 style="margin:0;">2. Boot &amp; Run Tests in QEMU</h3>
+              <button class="btn btn-outline btn-sm" type="button" data-copy=".\run-hkos.ps1
+.\scripts\test-dvd.ps1
+.\scripts\test-dvd.ps1 -Bios">Copy</button>
+            </div>
+            <pre class="code-block"># Boot UEFI in QEMU (add -Bios for Legacy BIOS)
+.\run-hkos.ps1
 
-# Sign with your $29/yr Verified Developer key
-hk sdk sign dist/kinetic-notes-1.0.0.hk
-
-# Submit for automated hash &amp; policy check
-hk sdk publish dist/kinetic-notes-1.0.0.hk</pre>
+# Verify packaged DVD/ISO
+.\scripts\test-dvd.ps1
+.\scripts\test-dvd.ps1 -Bios</pre>
           </div>
         </div>
 
-        <div class="glass custom-banner">
+        <div class="notice-box reveal">
+          <strong>Public App SDK Status:</strong> The native <code>hkos_rt</code> application runtime and <code>hk</code> package resolver are active in the OS, while the full public third-party App SDK is still in development.
+        </div>
+
+        <div class="donate-cta-strip reveal">
           <div>
-            <h3>Ready to Publish on Software Home?</h3>
-            <p>
-              Register for your <strong>$29/yr Verified Developer License</strong> and keep
-              <strong>90%</strong> of every sale on <code>hashkinetic.com</code>.
-            </p>
+            <h3>Support Open-Source Systems Engineering</h3>
+            <p>Help keep HashKineticOS free, open source, and actively maintained by Marco PASCALINI.</p>
           </div>
-          <a class="btn btn-primary" href="https://hashkinetic.com/developers/register">
-            Get Verified Developer License ($29/yr)
-          </a>
+          <div class="donate-cta-actions">
+            <a class="btn btn-primary" href="https://buy.stripe.com/8x214o2ojeJMfAj07X38400" target="_blank" rel="noopener noreferrer">Donate via Stripe</a>
+            <a class="btn btn-amber" href="donate.html">All Donation Options</a>
+          </div>
         </div>
       </div>
     </section>
@@ -180,14 +114,25 @@ hk sdk publish dist/kinetic-notes-1.0.0.hk</pre>
 
   <footer>
     <div class="container footer-inner">
-      <div>&copy; 2026 HashKineticOS &bull; Developer SDK &amp; Software Home</div>
+      <div>&copy; 2026 HashKineticOS &bull; Created by Marco PASCALINI &bull; Apache-2.0</div>
       <div class="nav-links">
         <a href="index.html">Home</a>
-        <a href="index.html#pricing">Pricing</a>
-        <a href="https://linkedin.com/in/pascalini" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+        <a href="features.html">For Users</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="sdk.html">Developers</a>
+        <a href="custom-development.html">Custom Dev</a>
+        <a href="donate.html">Donate</a>
+        <a href="about.html">About Me</a>
+        <a href="downloads/">Downloads</a>
+        <a href="updates/">Updates</a>
+        <a href="store/">Store</a>
+        <a href="https://github.com/MarcoPascalini/HashKineticOS" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://www.linkedin.com/in/pascalini/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
         <a href="https://www.youtube.com/@quantum-alchemy" target="_blank" rel="noopener noreferrer">YouTube</a>
       </div>
     </div>
   </footer>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

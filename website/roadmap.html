@@ -1,0 +1,136 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Upcoming Features &amp; Roadmap | HashKineticOS</title>
+  <meta name="description" content="Upcoming features and engineering roadmap for HashKineticOS: physical PC hardware qualification, fuller .NET & DirectX, safer multi-OS disks, and Founders Hall." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="icon" type="image/png" href="assets/logo-icon.png" />
+  <link rel="apple-touch-icon" href="assets/logo-icon.png" />
+  <link rel="canonical" href="https://hashkinetic.com/roadmap.html" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="HashKineticOS" />
+  <meta property="og:title" content="Upcoming Features &amp; Roadmap | HashKineticOS" />
+  <meta property="og:description" content="Upcoming features and engineering roadmap for HashKineticOS: physical PC hardware qualification, fuller .NET & DirectX, safer multi-OS disks, and Founders Hall." />
+  <meta property="og:url" content="https://hashkinetic.com/roadmap.html" />
+  <meta property="og:image" content="https://hashkinetic.com/assets/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Upcoming Features &amp; Roadmap | HashKineticOS" />
+  <meta name="twitter:description" content="Upcoming features and engineering roadmap for HashKineticOS: physical PC hardware qualification, fuller .NET & DirectX, safer multi-OS disks, and Founders Hall." />
+  <meta name="twitter:image" content="https://hashkinetic.com/assets/og-card.png" />
+  <meta name="theme-color" content="#090d1a" />
+  <link rel="manifest" href="site.webmanifest" />
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-K76HCDZM"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/logo-icon.png" width="32" height="32" alt="HashKineticOS logo" />
+        <span>HashKineticOS</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">&#9776;</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="features.html">For Users</a>
+        <a href="architecture.html">Architecture</a>
+        <a class="active" href="roadmap.html">Roadmap</a>
+        <a href="sdk.html">Developers</a>
+        <a href="custom-development.html">Custom Dev</a>
+        <a href="about.html">About Me</a>
+        <a class="btn btn-amber btn-sm" href="donate.html">Donate</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero">
+      <div class="container">
+        <div class="pill">Public Roadmap &bull; Grounded in HKOS2 Backlog</div>
+        <h1>Where HashKineticOS Is Heading Next.</h1>
+        <p class="hero-sub">
+          With 269/269 software-eligible tickets complete and 1,068+ host tests passing, our focus is
+          bringing HKOS from virtual machines onto real PCs, deeper app compatibility, and community-driven milestones.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <div class="container">
+        <div class="roadmap-list">
+          <article class="glass roadmap-card reveal">
+            <span class="badge badge-amber">Phase 1 &bull; Top Priority</span>
+            <h2>Plug-and-Play on Real PCs</h2>
+            <p>Qualify physical x86-64 PCs and laptops, activate external Windows &amp; Linux drivers from signed <code>HKCAT2</code> catalogs, and expand Wi-Fi, Bluetooth, physical audio playback, and GPU acceleration while keeping software fallback for older machines.</p>
+          </article>
+
+          <article class="glass roadmap-card reveal">
+            <span class="badge">Phase 2 &bull; App &amp; Gaming Compatibility</span>
+            <h2>Broader Windows, Linux, .NET &amp; DirectX Support</h2>
+            <p>Expand Win32/COM installer support, fuller CoreCLR / .NET Framework &amp; .NET 8 (parallel tasks, WinForms designer layouts, WPF data binding), Debian GTK/Qt dependency resolution, and real-game DirectX testing.</p>
+          </article>
+
+          <article class="glass roadmap-card reveal">
+            <span class="badge badge-emerald">Phase 3 &bull; Storage &amp; Security Hardening</span>
+            <h2>Safer Multi-OS Disks, Secure Boot &amp; Live A/B Updates</h2>
+            <p>Qualify safe read/write and crash recovery on NTFS, ext4, and exFAT; add Secure Boot, TPM, and full-disk encryption; and roll out live A/B bootloader slot updates through <a href="updates/">/updates/</a>.</p>
+          </article>
+
+          <article class="glass roadmap-card reveal">
+            <span class="badge">Phase 4 &bull; Community &amp; More Devices</span>
+            <h2>Founders Hall, Software Home &amp; Small Screens</h2>
+            <p>Launch the opt-in Founders Hall inside HKOS (cumulative supporter tiers with private donation amounts), expand the <a href="store/">Software Home</a> package ecosystem, and validate touch &amp; small-screen layouts.</p>
+          </article>
+        </div>
+
+        <div class="donate-cta-strip reveal">
+          <div>
+            <h2>Every Donation Accelerates This Roadmap</h2>
+            <p>
+              Contributions go directly toward real test hardware (PCs, NICs, GPUs), cloud hosting for
+              <code>/updates/</code> &amp; <code>/downloads/</code>, and dedicated engineering time while Marco undergoes daily dialysis.
+            </p>
+          </div>
+          <div class="donate-cta-actions">
+            <a class="btn btn-primary" href="https://buy.stripe.com/8x214o2ojeJMfAj07X38400" target="_blank" rel="noopener noreferrer">Donate via Stripe</a>
+            <a class="btn btn-secondary" href="https://www.paypal.com/donate/?business=marco@pascalini.com" target="_blank" rel="noopener noreferrer">PayPal</a>
+            <a class="btn btn-amber" href="donate.html">All Donation Options &amp; Tiers</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>&copy; 2026 HashKineticOS &bull; Created by Marco PASCALINI &bull; Apache-2.0</div>
+      <div class="nav-links">
+        <a href="index.html">Home</a>
+        <a href="features.html">For Users</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="sdk.html">Developers</a>
+        <a href="custom-development.html">Custom Dev</a>
+        <a href="donate.html">Donate</a>
+        <a href="about.html">About Me</a>
+        <a href="downloads/">Downloads</a>
+        <a href="updates/">Updates</a>
+        <a href="store/">Store</a>
+        <a href="https://github.com/MarcoPascalini/HashKineticOS" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://www.linkedin.com/in/pascalini/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+        <a href="https://www.youtube.com/@quantum-alchemy" target="_blank" rel="noopener noreferrer">YouTube</a>
+      </div>
+    </div>
+  </footer>
+  <script src="app.js?v=8"></script>
+</body>
+</html>

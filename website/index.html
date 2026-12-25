@@ -1,228 +1,354 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HashKineticOS — Fast, Safe Rust Operating System | hashkinetic.com</title>
-  <meta name="description" content="HashKineticOS (HKOS) is a memory-safe Rust operating system with Kinetic Glass UI, HKFS2 journaled storage, native UEFI & BIOS boot, and zero telemetry." />
-  <link rel="stylesheet" href="styles.css" />
+  <title>HashKineticOS — One Free Desktop for HKOS, Windows &amp; Linux Apps | hashkinetic.com</title>
+  <meta name="description" content="HashKineticOS (HKOS) is a free, open-source x86-64 operating system built in Rust by Marco PASCALINI. Runs native HKOS, selected Windows, and Linux apps on one Kinetic Glass desktop." />
+  <link rel="icon" type="image/png" href="assets/logo-icon.png" />
+  <link rel="apple-touch-icon" href="assets/logo-icon.png" />
+  <link rel="canonical" href="https://hashkinetic.com/" />
+  <meta name="theme-color" content="#090d1a" />
+  <link rel="manifest" href="site.webmanifest" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="HashKineticOS" />
+  <meta property="og:title" content="HashKineticOS — One Free Desktop for HKOS, Windows &amp; Linux Apps" />
+  <meta property="og:description" content="Built from scratch in Rust by solo developer Marco PASCALINI during daily dialysis. Free &amp; open source forever." />
+  <meta property="og:url" content="https://hashkinetic.com/" />
+  <meta property="og:image" content="https://hashkinetic.com/assets/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="HashKineticOS — One Free Desktop for HKOS, Windows &amp; Linux Apps" />
+  <meta name="twitter:description" content="Built from scratch in Rust by solo developer Marco PASCALINI during daily dialysis. Free &amp; open source forever." />
+  <meta name="twitter:image" content="https://hashkinetic.com/assets/og-card.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=10" />
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-K76HCDZM"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="nav">
     <div class="container nav-inner">
       <a class="brand" href="index.html">
-        <span class="brand-mark">HK</span>
+        <img class="brand-logo" src="assets/logo-icon.png" width="32" height="32" alt="HashKineticOS logo" />
         <span>HashKineticOS</span>
       </a>
+      <button class="nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">&#9776;</button>
       <nav class="nav-links" aria-label="Primary">
-        <a href="#downloads">Downloads</a>
-        <a href="#pricing">Pricing &amp; Business</a>
-        <a href="sdk.html">Developer SDK</a>
-        <a href="#support">Support Us</a>
+        <a href="features.html">For Users</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="sdk.html">Developers</a>
+        <a href="custom-development.html">Custom Dev</a>
+        <a href="about.html">About Me</a>
+        <a class="btn btn-amber btn-sm" href="donate.html">Donate</a>
       </nav>
     </div>
   </header>
 
-  <main>
-    <!-- Hero + 3 Clear Download Buttons -->
-    <section class="hero" id="downloads">
+  <main id="main-content">
+    <section class="hero">
       <div class="container">
-        <div class="pill">Rust Kernel &bull; Kinetic Glass Desktop &bull; Zero Telemetry</div>
-        <h1>An Operating System Built for Speed, Safety, and Control.</h1>
+        <div class="pill">Preview 0.1.56 &bull; Apache-2.0 Open Source &bull; Built in Rust</div>
+        <h1>One Free Desktop for HKOS, Windows &amp; Linux Apps.</h1>
         <p class="hero-sub">
-          HashKineticOS (HKOS) is a from-scratch Rust OS with a fluid Kinetic Glass desktop,
-          power-safe HKFS2 journaling, safe dual-boot installation, and first-class developer tooling.
+          HashKineticOS (HKOS) is a from-scratch x86-64 operating system written in Rust.
+          It boots its own hybrid kernel, protects your files with HKFS2 journaling, and runs
+          native HKOS programs alongside selected Windows and Linux applications on one Kinetic Glass desktop.
         </p>
 
-        <div class="download-grid">
-          <article class="glass download-card">
-            <div>
-              <h3>Try in a Window</h3>
-              <p>Zero risk. Unzip on Windows and boot HKOS in a portable desktop window in seconds.</p>
-            </div>
-            <a class="btn btn-primary" href="https://hashkinetic.com/downloads/HashKineticOS-Windows-Portable.zip">
-              Try in a Window (Windows .zip)
-            </a>
-          </article>
-
-          <article class="glass download-card">
-            <div>
-              <h3>Bootable Live USB / ISO</h3>
-              <p>Flash to any USB drive or boot in a VM. Supports both modern UEFI and Legacy BIOS PCs.</p>
-            </div>
-            <a class="btn btn-secondary" href="https://hashkinetic.com/downloads/HashKineticOS-Live-x86_64.iso">
-              Bootable Live USB / ISO
-            </a>
-          </article>
-
-          <article class="glass download-card">
-            <div>
-              <h3>Safe Dual-Boot Installer</h3>
-              <p>Guided GPT/ESP installer with full blank-region verification. Never touches existing OS data.</p>
-            </div>
-            <a class="btn btn-outline" href="https://hashkinetic.com/downloads/HashKineticOS-DualBoot-Installer.iso">
-              Safe Dual-Boot Installer
-            </a>
-          </article>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#downloads">Download Live ISO (0.1.56)</a>
+          <a class="btn btn-amber" href="donate.html">Support HKOS Development</a>
+          <a class="btn btn-secondary" href="features.html">What It Does for You</a>
         </div>
 
         <div class="hero-meta">
           <span>x86_64 UEFI &amp; Legacy BIOS</span>
           <span>&bull;</span>
-          <span>SHA-256 Verified Releases</span>
+          <span>512 MiB RAM Verified</span>
           <span>&bull;</span>
-          <span>Built in Rust</span>
+          <span>Zero Telemetry, Zero Ads</span>
+          <span>&bull;</span>
+          <span>100% Independent Solo Project</span>
+        </div>
+
+        <div class="glass video-frame reveal">
+          <video controls playsinline preload="metadata" poster="assets/desktop-menu.webp" aria-label="HashKineticOS 41-second QEMU desktop showcase video">
+            <source src="assets/hkos-showcase.mp4" type="video/mp4" />
+            Your browser does not support HTML5 video.
+          </video>
+        </div>
+        <p style="margin:0.75rem auto 0;color:var(--text-muted);font-size:0.86rem;">41s real QEMU capture &bull; 0:00 Kinetic Glass boot &amp; desktop &bull; 0:15 Start menu &amp; apps &bull; 0:28 Multi-window tour</p>
+
+        <div class="stats-bar">
+          <div class="glass stat-item reveal"><div class="stat-value">1,068+</div><div class="stat-label">Host Tests Passing</div></div>
+          <div class="glass stat-item reveal"><div class="stat-value">903</div><div class="stat-label">Kernel Unit Tests</div></div>
+          <div class="glass stat-item reveal"><div class="stat-value">512 MiB</div><div class="stat-label">Verified RAM Floor</div></div>
+          <div class="glass stat-item reveal"><div class="stat-value">100% Free</div><div class="stat-label">Apache-2.0 Forever</div></div>
         </div>
       </div>
     </section>
 
-    <!-- Core Highlights -->
+    <section id="wow-facts">
+      <div class="container">
+        <div class="section-head">
+          <h2>Built Against All Odds</h2>
+          <p>
+            What normally takes a funded corporation of hundreds of engineers was built from scratch by
+            <strong>one person</strong> — <strong>Marco PASCALINI</strong> — while undergoing
+            <strong>daily dialysis</strong>, waiting for a kidney transplant, and putting
+            <strong>every dime he had</strong> into keeping independent computing alive.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <article class="glass wow-card reveal">
+            <div class="wow-number">211,165+</div>
+            <h3>Lines of Rust &amp; Assembly</h3>
+            <p>Written across <strong>387 source files</strong>, <strong>134 pure kernel modules</strong>, and <strong>23 native user-space binaries</strong> — from scratch, not a Linux distro or Wine skin.</p>
+          </article>
+
+          <article class="glass wow-card reveal">
+            <div class="wow-number wow-number-amber">1 Solo Dev</div>
+            <h3>Daily Dialysis &amp; $0 VC</h3>
+            <p>Engineered line by line during <strong>daily dialysis</strong> and multiple surgeries, self-funded with <strong>every dime Marco had</strong> — zero corporate backing, zero telemetry.</p>
+          </article>
+
+          <article class="glass wow-card reveal">
+            <div class="wow-number">3 OS Worlds</div>
+            <h3>One Shared Desktop</h3>
+            <p>Native HKOS, selected <strong>Windows</strong> (PE32/Win64, GDI, WinRAR, KeePass, VLC, Winamp, .NET CIL + <code>hostfxr</code>, DX11 probes), and <strong>Linux</strong> (ELF64, X11, Wayland, Debian GTK3/Qt5) side by side.</p>
+          </article>
+
+          <article class="glass wow-card reveal">
+            <div class="wow-number">512 MiB</div>
+            <h3>Full Kinetic Glass Desktop</h3>
+            <p>Boots a 1280&times;800 desktop on just <strong>512 MiB of RAM</strong> with software rendering — while mainstream OSes demand 4–8 GiB just to idle.</p>
+          </article>
+
+          <article class="glass wow-card reveal">
+            <div class="wow-number wow-number-amber">1,068</div>
+            <h3>Passing Automated Tests</h3>
+            <p><code>903</code> kernel unit tests + <code>115</code> package/driver tests + <code>20</code> kernel regressions + <code>17</code> .NET CLR + <code>13</code> DX11 shader tests (<strong>0 failed</strong>) plus 14 passing QEMU suites.</p>
+          </article>
+
+          <article class="glass wow-card reveal">
+            <div class="wow-number">2 Bootloaders</div>
+            <h3>Custom FS &amp; Signed Updates</h3>
+            <p>Both <strong>UEFI</strong> and <strong>Legacy BIOS</strong> (x86-64 asm + Rust), custom journaled <strong>HKFS2</strong> filesystem with zero-scan disk safety, and <strong>Ed25519-signed</strong> A/B updates.</p>
+          </article>
+        </div>
+
+        <div class="glass feature-card reveal" style="margin-top:1.25rem;">
+          <span class="badge">What's New in Preview 0.1.56</span>
+          <h3>6/6 Native Daily Apps, Pre-Extracted VLC &amp; Winamp, 6 ISO Archives &amp; Speedups</h3>
+          <ul class="price-list">
+            <li><strong>All 6 Native Daily Apps Verified 6/6 in QEMU UI:</strong> Everyday productivity apps tested end-to-end on the Kinetic Glass desktop</li>
+            <li><strong>Pre-Extracted VLC &amp; Winamp + Zero-Copy ELF64 Loader:</strong> VLC &amp; Winamp staged in <code>esp/apps</code>, plus zero-copy 266.5 MiB Chromium binary loading from the Start Menu</li>
+            <li><strong>6 Enforced Offline ISO Archives:</strong> Ships with Chromium, OpenOffice, Media Apps, Offline Tools, and Games (<code>hk_arcade</code> Wayland game)</li>
+            <li><strong>GPU, RAM &amp; Mouse Optimizations:</strong> Division-free <code>div255</code> compositor blending, single-lock VirtIO-GPU <code>present_rects</code>, mouse coalescing, and a 512 MiB zero-alloc adaptive page cache</li>
+          </ul>
+        </div>
+
+        <div class="wow-banner reveal">
+          <p>You just saw what one determined person built with daily dialysis and every dime he had. Imagine what we can finish together.</p>
+          <div class="donate-cta-actions">
+            <a class="btn btn-primary" href="https://buy.stripe.com/8x214o2ojeJMfAj07X38400" target="_blank" rel="noopener noreferrer">Donate via Stripe</a>
+            <a class="btn btn-amber" href="donate.html">Become a Founding Supporter</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="downloads">
+      <div class="container">
+        <div class="section-head">
+          <h2>Try HashKineticOS</h2>
+          <p>Free and open source for everyone. Test the live ISO in a disposable virtual machine or build directly from source.</p>
+        </div>
+
+        <div class="download-grid">
+          <article class="glass download-card reveal">
+            <div>
+              <span class="badge">Preview 0.1.56 &bull; 572 MB</span>
+              <h3>Direct Live ISO Download</h3>
+              <p>Bootable UEFI &amp; Legacy BIOS ISO with Chromium, OpenOffice, VLC, Winamp, Tools &amp; Games. <a href="https://hashkinetic.com/downloads/HashKineticOS-0.1.56-live.iso.sha256">SHA-256</a></p>
+            </div>
+            <a class="btn btn-primary" href="https://hashkinetic.com/downloads/HashKineticOS-0.1.56-live.iso">Download Live ISO (0.1.56)</a>
+          </article>
+
+          <article class="glass download-card reveal">
+            <div>
+              <span class="badge">Rust 1.95.0</span>
+              <h3>Build From Source</h3>
+              <p>Clone the repository on Windows x64, run <code>.\scripts\package.ps1</code>, and boot in QEMU with one command.</p>
+            </div>
+            <a class="btn btn-secondary" href="sdk.html#build">View Build Guide</a>
+          </article>
+
+          <article class="glass download-card reveal">
+            <div>
+              <span class="badge badge-emerald">Checksums &amp; Releases</span>
+              <h3>All Downloads &amp; Mirrors</h3>
+              <p>Verify <a href="downloads/">/downloads/</a> checksums, inspect <a href="updates/">/updates/</a>, or browse <a href="https://github.com/MarcoPascalini/HashKineticOS/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>.</p>
+            </div>
+            <a class="btn btn-outline" href="downloads/">Open /downloads/</a>
+          </article>
+        </div>
+
+        <div class="notice-box reveal">
+          <strong>Experimental Hardware Notice:</strong> Physical hardware support is still in development.
+          Boot the live ISO in a disposable virtual machine (such as QEMU with 2 vCPUs and 1 GiB RAM) and keep important disks disconnected while testing.
+        </div>
+      </div>
+    </section>
+
+    <section id="showcase">
+      <div class="container">
+        <div class="section-head">
+          <h2>Kinetic Glass Desktop Tour</h2>
+          <p>Real screenshots captured from HKOS development builds running in QEMU. Click any image to zoom full-screen.</p>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Desktop screenshots">
+          <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="coexistence">Windows + Linux Side-by-Side</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="explorer">File Explorer</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="a11y">Accessibility &amp; OSK</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="daylight">Daylight Theme</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="contrast">High Contrast</button>
+        </div>
+
+        <div class="glass gallery-panel active" role="tabpanel" data-panel="coexistence">
+          <img src="assets/mixed-coexistence.webp" width="1280" height="800" loading="lazy" alt="32-bit Windows GDI window and 64-bit Linux Wayland client running side by side on HKOS" tabindex="0" role="button" data-zoom />
+          <p class="gallery-caption">A 32-bit Windows PE32 GDI window and a 64-bit Linux Wayland client sharing the same HKOS desktop.</p>
+        </div>
+        <div class="glass gallery-panel" role="tabpanel" data-panel="explorer">
+          <img src="assets/explorer-properties.webp" width="1280" height="800" loading="lazy" alt="HKOS File Explorer showing file properties alongside folder contents" tabindex="0" role="button" data-zoom />
+          <p class="gallery-caption">Native File Explorer with inline properties inspection and HKFS2 persistent storage.</p>
+        </div>
+        <div class="glass gallery-panel" role="tabpanel" data-panel="a11y">
+          <img src="assets/a11y-osk.webp" width="1280" height="800" loading="lazy" alt="HKOS Accessibility settings with on-screen keyboard open" tabindex="0" role="button" data-zoom />
+          <p class="gallery-caption">Built-in Accessibility controls with per-app settings and an on-screen keyboard.</p>
+        </div>
+        <div class="glass gallery-panel" role="tabpanel" data-panel="daylight">
+          <img src="assets/desktop-daylight.webp" width="1280" height="800" loading="lazy" alt="HKOS Daylight light theme desktop" tabindex="0" role="button" data-zoom />
+          <p class="gallery-caption">Daylight theme with crisp fontdue typography and integer glass blur.</p>
+        </div>
+        <div class="glass gallery-panel" role="tabpanel" data-panel="contrast">
+          <img src="assets/desktop-contrast.webp" width="1280" height="800" loading="lazy" alt="HKOS High Contrast accessibility theme" tabindex="0" role="button" data-zoom />
+          <p class="gallery-caption">High-Contrast theme designed for maximum legibility and keyboard navigation.</p>
+        </div>
+      </div>
+    </section>
+
     <section>
       <div class="container">
         <div class="section-head">
-          <h2>Engineered Without Legacy Baggage</h2>
-          <p>Every layer — from the bootloader and buddy allocator to the Kinetic Glass compositor — is designed for predictability and data safety.</p>
+          <h2>Explore HashKineticOS in Depth</h2>
+          <p>Whether you are a curious user, a systems engineer, or a supporter, pick the guide built for you.</p>
         </div>
         <div class="grid-3">
-          <div class="glass feature-card">
-            <h3>Memory-Safe Rust Core</h3>
-            <p>Preemptive SMP kernel, NUMA-aware frame allocation, Argon2id login security, and strict process/user isolation.</p>
-          </div>
-          <div class="glass feature-card">
-            <h3>Data-Safe Storage (HKFS2)</h3>
-            <p>Journaled persistence with atomic commits, full-region zero scans before any format, and clean ACPI flush-before-poweroff.</p>
-          </div>
-          <div class="glass feature-card">
-            <h3>Kinetic Glass Desktop</h3>
-            <p>Crisp fontdue typography, integer glass blur, reduced-motion support, and an integrated Software Home package manager.</p>
-          </div>
+          <article class="glass feature-card reveal">
+            <div><span class="badge">For Everyday Users</span><h3>What HKOS Does for You</h3><p>Plain-English tour of the desktop, offline tools, older-PC support (512 MiB RAM), accessibility, and data-safe storage.</p></div>
+            <a class="btn btn-primary" href="features.html">Explore User Guide &rarr;</a>
+          </article>
+          <article class="glass feature-card reveal">
+            <div><span class="badge badge-emerald">Deep Technical</span><h3>Architecture, Charts &amp; Tests</h3><p>Kernel internals, ABI personality dispatch, 1,068+ passing host test charts, 14 QEMU suites, and honest compatibility limits.</p></div>
+            <a class="btn btn-secondary" href="architecture.html">View Architecture &rarr;</a>
+          </article>
+          <article class="glass feature-card reveal">
+            <div><span class="badge badge-amber">What's Next</span><h3>Upcoming Features &amp; Roadmap</h3><p>Real-PC hardware qualification, fuller .NET &amp; DirectX gaming, safer multi-OS disk writes, and the Founders Hall.</p></div>
+            <a class="btn btn-outline" href="roadmap.html">See Roadmap &rarr;</a>
+          </article>
         </div>
       </div>
     </section>
 
-    <!-- Pricing & Business -->
-    <section id="pricing">
+    <section id="faq">
       <div class="container">
         <div class="section-head">
-          <h2>Pricing &amp; Business</h2>
-          <p>Free forever for everyone. Transparent one-time upgrades and predictable fleet licensing for power users and organizations.</p>
+          <h2>Frequently Asked Questions</h2>
+          <p>Direct answers about what HashKineticOS is, how to test it safely, and how donations help.</p>
         </div>
-
-        <div class="pricing-grid">
-          <article class="glass price-card">
-            <div>
-              <span class="badge">Open &amp; Free</span>
-              <h3>HKOS Core</h3>
-              <div class="price-tag">$0 <span>Free Forever</span></div>
-              <ul class="price-list">
-                <li>Full Rust OS &amp; Kinetic Glass UI</li>
-                <li>Live USB, Windowed &amp; Dual-Boot</li>
-                <li>Software Home &amp; <code>hk</code> package manager</li>
-                <li>Zero ads, zero tracking</li>
-              </ul>
-            </div>
-            <a class="btn btn-outline" href="#downloads">Download Core</a>
-          </article>
-
-          <article class="glass price-card featured">
-            <div>
-              <span class="badge">Most Popular</span>
-              <h3>HKOS Pro</h3>
-              <div class="price-tag">$29 <span>one-time</span></div>
-              <ul class="price-list">
-                <li>Everything in HKOS Core</li>
-                <li>Pro workstation tools &amp; snapshot manager</li>
-                <li>Priority release channel &amp; themes</li>
-                <li>Lifetime personal license — no subscription</li>
-              </ul>
-            </div>
-            <a class="btn btn-primary" href="https://hashkinetic.com/buy/pro">Get HKOS Pro</a>
-          </article>
-
-          <article class="glass price-card">
-            <div>
-              <span class="badge">Optional Add-On</span>
-              <h3>HKOS AI Pass</h3>
-              <div class="price-tag">$7 <span>/ mo</span></div>
-              <ul class="price-list">
-                <li>Built-in OS copilot &amp; command helper</li>
-                <li>Private, user-controlled AI routing</li>
-                <li>Offline-first fallback always included</li>
-                <li>Cancel anytime</li>
-              </ul>
-            </div>
-            <a class="btn btn-secondary" href="https://hashkinetic.com/buy/ai-pass">Add AI Pass</a>
-          </article>
-
-          <article class="glass price-card">
-            <div>
-              <span class="badge badge-amber">Teams &amp; IT</span>
-              <h3>HKOS Business &amp; Fleet</h3>
-              <div class="price-tag">$8 <span>/ PC / mo</span></div>
-              <ul class="price-list">
-                <li>Centralized fleet updates &amp; policy locks</li>
-                <li>Signed internal <code>.hk</code> repo hosting</li>
-                <li>Audit logs &amp; priority engineering support</li>
-                <li>Volume deployment images</li>
-              </ul>
-            </div>
-            <a class="btn btn-outline" href="https://linkedin.com/in/pascalini" target="_blank" rel="noopener noreferrer">Contact Sales</a>
-          </article>
-        </div>
-
-        <div class="glass custom-banner">
-          <div>
-            <h3>Custom Kiosk / Embedded OS Builds</h3>
-            <p>
-              Need a hardened, single-purpose Rust OS for industrial kiosks, medical/lab terminals,
-              digital signage, or custom x86_64 appliances? Commission a tailored HKOS image directly with the creator.
-            </p>
-          </div>
-          <a class="btn btn-primary" href="https://linkedin.com/in/pascalini" target="_blank" rel="noopener noreferrer">
-            Inquire on LinkedIn &rarr;
-          </a>
+        <div class="faq-list">
+          <details class="glass faq-item reveal"><summary>Is HashKineticOS a Linux distribution or a Wine wrapper?</summary><p>No. HashKineticOS boots its own from-scratch hybrid kernel written in Rust 1.95.0, using isolated per-process ABI personalities to run native HKOS binaries alongside selected Windows and Linux programs.</p></details>
+          <details class="glass faq-item reveal"><summary>Can I install it on my main PC today?</summary><p>Physical hardware support is still experimental. For now, test Preview 0.1.56 in a disposable virtual machine (such as QEMU) and keep important disks disconnected.</p></details>
+          <details class="glass faq-item reveal"><summary>Will HashKineticOS ever have ads, telemetry, or paid tiers?</summary><p>Never. HashKineticOS is Apache-2.0 open source and free forever — with zero ads, zero tracking, and zero mandatory cloud accounts.</p></details>
+          <details class="glass faq-item reveal"><summary>How can I help if I cannot donate?</summary><p>Test the preview in QEMU, star the <a href="https://github.com/MarcoPascalini/HashKineticOS" target="_blank" rel="noopener noreferrer">GitHub repository</a>, report bugs with exact steps, and share devlogs from <a href="https://www.youtube.com/@quantum-alchemy" target="_blank" rel="noopener noreferrer">@quantum-alchemy</a>.</p></details>
+          <details class="glass faq-item reveal"><summary>Where do donations go?</summary><p>Directly to real test hardware (PCs, laptops, Wi-Fi cards, GPUs), cloud hosting for <code>/updates/</code> and <code>/downloads/</code>, and dedicated coding time while Marco undergoes daily dialysis.</p></details>
         </div>
       </div>
     </section>
 
-    <!-- Support Us -->
     <section id="support">
       <div class="container">
-        <div class="glass support-box">
+        <div class="glass support-box reveal">
           <div>
-            <span class="badge badge-amber">Independent Solo Project</span>
-            <h2>Support HashKineticOS</h2>
-            <p>
-              HashKineticOS is built independently by solo developer <strong>Marco PASCALINI</strong> —
-              engineered line by line while undergoing <strong>daily dialysis</strong>.
-            </p>
-            <p>
-              There is no venture capital and no corporate telemetry behind HKOS. Every donation directly
-              funds hardware testing, hosting, and development time to keep HKOS Core free forever.
-            </p>
-            <a class="btn btn-secondary" href="https://www.youtube.com/@quantum-alchemy" target="_blank" rel="noopener noreferrer">
-              Watch Devlogs on YouTube (@quantum-alchemy)
-            </a>
+            <span class="badge badge-amber">Independent Solo Project &bull; Free Forever</span>
+            <h2>Become a Founding Supporter</h2>
+            <p><strong>Imagine opening HKOS years from now and seeing your name among the people who helped make it possible.</strong></p>
+            <p>I am building HashKineticOS independently, one line of code at a time — while undergoing <strong>daily dialysis</strong>, waiting for a kidney transplant, facing multiple surgeries, and supporting my family.</p>
+            <div class="hero-actions" style="justify-content: flex-start; margin-top: 1.2rem; margin-bottom: 0;">
+              <a class="btn btn-primary" href="https://buy.stripe.com/8x214o2ojeJMfAj07X38400" target="_blank" rel="noopener noreferrer">Donate via Stripe</a>
+              <a class="btn btn-secondary" href="https://www.paypal.com/donate/?business=marco@pascalini.com" target="_blank" rel="noopener noreferrer">PayPal</a>
+              <a class="btn btn-outline" href="https://github.com/sponsors/MarcoPascalini" target="_blank" rel="noopener noreferrer">GitHub Sponsors</a>
+              <a class="btn btn-amber" href="donate.html">Founders Hall Tiers</a>
+            </div>
           </div>
 
           <div class="donate-cards">
-            <div class="donate-item">
-              <div class="donate-label">PayPal</div>
-              <div class="donate-value">marco@pascalini.com</div>
-            </div>
-            <div class="donate-item">
-              <div class="donate-label">Bitcoin (BTC)</div>
-              <div class="donate-value">bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5</div>
-            </div>
-            <div class="donate-item">
-              <div class="donate-label">YouTube Channel</div>
-              <div class="donate-value">
-                <a href="https://www.youtube.com/@quantum-alchemy" target="_blank" rel="noopener noreferrer">
-                  https://www.youtube.com/@quantum-alchemy
-                </a>
+            <div class="donate-item"><div><div class="donate-label">PayPal</div><div class="donate-value">marco@pascalini.com</div></div><button class="btn btn-outline btn-sm" type="button" data-copy="marco@pascalini.com">Copy</button></div>
+            <div class="donate-item"><div><div class="donate-label">Bitcoin (BTC)</div><div class="donate-value">bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5</div></div><button class="btn btn-outline btn-sm" type="button" data-copy="bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5">Copy</button></div>
+            <div class="donate-item"><div><div class="donate-label">Ethereum / USDC (ERC-20)</div><div class="donate-value">0x1dC84D4A032B68055f8f9015807AEbb56ffD6Ee5</div></div><button class="btn btn-outline btn-sm" type="button" data-copy="0x1dC84D4A032B68055f8f9015807AEbb56ffD6Ee5">Copy</button></div>
+            <div class="donate-item"><div><div class="donate-label">Ripple (XRP)</div><div class="donate-value">rDbXhU7ufLun8UB6dT1uzu6dpe3txEAJ2k</div></div><button class="btn btn-outline btn-sm" type="button" data-copy="rDbXhU7ufLun8UB6dT1uzu6dpe3txEAJ2k">Copy</button></div>
+          </div>
+        </div>
+
+        <div class="glass goal-card reveal">
+          <div class="goal-head"><h3>Community Hardware Goal: Real Test Laptop, Wi-Fi &amp; GPU Hardware</h3><span>&euro;500 Target</span></div>
+          <p style="margin:0 0 0.85rem;color:var(--text-secondary);font-size:0.93rem;">Every contribution toward this goal funds physical x86-64 hardware to qualify HKOS outside QEMU.</p>
+          <div class="bar-track"><div class="bar-fill bar-amber" style="width: 18%;"></div></div>
+        </div>
+
+        <div class="impact-grid">
+          <div class="glass impact-card reveal"><div class="impact-amount">$10</div><h3>Test Media &amp; Cables</h3><p>Covers USB drives, adapters, and disposable test media for boot and storage verification.</p></div>
+          <div class="glass impact-card reveal"><div class="impact-amount">$50</div><h3>Monthly Cloud &amp; CDN</h3><p>Keeps <code>hashkinetic.com</code>, <code>/updates/</code>, and release hosting fast and online.</p></div>
+          <div class="glass impact-card reveal"><div class="impact-amount">$250</div><h3>Real Test PC Hardware</h3><p>Funds used x86-64 laptops, Wi-Fi cards, and GPUs to qualify HKOS outside QEMU.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="newsletter">
+      <div class="container">
+        <div class="glass newsletter-box reveal">
+          <div>
+            <span class="badge">Stay Updated</span>
+            <h2>Get Release &amp; Devlog Updates</h2>
+            <p>Receive notifications when new HKOS preview ISOs, hardware milestones, and major updates ship. Zero spam, unsubscribe anytime.</p>
+          </div>
+          <form action="https://formsubmit.co/marco@pascalini.com" method="POST">
+            <input type="hidden" name="_subject" value="HashKineticOS Newsletter Signup" />
+            <input type="hidden" name="_next" value="https://hashkinetic.com/?subscribed=1" />
+            <input type="hidden" name="_captcha" value="false" />
+            <input type="text" name="_honey" aria-hidden="true" style="display:none" tabindex="-1" autocomplete="off" />
+            <div class="form-grid">
+              <div class="form-field"><label for="nl-name">Name (optional)</label><input class="form-input" id="nl-name" name="name" type="text" placeholder="Your name" /></div>
+              <div class="form-field"><label for="nl-email">Email *</label><input class="form-input" id="nl-email" name="email" type="email" required placeholder="you@example.com" /></div>
+              <div class="form-field full" style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;">
+                <button class="btn btn-primary" type="submit">Subscribe for Updates</button>
+                <a class="btn btn-outline btn-sm" href="mailto:marco@pascalini.com?subject=Subscribe%20to%20HashKineticOS%20Updates">Or Email Directly</a>
               </div>
             </div>
-          </div>
+          </form>
         </div>
       </div>
     </section>
@@ -230,14 +356,46 @@
 
   <footer>
     <div class="container footer-inner">
-      <div>&copy; 2026 HashKineticOS &bull; Created by Marco PASCALINI</div>
+      <div>&copy; 2026 HashKineticOS &bull; Created by Marco PASCALINI &bull; Apache-2.0</div>
       <div class="nav-links">
-        <a href="https://hashkinetic.com">hashkinetic.com</a>
-        <a href="sdk.html">Developer SDK</a>
-        <a href="https://linkedin.com/in/pascalini" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+        <a href="index.html">Home</a>
+        <a href="features.html">For Users</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="sdk.html">Developers</a>
+        <a href="custom-development.html">Custom Dev</a>
+        <a href="donate.html">Donate</a>
+        <a href="about.html">About Me</a>
+        <a href="press.html">Press Kit</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="downloads/">Downloads</a>
+        <a href="updates/">Updates</a>
+        <a href="store/">Store</a>
+        <a href="https://github.com/MarcoPascalini/HashKineticOS" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://www.linkedin.com/in/pascalini/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
         <a href="https://www.youtube.com/@quantum-alchemy" target="_blank" rel="noopener noreferrer">YouTube</a>
       </div>
     </div>
   </footer>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot zoom">
+    <button class="lightbox-close" id="lightbox-close" type="button" aria-label="Close">&times;</button>
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "HashKineticOS",
+    "operatingSystem": "x86-64",
+    "applicationCategory": "OperatingSystem",
+    "license": "https://opensource.org/licenses/Apache-2.0",
+    "url": "https://hashkinetic.com/",
+    "author": { "@type": "Person", "name": "Marco PASCALINI" },
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
