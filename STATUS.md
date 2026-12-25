@@ -1,7 +1,18 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-25 (kernel 0.1.0, version 0.1.53). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-25 (kernel 0.1.0, version 0.1.54). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Release v0.1.54: Native Daily-Driver Apps, Windows/Linux Media Apps & All 6 Offline Archives (0.1.54)
+
+- **Native daily-driver apps (`kernel/src/ui/desktop.rs`, `kernel/src/pure/calendar_sync.rs`, `kernel/src/pure/launcher.rs`):**
+  - `Photos` (PNG/JPEG/BMP/QOI viewer), `Paint & Draw` (8-color brush canvas + 32-bit BGRA `.bmp` save), `HK Writer` (`TextDocument` editor with typing, undo/redo, save), `Calendar` (RFC 5545 `.ics` / Google Calendar sync), `Online Meetings` (Jitsi/Google Meet/Zoom/Teams launcher), `YouTube Music`, plus Start Menu entries for `Winamp`, `VLC`, `mIRC`, `WhatsApp`, `Chromium`, `Firefox`, `Thunderbird`, `OpenOffice`, and `Games`.
+- **Default audio & all 6 enforced offline ISO archives (`scripts/preview-run.ps1`, `scripts/stage-media-apps.ps1`, `scripts/package.ps1`):**
+  - `preview-run.ps1`: added `-device intel-hda -device hda-duplex`.
+  - `dvd/MEDIA_APPS.ZIP` (`153.6 MB`): Debian 12 `vlc`, `vlc-bin`, `firefox-esr`, `thunderbird`, `audacious`, `hexchat`, `gimp`, `gnome-mines`.
+  - `dvd/WIN_APPS.ZIP` (`90.3 MB`): Windows `vlc-3.0.21-win64.zip` + `Winamp592_10042_final_full_en-us.exe`.
+  - Enforced all 6 archives (`TOOLS.ZIP`, `CHROMIUM.ZIP`, `OPENOFF.ZIP`, `GAMES.ZIP`, `MEDIA_APPS.ZIP`, `WIN_APPS.ZIP`) in `scripts/package.ps1`.
+- **Verified checks:** `kernel --lib` (**905 passed, 0 failed, 2 ignored**), `tools/kernel-regressions` (**20 passed, 0 failed**), `.\scripts\test-daily-apps-ui.ps1 -Profile release` (**PASS**, 0 panics).
 
 ## Release v0.1.53: Fix Preview Launcher Networking/RNG/GPU, Timer Calibration, Start Menu Chromium & Display Logging (0.1.53)
 

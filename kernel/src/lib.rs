@@ -88,6 +88,7 @@ extern crate alloc;
 #[path = "pure/win_prefix.rs"] pub mod win_prefix;
 #[path = "pure/foreign_journal.rs"] pub mod foreign_journal;
 #[path = "pure/daily_apps.rs"] pub mod daily_apps;
+#[path = "pure/calendar_sync.rs"] pub mod calendar_sync;
 #[path = "pure/browser_sandbox.rs"] pub mod browser_sandbox;
 #[path = "pure/exfat.rs"] pub mod exfat;
 #[path = "pure/ext4w.rs"] pub mod ext4w;

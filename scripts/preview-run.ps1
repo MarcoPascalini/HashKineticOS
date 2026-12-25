@@ -13,7 +13,7 @@ $qemuCandidates = @($Qemu, $env:HKOS_QEMU, 'C:\Program Files\qemu\qemu-system-x8
 $Qemu = $qemuCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (!$Qemu) { $cmd = Get-Command qemu-system-x86_64 -ErrorAction SilentlyContinue; if ($cmd) { $Qemu = $cmd.Source } }
 if (!$Qemu) { Fail 'QEMU for Windows was not found. Install it from https://qemu.weilnetz.de/w64/ or pass -Qemu <path>.' }
-$args_ = @('-machine', 'q35', '-m', "$MemoryMB", '-smp', "$Cpus", '-serial', 'stdio', '-nic', 'user,model=virtio-net-pci', '-device', 'virtio-rng-pci', '-device', 'virtio-gpu-pci', '-name', 'HashKineticOS preview (virtual machine)')
+$args_ = @('-machine', 'q35', '-m', "$MemoryMB", '-smp', "$Cpus", '-serial', 'stdio', '-nic', 'user,model=virtio-net-pci', '-device', 'virtio-rng-pci', '-device', 'virtio-gpu-pci', '-device', 'intel-hda', '-device', 'hda-duplex', '-name', 'HashKineticOS preview (virtual machine)')
 $iso = Get-ChildItem -LiteralPath $here -Filter 'HashKineticOS-*-live.iso' -File | Select-Object -First 1
 if ($iso) { $args_ += @('-cdrom', $iso.FullName) }
 $accelerators = (& $Qemu -accel help 2>&1 | Out-String)

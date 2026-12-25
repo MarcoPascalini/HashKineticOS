@@ -94,3 +94,27 @@ foreach ($tool in @('rar_ext\WinRAR.exe', 'rar_ext\UnRAR.exe', 'windows\7zip\7z.
 if ($gameInputs.Count -gt 0) {
     Compress-Archive -Path $gameInputs -DestinationPath (Join-Path $dvdDir 'GAMES.ZIP') -Force
 }
+
+# 4. Media, Internet & Chat Debian 12 packages (dvd/MEDIA_APPS.ZIP + .desktop entries)
+$stageMedia = Join-Path $PSScriptRoot 'stage-media-apps.ps1'
+if (Test-Path -LiteralPath $stageMedia) { & $stageMedia }
+foreach ($pair in @(
+    @('vlc.desktop', 'VLC Media Player', '/usr/bin/vlc', 'AudioVideo;'),
+    @('audacious.desktop', 'Winamp (Audacious)', '/usr/bin/audacious', 'AudioVideo;'),
+    @('firefox-esr.desktop', 'Firefox', '/usr/bin/firefox-esr', 'Network;WebBrowser;'),
+    @('thunderbird.desktop', 'Thunderbird', '/usr/bin/thunderbird', 'Network;Email;'),
+    @('hexchat.desktop', 'mIRC (HexChat)', '/usr/bin/hexchat', 'Network;'),
+    @('gimp.desktop', 'GIMP', '/usr/bin/gimp', 'Graphics;'),
+    @('vlc-win64.desktop', 'VLC Media Player (Windows)', '/mnt/disk0p1/apps/vlc/vlc.exe', 'AudioVideo;'),
+    @('winamp-win.desktop', 'Winamp (Windows)', '/mnt/disk0p1/apps/winamp/winamp.exe', 'AudioVideo;'),
+    @('whatsapp.desktop', 'WhatsApp Web', '/usr/lib/chromium/chromium --no-sandbox --disable-gpu --disable-dev-shm-usage https://web.whatsapp.com', 'Network;')
+)) {
+@"
+[Desktop Entry]
+Type=Application
+Name=$($pair[1])
+Exec=$($pair[2])
+Categories=$($pair[3])
+Terminal=false
+"@ | Set-Content -LiteralPath (Join-Path $desktopDir $pair[0]) -Encoding Ascii
+}

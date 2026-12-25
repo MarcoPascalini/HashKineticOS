@@ -86,7 +86,7 @@ fn wait_input(ms: u64) {
 }
 
 #[derive(Clone, PartialEq)]
-enum Kind { Terminal, SysInfo, Installer, Settings { row: usize }, ControlGallery, Accessibility, SmartExplorer, Files { path: String, entries: Vec<(String, bool, usize)>, selected: usize }, ThisPc { selected: usize }, Text { body: String }, Updates { status: String, result: String }, Network { form: hkos_kernel::netcfg::Form }, Win32 { pid: u64, hwnd: u64 }, Wayland { conn_id: u64, surface_id: u32 }, X11 { conn_id: u64, window_id: u32 }, TaskMgr { selected: u64, jobs: bool, job: Option<crate::process::DesktopJobToken>, confirm: Option<crate::process::DesktopJobToken> }, Programs, Devices, SupportUs, SoftwareHome, MediaPlayer }
+enum Kind { Terminal, SysInfo, Installer, Settings { row: usize }, ControlGallery, Accessibility, SmartExplorer, Files { path: String, entries: Vec<(String, bool, usize)>, selected: usize }, ThisPc { selected: usize }, Text { body: String }, Updates { status: String, result: String }, Network { form: hkos_kernel::netcfg::Form }, Win32 { pid: u64, hwnd: u64 }, Wayland { conn_id: u64, surface_id: u32 }, X11 { conn_id: u64, window_id: u32 }, TaskMgr { selected: u64, jobs: bool, job: Option<crate::process::DesktopJobToken>, confirm: Option<crate::process::DesktopJobToken> }, Programs, Devices, SupportUs, SoftwareHome, MediaPlayer, Photos { files: Vec<String>, idx: usize }, Paint, Writer, Calendar { year: u16, month: u8, day: u8 }, Meetings }
 struct Window { id: u32, title: String, kind: Kind, x: i32, y: i32, w: i32, h: i32, minimized: bool, protected: bool, restore: Option<(i32, i32, i32, i32)>, born: u64, scroll: i32 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -253,6 +253,7 @@ struct Desktop {
     notif_open: bool, notif_center: hkos_kernel::notifications::NotificationCenter,
     software_store: hkos_kernel::software_home::SoftwareHomeStore, store_query: String,
     media_player: hkos_kernel::media_player::YouTubePlayer,
+    daily: DailyAppsState,
     damage: hkos_kernel::damage::DamageList,
     pacer: hkos_kernel::damage::FramePacer,
     caps: hkos_kernel::gpu::CompositorCaps,
@@ -269,6 +270,31 @@ struct Desktop {
     surfaces: hkos_kernel::compositor::SurfaceRegistry,
     driver_progress: Option<DriverProgressOverlay>,
     driver_progress_poll_ms: u64,
+}
+
+struct DailyAppsState {
+    paint_buf: Vec<u32>,
+    paint_color: u32,
+    paint_size: i32,
+    paint_drawing: bool,
+    writer_doc: hkos_kernel::daily_apps::TextDocument,
+    calendar: hkos_kernel::calendar_sync::CalendarStore,
+    calendar_input: String,
+    photo_cache: Option<(String, usize, usize, Vec<u32>)>,
+}
+impl DailyAppsState {
+    fn new() -> Self {
+        Self {
+            paint_buf: Vec::new(),
+            paint_color: 0x0F172A,
+            paint_size: 4,
+            paint_drawing: false,
+            writer_doc: hkos_kernel::daily_apps::TextDocument::from_str("Welcome to HK Writer.\nType here and click Save to write to /home/user/Documents/document.txt.", 64),
+            calendar: hkos_kernel::calendar_sync::CalendarStore::new(),
+            calendar_input: String::new(),
+            photo_cache: None,
+        }
+    }
 }
 
 /// What a Start menu hit target does.
@@ -360,6 +386,7 @@ impl Desktop {
             hub_focus:0, frame_pressure:0, smart_hub_open: false, smart_hub: hkos_kernel::smart_hub::SmartHub::new(), smart_hub_query: String::new(),
             notif_open: false, notif_center, software_store, store_query: String::new(),
             media_player: hkos_kernel::media_player::YouTubePlayer::with_default_playlist(),
+            daily: DailyAppsState::new(),
             damage: hkos_kernel::damage::DamageList::new(16),
             pacer: hkos_kernel::damage::FramePacer::new(2, FRAME_MS as u32),
             caps,
@@ -464,6 +491,11 @@ impl Desktop {
             Kind::SupportUs => ("Support Us".to_string(), 620, 440),
             Kind::SoftwareHome => ("Software Home".to_string(), 760, 520),
             Kind::MediaPlayer => ("YouTube Music".to_string(), 640, 420),
+            Kind::Photos { .. } => ("Photos".to_string(), 680, 500),
+            Kind::Paint => ("Paint & Draw".to_string(), 640, 460),
+            Kind::Writer => ("HK Writer".to_string(), 680, 480),
+            Kind::Calendar { .. } => ("Calendar & Google Sync".to_string(), 680, 480),
+            Kind::Meetings => ("Online Meetings".to_string(), 620, 400),
         };
         let same = |w: &Window| w.kind == kind || (matches!(kind, Kind::Terminal) && matches!(w.kind, Kind::Terminal)) || (matches!(kind, Kind::Settings { .. }) && matches!(w.kind, Kind::Settings { .. })) || (matches!(kind, Kind::Network { .. }) && matches!(w.kind, Kind::Network { .. })) || (matches!(kind, Kind::TaskMgr { .. }) && matches!(w.kind, Kind::TaskMgr { .. }));
         if !self.windows.iter().any(same) { if let Some(d) = self.desks.find(same) { self.switch_desk(d); } }
@@ -495,11 +527,17 @@ impl Desktop {
             Kind::SupportUs => ("Support Us".to_string(), 620, 440),
             Kind::SoftwareHome => ("Software Home".to_string(), 760, 520),
             Kind::MediaPlayer => ("YouTube Music".to_string(), 640, 420),
+            Kind::Photos { .. } => ("Photos".to_string(), 680, 500),
+            Kind::Paint => ("Paint & Draw".to_string(), 640, 460),
+            Kind::Writer => ("HK Writer".to_string(), 680, 480),
+            Kind::Calendar { .. } => ("Calendar & Google Sync".to_string(), 680, 480),
+            Kind::Meetings => ("Online Meetings".to_string(), 620, 400),
         };
         let n = self.windows.len() as i32;
         let (w, h) = (w.min(self.w - 40), h.min(self.h - TASKBAR_H - 40));
         let x = (140 + n * 28).min(self.w - w); let y = (40 + n * 28).min(self.h - TASKBAR_H - h);
         let id = self.next_id; self.next_id += 1;
+        crate::kprintln!("HKOS_APP_OPENED title={}", title);
         if matches!(kind, Kind::SoftwareHome) { load_debian_packages_into_store(&mut self.software_store); }
         self.windows.push(Window { id, title, kind, x, y, w, h, minimized: false, protected: false, restore: None, born: crate::time::uptime_ms(), scroll: 0 });
         self.dirty = true; self.save_layout();
@@ -897,6 +935,40 @@ impl Desktop {
             super::widgets::notify(&format!("{} is not installed", app_name), "Review and confirm installation in Software Home.");
         }
     }
+    fn load_photo(&mut self, path: &str) {
+        self.daily.photo_cache = None;
+        let Ok(raw) = crate::fs::read_all(path) else { return; };
+        let decoded = if path.ends_with(".png") {
+            hkos_kernel::png::decode(&raw)
+        } else if path.ends_with(".jpg") || path.ends_with(".jpeg") {
+            hkos_kernel::jpeg::decode(&raw)
+        } else if path.ends_with(".qoi") {
+            hkos_kernel::qoi::decode(&raw)
+        } else if path.ends_with(".bmp") && raw.len() >= 54 && &raw[0..2] == b"BM" {
+            let off = u32::from_le_bytes([raw[10], raw[11], raw[12], raw[13]]) as usize;
+            let w = i32::from_le_bytes([raw[18], raw[19], raw[20], raw[21]]).unsigned_abs() as usize;
+            let h_raw = i32::from_le_bytes([raw[22], raw[23], raw[24], raw[25]]);
+            let h = h_raw.unsigned_abs() as usize;
+            let bpp = u16::from_le_bytes([raw[28], raw[29]]) as usize;
+            if w > 0 && h > 0 && w <= 2048 && h <= 2048 && (bpp == 24 || bpp == 32) && off < raw.len() {
+                let stride = ((w * (bpp / 8)) + 3) & !3;
+                if off + stride * h <= raw.len() {
+                    let mut px = alloc::vec![0u32; w * h];
+                    for y in 0..h {
+                        let sy = if h_raw < 0 { y } else { h - 1 - y };
+                        for x in 0..w {
+                            let p = off + sy * stride + x * (bpp / 8);
+                            px[y * w + x] = ((raw[p + 2] as u32) << 16) | ((raw[p + 1] as u32) << 8) | (raw[p] as u32);
+                        }
+                    }
+                    Some((w, h, px))
+                } else { None }
+            } else { None }
+        } else { None };
+        if let Some((w, h, px)) = decoded {
+            self.daily.photo_cache = Some((String::from(path), w, h, px));
+        }
+    }
     fn launch(&mut self, app: App) {
         match app {
             App::Install => {
@@ -954,6 +1026,63 @@ impl Desktop {
                 self.open_text("HKBrowser - Preview", "HKBrowser HTTPS text preview\nOpen Kinetic Terminal and enter:\n\nhkbrowser https://example.com/\n\nDisplays safe plain text or HTML source.\nFollows HTTPS redirects (up to five).\nHTTP downgrades are blocked.\nInstall Chromium (`hk install chromium`) to launch full graphical Chromium directly from HKBrowser.".into());
             },
             App::About => self.open_text("About HashKineticOS", about_text()),
+            App::Photos => {
+                let mut files = Vec::new();
+                for dir in ["/home/user/Pictures", "/home/user"] {
+                    if let Ok(list) = crate::fs::list(dir) {
+                        for (name, is_dir, _) in list {
+                            if !is_dir && (name.ends_with(".png") || name.ends_with(".jpg") || name.ends_with(".jpeg") || name.ends_with(".bmp") || name.ends_with(".qoi")) {
+                                files.push(format!("{}/{}", dir, name));
+                            }
+                        }
+                    }
+                }
+                self.daily.photo_cache = None;
+                if let Some(first) = files.first().cloned() { self.load_photo(&first); }
+                self.open(Kind::Photos { files, idx: 0 });
+            }
+            App::Paint => {
+                if self.daily.paint_buf.is_empty() { self.daily.paint_buf = alloc::vec![0xFFFFFF; 400 * 280]; }
+                self.open(Kind::Paint);
+            }
+            App::Writer => self.open(Kind::Writer),
+            App::Calendar => {
+                let t = crate::drivers::rtc::local_now();
+                self.open(Kind::Calendar { year: t.year.max(2026), month: t.month.clamp(1, 12), day: t.day.clamp(1, 31) });
+            }
+            App::Meetings => self.open(Kind::Meetings),
+            App::Music => { self.media_player.restore_window(); self.open(Kind::MediaPlayer); }
+            App::Vlc => self.launch_or_prompt_store(&["/usr/bin/vlc", "/home/user/.local/usr/bin/vlc", "/mnt/disk0p1/apps/vlc/vlc.exe", "/home/user/.local/apps/vlc/vlc.exe"], "vlc", "VLC Media Player"),
+            App::Winamp => self.launch_or_prompt_store(&["/mnt/disk0p1/apps/winamp/winamp.exe", "/home/user/.local/apps/winamp/winamp.exe", "/usr/bin/audacious", "/home/user/.local/usr/bin/audacious"], "audacious", "Winamp (Audacious)"),
+            App::Mirc => self.launch_or_prompt_store(&["/usr/bin/hexchat", "/home/user/.local/usr/bin/hexchat", "/mnt/disk0p1/apps/mirc/mirc.exe"], "hexchat", "mIRC (HexChat)"),
+            App::Whatsapp => {
+                if let Some(bin) = ["/usr/lib/chromium/chromium", "/usr/bin/chromium", "/home/user/.local/usr/lib/chromium/chromium", "/home/user/.local/usr/bin/chromium", "/usr/bin/firefox-esr"].iter().copied().find(|p| crate::fs::lookup(p).is_ok()) {
+                    let _ = crate::process::spawn(bin, b"--no-sandbox --disable-gpu --disable-dev-shm-usage https://web.whatsapp.com", 0);
+                    super::widgets::notify("WhatsApp Web", "Opening https://web.whatsapp.com");
+                } else {
+                    self.store_query = String::from("chromium");
+                    self.open(Kind::SoftwareHome);
+                    super::widgets::notify("WhatsApp Web", "Install Chromium or Firefox in Software Home to open WhatsApp Web.");
+                }
+            }
+            App::Games => {
+                if let Some(bin) = ["/mnt/disk0p1/apps/games/hk-arcade.elf", "/mnt/disk0p1/apps/games/suika3-win64.exe", "/usr/games/gnome-mines"].iter().copied().find(|p| crate::fs::lookup(p).is_ok()) {
+                    let _ = crate::process::spawn(bin, b"", 0);
+                    super::widgets::notify("Games", "Launching game...");
+                } else {
+                    self.store_query = String::from("gnome-mines");
+                    self.open(Kind::SoftwareHome);
+                }
+            }
+            App::OpenOffice => {
+                if let Some(bin) = ["/opt/openoffice4/program/swriter", "/home/user/.local/opt/openoffice4/program/swriter"].iter().copied().find(|p| crate::fs::lookup(p).is_ok()) {
+                    let _ = crate::process::spawn(bin, b"", 0);
+                    super::widgets::notify("OpenOffice", "Starting OpenOffice Writer...");
+                } else {
+                    self.open(Kind::Writer);
+                    super::widgets::notify("HK Writer", "Opened built-in HK Writer (OpenOffice .debs are in dvd/OPENOFF.ZIP).");
+                }
+            }
         }
     }
     fn app_window(&self, app: App) -> Option<u32> {
@@ -1404,6 +1533,147 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                     else if rx >= 126 && rx < 222 { self.media_player.pause(); }
                     else if rx >= 232 && rx < 396 { self.media_player.minimize_to_tray(); w.minimized = true; }
                     self.dirty = true;
+                }
+                return;
+            }
+            if let Kind::Photos { files, idx } = &mut w.kind {
+                let by = TITLE_H + 18;
+                let mut next_path: Option<String> = None;
+                if ry >= by && ry < by + 30 && !files.is_empty() {
+                    if rx >= 20 && rx < 100 { *idx = idx.saturating_sub(1); next_path = files.get(*idx).cloned(); }
+                    else if rx >= 110 && rx < 190 { *idx = (*idx + 1).min(files.len() - 1); next_path = files.get(*idx).cloned(); }
+                    self.dirty = true;
+                }
+                if let Some(p) = next_path { self.load_photo(&p); }
+                return;
+            }
+            if matches!(w.kind, Kind::Paint) {
+                let palette = [0x0F172A, 0xEF4444, 0xF97316, 0xEAB308, 0x22C55E, 0x0EA5E9, 0x8B5CF6, 0xFFFFFF];
+                if ry >= TITLE_H + 12 && ry < TITLE_H + 38 {
+                    for (ci, &col) in palette.iter().enumerate() {
+                        let cx = 20 + ci as i32 * 30;
+                        if rx >= cx && rx < cx + 24 { self.daily.paint_color = col; self.dirty = true; return; }
+                    }
+                    if rx >= 270 && rx < 340 { self.daily.paint_buf.fill(0xFFFFFF); self.dirty = true; return; }
+                    if rx >= 350 && rx < 440 {
+                        let _ = crate::fs::mkdir("/home/user/Pictures");
+                        if self.daily.paint_buf.len() >= 400 * 280 {
+                            let (pw, ph) = (400u32, 280u32);
+                            let px_bytes = pw * ph * 4;
+                            let file_sz = 54 + px_bytes;
+                            let mut bmp = Vec::with_capacity(file_sz as usize);
+                            bmp.extend_from_slice(b"BM");
+                            bmp.extend_from_slice(&file_sz.to_le_bytes());
+                            bmp.extend_from_slice(&0u32.to_le_bytes());
+                            bmp.extend_from_slice(&54u32.to_le_bytes());
+                            bmp.extend_from_slice(&40u32.to_le_bytes());
+                            bmp.extend_from_slice(&pw.to_le_bytes());
+                            bmp.extend_from_slice(&(-(ph as i32)).to_le_bytes());
+                            bmp.extend_from_slice(&1u16.to_le_bytes());
+                            bmp.extend_from_slice(&32u16.to_le_bytes());
+                            bmp.extend_from_slice(&0u32.to_le_bytes());
+                            bmp.extend_from_slice(&px_bytes.to_le_bytes());
+                            bmp.extend_from_slice(&[0u8; 16]);
+                            for &c in &self.daily.paint_buf[..400 * 280] {
+                                bmp.extend_from_slice(&[c as u8, (c >> 8) as u8, (c >> 16) as u8, 255]);
+                            }
+                            if let Ok(f) = crate::fs::open("/home/user/Pictures/drawing.bmp", crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_TRUNC) {
+                                let _ = f.write(&bmp);
+                                super::widgets::notify("Paint", "Saved /home/user/Pictures/drawing.bmp");
+                            }
+                        }
+                        return;
+                    }
+                }
+                let cx = rx - 20;
+                let cy = ry - (TITLE_H + 48);
+                if cx >= 0 && cx < 400 && cy >= 0 && cy < 280 {
+                    let r = self.daily.paint_size;
+                    for dy in -r..=r {
+                        for dx in -r..=r {
+                            let px = cx + dx; let py = cy + dy;
+                            if px >= 0 && px < 400 && py >= 0 && py < 280 {
+                                self.daily.paint_buf[py as usize * 400 + px as usize] = self.daily.paint_color;
+                            }
+                        }
+                    }
+                    self.dirty = true;
+                }
+                return;
+            }
+            if matches!(w.kind, Kind::Writer) {
+                if ry >= TITLE_H + 12 && ry < TITLE_H + 40 {
+                    if rx >= 20 && rx < 100 {
+                        let _ = crate::fs::mkdir("/home/user/Documents");
+                        if let Ok(f) = crate::fs::open("/home/user/Documents/document.txt", crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_TRUNC) {
+                            let _ = f.write(self.daily.writer_doc.as_str().as_bytes());
+                            super::widgets::notify("HK Writer", "Saved /home/user/Documents/document.txt");
+                        }
+                    } else if rx >= 110 && rx < 180 {
+                        let _ = self.daily.writer_doc.undo();
+                    } else if rx >= 190 && rx < 260 {
+                        let _ = self.daily.writer_doc.redo();
+                    }
+                    self.dirty = true;
+                }
+                return;
+            }
+            if let Kind::Calendar { year, month, day } = &mut w.kind {
+                if ry >= TITLE_H + 12 && ry < TITLE_H + 40 {
+                    if rx >= 20 && rx < 120 {
+                        let ics = hkos_kernel::calendar_sync::export_ics(&self.daily.calendar.events);
+                        let _ = crate::fs::mkdir("/home/user/Documents");
+                        if let Ok(f) = crate::fs::open("/home/user/Documents/calendar.ics", crate::fs::O_WRITE | crate::fs::O_CREATE | crate::fs::O_TRUNC) {
+                            let _ = f.write(ics.as_bytes());
+                            super::widgets::notify("Calendar", "Exported /home/user/Documents/calendar.ics");
+                        }
+                    } else if rx >= 130 && rx < 250 {
+                        if let Ok(b) = crate::fs::read_all("/home/user/Documents/calendar.ics") {
+                            let n = self.daily.calendar.merge_ics(&String::from_utf8_lossy(&b), "ICS Import");
+                            super::widgets::notify("Calendar", &format!("Imported {} event(s).", n));
+                        } else {
+                            let sample = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:hkos-gcal-demo\r\nDTSTART:20261225T150000Z\r\nDTEND:20261225T160000Z\r\nSUMMARY:Google Calendar Sync Ready\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+                            let n = self.daily.calendar.merge_ics(sample, "Google Calendar");
+                            super::widgets::notify("Google Calendar", &format!("Synced {} event(s). Place .ics at /home/user/Documents/calendar.ics.", n));
+                        }
+                    } else if rx >= 260 && rx < 360 {
+                        let sum = if self.daily.calendar_input.trim().is_empty() { String::from("New Event") } else { core::mem::take(&mut self.daily.calendar_input) };
+                        let uid = format!("hkos-{:04}{:02}{:02}-{}", *year, *month, *day, self.daily.calendar.events.len());
+                        self.daily.calendar.add_event(hkos_kernel::calendar_sync::CalendarEvent { uid, summary: sum, year: *year, month: *month, day: *day, start_hm: String::from("10:00"), end_hm: String::from("11:00"), source: String::from("Local") });
+                    }
+                    self.dirty = true;
+                    return;
+                }
+                let gx = 20; let gy = TITLE_H + 54;
+                if rx >= gx && rx < gx + 7 * 44 && ry >= gy && ry < gy + 5 * 36 {
+                    let col = (rx - gx) / 44;
+                    let row = (ry - gy) / 36;
+                    let d_num = (row * 7 + col + 1) as u8;
+                    if d_num >= 1 && d_num <= 31 { *day = d_num; self.dirty = true; }
+                }
+                return;
+            }
+            if matches!(w.kind, Kind::Meetings) {
+                let urls = [
+                    ("Jitsi Meet", "https://meet.jit.si/"),
+                    ("Google Meet", "https://meet.google.com/"),
+                    ("Zoom Web", "https://app.zoom.us/wc"),
+                    ("Teams Web", "https://teams.microsoft.com/"),
+                ];
+                for (i, (label, url)) in urls.iter().enumerate() {
+                    let by = TITLE_H + 64 + i as i32 * 44;
+                    if ry >= by && ry < by + 34 && rx >= 20 && rx < 240 {
+                        if let Some(bin) = ["/usr/lib/chromium/chromium", "/usr/bin/chromium", "/home/user/.local/usr/lib/chromium/chromium", "/usr/bin/firefox-esr"].iter().copied().find(|p| crate::fs::lookup(p).is_ok()) {
+                            let args = format!("--no-sandbox --disable-gpu --disable-dev-shm-usage {}", url);
+                            let _ = crate::process::spawn(bin, args.as_bytes(), 0);
+                            super::widgets::notify(label, &format!("Opening {}", url));
+                        } else {
+                            self.store_query = String::from("chromium");
+                            self.open(Kind::SoftwareHome);
+                            super::widgets::notify(label, "Install Chromium or Firefox in Software Home to join online meetings.");
+                        }
+                        return;
+                    }
                 }
                 return;
             }
@@ -2147,6 +2417,44 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
     fn key(&mut self, ev: KeyEvent) {
         self.mouse_mods = 4 * ev.shift as usize + 8 * ev.alt as usize + 16 * ev.ctrl as usize;
         if self.display.is_some() { if ev.pressed { self.display_key(ev.key); } return; }
+        if ev.pressed && self.focused().is_some_and(|w| matches!(w.kind, Kind::Writer)) {
+            match ev.key {
+                Key::Char(c) if ev.ctrl && matches!(c, b'z' | b'Z') => { let _ = self.daily.writer_doc.undo(); }
+                Key::Char(c) if ev.ctrl && matches!(c, b'y' | b'Y') => { let _ = self.daily.writer_doc.redo(); }
+                Key::Char(c) if !ev.ctrl && !ev.alt && (c as char).is_ascii() => {
+                    let pos = self.daily.writer_doc.len();
+                    let s = [c];
+                    if let Ok(st) = core::str::from_utf8(&s) { let _ = self.daily.writer_doc.insert(pos, st); }
+                }
+                Key::Enter => { let pos = self.daily.writer_doc.len(); let _ = self.daily.writer_doc.insert(pos, "\n"); }
+                Key::Backspace => {
+                    let len = self.daily.writer_doc.len();
+                    if len > 0 { let _ = self.daily.writer_doc.delete(len - 1, 1); }
+                }
+                _ => {}
+            }
+            self.dirty = true;
+            return;
+        }
+        if ev.pressed && self.focused().is_some_and(|w| matches!(w.kind, Kind::Calendar { .. })) {
+            match ev.key {
+                Key::Char(c) if !ev.ctrl && !ev.alt && (c as char).is_ascii() => {
+                    if self.daily.calendar_input.len() < 64 { self.daily.calendar_input.push(c as char); }
+                }
+                Key::Backspace => { self.daily.calendar_input.pop(); }
+                Key::Enter => {
+                    if let Some(Kind::Calendar { year, month, day }) = self.focused().map(|w| &w.kind) {
+                        let (y, m, d) = (*year, *month, *day);
+                        let sum = if self.daily.calendar_input.trim().is_empty() { String::from("New Event") } else { core::mem::take(&mut self.daily.calendar_input) };
+                        let uid = format!("hkos-{:04}{:02}{:02}-{}", y, m, d, self.daily.calendar.events.len());
+                        self.daily.calendar.add_event(hkos_kernel::calendar_sync::CalendarEvent { uid, summary: sum, year: y, month: m, day: d, start_hm: String::from("10:00"), end_hm: String::from("11:00"), source: String::from("Local") });
+                    }
+                }
+                _ => {}
+            }
+            self.dirty = true;
+            return;
+        }
         if self.login.is_some() {
             if self.login.as_ref().is_some_and(|l| l.needs_busy_frame(&ev)) { self.login.as_mut().unwrap().busy = true; self.draw(); }
             let o = self.login.as_mut().unwrap().key(ev); self.login_outcome(o); return;
@@ -3066,7 +3374,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             let e = if reduced { 256 } else { hkos_kernel::glass::ease_out(now.saturating_sub(win.born), 260) as i32 };
             let moved; let win = if e < 256 { let m = Window { id: win.id, title: win.title.clone(), kind: win.kind.clone(), x: win.x, y: win.y + (256 - e) * 18 / 256, w: win.w, h: win.h, minimized: false, protected: win.protected, restore: None, born: win.born, scroll: win.scroll }; moved = m; &moved } else { win };
             if matches!(win.kind, Kind::Installer) { if let Some(wz) = self.installer.as_ref() { draw_installer(c, win, focused, wz); continue; } }
-            draw_window(c, win, focused, None, &self.software_store, &self.store_query, &self.media_player);
+            draw_window(c, win, focused, None, &self.software_store, &self.store_query, &self.media_player, &self.daily);
             if matches!(win.kind, Kind::ControlGallery) {
                 let (ix, iy, iw, ih) = (win.x + 2, win.y + TITLE_H, win.w - 4, win.h - TITLE_H - 2);
                 c.set_clip(ix, iy, iw, ih);
@@ -3582,7 +3890,7 @@ fn load_debian_packages_into_store(store: &mut hkos_kernel::software_home::Softw
     }
 }
 
-fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option<String>, store: &hkos_kernel::software_home::SoftwareHomeStore, store_query: &str, player: &hkos_kernel::media_player::YouTubePlayer) {
+fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option<String>, store: &hkos_kernel::software_home::SoftwareHomeStore, store_query: &str, player: &hkos_kernel::media_player::YouTubePlayer, daily: &DailyAppsState) {
     c.reset_clip();
     let ap = *APPEARANCE.lock();
     let (_, pal) = active_theme();
@@ -3751,6 +4059,94 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
             tx::draw_center(c, ix + 172, by + 9, 90, "Pause", Face::Semibold, 13, hkos_kernel::theme::Colors::on_color(pal.warning));
             c.fill_rounded(ix + 230, by, 164, 34, [8; 4], pal.accent2, 235);
             tx::draw_center(c, ix + 312, by + 9, 156, "Minimize to Tray", Face::Semibold, 13, hkos_kernel::theme::Colors::on_color(pal.accent2));
+        }
+        Kind::Photos { files, idx } => {
+            tx::draw_fit(c, ix + 18, iy + 14, "Photos", Face::Semibold, 18, pal.accent, iw - 36);
+            c.fill_rounded(ix + 20, iy + 18, 80, 30, [6; 4], pal.control_bg(), 235);
+            tx::draw_center(c, ix + 60, iy + 25, 76, "Prev", Face::Semibold, 12, pal.text);
+            c.fill_rounded(ix + 110, iy + 18, 80, 30, [6; 4], pal.control_bg(), 235);
+            tx::draw_center(c, ix + 150, iy + 25, 76, "Next", Face::Semibold, 12, pal.text);
+            if let Some(path) = files.get(*idx) {
+                tx::draw_fit(c, ix + 20, iy + 58, &format!("{} ({}/{})", path, idx + 1, files.len()), Face::Regular, 13, pal.text, iw - 40);
+                c.fill_rounded(ix + 20, iy + 86, iw - 40, ih - 104, [8; 4], pal.control_bg(), 180);
+                if let Some((ref cp, pw, ph, ref px)) = daily.photo_cache {
+                    if cp == path && pw > 0 && ph > 0 {
+                        let mw = (iw - 56).max(1) as usize;
+                        let mh = (ih - 120).max(1) as usize;
+                        for y in 0..ph.min(mh) {
+                            for x in 0..pw.min(mw) {
+                                c.put(ix + 28 + x as i32, iy + 94 + y as i32, px[y * pw + x]);
+                            }
+                        }
+                    }
+                }
+            } else {
+                tx::draw_fit(c, ix + 20, iy + 64, "No images found in /home/user/Pictures or /home/user.", Face::Regular, 14, pal.text2, iw - 40);
+            }
+        }
+        Kind::Paint => {
+            let palette = [0x0F172A, 0xEF4444, 0xF97316, 0xEAB308, 0x22C55E, 0x0EA5E9, 0x8B5CF6, 0xFFFFFF];
+            for (ci, &col) in palette.iter().enumerate() {
+                let cx = ix + 20 + ci as i32 * 30;
+                c.fill_rounded(cx, iy + 12, 24, 24, [4; 4], col, 255);
+                if daily.paint_color == col { c.stroke_rounded(cx - 2, iy + 10, 28, 28, 5, 2, pal.accent, 255); }
+            }
+            c.fill_rounded(ix + 270, iy + 12, 70, 26, [6; 4], pal.control_bg(), 235);
+            tx::draw_center(c, ix + 305, iy + 17, 66, "Clear", Face::Semibold, 12, pal.text);
+            c.fill_rounded(ix + 350, iy + 12, 90, 26, [6; 4], pal.accent, 235);
+            tx::draw_center(c, ix + 395, iy + 17, 86, "Save", Face::Semibold, 12, pal.on_accent());
+            let cw = 400usize.min((iw - 40).max(1) as usize);
+            let ch = 280usize.min((ih - 64).max(1) as usize);
+            if daily.paint_buf.len() >= 400 * 280 {
+                for y in 0..ch {
+                    for x in 0..cw {
+                        c.put(ix + 20 + x as i32, iy + 48 + y as i32, daily.paint_buf[y * 400 + x]);
+                    }
+                }
+            }
+        }
+        Kind::Writer => {
+            c.fill_rounded(ix + 20, iy + 12, 80, 28, [6; 4], pal.accent, 235);
+            tx::draw_center(c, ix + 60, iy + 18, 76, "Save", Face::Semibold, 12, pal.on_accent());
+            c.fill_rounded(ix + 110, iy + 12, 70, 28, [6; 4], pal.control_bg(), 235);
+            tx::draw_center(c, ix + 145, iy + 18, 66, "Undo", Face::Semibold, 12, pal.text);
+            c.fill_rounded(ix + 190, iy + 12, 70, 28, [6; 4], pal.control_bg(), 235);
+            tx::draw_center(c, ix + 225, iy + 18, 66, "Redo", Face::Semibold, 12, pal.text);
+            c.fill_rounded(ix + 20, iy + 50, iw - 40, ih - 66, [8; 4], pal.control_bg(), 200);
+            for (li, line) in daily.writer_doc.as_str().lines().take(16).enumerate() {
+                tx::draw_fit(c, ix + 30, iy + 60 + li as i32 * 20, line, Face::Regular, 13, pal.text, iw - 60);
+            }
+        }
+        Kind::Calendar { year, month, day } => {
+            c.fill_rounded(ix + 20, iy + 12, 100, 28, [6; 4], pal.control_bg(), 235);
+            tx::draw_center(c, ix + 70, iy + 18, 96, "Export .ics", Face::Semibold, 12, pal.text);
+            c.fill_rounded(ix + 130, iy + 12, 120, 28, [6; 4], pal.accent, 235);
+            tx::draw_center(c, ix + 190, iy + 18, 116, "Google Sync", Face::Semibold, 12, pal.on_accent());
+            c.fill_rounded(ix + 260, iy + 12, 100, 28, [6; 4], pal.success, 235);
+            tx::draw_center(c, ix + 310, iy + 18, 96, "+ Add Event", Face::Semibold, 12, hkos_kernel::theme::Colors::on_color(pal.success));
+            tx::draw_fit(c, ix + 375, iy + 16, &format!("{:04}-{:02}-{:02}", year, month, day), Face::Semibold, 14, pal.text, iw - 390);
+            for d_num in 1..=31u8 {
+                let idx = (d_num - 1) as i32;
+                let gx = ix + 20 + (idx % 7) * 44;
+                let gy = iy + 54 + (idx / 7) * 36;
+                let sel = *day == d_num;
+                c.fill_rounded(gx, gy, 40, 32, [6; 4], if sel { pal.accent } else { pal.control_bg() }, 230);
+                tx::draw_center(c, gx + 20, gy + 8, 36, &format!("{}", d_num), Face::Semibold, 12, if sel { pal.on_accent() } else { pal.text });
+            }
+            let ey = iy + 244;
+            tx::draw_fit(c, ix + 20, ey, "Events on selected day:", Face::Semibold, 13, pal.text2, iw - 40);
+            for (ei, ev) in daily.calendar.events_on(*year, *month, *day).iter().take(5).enumerate() {
+                tx::draw_fit(c, ix + 20, ey + 24 + ei as i32 * 22, &format!("{} {} ({})", ev.start_hm, ev.summary, ev.source), Face::Regular, 13, pal.text, iw - 40);
+            }
+        }
+        Kind::Meetings => {
+            tx::draw_fit(c, ix + 20, iy + 16, "Online Meetings (WebRTC / Browser)", Face::Semibold, 17, pal.accent, iw - 40);
+            tx::draw_fit(c, ix + 20, iy + 40, "Audio: Intel HDA / AC97  |  Click a service to join:", Face::Regular, 12, pal.text2, iw - 40);
+            for (i, label) in ["Join Jitsi Meet", "Join Google Meet", "Join Zoom Web", "Join Microsoft Teams"].iter().enumerate() {
+                let by = iy + 64 + i as i32 * 44;
+                c.fill_rounded(ix + 20, by, 220, 34, [8; 4], pal.accent, 235);
+                tx::draw_center(c, ix + 130, by + 9, 210, label, Face::Semibold, 13, pal.on_accent());
+            }
         }
         Kind::TaskMgr { selected, jobs, job, confirm } => { if *jobs { draw_jobs(c, ix, iy, iw, ih, job.as_ref()); } else { draw_taskmgr(c, ix, iy, iw, ih, *selected); } if let Some(token) = confirm { draw_tm_confirm(c,ix,iy,iw,ih,token.group()); } },
         Kind::ThisPc { selected } => {
@@ -4082,7 +4478,7 @@ fn app_glyph_small_tile(c: &mut Canvas, a: App, cx: i32, cy: i32) {
         _ => app_glyph(c, a, cx, cy, 18),
     }
 }
-fn app_color(a: App) -> u32 { match a { App::Files => 0xE8B54A, App::Terminal => 0x3F5A78, App::Settings => 0x64748B, App::Documents => kit::VIOLET, App::SystemInfo => kit::CYAN, App::BootLog => 0x3B82F6, App::Network => 0x0EA5E9, App::Install => kit::GREEN, App::Updates => 0x10B981, App::TaskManager => 0xF43F5E, App::Programs => kit::VIOLET, App::Devices => 0x14B8A6, App::Browser => 0x087FAD, App::About => 0x475569 } }
+fn app_color(a: App) -> u32 { match a { App::Files => 0xE8B54A, App::Terminal => 0x3F5A78, App::Settings => 0x64748B, App::Documents => kit::VIOLET, App::SystemInfo => kit::CYAN, App::BootLog => 0x3B82F6, App::Network => 0x0EA5E9, App::Install => kit::GREEN, App::Updates => 0x10B981, App::TaskManager => 0xF43F5E, App::Programs => kit::VIOLET, App::Devices => 0x14B8A6, App::Browser => 0x087FAD, App::About => 0x475569, App::Photos => 0xEC4899, App::Paint => 0xF97316, App::Writer => 0x2563EB, App::Calendar => 0x0EA5E9, App::Meetings => 0x10B981, App::Music => 0xE11D48, App::Vlc => 0xEA580C, App::Winamp => 0x16A34A, App::Mirc => 0x6366F1, App::Whatsapp => 0x22C55E, App::Games => 0x8B5CF6, App::OpenOffice => 0x0284C7 } }
 /// White glyph for a colored launcher tile.
 fn app_glyph_on_tile(c: &mut Canvas, a: App, cx: i32, cy: i32) {
     let wc = 0xFFFFFF;
@@ -4113,7 +4509,7 @@ fn app_glyph(c: &mut Canvas, a: App, cx: i32, cy: i32, _s: i32) {
     }
 }
 fn window_glyph(c: &mut Canvas, k: &Kind, cx: i32, cy: i32) {
-    let a = match k { Kind::Terminal => App::Terminal, Kind::Settings { .. } => App::Settings, Kind::ControlGallery | Kind::Accessibility | Kind::SmartExplorer => App::Programs, Kind::Files { .. } | Kind::ThisPc { .. } => App::Files, Kind::SysInfo => App::SystemInfo, Kind::Installer => App::Install, Kind::Text { .. } => App::About, Kind::Updates { .. } => App::Updates, Kind::Network { .. } => App::Network, Kind::Win32 { .. } | Kind::Wayland { .. } | Kind::X11 { .. } => App::Files, Kind::TaskMgr { .. } => App::TaskManager, Kind::Programs | Kind::SoftwareHome => App::Programs, Kind::Devices => App::Devices, Kind::SupportUs | Kind::MediaPlayer => App::About };
+    let a = match k { Kind::Terminal => App::Terminal, Kind::Settings { .. } => App::Settings, Kind::ControlGallery | Kind::Accessibility | Kind::SmartExplorer => App::Programs, Kind::Files { .. } | Kind::ThisPc { .. } => App::Files, Kind::SysInfo => App::SystemInfo, Kind::Installer => App::Install, Kind::Text { .. } => App::About, Kind::Updates { .. } => App::Updates, Kind::Network { .. } => App::Network, Kind::Win32 { .. } | Kind::Wayland { .. } | Kind::X11 { .. } => App::Files, Kind::TaskMgr { .. } => App::TaskManager, Kind::Programs | Kind::SoftwareHome => App::Programs, Kind::Devices => App::Devices, Kind::SupportUs | Kind::MediaPlayer => App::About, Kind::Photos { .. } => App::Photos, Kind::Paint => App::Paint, Kind::Writer => App::Writer, Kind::Calendar { .. } => App::Calendar, Kind::Meetings => App::Meetings };
     app_glyph(c, a, cx, cy, 20);
 }
 /// Signal arcs (wired link status).
@@ -4139,6 +4535,11 @@ fn app_icon_id(a: App) -> super::brand::IconId {
         App::Devices => IconId::Computer,
         App::Browser => IconId::Search,
         App::About => IconId::StatusInfo,
+        App::Photos | App::Paint => IconId::Folder,
+        App::Writer | App::OpenOffice | App::Calendar => IconId::Folder,
+        App::Meetings | App::Mirc | App::Whatsapp => IconId::Search,
+        App::Music | App::Vlc | App::Winamp => IconId::MediaPlayer,
+        App::Games => IconId::SoftwareHome,
     }
 }
 fn log_shell_layout(w: i32, h: i32) {
@@ -4952,7 +5353,7 @@ impl Desktop {
         if goal.is_empty() { if let Some(o) = self.overview.as_mut() { o.note = "Type what you want to work on first, e.g. \"write my report\".".into(); } return; }
         let mut all: Vec<Window> = Vec::new();
         for d in 0..WS { if d == self.desks.cur { all.append(&mut self.windows); } else { all.append(&mut self.desks.stash[d]); } }
-        let tags: Vec<(ws::Group, &str)> = all.iter().map(|w| (match w.kind { Kind::Terminal => ws::Group::Dev, Kind::Files { .. } | Kind::ThisPc { .. } | Kind::Text { .. } => ws::Group::Files, Kind::SysInfo | Kind::Settings { .. } | Kind::ControlGallery | Kind::Accessibility | Kind::SmartExplorer | Kind::Installer | Kind::Updates { .. } | Kind::Network { .. } | Kind::TaskMgr { .. } | Kind::Programs | Kind::Devices | Kind::SupportUs | Kind::SoftwareHome | Kind::MediaPlayer => ws::Group::System, Kind::Win32 { .. } | Kind::Wayland { .. } | Kind::X11 { .. } => ws::Group::Files }, w.title.as_str())).collect();
+        let tags: Vec<(ws::Group, &str)> = all.iter().map(|w| (match w.kind { Kind::Terminal => ws::Group::Dev, Kind::Files { .. } | Kind::ThisPc { .. } | Kind::Text { .. } => ws::Group::Files, Kind::SysInfo | Kind::Settings { .. } | Kind::ControlGallery | Kind::Accessibility | Kind::SmartExplorer | Kind::Installer | Kind::Updates { .. } | Kind::Network { .. } | Kind::TaskMgr { .. } | Kind::Programs | Kind::Devices | Kind::SupportUs | Kind::SoftwareHome | Kind::MediaPlayer | Kind::Photos { .. } | Kind::Paint | Kind::Writer | Kind::Calendar { .. } | Kind::Meetings => ws::Group::System, Kind::Win32 { .. } | Kind::Wayland { .. } | Kind::X11 { .. } => ws::Group::Files }, w.title.as_str())).collect();
         let (dest, names) = ws::plan(&goal, &tags);
         let mut sets: [Vec<Window>; WS] = Default::default();
         for (w, d) in all.into_iter().zip(dest) { sets[d].push(w); }

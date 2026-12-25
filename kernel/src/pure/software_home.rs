@@ -165,8 +165,12 @@ impl SoftwareHomeStore {
         let mut store = Self::new();
         let defaults: &[(&str, &str, &str, StoreSource, u64, &str)] = &[
             ("vlc", "VLC Media Player", "3.0.21", StoreSource::LinuxRepo, 45_000, "Media"),
+            ("audacious", "Audacious (Winamp)", "4.2", StoreSource::LinuxRepo, 8_500, "Media"),
+            ("chromium", "Chromium Browser", "130.0", StoreSource::LinuxRepo, 105_000, "Internet"),
             ("firefox", "Mozilla Firefox", "128.0", StoreSource::LinuxRepo, 95_000, "Internet"),
             ("thunderbird", "Mozilla Thunderbird", "128.0", StoreSource::LinuxRepo, 88_000, "Internet"),
+            ("hexchat", "HexChat (mIRC)", "2.16.1", StoreSource::LinuxRepo, 6_400, "Internet"),
+            ("gnome-mines", "Mines (Game)", "40.1", StoreSource::LinuxRepo, 2_800, "Games"),
             ("openoffice", "Apache OpenOffice", "4.1.15", StoreSource::LinuxRepo, 165_000, "Office"),
             ("mc", "Midnight Commander", "4.8.31", StoreSource::LinuxRepo, 4_200, "Utilities"),
             ("gimp", "GIMP", "2.10.38", StoreSource::LinuxRepo, 120_000, "Graphics"),
@@ -453,7 +457,7 @@ mod tests {
     #[test]
     fn test_default_catalog_browse_install_and_launch() {
         let store = SoftwareHomeStore::with_default_catalog();
-        assert_eq!(store.browse(None, true, "").len(), 15);
+        assert_eq!(store.browse(None, true, "").len(), 19);
         assert_eq!(store.browse(None, true, "developer").len(), 7);
 
         let mut mgr = SoftwareManagerView::new();
