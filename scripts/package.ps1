@@ -7,6 +7,15 @@ $verFile = Join-Path $root 'VERSION'
 $version = if (Test-Path $verFile) { (Get-Content -LiteralPath $verFile -Raw).Trim() } else { (Select-String -Path (Join-Path $root 'kernel\Cargo.toml') -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value }
 if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$') {throw 'Invalid release version'}
 if ($env:HKOS_LINUX_TEST_ROOT) {throw 'Test-only root cannot be published'}
+$requiredDvdArchives = @('CHROMIUM.ZIP', 'OPENOFF.ZIP', 'GAMES.ZIP')
+$dvdDir = Join-Path $root 'dvd'
+$missingDvd = @($requiredDvdArchives | Where-Object { -not (Test-Path -LiteralPath (Join-Path $dvdDir $_)) })
+if ($missingDvd.Count -gt 0) {
+    $stageScript = Join-Path $root 'scripts\stage-preinstalled-apps.ps1'
+    if (Test-Path -LiteralPath $stageScript) { & $stageScript }
+    $missingDvd = @($requiredDvdArchives | Where-Object { -not (Test-Path -LiteralPath (Join-Path $dvdDir $_)) })
+    if ($missingDvd.Count -gt 0) { throw "Missing required DVD offline archives in ${dvdDir}: $($missingDvd -join ', ')" }
+}
 Build-Hkos 'release'
 $destination = Join-Path $root "dist\preview-$version"
 Publish-HkosPreview -Destination $destination -Prepare {
@@ -35,6 +44,9 @@ if (Test-Path -LiteralPath (Join-Path $root 'dvd')) {
 }
 & $script:Python (Join-Path $root 'scripts/offline-archive.py') $extras
 if ($LASTEXITCODE -ne 0) {throw 'Offline archive failed'}
+foreach ($req in @('TOOLS.ZIP', 'CHROMIUM.ZIP', 'OPENOFF.ZIP', 'GAMES.ZIP')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $extras $req))) { throw "Missing required offline archive in ISO staging: $req" }
+}
 & (Join-Path $root 'build-iso.ps1') -Profile release -NoBuild -Version $version -BiosImage $biosImg -DvdExtras $extras
 foreach ($item in $isoName,"$isoName.sha256") {
     Copy-Item -LiteralPath (Join-Path $root "build/$item") -Destination $stage
