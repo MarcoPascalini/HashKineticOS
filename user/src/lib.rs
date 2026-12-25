@@ -456,3 +456,22 @@ pub fn driver_full_inventory()->Result<String,String>{
     if n>=b.len(){return Err(String::from("inventory exceeds capacity"))}
     b.truncate(n); String::from_utf8(b).map_err(|_|String::from("invalid inventory"))
 }
+pub fn driver_activate(name: &str, hw_key: &str, instance_id: &str, version: u64, image: &[u8]) -> Result<(), i64> {
+    let args: [u64; 7] = [
+        name.as_ptr() as u64, name.len() as u64,
+        hw_key.as_ptr() as u64, hw_key.len() as u64,
+        instance_id.as_ptr() as u64, instance_id.len() as u64,
+        version,
+    ];
+    res(sc(107, &[0, args.as_ptr() as u64, image.as_ptr() as u64, image.len() as u64])).map(|_| ())
+}
+pub fn driver_deactivate(name: &str) -> Result<(), i64> {
+    res(sc(107, &[1, name.as_ptr() as u64, name.len() as u64])).map(|_| ())
+}
+pub fn driver_active_report() -> Result<String, String> {
+    let mut b = vec![0u8; 32768];
+    let n = res(sc(107, &[2, b.as_mut_ptr() as u64, b.len() as u64]))
+        .map_err(|_| String::from("external driver report unavailable"))? as usize;
+    b.truncate(n);
+    String::from_utf8(b).map_err(|_| String::from("invalid external driver report"))
+}

@@ -134,6 +134,7 @@ pub struct DriverState {
     pub revoked: Vec<[u8; 32]>,
     pub quarantined: Vec<(String, u64)>,
     pub trial: Vec<(String, u64, u8)>,
+    pub bindings: Vec<(String, String)>,
 }
 
 impl DriverState {
@@ -180,6 +181,16 @@ impl DriverState {
                 if !st.trial.iter().any(|(n, _, _)| n == name) {
                     st.trial.push((String::from(name), version, remaining));
                 }
+            } else if let Some(rest) = line.strip_prefix("bind ") {
+                let Some((name, hw)) = rest.split_once(' ') else {
+                    return Err("invalid bind entry");
+                };
+                if !pkg::valid(name) || hw.is_empty() || hw.len() > 64 || st.bindings.len() >= MAX_PINS {
+                    return Err("invalid bind entry");
+                }
+                if !st.bindings.iter().any(|(n, _)| n == name) {
+                    st.bindings.push((String::from(name), String::from(hw)));
+                }
             } else {
                 return Err("unknown driver state directive");
             }
@@ -202,7 +213,28 @@ impl DriverState {
         for (name, ver, rem) in &self.trial {
             out.push_str(&format!("trial {} {} {}\n", name, ver, rem));
         }
+        for (name, hw) in &self.bindings {
+            out.push_str(&format!("bind {} {}\n", name, hw));
+        }
         out.into_bytes()
+    }
+
+    pub fn set_binding(&mut self, name: &str, hw_key: &str) -> bool {
+        if !pkg::valid(name) || hw_key.is_empty() || hw_key.len() > 64 {
+            return false;
+        }
+        if let Some(entry) = self.bindings.iter_mut().find(|(n, _)| n == name) {
+            if entry.1 == hw_key {
+                return false;
+            }
+            entry.1 = String::from(hw_key);
+            return true;
+        }
+        if self.bindings.len() >= MAX_PINS {
+            return false;
+        }
+        self.bindings.push((String::from(name), String::from(hw_key)));
+        true
     }
 
     pub fn is_revoked(&self, hash: &[u8; 32]) -> bool {

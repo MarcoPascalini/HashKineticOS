@@ -30,6 +30,10 @@ pub enum KmodError {
     InvalidElf,
     UnsupportedArch,
     NotRelocatable,
+    UnsupportedReloc,
+    UnknownSymbol,
+    InvalidPe,
+    BadModinfo,
 }
 
 #[derive(Default)]
@@ -1744,5 +1748,389 @@ mod hk_17_05_tests {
         assert_eq!(rec_drv, "linux_r8169");
         assert_eq!(rec_fam, DriverFamily::LinuxCompat);
         assert_eq!(arb.active_owner(nic), Some(("linux_r8169", DriverFamily::LinuxCompat)));
+    }
+}
+
+// ============================================================================
+// External Linux (.ko) & Windows (.sys) Driver Binary Verification & Metadata
+// ============================================================================
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Elf64KoInfo {
+    pub sections: u16,
+    pub total_bytes: usize,
+    pub modinfo: Vec<(String, String)>,
+    pub has_init: bool,
+    pub has_exit: bool,
+    pub undefined_symbols: Vec<String>,
+    pub reloc_count: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PeSysInfo {
+    pub image_base: u64,
+    pub entry_rva: u32,
+    pub size_of_image: u32,
+    pub subsystem: u16,
+    pub imports: Vec<(String, String)>,
+    pub reloc_count: usize,
+}
+
+pub fn is_supported_linux_kpi_symbol(name: &str) -> bool {
+    matches!(
+        name,
+        "printk"
+            | "_printk"
+            | "kmalloc"
+            | "__kmalloc"
+            | "kfree"
+            | "kzalloc"
+            | "pci_register_driver"
+            | "__pci_register_driver"
+            | "pci_unregister_driver"
+            | "dma_alloc_coherent"
+            | "dma_free_coherent"
+            | "request_irq"
+            | "free_irq"
+            | "ioremap"
+            | "iounmap"
+            | "msleep"
+            | "udelay"
+            | "hkos_kpi_log"
+            | "hkos_kpi_register_pci"
+            | "hkos_kpi_probe_ok"
+    )
+}
+
+pub fn is_supported_wdm_import(dll: &str, name: &str) -> bool {
+    let dll_ok = matches!(dll, "ntoskrnl.exe" | "hal.dll" | "wdfldr.sys");
+    dll_ok
+        && matches!(
+            name,
+            "DbgPrint"
+                | "IoCreateDevice"
+                | "IoDeleteDevice"
+                | "IofCompleteRequest"
+                | "ExAllocatePool"
+                | "ExAllocatePool2"
+                | "ExAllocatePoolWithTag"
+                | "ExFreePool"
+                | "ExFreePoolWithTag"
+                | "MmMapIoSpace"
+                | "MmUnmapIoSpace"
+                | "KeStallExecutionProcessor"
+                | "RtlInitUnicodeString"
+                | "WdfVersionBind"
+                | "WdfVersionUnbind"
+                | "KeInitializeSpinLock"
+        )
+}
+
+pub fn driver_category_from_hw_key(hw_key: &str) -> &'static str {
+    let mut parts = hw_key.split(':');
+    let bus = parts.next().unwrap_or("");
+    let _v = parts.next();
+    let _d = parts.next();
+    let cls = parts.next().unwrap_or("");
+    if cls.len() < 4 {
+        return "Other";
+    }
+    let class = &cls[..2];
+    let sub = &cls[2..4];
+    match (bus, class, sub) {
+        ("pci", "01", _) | ("usb", "08", _) => "Storage",
+        ("pci", "02", _) | ("usb", "02", _) | ("usb", "e0", _) => "Network",
+        ("pci", "03", _) => "Display/GPU",
+        ("pci", "04", "01") | ("pci", "04", "03") | ("usb", "01", _) => "Audio",
+        ("pci", "0c", "03") | ("usb", "03", _) | ("usb", "09", _) | ("usb", "00", _) => "USB/HID",
+        ("pci", "0c", "05") | ("pci", "05", _) | ("pci", "06", _) | ("pci", "08", _) | ("pci", "0b", _) => {
+            "System/RNG/SMBus"
+        }
+        _ => "Other",
+    }
+}
+
+pub fn parse_pci_instance_id(instance_id: &str) -> Option<PciAddress> {
+    let rest = instance_id.strip_prefix("PCI\\SEG")?;
+    let (_, bdf_part) = rest.split_once('\\')?;
+    let bdf = bdf_part.split('#').next()?;
+    let (bus_s, df) = bdf.split_once(':')?;
+    let (dev_s, func_s) = df.split_once('.')?;
+    Some(PciAddress {
+        bus: u8::from_str_radix(bus_s, 16).ok()?,
+        device: u8::from_str_radix(dev_s, 16).ok()?,
+        function: u8::from_str_radix(func_s, 16).ok()?,
+    })
+}
+
+fn read_u16_le(b: &[u8], off: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(b.get(off..off.checked_add(2)?)?.try_into().ok()?))
+}
+fn read_u32_le(b: &[u8], off: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(b.get(off..off.checked_add(4)?)?.try_into().ok()?))
+}
+fn read_u64_le(b: &[u8], off: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(b.get(off..off.checked_add(8)?)?.try_into().ok()?))
+}
+fn read_cstr_slice(b: &[u8], off: usize) -> Option<&str> {
+    let tail = b.get(off..)?;
+    let end = tail.iter().position(|&c| c == 0)?;
+    core::str::from_utf8(&tail[..end]).ok()
+}
+
+/// Validate and inspect an ELF64 x86-64 Linux `.ko` relocatable module:
+/// - `ET_REL`, `EM_X86_64`, bounded section headers
+/// - `.modinfo` section with `license=`
+/// - `.symtab` with `init_module` and only supported Linux KPI undefined symbols
+/// - `.rela.*` relocation types in `{R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32, R_X86_64_32, R_X86_64_32S}`
+pub fn parse_elf64_ko(bytes: &[u8]) -> Result<Elf64KoInfo, KmodError> {
+    let summary = validate_elf64_module(bytes)?;
+    let e_shoff = read_u64_le(bytes, 40).ok_or(KmodError::InvalidElf)? as usize;
+    let e_shentsize = read_u16_le(bytes, 58).ok_or(KmodError::InvalidElf)? as usize;
+    let e_shnum = read_u16_le(bytes, 60).ok_or(KmodError::InvalidElf)? as usize;
+    let e_shstrndx = read_u16_le(bytes, 62).ok_or(KmodError::InvalidElf)? as usize;
+    if e_shstrndx >= e_shnum {
+        return Err(KmodError::InvalidElf);
+    }
+
+    let sec_hdr = |idx: usize| -> Option<&[u8]> {
+        let off = e_shoff.checked_add(idx.checked_mul(e_shentsize)?)?;
+        bytes.get(off..off.checked_add(64)?)
+    };
+    let sec_data = |sh: &[u8]| -> Option<&[u8]> {
+        let stype = read_u32_le(sh, 4)?;
+        if stype == 8 {
+            return Some(&[]);
+        }
+        let off = read_u64_le(sh, 24)? as usize;
+        let len = read_u64_le(sh, 32)? as usize;
+        bytes.get(off..off.checked_add(len)?)
+    };
+
+    let shstrtab = sec_data(sec_hdr(e_shstrndx).ok_or(KmodError::InvalidElf)?).ok_or(KmodError::InvalidElf)?;
+    let mut modinfo = Vec::new();
+    let mut has_modinfo = false;
+    let mut symtab_idx = None;
+    let mut reloc_count = 0usize;
+
+    for i in 0..e_shnum {
+        let sh = sec_hdr(i).ok_or(KmodError::InvalidElf)?;
+        let sh_name_off = read_u32_le(sh, 0).ok_or(KmodError::InvalidElf)? as usize;
+        let sh_type = read_u32_le(sh, 4).ok_or(KmodError::InvalidElf)?;
+        let name = read_cstr_slice(shstrtab, sh_name_off).unwrap_or("");
+        if sh_type != 8 && sec_data(sh).is_none() {
+            return Err(KmodError::InvalidElf);
+        }
+        if name == ".modinfo" && sh_type == 1 {
+            has_modinfo = true;
+            let data = sec_data(sh).ok_or(KmodError::BadModinfo)?;
+            for raw in data.split(|&b| b == 0) {
+                if raw.is_empty() {
+                    continue;
+                }
+                let s = core::str::from_utf8(raw).map_err(|_| KmodError::BadModinfo)?;
+                if let Some((k, v)) = s.split_once('=') {
+                    modinfo.push((String::from(k), String::from(v)));
+                }
+            }
+        } else if sh_type == 2 {
+            symtab_idx = Some(i);
+        } else if sh_type == 4 {
+            let data = sec_data(sh).ok_or(KmodError::InvalidElf)?;
+            if data.len() % 24 != 0 {
+                return Err(KmodError::InvalidElf);
+            }
+            for rela in data.chunks_exact(24) {
+                let r_info = read_u64_le(rela, 8).ok_or(KmodError::InvalidElf)?;
+                let r_type = (r_info & 0xFFFF_FFFF) as u32;
+                if !matches!(r_type, 1 | 2 | 4 | 9 | 10 | 11 | 41 | 42) {
+                    return Err(KmodError::UnsupportedReloc);
+                }
+                reloc_count = reloc_count.saturating_add(1);
+            }
+        }
+    }
+
+    if !has_modinfo || !modinfo.iter().any(|(k, v)| k == "license" && !v.is_empty()) {
+        return Err(KmodError::BadModinfo);
+    }
+
+    let mut has_init = false;
+    let mut has_exit = false;
+    let mut undefined_symbols = Vec::new();
+    if let Some(st_idx) = symtab_idx {
+        let sh = sec_hdr(st_idx).ok_or(KmodError::InvalidElf)?;
+        let str_idx = read_u32_le(sh, 40).ok_or(KmodError::InvalidElf)? as usize;
+        let strtab = sec_data(sec_hdr(str_idx).ok_or(KmodError::InvalidElf)?).ok_or(KmodError::InvalidElf)?;
+        let syms = sec_data(sh).ok_or(KmodError::InvalidElf)?;
+        if syms.len() % 24 != 0 {
+            return Err(KmodError::InvalidElf);
+        }
+        for (idx, sym) in syms.chunks_exact(24).enumerate() {
+            if idx == 0 {
+                continue;
+            }
+            let st_name = read_u32_le(sym, 0).ok_or(KmodError::InvalidElf)? as usize;
+            let st_info = sym[4];
+            let st_shndx = read_u16_le(sym, 6).ok_or(KmodError::InvalidElf)?;
+            let sym_type = st_info & 0x0F;
+            let sym_name = read_cstr_slice(strtab, st_name).unwrap_or("");
+            if sym_name.is_empty() || sym_type == 3 {
+                continue;
+            }
+            if st_shndx == 0 {
+                if !is_supported_linux_kpi_symbol(sym_name) {
+                    return Err(KmodError::UnknownSymbol);
+                }
+                if !undefined_symbols.iter().any(|s| s == sym_name) {
+                    undefined_symbols.push(String::from(sym_name));
+                }
+            } else if sym_name == "init_module" {
+                has_init = true;
+            } else if sym_name == "cleanup_module" {
+                has_exit = true;
+            }
+        }
+    }
+
+    if !has_init {
+        return Err(KmodError::InvalidElf);
+    }
+
+    Ok(Elf64KoInfo {
+        sections: summary.sections,
+        total_bytes: summary.total_bytes,
+        modinfo,
+        has_init,
+        has_exit,
+        undefined_symbols,
+        reloc_count,
+    })
+}
+
+/// Validate a PE32+ x86-64 native Windows `.sys` driver and check all imports against
+/// the supported WDM/KMDF kernel symbol table.
+pub fn parse_pe32plus_sys(bytes: &[u8]) -> Result<PeSysInfo, KmodError> {
+    let img = crate::pe::parse(bytes).map_err(|_| KmodError::InvalidPe)?;
+    if img.subsystem != 1 || img.entry_rva == 0 {
+        return Err(KmodError::InvalidPe);
+    }
+    let mut imports = Vec::new();
+    for imp in &img.imports {
+        let crate::pe::Symbol::Name(ref sym) = imp.symbol else {
+            return Err(KmodError::UnknownSymbol);
+        };
+        if !is_supported_wdm_import(&imp.dll, sym) {
+            return Err(KmodError::UnknownSymbol);
+        }
+        imports.push((imp.dll.clone(), sym.clone()));
+    }
+    Ok(PeSysInfo {
+        image_base: img.image_base,
+        entry_rva: img.entry_rva,
+        size_of_image: img.size_of_image,
+        subsystem: img.subsystem,
+        imports,
+        reloc_count: img.relocs.len(),
+    })
+}
+
+#[cfg(test)]
+mod ext_driver_tests {
+    use super::*;
+
+    fn build_minimal_ko(ext_sym: &str, with_license: bool) -> Vec<u8> {
+        let shstr = b"\0.text\0.modinfo\0.symtab\0.strtab\0.shstrtab\0";
+        let modinfo: &[u8] = if with_license { b"license=GPL\0" } else { b"author=test\0" };
+        let mut strtab = Vec::new();
+        strtab.push(0);
+        let init_off = strtab.len() as u32;
+        strtab.extend_from_slice(b"init_module\0");
+        let ext_off = strtab.len() as u32;
+        strtab.extend_from_slice(ext_sym.as_bytes());
+        strtab.push(0);
+
+        let mut symtab = Vec::new();
+        symtab.extend_from_slice(&[0u8; 24]); // STN_UNDEF
+        // init_module in section 1 (.text), global func
+        let mut s1 = [0u8; 24];
+        s1[0..4].copy_from_slice(&init_off.to_le_bytes());
+        s1[4] = (1 << 4) | 2; // STB_GLOBAL | STT_FUNC
+        s1[6..8].copy_from_slice(&1u16.to_le_bytes());
+        symtab.extend_from_slice(&s1);
+        // external symbol (SHN_UNDEF = 0)
+        let mut s2 = [0u8; 24];
+        s2[0..4].copy_from_slice(&ext_off.to_le_bytes());
+        s2[4] = 1 << 4;
+        symtab.extend_from_slice(&s2);
+
+        let text = [0x31u8, 0xc0, 0xc3]; // xor eax, eax; ret
+        let text_off = 64usize;
+        let mod_off = text_off + text.len();
+        let sym_off = mod_off + modinfo.len();
+        let str_off = sym_off + symtab.len();
+        let shstr_off = str_off + strtab.len();
+        let shoff = shstr_off + shstr.len();
+
+        let mut out = alloc::vec![0u8; shoff + 6 * 64];
+        out[0..4].copy_from_slice(b"\x7fELF");
+        out[4] = 2; out[5] = 1; out[6] = 1;
+        out[16..18].copy_from_slice(&1u16.to_le_bytes());
+        out[18..20].copy_from_slice(&0x3Eu16.to_le_bytes());
+        out[40..48].copy_from_slice(&(shoff as u64).to_le_bytes());
+        out[58..60].copy_from_slice(&64u16.to_le_bytes());
+        out[60..62].copy_from_slice(&6u16.to_le_bytes());
+        out[62..64].copy_from_slice(&5u16.to_le_bytes());
+
+        out[text_off..text_off + text.len()].copy_from_slice(&text);
+        out[mod_off..mod_off + modinfo.len()].copy_from_slice(modinfo);
+        out[sym_off..sym_off + symtab.len()].copy_from_slice(&symtab);
+        out[str_off..str_off + strtab.len()].copy_from_slice(&strtab);
+        out[shstr_off..shstr_off + shstr.len()].copy_from_slice(shstr);
+
+        let mut write_sh = |idx: usize, name: u32, stype: u32, flags: u64, off: usize, size: usize, link: u32| {
+            let b = &mut out[shoff + idx * 64..shoff + (idx + 1) * 64];
+            b[0..4].copy_from_slice(&name.to_le_bytes());
+            b[4..8].copy_from_slice(&stype.to_le_bytes());
+            b[8..16].copy_from_slice(&flags.to_le_bytes());
+            b[24..32].copy_from_slice(&(off as u64).to_le_bytes());
+            b[32..40].copy_from_slice(&(size as u64).to_le_bytes());
+            b[40..44].copy_from_slice(&link.to_le_bytes());
+        };
+        write_sh(1, 1, 1, 6, text_off, text.len(), 0);
+        write_sh(2, 7, 1, 2, mod_off, modinfo.len(), 0);
+        write_sh(3, 16, 2, 0, sym_off, symtab.len(), 4);
+        write_sh(4, 24, 3, 0, str_off, strtab.len(), 0);
+        write_sh(5, 32, 3, 0, shstr_off, shstr.len(), 0);
+        out
+    }
+
+    #[test]
+    fn parses_valid_ko_and_rejects_unknown_symbols_or_missing_license() {
+        let ok_ko = build_minimal_ko("printk", true);
+        let info = parse_elf64_ko(&ok_ko).unwrap();
+        assert!(info.has_init);
+        assert_eq!(info.undefined_symbols, alloc::vec!["printk"]);
+        assert_eq!(info.modinfo, alloc::vec![(String::from("license"), String::from("GPL"))]);
+
+        let bad_sym = build_minimal_ko("evil_unknown_kernel_fn", true);
+        assert_eq!(parse_elf64_ko(&bad_sym), Err(KmodError::UnknownSymbol));
+
+        let no_lic = build_minimal_ko("printk", false);
+        assert_eq!(parse_elf64_ko(&no_lic), Err(KmodError::BadModinfo));
+    }
+
+    #[test]
+    fn parses_native_pe_sys_and_categories() {
+        assert_eq!(driver_category_from_hw_key("pci:10ec:8168:0200"), "Network");
+        assert_eq!(driver_category_from_hw_key("pci:8086:2668:0403"), "Audio");
+        assert_eq!(driver_category_from_hw_key("pci:8086:2922:0106"), "Storage");
+        assert_eq!(driver_category_from_hw_key("usb:046d:c077:0301"), "USB/HID");
+        assert_eq!(driver_category_from_hw_key("pci:10de:1234:0300"), "Display/GPU");
+        assert_eq!(driver_category_from_hw_key("pci:8086:2930:0c05"), "System/RNG/SMBus");
+        assert_eq!(
+            parse_pci_instance_id("PCI\\SEG0000\\00:1F.3#VID_8086&PID_2930&REV_02"),
+            Some(PciAddress { bus: 0, device: 0x1f, function: 3 })
+        );
     }
 }

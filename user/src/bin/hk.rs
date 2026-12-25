@@ -871,10 +871,30 @@ fn resolve_driver_repo(explicit: Option<&str>, cfg: &hkos_rt::driver_state::Driv
     if let Some(ref b) = cfg.repository { return Ok(Some(b.clone())); }
     driver_media()
 }
+fn driver_active_set() -> Vec<String> {
+    driver_active_report()
+        .map(|s| {
+            s.lines()
+                .filter_map(|l| {
+                    let mut cols = l.split('\t');
+                    let name = cols.next()?;
+                    let _fam = cols.next()?;
+                    let _hw = cols.next()?;
+                    let _iid = cols.next()?;
+                    let _cat = cols.next()?;
+                    let _ver = cols.next()?;
+                    let active = cols.next()?;
+                    if active == "true" { Some(String::from(name)) } else { None }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
 fn driver_list() -> Result<(), String> {
     use hkos_rt::driver_pkg as pkg;
     let key = pkg::key(option_env!("HKOS_DRIVER_PUBLIC_KEY").ok_or("No driver signing key provisioned in this build")?)?;
     let cfg = load_driver_config().unwrap_or_default();
+    let active_set = driver_active_set();
     let Ok(listing) = readdir(STATE) else { println!("No staged drivers."); return Ok(()); };
     let mut names: Vec<String> = listing.lines().filter_map(|l| l.split_once('\t').map(|x| x.0))
         .filter_map(|f| f.strip_prefix("driver-").and_then(|s| s.strip_suffix(".hds")).map(String::from))
@@ -887,8 +907,9 @@ fn driver_list() -> Result<(), String> {
             if let Ok(st) = pkg::Store::parse(&b, &name, &key) {
                 if let Ok(sel) = pkg::verify(st.selected(), &key) {
                     let pinned = cfg.pinned_version(&name).is_some();
-                    println!("HKOS_DRIVER_STAGED {} version={} bytes={} rollback={} pinned={} fallback={} active=no",
-                        name, sel.version, sel.image.len(), st.rolled, pinned, !st.previous.is_empty());
+                    let is_active = if active_set.iter().any(|a| a == &name) { "yes" } else { "no" };
+                    println!("HKOS_DRIVER_STAGED {} version={} bytes={} rollback={} pinned={} fallback={} active={}",
+                        name, sel.version, sel.image.len(), st.rolled, pinned, !st.previous.is_empty(), is_active);
                 }
             }
         }
@@ -931,13 +952,15 @@ fn driver_ui_status() -> Result<(), String> {
         .filter_map(|f| f.strip_prefix("driver-").and_then(|s| s.strip_suffix(".hds")).map(String::from))
         .collect();
     names.sort();
+    let active_set = driver_active_set();
     for name in names {
         let path = format!("{}/driver-{}.hds", STATE, name);
         if let Ok(b) = read_bounded(&path, 2 * pkg::LIMIT + 9) {
             if let Ok(store) = pkg::Store::parse(&b, &name, &key) {
                 if let Ok(sel) = pkg::verify(store.selected(), &key) {
                     let pinned = cfg.pinned_version(&name).is_some();
-                    println!("Staged: {} {} {} {} {} {}", name, sel.version, sel.image.len(), store.rolled, pinned, !store.previous.is_empty());
+                    let is_active = active_set.iter().any(|a| a == &name);
+                    println!("Staged: {} {} {} {} {} {} {}", name, sel.version, sel.image.len(), store.rolled, pinned, !store.previous.is_empty(), is_active);
                 }
             }
         }
@@ -991,20 +1014,43 @@ fn driver_boot_check() -> Result<(), String> {
     let key = pkg::key(kstr)?;
     let mut st = load_driver_state()?;
     let expired = st.tick_trials();
-    if expired.is_empty() { return Ok(()); }
-    for (name, ver) in expired {
-        st.quarantine(&name, ver);
+    if !expired.is_empty() {
+        for (name, ver) in expired {
+            st.quarantine(&name, ver);
+            let path = format!("{}/driver-{}.hds", STATE, name);
+            if let Ok(b) = read_bounded(&path, 2 * pkg::LIMIT + 9) {
+                if let Ok(mut store) = pkg::Store::parse(&b, &name, &key) {
+                    if store.rollback().is_ok() {
+                        let _ = atomic_write(&path, &store.encode());
+                    }
+                }
+            }
+            log(&format!("HKOS_DRIVER_QUARANTINED {} version={} reason=boot-loop", name, ver));
+        }
+        save_driver_state(&st)?;
+    }
+    let inv = driver_inventory().unwrap_or_default();
+    let active_set = driver_active_set();
+    for (name, hw_key) in &st.bindings {
+        if active_set.iter().any(|a| a == name) {
+            continue;
+        }
+        let Some(row) = inv.lines().find(|r| r.split_once(' ').is_some_and(|(h, _)| h == hw_key)) else {
+            continue;
+        };
+        let inst_id = row.split_once(' ').and_then(|(_, rest)| rest.rsplit_once(' ').map(|x| x.0)).unwrap_or("");
         let path = format!("{}/driver-{}.hds", STATE, name);
         if let Ok(b) = read_bounded(&path, 2 * pkg::LIMIT + 9) {
-            if let Ok(mut store) = pkg::Store::parse(&b, &name, &key) {
-                if store.rollback().is_ok() {
-                    let _ = atomic_write(&path, &store.encode());
+            if let Ok(store) = pkg::Store::parse(&b, name, &key) {
+                if let Ok(sel) = pkg::verify(store.selected(), &key) {
+                    if !st.is_quarantined(name, sel.version) {
+                        let _ = driver_activate(name, hw_key, inst_id, sel.version, sel.image);
+                    }
                 }
             }
         }
-        log(&format!("HKOS_DRIVER_QUARANTINED {} version={} reason=boot-loop", name, ver));
     }
-    save_driver_state(&st)
+    Ok(())
 }
 fn driver_confirm(name: Option<&str>) -> Result<(), String> {
     let mut st = load_driver_state()?;
@@ -1022,25 +1068,51 @@ fn driver(args:&[&str])->Result<(),String>{
  let [action,arg]=args else{return Err("hk driver missing | inventory | list | auto [directory|https://...] | install <path|https://...> | status <name> | rollback <name> | pin <name> | unpin <name> | config ...".into())};
  match *action{
   "install"=>{
-   write_driver_progress("downloading","manual",arg,arg,0);
+   let fname = arg.rsplit('/').next().unwrap_or(arg);
+   write_driver_progress("downloading","manual",fname,fname,0);
    let incoming=if arg.starts_with("https://"){fetch(arg,pkg::LIMIT)}else if arg.starts_with('/') {read_bounded(arg,pkg::LIMIT).map_err(|e|format!("read driver: {}",errname(e)))}else{Err("use an absolute local path or HTTPS URL".into())};
-   let incoming=match incoming{Ok(b)=>b,Err(e)=>{write_driver_progress("error","manual",arg,arg,0);return Err(e);}};
-   let pkg_info=match pkg::verify(&incoming,&key){Ok(p)=>p,Err(e)=>{write_driver_progress("error","manual",arg,arg,0);return Err(e.into());}};
-   write_driver_progress("verifying","manual",pkg_info.name,arg,60);
+   let incoming=match incoming{Ok(b)=>b,Err(e)=>{write_driver_progress("error","manual",fname,fname,0);return Err(e);}};
+   write_driver_progress("downloading","manual",fname,fname,35);
+   let pkg_info=match pkg::verify(&incoming,&key){Ok(p)=>p,Err(e)=>{write_driver_progress("error","manual",fname,fname,0);return Err(e.into());}};
+   write_driver_progress("verifying","manual",pkg_info.name,fname,65);
    let state=load_driver_state()?;
-   if state.is_revoked(&sha256(&incoming)){write_driver_progress("error","manual",pkg_info.name,arg,0);return Err("driver package is revoked".into());}
-   if state.is_quarantined(pkg_info.name,pkg_info.version){write_driver_progress("error","manual",pkg_info.name,arg,0);return Err("driver version is quarantined; run 'hk driver unquarantine <name>' to clear".into());}
+   if state.is_revoked(&sha256(&incoming)){write_driver_progress("error","manual",pkg_info.name,fname,0);return Err("driver package is revoked".into());}
+   if state.is_quarantined(pkg_info.name,pkg_info.version){write_driver_progress("error","manual",pkg_info.name,fname,0);return Err("driver version is quarantined; run 'hk driver unquarantine <name>' to clear".into());}
    let cfg=load_driver_config()?;
    if let Some(pv)=cfg.pinned_version(pkg_info.name){
-    if pv!=pkg_info.version{write_driver_progress("error","manual",pkg_info.name,arg,0);return Err("driver is pinned by administrator; run 'hk driver unpin <name>' first".into());}
+    if pv!=pkg_info.version{write_driver_progress("error","manual",pkg_info.name,fname,0);return Err("driver is pinned by administrator; run 'hk driver unpin <name>' first".into());}
    }
-   write_driver_progress("installing","manual",pkg_info.name,arg,85);
+   write_driver_progress("installing","manual",pkg_info.name,fname,85);
    let res=locked(|| publish_driver("install",pkg_info.name,&incoming,&key,false));
    match &res{
-    Ok(())=>write_driver_progress("done","manual",pkg_info.name,arg,100),
-    Err(_)=>write_driver_progress("error","manual",pkg_info.name,arg,0),
+    Ok(())=>write_driver_progress("done","manual",pkg_info.name,fname,100),
+    Err(_)=>write_driver_progress("error","manual",pkg_info.name,fname,0),
    }
    res
+  }
+  "activate" if pkg::valid(arg)=>{
+   let path=format!("{}/driver-{}.hds",STATE,arg);
+   let b=read_bounded(&path,2*pkg::LIMIT+9).map_err(|_|"driver not installed")?;
+   let st=pkg::Store::parse(&b,arg,&key)?;
+   let sel=pkg::verify(st.selected(),&key)?;
+   let drv_state=load_driver_state()?;
+   if drv_state.is_quarantined(arg,sel.version){return Err("driver version is quarantined".into());}
+   let inv=driver_inventory().unwrap_or_default();
+   let (hw_key,inst_id)=inv.lines().next().and_then(|r|r.split_once(' '))
+    .map(|(h,rest)|(h,rest.rsplit_once(' ').map(|x|x.0).unwrap_or("")))
+    .unwrap_or(("pci:0000:0000:0000",""));
+   match driver_activate(arg,hw_key,inst_id,sel.version,sel.image) {
+    Ok(())=>{println!("HKOS_DRIVER_ACTIVATED {} version={} active=yes",arg,sel.version);Ok(())}
+    Err(e)=>{
+     let mut drv_st=load_driver_state()?;
+     drv_st.quarantine(arg,sel.version);
+     let mut store=st;
+     let rb=store.rollback().is_ok();
+     let _=locked(||{if rb{atomic_write(&path,&store.encode())?;} save_driver_state(&drv_st)});
+     println!("HKOS_DRIVER_QUARANTINED {} version={} rolled_back={}",arg,sel.version,rb);
+     Err(format!("driver activation failed (errno {})",e))
+    }
+   }
   }
   "rollback"|"status" if pkg::valid(arg)=>locked(|| publish_driver(action,arg,&[],&key,false)),
   "pin" if pkg::valid(arg)=>{
@@ -1109,7 +1181,9 @@ fn publish_driver(action:&str,name:&str,incoming:&[u8],key:&[u8;32],quiet:bool)-
    let _=save_driver_state(&drv_st);
   }
  }
- if !quiet {println!("HKOS_DRIVER_STAGED {} version={} bytes={} rollback={} active=no",name,selected.version,selected.image.len(),store.rolled);}
+ let active_set = driver_active_set();
+ let is_active = if active_set.iter().any(|a| a == name) { "yes" } else { "no" };
+ if !quiet {println!("HKOS_DRIVER_STAGED {} version={} bytes={} rollback={} active={}",name,selected.version,selected.image.len(),store.rolled,is_active);}
  Ok(())
 }
 const DRIVER_PROGRESS: &str = "/var/lib/hk/driver-progress";
@@ -1198,16 +1272,24 @@ fn auto_scan(base:&str,inventory:&str,quiet:bool)->Result<(),String>{
    let outcome=(||->Result<(),String>{
      match stat(&path){
       Ok(_)=>{let b=read_bounded(&path,2*pkg::LIMIT+9).map_err(|_|"driver store unreadable")?;
-       pkg::Store::parse(&b,entry.name,&key)?;
+       let store = pkg::Store::parse(&b,entry.name,&key)?;
+       let sel = pkg::verify(store.selected(),&key)?;
+       if !drv_state.is_quarantined(entry.name, sel.version) && !driver_active_set().iter().any(|a| a == entry.name) {
+        let act = driver_activate(entry.name, id, inst_id, sel.version, sel.image).is_ok();
+        if act {
+         let msg = format!("HKOS_DRIVER_AUTO {} {} staged active=yes", id, entry.name);
+         if quiet{log(&msg)}else{println!("{}",msg)}
+        }
+       }
        if !quiet{println!("{} already staged, preserving selection",entry.name);}
        return Ok(())},
       Err(-2)=>{},Err(e)=>return Err(format!("store lookup {}",errname(e)))
      }
-     write_driver_progress("downloading", id, entry.name, entry.file, 25);
-     let mut last_pct = 25u8;
+     write_driver_progress("downloading", id, entry.name, entry.file, 0);
+     let mut last_pct = 0u8;
      let data=repo_get_with_progress(base,entry.file,pkg::LIMIT,|done,total|{
       if let Some(tot) = total.filter(|&t| t > 0) {
-       let p = 25 + ((done.min(tot) * 35) / tot) as u8;
+       let p = ((done.min(tot) * 55) / tot) as u8;
        if p > last_pct {
         last_pct = p;
         write_driver_progress("downloading", id, entry.name, entry.file, p);
@@ -1225,12 +1307,17 @@ fn auto_scan(base:&str,inventory:&str,quiet:bool)->Result<(),String>{
        if !driver_inventory()?.lines().any(|v|v==row){return Err("device changed".into())}
        publish_driver("install",entry.name,&data,&key,quiet)
      })?;
+     let activated = driver_activate(entry.name, id, inst_id, pkg_info.version, pkg_info.image).is_ok();
+     if activated && drv_state.set_binding(entry.name, id) {
+      let _ = locked(|| save_driver_state(&drv_state));
+     }
      write_driver_progress("done", id, entry.name, entry.file, 100);
-     let message=format!("HKOS_DRIVER_AUTO {} {} staged active=no",id,entry.name);
+     let message=format!("HKOS_DRIVER_AUTO {} {} staged active={}",id,entry.name,if activated{"yes"}else{"no"});
      if quiet{log(&message)}else{println!("{}",message)}
      Ok(())
    })();
    if let Err(e)=outcome{
+     write_driver_progress("error", id, entry.name, entry.file, 0);
      failed=true;
      let message=format!("driver {}: {}",id,e);
      if quiet{log(&message)}else{println!("{}",message)}
