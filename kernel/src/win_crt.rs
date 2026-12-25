@@ -537,6 +537,7 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "log" | "log10" | "log10f" | "log2" | "log2f" | "logf" | "modf" | "modff" => Ok(0),
         "pow" | "powf" | "sin" | "sinf" | "sinh" | "sinhf" | "sqrt" | "sqrtf" => Ok(0),
         "tan" | "tanf" | "tanh" | "tanhf" | "trunc" | "truncf" => Ok(0),
+        "__initenv" | "__mb_cur_max" | "_access" | "_acmdln" | "_commit" | "_filbuf" | "_findclose" | "_flsbuf" | "_fmode" | "_fstat64" | "_getcwd" | "_getpid" | "_gmtime64" | "_localtime64" | "_lock" | "_lseeki64" | "_mktime64" | "_open" | "_open_osfhandle" | "_pipe" | "_putenv" | "_snwprintf" | "_stat64" | "_sys_errlist" | "_sys_nerr" | "_unlock" | "_vsnwprintf" | "_wfindfirst64" | "_wfindnext64" | "_wfullpath" | "_wgetcwd" | "_wmkdir" | "_wopen" | "_wstat64" | "atof" | "bsearch" | "clearerr" | "div" | "ferror" | "freopen" | "iswctype" | "raise" | "strcoll" | "strftime" | "strpbrk" | "strspn" | "strxfrm" | "wcschr" | "wcscoll" | "wcsrchr" | "wcstombs" | "wcsxfrm" => Ok(0),
         _ => Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }

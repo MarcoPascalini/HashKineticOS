@@ -1,7 +1,17 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-25 (kernel 0.1.0, version 0.1.56). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-25 (kernel 0.1.0, version 0.1.57). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Release v0.1.57: General Win64 System Exports + Deferred Binding (`1524` Exports) (0.1.57)
+
+- `kernel/src/windows.rs`, `kernel/src/win_user.rs`, `kernel/src/win_crt.rs`, `kernel/src/windows_exports.rs`:
+  - Added 73+ Win64 dispatch arms (`ADVAPI32` `Crypt*`, `KERNEL32`, `WININET`, `USER32`, `WS2_32`, `MSVCRT`) and regenerated `windows_exports.rs` via `tools/gen-win-exports.py` (`1524 exports`, `exports up to date`).
+  - Enabled general deferred binding (`HKOS_WIN_IMPORT_DEFERRED`) for unimplemented imports from known Windows system DLLs in `load_library_inner`.
+- **Verified checks:**
+  - `python tools/gen-win-exports.py --check`: **exports up to date** (`1524 exports`)
+  - `.\scripts\build.ps1 -Profile release`: **PASS**
+  - `.\scripts\test-preinstalled-apps-live.ps1 -Profile release -NoBuild`: **PASS** (exit 0)
 
 ## Release v0.1.56: All 6 Native Daily Apps Verified 6/6 in QEMU UI + Win64 VLC Exports (0.1.56)
 

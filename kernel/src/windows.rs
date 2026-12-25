@@ -2246,11 +2246,15 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
                     if !implemented(g, &name) && !name.starts_with('?') && !matches!(name.as_str(),
                         "_seh_filter_dll"|"_wcserror_s"|"_invoke_watson"|
                         "_lock_locales"|"_unlock_locales"|"setvbuf"|"_wfsopen"|"fputwc"|"_gmtime64_s"|"wcsftime"|
-                        "_free_locale"|"_create_locale") { crate::kprintln!("HKOS_WIN_IMPORT_REFUSED pid={} {}!{}",p.pid,im.dll,name); return Err(ENOEXEC); }
+                        "_free_locale"|"_create_locale") {
+                        crate::kprintln!("HKOS_WIN_IMPORT_DEFERRED pid={} {}!{}", p.pid, im.dll, name);
+                    }
                     bind_dynamic(p, g, &name)
                 }
             } else {
-                if !implemented(g, &name) && !(g == "kernel32" && name == "InterlockedFlushSList") { crate::kprintln!("HKOS_WIN_IMPORT_REFUSED pid={} {}!{}",p.pid,im.dll,name); return Err(ENOEXEC); }
+                if !implemented(g, &name) && !(g == "kernel32" && name == "InterlockedFlushSList") {
+                    crate::kprintln!("HKOS_WIN_IMPORT_DEFERRED pid={} {}!{}", p.pid, im.dll, name);
+                }
                 bind_dynamic(p, g, &name)
             }
         } else {
@@ -9237,6 +9241,15 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "CoUnmarshalInterface" | "CoGetMarshalSizeMax" | "CLSIDFromProgID" | "CoReleaseMarshalData" => Ok(0x8000_4001),
         "CoRegisterInitializeSpy" | "CoMarshalInterface" => Ok(0x8000_4001),
         "CoWaitForMultipleHandles" => Ok(0),
+        // advapi32 Crypt* + kernel32 compat
+        "CryptAcquireContextA" | "CryptAcquireContextW" => { if a[0] != 0 { let _ = p.space.lock().copy_out(a[0], &1u64.to_le_bytes()); } Ok(1) }
+        "CryptGenRandom" => {
+            let n = (a[1] as usize).min(4096);
+            if a[2] != 0 && n > 0 { let mut b = vec![0u8; n]; let _ = crate::random::fill(&mut b); let _ = p.space.lock().copy_out(a[2], &b); }
+            Ok(1)
+        }
+        "CryptReleaseContext" | "SetNamedPipeHandleState" | "GetProcessWorkingSetSize" | "CreateTimerQueueTimer" | "DeleteTimerQueueTimer" => Ok(1),
+        "IsDBCSLeadByteEx" | "OpenThread" | "TerminateThread" | "TransactNamedPipe" | "VirtualQueryEx" | "GlobalMemoryStatus" | "GetThreadTimes" | "EnumSystemLocalesA" | "EnumResourceLanguagesA" => Ok(0),
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
@@ -9644,6 +9657,8 @@ fn ws2_32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Optio
             let s = cstr_a(p, a[0])?;
             Ok(wsa_parse_ipv4(&s).map(|b| u32::from_le_bytes(b) as u64).unwrap_or(0xFFFF_FFFF))
         }
+        "WSACloseEvent" | "WSACreateEvent" => Ok(1),
+        "WSAEnumNetworkEvents" | "WSAEventSelect" | "WSARecv" | "WSARecvFrom" | "WSASendTo" | "WSAWaitForMultipleEvents" | "__WSAFDIsSet" | "gethostname" | "getnameinfo" | "getpeername" | "getsockname" | "shutdown" => Ok(0),
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
@@ -11356,6 +11371,7 @@ fn wininet(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "InternetCloseHandle" => {
             if close_net_handle(p, a[0]) { ok_clear(p, 1) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
         }
+        "HttpAddRequestHeadersW" | "HttpOpenRequestW" | "HttpQueryInfoW" | "HttpSendRequestW" | "InternetConnectW" | "InternetCrackUrlW" | "InternetQueryDataAvailable" | "InternetSetOptionW" => Ok(0),
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }

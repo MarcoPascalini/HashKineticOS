@@ -1336,6 +1336,7 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "CheckMenuRadioItem" => Ok(1),
         "WindowFromPoint" | "ChildWindowFromPointEx" => Ok(0),
         "LoadBitmapW" | "LoadBitmapA" => Ok(with(p, |s| s.gui.bitmap(16, 16, Vec::new()))),
+        "GetCaretPos" | "GetClipboardOwner" | "GetClipboardViewer" | "GetInputState" | "GetMessagePos" | "GetOpenClipboardWindow" | "GetProcessWindowStation" => Ok(0),
         _ => Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
