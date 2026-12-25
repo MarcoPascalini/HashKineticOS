@@ -46,6 +46,7 @@ pub mod linux {
     pub fn spawn32(_: &str,_:&[u8],_:&[u8],_:u64)->Result<u64,i64>{Err(crate::syscall::ENOEXEC)}
     pub fn thread_cleanup(p:&crate::process::Process,_:u64){assert!(p.linux.lock().is_none());}
     pub fn spawn(_:&str,_:&[u8],_:hkos_kernel::linux_abi::Image,_:&[u8],_:u64)->Result<u64,i64>{Err(crate::syscall::ENOEXEC)}
+    pub fn spawn_node(_:&str,_:&alloc::sync::Arc<crate::fs::Node>,_:hkos_kernel::linux_abi::Image,_:&[u8],_:u64)->Result<u64,i64>{Err(crate::syscall::ENOEXEC)}
     pub fn resolve(_:Option<&crate::process::Process>,p:&str,_:bool)->Result<alloc::string::String,i64>{Ok(p.into())}
 }
 pub mod linux_net { pub struct Socket; }

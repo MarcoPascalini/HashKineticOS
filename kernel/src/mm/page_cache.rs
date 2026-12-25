@@ -7,7 +7,7 @@ use hkos_kernel::memory::{PageCache, PAGE_SIZE};
 static FILES: SpinLock<BTreeMap<u64, Arc<Node>>> = SpinLock::new(BTreeMap::new());
 static CACHE: SpinLock<Option<PageCache>> = SpinLock::new(None);
 
-pub fn init(total_pages: u64) { *CACHE.lock() = Some(PageCache::new((total_pages / 8).clamp(32, 32768) as usize)); }
+pub fn init(total_pages: u64) { *CACHE.lock() = Some(PageCache::new((total_pages / 4).clamp(64, 131072) as usize)); }
 pub fn register(node: &Arc<Node>) -> u64 {
     let id = Arc::as_ptr(node) as u64; FILES.lock().insert(id, node.clone()); id
 }
@@ -22,8 +22,8 @@ fn read_node(id: u64, page: u64) -> Option<Vec<u8>> {
     let data = data.lock(); let start = page.checked_mul(PAGE_SIZE as u64)? as usize;
     if start >= data.bytes.len() { return None; }
     let mut out = vec![0u8; PAGE_SIZE]; let n = (data.bytes.len() - start).min(PAGE_SIZE);
-    let slice = data.bytes.read_range(start, start + n);
-    out[..n].copy_from_slice(&slice); Some(out)
+    let _ = data.bytes.read_into(start, &mut out[..n]);
+    Some(out)
 }
 pub fn read(id: u64, page: u64) -> Option<Vec<u8>> {
     CACHE.lock().as_mut()?.get(id, page, &mut |p| read_node(id, p)).map(|d| d.to_vec())

@@ -198,3 +198,40 @@ pub fn set_mode(w:usize,h:usize)->bool {
     }
     g.width=w;g.height=h;g.force_upload=true;true
 }
+
+pub fn present_rects(c: &crate::ui::fb::Canvas, rects: &[(i32, i32, i32, i32)]) -> bool {
+    if rects.is_empty() { return true; }
+    let mut lock = GPU.lock();
+    let Some(g) = lock.as_mut() else { return false; };
+    if g.queue_failed { return false; }
+    let (cw, ch) = (c.w.min(g.width) as i32, c.h.min(g.height) as i32);
+    if g.force_upload {
+        let Some((x, y, w, h)) = hkos_kernel::damage::clip((0, 0, g.width as i32, g.height as i32), cw, ch) else { return true; };
+        if g.upload(c, x as usize, y as usize, w as usize, h as usize) { return true; }
+    } else {
+        let mut ok = true;
+        for &r in rects {
+            if let Some((x, y, w, h)) = hkos_kernel::damage::clip(r, cw, ch) {
+                if !g.upload(c, x as usize, y as usize, w as usize, h as usize) { ok = false; break; }
+            }
+        }
+        if ok { return true; }
+    }
+    let timed_out = g.queue_failed;
+    w8(g.common + 20, 0x80);
+    *lock = None;
+    drop(lock);
+    release_gpu();
+    {
+        let mut s = STATS.lock();
+        s.failures = s.failures.saturating_add(1);
+        s.device_losses = s.device_losses.saturating_add(1);
+    }
+    let reason = if timed_out {
+        hkos_kernel::dx_compat::FallbackReason::QueueTimeout
+    } else {
+        hkos_kernel::dx_compat::FallbackReason::PresentFailed
+    };
+    super::display::report_device_loss_with_reason(reason);
+    false
+}

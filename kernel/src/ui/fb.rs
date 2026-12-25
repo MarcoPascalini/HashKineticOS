@@ -81,7 +81,12 @@ impl Canvas {
         let top = r[0].max(r[1]); let bot = r[2].max(r[3]);
         if h > top + bot { self.tint(x, y + top, w, h - top - bot, c, a); }
         for py in (y..y + top).chain((y + h - bot).max(y + top)..y + h) {
-            for px in x..x + w { let cov = Self::rr_cov(px, py, x, y, w, h, r); if cov > 0 { self.blend(px, py, c, a * cov / 256); } }
+            let (lr, rr) = if py < y + top { (r[0], r[1]) } else { (r[2], r[3]) };
+            let mid_x0 = x + lr;
+            let mid_x1 = (x + w - rr).max(mid_x0);
+            for px in x..mid_x0 { let cov = Self::rr_cov(px, py, x, y, w, h, r); if cov > 0 { self.blend(px, py, c, a * cov / 256); } }
+            if mid_x1 > mid_x0 { self.tint(mid_x0, py, mid_x1 - mid_x0, 1, c, a); }
+            for px in mid_x1..x + w { let cov = Self::rr_cov(px, py, x, y, w, h, r); if cov > 0 { self.blend(px, py, c, a * cov / 256); } }
         }
     }
     /// Antialiased rounded outline of thickness t (uniform radius).
@@ -168,9 +173,15 @@ impl Canvas {
     }
 }
 pub const TRANSPARENT: u32 = 0xFF00FF;
+#[inline(always)]
+fn div255(v: u32) -> u32 { (v + 1 + (v >> 8)) >> 8 }
+#[inline]
 pub fn lerp(a: u32, b: u32, t: u32) -> u32 {
-    let ch = |s: u32| { let x = (a >> s) & 0xff; let y = (b >> s) & 0xff; ((x * (255 - t) + y * t) / 255) << s };
-    ch(16) | ch(8) | ch(0)
+    let inv = 255 - t;
+    let r = div255(((a >> 16) & 0xff) * inv + ((b >> 16) & 0xff) * t);
+    let g = div255(((a >> 8) & 0xff) * inv + ((b >> 8) & 0xff) * t);
+    let bl = div255((a & 0xff) * inv + (b & 0xff) * t);
+    (r << 16) | (g << 8) | bl
 }
 
 /// Copy a canvas to the screen (converting channel order if needed).
@@ -206,7 +217,21 @@ pub fn present_rect(c: &Canvas, r: (i32, i32, i32, i32)) {
 pub fn present_damage(c: &Canvas, damage: &mut hkos_kernel::damage::DamageList) -> usize {
     let rects = damage.take_all();
     let n = rects.len();
-    for r in rects { present_rect(c, r); }
+    if n == 0 { return 0; }
+    if crate::drivers::virtio_gpu::present_rects(c, &rects) { return n; }
+    let g = FB.lock();
+    let Some(fb) = g.as_ref() else { return n; };
+    let (cw, ch) = (c.w.min(fb.width) as i32, c.h.min(fb.height) as i32);
+    for r in rects {
+        let Some((x, y, w, h)) = hkos_kernel::damage::clip(r, cw, ch) else { continue; };
+        let (x, y, w, h) = (x as usize, y as usize, w as usize, h as usize);
+        for row in y..y + h {
+            let src = &c.buf[row * c.w + x..row * c.w + x + w];
+            let dst = unsafe { core::slice::from_raw_parts_mut((fb.addr as *mut u32).add(row * fb.stride + x), w) };
+            if fb.rgb { for (d, s) in dst.iter_mut().zip(src) { *d = ((s & 0xff) << 16) | (s & 0xff00) | ((s >> 16) & 0xff); } }
+            else { dst.copy_from_slice(src); }
+        }
+    }
     n
 }
 

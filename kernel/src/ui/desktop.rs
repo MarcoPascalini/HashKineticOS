@@ -4632,7 +4632,16 @@ extern "C" fn desktop_thread(_: u64) {
             let ev = EVENTS.lock().pop_front();
             match ev {
                 Some(Event::Key(k)) => { d.key(k); d.dirty = true; }
-                Some(Event::Mouse(dx, dy, b, wheel)) => {
+                Some(Event::Mouse(mut dx, mut dy, b, wheel)) => {
+                    if wheel == 0 && b == d.buttons {
+                        let mut q = EVENTS.lock();
+                        while let Some(&Event::Mouse(nx, ny, nb, 0)) = q.front() {
+                            if nb != b { break; }
+                            q.pop_front();
+                            dx = dx.saturating_add(nx);
+                            dy = dy.saturating_add(ny);
+                        }
+                    }
                     let (bb, was_dirty, before) = (d.buttons, d.dirty, d.hover_signature()); d.mouse(dx, dy, b, wheel);
                     // Plain movement within a hover target only updates the cursor. A transition
                     // schedules one full frame so entry/exit styling is still rendered.
