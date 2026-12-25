@@ -106,6 +106,14 @@ pub enum PreviewPayload {
         height: usize,
         channels: u8,
     },
+    ImageThumbnail {
+        format: &'static str,
+        orig_width: usize,
+        orig_height: usize,
+        thumb_width: usize,
+        thumb_height: usize,
+        pixels: Vec<u32>,
+    },
     ArchiveListing {
         format: &'static str,
         entries: Vec<ArchiveEntry>,
@@ -122,12 +130,110 @@ impl PreviewPayload {
         match self {
             Self::Text { snippet, .. } => 64 + snippet.len(),
             Self::ImageMeta { .. } => 64,
+            Self::ImageThumbnail { pixels, .. } => 64 + pixels.len().saturating_mul(4),
             Self::ArchiveListing { entries, .. } => {
                 64 + entries.iter().map(|e| 32 + e.name.len()).sum::<usize>()
             }
             Self::Fallback { reason, .. } => 48 + reason.len(),
         }
     }
+}
+
+/// Decode a PNG or JPEG byte slice and scale it with preserved aspect ratio (`<= max_dim`).
+/// Returns `(format_name, orig_width, orig_height, thumb_width, thumb_height, argb_pixels)`.
+pub fn decode_scaled_thumbnail(
+    bytes: &[u8],
+    max_dim: usize,
+) -> Option<(&'static str, usize, usize, usize, usize, Vec<u32>)> {
+    if max_dim == 0 || bytes.len() > DEFAULT_MAX_INPUT_BYTES {
+        return None;
+    }
+    match sniff_mime(bytes) {
+        SniffedKind::Png => {
+            let (w, h, px) = crate::png::decode(bytes)?;
+            let (tw, th, scaled) = crate::png::scale_aspect(w, h, &px, max_dim)?;
+            Some(("PNG", w, h, tw, th, scaled))
+        }
+        SniffedKind::Jpeg => {
+            let (w, h, px) = crate::jpeg::decode(bytes)?;
+            let (tw, th, scaled) = crate::png::scale_aspect(w, h, &px, max_dim)?;
+            Some(("JPEG", w, h, tw, th, scaled))
+        }
+        _ => None,
+    }
+}
+
+/// Generate a valid 48x32 Kinetic Glass RGB PNG sample (`kinetic-card.png`).
+pub fn sample_png_bytes() -> Vec<u8> {
+    let (w, h) = (48usize, 32usize);
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    for y in 0..h {
+        for x in 0..w {
+            let border = x < 2 || x + 2 >= w || y < 2 || y + 2 >= h;
+            let emblem = (x >= 18 && x < 30) && (y >= 10 && y < 22);
+            let (r, g, b) = if border {
+                (0xE8u8, 0xB5u8, 0x4Au8)
+            } else if emblem {
+                (0xF8u8, 0xFAu8, 0xFCu8)
+            } else {
+                let r = (37 + (x * 110 / w)) as u8;
+                let g = (208usize.saturating_sub(y * 110 / h)) as u8;
+                let b = 255u8;
+                (r, g, b)
+            };
+            rgb.extend_from_slice(&[r, g, b]);
+        }
+    }
+    crate::png::encode_rgb(w, h, &rgb).unwrap_or_default()
+}
+
+/// Generate a valid 32x24 3-component baseline YCbCr JPEG sample (`horizon-photo.jpg`).
+pub fn sample_jpeg_bytes() -> Vec<u8> {
+    let mut d = Vec::with_capacity(256);
+    d.extend_from_slice(&[0xFF, 0xD8]); // SOI
+    // DQT id=0, all 8s so DC delta maps directly to +-pixel luminance/chrominance
+    d.extend_from_slice(&[0xFF, 0xDB, 0x00, 67, 0x00]);
+    d.extend_from_slice(&[8u8; 64]);
+    // DHT DC id=0: 1 code of length 1 -> symbol 0x06 (6-bit signed amplitude)
+    d.extend_from_slice(&[0xFF, 0xC4, 0x00, 20, 0x00]);
+    d.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x06]);
+    // DHT AC id=0: 1 code of length 1 -> symbol 0x00 (EOB)
+    d.extend_from_slice(&[0xFF, 0xC4, 0x00, 20, 0x10]);
+    d.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00]);
+    // SOF0: 32x24, 3 components (4:4:4, each 0x11, qt=0)
+    d.extend_from_slice(&[
+        0xFF, 0xC0, 0x00, 17, 8, 0, 24, 0, 32, 3,
+        1, 0x11, 0,
+        2, 0x11, 0,
+        3, 0x11, 0,
+    ]);
+    // SOS: 3 components (dc=0, ac=0)
+    d.extend_from_slice(&[0xFF, 0xDA, 0x00, 12, 3, 1, 0x00, 2, 0x00, 3, 0x00, 0, 63, 0]);
+    let mut prev = [0i32; 3];
+    let encode_dc = |target: i32, prev_dc: &mut i32| -> u8 {
+        let mut delta = (target - *prev_dc).clamp(-60, 60);
+        if (-31..=31).contains(&delta) {
+            delta = if delta >= 0 { 32 } else { -32 };
+        }
+        *prev_dc += delta;
+        let amp = if delta >= 0 { delta as u8 } else { (delta + 63) as u8 };
+        (amp & 0x3F) << 1
+    };
+    // 3 rows x 4 cols of 8x8 MCUs (sky blue -> sunset gold -> ocean teal)
+    for my in 0..3 {
+        for mx in 0..4 {
+            let (ty, tcb, tcr) = match my {
+                0 => (-10 + mx * 6, 36, -24),
+                1 => (28 + mx * 4, -34, 34),
+                _ => (-18 + mx * 5, 28, -34),
+            };
+            d.push(encode_dc(ty, &mut prev[0]));
+            d.push(encode_dc(tcb, &mut prev[1]));
+            d.push(encode_dc(tcr, &mut prev[2]));
+        }
+    }
+    d.extend_from_slice(&[0xFF, 0xD9]); // EOI
+    d
 }
 
 /// Result returned by `PreviewProviderRegistry::preview`.
@@ -830,5 +936,13 @@ mod tests {
         assert_eq!(reg.cache_stats(), (0, 0));
         let dis = reg.preview(k2, b"hello", 15);
         assert!(matches!(dis.payload, PreviewPayload::Fallback { icon: FallbackIcon::Disabled, .. }));
+
+        // Verify sample PNG and JPEG decode and aspect-preserving thumbnail scaling
+        let png = sample_png_bytes();
+        let (fmt_p, ow_p, oh_p, tw_p, th_p, px_p) = decode_scaled_thumbnail(&png, 24).expect("sample png thumb");
+        assert_eq!((fmt_p, ow_p, oh_p, tw_p, th_p, px_p.len()), ("PNG", 48, 32, 24, 16, 24 * 16));
+        let jpg = sample_jpeg_bytes();
+        let (fmt_j, ow_j, oh_j, tw_j, th_j, px_j) = decode_scaled_thumbnail(&jpg, 16).expect("sample jpg thumb");
+        assert_eq!((fmt_j, ow_j, oh_j, tw_j, th_j, px_j.len()), ("JPEG", 32, 24, 16, 12, 16 * 12));
     }
 }

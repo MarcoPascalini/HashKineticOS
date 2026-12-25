@@ -10,7 +10,8 @@
 |---|---|---|
 | `scripts/test-hkux.ps1 -Profile release` | **PASS** | Desktop, Start menu, Daylight/High-Contrast themes, Settings, Focus rings, WCAG AA/AAA, layout gutters (`build/hkux-release-evidence/`) |
 | `scripts/test-explorer-a11y-smart.ps1 -Profile release -NoBuild` | **PASS (26/26, 9 PNGs)** | M05 Explorer (Properties, Transfers, Disk Manager), M06 Accessibility (`F8`: High Contrast, Per-App Override, OSK, Emergency Reset), M07 Smart Hub (`F9`: 5-tab Search, Folders, Graph/Versions, Clipboard, Time Machine) |
-| `cargo test --manifest-path kernel/Cargo.toml --target x86_64-pc-windows-msvc --lib jpeg` | **PASS (2/2)** | `decodes_minimal_grayscale_jpeg`, `rejects_invalid_jpeg` |
+| `scripts/test-ui-41-and-thumbnails.ps1 -Profile release -NoBuild` | **PASS (29/29, 10 PNGs)** | All 41 UI tickets, Start Menu All Apps scrolling, non-blocking PNG & JPEG thumbnails in Explorer (List 16x16, Grid 48x48, Preview 192x192) & Desktop (32x32), Dual-Pane, A11y OSK, and 5-tab Smart Hub (`docs/UI_FULL_ASSESSMENT_AND_FIXES.md`) |
+| `cargo test --manifest-path kernel/Cargo.toml --target x86_64-pc-windows-msvc --lib jpeg` | **PASS (3/3)** | `decodes_minimal_grayscale_jpeg`, `decodes_subsampled_420_and_progressive_sof2_headers`, `rejects_invalid_jpeg` |
 | `cargo test --manifest-path kernel/Cargo.toml --target x86_64-pc-windows-msvc --lib preview_providers` | **PASS (2/2)** | Magic-byte sniffing, traversal/corrupt/oversized blocking, per-user cache isolation |
 | `python docs/hkos-ui/reports/phase2/test_thumbnail.py` | **PASS (2/2)** | `bmp_bounds_and_orientation`, `thumbnail_scale` |
 
