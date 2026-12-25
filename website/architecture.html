@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Technical Architecture, Benchmarks &amp; Test Charts | HashKineticOS</title>
-  <meta name="description" content="In-depth technical architecture of HashKineticOS: hybrid Rust kernel, ABI personalities, HKFS2, security, and live v0.1.56 test charts." />
+  <meta name="description" content="In-depth technical architecture of HashKineticOS: hybrid Rust kernel, ABI personalities, HKFS2, security, and live v0.1.58 test charts." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -15,12 +15,12 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="HashKineticOS" />
   <meta property="og:title" content="Technical Architecture, Benchmarks &amp; Test Charts | HashKineticOS" />
-  <meta property="og:description" content="In-depth technical architecture of HashKineticOS: hybrid Rust kernel, ABI personalities, HKFS2, security, and live v0.1.56 test charts." />
+  <meta property="og:description" content="In-depth technical architecture of HashKineticOS: hybrid Rust kernel, ABI personalities, HKFS2, security, and live v0.1.58 test charts." />
   <meta property="og:url" content="https://hashkinetic.com/architecture.html" />
   <meta property="og:image" content="https://hashkinetic.com/assets/og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Technical Architecture, Benchmarks &amp; Test Charts | HashKineticOS" />
-  <meta name="twitter:description" content="In-depth technical architecture of HashKineticOS: hybrid Rust kernel, ABI personalities, HKFS2, security, and live v0.1.56 test charts." />
+  <meta name="twitter:description" content="In-depth technical architecture of HashKineticOS: hybrid Rust kernel, ABI personalities, HKFS2, security, and live v0.1.58 test charts." />
   <meta name="twitter:image" content="https://hashkinetic.com/assets/og-card.png" />
   <meta name="theme-color" content="#090d1a" />
   <link rel="manifest" href="site.webmanifest" />
@@ -55,11 +55,11 @@
   <main id="main-content">
     <section class="hero">
       <div class="container">
-        <div class="pill">Technical Deep Dive &bull; Preview 0.1.56 &bull; Rust 1.95.0</div>
+        <div class="pill">Technical Deep Dive &bull; Preview 0.1.58 &bull; Rust 1.95.0</div>
         <h1>Hybrid Rust Kernel &amp; Multi-ABI Architecture.</h1>
         <p class="hero-sub">
           A from-scratch soft-float x86-64 Rust kernel with unified UEFI/BIOS boot, isolated per-process
-          ABI personalities, HKFS2 journaled storage, and 1,068+ automated host tests.
+          ABI personalities, HKFS2 journaled storage, and 1,070+ automated host tests.
         </p>
       </div>
     </section>
@@ -131,17 +131,17 @@
     <section>
       <div class="container">
         <div class="section-head">
-          <h2>Verified Test &amp; Qualification Charts (v0.1.56)</h2>
+          <h2>Verified Test &amp; Qualification Charts (v0.1.58)</h2>
           <p>Exact numbers recorded in <code>STATUS.md</code> (2026-12-25) on Windows 10 + QEMU TCG.</p>
         </div>
 
         <div class="grid-2">
           <div class="glass chart-card reveal">
-            <h3>1,068 Passing Host Unit &amp; Regression Tests</h3>
+            <h3>1,070 Passing Host Unit &amp; Regression Tests</h3>
             <p>Zero failures across all 5 automated host test suites.</p>
             <div class="bar-list">
               <div class="bar-row">
-                <div class="bar-head"><span><code>kernel --lib</code> (unit tests)</span><strong>903 / 903</strong></div>
+                <div class="bar-head"><span><code>kernel --lib</code> (unit tests)</span><strong>905 / 905</strong></div>
                 <div class="bar-track"><div class="bar-fill bar-cyan" style="width: 100%;"></div></div>
               </div>
               <div class="bar-row">
@@ -190,7 +190,7 @@
       <div class="container">
         <div class="section-head">
           <h2>14 Passing QEMU Acceptance Suites</h2>
-          <p>Every suite below passed in QEMU TCG on v0.1.56.</p>
+          <p>Every suite below passed in QEMU TCG on v0.1.58.</p>
         </div>
         <div class="status-grid reveal">
           <div class="status-chip"><span>test-security.ps1</span><strong>PASS</strong></div>
@@ -241,7 +241,7 @@
           <div>
             <h3>Fund Physical Hardware &amp; Kernel Engineering</h3>
             <p>
-              Software tests pass 1,068/1,068 â€” the next leap requires real PCs, laptops, GPUs, and network cards.
+              Software tests pass 1,070/1,070 â€” the next leap requires real PCs, laptops, GPUs, and network cards.
               Support Marco's independent work today.
             </p>
           </div>
