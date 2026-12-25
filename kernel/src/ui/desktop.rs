@@ -996,10 +996,10 @@ impl Desktop {
         App::Devices => { super::devices::open(); self.open(Kind::Devices); }
             App::Browser => {
                 if let Some(bin) = [
-                    "/usr/bin/chromium",
                     "/usr/lib/chromium/chromium",
-                    "/home/user/.local/usr/bin/chromium",
                     "/home/user/.local/usr/lib/chromium/chromium",
+                    "/usr/bin/chromium",
+                    "/home/user/.local/usr/bin/chromium",
                     "/mnt/disk0p1/apps/chromium/chromium",
                 ]
                     .iter()
@@ -1009,7 +1009,7 @@ impl Desktop {
                     let uid = session_uid();
                     match crate::fs::access(bin, uid, uid, 5)
                         .map_err(|e| e.errno())
-                        .and_then(|_| crate::process::spawn(bin, b"--no-sandbox", 0))
+                        .and_then(|_| crate::process::spawn(bin, b"--no-sandbox --disable-gpu --disable-dev-shm-usage", 0))
                     {
                         Ok(pid) => {
                             crate::kprintln!("HKOS_BROWSER_CHROMIUM_LAUNCHED bin={} pid={}", bin, pid);

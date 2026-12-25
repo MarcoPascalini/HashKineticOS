@@ -700,6 +700,8 @@ fn crt_data_slot(crt_data: u64, name: &str) -> Option<u64> {
         "_winminor" => 0x09C,
         "_pctype" => 0x0A0,
         "_pwctype" => 0x0A8,
+        "_sys_errlist" => 0x0B0,
+        "_sys_nerr" => 0x0B8,
         "_iob" => 0x100,
         _ => return None,
     };

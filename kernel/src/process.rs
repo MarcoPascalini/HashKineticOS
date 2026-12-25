@@ -256,6 +256,31 @@ fn spawn_native(path: &str, args: &[u8], ppid: Pid, handles: Option<HandleTable>
         }
     }
     let image = crate::fs::read_all(path).map_err(|e| e.errno())?;
+    if image.starts_with(b"#!") && handles.is_none() {
+        if path.ends_with("/usr/bin/chromium") {
+            let elf_path = if path.starts_with("/home/user/.local") { "/home/user/.local/usr/lib/chromium/chromium" } else { "/usr/lib/chromium/chromium" };
+            if crate::fs::lookup(elf_path).is_ok() {
+                let mut combined = alloc::vec::Vec::from(b"--no-sandbox --disable-gpu --disable-dev-shm-usage" as &[u8]);
+                if !args.is_empty() { combined.push(b' '); combined.extend_from_slice(args); }
+                return spawn_native(elf_path, &combined, ppid, handles, package_ui, group);
+            }
+        }
+        let line_end = image.iter().position(|&b| b == b'\n').unwrap_or(image.len()).min(256);
+        if let Ok(first) = core::str::from_utf8(&image[2..line_end]) {
+            let trimmed = first.trim();
+            let mut parts = trimmed.splitn(2, char::is_whitespace);
+            if let Some(interp) = parts.next().filter(|s| !s.is_empty() && *s != path) {
+                let mut new_args = alloc::vec::Vec::new();
+                if let Some(opt) = parts.next().map(str::trim).filter(|s| !s.is_empty()) {
+                    new_args.extend_from_slice(opt.as_bytes());
+                    new_args.push(b' ');
+                }
+                new_args.extend_from_slice(path.as_bytes());
+                if !args.is_empty() { new_args.push(b' '); new_args.extend_from_slice(args); }
+                return spawn_native(interp, &new_args, ppid, handles, package_ui, group);
+            }
+        }
+    }
     if image.starts_with(b"\x7fELF\x01") { if handles.is_some() { return Err(ENOEXEC); } return crate::linux::spawn32(path, &image, args, ppid); }
     if crate::windows::is_pe(&image) && crate::windows32::is_pe32(&image) && !crate::windows::is_clr(&image) { if handles.is_some() { return Err(ENOEXEC); } return crate::windows32::spawn(path, &image, args, ppid); }
     if crate::windows::is_pe(&image) { if handles.is_some() { return Err(ENOEXEC); } return crate::windows::spawn(path, &image, args, ppid); }

@@ -548,6 +548,38 @@ pub fn refresh() {
         let sectors = { let d = DISKS.lock(); let Some(d) = d.get(disk) else { continue; }; let n = d.lock().sectors(); n };
         let mut source = DiskSource { disk, start: 0, sectors };
         if sectors == 0 { continue; }
+        if sectors >= 68 {
+            let mut pvd = [0u8; 2048];
+            if source.read_at(64 * 512, &mut pvd) && &pvd[0..7] == b"\x01CD001\x01" {
+                let root_lba = u32::from_le_bytes([pvd[158], pvd[159], pvd[160], pvd[161]]) as u64;
+                let root_len = (u32::from_le_bytes([pvd[166], pvd[167], pvd[168], pvd[169]]) as usize).min(16384);
+                let mut dir = vec![0u8; root_len.div_ceil(512) * 512];
+                if root_lba > 0 && source.read_at(root_lba * 2048, &mut dir) {
+                    crate::fs::mkdir_p_system("/mnt/dvd", true);
+                    let mut pos = 0usize;
+                    let mut count = 0usize;
+                    while pos < root_len && dir[pos] != 0 {
+                        let rec_len = dir[pos] as usize;
+                        if rec_len < 34 || pos + rec_len > root_len { break; }
+                        let flags = dir[pos + 25];
+                        let name_len = dir[pos + 32] as usize;
+                        if (flags & 2) == 0 && name_len > 0 && 33 + name_len <= rec_len {
+                            if let Ok(raw_name) = core::str::from_utf8(&dir[pos + 33..pos + 33 + name_len]) {
+                                let clean = raw_name.split(';').next().unwrap_or(raw_name);
+                                if !clean.is_empty() && clean != "\x00" && clean != "\x01" {
+                                    let f_sz = u32::from_le_bytes([dir[pos + 10], dir[pos + 11], dir[pos + 12], dir[pos + 13]]) as usize;
+                                    let _ = crate::fs::add_system_file(&alloc::format!("/mnt/dvd/{}", clean), alloc::format!("ISO9660 file ({} bytes)\n", f_sz).into_bytes(), true);
+                                    count += 1;
+                                }
+                            }
+                        }
+                        pos += rec_len;
+                    }
+                    crate::kprintln!("HKOS_ISO9660_MOUNTED disk={} path=/mnt/dvd files={}", disk, count);
+                    continue;
+                }
+            }
+        }
         if foreignfs::whole_ntfs_volume(&head){try_mount(alloc::string::String::new(),disk,0,0,sectors-1);continue;}
         let parts = st::parse_gpt_bounded(&sector(disk, 1).unwrap_or([0; 512]), 1, sectors, &mut |lba, bytes| {
             let mut b = vec![0u8; bytes.div_ceil(512) * 512]; if lba.checked_mul(512).is_some_and(|offset| source.read_at(offset, &mut b)) { b.truncate(bytes); Some(b) } else { None }

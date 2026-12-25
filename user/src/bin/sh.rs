@@ -168,7 +168,66 @@ fn posix_stream(input:u64, output:u64)->i32 {
     let mut buf=[0u8;4096]; loop {match read(input,&mut buf){Ok(0)=>return 0,Ok(n) if n<=buf.len()=>{if write_all_handle(output,&buf[..n]).is_err(){return 1;}},_=>return 1}}
 }
 
-fn main(_: &str) -> i32 {
+fn parse_chmod_mode(spec: &str, cur: u16) -> Option<u16> {
+    if let Ok(m) = u16::from_str_radix(spec, 8) { return Some(m); }
+    let op_idx = spec.find(['+', '-', '='])?;
+    let (who, rest) = spec.split_at(op_idx);
+    let op = rest.as_bytes()[0];
+    let perms = &rest[1..];
+    if perms.is_empty() { return None; }
+    let mut bits = 0u16;
+    for ch in perms.bytes() {
+        match ch { b'r' => bits |= 4, b'w' => bits |= 2, b'x' => bits |= 1, _ => return None }
+    }
+    let mut mask = 0u16;
+    if who.is_empty() || who.contains('a') { mask = (bits << 6) | (bits << 3) | bits; }
+    else {
+        for ch in who.bytes() {
+            match ch { b'u' => mask |= bits << 6, b'g' => mask |= bits << 3, b'o' => mask |= bits, _ => return None }
+        }
+    }
+    Some(match op {
+        b'+' => cur | mask,
+        b'-' => cur & !mask,
+        b'=' => {
+            let clear = if who.is_empty() || who.contains('a') { 0o777 } else {
+                let mut c = 0u16;
+                if who.contains('u') { c |= 0o700; }
+                if who.contains('g') { c |= 0o070; }
+                if who.contains('o') { c |= 0o007; }
+                c
+            };
+            (cur & !clear) | mask
+        }
+        _ => return None,
+    })
+}
+
+fn main(args: &str) -> i32 {
+    if let Some(script_path) = args.split_whitespace().next().filter(|s| !s.is_empty() && !s.starts_with('-')) {
+        if let Ok(fd) = open(script_path, 0) {
+            let mut data = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                match read(fd, &mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => { data.extend_from_slice(&buf[..n]); if data.len() > 262_144 { break; } }
+                }
+            }
+            let _ = close(fd);
+            let mut last = 0i32;
+            for raw_line in String::from_utf8_lossy(&data).lines() {
+                let l = raw_line.trim();
+                if l.is_empty() || l.starts_with('#') { continue; }
+                let cmd_line = l.strip_prefix("exec ").unwrap_or(l).trim();
+                let (prog, rest) = cmd_line.split_once(char::is_whitespace).map(|(a, b)| (a, b.trim())).unwrap_or((cmd_line, ""));
+                if prog == "echo" { println!("{}", rest); last = 0; }
+                else if let Ok(pid) = spawn(prog, rest) { last = wait(pid).unwrap_or(-1) as i32; }
+                else { println!("{}: not found", prog); last = 127; }
+            }
+            return last;
+        }
+    }
     let mut cwd = String::from("/home/user");
     let mut hist: Vec<String> = Vec::new();
     let mut pipeline_status: Option<i32> = None;
@@ -385,9 +444,15 @@ fn main(_: &str) -> i32 {
             "sync" => match sync() { Ok(g) => println!("saved to disk ({} changes)", g), Err(e) => println!("sync: {} (no HKOS data disk?)", errname(e)) },
             "fsck" => print!("{}", fsck()),
             "stat" | "properties" => match stat(&resolve(&cwd, if rest.is_empty() { "." } else { rest })) { Ok(s) => print!("{}", s), Err(e) => println!("stat: {}", errname(e)) },
-            "chmod" => { let mut a = rest.split_whitespace(); match (a.next().and_then(|m| u16::from_str_radix(m, 8).ok()), a.next()) {
-                (Some(m), Some(p)) => if let Err(e) = chmod(&resolve(&cwd, p), m) { println!("chmod: {}", errname(e)); },
-                _ => println!("usage: chmod <octal> <path>") } }
+            "chmod" => { let mut a = rest.split_whitespace(); match (a.next(), a.next()) {
+                (Some(m), Some(p)) => {
+                    let full = resolve(&cwd, p);
+                    let cur = stat(&full).ok().and_then(|s| s.split_whitespace().find_map(|x| x.strip_prefix("mode=")).and_then(|v| u16::from_str_radix(v, 8).ok())).unwrap_or(0o644) & 0o7777;
+                    if let Some(mode) = parse_chmod_mode(m, cur) {
+                        if let Err(e) = chmod(&full, mode) { println!("chmod: {}", errname(e)); }
+                    } else { println!("usage: chmod <octal|+x|-x> <path>"); }
+                }
+                _ => println!("usage: chmod <octal|+x|-x> <path>") } }
             "quota" => print!("{}", quota()),
             "snapshots" => match snapshot_list() { Ok(s) => print!("{}", s), Err(e) => println!("snapshots: {}", errname(e)) },
             "snapshot" => if let Some(id) = rest.strip_prefix("restore ").and_then(|s| s.trim().parse::<u64>().ok()) {
