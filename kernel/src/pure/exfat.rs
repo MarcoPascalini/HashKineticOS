@@ -229,6 +229,19 @@ impl ExfatVol {
             if e[0] == 0x85 {
                 let sec = e[1] as usize;
                 if sec >= 2 && i + sec < slots.len() && slots[i + 1][0] == 0xC0 {
+                    let mut set = Vec::with_capacity(sec + 1);
+                    let mut valid_c1 = true;
+                    for k in 0..=sec {
+                        if k >= 2 && slots[i + k][0] != 0xC1 { valid_c1 = false; break; }
+                        let mut arr = [0u8; 32];
+                        arr.copy_from_slice(slots[i + k]);
+                        set.push(arr);
+                    }
+                    let stored_csum = u16::from_le_bytes([e[2], e[3]]);
+                    if !valid_c1 || (stored_csum != 0 && entry_set_checksum(&set) != stored_csum) {
+                        i += 1;
+                        continue;
+                    }
                     let attr = u16::from_le_bytes([e[4], e[5]]);
                     let st = slots[i + 1];
                     let nlen = st[3] as usize;
@@ -236,7 +249,6 @@ impl ExfatVol {
                     let size = u64::from_le_bytes([st[24], st[25], st[26], st[27], st[28], st[29], st[30], st[31]]);
                     let mut units = Vec::with_capacity(nlen);
                     for k in 2..=sec {
-                        if slots[i + k][0] != 0xC1 { break; }
                         for ch in slots[i + k][2..32].chunks_exact(2) {
                             if units.len() < nlen { units.push(u16::from_le_bytes([ch[0], ch[1]])); }
                         }
@@ -290,25 +302,48 @@ impl ExfatVol {
 
     pub fn mkdir(&self, p: &mut dyn ExfatPart, parent: &str, name: &str) -> Result<(), ExfatError> {
         self.require_clean()?;
+        let preflight_set = Self::build_entry_set(name, true, 0, 0)?;
         let (is_dir, pc, _) = self.lookup(p, parent)?;
         if !is_dir { return Err(ExfatError::NotFound); }
         let mut raw = rd(p, self.clba(pc)?, self.spc as usize)?;
         if self.parse_dir(&raw).iter().any(|x| x.0.eq_ignore_ascii_case(name)) { return Err(ExfatError::Exists); }
+        let pos = Self::find_free_slots(&raw, preflight_set.len()).ok_or(ExfatError::NoSpace)?;
         let cl = self.alloc_clusters(p, 1)?[0];
         wr(p, self.clba(cl)?, &vec![0u8; self.cbytes()])?;
         let set = Self::build_entry_set(name, true, cl, 0)?;
-        let pos = raw.chunks_exact(32).position(|e| e[0] == 0).ok_or(ExfatError::NoSpace)?;
-        if (pos + set.len()) * 32 > raw.len() { return Err(ExfatError::NoSpace); }
         for (k, e) in set.iter().enumerate() { raw[(pos + k) * 32..(pos + k + 1) * 32].copy_from_slice(e); }
         wr(p, self.clba(pc)?, &raw)
     }
 
+    fn find_free_slots(raw: &[u8], needed: usize) -> Option<usize> {
+        let slots: Vec<&[u8]> = raw.chunks_exact(32).collect();
+        if needed == 0 || needed > slots.len() { return None; }
+        let mut run_start = 0usize;
+        let mut run_len = 0usize;
+        for (idx, s) in slots.iter().enumerate() {
+            if s[0] == 0 || (s[0] & 0x80) == 0 {
+                if run_len == 0 { run_start = idx; }
+                run_len += 1;
+                if run_len >= needed { return Some(run_start); }
+                if s[0] == 0 {
+                    // All remaining slots after end-of-directory marker are free.
+                    return (run_start + needed <= slots.len()).then_some(run_start);
+                }
+            } else {
+                run_len = 0;
+            }
+        }
+        None
+    }
+
     pub fn create_file(&self, p: &mut dyn ExfatPart, parent: &str, name: &str, data: &[u8]) -> Result<(), ExfatError> {
         self.require_clean()?;
+        let preflight_set = Self::build_entry_set(name, false, 0, data.len() as u64)?;
         let (is_dir, pc, _) = self.lookup(p, parent)?;
         if !is_dir { return Err(ExfatError::NotFound); }
         let mut raw = rd(p, self.clba(pc)?, self.spc as usize)?;
         if self.parse_dir(&raw).iter().any(|x| x.0.eq_ignore_ascii_case(name)) { return Err(ExfatError::Exists); }
+        let pos = Self::find_free_slots(&raw, preflight_set.len()).ok_or(ExfatError::NoSpace)?;
         let cb = self.cbytes();
         let clusters = self.alloc_clusters(p, data.len().div_ceil(cb))?;
         for (&c, chunk) in clusters.iter().zip(data.chunks(cb)) {
@@ -317,8 +352,6 @@ impl ExfatVol {
             wr(p, self.clba(c)?, &b)?;
         }
         let set = Self::build_entry_set(name, false, clusters.first().copied().unwrap_or(0), data.len() as u64)?;
-        let pos = raw.chunks_exact(32).position(|e| e[0] == 0).ok_or(ExfatError::NoSpace)?;
-        if (pos + set.len()) * 32 > raw.len() { return Err(ExfatError::NoSpace); }
         for (k, e) in set.iter().enumerate() { raw[(pos + k) * 32..(pos + k + 1) * 32].copy_from_slice(e); }
         wr(p, self.clba(pc)?, &raw)
     }
@@ -349,10 +382,42 @@ impl ExfatVol {
         self.free_chain(p, hit.2)
     }
 
+    /// Copy-on-write file creation or replacement: writes new data into fresh clusters
+    /// and commits the directory entry-set BEFORE releasing the prior cluster chain,
+    /// so an allocation or I/O failure never destroys the previous file contents.
     pub fn write_file(&self, p: &mut dyn ExfatPart, parent: &str, name: &str, data: &[u8]) -> Result<(), ExfatError> {
         self.require_clean()?;
-        let _ = self.delete_file(p, parent, name);
-        self.create_file(p, parent, name, data)
+        let preflight_set = Self::build_entry_set(name, false, 0, data.len() as u64)?;
+        let (is_dir, pc, _) = self.lookup(p, parent)?;
+        if !is_dir { return Err(ExfatError::NotFound); }
+        let mut raw = rd(p, self.clba(pc)?, self.spc as usize)?;
+        let existing = self.parse_dir(&raw).into_iter().find(|x| x.0.eq_ignore_ascii_case(name));
+        if let Some(ref hit) = existing {
+            if hit.1 { return Err(ExfatError::Exists); }
+        }
+        let slot_pos = match &existing {
+            Some(hit) if hit.5 == preflight_set.len() => hit.4,
+            _ => Self::find_free_slots(&raw, preflight_set.len()).ok_or(ExfatError::NoSpace)?,
+        };
+        let cb = self.cbytes();
+        let clusters = self.alloc_clusters(p, data.len().div_ceil(cb))?;
+        for (&c, chunk) in clusters.iter().zip(data.chunks(cb)) {
+            let mut b = vec![0u8; cb];
+            b[..chunk.len()].copy_from_slice(chunk);
+            wr(p, self.clba(c)?, &b)?;
+        }
+        let set = Self::build_entry_set(name, false, clusters.first().copied().unwrap_or(0), data.len() as u64)?;
+        if let Some(ref hit) = existing {
+            if hit.4 != slot_pos {
+                for k in 0..hit.5 { raw[(hit.4 + k) * 32] &= 0x7F; }
+            }
+        }
+        for (k, e) in set.iter().enumerate() { raw[(slot_pos + k) * 32..(slot_pos + k + 1) * 32].copy_from_slice(e); }
+        wr(p, self.clba(pc)?, &raw)?;
+        if let Some(hit) = existing {
+            self.free_chain(p, hit.2)?;
+        }
+        Ok(())
     }
 }
 
@@ -398,5 +463,72 @@ mod tests {
         assert!(dirty.is_dirty());
         assert_eq!(dirty.create_file(&mut p, "", "X.TXT", b"no"), Err(ExfatError::Dirty));
         assert_eq!(dirty.mkdir(&mut p, "", "NOPE"), Err(ExfatError::Dirty));
+    }
+
+    #[test]
+    fn cow_write_preserves_old_file_on_nospace_and_sector_cuts() {
+        #[derive(Clone)]
+        struct CutExfat { bytes: Vec<u8>, budget: Option<usize> }
+        impl ExfatPart for CutExfat {
+            fn sectors(&self) -> u64 { (self.bytes.len() / 512) as u64 }
+            fn read(&mut self, lba: u64, buf: &mut [u8]) -> bool {
+                let s = (lba as usize) * 512;
+                self.bytes.get(s..s + buf.len()).map_or(false, |x| { buf.copy_from_slice(x); true })
+            }
+            fn write(&mut self, lba: u64, buf: &[u8]) -> bool {
+                if let Some(rem) = &mut self.budget {
+                    if *rem == 0 { return false; }
+                    *rem -= 1;
+                }
+                let s = (lba as usize) * 512;
+                self.bytes.get_mut(s..s + buf.len()).map_or(false, |x| { x.copy_from_slice(buf); true })
+            }
+            fn flush(&mut self) -> bool {
+                if let Some(rem) = &mut self.budget {
+                    if *rem == 0 { return false; }
+                    *rem -= 1;
+                }
+                true
+            }
+        }
+
+        let mut base = CutExfat { bytes: vec![0u8; 128 * 512], budget: None };
+        let v = format_exfat(&mut base, 128, 1).unwrap(); // 1 KiB clusters
+        v.create_file(&mut base, "", "KEEP.TXT", b"original-payload-intact").unwrap();
+
+        // 1. Oversized overwrite fails with NoSpace WITHOUT destroying KEEP.TXT!
+        let err = v.write_file(&mut base, "", "KEEP.TXT", &vec![0xAB; 200 * 1024]).unwrap_err();
+        assert_eq!(err, ExfatError::NoSpace);
+        assert_eq!(v.read_file(&mut base, "KEEP.TXT", 1024).unwrap(), b"original-payload-intact");
+
+        // 2. Power-cut at every write/flush boundary leaves either complete old or complete new payload!
+        let snap = base.clone();
+        let new_payload = vec![0x5Au8; 2500];
+        let mut finished = false;
+        for cut in 0..64 {
+            let mut d = snap.clone();
+            d.budget = Some(cut);
+            let res = v.write_file(&mut d, "", "KEEP.TXT", &new_payload);
+            d.budget = None;
+            let reopen = ExfatVol::open(&mut d).unwrap();
+            let got = reopen.read_file(&mut d, "KEEP.TXT", 8192).unwrap();
+            assert!(
+                got == b"original-payload-intact" || got == new_payload,
+                "torn exFAT payload at cut {}",
+                cut
+            );
+            if res.is_ok() {
+                assert_eq!(got, new_payload);
+                finished = true;
+                break;
+            }
+        }
+        assert!(finished);
+
+        // 3. Corrupted directory entry-set checksum is rejected rather than exposing torn metadata.
+        let root_lba = v.clba(v.root_cluster).unwrap() as usize;
+        // First 32B slot in root is 0x81 bitmap, second slot (offset 32) is 0x85 file entry.
+        base.bytes[root_lba * 512 + 32 + 2] ^= 0xFF;
+        assert_eq!(v.read_file(&mut base, "KEEP.TXT", 8192), Err(ExfatError::NotFound));
     }
 }

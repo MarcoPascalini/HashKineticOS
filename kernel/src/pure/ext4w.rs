@@ -348,31 +348,73 @@ impl<D: BlockDev> ExtFs<D> {
         Err(ExtErr::NoSpace)
     }
 
+    fn preflight_dir_add(&self, dir_ino: u32, name: &str) -> Result<u64, ExtErr> {
+        if name.is_empty() || name.len() > 255 || name.contains('/') || name.contains('\0') || name == "." || name == ".." {
+            return Err(ExtErr::BadName);
+        }
+        if self.lookup(dir_ino, name).is_ok() { return Err(ExtErr::Exists); }
+        let dir = self.read_inode(dir_ino)?;
+        if !dir.is_dir() { return Err(ExtErr::NotDir); }
+        let blk = *dir.data_blocks()?.first().ok_or(ExtErr::NoSpace)?;
+        let bs = self.dev.block_size();
+        let mut buf = vec![0u8; bs];
+        self.dev.read_block(blk, &mut buf)?;
+        let need = ((8 + name.len()) + 3) & !3;
+        let mut off = 0usize;
+        while off + 8 <= bs {
+            let ino = r32(&buf, off);
+            let rec_len = r16(&buf, off + 4) as usize;
+            let cur_need = if ino == 0 { 0 } else { ((8 + buf[off + 6] as usize) + 3) & !3 };
+            if rec_len >= cur_need + need { return Ok(blk); }
+            if rec_len < 8 { break; }
+            off += rec_len;
+        }
+        Err(ExtErr::NoSpace)
+    }
+
     pub fn create_file(&mut self, dir_ino: u32, name: &str) -> Result<u32, ExtErr> {
+        let _ = self.preflight_dir_add(dir_ino, name)?;
         let ino = (self.alloc_bit(self.sb.inode_bitmap, self.sb.inodes_count as u64, ExtErr::NoInodes)? + 1) as u32;
         self.sb.free_inodes = self.sb.free_inodes.saturating_sub(1);
         let mut node = Inode { mode: S_IFREG | 0o644, size: 0, links: 1, flags: 0, i_block: [0; 60] };
         node.set_single_extent(0, 0);
-        self.write_inode(ino, &node)?;
-        self.dir_add(dir_ino, name, ino, 1)?;
+        if let Err(e) = self.write_inode(ino, &node).and_then(|_| self.dir_add(dir_ino, name, ino, 1)) {
+            let _ = self.free_bit(self.sb.inode_bitmap, (ino - 1) as u64);
+            self.sb.free_inodes = self.sb.free_inodes.saturating_add(1);
+            return Err(e);
+        }
         self.flush_sb()?;
         Ok(ino)
     }
 
     pub fn mkdir(&mut self, dir_ino: u32, name: &str) -> Result<u32, ExtErr> {
+        let _ = self.preflight_dir_add(dir_ino, name)?;
         let ino = (self.alloc_bit(self.sb.inode_bitmap, self.sb.inodes_count as u64, ExtErr::NoInodes)? + 1) as u32;
-        let blk = self.alloc_bit(self.sb.block_bitmap, self.sb.blocks_count, ExtErr::NoSpace)?;
+        let blk = match self.alloc_bit(self.sb.block_bitmap, self.sb.blocks_count, ExtErr::NoSpace) {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = self.free_bit(self.sb.inode_bitmap, (ino - 1) as u64);
+                return Err(e);
+            }
+        };
         self.sb.free_inodes = self.sb.free_inodes.saturating_sub(1);
         self.sb.free_blocks = self.sb.free_blocks.saturating_sub(1);
         let bs = self.dev.block_size();
         let mut dir_blk = vec![0u8; bs];
         write_dir_entry(&mut dir_blk, 0, ino, 12, 2, b".");
         write_dir_entry(&mut dir_blk, 12, dir_ino, (bs - 12) as u16, 2, b"..");
-        self.dev.write_block(blk, &dir_blk)?;
         let mut node = Inode { mode: S_IFDIR | 0o755, size: bs as u64, links: 2, flags: 0, i_block: [0; 60] };
         node.set_single_extent(blk, 1);
-        self.write_inode(ino, &node)?;
-        self.dir_add(dir_ino, name, ino, 2)?;
+        if let Err(e) = self.dev.write_block(blk, &dir_blk)
+            .and_then(|_| self.write_inode(ino, &node))
+            .and_then(|_| self.dir_add(dir_ino, name, ino, 2))
+        {
+            let _ = self.free_bit(self.sb.block_bitmap, blk);
+            let _ = self.free_bit(self.sb.inode_bitmap, (ino - 1) as u64);
+            self.sb.free_inodes = self.sb.free_inodes.saturating_add(1);
+            self.sb.free_blocks = self.sb.free_blocks.saturating_add(1);
+            return Err(e);
+        }
         self.flush_sb()?;
         Ok(ino)
     }
@@ -380,26 +422,43 @@ impl<D: BlockDev> ExtFs<D> {
     pub fn write_file(&mut self, ino: u32, data: &[u8]) -> Result<(), ExtErr> {
         let mut node = self.read_inode(ino)?;
         if !node.is_reg() { return Err(ExtErr::IsDir); }
-        for b in node.data_blocks()? {
-            self.free_bit(self.sb.block_bitmap, b)?;
-            self.sb.free_blocks = self.sb.free_blocks.saturating_add(1);
-        }
+        let old_blocks = node.data_blocks()?;
         let bs = self.dev.block_size();
-        let nblks = (data.len() + bs - 1) / bs;
+        let nblks = data.len().div_ceil(bs);
         if nblks > 4 { return Err(ExtErr::NoSpace); }
+
+        // Allocate and write all new data blocks BEFORE touching the live inode or freeing old blocks.
+        let mut new_blocks = Vec::with_capacity(nblks);
+        for i in 0..nblks {
+            let blk = match self.alloc_bit(self.sb.block_bitmap, self.sb.blocks_count, ExtErr::NoSpace) {
+                Ok(b) => b,
+                Err(e) => {
+                    for &allocated in &new_blocks {
+                        let _ = self.free_bit(self.sb.block_bitmap, allocated);
+                    }
+                    return Err(e);
+                }
+            };
+            let mut buf = vec![0u8; bs];
+            let start = i * bs;
+            let end = (start + bs).min(data.len());
+            buf[..end - start].copy_from_slice(&data[start..end]);
+            if let Err(e) = self.dev.write_block(blk, &buf) {
+                let _ = self.free_bit(self.sb.block_bitmap, blk);
+                for &allocated in &new_blocks {
+                    let _ = self.free_bit(self.sb.block_bitmap, allocated);
+                }
+                return Err(e);
+            }
+            new_blocks.push(blk);
+        }
+
         node.flags |= EXT4_EXTENTS_FL;
         node.i_block.fill(0);
         w16(&mut node.i_block, 0, EXT4_EXTENT_MAGIC);
         w16(&mut node.i_block, 2, nblks as u16);
         w16(&mut node.i_block, 4, 4);
-        for i in 0..nblks {
-            let blk = self.alloc_bit(self.sb.block_bitmap, self.sb.blocks_count, ExtErr::NoSpace)?;
-            self.sb.free_blocks = self.sb.free_blocks.saturating_sub(1);
-            let mut buf = vec![0u8; bs];
-            let start = i * bs;
-            let end = (start + bs).min(data.len());
-            buf[..end - start].copy_from_slice(&data[start..end]);
-            self.dev.write_block(blk, &buf)?;
+        for (i, &blk) in new_blocks.iter().enumerate() {
             let off = 12 + i * 12;
             w32(&mut node.i_block, off, i as u32);
             w16(&mut node.i_block, off + 4, 1);
@@ -407,7 +466,19 @@ impl<D: BlockDev> ExtFs<D> {
             w32(&mut node.i_block, off + 8, blk as u32);
         }
         node.size = data.len() as u64;
-        self.write_inode(ino, &node)?;
+        if let Err(e) = self.write_inode(ino, &node) {
+            for &allocated in &new_blocks {
+                let _ = self.free_bit(self.sb.block_bitmap, allocated);
+            }
+            return Err(e);
+        }
+
+        // Only after the new extents are published in the inode, release the old blocks.
+        self.sb.free_blocks = self.sb.free_blocks.saturating_sub(new_blocks.len() as u64);
+        for b in old_blocks {
+            self.free_bit(self.sb.block_bitmap, b)?;
+            self.sb.free_blocks = self.sb.free_blocks.saturating_add(1);
+        }
         self.flush_sb()
     }
 
@@ -499,5 +570,71 @@ mod tests {
         format_ext4(&mut dev).unwrap();
         w32(&mut dev.data, 1024 + 96, INCOMPAT_EXTENTS | 0x10000); // ENCRYPT
         assert_eq!(ExtFs::open(dev).err(), Some(ExtErr::UnsupportedIncompat(0x10000)));
+    }
+
+    #[test]
+    fn cow_overwrite_and_preflight_preserve_prior_data_and_inodes() {
+        #[derive(Clone)]
+        struct CutExtDev { bs: usize, data: Vec<u8>, budget: Option<usize> }
+        impl BlockDev for CutExtDev {
+            fn read_block(&self, lba: u64, out: &mut [u8]) -> Result<(), ExtErr> {
+                let o = (lba as usize).checked_mul(self.bs).ok_or(ExtErr::Overflow)?;
+                out.copy_from_slice(self.data.get(o..o + self.bs).ok_or(ExtErr::Io)?);
+                Ok(())
+            }
+            fn write_block(&mut self, lba: u64, data: &[u8]) -> Result<(), ExtErr> {
+                if let Some(rem) = &mut self.budget {
+                    if *rem == 0 { return Err(ExtErr::Io); }
+                    *rem -= 1;
+                }
+                let o = (lba as usize).checked_mul(self.bs).ok_or(ExtErr::Overflow)?;
+                self.data.get_mut(o..o + self.bs).ok_or(ExtErr::Io)?.copy_from_slice(data);
+                Ok(())
+            }
+            fn block_size(&self) -> usize { self.bs }
+            fn block_count(&self) -> u64 { (self.data.len() / self.bs) as u64 }
+        }
+
+        let mut dev = CutExtDev { bs: 4096, data: vec![0; 4096 * 32], budget: None };
+        format_ext4(&mut dev).unwrap();
+        let mut fs = ExtFs::open(dev).unwrap();
+        let inodes_before = fs.sb.free_inodes;
+        let f = fs.create_file(ROOT_INO, "keep.bin").unwrap();
+        assert_eq!(fs.sb.free_inodes, inodes_before - 1);
+
+        // Duplicate create_file or bad name must NOT leak free_inodes!
+        assert_eq!(fs.create_file(ROOT_INO, "keep.bin"), Err(ExtErr::Exists));
+        assert_eq!(fs.create_file(ROOT_INO, "bad/name"), Err(ExtErr::BadName));
+        assert_eq!(fs.sb.free_inodes, inodes_before - 1);
+
+        let orig = vec![0x42u8; 6000];
+        fs.write_file(f, &orig).unwrap();
+        let free_after_orig = fs.sb.free_blocks;
+
+        // Oversized write (>4 inline extents) fails BEFORE freeing old data blocks!
+        assert_eq!(fs.write_file(f, &vec![0x99u8; 4096 * 5]), Err(ExtErr::NoSpace));
+        assert_eq!(fs.read_file(f).unwrap(), orig);
+        assert_eq!(fs.sb.free_blocks, free_after_orig);
+
+        // Fault-inject block writes at every step: file always reads back either `orig` or `updated`!
+        let snap = fs.dev.clone();
+        let updated = vec![0x7Eu8; 9000];
+        let mut finished = false;
+        for cut in 0..32 {
+            let mut d = snap.clone();
+            d.budget = Some(cut);
+            let mut m = ExtFs::open(d).unwrap();
+            let res = m.write_file(f, &updated);
+            m.dev.budget = None;
+            let reopened = ExtFs::open(m.dev).unwrap();
+            let got = reopened.read_file(f).unwrap();
+            assert!(got == orig || got == updated, "torn ext4 file at cut {}", cut);
+            if res.is_ok() {
+                assert_eq!(got, updated);
+                finished = true;
+                break;
+            }
+        }
+        assert!(finished);
     }
 }

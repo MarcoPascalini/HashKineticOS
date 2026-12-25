@@ -47,6 +47,7 @@ fn system_volume() -> hkos_kernel::drive_letters::Volume {
 pub fn access_label(v: &hkos_kernel::drive_letters::Volume) -> &'static str {
     if v.path.is_none() { "Unavailable" }
     else if v.disk == usize::MAX && v.fs == "RAM" { "Read/write (volatile)" }
+    else if v.path.as_ref().is_some_and(|p| is_quarantined_path(p)) { "Quarantined (read-only; repair required)" }
     else if v.writable { "Read/write" }
     else if matches!(v.fs.as_str(), "FAT12" | "FAT16" | "FAT32") && v.path.as_ref().is_some_and(|p| LIVE_FAT.lock().iter().any(|(base, _, _, _)| base == p)) { "Read-only (live file reads)" }
     else if v.fs == "HKFS2" { "Read-only (mounted HKFS2)" }
@@ -93,32 +94,51 @@ fn import(path: &str, entries: &[Entry], count: &mut usize, readonly: bool) {
     }
 }
 static USAGE: crate::sync::SpinLock<alloc::vec::Vec<(usize,usize,u64,u64)>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
-/// Allocation snapshot captured at mount, never performs disk I/O during desktop rendering.
-pub fn usage(disk: usize, part: usize) -> Option<(u64,u64)> {
-    USAGE.lock().iter().find(|x| x.0==disk && x.1==part).map(|x|(x.2,x.3))
+fn set_usage(disk: usize, part: usize, used: u64, total: u64) {
+    let clamped_used = used.min(total);
+    let mut table = USAGE.lock();
+    if let Some(entry) = table.iter_mut().find(|x| x.0 == disk && x.1 == part) {
+        entry.2 = clamped_used;
+        entry.3 = total;
+    } else {
+        table.push((disk, part, clamped_used, total));
+    }
 }
-/// Return `(total_bytes, used_bytes, free_bytes)` for a mounted `/drives/...` or `/mnt/...` foreign volume.
+/// Allocation snapshot captured at mount (and updated on FAT32 mutations), never performs disk I/O during desktop rendering.
+pub fn usage(disk: usize, part: usize) -> Option<(u64,u64)> {
+    if crate::drivers::block::is_removed(disk) { return None; }
+    USAGE.lock().iter().find(|x| x.0==disk && x.1==part).map(|x|(x.2.min(x.3),x.3))
+}
+/// Return bounded `(total_bytes, used_bytes, free_bytes)` for a mounted `/drives/...` or `/mnt/...` foreign volume.
+/// Distinguishes removed/detached/unreadable volumes by returning `None` (never falls back to primary HKFS2).
 pub fn volume_usage(path: &str) -> Option<(u64, u64, u64)> {
-    if let Some(rest) = path.strip_prefix("/drives/") {
+    let (disk, part, base) = if let Some(rest) = path.strip_prefix("/drives/") {
         let b = rest.as_bytes();
         let letter = b.first().filter(|c| c.is_ascii_alphabetic() && (b.len() == 1 || b[1] == b'/'))
             .map(|c| (*c as char).to_ascii_uppercase())?;
         let d = drives().into_iter().find(|d| d.letter == Some(letter))?;
-        if d.vol.disk == usize::MAX || d.vol.path.is_none() { return None; }
-        let (used, total) = usage(d.vol.disk, d.vol.part)?;
-        return Some((total, used, total.saturating_sub(used)));
+        if d.vol.disk == usize::MAX { return None; }
+        let base = d.vol.path?;
+        (d.vol.disk, d.vol.part, base)
+    } else if path == "/mnt" || path.starts_with("/mnt/") {
+        let vols = VOLUMES.lock();
+        let v = hkos_kernel::drive_letters::volume_for_path(&vols, path)?;
+        if v.disk == usize::MAX { return None; }
+        let base = v.path.clone()?;
+        (v.disk, v.part, base)
+    } else {
+        return None;
+    };
+    if crate::drivers::block::is_removed(disk) { return None; }
+    if let Some((_, d, start, sectors)) = WRITABLE_FAT.lock().iter().find(|(b, d, _, _)| b == &base && *d == disk).cloned() {
+        let mut src = DiskSource { disk: d, start, sectors };
+        if let Some((_, Some((used, total)))) = foreignfs::fat_usage(&mut src) {
+            set_usage(disk, part, used, total);
+        }
     }
-    if path == "/mnt" || path.starts_with("/mnt/") {
-        let (disk, part) = {
-            let vols = VOLUMES.lock();
-            let v = hkos_kernel::drive_letters::volume_for_path(&vols, path)?;
-            if v.disk == usize::MAX { return None; }
-            (v.disk, v.part)
-        };
-        let (used, total) = usage(disk, part)?;
-        return Some((total, used, total.saturating_sub(used)));
-    }
-    None
+    let (used, total) = usage(disk, part)?;
+    let clamped_used = used.min(total);
+    Some((total, clamped_used, total.saturating_sub(clamped_used)))
 }
 // Partition bounds for live FAT32 preview; never grants write access.
 static LIVE_FAT: crate::sync::SpinLock<alloc::vec::Vec<(alloc::string::String,usize,u64,u64)>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
@@ -179,7 +199,13 @@ fn quarantine_fat_volume(base: &str, disk: usize, start: u64, sectors: u64) {
     crate::kprintln!("HKOS_FAT32_QUARANTINED disk={} start={} path={}", disk, start, base);
 }
 fn is_quarantined_path(path: &str) -> bool {
-    QUARANTINED_FAT.lock().iter().any(|(base, _, _, _)| path.strip_prefix(base.as_str()).is_some_and(|p| p.starts_with('/')))
+    QUARANTINED_FAT.lock().iter().any(|(base, _, _, _)| {
+        path == base.as_str() || path.strip_prefix(base.as_str()).is_some_and(|p| p.starts_with('/'))
+    })
+}
+/// Returns true if `path` resides on a foreign FAT32 volume that has been quarantined after an error.
+pub fn is_quarantined(path: &str) -> bool {
+    is_quarantined_path(path)
 }
 fn fat_err(e: hkos_kernel::fat32w::FatError) -> crate::fs::FsError {
     use crate::fs::FsError;
@@ -223,6 +249,12 @@ fn run_fat32_mut(path: &str, op: impl FnOnce(&mut WritableFatPart, &hkos_kernel:
     })();
     if part.write_failed || matches!(res, Err(crate::fs::FsError::Io | crate::fs::FsError::ReadOnly)) {
         quarantine_fat_volume(&base, disk, start, sectors);
+    } else if res.is_ok() {
+        let mut src = DiskSource { disk, start, sectors };
+        if let Some((_, Some((used, total)))) = foreignfs::fat_usage(&mut src) {
+            let part_idx = VOLUMES.lock().iter().find(|v| v.disk == disk && v.path.as_deref() == Some(base.as_str())).map(|v| v.part);
+            if let Some(pidx) = part_idx { set_usage(disk, pidx, used, total); }
+        }
     }
     Some(res)
 }
@@ -466,16 +498,16 @@ fn try_mount(id: alloc::string::String, disk: usize, part: usize, first: u64, la
     let kind = if kind == "FAT" {
         match foreignfs::fat_usage(&mut src) {
             Some((bits, usage)) => {
-                if let Some((used,total)) = usage { USAGE.lock().push((disk,part,used,total)); }
+                if let Some((used,total)) = usage { set_usage(disk,part,used,total); }
                 match bits { 12=>"FAT12",16=>"FAT16",_=>"FAT32" }
             }, None=>kind,
         }
     } else {
-        if kind == "exFAT" { if let Some((used,total)) = foreignfs::exfat_usage(&mut src) { USAGE.lock().push((disk,part,used,total)); } }
-        if kind == "NTFS" { if let Ok((used,total)) = hkos_kernel::ntfs_validate::allocation_usage(&mut src) { USAGE.lock().push((disk,part,used,total)); } }
-        if kind == "XFS" { if let Some((used,total)) = linuxfs::xfs_usage(&mut src) { USAGE.lock().push((disk,part,used,total)); } }
-        if kind == "Btrfs" { if let Some((used,total)) = linuxfs::btrfs_usage(&mut src) { USAGE.lock().push((disk,part,used,total)); } }
-        if kind == "ext4" { if let Some((used,total)) = linuxfs::ext4_usage(&mut src) { USAGE.lock().push((disk,part,used,total)); } }
+        if kind == "exFAT" { if let Some((used,total)) = foreignfs::exfat_usage(&mut src) { set_usage(disk,part,used,total); } }
+        if kind == "NTFS" { if let Ok((used,total)) = hkos_kernel::ntfs_validate::allocation_usage(&mut src) { set_usage(disk,part,used,total); } }
+        if kind == "XFS" { if let Some((used,total)) = linuxfs::xfs_usage(&mut src) { set_usage(disk,part,used,total); } }
+        if kind == "Btrfs" { if let Some((used,total)) = linuxfs::btrfs_usage(&mut src) { set_usage(disk,part,used,total); } }
+        if kind == "ext4" { if let Some((used,total)) = linuxfs::ext4_usage(&mut src) { set_usage(disk,part,used,total); } }
         kind
     };
     let quarantined = QUARANTINED_FAT.lock().iter().any(|(b, d, s, len)| b == &base && *d == disk && *s == first && *len == sectors);
@@ -547,7 +579,7 @@ pub fn refresh() {
                         Ok((tree, usage, mount)) => {
                             if crate::fs::publish_readonly_tree(&base, tree).is_ok() {
                                 SECONDARY_ACTIVE.lock().push(mount);
-                                USAGE.lock().push((disk, i + 1, usage.0, usage.1));
+                                set_usage(disk, i + 1, usage.0, usage.1);
                                 register(id, disk, i + 1, "HKFS2", len, Some(base));
                             } else { register(id, disk, i + 1, "HKFS2 (unmounted)", len, None); }
                         }

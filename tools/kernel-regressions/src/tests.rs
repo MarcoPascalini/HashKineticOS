@@ -295,3 +295,84 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
     assert!(a.copy_in(at,&mut buf));assert_eq!(&buf,b"const");
     a.destroy();
 }
+
+#[test] fn sync_kind_replacement_and_retained_commit_retry_publish_backings(){
+    let _s=SERIAL.lock().unwrap();reset();
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:vec![0;16*1024*1024],fail_flush:false,fail_read:false}));
+    fs::persist::init();assert!(fs::persist::mounted());
+    fs::open("/home/user/morph",3).unwrap().write(b"file-v1").unwrap();
+    assert!(fs::persist::sync().unwrap()>0);
+    // Replace file with directory + child between syncs, inject flush failure, then retry.
+    fs::remove("/home/user/morph").unwrap();
+    fs::mkdir("/home/user/morph").unwrap();
+    fs::open("/home/user/morph/child",3).unwrap().write(b"nested-v2").unwrap();
+    drivers::block::DISKS.lock()[0].lock().fail_flush=true;
+    assert!(fs::persist::sync().is_err());
+    assert_eq!(fs::lookup("/home/user/morph/child").unwrap().backing(),None);
+    drivers::block::DISKS.lock()[0].lock().fail_flush=false;
+    assert!(fs::persist::sync().unwrap()>0);
+    let ino=fs::lookup("/home/user/morph/child").unwrap().backing().unwrap();
+    assert_eq!(fs::persist::read_backing(ino).unwrap(),b"nested-v2");
+    assert_eq!(fs::persist::sync(),Ok(0));
+}
+#[test] fn foreign_fat32_default_readonly_quarantine_and_bounded_volume_usage(){
+    let _s=SERIAL.lock().unwrap();reset();
+    // Build a clean 36 MiB FAT32 volume (>65525 clusters at 1 sector/cluster) on mock disk 0.
+    let total_sectors: usize = 70_000;
+    let fat_sectors: usize = 550;
+    let reserved: usize = 32;
+    let mut img = vec![0u8; total_sectors * 512];
+    let b = &mut img[..512];
+    b[0..3].copy_from_slice(&[0xeb, 0x58, 0x90]);
+    b[11..13].copy_from_slice(&512u16.to_le_bytes());
+    b[13] = 1;
+    b[14..16].copy_from_slice(&(reserved as u16).to_le_bytes());
+    b[16] = 2;
+    b[32..36].copy_from_slice(&(total_sectors as u32).to_le_bytes());
+    b[36..40].copy_from_slice(&(fat_sectors as u32).to_le_bytes());
+    b[44..48].copy_from_slice(&2u32.to_le_bytes());
+    b[82..90].copy_from_slice(b"FAT32   ");
+    b[510] = 0x55; b[511] = 0xaa;
+    for f in 0..2 {
+        let o = (reserved + f * fat_sectors) * 512;
+        img[o..o + 12].copy_from_slice(&[
+            0xf8, 0xff, 0xff, 0x0f,
+            0xff, 0xff, 0xff, 0x0f, // clean + no hardware error bits set
+            0xff, 0xff, 0xff, 0x0f, // root dir cluster 2 EOC
+        ]);
+    }
+    drivers::block::DISKS.lock().clear();
+    fs::foreign::VOLUMES.lock().clear();
+    fs::foreign::FOREIGN_FAT32_WRITE_OPT_IN.store(false, Ordering::SeqCst);
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:img,fail_flush:false,fail_read:false}));
+    fs::foreign::refresh();
+    let v = fs::foreign::VOLUMES.lock().iter().find(|v| v.disk == 0).cloned().unwrap();
+    assert_eq!(v.fs, "FAT32");
+    assert!(!v.writable, "foreign FAT32 must default to read-only (AUD-005)");
+    let base = v.path.clone().unwrap();
+    let (total, used, free) = fs::foreign::volume_usage(&base).unwrap();
+    assert!(total > 30 * 1024 * 1024 && used <= total && used + free == total);
+    assert!(fs::foreign::volume_usage("/mnt/nonexistent").is_none());
+    // Enable opt-in write gate, remount, write a file, verify free space drops, then inject flush failure -> quarantine.
+    fs::foreign::VOLUMES.lock().clear();
+    fs::foreign::FOREIGN_FAT32_WRITE_OPT_IN.store(true, Ordering::SeqCst);
+    fs::foreign::refresh();
+    let v_rw = fs::foreign::VOLUMES.lock().iter().find(|v| v.disk == 0).cloned().unwrap();
+    assert!(v_rw.writable);
+    let file_path = format!("{}/HELLO.TXT", base);
+    fs::foreign::fat32_create(&file_path, &[0x42; 1024]).unwrap().unwrap();
+    let (_, used_after, free_after) = fs::foreign::volume_usage(&base).unwrap();
+    assert!(used_after > used && free_after < free);
+    drivers::block::DISKS.lock()[0].lock().fail_flush = true;
+    let err = fs::foreign::fat32_write(&file_path, b"fail").unwrap();
+    assert!(err.is_err());
+    assert!(fs::foreign::is_quarantined(&base));
+    let v_q = fs::foreign::VOLUMES.lock().iter().find(|v| v.disk == 0).cloned().unwrap();
+    assert!(!v_q.writable);
+    assert_eq!(fs::foreign::access_label(&v_q), "Quarantined (read-only; repair required)");
+    // Subsequent mutation must stay refused even after disk flush recovers.
+    drivers::block::DISKS.lock()[0].lock().fail_flush = false;
+    assert_eq!(fs::foreign::fat32_write(&file_path, b"blocked"), Some(Err(fs::FsError::ReadOnly)));
+    fs::foreign::FOREIGN_FAT32_WRITE_OPT_IN.store(false, Ordering::SeqCst);
+}

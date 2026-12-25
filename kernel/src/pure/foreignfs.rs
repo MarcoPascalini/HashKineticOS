@@ -155,8 +155,18 @@ struct Exfat<'a, S: Source> { s: &'a mut S, fat_off: u64, heap: u64, clusters: u
 /// unsupported or inconsistent metadata; never infer usage from imported files.
 pub fn exfat_usage<S: Source>(s: &mut S) -> Option<(u64,u64)> {
     let b = get(s, 0, 512)?;
-    if b.get(3..11)? != b"EXFAT   " || b[110] != 1 || !(9..=12).contains(&b[120]) || b[121] > 25-b[120] { return None; }
-    let bps = 1u64 << b[120]; let cs = bps << b[121];
+    if b.get(3..11)? != b"EXFAT   " || b[110] != 1 { return None; }
+    // Standard Microsoft exFAT stores BytesPerSectorShift at 108 and SectorsPerClusterShift at 109
+    // (fallback to 120..122 only for legacy synthetic fixtures whose 108..110 are zero).
+    let (bps_shift, spc_shift) = if (9..=12).contains(&b[108]) {
+        (b[108], b[109])
+    } else if b[108] == 0 && (9..=12).contains(&b[120]) {
+        (b[120], b[121])
+    } else {
+        return None;
+    };
+    if spc_shift > 25 - bps_shift { return None; }
+    let bps = 1u64 << bps_shift; let cs = bps << spc_shift;
     let clusters = u32le(&b,92)?; let root = u32le(&b,96)?;
     if !(2..=0xffff_fff5).contains(&clusters) { return None; }
     let fat_off = u32le(&b,80)? as u64 * bps;
@@ -186,8 +196,15 @@ pub fn exfat<S: Source>(s: &mut S) -> Option<Vec<Entry>> {
     let b = get(s, 0, 512)?; if b.get(3..11)? != b"EXFAT   " || b.get(510..512)? != [0x55, 0xaa] { return None; }
     
     let clusters = u32le(&b, 92)?; let root = u32le(&b, 96)?;
-    let bps = 1u64.checked_shl(b[120] as u32)?; let spc = 1u64.checked_shl(b[121] as u32)?;
-    if !(9..=12).contains(&b[120]) || b[121] > 25 - b[120] || clusters < 2 || clusters > 0xffff_fff5 { return None; }
+    let (bps_shift, spc_shift) = if (9..=12).contains(&b[108]) {
+        (b[108], b[109])
+    } else if b[108] == 0 && (9..=12).contains(&b[120]) {
+        (b[120], b[121])
+    } else {
+        return None;
+    };
+    let bps = 1u64.checked_shl(bps_shift as u32)?; let spc = 1u64.checked_shl(spc_shift as u32)?;
+    if spc_shift > 25 - bps_shift || clusters < 2 || clusters > 0xffff_fff5 { return None; }
     let fat_off = (u32le(&b, 80)? as u64).checked_mul(bps)?;
     let heap = (u32le(&b, 88)? as u64).checked_mul(bps)?;
     if heap.checked_add((clusters as u64).checked_mul(bps * spc)?)? > s.len() { return None; }
@@ -696,5 +713,39 @@ mod filesystem_read_regressions {
         assert_eq!(apfs_probe(&mut Mem(apfs.clone())), Some((4096, 32)));
         apfs[40..48].copy_from_slice(&33u64.to_le_bytes());
         assert_eq!(apfs_probe(&mut Mem(apfs)), None);
+    }
+    #[test]
+    fn real_exfat_boot_layout_and_allocation_usage_interop() {
+        struct ExPart(Vec<u8>);
+        impl crate::exfat::ExfatPart for ExPart {
+            fn sectors(&self) -> u64 { (self.0.len() / 512) as u64 }
+            fn read(&mut self, lba: u64, buf: &mut [u8]) -> bool {
+                let s = (lba as usize) * 512;
+                self.0.get(s..s + buf.len()).map_or(false, |x| { buf.copy_from_slice(x); true })
+            }
+            fn write(&mut self, lba: u64, buf: &[u8]) -> bool {
+                let s = (lba as usize) * 512;
+                self.0.get_mut(s..s + buf.len()).map_or(false, |x| { x.copy_from_slice(buf); true })
+            }
+            fn flush(&mut self) -> bool { true }
+        }
+        let mut part = ExPart(vec![0u8; 256 * 512]);
+        let vol = crate::exfat::format_exfat(&mut part, 256, 2).unwrap(); // 2 KiB clusters
+        let (used0, total0) = exfat_usage(&mut Mem(part.0.clone())).unwrap();
+        assert_eq!(used0, 2 * 2048); // bitmap + root cluster
+        assert_eq!(total0, vol.cluster_count as u64 * 2048);
+
+        vol.mkdir(&mut part, "", "Shared").unwrap();
+        vol.create_file(&mut part, "Shared", "hello.txt", b"cross-fs-exfat-ok").unwrap();
+        let (used1, total1) = exfat_usage(&mut Mem(part.0.clone())).unwrap();
+        assert_eq!(total1, total0);
+        assert_eq!(used1, 4 * 2048); // +1 dir cluster, +1 file cluster
+
+        let tree = exfat(&mut Mem(part.0)).unwrap();
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].name, "Shared");
+        assert!(tree[0].dir);
+        assert_eq!(tree[0].children[0].name, "hello.txt");
+        assert_eq!(tree[0].children[0].data, b"cross-fs-exfat-ok");
     }
 }

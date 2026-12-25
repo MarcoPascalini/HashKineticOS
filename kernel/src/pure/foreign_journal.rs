@@ -609,4 +609,39 @@ mod tests {
         assert_eq!(CrossFsTransferPlan::new(TransferMode::Copy, 10, 0, 100), Err(TransferError::InvalidChunkSize));
         assert_eq!(CrossFsTransferPlan::new(TransferMode::Copy, 200, 32, 100), Err(TransferError::SizeExceeded));
     }
+
+    #[test]
+    fn jbd2_multi_tx_revoke_ordering_and_transfer_source_delete_failure() {
+        // Block written in tx 1, revoked in tx 2, re-allocated and written in tx 3 -> tx 3 wins!
+        let mut j = Jbd2Journal::new();
+        j.begin().unwrap();
+        j.add_block(7, vec![0x01]).unwrap();
+        j.commit().unwrap();
+
+        j.begin().unwrap();
+        j.revoke_block(7).unwrap();
+        j.commit().unwrap();
+
+        j.begin().unwrap();
+        j.add_block(7, vec![0x03]).unwrap();
+        j.commit().unwrap();
+
+        let mut disk = BTreeMap::new();
+        assert_eq!(j.replay(&mut disk).unwrap(), 1);
+        assert_eq!(disk.get(&7), Some(&vec![0x03]));
+
+        // Zero-byte transfer and Move where delete_src fails returns SourceDeleteFailed.
+        let zero = CrossFsTransferPlan::new(TransferMode::Copy, 0, 4096, 4096).unwrap();
+        let zrep = zero.execute(|_, _| None, |_, _| false, |_, _| None, || false).unwrap();
+        assert_eq!((zrep.bytes_transferred, zrep.chunks, zrep.source_deleted), (0, 0, false));
+
+        let mv = CrossFsTransferPlan::new(TransferMode::Move, 4, 4, 16).unwrap();
+        let err = mv.execute(
+            |_, _| Some(vec![1, 2, 3, 4]),
+            |_, _| true,
+            |_, _| Some(vec![1, 2, 3, 4]),
+            || false,
+        ).unwrap_err();
+        assert_eq!(err, TransferError::SourceDeleteFailed);
+    }
 }

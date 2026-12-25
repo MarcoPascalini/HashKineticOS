@@ -1198,4 +1198,92 @@ mod overwrite_tests {
         assert!(oor.issues.contains(&FsckIssue::OutOfRange(bad_c)));
         p.0[o_b..o_b + 4].copy_from_slice(&saved_b);
     }
+
+    #[test] fn fat32_sector_cuts_preserve_existing_files_and_fsck_cleanliness() {
+        #[derive(Clone)]
+        struct CutFat { bytes: Vec<u8>, budget: Option<usize> }
+        impl Part for CutFat {
+            fn sectors(&self) -> u64 { (self.bytes.len() / 512) as u64 }
+            fn read(&mut self, l: u64, b: &mut [u8]) -> bool {
+                let s = l as usize * 512;
+                self.bytes.get(s..s + b.len()).map_or(false, |x| { b.copy_from_slice(x); true })
+            }
+            fn write(&mut self, l: u64, b: &[u8]) -> bool {
+                if let Some(rem) = &mut self.budget {
+                    if *rem == 0 { return false; }
+                    *rem -= 1;
+                }
+                let s = l as usize * 512;
+                self.bytes.get_mut(s..s + b.len()).map_or(false, |x| { x.copy_from_slice(b); true })
+            }
+            fn flush(&mut self) -> bool {
+                if let Some(rem) = &mut self.budget {
+                    if *rem == 0 { return false; }
+                    *rem -= 1;
+                }
+                true
+            }
+        }
+
+        let base_img = blank();
+        let mut base = CutFat { bytes: base_img.0, budget: None };
+        let v = Vol::open(&mut base).unwrap();
+        create_file(&mut base, &v, "", "KEEP.BIN", &[0x11u8; 1024]).unwrap();
+        create_file(&mut base, &v, "", "TARGET.BIN", &[0x22u8; 1024]).unwrap();
+        let snap = base.clone();
+
+        // 1. Cut replace_file at every write/flush step: KEEP.BIN untouched, TARGET.BIN old or new, fsck clean!
+        let new_bytes = vec![0x77u8; 1500];
+        let mut replace_done = false;
+        for cut in 0..64 {
+            let mut d = snap.clone();
+            d.budget = Some(cut);
+            let res = replace_file(&mut d, &v, "", "TARGET.BIN", &new_bytes);
+            d.budget = None;
+            let rv = Vol::open(&mut d).unwrap();
+            assert_eq!(rv.read_file(&mut d, "KEEP.BIN", 2048).unwrap(), vec![0x11u8; 1024]);
+            let got = rv.read_file(&mut d, "TARGET.BIN", 2048).unwrap();
+            assert!(got == vec![0x22u8; 1024] || got == new_bytes, "torn replace at cut {}", cut);
+            assert!(fsck_fat(&mut d, &rv).unwrap().is_clean(), "fsck_fat failed at cut {}", cut);
+            if res.is_ok() {
+                assert_eq!(got, new_bytes);
+                replace_done = true;
+                break;
+            }
+        }
+        assert!(replace_done);
+
+        // 2. Cut delete_file at every write/flush step: KEEP.BIN untouched, TARGET.BIN present or deleted, fsck clean!
+        let mut delete_done = false;
+        for cut in 0..64 {
+            let mut d = snap.clone();
+            d.budget = Some(cut);
+            let res = delete_file(&mut d, &v, "", "TARGET.BIN");
+            d.budget = None;
+            let rv = Vol::open(&mut d).unwrap();
+            assert_eq!(rv.read_file(&mut d, "KEEP.BIN", 2048).unwrap(), vec![0x11u8; 1024]);
+            match rv.read_file(&mut d, "TARGET.BIN", 2048) {
+                Ok(got) => assert_eq!(got, vec![0x22u8; 1024]),
+                Err(FatError::NotFound) => {}
+                Err(other) => panic!("unexpected error after cut {}: {:?}", cut, other),
+            }
+            assert!(fsck_fat(&mut d, &rv).unwrap().is_clean(), "fsck_fat failed on delete cut {}", cut);
+            if res.is_ok() {
+                assert_eq!(rv.lookup(&mut d, "TARGET.BIN"), Err(FatError::NotFound));
+                delete_done = true;
+                break;
+            }
+        }
+        assert!(delete_done);
+
+        // 3. Dirty volume bit refuses all mutations cleanly with zero writes.
+        let mut dirty_d = snap.clone();
+        let fat1_off = (v.reserved * 512 + 4) as usize;
+        dirty_d.bytes[fat1_off..fat1_off + 4].copy_from_slice(&0x0000_0000u32.to_le_bytes()); // clear clean bit
+        let dirty_before = dirty_d.bytes.clone();
+        assert_eq!(create_file(&mut dirty_d, &v, "", "NO.TXT", b"x"), Err(FatError::Dirty));
+        assert_eq!(replace_file(&mut dirty_d, &v, "", "KEEP.BIN", b"x"), Err(FatError::Dirty));
+        assert_eq!(delete_file(&mut dirty_d, &v, "", "KEEP.BIN"), Err(FatError::Dirty));
+        assert_eq!(dirty_d.bytes, dirty_before);
+    }
 }
