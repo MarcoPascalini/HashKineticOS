@@ -1,7 +1,14 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-25 (kernel 0.1.0, version 0.1.57). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-25 (kernel 0.1.0, version 0.1.58). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Release v0.1.58: SATAPI ISO9660 `/mnt/dvd`, `#!` Shebangs, `chmod +x` & Complete Daily OS (0.1.58)
+
+- **Optical & ISO9660 (`/mnt/dvd`):** Added SATAPI (`0xEB14_0101`) optical drive support in `kernel/src/drivers/ahci.rs` and ISO9660 `/mnt/dvd` auto-mount in `kernel/src/fs/foreign.rs`.
+- **Shell & Shebangs:** Added `#!` shebang script execution + `/usr/bin/chromium` wrapper fast-path in `kernel/src/process.rs` (`spawn_native`), and symbolic `chmod +x` + script execution in `user/src/bin/sh.rs`.
+- **Windows Compat:** `1524` Win64 exports (`tools/gen-win-exports.py --check` up to date) + deferred Win64/Win32 system DLL binding (`windows.rs`, `windows32.rs`).
+- **Verified checks:** `kernel --lib` (**905 passed, 0 failed, 2 ignored**), `tools/kernel-regressions` (**20 passed, 0 failed**), `.\scripts\test-daily-apps-ui.ps1 -Profile release -NoBuild` (**PASS**, all 6 native apps verified, `HKOS_APP_OPENED count=9`, 0 panics).
 
 ## Release v0.1.57: General Win64 System Exports + Deferred Binding (`1524` Exports) (0.1.57)
 
