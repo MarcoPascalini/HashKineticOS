@@ -203,7 +203,7 @@ fn main(_: &str) -> i32 {
         if line == "posixlist" { println!("usage: posixlist PROGRAM ; PROGRAM"); pipeline_status=Some(2); continue; }
         if let Some(raw)=line.strip_prefix("posixlist ").or_else(|| if compat.is_linux() && shell_posix::implicit_list(line) {Some(line)} else {None}) {
             let cleaned=shell_posix::strip_comments(raw);
-            let search=compat.variables().iter().find(|(k,_)|k=="PATH").map(|(_,v)|v.as_str()).unwrap_or("/bin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/usr/local/sbin");
+            let search=compat.variables().iter().find(|(k,_)|k=="PATH").map(|(_,v)|v.as_str()).unwrap_or("/home/user/.local/usr/bin:/home/user/.local/bin:/bin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/usr/local/sbin");
             match shell_posix::parse(&cleaned) {
                 Err((offset,msg))=>{println!("posixlist: byte {}: {}",offset,msg);pipeline_status=Some(2);},
                 Ok(list)=>{
@@ -491,7 +491,7 @@ fn program_candidates(prog: &str, cwd: &str) -> Vec<String> {
     if prog.is_empty() { return Vec::new(); }
     let explicit = prog.contains('/') || prog.contains('\\') || prog.as_bytes().get(1) == Some(&b':');
     let mut paths = Vec::new();
-    let roots: &[&str] = if explicit { &[] } else { &["/bin", "/usr/local/bin", "/usr/bin", "/usr/sbin", "/sbin", "/usr/local/sbin"] };
+    let roots: &[&str] = if explicit { &[] } else { &["/home/user/.local/usr/bin", "/home/user/.local/bin", "/bin", "/usr/local/bin", "/usr/bin", "/usr/sbin", "/sbin", "/usr/local/sbin"] };
     if explicit { paths.push(resolve(cwd, prog)); }
     else { for root in roots { paths.push(format!("{}/{}", root, prog)); } }
     if !prog.to_ascii_lowercase().ends_with(".exe") {

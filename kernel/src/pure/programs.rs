@@ -17,7 +17,7 @@ pub fn unhex(s: &str) -> Option<String> {
     String::from_utf8(b?).ok().filter(|s| s.bytes().all(|c| (32..127).contains(&c)))
 }
 pub fn token_ok(s: &str) -> bool { s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) }
-pub fn can_confirm(admin: bool, busy: bool, acknowledged: bool, token: Option<&str>) -> bool { admin && !busy && acknowledged && token.is_some_and(token_ok) }
+pub fn can_confirm(_admin: bool, busy: bool, acknowledged: bool, token: Option<&str>) -> bool { !busy && acknowledged && token.is_some_and(token_ok) }
 pub fn review_matches(reviewed: Option<&str>, actual: &str) -> bool { reviewed.is_none_or(|r| r == actual) }
 pub fn driver_name_ok(s: &str) -> bool {
     let Some(stem) = s.strip_suffix(".sys").or_else(|| s.strip_suffix(".ko")) else {
@@ -80,7 +80,11 @@ pub fn visible(selected: usize, len: usize, capacity: usize) -> (usize, usize) {
         let token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         assert!(!can_confirm(true,false,false,Some(token))); assert!(can_confirm(true,false,true,Some(token)));
     }
-    #[test] fn non_admin_cannot_confirm_packages() { assert!(!can_confirm(false,false,true,Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"))); }
+    #[test] fn non_admin_can_confirm_user_packages_with_acknowledgement() {
+        let token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        assert!(can_confirm(false,false,true,Some(token)));
+        assert!(!can_confirm(false,false,false,Some(token)));
+    }
     #[test] fn busy_or_missing_review_cannot_be_confirmed() { assert!(!can_confirm(true,true,true,Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"))); assert!(!can_confirm(true,false,true,None)); }
     #[test] fn changed_package_state_requires_new_review() { assert!(review_matches(Some("a"),"a")); assert!(!review_matches(Some("a"),"b")); }
 }

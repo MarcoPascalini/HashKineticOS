@@ -10,6 +10,8 @@ Push-Location $PSScriptRoot
 try {
     if (!$NoBuild) { Build-Hkos $Profile }
     $esp = New-HkosEsp "esp-iso-$Version" $Profile
+    $stageApps = Join-Path $PSScriptRoot 'scripts\stage-preinstalled-apps.ps1'
+    if (Test-Path -LiteralPath $stageApps) { & $stageApps -EspDir $esp }
     $iso = Join-Path $PSScriptRoot "build\HashKineticOS-$Version-live.iso"
     $biosImg = $null
     if (![string]::IsNullOrWhiteSpace($BiosImage)) {

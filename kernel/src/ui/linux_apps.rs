@@ -5,8 +5,23 @@ use crate::sync::SpinLock;
 use alloc::{format, string::String, vec::Vec};
 use hkos_kernel::desktop_entry::{self as de, Entry};
 
-pub const DIRS: [&str; 2] = ["/usr/share/applications", "/usr/local/share/applications"];
-const BIN: [&str; 5] = ["/usr/bin", "/bin", "/usr/games", "/usr/local/bin", "/usr/sbin"];
+pub const DIRS: [&str; 4] = [
+    "/usr/share/applications",
+    "/usr/local/share/applications",
+    "/home/user/.local/usr/share/applications",
+    "/mnt/disk0p1/apps/applications",
+];
+const BIN: [&str; 9] = [
+    "/home/user/.local/usr/bin",
+    "/home/user/.local/bin",
+    "/usr/bin",
+    "/bin",
+    "/usr/games",
+    "/usr/local/bin",
+    "/usr/sbin",
+    "/mnt/disk0p1/apps/chromium",
+    "/mnt/disk0p1/apps/openoffice",
+];
 pub const ICON_LIST: usize = 24; pub const ICON_TILE: usize = 42;
 const HASH_CAP: usize = 8192;
 pub struct LApp { pub entry: Entry, pub section: usize, pub color: u32, pub icon_list: Option<Vec<u32>>, pub icon_tile: Option<Vec<u32>> }
@@ -53,7 +68,11 @@ pub fn visible(query: &str, cat: usize) -> Vec<usize> {
     with(|a| a.iter().enumerate().filter(|(_, x)| if !query.is_empty() { de::matches(&x.entry, query) } else { cat == 1 || x.section == cat }).map(|(i, _)| i).collect())
 }
 fn resolve(cmd: &str) -> Option<String> {
-    if cmd.starts_with('/') { return crate::fs::lookup(cmd).ok().map(|_| String::from(cmd)); }
+    if cmd.starts_with('/') {
+        if crate::fs::lookup(cmd).is_ok() { return Some(String::from(cmd)); }
+        let user_cmd = format!("/home/user/.local{}", cmd);
+        return crate::fs::lookup(&user_cmd).ok().map(|_| user_cmd);
+    }
     if cmd.contains('/') { return None; }
     BIN.iter().map(|d| format!("{}/{}", d, cmd)).find(|p| crate::fs::lookup(p).is_ok())
 }

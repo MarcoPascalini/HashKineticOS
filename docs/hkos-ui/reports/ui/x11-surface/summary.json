@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "ticket": "HKUX-02-12-E02",
-  "generated_utc": "2026-12-23T17:29:06Z",
-  "profile": "debug",
-  "git_head": "748ae17",
+  "generated_utc": "2026-12-25T02:03:41Z",
+  "profile": "release",
+  "git_head": "6306555",
   "resolution": "1280x800",
   "x11_pid": 4,
   "counts": {

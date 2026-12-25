@@ -922,7 +922,13 @@ impl Desktop {
             App::Programs => { super::programs::open(); self.open(Kind::Programs); }
         App::Devices => { super::devices::open(); self.open(Kind::Devices); }
             App::Browser => {
-                if let Some(bin) = ["/usr/bin/chromium", "/usr/lib/chromium/chromium"]
+                if let Some(bin) = [
+                    "/usr/bin/chromium",
+                    "/usr/lib/chromium/chromium",
+                    "/home/user/.local/usr/bin/chromium",
+                    "/home/user/.local/usr/lib/chromium/chromium",
+                    "/mnt/disk0p1/apps/chromium/chromium",
+                ]
                     .iter()
                     .copied()
                     .find(|p| crate::fs::lookup(p).is_ok())

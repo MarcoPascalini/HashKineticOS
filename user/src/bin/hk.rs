@@ -15,12 +15,9 @@ const ARCH: &str = "amd64";
 const INDEX_PATH: &str = "main/binary-amd64/Packages.xz";
 const STATE: &str = "/var/lib/hk";
 const LIST: &str = "/var/lib/hk/Packages";
-const STATUS: &str = "/var/lib/hk/status";
 const TIMEOUT: u64 = 120_000;
 const MAX_INDEX: usize = 256 << 20;
 const MAX_DEB: usize = 128 << 20;
-const CACHE: &str = "/var/lib/hk/cache";
-const LOCK: &str = "/var/lib/hk/lock";
 
 fn usage() -> i32 {
     println!("hk - HKOS package manager (Debian 12 packages)\n  hk driver missing | inventory | list | auto [directory|https://...] | install <path|https://...> | status <name> | rollback <name> | pin <name> | unpin <name> | config ...\n  hk restore           verify and restore saved packages\n  hk offline /directory <pkg...> [-y]  install from signed Bookworm media\n  hk update            download the signed package list\n  hk search <words>    find packages\n  hk show <package>    package details\n  hk get <pkg...> [-y] download and install with dependencies\n  hk remove <pkg...> [-y]  remove installed packages\n  hk download <pkg...> download verified packages only\n  hk plan <pkg...>     preview dependencies\n  hk list              installed packages\n  hk upgradable        list available upgrades\n  hk upgrade [-y]      upgrade installed packages\n  hk check             check installed file presence\n  hk verify-cache      verify cached archives against current index");
@@ -38,8 +35,8 @@ fn main(args: &str) -> i32 {
         Some("driver") if rest.as_slice()==["inventory"] => driver_full_inventory().map(|s|print!("{}",s)),
         Some("driver") if rest.as_slice()==["list"] => driver_list(),
         Some("driver") if rest.as_slice()==["verify"] => driver_verify(),
-        Some("driver") if rest.as_slice()==["boot-check"] => locked(driver_boot_check),
-        Some("driver") if rest.first()==Some(&"confirm") && rest.len()<=2 => locked(|| driver_confirm(rest.get(1).copied())),
+        Some("driver") if rest.as_slice()==["boot-check"] => need_root().and_then(|_| locked(driver_boot_check)),
+        Some("driver") if rest.first()==Some(&"confirm") && rest.len()<=2 => need_root().and_then(|_| locked(|| driver_confirm(rest.get(1).copied()))),
         Some("driver") if rest.as_slice()==["watch"] => driver_watch(),
         Some("driver") if rest.as_slice()==["ui-status"] && programs::command_ok(args) => driver_ui_status(),
         Some("driver") if rest.as_slice()==["ui-auto"] && programs::command_ok(args) => driver_ui_auto(),
@@ -56,7 +53,7 @@ fn main(args: &str) -> i32 {
         Some("restore") if rest.is_empty() => locked(restore_packages),
         Some("offline") if rest.len() >= 2 && rest[0].starts_with('/') => locked(|| {
             let dir = rest[0].trim_end_matches('/');
-            if dir == STATE { return Err("select a media directory outside hk state".into()); }
+            if dir == STATE || dir == state_dir() { return Err("select a media directory outside hk state".into()); }
             let (st, proof) = offline_index(dir, false)?;
             install_from(st, &rest[1..], yes, None, Some(dir), Some(proof))
         }),
@@ -172,10 +169,32 @@ fn read_bounded(path: &str,limit:usize) -> Result<Vec<u8>, i64> {
         Ok(out) })();
     let _ = close(h); result
 }
-fn need_root() -> Result<(), String> {
-    if getuid() != 0 { return Err(String::from("administrator account required")); }
+fn is_root() -> bool { getuid() == 0 }
+fn root_prefix() -> String {
+    let uid = getuid();
+    if uid == 0 { String::new() }
+    else if uid == 1000 { String::from("/home/user/.local") }
+    else { format!("/home/u{}/.local", uid) }
+}
+fn state_dir() -> String {
+    let p = root_prefix();
+    if p.is_empty() { String::from(STATE) } else { format!("{}{}", p, STATE) }
+}
+fn list_path() -> String { format!("{}/Packages", state_dir()) }
+fn status_path() -> String { format!("{}/status", state_dir()) }
+fn cache_dir() -> String { format!("{}/cache", state_dir()) }
+fn lock_dir() -> String { format!("{}/lock", state_dir()) }
+fn online_proof_path() -> String { format!("{}/online-proof", state_dir()) }
+fn resource_image_path() -> String { format!("{}/resources.img", state_dir()) }
+fn restore_list_path() -> String { format!("{}/receipts", state_dir()) }
+fn pkg_full_path(rel: &str) -> String {
+    let p = root_prefix();
+    if p.is_empty() { format!("/{}", rel) } else { format!("{}/{}", p, rel) }
+}
+fn ensure_state_dir() -> Result<(), String> {
+    let dir = state_dir();
     let mut cur = String::new();
-    for component in STATE.split('/').filter(|c| !c.is_empty()) {
+    for component in dir.split('/').filter(|c| !c.is_empty()) {
         cur.push('/'); cur.push_str(component);
         if let Err(e) = mkdir(&cur) {
             if e != -17 { return Err(format!("create package directory {}: {} (errno {})", cur, errname(e), e)); }
@@ -183,15 +202,20 @@ fn need_root() -> Result<(), String> {
     }
     Ok(())
 }
-struct Lock;
-impl Drop for Lock { fn drop(&mut self) { let _ = unlink_permanent(&format!("{}/install-payload", LOCK)); let _ = unlink_permanent(LOCK); } }
+fn need_root() -> Result<(), String> {
+    if !is_root() { return Err(String::from("administrator account required")); }
+    ensure_state_dir()
+}
+struct Lock(String);
+impl Drop for Lock { fn drop(&mut self) { let _ = unlink_permanent(&format!("{}/install-payload", self.0)); let _ = unlink_permanent(&self.0); } }
 fn locked(f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
-    need_root()?;
+    ensure_state_dir()?;
+    let lk = lock_dir();
     // Background device discovery may be publishing a signed package.
     // Wait only on contention. Never remove another process's lock.
     let mut retries = 50;
     loop {
-        match mkdir(LOCK) {
+        match mkdir(&lk) {
             Ok(_) => break,
             Err(-17) if retries > 0 => {
                 retries -= 1;
@@ -200,7 +224,7 @@ fn locked(f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
             Err(e) => return Err(format!("cannot acquire package lock ({}); another hk operation may be running", errname(e))),
         }
     }
-    let _guard = Lock;
+    let _guard = Lock(lk);
     match sync() { Ok(_) => {}, Err(-19) => println!("Live RAM mode: changes will be lost on reboot."), Err(e) => return Err(format!("storage preflight: {} (errno {})", errname(e), e)), }
     f()
 }
@@ -217,7 +241,8 @@ fn atomic_write(path: &str, data: &[u8]) -> Result<(), String> {
     package_sync().map_err(|e| format!("post-publication sync {}: {} (errno {}); durability not confirmed", path, errname(e), e))?; Ok(())
 }
 fn load_db() -> Result<hkdb::Db, String> {
-    match read_big(STATUS) { Ok(b) => hkdb::Db::parse(core::str::from_utf8(&b).map_err(|_| String::from("invalid status encoding"))?).map_err(|_| String::from("package database is damaged (/var/lib/hk/status)")), Err(-2) => Ok(hkdb::Db::default()), Err(e) => Err(format!("cannot read package database: {}", errname(e))) }
+    let st_path = status_path();
+    match read_big(&st_path) { Ok(b) => hkdb::Db::parse(core::str::from_utf8(&b).map_err(|_| String::from("invalid status encoding"))?).map_err(|_| format!("package database is damaged ({})", st_path)), Err(-2) => Ok(hkdb::Db::default()), Err(e) => Err(format!("cannot read package database: {}", errname(e))) }
 }
 fn save_db(db: &hkdb::Db) -> Result<(), String> {
     if match sync() { Ok(_) => true, Err(-19) => false, Err(e) => return Err(format!("resource sync: {}",errname(e))) } {
@@ -236,7 +261,7 @@ fn save_db(db: &hkdb::Db) -> Result<(), String> {
         image.extend_from_slice(manifest.as_bytes());
         for p in resources.pkgs.values() {
             for f in &p.files {
-                let path = format!("/{}", f);
+                let path = pkg_full_path(f);
                 let info = stat(&path).map_err(|e| format!("{}: {}", path, errname(e)))?;
                 let mode = info.split_whitespace().find_map(|x| x.strip_prefix("mode="))
                     .and_then(|v| u16::from_str_radix(v,8).ok()).ok_or("missing resource permissions")?;
@@ -251,17 +276,23 @@ fn save_db(db: &hkdb::Db) -> Result<(), String> {
         if !manifest.is_empty() && hkdb::decode_resources(&image).is_none() {
             return Err("unsupported resource image, previous snapshot retained".into());
         }
-        atomic_write(hkdb::RESOURCE_IMAGE, &image)?;
+        atomic_write(&resource_image_path(), &image)?;
     }
-    atomic_write(STATUS, db.serialize().as_bytes())
+    atomic_write(&status_path(), db.serialize().as_bytes())
 }
 fn load_index() -> Result<Vec<debpkg::Stanza>, String> {
-    let b = read_big(LIST).map_err(|e| if e == -2 { String::from("no package list yet: run 'hk update' first") } else { format!("read package index: {} (errno {})", errname(e), e) })?;
+    let lp = list_path();
+    let b = match read_big(&lp) {
+        Ok(b) => b,
+        Err(-2) if !is_root() => read_big(LIST).map_err(|e| if e == -2 { String::from("no package list yet: run 'hk update' first") } else { format!("read package index: {} (errno {})", errname(e), e) })?,
+        Err(-2) => return Err(String::from("no package list yet: run 'hk update' first")),
+        Err(e) => return Err(format!("read package index: {} (errno {})", errname(e), e)),
+    };
     debpkg::parse_stanzas(&String::from_utf8_lossy(&b)).ok_or_else(|| String::from("saved package list is damaged: run 'hk update'"))
 }
 
 fn update() -> Result<(), String> {
-    need_root()?;
+    ensure_state_dir()?;
     println!("Checking persistent storage before downloading...");
     match sync() {
         Ok(_) => {},
@@ -288,8 +319,8 @@ fn update() -> Result<(), String> {
     drop(plain);
     let n = trimmed.matches("\nPackage: ").count() + trimmed.starts_with("Package: ") as usize;
     if n == 0 || debpkg::parse_stanzas(&trimmed).is_none() { return Err(String::from("invalid repository index")); }
-    atomic_write(hkdb::ONLINE_PROOF, &proof)?;
-    atomic_write(LIST, trimmed.as_bytes())?;
+    atomic_write(&online_proof_path(), &proof)?;
+    atomic_write(&list_path(), trimmed.as_bytes())?;
     println!("{} packages available.", n);
     Ok(())
 }
@@ -338,7 +369,7 @@ fn upgrades() -> Result<Vec<String>, String> {
 fn check_installed() -> Result<(), String> {
     let db=load_db()?; let mut errors=0usize;
     for p in db.pkgs.values() { for f in &p.files {
-        let path=format!("/{}",f.trim_end_matches('/'));
+        let path=pkg_full_path(f.trim_end_matches('/'));
         if let Err(e)=stat(&path) { println!("{}: {} ({})",p.name,path,errname(e)); errors+=1; }
     } }
     if errors!=0 { return Err(format!("{} installed paths unavailable",errors)); }
@@ -355,7 +386,8 @@ fn bounded_size(size: u64, max: usize) -> Result<usize, String> {
     Ok(size as usize + 1)
 }
 fn ensure_index() -> Result<(), String> {
-    match stat(LIST) { Ok(_) => Ok(()), Err(-2) => update(), Err(e) => Err(format!("package index: {}", errname(e))) }
+    let lp = list_path();
+    match stat(&lp) { Ok(_) => Ok(()), Err(-2) if !is_root() && stat(LIST).is_ok() => Ok(()), Err(-2) => update(), Err(e) => Err(format!("package index: {}", errname(e))) }
 }
 // The manifest selects packages. Trust comes only from Debian's signed index.
 // Content-addressed files stay inert until both the archive and its metadata pass.
@@ -369,7 +401,7 @@ fn pack_proof(release: &[u8], index: &[u8], codec: u8) -> Vec<u8> {
     out
 }
 fn read_receipts() -> Result<Vec<Receipt>, String> {
-    let bytes = match read_bounded(hkdb::RESTORE_LIST, 1<<20) {
+    let bytes = match read_bounded(&restore_list_path(), 1<<20) {
         Ok(b) => b, Err(-2) => return Ok(Vec::new()), Err(e) => return Err(format!("read restore list: {}",errname(e)))
     };
     let mut out = Vec::<Receipt>::new();
@@ -383,7 +415,7 @@ fn read_receipts() -> Result<Vec<Receipt>, String> {
     Ok(out)
 }
 fn store_blob(kind: &str, hash: &str, bytes: &[u8]) -> Result<(),String> {
-    let path = format!("{}/{}-{}",STATE,kind,hash);
+    let path = format!("{}/{}-{}",state_dir(),kind,hash);
     if read_bounded(&path,bytes.len()).is_ok_and(|b| b==bytes) { return Ok(()); }
     atomic_write(&path,bytes)
 }
@@ -393,10 +425,10 @@ fn publish_receipts(entries: &[Receipt]) -> Result<(),String> {
     let mut out=String::new();
     for r in entries { out.push_str(&format!("{} {} {}\n",r.name,r.hash,r.proof)); }
     if out.len()>1<<20 {return Err("restore list too large".into());}
-    atomic_write(hkdb::RESTORE_LIST,out.as_bytes())?;
+    atomic_write(&restore_list_path(),out.as_bytes())?;
     for r in old {
-        if !entries.iter().any(|e|e.hash==r.hash) {let _=unlink_permanent(&format!("{}/deb-{}",STATE,r.hash));}
-        if !entries.iter().any(|e|e.proof==r.proof) {let _=unlink_permanent(&format!("{}/proof-{}",STATE,r.proof));}
+        if !entries.iter().any(|e|e.hash==r.hash) {let _=unlink_permanent(&format!("{}/deb-{}",state_dir(),r.hash));}
+        if !entries.iter().any(|e|e.proof==r.proof) {let _=unlink_permanent(&format!("{}/proof-{}",state_dir(),r.proof));}
     }
     Ok(())
 }
@@ -407,7 +439,7 @@ fn restore_packages() -> Result<(),String> {
     proofs.sort_unstable(); proofs.dedup();
     let mut st=Vec::new();
     for id in proofs {
-        let bytes=read_bounded(&format!("{}/proof-{}",STATE,id),258<<20).map_err(|_|"missing saved signed index")?;
+        let bytes=read_bounded(&format!("{}/proof-{}",state_dir(),id),258<<20).map_err(|_|"missing saved signed index")?;
         if bytes.len()<5 || programs::hex_bytes(&sha256(&bytes))!=id {return Err("damaged repository evidence".into());}
         let path=match bytes[0] {0=>"main/binary-amd64/Packages.gz",1=>INDEX_PATH,_=>return Err("unknown index encoding".into())};
         let len=u32::from_le_bytes(bytes[1..5].try_into().unwrap()) as usize;
@@ -433,7 +465,8 @@ fn restore_packages() -> Result<(),String> {
     }
     if st.len()!=entries.len(){return Err("saved package missing from signed index".into());}
     let names:Vec<_>=entries.iter().map(|r|r.name.as_str()).collect();
-    install_from(st,&names,true,None,Some(STATE),None)
+    let sd = state_dir();
+    install_from(st,&names,true,None,Some(&sd),None)
 }
 
 // A flat removable-media directory. Only signed stanzas feed the resolver.
@@ -478,8 +511,8 @@ fn offline_index(dir: &str, quiet: bool) -> Result<(Vec<debpkg::Stanza>, Vec<u8>
 }
 fn package_bytes(p: &hkpkg::PlanItem, media: Option<&str>) -> Result<Vec<u8>, String> {
     let Some(dir) = media else { return verified_deb(p) };
-    if dir == STATE {
-        let b = read_bounded(&format!("{}/deb-{}", STATE, programs::hex_bytes(&p.sha256)), bounded_size(p.size, MAX_DEB)?)
+    if dir == state_dir() {
+        let b = read_bounded(&format!("{}/deb-{}", state_dir(), programs::hex_bytes(&p.sha256)), bounded_size(p.size, MAX_DEB)?)
             .map_err(|e| format!("missing saved archive for {}: {}", p.package, errname(e)))?;
         if b.len() as u64 != p.size || sha256(&b) != p.sha256 { return Err(format!("{}: saved archive checksum mismatch", p.package)); }
         return Ok(b);
@@ -495,11 +528,12 @@ fn package_bytes(p: &hkpkg::PlanItem, media: Option<&str>) -> Result<Vec<u8>, St
 fn verified_deb(p: &hkpkg::PlanItem) -> Result<Vec<u8>, String> {
     let limit = bounded_size(p.size, MAX_DEB)?;
     let entry = hkpkg::IndexEntry { sha256: p.sha256, size: p.size, path: p.filename.clone() };
-    let path = format!("/{}/{}.deb", CACHE.trim_start_matches('/'), programs::hex_bytes(&p.sha256));
+    let cd = cache_dir();
+    let path = format!("{}/{}.deb", cd, programs::hex_bytes(&p.sha256));
     if let Ok(b) = read_big(&path) { if hkpkg::check_download(&entry, b.len() as u64, &sha256(&b)) { println!("Verified cache: {} ({} bytes, 100%)", p.filename.rsplit('/').next().unwrap_or(&p.filename), b.len()); return Ok(b); } }
     let b = fetch(&format!("{}/{}", MIRROR, p.filename), limit)?;
     if !hkpkg::check_download(&entry, b.len() as u64, &sha256(&b)) { return Err(format!("{}: signed checksum mismatch", p.package)); }
-    mkdir_p(CACHE)?; atomic_write(&path, &b)?; Ok(b)
+    mkdir_p(&cd)?; atomic_write(&path, &b)?; Ok(b)
 }
 // Verify cached archives referenced by the authenticated local package index.
 fn verify_cache() -> Result<(), String> {
@@ -509,7 +543,7 @@ fn verify_cache() -> Result<(), String> {
         let (Some(hash), Some(size)) = (stanza.get("SHA256"), stanza.get("Size")) else { continue; };
         if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { continue; }
         let Ok(size) = size.parse::<u64>() else { continue; };
-        let path = format!("{}/{}.deb", CACHE, hash.to_ascii_lowercase());
+        let path = format!("{}/{}.deb", cache_dir(), hash.to_ascii_lowercase());
         match stat(&path) { Err(-2) => continue, Err(e) => return Err(format!("{}: {}", path, errname(e))), Ok(_) => {} }
         checked += 1;
         match read_big(&path) {
@@ -529,7 +563,7 @@ fn download(names: &[&str]) -> Result<(), String> {
     ensure_index()?;
     let plan = resolve(load_index()?, &load_db()?, names)?;
     for p in &plan { verified_deb(p)?; println!("Verified {} {}", p.package, p.version); }
-    println!("{} package(s) cached in {}", plan.len(), CACHE); Ok(())
+    println!("{} package(s) cached in {}", plan.len(), cache_dir()); Ok(())
 }
 fn resolve(st: Vec<debpkg::Stanza>, db: &hkdb::Db, names: &[&str]) -> Result<Vec<hkpkg::PlanItem>, String> {
     if names.iter().any(|n| !programs::name_ok(n)) { return Err(String::from("invalid package name")); }
@@ -546,7 +580,7 @@ fn resolve(st: Vec<debpkg::Stanza>, db: &hkdb::Db, names: &[&str]) -> Result<Vec
 }
 
 fn get(names: &[&str], yes: bool, reviewed: Option<&str>) -> Result<(), String> {
-    need_root()?;
+    ensure_state_dir()?;
     if reviewed.is_none() { ensure_index()?; }
     install_from(load_index()?, names, yes, reviewed, None, None)
 }
@@ -565,7 +599,8 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
     println!("Warning: {}", programs::SCRIPT_WARNING);
     println!("Packages with setuid or setgid files are refused.");
     if !confirm(yes) { println!("Cancelled."); return Ok(()); }
-    let replay = media == Some(STATE) && proof.is_none();
+    let sd = state_dir();
+    let replay = media == Some(sd.as_str()) && proof.is_none();
     let persistent = !replay && match sync() { Ok(_) => true, Err(-19) => false, Err(e) => return Err(format!("storage: {}",errname(e))) };
     let mut receipts = read_receipts()?;
     let mut durable = Vec::new();
@@ -580,7 +615,7 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
         let mut files = Vec::new();
         for e in &d.files {
             let Some(path) = hkdb::check_entry(&e.path, e.kind, e.link.as_deref(), e.mode).map_err(|x| format!("{}: unsafe entry: {:?}", p.package, x))? else { continue; };
-            let full = format!("/{}", path);
+            let full = pkg_full_path(&path);
             match stat(&full) {
                 Ok(info) if e.kind == hkdb::Kind::Dir && info.contains("kind=directory") => {},
                 Ok(info) if e.kind != hkdb::Kind::Dir && !info.contains("kind=directory") && db.owner(&path) == Some(p.package.as_str()) => {},
@@ -608,7 +643,7 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
     let proof_id = if durable.is_empty() { String::new() } else {
         let bytes = match proof {
             Some(data) => data,
-            None => read_bounded(hkdb::ONLINE_PROOF, 258<<20).map_err(|_| "run hk update to save signed repository evidence")?,
+            None => read_bounded(&online_proof_path(), 258<<20).map_err(|_| "run hk update to save signed repository evidence")?,
         };
         let id = programs::hex_bytes(&sha256(&bytes));
         store_blob("proof",&id,&bytes)?;
@@ -631,7 +666,7 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
         for e in &d.files {
             let kind = match e.kind { hkdb::Kind::Dir => hkdb::Kind::Dir, k => k };
             let Some(path) = hkdb::check_entry(&e.path, kind, e.link.as_deref(), e.mode).map_err(|x| format!("{}: unsafe entry refused: {:?}", p.package, x))? else { continue; };
-            let full = format!("/{}", path);
+            let full = pkg_full_path(&path);
             match stat(&full) {
                 Ok(info) if e.kind == hkdb::Kind::Dir && info.contains("kind=directory") => {},
                 Ok(info) if e.kind != hkdb::Kind::Dir && !info.contains("kind=directory") && db.owner(&path) == Some(p.package.as_str()) => {},
@@ -645,14 +680,14 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
         db.plan_install(&p.package, &files).map_err(|x| format!("{}: {:?}", p.package, x))?;
         let mut recorded = Vec::new();
         for (path, e) in ok_entries {
-            let full = format!("/{}", path);
+            let full = pkg_full_path(&path);
             match e.kind {
                 hkdb::Kind::Dir => { if stat(&full).is_err() { mkdir_p(&full)?; recorded.push(format!("{}/", path)); } }
                 hkdb::Kind::File => {
                     if let Some((parent, _)) = full.rsplit_once('/') { mkdir_p(parent)?; }
                     // Stage in the administrator-owned package state directory; publish only
                     // after data and permissions are ready. Never truncate the old file.
-                    let tmp = format!("{}/install-payload", LOCK);
+                    let tmp = format!("{}/install-payload", lock_dir());
                     write_all(&tmp, &e.data).map_err(|x| format!("stage {} ({})", full, errname(x)))?;
                     chmod(&tmp, (e.mode & 0o777) as u16).map_err(|x| format!("chmod {} ({})", tmp, errname(x)))?;
                     rename_file(&tmp, &full).or_else(|x| if x == -1 { let _ = unlink_permanent(&tmp); Ok(0) } else { Err(format!("publish {} ({})", full, errname(x))) })?;
@@ -660,7 +695,7 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
                 }
                 hkdb::Kind::Symlink => {
                     if let Some((parent, _)) = full.rsplit_once('/') { mkdir_p(parent)?; }
-                    let tmp = format!("{}/install-payload", LOCK);
+                    let tmp = format!("{}/install-payload", lock_dir());
                     symlink(&tmp, e.link.as_deref().unwrap_or("")).map_err(|x| format!("{}: could not stage link {} ({})", p.package, full, errname(x)))?;
                     rename_file(&tmp, &full).or_else(|x| if x == -1 { let _ = unlink_permanent(&tmp); Ok(0) } else { Err(format!("publish link {} ({})", full, errname(x))) })?;
                     if stat(&full).is_ok() { recorded.push(path); }
@@ -670,7 +705,7 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
         package_sync().map_err(|x| format!("sync: {}", errname(x)))?;
         let stale = db.commit_install(&p.package, &p.version, recorded).map_err(|x| format!("{}: {:?}", p.package, x))?;
         db.set_depends(&p.package, &[d.control.get("Pre-Depends").unwrap_or(""), d.control.get("Depends").unwrap_or("")].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", "));
-        for f in stale { if !f.ends_with('/') { let _ = unlink_permanent(&format!("/{}", f)); } }
+        for f in stale { if !f.ends_with('/') { let _ = unlink_permanent(&pkg_full_path(&f)); } }
         let has_preinst = d.scripts.iter().any(|(n, _)| n == "preinst");
         let has_postinst = d.scripts.iter().any(|(n, _)| n == "postinst");
         if has_preinst || has_postinst {
@@ -686,7 +721,7 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
                     .map_err(|(e, report)| format!("{}: postinst failed ({:?}, rolled back {} ops)", p.package, e, report.rolled_back.len()))?;
             }
         }
-        if replay { atomic_write(STATUS, db.serialize().as_bytes())?; }
+        if replay { atomic_write(&status_path(), db.serialize().as_bytes())?; }
         else {
             if persistent {
                 if !durable.contains(&p.package) { receipts.retain(|r| r.name != p.package); }
@@ -694,7 +729,7 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
             }
             save_db(&db)?;
         }
-        let cache_path = format!("{}/{}.deb", CACHE, programs::hex_bytes(&p.sha256));
+        let cache_path = format!("{}/{}.deb", cache_dir(), programs::hex_bytes(&p.sha256));
         if media.is_none() { let _ = unlink_permanent(&cache_path); }
     }
     println!("Done. {} package(s) installed.", plan.len());
@@ -702,7 +737,7 @@ fn install_from(st: Vec<debpkg::Stanza>, names: &[&str], yes: bool, reviewed: Op
 }
 
 fn remove(names: &[&str], yes: bool, reviewed: Option<&str>) -> Result<(), String> {
-    need_root()?;
+    ensure_state_dir()?;
     let mut db = load_db()?;
     for n in names { if !db.pkgs.contains_key(*n) { return Err(format!("'{}' is not installed with hk", n)); } }
     let deps = db.dependents(names);
@@ -721,12 +756,12 @@ fn remove(names: &[&str], yes: bool, reviewed: Option<&str>) -> Result<(), Strin
         let files = db.remove(n).map_err(|_| format!("'{}' is not installed", n))?;
         let (mut dirs, plain): (Vec<String>, Vec<String>) = files.into_iter().partition(|f| f.ends_with('/'));
         let mut removed = 0;
-        for f in &plain { match unlink_permanent(&format!("/{}", f)) {
+        for f in &plain { match unlink_permanent(&pkg_full_path(f)) {
             Ok(_) => removed += 1, Err(-2) => {}, Err(e) => return Err(format!("cannot remove {}: {}; database retained, retry removal",f,errname(e))),
         } }
         // Directories the package created, deepest first; non-empty ones (shared with other software) stay.
         dirs.sort_by_key(|d| core::cmp::Reverse(d.matches('/').count()));
-        for d in &dirs { let _ = unlink_permanent(&format!("/{}", d.trim_end_matches('/'))); }
+        for d in &dirs { let _ = unlink_permanent(&pkg_full_path(d.trim_end_matches('/'))); }
         let mut receipts = read_receipts()?;
         receipts.retain(|r| r.name != **n);
         publish_receipts(&receipts)?;
@@ -752,8 +787,9 @@ fn clean(s: &str) -> String { s.chars().map(|c| if c.is_control() { ' ' } else {
 // No online index yet. Select only an unambiguous mounted media root.
 // Re-verify on browse, review and apply. The plan token includes archive hashes.
 fn ui_media() -> Result<Option<String>, String> {
-    match stat(LIST) {
+    match stat(&list_path()) {
         Ok(_) => return Ok(None),
+        Err(-2) if !is_root() && stat(LIST).is_ok() => return Ok(None),
         Err(-2) => {},
         Err(e) => return Err(format!("package index: {}",errname(e))),
     }

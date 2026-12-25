@@ -118,12 +118,12 @@ fn action(a: Act) {
     let mut cmd = None;
     match a {
         Act::Installed | Act::Available => { s.available=a==Act::Available; s.offset=0; s.query.clear(); s.search_focus=true; cmd=Some(browse_args(&s)); }
-        Act::Update if admin() => cmd=Some("update".into()),
+        Act::Update => cmd=Some("update".into()),
         Act::Search => s.search_focus=true,
         Act::Find => { s.offset=0; cmd=Some(browse_args(&s)); }
         Act::Previous if s.offset>=model::PAGE => { s.offset-=model::PAGE; cmd=Some(browse_args(&s)); }
         Act::Next if s.offset+model::PAGE<s.total => { s.offset+=model::PAGE; cmd=Some(browse_args(&s)); }
-        Act::Review if admin() => { if let Some(row)=s.rows.get(s.selected) { cmd=Some(format!("ui-plan {} {}", if s.available { "install" } else { "remove" },row.name)); } }
+        Act::Review => { if let Some(row)=s.rows.get(s.selected) { cmd=Some(format!("ui-plan {} {}", if s.available { "install" } else { "remove" },row.name)); } }
         Act::ListUp => { s.selected=s.selected.saturating_sub(1); s.search_focus=false; }
         Act::ListDown => { s.selected=(s.selected+1).min(s.rows.len().saturating_sub(1)); s.search_focus=false; }
         Act::Accept => s.accepted=!s.accepted,
@@ -182,10 +182,10 @@ pub fn draw(c:&mut Canvas,x:i32,y:i32,w:i32,h:i32) {
     }
     for ((rx,ry,rw,rh),a) in layout(w,h,false) {
         let label=match a { Act::Installed=>"Installed",Act::Available=>"Available",Act::Update=>"Update list",Act::Search=>if s.query.is_empty(){"Search packages"}else{&s.query},Act::Find=>"Search",Act::Previous=>"←",Act::Next=>"→",Act::ListUp=>"↑",Act::ListDown=>"↓",_=>if s.available{"Review install"}else{"Review remove"} };
-        let ok=enabled&&match a {Act::Update|Act::Review=>admin()&&(a==Act::Update||!s.rows.is_empty()),Act::Previous=>s.offset>=model::PAGE,Act::Next=>s.offset+model::PAGE<s.total,Act::ListUp=>s.selected>0,Act::ListDown=>s.selected+1<s.rows.len(),_=>true};
+        let ok=enabled&&match a {Act::Update=>true,Act::Review=>!s.rows.is_empty(),Act::Previous=>s.offset>=model::PAGE,Act::Next=>s.offset+model::PAGE<s.total,Act::ListUp=>s.selected>0,Act::ListDown=>s.selected+1<s.rows.len(),_=>true};
         control(c,x+rx,y+ry,rw,rh,label,ok,(a==Act::Installed&&!s.available)||(a==Act::Available&&s.available)||(a==Act::Search&&s.search_focus));
     }
-    tx::draw_fit(c,x+16,y+88,&format!("Debian 12 · main · amd64    {} matching packages{}",s.total,if admin(){""}else{" · Administrator required for changes"}),Face::Regular,12,kit::MUTED,w-32);
+    tx::draw_fit(c,x+16,y+88,&format!("Debian 12 · main · amd64    {} matching packages{}",s.total,if admin(){""}else{" · User apps (~/.local)"}),Face::Regular,12,kit::MUTED,w-32);
     let cap=capacity(h); let (first,end)=model::visible(s.selected,s.rows.len(),cap);
     if s.rows.is_empty() && !s.busy {
         tx::draw_fit(c, x + 20, y + 116, "No packages match your filter. Press Ctrl+I (Installed) or Ctrl+A (Available).", Face::Regular, 13, kit::MUTED, w - 40);
