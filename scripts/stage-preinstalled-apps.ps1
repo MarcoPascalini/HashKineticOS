@@ -109,6 +109,7 @@ if ((Test-Path -LiteralPath $vlcZip) -and !(Test-Path -LiteralPath (Join-Path $v
     }
     Remove-Item -LiteralPath $vlcTmp -Recurse -Force -ErrorAction SilentlyContinue
 }
+Remove-Item -LiteralPath (Join-Path $vlcOut 'locale'), (Join-Path $vlcOut 'sdk') -Recurse -Force -ErrorAction SilentlyContinue
 $winampExe = Join-Path $FixturesRoot 'windows\winamp\Winamp592_10042_final_full_en-us.exe'
 $sevenZ = Join-Path $FixturesRoot 'windows\7zip\7z.exe'
 $winampOut = Join-Path $appsDir 'winamp'
@@ -120,6 +121,10 @@ if ((Test-Path -LiteralPath $winampExe) -and !(Test-Path -LiteralPath (Join-Path
     if (!(Test-Path -LiteralPath (Join-Path $winampOut 'winamp.exe'))) {
         Copy-Item -LiteralPath $winampExe -Destination (Join-Path $winampOut 'winamp.exe') -Force
     }
+}
+$sharedDir = Join-Path $winampOut 'Shared'
+if (Test-Path -LiteralPath $sharedDir) {
+    Copy-Item -Path (Join-Path $sharedDir '*.dll') -Destination $winampOut -Force -ErrorAction SilentlyContinue
 }
 
 # 4. Media, Internet & Chat Debian 12 packages (dvd/MEDIA_APPS.ZIP + .desktop entries)

@@ -38,7 +38,14 @@ pub fn handle(f: &mut TrapFrame) {
                         r = p.space.lock().handle_fault(addr, write, exec);
                     }
                     if r.is_ok() { return; }
-                    crate::kprintln!("HKOS_USER_FAULT pid={} name={} {} addr={:#x} rip={:#x} err={:#x} ({:?})", p.pid, p.name, name(14), addr, f.rip, f.error, r.err().unwrap());
+                    let mut ret_addr = 0u64;
+                    if f.rip == 0 {
+                        let mut buf = [0u8; 8];
+                        if p.space.lock().copy_in(f.rsp, &mut buf) {
+                            ret_addr = u64::from_le_bytes(buf);
+                        }
+                    }
+                    crate::kprintln!("HKOS_USER_FAULT pid={} name={} {} addr={:#x} rip={:#x} err={:#x} ({:?}) ret={:#x} rsp={:#x}", p.pid, p.name, name(14), addr, f.rip, f.error, r.err().unwrap(), ret_addr, f.rsp);
                 }
                 if crate::windows32::dispatch_exception(f,0xc0000005,addr){return;}
                 drop_and_exit(-11);
@@ -52,7 +59,9 @@ pub fn handle(f: &mut TrapFrame) {
                 let code=match v {0=>0xc0000094,6=>0xc000001d,13=>0xc0000005,_=>0};
                 if code!=0&&crate::windows32::dispatch_exception(f,code,0){return;}
                 if let Some(p) = crate::process::current() {
-                    crate::kprintln!("HKOS_USER_FAULT pid={} name={} {} rip={:#x} err={:#x}", p.pid, p.name, name(v), f.rip, f.error);
+                    let mut insn = [0u8; 8];
+                    let _ = p.space.lock().copy_in(f.rip, &mut insn);
+                    crate::kprintln!("HKOS_USER_FAULT pid={} name={} {} rip={:#x} err={:#x} insn={:02x?} rax={:#x} rdi={:#x} rsi={:#x}", p.pid, p.name, name(v), f.rip, f.error, insn, f.rax, f.rdi, f.rsi);
                 }
                 drop_and_exit(-(v as i64) - 100);
             }
