@@ -1427,18 +1427,19 @@ fn mmap(p: &Process, addr: u64, len: u64, prot: u64, flags: u64, fd: u64, off: u
             _ => return Err(ENODEV),
         }
     } else { None }) } else { None };
-    let data = if flags & ANON == 0 && shared.is_none() {
+    let backing_node: Option<(alloc::sync::Arc<fs::Node>, u64)> = if flags & ANON == 0 && shared.is_none() {
         let h = p.handles.lock().get(fd, RIGHT_READ).map_err(|_| EBADF)?;
         match &h.obj {
-            Object::File(file) => Some(pread(&file, off, len as usize)?),
+            Object::File(file) => {
+                if file.node.is_dir() { return Err(-21); }
+                file.node.ensure_loaded().map_err(|e| e.errno())?;
+                Some((file.node.clone(), off))
+            }
             Object::Special(s) => {
                 let Some(drm) = s.as_any().downcast_ref::<DrmCard>() else { return Err(ENODEV); };
                 let (node, rel_off) = drm.mmap_backing(off, len_al)?;
-                let fs::Kind::File(f) = &node.kind else { return Err(ENODEV); };
-                let d = f.lock();
-                let start = (rel_off as usize).min(d.bytes.len());
-                let end = start.saturating_add(len as usize).min(d.bytes.len());
-                Some(d.bytes.read_range(start, end))
+                node.ensure_loaded().map_err(|e| e.errno())?;
+                Some((node, rel_off))
             }
             _ => return Err(ENODEV),
         }
@@ -1463,7 +1464,15 @@ fn mmap(p: &Process, addr: u64, len: u64, prot: u64, flags: u64, fd: u64, off: u
     };
     if let Some(file) = shared { s.add_shared_vma(at_, len_al, prot, file)?; return Ok(at_); }
     s.add_vma(at_, len_al, prot)?;
-    if let Some(d) = data { if s.map_with_data(at_, len_al, &d, prot).is_err() { let _ = s.unmap(at_, len_al); return Err(ENOMEM); } }
+    if let Some((node, file_off)) = backing_node {
+        let avail = (node.size() as u64).saturating_sub(file_off).min(len_al);
+        if s.map_with_reader(at_, len_al, avail, prot, |rel, dst| {
+            fs::read_at_node(&node, (file_off + rel) as usize, dst).map(|_| ()).map_err(|_| crate::mm::paging::MapError::OutOfMemory)
+        }).is_err() {
+            let _ = s.unmap(at_, len_al);
+            return Err(ENOMEM);
+        }
+    }
     Ok(at_)
 }
 
@@ -4123,9 +4132,11 @@ fn execve_with_fd(p: &Arc<Process>, f: &mut TrapFrame, path: String, fd_file: Op
     let mut argv = read_strv(p, argvp)?; let env = read_strv(p, envp)?;
     if argv.is_empty() { argv.push(path.clone()); }
     let mut path = linux_view(&path);
-    let mut image = Vec::new();
+    let mut exec_node: Option<alloc::sync::Arc<fs::Node>> = None;
+    let mut head = [0u8; 4096];
+    let mut head_len = 0usize;
     for depth in 0..3 {
-        if depth == 0 {
+        let node = if depth == 0 {
             if let Some(ref file) = fd_file {
                 let mode = *file.node.mode.lock();
                 let perm = if p.uid == 0 {
@@ -4138,40 +4149,49 @@ fn execve_with_fd(p: &Arc<Process>, f: &mut TrapFrame, path: String, fd_file: Op
                     mode & 7
                 };
                 if perm & 1 == 0 || file.node.is_dir() { return Err(EACCES); }
-                file.node.ensure_loaded().map_err(|e| e.errno())?;
-                image = match &file.node.kind {
-                    Kind::File(d) => d.lock().bytes.to_vec(),
-                    Kind::Dir(_) => return Err(EACCES),
-                };
+                file.node.clone()
             } else {
                 path = resolve(Some(p), &path, true)?;
                 fs::access(&path, p.uid, p.gid, 1).map_err(|e| if e.errno() == ENOENT { ENOENT } else { EACCES })?;
-                if fs::lookup(&path).map_err(|e| e.errno())?.is_dir() { return Err(EACCES); }
-                image = fs::read_all(&path).map_err(|e| e.errno())?;
+                let n = fs::lookup(&path).map_err(|e| e.errno())?;
+                if n.is_dir() { return Err(EACCES); }
+                n
             }
         } else {
             path = resolve(Some(p), &path, true)?;
             fs::access(&path, p.uid, p.gid, 1).map_err(|e| if e.errno() == ENOENT { ENOENT } else { EACCES })?;
-            if fs::lookup(&path).map_err(|e| e.errno())?.is_dir() { return Err(EACCES); }
-            image = fs::read_all(&path).map_err(|e| e.errno())?;
+            let n = fs::lookup(&path).map_err(|e| e.errno())?;
+            if n.is_dir() { return Err(EACCES); }
+            n
+        };
+        head_len = fs::read_at_node(&node, 0, &mut head).map_err(|e| e.errno())?;
+        if let Some((interp, arg)) = abi::shebang(&head[..head_len]) {
+            if depth == 2 { return Err(-40); } // ELOOP
+            let interp = linux_view(&interp);
+            let mut nv = vec![interp.clone()]; if let Some(a) = arg { nv.push(a); } nv.push(path.clone()); nv.extend(argv.into_iter().skip(1));
+            argv = nv; path = interp;
+            continue;
         }
-        let Some((interp, arg)) = abi::shebang(&image) else { break };
-        if depth == 2 { return Err(-40); } // ELOOP
-        let interp = linux_view(&interp);
-        let mut nv = vec![interp.clone()]; if let Some(a) = arg { nv.push(a); } nv.push(path.clone()); nv.extend(argv.into_iter().skip(1));
-        argv = nv; path = interp;
+        exec_node = Some(node);
+        break;
     }
+    let node = exec_node.ok_or(ENOEXEC)?;
     let mut space = AddressSpace::new().ok_or(ENOMEM)?;
     space.mmap_next = 0x4000_0000;
-    let (frame, mut st, tls_base, interp_name) = if image.starts_with(b"\x7fELF\x01") {
+    let (frame, mut st, tls_base, interp_name) = if head[..head_len].starts_with(b"\x7fELF\x01") {
+        let image = match &node.kind {
+            Kind::File(d) => d.lock().bytes.try_to_vec().map_err(|_| { space.destroy(); ENOMEM })?,
+            Kind::Dir(_) => { space.destroy(); return Err(EACCES); }
+        };
         match build32(&mut space, &path, &image, &argv, &env, p.uid, p.gid) {
             Ok((fr, st, tls, interp)) => (fr, st, tls, interp),
             Err(e) => { space.destroy(); return Err(e); }
         }
     } else {
-        let img = abi::parse(&image).map_err(|_| { space.destroy(); ENOEXEC })?;
+        let img = abi::parse_from_header(&head[..head_len], node.size() as u64)
+            .map_err(|_| { space.destroy(); ENOEXEC })?;
         if !abi::is_linux(&img) { space.destroy(); return Err(ENOEXEC); }
-        match build(&mut space, &path, &image, &img, &argv, &env, p.uid, p.gid) {
+        match build_with(&mut space, &path, &img, &argv, &env, p.uid, p.gid, |sp, bias| map_image_node(sp, &node, &img, bias)) {
             Ok((fr, st)) => (fr, st, None, img.interp),
             Err(e) => { space.destroy(); return Err(e); }
         }

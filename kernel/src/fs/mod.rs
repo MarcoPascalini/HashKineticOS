@@ -199,6 +199,7 @@ pub struct FileData {
     pub bytes: ChunkedBytes,
     pub backing: Option<u32>,
     pub secondary: Option<foreign::SecondaryFile>,
+    pub iso_extent: Option<(usize, u64, usize)>,
     pub loaded: bool,
     pub size_hint: usize,
 }
@@ -320,7 +321,7 @@ impl Node {
     pub fn children(&self) -> Vec<(String, bool)> { match &self.kind { Kind::Dir(c) => c.lock().iter().map(|(k, v)| (k.clone(), v.is_dir())).collect(), _ => Vec::new() } }
     pub fn size(&self) -> usize {
         match &self.kind {
-            Kind::File(d) => { let d = d.lock(); if d.loaded { d.bytes.len() } else { d.size_hint } },
+            Kind::File(d) => { let d = d.lock(); if let Some((_, _, sz)) = d.iso_extent { sz } else if d.loaded { d.bytes.len() } else { d.size_hint } },
             Kind::Dir(c) => c.lock().len(),
         }
     }
@@ -328,6 +329,7 @@ impl Node {
     pub fn loaded(&self) -> bool { match &self.kind { Kind::File(d) => d.lock().loaded, _ => true } }
     pub fn ensure_loaded(&self) -> Result<(), FsError> {
         let Kind::File(file) = &self.kind else { return Ok(()); };
+        if file.lock().iso_extent.is_some() { return Ok(()); }
         let secondary = file.lock().secondary;
         if let Some(handle) = secondary {
             let mut data = Vec::new();
@@ -373,10 +375,17 @@ fn new_dir(readonly: bool) -> Arc<Node> {
 }
 fn new_file(data: Vec<u8>, readonly: bool) -> Arc<Node> {
     let size = data.len();
-    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::from_vec(data), backing: None, secondary: None, loaded: true, size_hint: size })), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o644 }), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
+    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::from_vec(data), backing: None, secondary: None, iso_extent: None, loaded: true, size_hint: size })), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o644 }), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
+}
+pub fn add_iso_file(path: &str, disk: usize, byte_offset: u64, size: usize) -> Result<(), FsError> {
+    let node = Arc::new(Node {
+        kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: None, secondary: None, iso_extent: Some((disk, byte_offset, size)), loaded: true, size_hint: size })),
+        readonly: true, uid: 0, gid: 0, mode: SpinLock::new(0o444), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None),
+    });
+    insert(path, node, true).map(|_| ())
 }
 pub fn lazy_file(ino: u32, size: usize) -> Arc<Node> {
-    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false, uid: 1000, gid: 1000, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
+    Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, iso_extent: None, loaded: false, size_hint: size })), readonly: false, uid: 1000, gid: 1000, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -430,7 +439,7 @@ pub fn mkdir(path: &str) -> Result<(), FsError> {
 }
 fn owned(mut n: Node, uid: u32, gid: u32) -> Arc<Node> { n.uid = uid; n.gid = gid; Arc::new(n) }
 fn new_dir_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o755), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) }, uid, gid) }
-fn new_file_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: None, secondary: None, loaded: true, size_hint: 0 })), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) }, uid, gid) }
+fn new_file_as(uid: u32, gid: u32) -> Arc<Node> { owned(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: None, secondary: None, iso_extent: None, loaded: true, size_hint: 0 })), readonly: false, uid: 0, gid: 0, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) }, uid, gid) }
 /// Create a symbolic link owned by the caller (checked like file creation).
 pub fn symlink_as(path: &str, target: &str, uid: u32, gid: u32) -> Result<(), FsError> {
     if target.is_empty() || target.len() > 4095 || target.contains('\0') { return Err(FsError::Invalid); }
@@ -486,13 +495,13 @@ pub fn add_lazy_file(path: &str, ino: u32, size: usize, mode: u16, uid: u32, gid
     if let Ok(existing) = lookup(path) {
         if existing.readonly { return Err(FsError::Exists); }
         if let Kind::File(f) = &existing.kind {
-            *f.lock() = FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size };
+            *f.lock() = FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, iso_extent: None, loaded: false, size_hint: size };
             if mode != 0 { *existing.mode.lock() = mode & (0o777 | MODE_SYMLINK); }
             return Ok(());
         }
         return Err(FsError::Exists);
     }
-    let node = Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })), readonly: false,
+    let node = Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, iso_extent: None, loaded: false, size_hint: size })), readonly: false,
         uid: if mode == 0 { 1000 } else { uid }, gid: if mode == 0 { 1000 } else { gid }, mode: SpinLock::new(if mode == 0 { 0o644 } else { mode & (0o777 | MODE_SYMLINK) }), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) });
     insert(path, node, true).map(|_| ())
 }
@@ -519,7 +528,15 @@ pub fn read_range(path: &str, offset: usize, len: usize) -> Result<Vec<u8>, FsEr
 pub fn read_at_node(node: &Arc<Node>, offset: usize, dst: &mut [u8]) -> Result<usize, FsError> {
     node.ensure_loaded()?;
     match &node.kind {
-        Kind::File(d) => Ok(d.lock().bytes.read_into(offset, dst)),
+        Kind::File(d) => {
+            let iso = d.lock().iso_extent;
+            if let Some((disk, base, sz)) = iso {
+                if offset >= sz || dst.is_empty() { return Ok(0); }
+                let n = (sz - offset).min(dst.len());
+                return Ok(foreign::read_disk_at(disk, base + offset as u64, &mut dst[..n]));
+            }
+            Ok(d.lock().bytes.read_into(offset, dst))
+        }
         Kind::Dir(_) => Err(FsError::IsDir),
     }
 }
@@ -681,7 +698,7 @@ pub fn copy_controlled_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: b
         if live.is_none() && input.node.size() != size { return Err(FsError::Io); }
         charge(uid, 0, size)?;
         owned(Node {
-            kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, loaded: false, size_hint: size })),
+            kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, iso_extent: None, loaded: false, size_hint: size })),
             readonly: false,
             uid: 0,
             gid: 0,
@@ -1016,10 +1033,20 @@ impl OpenFile {
             if !lookup(&canonical).is_ok_and(|current| Arc::ptr_eq(&current, &self.node)) { return Err(FsError::Io); }
         }
         if let Kind::File(f) = &self.node.kind {
-            let secondary = f.lock().secondary;
+            let (secondary, iso) = { let g = f.lock(); (g.secondary, g.iso_extent) };
             if let Some(handle) = secondary {
                 let mut pos = self.pos.lock();
                 let bytes = handle.read(*pos, max)?; *pos += bytes.len(); return Ok(bytes);
+            }
+            if let Some((disk, base, sz)) = iso {
+                let mut pos = self.pos.lock();
+                if *pos >= sz || max == 0 { return Ok(Vec::new()); }
+                let n = (sz - *pos).min(max);
+                let mut buf = alloc::vec![0u8; n];
+                let got = foreign::read_disk_at(disk, base + *pos as u64, &mut buf);
+                buf.truncate(got);
+                *pos += got;
+                return Ok(buf);
             }
         }
         // Foreign handles must not silently return mount-time bytes.
@@ -1194,6 +1221,6 @@ pub fn walk_user(path: &str, out: &mut Vec<(bool, String, Vec<u8>)>) {
 }
 /// Replace or create a user file (used by legacy snapshot migration and tests).
 pub fn put_user_file(path: &str, data: Vec<u8>) {
-    if let Ok(n) = lookup(path) { if let Kind::File(d) = &n.kind { if !n.readonly { *d.lock() = FileData { size_hint: data.len(), bytes: ChunkedBytes::from_vec(data), backing: None, secondary: None, loaded: true }; } } return; }
+    if let Ok(n) = lookup(path) { if let Kind::File(d) = &n.kind { if !n.readonly { *d.lock() = FileData { size_hint: data.len(), bytes: ChunkedBytes::from_vec(data), backing: None, secondary: None, iso_extent: None, loaded: true }; } } return; }
     let _ = add_system_file(path, data, false);
 }

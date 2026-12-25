@@ -524,6 +524,21 @@ fn try_mount(id: alloc::string::String, disk: usize, part: usize, first: u64, la
 }
 pub fn log_drives() { for d in drives() { crate::kprintln!("HKOS_DRIVE letter={} fs={} path={} id={}", d.letter.unwrap_or('-'), d.vol.fs, d.vol.path.as_deref().unwrap_or("none"), if d.vol.id.is_empty() { "none" } else { &d.vol.id }); } }
 
+/// Read raw bytes from a disk at `byte_offset` into `dst`, returning the number of bytes read.
+pub fn read_disk_at(disk: usize, byte_offset: u64, dst: &mut [u8]) -> usize {
+    if dst.is_empty() { return 0; }
+    let sectors = {
+        let d = DISKS.lock();
+        let Some(d) = d.get(disk) else { return 0; };
+        let n = d.lock().sectors(); n
+    };
+    let max_bytes = sectors.saturating_mul(512);
+    if byte_offset >= max_bytes { return 0; }
+    let avail = (max_bytes - byte_offset).min(dst.len() as u64) as usize;
+    let mut source = DiskSource { disk, start: 0, sectors };
+    if source.read_at(byte_offset, &mut dst[..avail]) { avail } else { 0 }
+}
+
 /// Scan GPT and MBR partitions. This module has no disk write call at all.
 pub fn init() { refresh(); }
 /// Reconcile partitions with the current disk list; safe to run any number of times. Removed disks lose their
@@ -567,8 +582,9 @@ pub fn refresh() {
                             if let Ok(raw_name) = core::str::from_utf8(&dir[pos + 33..pos + 33 + name_len]) {
                                 let clean = raw_name.split(';').next().unwrap_or(raw_name);
                                 if !clean.is_empty() && clean != "\x00" && clean != "\x01" {
+                                    let extent_lba = u32::from_le_bytes([dir[pos + 2], dir[pos + 3], dir[pos + 4], dir[pos + 5]]) as u64;
                                     let f_sz = u32::from_le_bytes([dir[pos + 10], dir[pos + 11], dir[pos + 12], dir[pos + 13]]) as usize;
-                                    let _ = crate::fs::add_system_file(&alloc::format!("/mnt/dvd/{}", clean), alloc::format!("ISO9660 file ({} bytes)\n", f_sz).into_bytes(), true);
+                                    let _ = crate::fs::add_iso_file(&alloc::format!("/mnt/dvd/{}", clean), disk, extent_lba * 2048, f_sz);
                                     count += 1;
                                 }
                             }
