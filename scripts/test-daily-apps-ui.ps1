@@ -73,8 +73,13 @@ try {
 
     $finalLog = Get-Content $log -Raw
     if ($finalLog -match 'HKOS_PANIC|HKOS_KERNEL_FAULT') { throw "Kernel panic/fault during app launches; see $log" }
+    foreach ($expectedTitle in @('Photos', 'Paint & Draw', 'HK Writer', 'Calendar & Google Sync', 'Online Meetings', 'YouTube Music')) {
+        if ($finalLog -notmatch [regex]::Escape("HKOS_APP_OPENED title=$expectedTitle")) {
+            throw "Expected native app '$expectedTitle' did not log HKOS_APP_OPENED; see $log"
+        }
+    }
     $opened = ([regex]::Matches($finalLog, 'HKOS_APP_OPENED title=')).Count
-    Write-Host "PASS: Launched all $($apps.Count) daily/media apps in QEMU UI (HKOS_APP_OPENED count=$opened, 0 panics)"
+    Write-Host "PASS: Launched all $($apps.Count) daily/media apps in QEMU UI (all 6 native apps verified, HKOS_APP_OPENED count=$opened, 0 panics)"
 } finally {
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
 }

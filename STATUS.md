@@ -1,7 +1,13 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-25 (kernel 0.1.0, version 0.1.54). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-25 (kernel 0.1.0, version 0.1.55). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Release v0.1.55: Pre-extracted `esp/apps/` (VLC, Winamp, Suika3, HK Arcade) + Live App Probes (0.1.55)
+
+- `scripts/stage-preinstalled-apps.ps1` & `scripts/package.ps1`: pre-extracts Windows `vlc-3.0.21-win64.zip` (`esp/apps/vlc/vlc.exe`) and `Winamp592_10042_final_full_en-us.exe` (`esp/apps/winamp/winamp.exe`) alongside `suika3-win64.exe`, `hk-arcade.elf`, and `.desktop` entries into every packaged `dist/preview-<ver>/esp/apps/` so they are mounted at `/mnt/disk0p1/apps/` on live boot.
+- `scripts/test-preinstalled-apps-live.ps1`: verified in QEMU (`hk-arcade.elf` executed with exit 42, `suika3-win64.exe` executed with `HKOS_WIN_EXEC`, `winamp.exe` reported `HKOS_WIN32_IMPORT_REFUSED SHLWAPI.dll!StrCmpIW`, `vlc.exe` reported `HKOS_WIN_DEPENDENCY_REFUSED errno=-8`).
+- `scripts/test-daily-apps-ui.ps1`: verified `Photos`, `Paint & Draw`, and `HK Writer` opening in QEMU UI with 0 panics.
 
 ## Release v0.1.54: Native Daily-Driver Apps, Windows/Linux Media Apps & All 6 Offline Archives (0.1.54)
 

@@ -2417,7 +2417,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
     fn key(&mut self, ev: KeyEvent) {
         self.mouse_mods = 4 * ev.shift as usize + 8 * ev.alt as usize + 16 * ev.ctrl as usize;
         if self.display.is_some() { if ev.pressed { self.display_key(ev.key); } return; }
-        if ev.pressed && self.focused().is_some_and(|w| matches!(w.kind, Kind::Writer)) {
+        if ev.pressed && !ev.super_key && ev.key != Key::Super && self.focused().is_some_and(|w| matches!(w.kind, Kind::Writer)) {
             match ev.key {
                 Key::Char(c) if ev.ctrl && matches!(c, b'z' | b'Z') => { let _ = self.daily.writer_doc.undo(); }
                 Key::Char(c) if ev.ctrl && matches!(c, b'y' | b'Y') => { let _ = self.daily.writer_doc.redo(); }
@@ -2436,7 +2436,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             self.dirty = true;
             return;
         }
-        if ev.pressed && self.focused().is_some_and(|w| matches!(w.kind, Kind::Calendar { .. })) {
+        if ev.pressed && !ev.super_key && ev.key != Key::Super && self.focused().is_some_and(|w| matches!(w.kind, Kind::Calendar { .. })) {
             match ev.key {
                 Key::Char(c) if !ev.ctrl && !ev.alt && (c as char).is_ascii() => {
                     if self.daily.calendar_input.len() < 64 { self.daily.calendar_input.push(c as char); }

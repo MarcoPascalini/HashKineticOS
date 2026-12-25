@@ -95,6 +95,33 @@ if ($gameInputs.Count -gt 0) {
     Compress-Archive -Path $gameInputs -DestinationPath (Join-Path $dvdDir 'GAMES.ZIP') -Force
 }
 
+# 3b. Pre-extract Windows VLC 3.0.21 Win64 & Windows Winamp into esp/apps/{vlc,winamp}
+$vlcZip = Join-Path $FixturesRoot 'windows\vlc\vlc-3.0.21-win64.zip'
+$vlcOut = Join-Path $appsDir 'vlc'
+if ((Test-Path -LiteralPath $vlcZip) -and !(Test-Path -LiteralPath (Join-Path $vlcOut 'vlc.exe'))) {
+    $vlcTmp = Join-Path $appsDir '_vlc_tmp'
+    Remove-Item -LiteralPath $vlcTmp -Recurse -Force -ErrorAction SilentlyContinue
+    Expand-Archive -LiteralPath $vlcZip -DestinationPath $vlcTmp -Force
+    $inner = Get-ChildItem -LiteralPath $vlcTmp -Directory | Select-Object -First 1
+    New-Item -ItemType Directory -Force -Path $vlcOut | Out-Null
+    if ($inner) {
+        Copy-Item -Path (Join-Path $inner.FullName '*') -Destination $vlcOut -Recurse -Force
+    }
+    Remove-Item -LiteralPath $vlcTmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+$winampExe = Join-Path $FixturesRoot 'windows\winamp\Winamp592_10042_final_full_en-us.exe'
+$sevenZ = Join-Path $FixturesRoot 'windows\7zip\7z.exe'
+$winampOut = Join-Path $appsDir 'winamp'
+if ((Test-Path -LiteralPath $winampExe) -and !(Test-Path -LiteralPath (Join-Path $winampOut 'winamp.exe'))) {
+    New-Item -ItemType Directory -Force -Path $winampOut | Out-Null
+    if (Test-Path -LiteralPath $sevenZ) {
+        & $sevenZ x "-o$winampOut" $winampExe -y | Out-Null
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $winampOut 'winamp.exe'))) {
+        Copy-Item -LiteralPath $winampExe -Destination (Join-Path $winampOut 'winamp.exe') -Force
+    }
+}
+
 # 4. Media, Internet & Chat Debian 12 packages (dvd/MEDIA_APPS.ZIP + .desktop entries)
 $stageMedia = Join-Path $PSScriptRoot 'stage-media-apps.ps1'
 if (Test-Path -LiteralPath $stageMedia) { & $stageMedia }

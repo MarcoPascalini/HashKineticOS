@@ -25,6 +25,8 @@ New-Item -ItemType Directory -Force -Path $boot | Out-Null
 Copy-Item (Join-Path $root 'target\x86_64-unknown-uefi\release\hkos-boot.efi') (Join-Path $boot 'BOOTX64.EFI') -Force
 Copy-Item (Join-Path $root 'kernel\target\x86_64-unknown-none\release\hkos-kernel') (Join-Path $stage 'esp\HKOSKERNEL') -Force
 Copy-Item (Join-Path $root 'build\initramfs.tar') (Join-Path $stage 'esp\INITRAMFS') -Force
+$stageAppsScript = Join-Path $root 'scripts\stage-preinstalled-apps.ps1'
+if (Test-Path -LiteralPath $stageAppsScript) { & $stageAppsScript -EspDir (Join-Path $stage 'esp') }
 $biosImg = New-HkosBiosImage "hkos-bios-release-$version" 'release'
 Copy-Item $biosImg (Join-Path $stage 'hkos-bios.img') -Force
 $usbImg = New-HkosLiveUsb "hkos-live-usb-release-$version" 'release'
