@@ -45,7 +45,7 @@ if (Test-Path -LiteralPath $ooDebs) {
 Type=Application
 Name=Chromium
 Comment=Web Browser
-Exec=/usr/bin/chromium --no-sandbox
+Exec=/usr/lib/chromium/chromium --no-sandbox --disable-gpu --disable-dev-shm-usage
 Categories=Network;WebBrowser;
 Terminal=false
 "@ | Set-Content -LiteralPath (Join-Path $desktopDir 'chromium.desktop') -Encoding Ascii

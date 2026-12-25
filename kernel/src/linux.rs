@@ -584,13 +584,40 @@ fn map_image(space: &mut AddressSpace, file: &[u8], img: &abi::Image, bias: u64)
     Ok(())
 }
 
+fn map_image_node(space: &mut AddressSpace, node: &alloc::sync::Arc<crate::fs::Node>, img: &abi::Image, bias: u64) -> Result<(), i64> {
+    for s in &img.segs {
+        let prot = prot_of(s.flags);
+        if prot & PROT_W != 0 && prot & PROT_X != 0 { return Err(ENOEXEC); }
+        let va = bias.checked_add(s.vaddr).ok_or(ENOEXEC)?;
+        let start = va & !(abi::PAGE - 1);
+        let end = va.checked_add(s.memsz).and_then(|v| v.checked_add(abi::PAGE - 1)).ok_or(ENOEXEC)? & !(abi::PAGE - 1);
+        if end <= start || !crate::mm::is_user_range(start, end - start) { return Err(ENOEXEC); }
+        space.add_vma(start, end - start, prot)?;
+        if s.offset.checked_add(s.filesz).is_none_or(|e| e > node.size() as u64) { return Err(ENOEXEC); }
+        space.map_with_reader(va, s.memsz, s.filesz, prot, |off, dst| {
+            let file_off = s.offset.checked_add(off).ok_or(crate::mm::paging::MapError::OutOfMemory)?;
+            crate::fs::read_at_node(node, file_off as usize, dst).map_err(|_| crate::mm::paging::MapError::OutOfMemory)?;
+            Ok(())
+        }).map_err(|_| ENOMEM)?;
+    }
+    Ok(())
+}
+
 pub fn spawn(path: &str, image: &[u8], img: abi::Image, args: &[u8], ppid: sched::Pid) -> Result<sched::Pid, i64> {
+    spawn_with(path, &img, args, ppid, |sp, bias| map_image(sp, image, &img, bias))
+}
+
+pub fn spawn_node(path: &str, node: &alloc::sync::Arc<crate::fs::Node>, img: abi::Image, args: &[u8], ppid: sched::Pid) -> Result<sched::Pid, i64> {
+    spawn_with(path, &img, args, ppid, |sp, bias| map_image_node(sp, node, &img, bias))
+}
+
+fn spawn_with(path: &str, img: &abi::Image, args: &[u8], ppid: sched::Pid, map_fn: impl FnOnce(&mut AddressSpace, u64) -> Result<(), i64>) -> Result<sched::Pid, i64> {
     let (uid, gid) = process::get(ppid).map(|p| (p.uid, p.gid)).unwrap_or_else(|| { let u = process::SESSION_UID.load(core::sync::atomic::Ordering::Relaxed); (u, u) });
     let mut space = AddressSpace::new().ok_or(ENOMEM)?;
     space.mmap_next = 0x4000_0000;
     let mut argv: Vec<String> = vec![String::from(path)]; argv.extend(abi::split_args(args));
     let envp: Vec<String> = DEFAULT_ENV.iter().map(|s| String::from(*s)).collect();
-    match build(&mut space, path, image, &img, &argv, &envp, uid, gid) {
+    match build_with(&mut space, path, img, &argv, &envp, uid, gid, map_fn) {
         Ok((frame, st)) => {
             let name = path.rsplit('/').next().unwrap_or(path);
             let p = process::register(ppid, name, space, process::default_handles());
@@ -653,7 +680,7 @@ fn parse32(image: &[u8]) -> Result<Elf32, i64> {
                 let start = va & !4095;
                 let end = (va + ms + 4095) & !4095;
                 total += end - start;
-                if total > 64 * 1024 * 1024 { return Err(ENOEXEC); }
+                if total > 256 * 1024 * 1024 { return Err(ENOEXEC); }
                 if flags & 1 != 0 && entry >= va && entry < va + ms { executable = true; }
                 segs.push((start, end, va, file, fs, ms, flags as u32));
             }
@@ -672,7 +699,7 @@ fn parse32(image: &[u8]) -> Result<Elf32, i64> {
                 let fs = word(image, o + 16)? as usize;
                 let ms = word(image, o + 20)? as usize;
                 let align = word(image, o + 28)? as usize;
-                if fs > ms || off.checked_add(fs).is_none_or(|e| e > image.len()) || ms > 16 * 1024 * 1024 {
+                if fs > ms || off.checked_add(fs).is_none_or(|e| e > image.len()) || ms > 32 * 1024 * 1024 {
                     return Err(ENOEXEC);
                 }
                 tls = Some((off, fs, ms, align));
@@ -1043,12 +1070,15 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
 
 const DEFAULT_ENV: [&str; 8] = ["PATH=/home/user/.local/usr/bin:/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin", "HOME=/home/user", "TERM=xterm", "TERMINFO=/usr/share/terminfo", "LANG=C.UTF-8", "SHELL=/bin/sh", "HKOS=1", "LD_LIBRARY_PATH=/home/user/.local/usr/lib/x86_64-linux-gnu:/home/user/.local/lib/x86_64-linux-gnu:/home/user/.local/usr/lib:/home/user/.local/lib:/usr/lib/x86_64-linux-gnu:/lib/x86_64-linux-gnu:/usr/lib:/lib"];
 fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &abi::Image, argv: &[String], envp: &[String], uid: u32, gid: u32) -> Result<(TrapFrame, State), i64> {
+    build_with(space, path, img, argv, envp, uid, gid, |sp, bias| map_image(sp, image, img, bias))
+}
+fn build_with(space: &mut AddressSpace, path: &str, img: &abi::Image, argv: &[String], envp: &[String], uid: u32, gid: u32, map_fn: impl FnOnce(&mut AddressSpace, u64) -> Result<(), i64>) -> Result<(TrapFrame, State), i64> {
     let r = crate::random::u64();
     // Program at a randomised base well below the mmap area; the heap (brk) follows it.
     let main_base = 0x0000_5000_0000_0000 + ((r & 0xFFFF_FFFF) << 12);
     let bias = abi::bias(img, main_base, crate::mm::USER_BASE).map_err(|_| ENOEXEC)?;
     if !img.segs.iter().any(|s| s.flags & 1 != 0 && img.entry >= s.vaddr && img.entry - s.vaddr < s.memsz) { return Err(ENOEXEC); }
-    map_image(space, image, img, bias)?;
+    map_fn(space, bias)?;
     space.mmap_next = vmm::MMAP_BASE + ((r >> 32) & 0xFFF_FFFF) * crate::mm::PAGE;
     let mut entry = bias.checked_add(img.entry).ok_or(ENOEXEC)?; let mut base = 0;
     if let Some(ip) = &img.interp {

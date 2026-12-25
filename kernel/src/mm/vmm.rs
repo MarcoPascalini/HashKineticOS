@@ -516,6 +516,22 @@ fn prune_empty_user_tables(root: u64, start: u64, end: u64) -> Vec<u64> {
             paging::map(self.root, va, f, pte_flags(prot))?; self.resident += 1; va += PAGE;
         } Ok(())
     }
+    pub fn map_with_reader<F>(&mut self, start: u64, mem_size: u64, file_size: u64, prot: u8, mut read_at: F) -> Result<(), MapError>
+    where
+        F: FnMut(u64, &mut [u8]) -> Result<(), MapError>,
+    {
+        let first = super::align_down(start, PAGE); let last = super::align_up(start + mem_size, PAGE); let mut va = first;
+        while va < last {
+            let f = frame::alloc().ok_or(MapError::OutOfMemory)?;
+            let (s, e) = (va.max(start), (va + PAGE).min(start + file_size));
+            if s < e {
+                let dst = unsafe { core::slice::from_raw_parts_mut(phys_ptr::<u8>(f + (s - va)), (e - s) as usize) };
+                read_at(s - start, dst)?;
+            }
+            paging::map(self.root, va, f, pte_flags(prot))?; self.resident += 1; va += PAGE;
+        }
+        Ok(())
+    }
     pub fn destroy(&mut self) {
         let keys: Vec<Vma> = self.vmas.values().copied().collect();
         for v in keys {

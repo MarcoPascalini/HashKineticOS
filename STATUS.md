@@ -1,7 +1,7 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-25 (kernel 0.1.0, version 0.1.50). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-25 (kernel 0.1.0, version 0.1.51). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
 
 ## Unprivileged `hk`, Explorer Quick Access, Preinstalled App Discovery, .NET/DX/Linux/UI Verification & Showcase Video
 

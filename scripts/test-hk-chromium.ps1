@@ -57,6 +57,7 @@ try {
     $cmdIndex = 0
     $cmds = @('hk install chromium')
     $confirmSent = $false
+    $runSent = $false
     $done = $false
 
     while ((Get-Date) -lt $deadline -and -not $proc.HasExited) {
@@ -98,14 +99,18 @@ try {
                 $bytes = [System.Text.Encoding]::ASCII.GetBytes("Y`r")
                 $stream.Write($bytes, 0, $bytes.Length)
                 $confirmSent = $true
-            } elseif ($confirmSent) {
+            } elseif ($confirmSent -and -not $runSent) {
                 $afterCmd = $out.Substring($promptOffset)
                 $promptMatch = Get-HkosReadyPrompt $out $promptOffset
-                if ($null -ne $promptMatch) {
-                    $done = $true
-                    break
+                if ($null -ne $promptMatch -or $afterCmd -match 'Done\.\s+\d+\s+package\(s\)\s+installed\.') {
+                    $bytes = [System.Text.Encoding]::ASCII.GetBytes("/usr/lib/chromium/chromium --no-sandbox --disable-gpu --version`r")
+                    $stream.Write($bytes, 0, $bytes.Length)
+                    $promptOffset = if ($null -ne $promptMatch) { $promptMatch.Index + $promptMatch.Length } else { $out.Length }
+                    $runSent = $true
                 }
-                if ($afterCmd -match 'Done\.\s+\d+\s+package\(s\)\s+installed\.') {
+            } elseif ($runSent) {
+                $promptMatch = Get-HkosReadyPrompt $out $promptOffset
+                if ($null -ne $promptMatch) {
                     $done = $true
                     break
                 }

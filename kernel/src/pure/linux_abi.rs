@@ -26,6 +26,9 @@ fn u64le(b: &[u8], o: usize) -> Option<u64> { Some(u64::from_le_bytes(b.get(o..o
 
 /// Parse and bound-check a 64-bit little-endian x86-64 ELF executable or shared object.
 pub fn parse(b: &[u8]) -> Result<Image, ElfError> {
+    parse_from_header(b, b.len() as u64)
+}
+pub fn parse_from_header(b: &[u8], file_len: u64) -> Result<Image, ElfError> {
     if b.len() < 64 || &b[..4] != b"\x7fELF" { return Err(ElfError::NotElf); }
     if b[4] != 2 || b[5] != 1 || b[6] != 1 { return Err(ElfError::BadHeader); }
     let h = ElfError::BadHeader;
@@ -46,7 +49,7 @@ pub fn parse(b: &[u8]) -> Result<Image, ElfError> {
         let (off, va, fsz, msz, align) = (u64le(b, o + 8).unwrap(), u64le(b, o + 16).unwrap(), u64le(b, o + 32).unwrap(), u64le(b, o + 40).unwrap(), u64le(b, o + 48).unwrap());
         match typ {
             PT_LOAD => {
-                if fsz > msz || off.checked_add(fsz).is_none_or(|e| e > b.len() as u64) || va.checked_add(msz).is_none_or(|e| e > 1 << 46) { return Err(ElfError::BadSegment); }
+                if fsz > msz || off.checked_add(fsz).is_none_or(|e| e > file_len) || va.checked_add(msz).is_none_or(|e| e > 1 << 46) { return Err(ElfError::BadSegment); }
                 if align > 1 && (va % PAGE) != (off % PAGE) { return Err(ElfError::BadSegment); }
                 if msz > 0 { segs.push(Seg { vaddr: va, memsz: msz, filesz: fsz, offset: off, flags }); }
             }

@@ -85,6 +85,29 @@ impl ChunkedBytes {
         for c in &self.chunks { out.extend_from_slice(c); }
         out
     }
+    pub fn try_to_vec(&self) -> Result<Vec<u8>, FsError> {
+        let mut out = Vec::new();
+        out.try_reserve_exact(self.len).map_err(|_| FsError::Quota)?;
+        for c in &self.chunks { out.extend_from_slice(c); }
+        Ok(out)
+    }
+    pub fn read_into(&self, offset: usize, dst: &mut [u8]) -> usize {
+        if offset >= self.len || dst.is_empty() { return 0; }
+        let mut pos = offset;
+        let mut done = 0usize;
+        let end = offset.saturating_add(dst.len()).min(self.len);
+        while pos < end {
+            let ci = pos / CHUNK_SIZE;
+            let co = pos % CHUNK_SIZE;
+            let Some(chunk) = self.chunks.get(ci) else { break };
+            let n = (chunk.len().saturating_sub(co)).min(end - pos);
+            if n == 0 { break; }
+            dst[done..done + n].copy_from_slice(&chunk[co..co + n]);
+            pos += n;
+            done += n;
+        }
+        done
+    }
     pub fn len(&self) -> usize { self.len }
     pub fn is_empty(&self) -> bool { self.len == 0 }
     pub fn clear(&mut self) { self.chunks.clear(); self.len = 0; }
@@ -475,7 +498,30 @@ pub fn add_lazy_file(path: &str, ino: u32, size: usize, mode: u16, uid: u32, gid
 }
 pub fn read_all(path: &str) -> Result<Vec<u8>, FsError> {
     let n = lookup(path)?; n.ensure_loaded()?;
-    match &n.kind { Kind::File(d) => Ok(d.lock().bytes.to_vec()), Kind::Dir(_) => Err(FsError::IsDir) }
+    match &n.kind { Kind::File(d) => d.lock().bytes.try_to_vec(), Kind::Dir(_) => Err(FsError::IsDir) }
+}
+pub fn read_range(path: &str, offset: usize, len: usize) -> Result<Vec<u8>, FsError> {
+    let n = lookup(path)?; n.ensure_loaded()?;
+    match &n.kind {
+        Kind::File(d) => {
+            let guard = d.lock();
+            let avail = guard.bytes.len().saturating_sub(offset).min(len);
+            let mut out = Vec::new();
+            out.try_reserve_exact(avail).map_err(|_| FsError::Quota)?;
+            out.resize(avail, 0);
+            let got = guard.bytes.read_into(offset, &mut out);
+            out.truncate(got);
+            Ok(out)
+        }
+        Kind::Dir(_) => Err(FsError::IsDir),
+    }
+}
+pub fn read_at_node(node: &Arc<Node>, offset: usize, dst: &mut [u8]) -> Result<usize, FsError> {
+    node.ensure_loaded()?;
+    match &node.kind {
+        Kind::File(d) => Ok(d.lock().bytes.read_into(offset, dst)),
+        Kind::Dir(_) => Err(FsError::IsDir),
+    }
 }
 pub fn list(path: &str) -> Result<Vec<(String, bool, usize)>, FsError> {
     let n = lookup(path)?;

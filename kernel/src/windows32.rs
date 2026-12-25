@@ -36,7 +36,7 @@ fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Resu
  let n=h(b,p+6)? as usize;let os=h(b,p+20)? as usize;let o=p+24;
  if n==0||n>96||os<96||h(b,o)?!=0x10b||w(b,o+32)?!=4096{return Err(BAD)}
  let size=w(b,o+56)? as usize;let headers=w(b,o+60)? as usize;let preferred=w(b,o+28)?;let entry=w(b,o+16)? as usize;
- if size==0||size>8*1024*1024||size%4096!=0||headers==0||headers>size||headers>b.len()||entry>=size{return Err(BAD)}
+ if size==0||size>128*1024*1024||size%4096!=0||headers==0||headers>size||headers>b.len()||entry>=size{return Err(BAD)}
  if o.checked_add(os+n*40).is_none_or(|x|x>headers){return Err(BAD)} let dirs=w(b,o+92)? as usize; if dirs>16||96+dirs*8>os{return Err(BAD)}
  let dir=|i:usize|->Result<(usize,usize),i64>{if i>=dirs{Ok((0,0))}else{Ok((w(b,o+96+i*8)? as usize,w(b,o+100+i*8)? as usize))}};
  for i in [14]{if dir(i)?!=(0,0){return Err(BAD)}}
@@ -57,7 +57,7 @@ fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Resu
  for (a,e,prot) in regions{let addr=base as u64+a as u64;let len=(e-a) as u64;s.add_vma(addr,len,prot)?;s.map_with_data(addr,len,&mem[a..e],prot).map_err(|_|OOM)?;}
  Ok((base,base+entry as u32))
 }
-fn bind(s:&mut AddressSpace,path:&str,lib:&str,lookup:usize,iat:usize,mem:&mut[u8],ctx:&mut Loader,count:&mut usize)->Result<(),i64>{let builtin=is_builtin_dll(lib);let module=if builtin{0}else{load(s,path,lib,ctx)?};let mut j=0;loop{let v=w(mem,if lookup==0{iat+j}else{lookup+j})?;if v==0{break}*count+=1;if *count>4096{return Err(BAD)}let target=if builtin{if v&0x80000000!=0{return Err(BAD)}let api=name(mem,v as usize+2)?;if lib.eq_ignore_ascii_case("ntdll.dll") && !is_ntdll_api(api){return Err(BAD)}let slot=APIS.iter().position(|a|a.0==api || alloc::format!("_{}@{}",a.0,a.1)==api).ok_or(BAD)?;STUB+api_offset(slot) as u32}else{let m=ctx.modules.iter().find(|m|m.base==module).ok_or(BAD)?;if v&0x80000000!=0{*m.ord.get(&(v&0xffff)).ok_or(BAD)?}else{*m.names.get(name(mem,v as usize+2)?).ok_or(BAD)?}};put(mem,iat+j,target)?;j+=4;}Ok(())}
+fn bind(s:&mut AddressSpace,path:&str,lib:&str,lookup:usize,iat:usize,mem:&mut[u8],ctx:&mut Loader,count:&mut usize)->Result<(),i64>{let builtin=is_builtin_dll(lib);let module=if builtin{0}else{load(s,path,lib,ctx)?};let mut j=0;loop{let v=w(mem,if lookup==0{iat+j}else{lookup+j})?;if v==0{break}*count+=1;if *count>4096{return Err(BAD)}let target=if builtin{if v&0x80000000!=0{return Err(BAD)}let api=name(mem,v as usize+2)?;if lib.eq_ignore_ascii_case("ntdll.dll") && !is_ntdll_api(api){crate::kprintln!("HKOS_WIN32_IMPORT_REFUSED {}!{}", lib, api);return Err(BAD)}let Some(slot)=APIS.iter().position(|a|a.0==api || alloc::format!("_{}@{}",a.0,a.1)==api) else {crate::kprintln!("HKOS_WIN32_IMPORT_REFUSED {}!{}", lib, api);return Err(BAD)};STUB+api_offset(slot) as u32}else{let m=ctx.modules.iter().find(|m|m.base==module).ok_or(BAD)?;if v&0x80000000!=0{*m.ord.get(&(v&0xffff)).ok_or(BAD)?}else{*m.names.get(name(mem,v as usize+2)?).ok_or(BAD)?}};put(mem,iat+j,target)?;j+=4;}Ok(())}
 #[derive(Clone)]
 struct Module{base:u32,size:u32,entry:u32,path:String,names:BTreeMap<String,u32>,ord:BTreeMap<u32,u32>,refs:u32,pinned:bool}
 struct Loader{ranges:Vec<(u32,u32)>,modules:Vec<Module>,active:Vec<String>,attach:Vec<(u32,u32,bool)>,tls:Vec<u32>,templates:Vec<Vec<u8>>,static_modules:Vec<u32>,uid:u32,gid:u32}
@@ -66,7 +66,7 @@ fn load(s:&mut AddressSpace,parent:&str,leaf:&str,ctx:&mut Loader)->Result<u32,i
  let dir=parent.rsplit_once('/').map(|x|x.0).unwrap_or("");let dir=if dir.is_empty(){"/"}else{dir};
  let entries=crate::fs::list_as(dir,ctx.uid,ctx.gid).map_err(|e|e.errno())?;let mut matches=entries.iter().filter(|(n,d,_)| !*d&&n.eq_ignore_ascii_case(leaf));let (n,_,_)=matches.next().ok_or(-2i64)?;if matches.next().is_some(){return Err(BAD)}let path=alloc::format!("{}/{}",dir.trim_end_matches('/'),n);
  if let Some(m)=ctx.modules.iter().find(|m|m.path==path){return Ok(m.base)}if ctx.ranges.len()>=17||ctx.active.iter().any(|x|x==&path){return Err(BAD)}
- crate::fs::access(&path,ctx.uid,ctx.gid,4).map_err(|e|e.errno())?;let node=crate::fs::lookup(&path).map_err(|e|e.errno())?;if node.size()>8*1024*1024{return Err(OOM)}let bytes=crate::fs::read_all(&path).map_err(|e|e.errno())?;ctx.active.push(path.clone());let result=image(s,&bytes,&path,true,ctx);ctx.active.pop();result.map(|x|x.0)
+ crate::fs::access(&path,ctx.uid,ctx.gid,4).map_err(|e|e.errno())?;let node=crate::fs::lookup(&path).map_err(|e|e.errno())?;if node.size()>128*1024*1024{return Err(OOM)}let bytes=crate::fs::read_all(&path).map_err(|e|e.errno())?;ctx.active.push(path.clone());let result=image(s,&bytes,&path,true,ctx);ctx.active.pop();result.map(|x|x.0)
 }
 fn emit_notification(code:&mut[u8],pos:&mut usize,module:u32,init:u32,reason:u8)->Result<(),i64>{
  let mut guard=[0x68,0,0,0,0,0x6a,0,0xb8,0,0,0,0,0xcd,0x80,0x83,0xc4,8,0x85,0xc0,0x74,17];

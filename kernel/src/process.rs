@@ -243,6 +243,18 @@ fn spawn_native(path: &str, args: &[u8], ppid: Pid, handles: Option<HandleTable>
     // Linux trees use symbolic links for programs and whole directories (e.g. Fedora's /bin -> usr/bin).
     let resolved = crate::linux::resolve(None, path, true).unwrap_or_else(|_| path.into()); let path = resolved.as_str();
     if let Some(parent) = get(ppid) { crate::fs::access(path, parent.uid, parent.gid, 5).map_err(|e| e.errno())?; }
+    let node = crate::fs::lookup(path).map_err(|e| e.errno())?;
+    node.ensure_loaded().map_err(|e| e.errno())?;
+    if node.size() > 8 * 1024 * 1024 && handles.is_none() {
+        let hdr = crate::fs::read_range(path, 0, 65536).map_err(|e| e.errno())?;
+        if hdr.starts_with(b"\x7fELF\x02") {
+            if let Ok(img) = hkos_kernel::linux_abi::parse_from_header(&hdr, node.size() as u64) {
+                if hkos_kernel::linux_abi::is_linux(&img) {
+                    return crate::linux::spawn_node(path, &node, img, args, ppid);
+                }
+            }
+        }
+    }
     let image = crate::fs::read_all(path).map_err(|e| e.errno())?;
     if image.starts_with(b"\x7fELF\x01") { if handles.is_some() { return Err(ENOEXEC); } return crate::linux::spawn32(path, &image, args, ppid); }
     if crate::windows::is_pe(&image) && crate::windows32::is_pe32(&image) && !crate::windows::is_clr(&image) { if handles.is_some() { return Err(ENOEXEC); } return crate::windows32::spawn(path, &image, args, ppid); }
