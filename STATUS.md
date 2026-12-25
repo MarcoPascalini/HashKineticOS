@@ -1,7 +1,7 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-25 (kernel 0.1.0, version 0.1.47+). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-25 (kernel 0.1.0, version 0.1.49). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
 
 ## Unprivileged `hk`, Explorer Quick Access, Preinstalled App Discovery, .NET/DX/Linux/UI Verification & Showcase Video
 
@@ -24,7 +24,8 @@ Observed on Windows 10 (QEMU TCG):
   - `.\scripts\test-mixed-desktop.ps1`: **PASS** (`10/10` Native + PE32 + Wayland coexistence)
   - `.\test-real-apps.ps1 -Profile release -Runtime`: **PASS**; `-Forms`: **PASS**; `-Wpf`: **PASS**; `-WinRarOnly`: **PASS** (`3/3`)
   - `.\scripts\test-windows-dx-apps.ps1 -Profile release -NoBuild -Only dx11-probe,suika3,keepass,dotnet-probes`: **PASS**
-  - `.\scripts\record-showcase-video.ps1 -Profile release -NoBuild`: **PASS** (`docs/tour/hkos-showcase.mp4`, `137` frames, `604,724` bytes)
+  - `.\scripts\test-all-disk-formats.ps1`: **PASS** (`hkfs2`, `fat32w`, `exfat`, `foreignfs`, `linuxfs`, `ext4w`, `ntfs`, `apple_optical`, `installer`, `kernel-regressions` 20/20)
+  - `.\scripts\record-showcase-video.ps1 -Profile release -NoBuild`: **PASS** (`docs/tour/hkos-showcase.mp4`, `1280x800`, `41.83s`, `1,481,362` bytes)
 
 ## Release v0.1.47: Restore `kernel-regressions` 18/18 + Full FS Reliability & .NET 8.0.5 `hostfxr`/CoreCLR Activation (0.1.47)
 

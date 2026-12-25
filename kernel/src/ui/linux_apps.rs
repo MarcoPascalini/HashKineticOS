@@ -11,7 +11,7 @@ pub const DIRS: [&str; 4] = [
     "/home/user/.local/usr/share/applications",
     "/mnt/disk0p1/apps/applications",
 ];
-const BIN: [&str; 9] = [
+const BIN: [&str; 10] = [
     "/home/user/.local/usr/bin",
     "/home/user/.local/bin",
     "/usr/bin",
@@ -21,6 +21,7 @@ const BIN: [&str; 9] = [
     "/usr/sbin",
     "/mnt/disk0p1/apps/chromium",
     "/mnt/disk0p1/apps/openoffice",
+    "/mnt/disk0p1/apps/games",
 ];
 pub const ICON_LIST: usize = 24; pub const ICON_TILE: usize = 42;
 const HASH_CAP: usize = 8192;
