@@ -1,7 +1,13 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-25 (kernel 0.1.0, version 0.1.52). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-25 (kernel 0.1.0, version 0.1.53). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Release v0.1.53: Fix Preview Launcher Networking/RNG/GPU, Timer Calibration, Start Menu Chromium & Display Logging (0.1.53)
+
+- `scripts/preview-run.ps1`: enabled `virtio-net-pci`, `virtio-rng-pci` (for `hk update` / HTTPS), `virtio-gpu-pci`, 2048 MiB default RAM, and automatic `-cdrom` attachment of the live ISO.
+- `kernel/src/arch/pit.rs` & `kernel/src/arch/apic.rs`: fixed PIT channel 2 gate sequencing, added 3-sample median APIC/TSC calibration, and added CPUID leaf `0x15`/`0x16` TSC cross-check.
+- `kernel/src/ui/desktop.rs` & `kernel/src/pure/launcher.rs`: added Chromium tile to Start Menu and `HKOS_DISPLAY_SET_MODE` / `HKOS_DISPLAY_REVERTED` logging.
 
 ## Release v0.1.52: GPU/RAM/CPU/Mouse Performance Optimizations + Bundled Chromium, OpenOffice & Games (0.1.52)
 

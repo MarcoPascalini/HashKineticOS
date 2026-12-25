@@ -273,7 +273,7 @@ struct Desktop {
 
 /// What a Start menu hit target does.
 #[derive(Clone, PartialEq)]
-enum StartAct { App(App), Linux(usize), Recent(String), Cat(usize), Settings, Lock, Restart, Shutdown, SoftwareHome, MediaPlayer, SupportUs, Firefox, Thunderbird }
+enum StartAct { App(App), Linux(usize), Recent(String), Cat(usize), Settings, Lock, Restart, Shutdown, SoftwareHome, MediaPlayer, SupportUs, Chromium, Firefox, Thunderbird }
 impl StartAct {
     fn launch_target(&self) -> bool {
         matches!(self, Self::App(_) | Self::Linux(_) | Self::Recent(_) |
@@ -824,7 +824,7 @@ impl Desktop {
             }
             let extra_y2 = y + 176 + 3 * 76;
             if extra_y2 + 72 <= bottom {
-                for (i, a) in [StartAct::Firefox, StartAct::Thunderbird].into_iter().enumerate() {
+                for (i, a) in [StartAct::Chromium, StartAct::Firefox, StartAct::Thunderbird].into_iter().enumerate() {
                     v.push(((rx + i as i32 * cw, extra_y2, cw, 72), a));
                 }
             }
@@ -867,6 +867,7 @@ impl Desktop {
             StartAct::SoftwareHome => self.open(Kind::SoftwareHome),
             StartAct::MediaPlayer => { self.media_player.restore_window(); self.open(Kind::MediaPlayer); }
             StartAct::SupportUs => self.open(Kind::SupportUs),
+            StartAct::Chromium => self.launch_or_prompt_store(&["/usr/lib/chromium/chromium", "/usr/bin/chromium", "/home/user/.local/usr/lib/chromium/chromium", "/home/user/.local/usr/bin/chromium", "/mnt/disk0p1/apps/chromium/chromium"], "chromium", "Chromium"),
             StartAct::Firefox => self.launch_or_prompt_store(&["/usr/bin/firefox-esr", "/usr/bin/firefox"], "firefox", "Firefox"),
             StartAct::Thunderbird => self.launch_or_prompt_store(&["/usr/bin/thunderbird"], "thunderbird", "Thunderbird"),
             StartAct::Cat(i) => { self.start_open = true; self.start_cat = i; self.start_query.clear(); self.start_sel = 0; self.start_scroll = 0; }
@@ -3985,12 +3986,13 @@ fn draw_start(c: &mut Canvas, (x, y, w, h): R, dy: i32, category: usize, items: 
                 cat_glyph(c, palette.text, *i, rx + 22, ry + rh / 2);
                 tx::draw_fit(c, rx + 44, ry + (rh - tx::line_h(Face::Regular, 15)) / 2, launcher::CATEGORIES[*i], Face::Regular, 15, palette.text, rw - 52);
             }
-            StartAct::SoftwareHome | StartAct::MediaPlayer | StartAct::SupportUs | StartAct::Firefox | StartAct::Thunderbird => {
+            StartAct::SoftwareHome | StartAct::MediaPlayer | StartAct::SupportUs | StartAct::Chromium | StartAct::Firefox | StartAct::Thunderbird => {
                 any_app = true;
                 let (tcx, tile) = (rx + rw / 2, 42);
                 let (col, icon_id, label) = match a {
                     StartAct::SoftwareHome => (0x0EA5E9, super::brand::IconId::SoftwareHome, "Software Home"),
                     StartAct::MediaPlayer => (0xE11D48, super::brand::IconId::MediaPlayer, "YouTube Music"),
+                    StartAct::Chromium => (0x2563EB, super::brand::IconId::Search, "Chromium"),
                     StartAct::Firefox => (0xF97316, super::brand::IconId::Search, "Firefox"),
                     StartAct::Thunderbird => (0x2563EB, super::brand::IconId::NotificationBell, "Thunderbird"),
                     _ => (0x10B981, super::brand::IconId::StatusSuccess, "Support Us"),
@@ -5362,7 +5364,9 @@ impl Desktop {
         let mut wallpaper=wp.buf;let mut backdrop=bk.buf;
         for y in 0..h {for x in 0..w {let i=(y*old.1/h)*old.0+x*old.0/w;wallpaper[y*w+x]=self.wallpaper[i];backdrop[y*w+x]=self.backdrop[i];}}
         canvas.buf.copy_from_slice(&wallpaper);
-        if !crate::drivers::display::set_mode(w,h) {d.error="Graphics driver rejected this mode.";self.display=Some(d);self.dirty=true;return;}
+        let ok = crate::drivers::display::set_mode(w,h);
+        crate::kprintln!("HKOS_DISPLAY_SET_MODE {}x{} ok={}", w, h, ok);
+        if !ok {d.error="Graphics driver rejected this mode.";self.display=Some(d);self.dirty=true;return;}
         let previous=DisplayPreview{old,deadline:crate::time::uptime_ms().saturating_add(10000),canvas:core::mem::replace(&mut self.canvas,canvas),wallpaper:core::mem::replace(&mut self.wallpaper,wallpaper),backdrop:core::mem::replace(&mut self.backdrop,backdrop)};
         self.display_dimensions(w,h);d.preview=Some(previous);d.error="";self.display=Some(d);
     }
@@ -5371,6 +5375,7 @@ impl Desktop {
         if let Some(p)=d.preview.take() {
             if !keep || crate::time::uptime_ms()>=p.deadline {
                 if crate::drivers::display::set_mode(p.old.0,p.old.1) || fb::size()==Some(p.old) {
+                    crate::kprintln!("HKOS_DISPLAY_REVERTED {}x{}", p.old.0, p.old.1);
                     self.canvas=p.canvas;self.wallpaper=p.wallpaper;self.backdrop=p.backdrop;self.display_dimensions(p.old.0,p.old.1);
                 } else {d.error="Rollback failed. Restart to restore boot mode.";d.modes.clear();self.display=Some(d);}
             } else {

@@ -50,18 +50,42 @@ pub fn init_local(nmi_lint: Option<u8>) {
     eoi();
 }
 
-/// Measure the APIC timer against a 10 ms PIT window (and the TSC as a side effect).
+/// Measure the APIC timer against a 10 ms HPET/PIT window (median of 3 samples + CPUID TSC cross-check).
 pub fn calibrate() -> (u64, u64) {
-    write(TIMER_DIV, 0x3); // divide by 16
-    write(LVT_TIMER, 1 << 16);
-    write(TIMER_INIT, u32::MAX);
-    let t0 = cpu::rdtsc();
-    if super::hpet::available() { super::hpet::wait_us(10_000); } else { super::pit::wait_10ms(); }
-    let t1 = cpu::rdtsc();
-    let elapsed = u32::MAX - read(TIMER_CURRENT);
-    write(TIMER_INIT, 0);
-    TICKS_PER_10MS.store(elapsed as u64, Ordering::SeqCst);
-    (elapsed as u64, (t1 - t0) * 100)
+    let mut samples = [(0u64, 0u64); 3];
+    for s in &mut samples {
+        write(TIMER_DIV, 0x3); // divide by 16
+        write(LVT_TIMER, 1 << 16);
+        write(TIMER_INIT, u32::MAX);
+        let t0 = cpu::rdtsc();
+        if super::hpet::available() { super::hpet::wait_us(10_000); } else { super::pit::wait_10ms(); }
+        let t1 = cpu::rdtsc();
+        let elapsed = (u32::MAX - read(TIMER_CURRENT)) as u64;
+        write(TIMER_INIT, 0);
+        *s = (elapsed, t1.saturating_sub(t0));
+    }
+    samples.sort_unstable_by_key(|s| s.1);
+    let (mut elapsed, tsc_delta) = samples[1];
+    let mut tsc_hz = tsc_delta.saturating_mul(100);
+    let max_leaf = cpu::cpuid(0, 0).0;
+    let mut cpuid_tsc = 0u64;
+    if max_leaf >= 0x15 {
+        let (eax, ebx, ecx, _) = cpu::cpuid(0x15, 0);
+        if eax != 0 && ebx != 0 && ecx != 0 {
+            cpuid_tsc = (ecx as u64).saturating_mul(ebx as u64) / (eax as u64);
+        }
+    }
+    if cpuid_tsc == 0 && max_leaf >= 0x16 {
+        let (eax, _, _, _) = cpu::cpuid(0x16, 0);
+        let mhz = (eax & 0xffff) as u64;
+        if mhz != 0 { cpuid_tsc = mhz * 1_000_000; }
+    }
+    if cpuid_tsc >= 100_000_000 && tsc_hz > 0 && tsc_hz < cpuid_tsc / 2 {
+        elapsed = (elapsed as u128 * cpuid_tsc as u128 / tsc_hz as u128) as u64;
+        tsc_hz = cpuid_tsc;
+    }
+    TICKS_PER_10MS.store(elapsed, Ordering::SeqCst);
+    (elapsed, tsc_hz)
 }
 
 /// Start a periodic timer at `hz` on the calling CPU.

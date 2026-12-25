@@ -7,12 +7,11 @@ pub fn wait_10ms() { wait_ticks(11932); }
 pub fn wait_ticks(count: u16) {
     unsafe {
         let v = inb(0x61);
-        outb(0x61, (v & 0xFD) | 1);
-        outb(0x43, 0xB0);
+        outb(0x61, v & 0xFC); // disable speaker & gate before loading
+        outb(0x43, 0xB0);     // ch2, lobyte/hibyte, mode 0 (one-shot terminal count)
         outb(0x42, count as u8); io_wait();
         outb(0x42, (count >> 8) as u8);
-        let v = inb(0x61);
-        outb(0x61, v & 0xFE); outb(0x61, v | 1);
+        outb(0x61, (v & 0xFC) | 1); // enable gate to start counting
         let mut guard = 0u64;
         while inb(0x61) & 0x20 == 0 { guard += 1; if guard > 100_000_000 { break; } }
     }
