@@ -57,6 +57,17 @@ fn main(args: &str) -> i32 {
             let (st, proof) = offline_index(dir, false)?;
             install_from(st, &rest[1..], yes, None, Some(dir), Some(proof))
         }),
+        Some("offline-zip") if !rest.is_empty() && rest[0].starts_with('/') => locked(|| {
+            let zip_path = rest[0];
+            let out_dir = "/tmp/dvd-media";
+            let extracted = extract_zip_to_dir(zip_path, out_dir)?;
+            if rest.len() >= 2 && stat(&format!("{}/InRelease", out_dir)).is_ok() {
+                let (st, proof) = offline_index(out_dir, false)?;
+                install_from(st, &rest[1..], yes, None, Some(out_dir), Some(proof))
+            } else {
+                install_raw_debs(&extracted, &rest[1..])
+            }
+        }),
         Some("update") if rest.is_empty() => locked(update),
         Some("ui-browse") | Some("ui-plan") | Some("ui-apply") if programs::command_ok(args) => ui_command(&a),
         Some("search") if !rest.is_empty() => search(&rest),
@@ -471,6 +482,87 @@ fn restore_packages() -> Result<(),String> {
 
 // A flat removable-media directory. Only signed stanzas feed the resolver.
 // Never publish a partial media catalog as the online package list.
+fn read_exact_fd(fd: u64, dst: &mut [u8]) -> Result<bool, String> {
+    let mut off = 0usize;
+    while off < dst.len() {
+        let n = read(fd, &mut dst[off..]).map_err(|e| errname(e).to_string())?;
+        if n == 0 { return Ok(off == dst.len()); }
+        off += n;
+    }
+    Ok(true)
+}
+
+fn extract_zip_to_dir(zip_path: &str, out_dir: &str) -> Result<Vec<String>, String> {
+    let fd = open(zip_path, 0).map_err(|e| format!("{}: {}", zip_path, errname(e)))?;
+    let _ = mkdir_p(out_dir);
+    let mut out_files = Vec::new();
+    let mut hdr = [0u8; 30];
+    loop {
+        if !read_exact_fd(fd, &mut hdr)? { break; }
+        if &hdr[0..4] != b"PK\x03\x04" { break; }
+        let method = u16::from_le_bytes([hdr[8], hdr[9]]);
+        let comp_sz = u32::from_le_bytes([hdr[18], hdr[19], hdr[20], hdr[21]]) as usize;
+        let name_len = u16::from_le_bytes([hdr[26], hdr[27]]) as usize;
+        let extra_len = u16::from_le_bytes([hdr[28], hdr[29]]) as usize;
+        let mut name_buf = vec![0u8; name_len];
+        if !read_exact_fd(fd, &mut name_buf)? { break; }
+        if extra_len > 0 {
+            let mut skip = vec![0u8; extra_len];
+            if !read_exact_fd(fd, &mut skip)? { break; }
+        }
+        let mut comp = vec![0u8; comp_sz];
+        if comp_sz > 0 && !read_exact_fd(fd, &mut comp)? { break; }
+        let name = core::str::from_utf8(&name_buf).unwrap_or("");
+        if name.is_empty() || name.ends_with('/') { continue; }
+        let base = name.rsplit('/').next().unwrap_or(name);
+        if base.is_empty() || base.contains("..") { continue; }
+        let unpacked = match method {
+            0 => comp,
+            8 => miniz_oxide::inflate::decompress_to_vec(&comp).map_err(|e| format!("{}: inflate {:?}", base, e))?,
+            _ => { let _ = close(fd); return Err(format!("{}: unsupported zip method {}", base, method)); }
+        };
+        let dst = format!("{}/{}", out_dir, base);
+        write_file(&dst, &unpacked, false).map_err(|e| format!("{}: {}", dst, errname(e)))?;
+        out_files.push(dst);
+    }
+    let _ = close(fd);
+    if out_files.is_empty() { return Err(format!("{}: no files extracted", zip_path)); }
+    Ok(out_files)
+}
+
+fn install_raw_debs(debs: &[String], filter: &[&str]) -> Result<(), String> {
+    let mut installed = 0usize;
+    for path in debs {
+        if !path.ends_with(".deb") { continue; }
+        let base = path.rsplit('/').next().unwrap_or(path);
+        if !filter.is_empty() && !filter.iter().any(|f| base.starts_with(f)) { continue; }
+        let bytes = read_file(path).map_err(|e| format!("{}: {}", path, errname(e)))?;
+        let d = debx::read_deb(&bytes, &debx::DEFAULT_LIMITS).map_err(|e| format!("{}: {:?}", base, e))?;
+        for e in &d.files {
+            let Some(p) = hkdb::check_entry(&e.path, e.kind, e.link.as_deref(), e.mode).map_err(|x| format!("{}: {:?}", base, x))? else { continue; };
+            let full = pkg_full_path(&p);
+            match e.kind {
+                hkdb::Kind::Dir => { let _ = mkdir_p(&full); }
+                hkdb::Kind::Symlink => {
+                    if let Some(target) = &e.link {
+                        if let Some(parent) = full.rsplit_once('/').map(|x| x.0) { let _ = mkdir_p(parent); }
+                        let _ = symlink(target, &full);
+                    }
+                }
+                hkdb::Kind::File => {
+                    if let Some(parent) = full.rsplit_once('/').map(|x| x.0) { let _ = mkdir_p(parent); }
+                    let _ = write_file(&full, &e.data, false);
+                    let _ = chmod(&full, (e.mode & 0o777) as u16);
+                }
+            }
+        }
+        installed += 1;
+        println!("Installed {} from {}", base, path);
+    }
+    if installed == 0 { return Err("no matching .deb packages found".into()); }
+    Ok(())
+}
+
 fn offline_index(dir: &str, quiet: bool) -> Result<(Vec<debpkg::Stanza>, Vec<u8>), String> {
     let read = |file: &str, limit| read_bounded(&format!("{}/{}", dir, file), limit)
         .map_err(|e| format!("read {}/{}: {}", dir, file, errname(e)));

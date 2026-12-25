@@ -922,7 +922,8 @@ impl Desktop {
     fn launch_or_prompt_store(&mut self, bins: &[&str], store_query: &str, app_name: &str) {
         if let Some(bin) = bins.iter().copied().find(|p| crate::fs::lookup(p).is_ok()) {
             let uid = session_uid();
-            match crate::fs::access(bin, uid, uid, 5).map_err(|e| e.errno()).and_then(|_| crate::process::spawn(bin, b"", 0)) {
+            let args: &[u8] = if bin.contains("chromium") { b"--no-sandbox" } else { b"" };
+            match crate::fs::access(bin, uid, uid, 5).map_err(|e| e.errno()).and_then(|_| crate::process::spawn(bin, args, 0)) {
                 Ok(pid) => super::widgets::notify("App started", &format!("{} is running (process {}).", app_name, pid)),
                 Err(e) => {
                     super::sound::play(Sound::Error);
