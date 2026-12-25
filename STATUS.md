@@ -1,7 +1,30 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-24 (kernel 0.1.0, version 0.1.47). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-25 (kernel 0.1.0, version 0.1.47+). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Unprivileged `hk`, Explorer Quick Access, Preinstalled App Discovery, .NET/DX/Linux/UI Verification & Showcase Video
+
+Observed on Windows 10 (QEMU TCG):
+- **Host unit & regression tests:**
+  - `cargo test --manifest-path kernel/Cargo.toml --locked --lib`: **903 passed, 0 failed, 2 ignored**
+  - `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **20 passed, 0 failed**
+  - `cargo test --manifest-path tools/hk-tests/Cargo.toml --locked`: **114 passed, 0 failed, 1 ignored** (`lib.rs`) + **1 passed** (`hk-media.rs`)
+  - `tools/clr_host.rs`: **17 passed, 0 failed**
+  - `tools/dx_shader_host.rs`: **13 passed, 0 failed**
+- **QEMU acceptance & reliability suites:**
+  - `.\test-security.ps1`: **PASS** (`security-hw`, `aslr layouts differ`, `security-degraded`)
+  - `.\scripts\test-fs-reliability.ps1`: **PASS** (`ALL_FS_RELIABILITY_CHECKS_PASSED`: `61` hkfs2 + `20` kernel-regressions + `8/8` QEMU storage)
+  - `.\scripts\test-x11-surface.ps1 -Profile release -NoBuild`: **PASS** (`10/10`)
+  - `.\scripts\test-linux-gui-apps.ps1 -Profile release`: **PASS** (Debian GTK3/Qt5/X11 apps in QEMU)
+  - `.\scripts\test-ui-41-and-thumbnails.ps1 -Profile release -NoBuild`: **PASS** (`32/32` checks, `10` PNGs)
+  - `.\scripts\test-explorer-a11y-smart.ps1 -Profile release -NoBuild`: **PASS** (`26/26` checks, `9` PNGs)
+  - `.\scripts\test-hkux.ps1 -Profile release -NoBuild -StrictDaylight -StrictLayout -StrictGutters`: **PASS**
+  - `.\scripts\test-device-center.ps1 -NoBuild`: **PASS**
+  - `.\scripts\test-mixed-desktop.ps1`: **PASS** (`10/10` Native + PE32 + Wayland coexistence)
+  - `.\test-real-apps.ps1 -Profile release -Runtime`: **PASS**; `-Forms`: **PASS**; `-Wpf`: **PASS**; `-WinRarOnly`: **PASS** (`3/3`)
+  - `.\scripts\test-windows-dx-apps.ps1 -Profile release -NoBuild -Only dx11-probe,suika3,keepass,dotnet-probes`: **PASS**
+  - `.\scripts\record-showcase-video.ps1 -Profile release -NoBuild`: **PASS** (`docs/tour/hkos-showcase.mp4`, `137` frames, `604,724` bytes)
 
 ## Release v0.1.47: Restore `kernel-regressions` 18/18 + Full FS Reliability & .NET 8.0.5 `hostfxr`/CoreCLR Activation (0.1.47)
 

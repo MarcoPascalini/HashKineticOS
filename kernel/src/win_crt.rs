@@ -76,7 +76,6 @@ fn read_byte(p: &Process, file: u64) -> Option<u8> {
     }
     let d = crate::linux::read_fd(p, fd, 4096).ok()?;
     if d.is_empty() {
-        crate::kprintln!("CRT read_byte EOF fd={} fl={:#x}", fd, file);
         with(p, |s| s.crt.eof.insert(file));
         let _ = put64(p, file, buf);
         let _ = put32(p, file + 16, 0);
@@ -317,7 +316,6 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             put64(p, fl + 8, buf)?;
             put32(p, fl + 16, 0)?;
             with(p, |s| { s.crt.files.insert(fl, fd); s.crt.bufs.insert(fl, buf); });
-            if path.contains("runtimeconfig") { crate::kprintln!("CRT fopen {} fd={} fl={:#x} buf={:#x}", path, fd, fl, buf); }
             if s_ { put64(p, a[0], fl)?; return Ok(0); } Ok(fl) }
         "fclose" => {
             let (fd, buf) = with(p, |s| { s.crt.eof.remove(&a[0]); (s.crt.files.remove(&a[0]), s.crt.bufs.remove(&a[0])) });
@@ -361,7 +359,6 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let cur = *of.pos.lock() as i64 - cnt;
             let np = match how { 0 => off, 1 => cur + off, 2 => of.node.size() as i64 + off, _ => return Ok(u64::MAX) }; if np < 0 { return Ok(u64::MAX); }
             of.seek(np as usize);
-            crate::kprintln!("CRT fseek fl={:#x} off={} how={} np={}", a[0], off, how, np);
             with(p, |s| { s.crt.eof.remove(&a[0]); if let Some(&buf) = s.crt.bufs.get(&a[0]) { let _ = put64(p, a[0], buf); let _ = put32(p, a[0] + 16, 0); } });
             Ok(0) }
         "ftell" | "_ftelli64" => { let Some(fd) = fd_of(p, a[0]) else { return Ok(u64::MAX) }; let Some(of) = w::file_of(p, w::fd2h(fd)) else { return Ok(u64::MAX) };
@@ -523,7 +520,6 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "_dup" => Ok(a[0]),
         "_get_stream_buffer_pointers" => {
             let fl = a[0];
-            crate::kprintln!("CRT _get_stream_buffer_pointers fl={:#x} a1={:#x} a2={:#x} a3={:#x}", fl, a[1], a[2], a[3]);
             if fl == 0 { return Ok(22); }
             if a[1] != 0 { put64(p, a[1], fl + 8)?; }
             if a[2] != 0 { put64(p, a[2], fl)?; }
