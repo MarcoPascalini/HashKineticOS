@@ -3,7 +3,7 @@
 # and pack them into dvd/MEDIA_APPS.ZIP (cached under build/real-app-fixtures/media-apps/).
 param(
     [string]$CacheDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build\real-app-fixtures\media-apps'),
-    [string]$OutZip = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dvd\MEDIA_APPS.ZIP')
+    [string]$OutZip = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dvd\MEDIAAPP.ZIP')
 )
 
 $ErrorActionPreference = 'Stop'
