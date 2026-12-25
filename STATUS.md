@@ -1,7 +1,17 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-Updated 2026-12-25 (kernel 0.1.0, version 0.1.55). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+Updated 2026-12-25 (kernel 0.1.0, version 0.1.56). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
+
+## Release v0.1.56: All 6 Native Daily Apps Verified 6/6 in QEMU UI + Win64 VLC Exports (0.1.56)
+
+- `kernel/src/ui/desktop.rs`: fixed `Desktop::key` so `Key::Super` / Start Menu search is never swallowed by focused `HK Writer` or `Calendar`.
+- `kernel/src/windows_exports.rs`: added 25 Win64 `ADVAPI32`, `KERNEL32`, and `WININET` exports for `vlc.exe`.
+- **Verified checks:**
+  - `cargo test --manifest-path kernel/Cargo.toml --locked --lib`: **905 passed, 0 failed, 2 ignored**
+  - `cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1`: **20 passed, 0 failed**
+  - `.\scripts\test-daily-apps-ui.ps1 -Profile release -NoBuild`: **PASS** (all 15 apps launched, all 6 native apps verified `HKOS_APP_OPENED count=9`, 0 panics)
+  - `.\scripts\test-preinstalled-apps-live.ps1 -Profile release -NoBuild`: `hk-arcade.elf` (exit 42), `suika3-win64.exe` (`HKOS_WIN_EXEC`), `winamp.exe` (`SHLWAPI.dll!StrCmpIW`), `vlc.exe` (`HKOS_WIN_DEPENDENCY_REFUSED errno=-8`).
 
 ## Release v0.1.55: Pre-extracted `esp/apps/` (VLC, Winamp, Suika3, HK Arcade) + Live App Probes (0.1.55)
 
