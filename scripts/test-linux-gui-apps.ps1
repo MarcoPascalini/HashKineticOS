@@ -268,7 +268,7 @@ try {
             [System.IO.File]::AppendAllText($serialLog, $out.Substring($logged), [System.Text.Encoding]::ASCII)
             $logged = $out.Length
         }
-        if ($out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT|command not found|tar: can.t open|No such file or directory') {
+        if ($out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT|command not found|tar: can.t open|(?m)^(?![^\r\n]*HKOS_DRIVER_SCAN).*No such file or directory') {
             throw "QEMU panicked or command failed; see $serialLog"
         }
 

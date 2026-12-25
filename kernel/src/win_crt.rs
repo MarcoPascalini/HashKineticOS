@@ -6,13 +6,13 @@
 use crate::arch::idt::TrapFrame;
 use crate::process::Process;
 use crate::syscall::{copy_in, copy_out};
-use crate::windows::{self as w, arg, cstr, cstr_bytes, get64, heap_alloc, heap_bytes, heap_free, put32, put64, read_units, with, Cont, Finish};
+use crate::windows::{self as w, arg, cstr, cstr_bytes, get32, get64, heap_alloc, heap_bytes, heap_free, put32, put64, read_units, with, Cont, Finish};
 use alloc::{collections::{BTreeMap, BTreeSet, VecDeque}, string::String, sync::Arc, vec, vec::Vec};
 use hkos_kernel::win_fmt;
 
 #[derive(Default)]
 pub struct Crt {
-    iob: u64, files: BTreeMap<u64, u64>, fbuf: BTreeMap<u64, VecDeque<u8>>, eof: BTreeSet<u64>, atexit: Vec<u64>,
+    iob: u64, files: BTreeMap<u64, u64>, bufs: BTreeMap<u64, u64>, eof: BTreeSet<u64>, atexit: Vec<u64>,
     args: Option<(u64, u64, u64, u64)>, errno: BTreeMap<u64, u64>, rand: u64, env_cache: BTreeMap<String, u64>, locale: u64, ints: u64,
 }
 const FILE_SIZE: u64 = 48;
@@ -61,10 +61,31 @@ fn write_stream(p: &Process, file: u64, data: &[u8]) -> Result<u64, i64> {
 }
 fn read_byte(p: &Process, file: u64) -> Option<u8> {
     let fd = fd_of(p, file)?;
-    if let Some(b) = with(p, |s| s.crt.fbuf.get_mut(&file).and_then(|q| q.pop_front())) { return Some(b); }
+    let Some(buf) = with(p, |s| s.crt.bufs.get(&file).copied()) else {
+        let d = crate::linux::read_fd(p, fd, 1).ok()?;
+        if d.is_empty() { with(p, |s| s.crt.eof.insert(file)); return None; }
+        return Some(d[0]);
+    };
+    let cnt = get32(p, file + 16).ok()? as i32;
+    let ptr = get64(p, file).ok()?;
+    if cnt > 0 {
+        let b = copy_in(p, ptr, 1).ok()?[0];
+        let _ = put64(p, file, ptr + 1);
+        let _ = put32(p, file + 16, (cnt - 1) as u32);
+        return Some(b);
+    }
     let d = crate::linux::read_fd(p, fd, 4096).ok()?;
-    if d.is_empty() { with(p, |s| s.crt.eof.insert(file)); return None; }
-    with(p, |s| { let q = s.crt.fbuf.entry(file).or_default(); q.extend(d); q.pop_front() })
+    if d.is_empty() {
+        crate::kprintln!("CRT read_byte EOF fd={} fl={:#x}", fd, file);
+        with(p, |s| s.crt.eof.insert(file));
+        let _ = put64(p, file, buf);
+        let _ = put32(p, file + 16, 0);
+        return None;
+    }
+    let _ = copy_out(p, buf, &d);
+    let _ = put64(p, file, buf + 1);
+    let _ = put32(p, file + 16, (d.len() - 1) as u32);
+    Some(d[0])
 }
 fn set_errno(p: &Process, e: u32) { let a = errno_ptr(p).unwrap_or(0); let _ = put32(p, a, e); }
 fn errno_ptr(p: &Process) -> Result<u64, i64> {
@@ -290,24 +311,62 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let r = w::open_path(p, &path, wr, disp)?;
             let fd = match r { Ok(fd) => fd, Err(_) => { set_errno(p, 2); if s_ { put64(p, a[0], 0)?; return Ok(2); } return Ok(0) } };
             if app { if let Some(of) = w::file_of(p, w::fd2h(fd)) { of.seek(of.node.size()); } }
-            let fl = heap_alloc(p, FILE_SIZE, true)?; with(p, |s| s.crt.files.insert(fl, fd)); if s_ { put64(p, a[0], fl)?; return Ok(0); } Ok(fl) }
-        "fclose" => { let Some(fd) = with(p, |s| { s.crt.fbuf.remove(&a[0]); s.crt.eof.remove(&a[0]); s.crt.files.remove(&a[0]) }) else { return Ok(u64::MAX) }; if fd > 2 { let _ = p.handles.lock().remove(fd); heap_free(p, a[0]); } Ok(0) }
+            let fl = heap_alloc(p, FILE_SIZE, true)?;
+            let buf = heap_alloc(p, 4096, false)?;
+            put64(p, fl, buf)?;
+            put64(p, fl + 8, buf)?;
+            put32(p, fl + 16, 0)?;
+            with(p, |s| { s.crt.files.insert(fl, fd); s.crt.bufs.insert(fl, buf); });
+            if path.contains("runtimeconfig") { crate::kprintln!("CRT fopen {} fd={} fl={:#x} buf={:#x}", path, fd, fl, buf); }
+            if s_ { put64(p, a[0], fl)?; return Ok(0); } Ok(fl) }
+        "fclose" => {
+            let (fd, buf) = with(p, |s| { s.crt.eof.remove(&a[0]); (s.crt.files.remove(&a[0]), s.crt.bufs.remove(&a[0])) });
+            let Some(fd) = fd else { return Ok(u64::MAX) };
+            if let Some(b) = buf { heap_free(p, b); }
+            if fd > 2 { let _ = p.handles.lock().remove(fd); heap_free(p, a[0]); }
+            Ok(0)
+        }
         "fread" => { let n = a[1].saturating_mul(a[2]).min(1 << 26); let mut got = Vec::new(); while (got.len() as u64) < n { match read_byte(p, a[3]) { Some(b) => got.push(b), None => break } if got.len() % 65536 == 0 { copy_out(p, a[0] + got.len() as u64 - 65536, &got[got.len() - 65536..])?; } }
             let done = got.len() / 65536 * 65536; copy_out(p, a[0] + done as u64, &got[done..])?; Ok(got.len() as u64 / a[1].max(1)) }
         "fgets" => { let cap = (a[1] as u32 as i32).max(0) as usize; if cap == 0 { return Ok(0); } let mut v = Vec::new();
             while v.len() + 1 < cap { match read_byte(p, a[2]) { Some(b) => { v.push(b); if b == b'\n' { break; } } None => break } }
             if v.is_empty() { return Ok(0); } v.push(0); copy_out(p, a[0], &v)?; Ok(a[0]) }
-        "fgetc" | "getc" => Ok(read_byte(p, a[0]).map(|b| b as u64).unwrap_or(u64::MAX & 0xFFFF_FFFF)),
+        "fgetc" | "getc" | "_fgetc_nolock" => Ok(read_byte(p, a[0]).map(|b| b as u64).unwrap_or(u64::MAX & 0xFFFF_FFFF)),
         "getchar" => { let fl = iob(p)?; Ok(read_byte(p, fl).map(|b| b as u64).unwrap_or(0xFFFF_FFFF)) }
-        "ungetc" => { if a[0] as u32 == u32::MAX { return Ok(0xFFFF_FFFF); } with(p, |s| s.crt.fbuf.entry(a[1]).or_default().push_front(a[0] as u8)); Ok(a[0] & 0xFF) }
+        "ungetc" | "_ungetc_nolock" => {
+            if a[0] as u32 == u32::MAX { return Ok(0xFFFF_FFFF); }
+            let ch = a[0] as u8;
+            let fl = a[1];
+            with(p, |s| s.crt.eof.remove(&fl));
+            if let Some(buf) = with(p, |s| s.crt.bufs.get(&fl).copied()) {
+                let ptr = get64(p, fl)?;
+                let cnt = get32(p, fl + 16)? as i32;
+                if ptr > buf {
+                    let nptr = ptr - 1;
+                    copy_out(p, nptr, &[ch])?;
+                    put64(p, fl, nptr)?;
+                    put32(p, fl + 16, (cnt.max(0) + 1) as u32)?;
+                } else {
+                    copy_out(p, buf, &[ch])?;
+                    put64(p, fl, buf)?;
+                    put32(p, fl + 16, (cnt.max(0) + 1).min(4096) as u32)?;
+                }
+            }
+            Ok(ch as u64)
+        }
         "feof" => Ok(with(p, |s| s.crt.eof.contains(&a[0])) as u64), "ferror" => Ok(0), "clearerr" => { with(p, |s| s.crt.eof.remove(&a[0])); Ok(0) }
         "fseek" | "_fseeki64" | "rewind" => { let Some(fd) = fd_of(p, a[0]) else { return Ok(u64::MAX) }; let Some(of) = w::file_of(p, w::fd2h(fd)) else { return Ok(u64::MAX) };
             let (off, how) = if name == "rewind" { (0, 0) } else { (if name == "fseek" { a[1] as u32 as i32 as i64 } else { a[1] as i64 }, a[2]) };
-            let cur = *of.pos.lock() as i64 - with(p, |s| s.crt.fbuf.get(&a[0]).map(|q| q.len()).unwrap_or(0)) as i64;
+            let cnt = with(p, |s| s.crt.bufs.contains_key(&a[0])).then(|| get32(p, a[0] + 16).ok().map(|v| (v as i32).max(0) as i64)).flatten().unwrap_or(0);
+            let cur = *of.pos.lock() as i64 - cnt;
             let np = match how { 0 => off, 1 => cur + off, 2 => of.node.size() as i64 + off, _ => return Ok(u64::MAX) }; if np < 0 { return Ok(u64::MAX); }
-            of.seek(np as usize); with(p, |s| { s.crt.fbuf.remove(&a[0]); s.crt.eof.remove(&a[0]); }); Ok(0) }
+            of.seek(np as usize);
+            crate::kprintln!("CRT fseek fl={:#x} off={} how={} np={}", a[0], off, how, np);
+            with(p, |s| { s.crt.eof.remove(&a[0]); if let Some(&buf) = s.crt.bufs.get(&a[0]) { let _ = put64(p, a[0], buf); let _ = put32(p, a[0] + 16, 0); } });
+            Ok(0) }
         "ftell" | "_ftelli64" => { let Some(fd) = fd_of(p, a[0]) else { return Ok(u64::MAX) }; let Some(of) = w::file_of(p, w::fd2h(fd)) else { return Ok(u64::MAX) };
-            let pos = *of.pos.lock() as u64; Ok(pos.saturating_sub(with(p, |s| s.crt.fbuf.get(&a[0]).map(|q| q.len()).unwrap_or(0)) as u64)) }
+            let cnt = with(p, |s| s.crt.bufs.contains_key(&a[0])).then(|| get32(p, a[0] + 16).ok().map(|v| (v as i32).max(0) as u64)).flatten().unwrap_or(0);
+            let pos = *of.pos.lock() as u64; Ok(pos.saturating_sub(cnt)) }
         "remove" | "_unlink" | "_wremove" | "_wunlink" => { let path = w::win_path(p, &cstr(p, a[0], wide)?); match crate::fs::remove_as(&path, p.uid, p.gid) { Ok(()) => Ok(0), Err(_) => { set_errno(p, 2); Ok(u64::MAX) } } }
         "rename" | "_wrename" => { let (s_, d) = (w::win_path(p, &cstr(p, a[0], wide)?), w::win_path(p, &cstr(p, a[1], wide)?)); match crate::linux::rename(p, &s_, &d, true) { Ok(_) => Ok(0), Err(_) => { set_errno(p, 13); Ok(u64::MAX) } } }
         "_write" => { let b = copy_in(p, a[1], (a[2] as u32 as u64).min(1 << 20))?; Ok(crate::linux::write_fd(p, a[0] as u32 as u64, &b).map(|n| n as u64).unwrap_or(u64::MAX)) }
@@ -464,6 +523,7 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "_dup" => Ok(a[0]),
         "_get_stream_buffer_pointers" => {
             let fl = a[0];
+            crate::kprintln!("CRT _get_stream_buffer_pointers fl={:#x} a1={:#x} a2={:#x} a3={:#x}", fl, a[1], a[2], a[3]);
             if fl == 0 { return Ok(22); }
             if a[1] != 0 { put64(p, a[1], fl + 8)?; }
             if a[2] != 0 { put64(p, a[2], fl)?; }
