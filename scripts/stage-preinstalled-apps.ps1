@@ -1,5 +1,5 @@
 # Author: Marco PASCALINI , Donate for a coffee or more on Paypal: marco@pascalini.com . Thank you.
-# Stage preinstalled Chromium, Apache OpenOffice, and Windows/Linux free games into ESP & dvd/.
+# Stage preinstalled Chromium, 64-bit Linux Apache OpenOffice, and Windows/Linux free games into ESP & dvd/.
 param(
     [Parameter(Mandatory = $true)][string]$EspDir,
     [string]$FixturesRoot = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build\real-app-fixtures')
@@ -15,37 +15,31 @@ $gamesDir = Join-Path $appsDir 'games'
 $dvdDir = Join-Path $root 'dvd'
 New-Item -ItemType Directory -Force -Path $appsDir, $desktopDir, $gamesDir, $dvdDir | Out-Null
 
-# 1. Apache OpenOffice (ESP + dvd/OPENOFF.ZIP)
-$ooWin = Join-Path $FixturesRoot 'windows\openoffice'
-if (Test-Path -LiteralPath $ooWin) {
-    $ooDst = Join-Path $appsDir 'openoffice'
-    New-Item -ItemType Directory -Force -Path $ooDst | Out-Null
-    Copy-Item -Path (Join-Path $ooWin '*') -Destination $ooDst -Recurse -Force -ErrorAction SilentlyContinue
-    @"
+# 1. 64-bit Linux Apache OpenOffice 4.1.15 (.desktop + dvd/OPENOFF.ZIP)
+@"
 [Desktop Entry]
 Type=Application
 Name=OpenOffice Writer
 Comment=Word processor
-Exec=/mnt/disk0p1/apps/openoffice/swriter.exe
+Exec=/opt/openoffice4/program/swriter
 Categories=Office;
 Terminal=false
 "@ | Set-Content -LiteralPath (Join-Path $desktopDir 'openoffice-writer.desktop') -Encoding Ascii
-    @"
+@"
 [Desktop Entry]
 Type=Application
 Name=OpenOffice Calc
 Comment=Spreadsheet
-Exec=/mnt/disk0p1/apps/openoffice/scalc.exe
+Exec=/opt/openoffice4/program/scalc
 Categories=Office;
 Terminal=false
 "@ | Set-Content -LiteralPath (Join-Path $desktopDir 'openoffice-calc.desktop') -Encoding Ascii
-}
 $ooDebs = Join-Path $FixturesRoot 'debian\openoffice-debs'
 if (Test-Path -LiteralPath $ooDebs) {
     Compress-Archive -Path (Join-Path $ooDebs '*.deb') -DestinationPath (Join-Path $dvdDir 'OPENOFF.ZIP') -Force
 }
 
-# 2. Chromium (.desktop + dvd/CHROMIUM.ZIP if staged)
+# 2. Chromium (.desktop + dvd/CHROMIUM.ZIP)
 @"
 [Desktop Entry]
 Type=Application
@@ -57,13 +51,13 @@ Terminal=false
 "@ | Set-Content -LiteralPath (Join-Path $desktopDir 'chromium.desktop') -Encoding Ascii
 $chrSrc = Join-Path $FixturesRoot 'chromium'
 if (Test-Path -LiteralPath $chrSrc) {
-    $chrDst = Join-Path $appsDir 'chromium'
-    New-Item -ItemType Directory -Force -Path $chrDst | Out-Null
-    Copy-Item -Path (Join-Path $chrSrc '*') -Destination $chrDst -Recurse -Force -ErrorAction SilentlyContinue
-    Compress-Archive -Path (Join-Path $chrSrc '*') -DestinationPath (Join-Path $dvdDir 'CHROMIUM.ZIP') -Force
+    $chrFiles = @(Get-ChildItem -LiteralPath $chrSrc -File -ErrorAction SilentlyContinue)
+    if ($chrFiles.Count -gt 0) {
+        Compress-Archive -Path $chrFiles.FullName -DestinationPath (Join-Path $dvdDir 'CHROMIUM.ZIP') -Force
+    }
 }
 
-# 3. Windows & Linux Free Games (Suika3 + HK Arcade + Debian GUI apps in dvd/GAMES.ZIP)
+# 3. Windows & Linux Free Games + Archive Tools (Suika3 + HK Arcade + Debian GUI apps + WinRAR/7z)
 $suika = Join-Path $FixturesRoot 'windows\suika3\suika3-win64.exe'
 if (Test-Path -LiteralPath $suika) {
     Copy-Item -LiteralPath $suika -Destination (Join-Path $gamesDir 'suika3-win64.exe') -Force
@@ -90,7 +84,13 @@ Categories=Game;
 Terminal=false
 "@ | Set-Content -LiteralPath (Join-Path $desktopDir 'hk-arcade.desktop') -Encoding Ascii
 }
+$gameInputs = @()
 $debGames = @(Get-ChildItem -Path (Join-Path $FixturesRoot 'debian') -Filter '*.deb' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(x11-apps|galculator|featherpad)_' })
-if ($debGames.Count -gt 0) {
-    Compress-Archive -Path $debGames.FullName -DestinationPath (Join-Path $dvdDir 'GAMES.ZIP') -Force
+$gameInputs += $debGames.FullName
+foreach ($tool in @('rar_ext\WinRAR.exe', 'rar_ext\UnRAR.exe', 'windows\7zip\7z.exe')) {
+    $p = Join-Path $FixturesRoot $tool
+    if (Test-Path -LiteralPath $p) { $gameInputs += $p }
+}
+if ($gameInputs.Count -gt 0) {
+    Compress-Archive -Path $gameInputs -DestinationPath (Join-Path $dvdDir 'GAMES.ZIP') -Force
 }
