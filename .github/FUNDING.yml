@@ -1,4 +1,5 @@
-# These are supported funding model platforms
-
 github: [MarcoPascalini]
-custom: ['https://buy.stripe.com/8x214o2ojeJMfAj07X38400']
+custom:
+  - https://www.paypal.com/donate/?business=marco@pascalini.com
+  - https://buy.stripe.com/8x214o2ojeJMfAj07X38400
+  - https://github.com/MarcoPascalini/HashKineticOS#ways-to-support-hkos

@@ -386,10 +386,23 @@ impl ExplorerHost {
     pub fn body_height(&self, ih: i32) -> i32 {
         (ih - 72 - if self.show_transfers {94} else {30}).max(60)
     }
+    pub fn shortcut_hit(&self, x: i32, y: i32, iw: i32) -> Option<&'static str> {
+        if x < 0 || x >= 154.min(iw / 4) || y < 96 { return None; }
+        let idx = ((y - 96) / 20) as usize;
+        const SHORTCUTS: [&str; 6] = [
+            "/home/user",
+            "/home/user/Desktop",
+            "/home/user/Documents",
+            "/home/user/Downloads",
+            "/home/user/Pictures",
+            "/usr/share/applications",
+        ];
+        SHORTCUTS.get(idx).copied()
+    }
     pub fn volume_hit(&self, x:i32,y:i32,iw:i32,ih:i32)->Option<usize>{
-        if x<0 || x>=154.min(iw/4) || y<98 {return None;}
-        let index=(y-98)/42;
-        (index<((self.body_height(ih)-26)/42).max(1)).then_some(index as usize)
+        if x<0 || x>=154.min(iw/4) || y<242 {return None;}
+        let index=(y-242)/42;
+        (index<((self.body_height(ih)-170)/42).max(1)).then_some(index as usize)
     }
     pub fn primary_hit(&self,x:i32,y:i32,iw:i32,ih:i32,selected:usize,entries:&[(String,bool,usize)])->Option<usize>{
         let side=154.min(iw/4);
@@ -711,17 +724,38 @@ impl ExplorerHost {
         let q = self.view.search_query.as_str();
         tx::draw_fit(c, sx + 10, by + 6, if q.is_empty() { "Filter\u{2026}" } else { q }, Face::Regular, 12, if q.is_empty() { pal.text2 } else { pal.text }, 142);
 
-        // 3. Left Mounted Drives Sidebar (real volumes from crate::fs::foreign::drives())
+        // 3. Left Quick Access & Mounted Drives Sidebar
         let body_y = iy + 72;
         let foot_h = if self.show_transfers { 94 } else { 30 };
         let body_h = self.body_height(ih);
         let side_w = 154.min(iw / 4);
         c.fill(ix, body_y, side_w, body_h, pal.control_bg());
         c.fill(ix + side_w, body_y, 1, body_h, pal.divider());
-        tx::draw(c, ix + 10, body_y + 6, "Volumes", Face::Semibold, 12, pal.text2);
+        tx::draw(c, ix + 10, body_y + 6, "Quick Access", Face::Semibold, 11, pal.text2);
+        const SHORTCUTS: [(&str, &str); 6] = [
+            ("Home", "/home/user"),
+            ("Desktop", "/home/user/Desktop"),
+            ("Documents", "/home/user/Documents"),
+            ("Downloads", "/home/user/Downloads"),
+            ("Pictures", "/home/user/Pictures"),
+            ("Applications", "/usr/share/applications"),
+        ];
+        for (si, (label, target)) in SHORTCUTS.iter().enumerate() {
+            let sy = body_y + 24 + si as i32 * 20;
+            if path == *target {
+                c.fill_rounded(ix + 6, sy, side_w - 12, 18, [5; 4], pal.accent, 38);
+            }
+            tx::draw_fit(c, ix + 12, sy + 2, label, if path == *target { Face::Semibold } else { Face::Regular }, 11, pal.text, side_w - 20);
+        }
+        let vol_y = body_y + 150;
+        c.fill(ix + 8, vol_y - 4, side_w - 16, 1, pal.divider());
+        tx::draw(c, ix + 10, vol_y, "Volumes", Face::Semibold, 11, pal.text2);
         let drives = crate::fs::foreign::drives();
-        for (di, d) in drives.iter().take(((body_h - 26) / 42).max(1) as usize).enumerate() {
-            let dy = body_y + 26 + di as i32 * 42;
+        for (di, d) in drives.iter().take(((body_h - 170) / 42).max(1) as usize).enumerate() {
+            let dy = vol_y + 20 + di as i32 * 42;
+            if d.vol.path.as_deref() == Some(path) {
+                c.fill_rounded(ix + 6, dy - 2, side_w - 12, 40, [6; 4], pal.accent, 28);
+            }
             brand::draw_icon(c, IconId::DriveInternal, 16, ix + 10, dy + 2, &ipal);
             let dlbl = match d.letter { Some(ch) => format!("{}: {}", ch, d.vol.fs), None => format!("{}", d.vol.fs) };
             tx::draw_fit(c, ix + 30, dy, &dlbl, Face::Semibold, 12, pal.text, side_w - 36);

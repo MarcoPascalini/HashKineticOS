@@ -1540,6 +1540,13 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                     self.navigate(id, &target);
                     return;
                 }
+                if let Some(target) = self.explorer_ui.shortcut_hit(px, py, iw) {
+                    self.explorer_ui.search_active = false;
+                    self.explorer_ui.show_disks = false;
+                    crate::kprintln!("HKOS_EXPLORER_SHORTCUT target={}", target);
+                    self.navigate(id, target);
+                    return;
+                }
                 if let Some(index)=self.explorer_ui.volume_hit(px,py,iw,ih) {
                     let id=w.id;
                     if let Some(d)=crate::fs::foreign::drives().get(index) {
@@ -1601,8 +1608,10 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         let home = session_home(uid);
         self.desktop_folder.clear();
         if crate::fs::lookup(&home).is_ok() {
-            let docs = format!("{}/Documents", home);
-            if crate::fs::lookup(&docs).is_err() { let _ = crate::fs::mkdir_as_mode(&docs, uid, uid, 0o700); }
+            for sub in ["Documents", "Downloads", "Pictures"] {
+                let dir = format!("{}/{}", home, sub);
+                if crate::fs::lookup(&dir).is_err() { let _ = crate::fs::mkdir_as_mode(&dir, uid, uid, 0o700); }
+            }
             let path = format!("{}/Desktop", home);
             if crate::fs::lookup(&path).is_err() { let _ = crate::fs::mkdir_as_mode(&path, uid, uid, 0o700); }
             if crate::fs::list_as(&path, uid, uid).is_ok() { self.desktop_folder = path; }

@@ -136,10 +136,10 @@ try {
     # --- Phase 2: Explorer PNG & JPEG Thumbnails (List, Preview, Grid) + Dual-Pane & Properties ---
     Invoke-HkosMonitor $port @('sendkey meta_l-e')
     Start-Sleep -Seconds 4
-    # Toggle Preview pane (F6) and select horizon-photo.jpg (past 4 folders in /home/user -> row 5)
+    # Toggle Preview pane (F6) and select horizon-photo.jpg (past folders in /home/user -> row 6)
     Invoke-HkosMonitor $port @('sendkey f6')
     Start-Sleep -Seconds 1
-    for ($k = 0; $k -lt 5; $k++) {
+    for ($k = 0; $k -lt 6; $k++) {
         Invoke-HkosMonitor $port @('sendkey down')
         Start-Sleep -Milliseconds 250
     }

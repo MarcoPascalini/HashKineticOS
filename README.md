@@ -464,10 +464,12 @@ I’m planning a Founders Hall inside HKOS, where supporters can choose to appea
 
 ### Ways to support HKOS
 
+- **GitHub Sponsors:** [https://github.com/sponsors/MarcoPascalini](https://github.com/sponsors/MarcoPascalini)
+- **PayPal:** `marco@pascalini.com` ([Donate via PayPal](https://www.paypal.com/donate/?business=marco@pascalini.com))
 - **Stripe:** [![Support HKOS](https://img.shields.io/badge/Support%20HKOS-Stripe-635BFF?style=for-the-badge&logo=stripe&logoColor=white)](https://buy.stripe.com/8x214o2ojeJMfAj07X38400)
-- **Bitcoin (BTC):** [bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5]
-- **Ethereum (ETH):** [0x1dC84D4A032B68055f8f9015807AEbb56ffD6Ee5]
-- **Ripple (XRP):** [rDbXhU7ufLun8UB6dT1uzu6dpe3txEAJ2k]
+- **Bitcoin (BTC):** `bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5`
+- **Ethereum / USDC (ERC-20):** `0x1dC84D4A032B68055f8f9015807AEbb56ffD6Ee5`
+- **Ripple (XRP):** `rDbXhU7ufLun8UB6dT1uzu6dpe3txEAJ2k`
 - **Youtube Channel:** (https://youtube.com/@quantum-alchemy)
 - **LinkedIn:** (https://www.linkedin.com/in/pascalini/)
 
