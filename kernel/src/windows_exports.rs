@@ -409,6 +409,7 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("kernel32", "GetThreadLocale"),
     ("kernel32", "GetThreadPriority"),
     ("kernel32", "GetTickCount"),
+    ("kernel32", "GetTickCount64"),
     ("kernel32", "GetTimeFormatA"),
     ("kernel32", "GetTimeFormatEx"),
     ("kernel32", "GetTimeFormatW"),

@@ -73,7 +73,7 @@ try {
             if ($n -gt 0) { [void]$sb.Append([System.Text.Encoding]::ASCII.GetString($buf, 0, $n)) }
         }
         $out = $sb.ToString()
-        Capture-Frame 1 400
+        if ($out -match 'HKOS_BOOT_STAGE|HKOS_LOGIN_READY') { Capture-Frame 1 400 }
         if ($out -match 'HKOS_LOGIN_READY' -and $out -notmatch 'HKOS_LOGIN_OK') {
             Invoke-HkosMonitor $mon @('sendkey ret', 'sendkey h', 'sendkey k', 'sendkey o', 'sendkey s', 'sendkey ret')
             Start-Sleep -Seconds 2
@@ -112,8 +112,8 @@ try {
 }
 
 if ($frameIdx -lt 20) { throw "Too few frames captured: $frameIdx" }
-# Encode at ~1.5 fps input -> ~40s output at 24fps
-& $ffmpeg -y -framerate 1.5 -i (Join-Path $framesDir 'frame_%04d.ppm') -c:v libx264 -pix_fmt yuv420p -vf 'fps=24' $OutMp4
+$inFps = [Math]::Max(1.0, [Math]::Round($frameIdx / 42.0, 2))
+& $ffmpeg -y -framerate $inFps -i (Join-Path $framesDir 'frame_%04d.ppm') -c:v libx264 -pix_fmt yuv420p -vf 'scale=1280:800:force_original_aspect_ratio=decrease,pad=1280:800:(ow-iw)/2:(oh-ih)/2,fps=24' $OutMp4
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $OutMp4)) { throw "ffmpeg encoding failed" }
 $sz = (Get-Item -LiteralPath $OutMp4).Length
 Write-Host "PASS: Showcase video recorded -> $OutMp4 ($frameIdx frames, $sz bytes)"

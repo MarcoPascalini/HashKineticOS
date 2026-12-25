@@ -69,7 +69,8 @@ $commands = @(
     'mkdir -p /tmp/www',
     'echo HKOS_LAMP_LOCAL_200 > /tmp/www/index.html',
     '/tmp/busybox httpd -p 127.0.0.1:8080 -h /tmp/www',
-    'http 127.0.0.1:8080 /index.html',
+    'sleep 1',
+    '/tmp/busybox wget -q -O - http://127.0.0.1:8080/index.html',
     'echo HKOS_USABLE_OS_DONE'
 )
 $markers = @(
