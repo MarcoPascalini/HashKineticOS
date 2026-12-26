@@ -8645,6 +8645,24 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 _ => Ok(STATUS_NOT_IMPLEMENTED as u64),
             }
         }
+        // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/mm/section.c, GPL-2.0-or-later)
+        "NtOpenSection" => {
+            if a[0] == 0 || a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let obj_name_ptr = get64(p, a[2] + 16)?;
+            if obj_name_ptr == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let byte_len = get16(p, obj_name_ptr)? as usize;
+            let buf_ptr = get64(p, obj_name_ptr + 8)?;
+            if byte_len == 0 || buf_ptr == 0 { return Ok(0xC000_0034u32 as u64); } // STATUS_OBJECT_NAME_NOT_FOUND
+            let name = read_wstr_n(p, buf_ptr, byte_len / 2)?;
+            let h = with(p, |s| s.named_objects.get(&name).copied());
+            match h {
+                Some(handle) => {
+                    put64(p, a[0], handle)?;
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                None => Ok(0xC000_0034u32 as u64), // STATUS_OBJECT_NAME_NOT_FOUND
+            }
+        }
         "NtCreateSection" => {
             if a[0] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
             let protect = arg(p, f, 4)? as u32;

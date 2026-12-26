@@ -542,6 +542,7 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("kernel32", "NtFlushBuffersFile"),
     ("kernel32", "NtFreeVirtualMemory"),
     ("kernel32", "NtMapViewOfSection"),
+    ("kernel32", "NtOpenSection"),
     ("kernel32", "NtLockVirtualMemory"),
     ("kernel32", "NtProtectVirtualMemory"),
     ("kernel32", "NtQueryInformationThread"),
