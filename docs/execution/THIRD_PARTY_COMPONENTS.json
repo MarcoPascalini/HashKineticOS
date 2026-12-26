@@ -12,7 +12,7 @@
     "reactos": "ReactOS 0.4.14 (5b02d3862ac29805647b732967d457c50d62fff1, GPL-2.0-or-later / LGPL-2.1-or-later) cloned into upstream/reactos; RtlVerifyVersionInfo ported from sdk/lib/rtl/version.c into kernel/src/windows.rs and kernel/src/windows_exports.rs",
     "dxvk": "None incorporated (clean-room DXGI/D3D11/Vulkan ICD in kernel/src/pure/vulkan_icd.rs)",
     "vkd3d": "None incorporated",
-    "dotnet_mono": "Mono mono-6.12.0.206 (0cbf0e290c31adb476f9de0fa44b1d8829affa40, MIT/LGPL-2.1) cloned into upstream/mono; PInvokeFlags (mono/metadata/tabledefs.h), ModuleRef/ImplMap P/Invoke metadata (mono/metadata/loader.c), InterfaceImpl/MethodImpl metadata (mono/metadata/class-init.c), Constant/FieldRVA/GenericParam/GenericParamConstraint/TypeSpec metadata (mono/metadata/metadata.c), and CustomAttribute metadata (mono/metadata/reflection.c) ported into kernel/src/pure/clr_runtime.rs and kernel/src/clr_pe.rs"
+    "dotnet_mono": "Mono mono-6.12.0.206 (0cbf0e290c31adb476f9de0fa44b1d8829affa40, MIT/LGPL-2.1) cloned into upstream/mono; PInvokeFlags (mono/metadata/tabledefs.h), ModuleRef/ImplMap P/Invoke metadata (mono/metadata/loader.c), InterfaceImpl/MethodImpl metadata (mono/metadata/class-init.c), Constant/FieldRVA/GenericParam/GenericParamConstraint/TypeSpec/StandAloneSig/MethodSpec metadata (mono/metadata/metadata.c), and CustomAttribute metadata (mono/metadata/reflection.c) ported into kernel/src/pure/clr_runtime.rs and kernel/src/clr_pe.rs"
   },
   "components": [
     { "name": "font8x8", "version": "0.3.x", "scope": "kernel", "license": "MIT", "purpose": "8x8 bitmap font" },

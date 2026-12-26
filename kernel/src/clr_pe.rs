@@ -14,13 +14,13 @@ use alloc::vec::Vec;
 #[cfg(feature = "kernel_crate")]
 use crate::pure::clr_runtime::{
     CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DesktopOp, GenericParamInfo,
-    IntrinsicMethod, PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
+    IntrinsicMethod, MethodSpecInfo, PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[cfg(not(feature = "kernel_crate"))]
 use super::clr_runtime::{
     CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DesktopOp, GenericParamInfo,
-    IntrinsicMethod, PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
+    IntrinsicMethod, MethodSpecInfo, PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1151,6 +1151,41 @@ where
                     .entry(parent_tok)
                     .or_default()
                     .push(CustomAttributeInfo { ctor_token: ctor_tok, value });
+            }
+        }
+    }
+
+    // StandAloneSig (0x11) + MethodSpec (0x2B) — local/calli signatures and generic method specs (Mono metadata/metadata.c).
+    if let Some(mut off) = standalone_sig_off {
+        for row in 1..=rows[0x11] {
+            let sig_idx = read_idx(s_tables, &mut off, blob_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            if let Some(blob) = read_blob(s_blob, sig_idx) {
+                asm.standalone_sigs.insert(0x1100_0000 | row, blob.to_vec());
+            }
+        }
+    }
+    if let Some(mut off) = method_spec_off {
+        for row in 1..=rows[0x2B] {
+            let method_coded =
+                read_idx(s_tables, &mut off, method_def_or_ref_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let inst_idx = read_idx(s_tables, &mut off, blob_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let method_row = method_coded >> 1;
+            let method_tok = if method_row == 0 {
+                0
+            } else if (method_coded & 1) == 0 {
+                0x0600_0000 | method_row
+            } else {
+                0x0A00_0000 | method_row
+            };
+            if method_tok != 0 {
+                let instantiation = read_blob(s_blob, inst_idx).map(|b| b.to_vec()).unwrap_or_default();
+                asm.method_specs.insert(
+                    0x2B00_0000 | row,
+                    MethodSpecInfo {
+                        method_token: method_tok,
+                        instantiation,
+                    },
+                );
             }
         }
     }

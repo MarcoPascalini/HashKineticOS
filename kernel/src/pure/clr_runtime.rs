@@ -725,6 +725,13 @@ pub struct PInvokeInfo {
     pub module_name: String,
 }
 
+/// `MethodSpec` (0x2B) descriptor ported from Mono `mono/metadata/metadata.c`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MethodSpecInfo {
+    pub method_token: u32,
+    pub instantiation: Vec<u8>,
+}
+
 /// `CustomAttribute` (0x0C) descriptor ported from Mono `mono/metadata/reflection.c`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CustomAttributeInfo {
@@ -770,6 +777,10 @@ pub struct CilAssembly {
     pub type_specs: BTreeMap<u32, Vec<u8>>,
     /// `CustomAttribute` (0x0C): Parent token -> attached custom attributes.
     pub custom_attributes: BTreeMap<u32, Vec<CustomAttributeInfo>>,
+    /// `StandAloneSig` (0x11): StandAloneSig token (`0x1100_0000 | row`) -> raw `#Blob` signature bytes.
+    pub standalone_sigs: BTreeMap<u32, Vec<u8>>,
+    /// `MethodSpec` (0x2B): MethodSpec token (`0x2B00_0000 | row`) -> generic method instantiation.
+    pub method_specs: BTreeMap<u32, MethodSpecInfo>,
 }
 
 impl CilAssembly {
