@@ -1,6 +1,8 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-26T09:18:00Z",
+  "updated_at": "2026-12-26T10:32:00Z",
+  "verified_commit": "b23360e",
+  "version": "0.1.59",
   "suites": [
     {
       "name": "kernel --lib",
@@ -24,7 +26,25 @@
       "name": "test-dx-gpu.ps1",
       "command": "scripts/test-dx-gpu.ps1",
       "result": "HKOS_DX_GPU_SUITE_OK (13/13 host DXBC/Vulkan ICD; QEMU RealDx11Demo.exe code=0, suika3-win64.exe code=1)",
-      "evidence": "@dx-sdk-porter #182"
+      "evidence": "@dx-sdk-porter #227"
+    },
+    {
+      "name": "package.ps1",
+      "command": "scripts/package.ps1",
+      "result": "PASS (v0.1.59 ISO, BIOS/USB images, preview, DVD)",
+      "evidence": "v0.1.59 (b23360e)"
+    },
+    {
+      "name": "test-package.ps1",
+      "command": "scripts/test-package.ps1",
+      "result": "PASS (desktop screenshot 1280x800, Packaged preview 0.1.59 verified)",
+      "evidence": "v0.1.59 (b23360e)"
+    },
+    {
+      "name": "test-dvd.ps1",
+      "command": "scripts/test-dvd.ps1",
+      "result": "PASS (dvd-uefi)",
+      "evidence": "v0.1.59 (b23360e)"
     }
   ]
 }
