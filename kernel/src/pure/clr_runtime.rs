@@ -743,6 +743,10 @@ pub struct CilAssembly {
     pub interface_impls: BTreeMap<u32, Vec<u32>>,
     /// `MethodImpl` (0x19): (TypeDef token, MethodDeclaration token) -> MethodBody token.
     pub method_impls: BTreeMap<(u32, u32), u32>,
+    /// `Constant` (0x0B): Parent token (Field/Param/Property) -> raw `#Blob` constant bytes.
+    pub constants: BTreeMap<u32, Vec<u8>>,
+    /// `FieldRVA` (0x1D): Field token (`0x0400_0000 | row`) -> initial data RVA.
+    pub field_rvas: BTreeMap<u32, u32>,
 }
 
 impl CilAssembly {

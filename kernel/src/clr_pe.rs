@@ -360,10 +360,12 @@ where
     let mut types_off = None;
     let mut fields_off = None;
     let mut method_def_off = None;
+    let mut constant_off = None;
     let mut interface_impl_off = None;
     let mut method_impl_off = None;
     let mut module_ref_off = None;
     let mut impl_map_off = None;
+    let mut field_rva_off = None;
     let mut member_ref_off = None;
     let mut standalone_sig_off = None;
     let mut method_spec_off = None;
@@ -403,7 +405,10 @@ where
                 member_ref_off = Some(tcur);
                 member_ref_parent_sz + str_sz + blob_sz
             }
-            0x0B => 2 + coded_sz(&[0x04, 0x08, 0x17], 2) + blob_sz,
+            0x0B => {
+                constant_off = Some(tcur);
+                2 + coded_sz(&[0x04, 0x08, 0x17], 2) + blob_sz
+            }
             0x0C => coded_sz(&[0x06, 0x04, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x00, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28], 5)
                 + coded_sz(&[0x06, 0x0A], 3)
                 + blob_sz,
@@ -433,7 +438,10 @@ where
                 impl_map_off = Some(tcur);
                 2 + coded_sz(&[0x04, 0x06], 1) + str_sz + idx_sz(0x1A)
             }
-            0x1D => 4 + idx_sz(0x04),
+            0x1D => {
+                field_rva_off = Some(tcur);
+                4 + idx_sz(0x04)
+            }
             0x20 => 16 + blob_sz + str_sz * 2,
             0x23 => 12 + blob_sz * 2 + str_sz * 2,
             0x28 => 8 + str_sz + coded_sz(&[0x26, 0x23, 0x27], 2),
@@ -997,6 +1005,40 @@ where
             if class_row != 0 && body_tok != 0 && decl_tok != 0 {
                 asm.method_impls
                     .insert((0x0200_0000 | class_row, decl_tok), body_tok);
+            }
+        }
+    }
+
+    // Constant (0x0B) + FieldRVA (0x1D) — constant/static field initialization (Mono metadata/metadata.c).
+    if let Some(mut off) = constant_off {
+        let has_constant_sz = coded_sz(&[0x04, 0x08, 0x17], 2);
+        for _ in 0..rows[0x0B] {
+            off += 2; // Type (1) + Padding (1)
+            let parent_coded =
+                read_idx(s_tables, &mut off, has_constant_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let val_idx = read_idx(s_tables, &mut off, blob_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let parent_tok = match parent_coded & 0x3 {
+                0 => 0x0400_0000 | (parent_coded >> 2),
+                1 => 0x0800_0000 | (parent_coded >> 2),
+                2 => 0x1700_0000 | (parent_coded >> 2),
+                _ => 0,
+            };
+            if parent_tok != 0 {
+                if let Some(blob) = read_blob(s_blob, val_idx) {
+                    asm.constants.insert(parent_tok, blob.to_vec());
+                }
+            }
+        }
+    }
+    if let Some(mut off) = field_rva_off {
+        let field_idx_sz = idx_sz(0x04);
+        for _ in 0..rows[0x1D] {
+            let rva = u32_le(s_tables, off).ok_or(ClrPeError::InvalidMetadata)?;
+            off += 4;
+            let field_row =
+                read_idx(s_tables, &mut off, field_idx_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            if field_row != 0 {
+                asm.field_rvas.insert(0x0400_0000 | field_row, rva);
             }
         }
     }
