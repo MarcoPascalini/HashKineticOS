@@ -676,6 +676,55 @@ pub struct CilMethod {
     pub eh_clauses: Vec<ExceptionClause>,
 }
 
+/// P/Invoke mapping flags ported from Mono `mono/metadata/tabledefs.h`
+/// (`PINVOKE_ATTRIBUTE_*`, MIT License, Copyright (c) Microsoft / Novell / Xamarin).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PInvokeFlags(pub u16);
+
+impl PInvokeFlags {
+    pub const NO_MANGLE: u16 = 0x0001;
+    pub const CHAR_SET_MASK: u16 = 0x0006;
+    pub const CHAR_SET_NOT_SPEC: u16 = 0x0000;
+    pub const CHAR_SET_ANSI: u16 = 0x0002;
+    pub const CHAR_SET_UNICODE: u16 = 0x0004;
+    pub const CHAR_SET_AUTO: u16 = 0x0006;
+    pub const SUPPORTS_LAST_ERROR: u16 = 0x0040;
+    pub const CALL_CONV_MASK: u16 = 0x0700;
+    pub const CALL_CONV_WINAPI: u16 = 0x0100;
+    pub const CALL_CONV_CDECL: u16 = 0x0200;
+    pub const CALL_CONV_STDCALL: u16 = 0x0300;
+    pub const CALL_CONV_THISCALL: u16 = 0x0400;
+    pub const CALL_CONV_FASTCALL: u16 = 0x0500;
+
+    #[inline]
+    pub fn no_mangle(self) -> bool {
+        (self.0 & Self::NO_MANGLE) != 0
+    }
+
+    #[inline]
+    pub fn supports_last_error(self) -> bool {
+        (self.0 & Self::SUPPORTS_LAST_ERROR) != 0
+    }
+
+    #[inline]
+    pub fn char_set(self) -> u16 {
+        self.0 & Self::CHAR_SET_MASK
+    }
+
+    #[inline]
+    pub fn call_conv(self) -> u16 {
+        self.0 & Self::CALL_CONV_MASK
+    }
+}
+
+/// P/Invoke (`ImplMap` 0x1C + `ModuleRef` 0x1A) target descriptor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PInvokeInfo {
+    pub flags: PInvokeFlags,
+    pub import_name: String,
+    pub module_name: String,
+}
+
 /// Metadata + IL container for executing ECMA-335 CIL methods on `CoreClrPal`.
 #[derive(Debug, Default)]
 pub struct CilAssembly {
@@ -688,6 +737,8 @@ pub struct CilAssembly {
     pub user_strings: BTreeMap<u32, String>,
     pub intrinsics: BTreeMap<u32, IntrinsicMethod>,
     pub methods: BTreeMap<u32, CilMethod>,
+    pub module_refs: BTreeMap<u32, String>,
+    pub pinvoke_map: BTreeMap<u32, PInvokeInfo>,
 }
 
 impl CilAssembly {

@@ -13,12 +13,14 @@ use alloc::vec::Vec;
 
 #[cfg(feature = "kernel_crate")]
 use crate::pure::clr_runtime::{
-    CilAssembly, CilMethod, CilValue, DesktopOp, IntrinsicMethod, ParsedMethodHeader, RuntimeOp,
+    CilAssembly, CilMethod, CilValue, DesktopOp, IntrinsicMethod, PInvokeFlags, PInvokeInfo,
+    ParsedMethodHeader, RuntimeOp,
 };
 
 #[cfg(not(feature = "kernel_crate"))]
 use super::clr_runtime::{
-    CilAssembly, CilMethod, CilValue, DesktopOp, IntrinsicMethod, ParsedMethodHeader, RuntimeOp,
+    CilAssembly, CilMethod, CilValue, DesktopOp, IntrinsicMethod, PInvokeFlags, PInvokeInfo,
+    ParsedMethodHeader, RuntimeOp,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -358,6 +360,8 @@ where
     let mut types_off = None;
     let mut fields_off = None;
     let mut method_def_off = None;
+    let mut module_ref_off = None;
+    let mut impl_map_off = None;
     let mut member_ref_off = None;
     let mut standalone_sig_off = None;
     let mut method_spec_off = None;
@@ -412,9 +416,15 @@ where
             0x17 => 2 + str_sz + blob_sz,
             0x18 => 2 + idx_sz(0x06) + coded_sz(&[0x14, 0x17], 1),
             0x19 => idx_sz(0x02) + method_def_or_ref_sz * 2,
-            0x1A => str_sz,
+            0x1A => {
+                module_ref_off = Some(tcur);
+                str_sz
+            }
             0x1B => blob_sz,
-            0x1C => 2 + coded_sz(&[0x04, 0x06], 1) + str_sz + idx_sz(0x1A),
+            0x1C => {
+                impl_map_off = Some(tcur);
+                2 + coded_sz(&[0x04, 0x06], 1) + str_sz + idx_sz(0x1A)
+            }
             0x1D => 4 + idx_sz(0x04),
             0x20 => 16 + blob_sz + str_sz * 2,
             0x23 => 12 + blob_sz * 2 + str_sz * 2,
@@ -885,6 +895,49 @@ where
                             asm.register_intrinsic(0x2B00_0000 | row_i, IntrinsicMethod::Runtime(op));
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // ModuleRef (0x1A) + ImplMap (0x1C) — P/Invoke metadata (ported from Mono metadata/loader.c).
+    if let Some(mut off) = module_ref_off {
+        for row in 1..=rows[0x1A] {
+            let name_i = read_idx(s_tables, &mut off, str_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            asm.module_refs
+                .insert(0x1A00_0000 | row, read_cstr(s_strings, name_i));
+        }
+    }
+    if let Some(mut off) = impl_map_off {
+        let member_forwarded_sz = coded_sz(&[0x04, 0x06], 1);
+        let module_ref_idx_sz = idx_sz(0x1A);
+        for _ in 0..rows[0x1C] {
+            let flags = u16_le(s_tables, off).ok_or(ClrPeError::InvalidMetadata)?;
+            off += 2;
+            let member_forwarded =
+                read_idx(s_tables, &mut off, member_forwarded_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let import_name_i =
+                read_idx(s_tables, &mut off, str_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let import_scope =
+                read_idx(s_tables, &mut off, module_ref_idx_sz).ok_or(ClrPeError::InvalidMetadata)?;
+
+            // MemberForwarded tag: 0 = Field (0x04), 1 = MethodDef (0x06)
+            if (member_forwarded & 1) == 1 {
+                let method_row = (member_forwarded >> 1) as u32;
+                if method_row != 0 {
+                    let module_name = asm
+                        .module_refs
+                        .get(&(0x1A00_0000 | (import_scope as u32)))
+                        .cloned()
+                        .unwrap_or_default();
+                    asm.pinvoke_map.insert(
+                        0x0600_0000 | method_row,
+                        PInvokeInfo {
+                            flags: PInvokeFlags(flags),
+                            import_name: read_cstr(s_strings, import_name_i),
+                            module_name,
+                        },
+                    );
                 }
             }
         }
