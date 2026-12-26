@@ -13,14 +13,14 @@ use alloc::vec::Vec;
 
 #[cfg(feature = "kernel_crate")]
 use crate::pure::clr_runtime::{
-    CilAssembly, CilMethod, CilValue, DesktopOp, IntrinsicMethod, PInvokeFlags, PInvokeInfo,
-    ParsedMethodHeader, RuntimeOp,
+    CilAssembly, CilMethod, CilValue, DesktopOp, GenericParamInfo, IntrinsicMethod, PInvokeFlags,
+    PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[cfg(not(feature = "kernel_crate"))]
 use super::clr_runtime::{
-    CilAssembly, CilMethod, CilValue, DesktopOp, IntrinsicMethod, PInvokeFlags, PInvokeInfo,
-    ParsedMethodHeader, RuntimeOp,
+    CilAssembly, CilMethod, CilValue, DesktopOp, GenericParamInfo, IntrinsicMethod, PInvokeFlags,
+    PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -366,12 +366,14 @@ where
     let mut module_ref_off = None;
     let mut impl_map_off = None;
     let mut field_rva_off = None;
+    let mut generic_param_off = None;
+    let mut generic_param_constraint_off = None;
     let mut member_ref_off = None;
     let mut standalone_sig_off = None;
     let mut method_spec_off = None;
     let method_def_or_ref_sz = coded_sz(&[0x06, 0x0A], 1);
 
-    for t in 0..=0x2B {
+    for t in 0..=0x2C {
         if (valid >> t) & 1 == 0 {
             continue;
         }
@@ -446,10 +448,17 @@ where
             0x23 => 12 + blob_sz * 2 + str_sz * 2,
             0x28 => 8 + str_sz + coded_sz(&[0x26, 0x23, 0x27], 2),
             0x29 => idx_sz(0x02) * 2,
-            0x2A => 4 + coded_sz(&[0x02, 0x06], 1) + str_sz,
+            0x2A => {
+                generic_param_off = Some(tcur);
+                4 + coded_sz(&[0x02, 0x06], 1) + str_sz
+            }
             0x2B => {
                 method_spec_off = Some(tcur);
                 method_def_or_ref_sz + blob_sz
+            }
+            0x2C => {
+                generic_param_constraint_off = Some(tcur);
+                idx_sz(0x2A) + type_def_or_ref_sz
             }
             _ => 0,
         };
@@ -1039,6 +1048,56 @@ where
                 read_idx(s_tables, &mut off, field_idx_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
             if field_row != 0 {
                 asm.field_rvas.insert(0x0400_0000 | field_row, rva);
+            }
+        }
+    }
+
+    // GenericParam (0x2A) + GenericParamConstraint (0x2C) — generic parameters (Mono metadata/metadata.c).
+    if let Some(mut off) = generic_param_off {
+        let type_or_method_def_sz = coded_sz(&[0x02, 0x06], 1);
+        for _ in 0..rows[0x2A] {
+            let number = u16_le(s_tables, off).ok_or(ClrPeError::InvalidMetadata)?;
+            let flags = u16_le(s_tables, off + 2).ok_or(ClrPeError::InvalidMetadata)?;
+            off += 4;
+            let owner_coded =
+                read_idx(s_tables, &mut off, type_or_method_def_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let name_i = read_idx(s_tables, &mut off, str_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let owner_row = owner_coded >> 1;
+            if owner_row != 0 {
+                let owner_tok = if (owner_coded & 1) == 0 {
+                    0x0200_0000 | owner_row
+                } else {
+                    0x0600_0000 | owner_row
+                };
+                asm.generic_params
+                    .entry(owner_tok)
+                    .or_default()
+                    .push(GenericParamInfo {
+                        number,
+                        flags,
+                        name: read_cstr(s_strings, name_i),
+                    });
+            }
+        }
+    }
+    if let Some(mut off) = generic_param_constraint_off {
+        let gp_idx_sz = idx_sz(0x2A);
+        for _ in 0..rows[0x2C] {
+            let gp_row =
+                read_idx(s_tables, &mut off, gp_idx_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let constraint_coded =
+                read_idx(s_tables, &mut off, type_def_or_ref_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let constraint_tok = match constraint_coded & 0x3 {
+                0 => 0x0200_0000 | (constraint_coded >> 2),
+                1 => 0x0100_0000 | (constraint_coded >> 2),
+                2 => 0x1B00_0000 | (constraint_coded >> 2),
+                _ => 0,
+            };
+            if gp_row != 0 && constraint_tok != 0 {
+                asm.generic_param_constraints
+                    .entry(0x2A00_0000 | gp_row)
+                    .or_default()
+                    .push(constraint_tok);
             }
         }
     }

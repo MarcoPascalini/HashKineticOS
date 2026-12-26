@@ -725,6 +725,14 @@ pub struct PInvokeInfo {
     pub module_name: String,
 }
 
+/// `GenericParam` (0x2A) descriptor ported from Mono `mono/metadata/metadata.c`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GenericParamInfo {
+    pub number: u16,
+    pub flags: u16,
+    pub name: String,
+}
+
 /// Metadata + IL container for executing ECMA-335 CIL methods on `CoreClrPal`.
 #[derive(Debug, Default)]
 pub struct CilAssembly {
@@ -747,6 +755,10 @@ pub struct CilAssembly {
     pub constants: BTreeMap<u32, Vec<u8>>,
     /// `FieldRVA` (0x1D): Field token (`0x0400_0000 | row`) -> initial data RVA.
     pub field_rvas: BTreeMap<u32, u32>,
+    /// `GenericParam` (0x2A): Owner token (TypeDef/MethodDef) -> generic parameters.
+    pub generic_params: BTreeMap<u32, Vec<GenericParamInfo>>,
+    /// `GenericParamConstraint` (0x2C): GenericParam token (`0x2A00_0000 | row`) -> constraint tokens.
+    pub generic_param_constraints: BTreeMap<u32, Vec<u32>>,
 }
 
 impl CilAssembly {
