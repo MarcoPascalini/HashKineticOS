@@ -49,8 +49,19 @@
         "dotnet.exe",
         "notepad++.exe",
         "OPENOFF.ZIP save/reopen",
-        "scripts/package.ps1 ISO build (hung 45m)"
+        "scripts/package.ps1 ISO build (blocked at stage-preinstalled-apps.ps1 missing -FixturesRoot)"
       ]
+    },
+    {
+      "seq": 95,
+      "timestamp": "2026-12-26T06:30:55Z",
+      "scope": "phase2_verification",
+      "verified_workers": {
+        "desktop-ui": "9a59285: launcher (4/4), drive_letters (17/17), software_home (4/4), theme (10/10) + UI QEMU gates PASS",
+        "linux-compat": "b6e543a: test-top-50-linux-apps.ps1 -InstallMissing (2 PASS, 4 NOT_INSTALLED, 0 FAIL, 0 panics)",
+        "win-compat": "eee4022: test-dx-gpu.ps1 PASS",
+        "storage-net": "9a59285: test-fs-reliability, test-all-disk-formats, test-package-transaction, net:: (22/22), drivers:: (7/7) PASS"
+      }
     }
   ]
 }

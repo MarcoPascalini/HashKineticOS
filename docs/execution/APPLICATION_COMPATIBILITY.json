@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T06:26:45Z",
+  "baseline_commit": "9a59285",
+  "windows_api_layer": {
+    "win64_exports": 1524,
+    "deferred_binding": true,
+    "upstream_provenance_notes": "Clean-room HKOS PE32/PE32+ loader and Win32/Win64/DX/CoreCLR shims in kernel/src/windows*.rs, win_crt.rs, win_user.rs, pure/vulkan_icd.rs, pure/clr_runtime.rs; no Wine/ReactOS/DXVK/VKD3D/Mono source incorporated."
+  },
+  "applications": [
+    {
+      "name": "RealDx11Demo.exe (dx11-probe)",
+      "platform": "win64",
+      "status": "VERIFIED_LIVE",
+      "evidence": "@verifier #79 (test-dx-gpu.ps1 HKOS_DX_GPU_SUITE_OK)"
+    },
+    {
+      "name": "suika3-win64.exe",
+      "platform": "win64",
+      "status": "VERIFIED_LIVE",
+      "evidence": "@verifier #79 (test-dx-gpu.ps1)"
+    },
+    {
+      "name": "Chromium 150.0.7871.100",
+      "platform": "linux_elf64",
+      "status": "VERIFIED_LIVE",
+      "evidence": "@verifier #79 (c91c62b, test-hk-chromium.ps1)"
+    },
+    {
+      "name": "vlc.exe (3.0.21 win64)",
+      "platform": "win64",
+      "status": "OPEN_BUG",
+      "notes": "#PF rip=0x0 at libvlccore.dll + 0xb0411 ([0x1402A3828] NULL; GetProcAddress InitializeConditionVariable/SleepConditionVariableCS/WakeAllConditionVariable) (#89)"
+    },
+    {
+      "name": "winamp.exe",
+      "platform": "win32",
+      "status": "OPEN_BUG",
+      "notes": "#PF addr=0x10067690 err=0x15 in nsutil.dll .data (NX_COMPAT 0x0100 set) (#89)"
+    },
+    {
+      "name": "dotnet.exe / notepad++.exe",
+      "platform": "win64",
+      "status": "UNVERIFIED",
+      "notes": "Not staged in test-windows-dx-apps.ps1 -NoBuild -Only notepad++,dotnet-host (#89)"
+    }
+  ]
+}

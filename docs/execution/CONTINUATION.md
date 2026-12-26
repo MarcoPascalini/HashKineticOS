@@ -14,3 +14,7 @@
 - `@verifier` completed QA across all 4 workers (`desktop-ui`, `storage-net`, `linux-compat`, `win-compat`).
 - Updated `FEATURE_INVENTORY.json` (`VERIFIED_LIVE` for HKFS2, foreign FS, Kinetic Glass daily apps, Win64/DX GPU, Linux/Chromium) and `EXECUTION_STATE.json`.
 - Open gaps recorded: `vlc.exe`, `winamp.exe`, `dotnet.exe`, `notepad++.exe`, `OPENOFF.ZIP`, and `scripts/package.ps1` ISO build.
+
+## 2026-12-26T06:30:55Z — Phase 2 Verification & Application Compatibility (#90, #95)
+- Created `docs/execution/APPLICATION_COMPATIBILITY.json` tracking Win64/Win32/Linux app status and clean-room provenance.
+- Recorded `@verifier` (#95) Phase 2 results in `EXECUTION_STATE.json`.
