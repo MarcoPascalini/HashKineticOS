@@ -9449,6 +9449,18 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if user_ptr != 0 { copy_out(p, user_ptr, &ticks.to_le_bytes())?; }
             ok_clear(p, 1)
         }
+        "BindIoCompletionCallback" => {
+            // Adapted from Wine's BindIoCompletionCallback (dlls/kernelbase/file.c, LGPL-2.1-or-later).
+            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if a[1] == 0 || a[2] as u32 != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            ok_clear(p, 1)
+        }
+        "SetFileCompletionNotificationModes" => {
+            // Adapted from Wine's SetFileCompletionNotificationModes (dlls/kernelbase/file.c, LGPL-2.1-or-later).
+            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if (a[1] as u8 & !0x03) != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            ok_clear(p, 1)
+        }
         "CancelSynchronousIo" => {
             // Adapted from Wine's CancelSynchronousIo (dlls/kernelbase/file.c, LGPL-2.1-or-later).
             if a[0] == 0 { return fail(p, ERROR_INVALID_HANDLE, 0); }
