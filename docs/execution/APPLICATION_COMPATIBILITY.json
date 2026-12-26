@@ -4,6 +4,11 @@
   "baseline_commit": "9a59285",
   "windows_api_layer": {
     "win64_exports": 1524,
+    "win64_dlls": 38,
+    "win32_apis": 335,
+    "shared_win64_win32_symbols": 316,
+    "inventory_script": "docs/execution/win_api_inventory.py",
+    "inventory_output": "docs/execution/WIN_API_INVENTORY.json",
     "deferred_binding": true,
     "upstream_provenance_notes": "Clean-room HKOS PE32/PE32+ loader and Win32/Win64/DX/CoreCLR shims in kernel/src/windows*.rs, win_crt.rs, win_user.rs, pure/vulkan_icd.rs, pure/clr_runtime.rs; no Wine/ReactOS/DXVK/VKD3D/Mono source incorporated."
   },
