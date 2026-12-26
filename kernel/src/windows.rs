@@ -10728,6 +10728,10 @@ fn d3d11(p: &Arc<Process>, f: &mut TrapFrame, name: &str, _a: [u64; 4]) -> Optio
             let pp_context = arg(p, f, 9)?;
             if pp_device != 0 { put64(p, pp_device, 0)?; }
             if pp_context != 0 { put64(p, pp_context, 0)?; }
+            if pp_device == 0 && pp_context == 0 {
+                if p_feature_level != 0 { put32(p, p_feature_level, 0xB000)?; }
+                return Ok(0);
+            }
             // The swap chain owns its images. A standalone device needs no framebuffer.
             let ctx_ptr = alloc_com_object(p, ComObjectKind::D3d11DeviceContext {
                 device_ptr: 0,
