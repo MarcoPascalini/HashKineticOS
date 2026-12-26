@@ -7,6 +7,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+if (!(Test-Path -LiteralPath $FixturesRoot) -and (Test-Path -LiteralPath 'K:\MadOS\build\real-app-fixtures')) {
+    $FixturesRoot = 'K:\MadOS\build\real-app-fixtures'
+}
 if (!(Test-Path -LiteralPath $EspDir)) { throw "ESP staging directory not found: $EspDir" }
 
 $appsDir = Join-Path $EspDir 'apps'
@@ -86,7 +89,7 @@ Terminal=false
 }
 $gameInputs = @()
 $debGames = @(Get-ChildItem -Path (Join-Path $FixturesRoot 'debian') -Filter '*.deb' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(x11-apps|galculator|featherpad)_' })
-$gameInputs += $debGames.FullName
+if ($debGames.Count -gt 0) { $gameInputs += @($debGames | ForEach-Object { $_.FullName }) }
 foreach ($tool in @('rar_ext\WinRAR.exe', 'rar_ext\UnRAR.exe', 'windows\7zip\7z.exe')) {
     $p = Join-Path $FixturesRoot $tool
     if (Test-Path -LiteralPath $p) { $gameInputs += $p }
