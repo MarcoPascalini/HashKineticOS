@@ -725,6 +725,13 @@ pub struct PInvokeInfo {
     pub module_name: String,
 }
 
+/// `CustomAttribute` (0x0C) descriptor ported from Mono `mono/metadata/reflection.c`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomAttributeInfo {
+    pub ctor_token: u32,
+    pub value: Vec<u8>,
+}
+
 /// `GenericParam` (0x2A) descriptor ported from Mono `mono/metadata/metadata.c`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericParamInfo {
@@ -759,6 +766,10 @@ pub struct CilAssembly {
     pub generic_params: BTreeMap<u32, Vec<GenericParamInfo>>,
     /// `GenericParamConstraint` (0x2C): GenericParam token (`0x2A00_0000 | row`) -> constraint tokens.
     pub generic_param_constraints: BTreeMap<u32, Vec<u32>>,
+    /// `TypeSpec` (0x1B): TypeSpec token (`0x1B00_0000 | row`) -> raw `#Blob` signature bytes.
+    pub type_specs: BTreeMap<u32, Vec<u8>>,
+    /// `CustomAttribute` (0x0C): Parent token -> attached custom attributes.
+    pub custom_attributes: BTreeMap<u32, Vec<CustomAttributeInfo>>,
 }
 
 impl CilAssembly {

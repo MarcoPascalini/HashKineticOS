@@ -13,14 +13,14 @@ use alloc::vec::Vec;
 
 #[cfg(feature = "kernel_crate")]
 use crate::pure::clr_runtime::{
-    CilAssembly, CilMethod, CilValue, DesktopOp, GenericParamInfo, IntrinsicMethod, PInvokeFlags,
-    PInvokeInfo, ParsedMethodHeader, RuntimeOp,
+    CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DesktopOp, GenericParamInfo,
+    IntrinsicMethod, PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[cfg(not(feature = "kernel_crate"))]
 use super::clr_runtime::{
-    CilAssembly, CilMethod, CilValue, DesktopOp, GenericParamInfo, IntrinsicMethod, PInvokeFlags,
-    PInvokeInfo, ParsedMethodHeader, RuntimeOp,
+    CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DesktopOp, GenericParamInfo,
+    IntrinsicMethod, PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -361,9 +361,11 @@ where
     let mut fields_off = None;
     let mut method_def_off = None;
     let mut constant_off = None;
+    let mut custom_attr_off = None;
     let mut interface_impl_off = None;
     let mut method_impl_off = None;
     let mut module_ref_off = None;
+    let mut type_spec_off = None;
     let mut impl_map_off = None;
     let mut field_rva_off = None;
     let mut generic_param_off = None;
@@ -411,9 +413,12 @@ where
                 constant_off = Some(tcur);
                 2 + coded_sz(&[0x04, 0x08, 0x17], 2) + blob_sz
             }
-            0x0C => coded_sz(&[0x06, 0x04, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x00, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28], 5)
-                + coded_sz(&[0x06, 0x0A], 3)
-                + blob_sz,
+            0x0C => {
+                custom_attr_off = Some(tcur);
+                coded_sz(&[0x06, 0x04, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x00, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28], 5)
+                    + coded_sz(&[0x06, 0x0A], 3)
+                    + blob_sz
+            }
             0x0D => coded_sz(&[0x04, 0x17], 1) + blob_sz,
             0x0E => 2 + coded_sz(&[0x02, 0x06, 0x20], 2) + blob_sz,
             0x0F => 2 + 4 + idx_sz(0x02),
@@ -435,7 +440,10 @@ where
                 module_ref_off = Some(tcur);
                 str_sz
             }
-            0x1B => blob_sz,
+            0x1B => {
+                type_spec_off = Some(tcur);
+                blob_sz
+            }
             0x1C => {
                 impl_map_off = Some(tcur);
                 2 + coded_sz(&[0x04, 0x06], 1) + str_sz + idx_sz(0x1A)
@@ -1098,6 +1106,51 @@ where
                     .entry(0x2A00_0000 | gp_row)
                     .or_default()
                     .push(constraint_tok);
+            }
+        }
+    }
+
+    // TypeSpec (0x1B) + CustomAttribute (0x0C) — generic/array type specs and attributes (Mono metadata/reflection.c).
+    if let Some(mut off) = type_spec_off {
+        for row in 1..=rows[0x1B] {
+            let sig_idx = read_idx(s_tables, &mut off, blob_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            if let Some(blob) = read_blob(s_blob, sig_idx) {
+                asm.type_specs.insert(0x1B00_0000 | row, blob.to_vec());
+            }
+        }
+    }
+    if let Some(mut off) = custom_attr_off {
+        let has_ca_sz = coded_sz(
+            &[0x06, 0x04, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x00, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28],
+            5,
+        );
+        let ca_type_sz = coded_sz(&[0x06, 0x0A], 3);
+        for _ in 0..rows[0x0C] {
+            let parent_coded =
+                read_idx(s_tables, &mut off, has_ca_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let ctor_coded =
+                read_idx(s_tables, &mut off, ca_type_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let val_idx = read_idx(s_tables, &mut off, blob_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let parent_tbl = match parent_coded & 0x1F {
+                0 => 0x06, 1 => 0x04, 2 => 0x01, 3 => 0x02, 4 => 0x08, 5 => 0x09,
+                6 => 0x0A, 7 => 0x00, 8 => 0x0E, 9 => 0x17, 10 => 0x14, 11 => 0x11,
+                12 => 0x1A, 13 => 0x1B, 14 => 0x20, 15 => 0x23, 16 => 0x26, 17 => 0x27,
+                18 => 0x28, _ => 0xFF,
+            };
+            let parent_row = parent_coded >> 5;
+            let ctor_row = ctor_coded >> 3;
+            let ctor_tok = match ctor_coded & 0x7 {
+                2 if ctor_row != 0 => 0x0600_0000 | ctor_row,
+                3 if ctor_row != 0 => 0x0A00_0000 | ctor_row,
+                _ => 0,
+            };
+            if parent_tbl != 0xFF && parent_row != 0 && ctor_tok != 0 {
+                let parent_tok = (parent_tbl << 24) | parent_row;
+                let value = read_blob(s_blob, val_idx).map(|b| b.to_vec()).unwrap_or_default();
+                asm.custom_attributes
+                    .entry(parent_tok)
+                    .or_default()
+                    .push(CustomAttributeInfo { ctor_token: ctor_tok, value });
             }
         }
     }
