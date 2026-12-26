@@ -9,7 +9,7 @@
   ],
   "windows_compat_provenance": {
     "wine": "wine-10.0 (b073859675060c9211fcbccfd90e4e87520dc2c2, LGPL-2.1-or-later) cloned in upstream/wine; TzSpecificLocalTimeToSystemTime (dlls/kernelbase/locale.c), OpenWaitableTimerA/W + SetWaitableTimerEx (dlls/kernelbase/sync.c), PathAddBackslashA/W + PathRemoveBackslashA/W (dlls/shlwapi/path.c), IsEqualGUID (dlls/ole32/compobj.c), and SHGetSpecialFolderPathA/W (dlls/shell32/shellpath.c) adapted into kernel/src/windows.rs & kernel/src/windows_exports.rs",
-    "reactos": "None incorporated",
+    "reactos": "ReactOS 0.4.14 (5b02d3862ac29805647b732967d457c50d62fff1, GPL-2.0-or-later / LGPL-2.1-or-later) cloned into upstream/reactos; RtlVerifyVersionInfo ported from sdk/lib/rtl/version.c into kernel/src/windows.rs and kernel/src/windows_exports.rs",
     "dxvk": "None incorporated (clean-room DXGI/D3D11/Vulkan ICD in kernel/src/pure/vulkan_icd.rs)",
     "vkd3d": "None incorporated",
     "dotnet_mono": "None incorporated in kernel (clean-room CoreCLR PAL + ECMA-335 CIL interpreter in kernel/src/pure/clr_runtime.rs; .NET 8.0.5 hostfxr/CoreCLR tested as external guest binaries)"

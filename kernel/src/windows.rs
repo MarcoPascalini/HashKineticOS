@@ -6774,14 +6774,18 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let shift = (31 - fields.leading_zeros()) * 3;
             Ok(a[0] | (op << shift))
         }
-        "VerifyVersionInfoW" | "VerifyVersionInfoA" => {
-            let wide = name.ends_with('W');
+        // Ported/adapted from ReactOS 0.4.14 (sdk/lib/rtl/version.c, GPL-2.0-or-later / LGPL-2.1-or-later)
+        // Copyright (C) ReactOS Team (Filip Navara, Hermes Belusca-Maito)
+        "VerifyVersionInfoW" | "VerifyVersionInfoA" | "RtlVerifyVersionInfo" => {
+            let is_rtl = name == "RtlVerifyVersionInfo";
+            let wide = is_rtl || name.ends_with('W');
             let size = if wide {284} else {156};
             let mask = a[1] as u32;
-            if mask == 0 || mask & !255 != 0 || get32(p,a[0])? != size {
-                return fail(p,ERROR_INVALID_PARAMETER,0);
+            let cond_mask = a[2];
+            if a[0] == 0 || mask == 0 || mask & !255 != 0 || cond_mask == 0 || get32(p, a[0])? != size {
+                return if is_rtl { Ok(0xC000_000Du32 as u64) } else { fail(p, ERROR_INVALID_PARAMETER, 0) };
             }
-            let b = copy_in(p,a[0],size as u64)?;
+            let b = copy_in(p, a[0], size as u64)?;
             let dword = |i:usize| u32::from_le_bytes([b[i],b[i+1],b[i+2],b[i+3]]);
             let word = |i:usize| u16::from_le_bytes([b[i],b[i+1]]) as u32;
             let sp = size as usize - 8;
@@ -6791,9 +6795,9 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             for i in [1usize,0,5,4,2,3,6,7] {
                 if mask & (1<<i) == 0 {continue;}
                 let (x,y) = (actual[i],requested[i]);
-                let op = (a[2] >> (3*i)) & 7;
+                let op = (cond_mask >> (3*i)) & 7;
                 if (i==6 && op<6) || (i!=6 && !(1..=5).contains(&op)) {
-                    return fail(p,ERROR_INVALID_PARAMETER,0);
+                    return if is_rtl { Ok(0xC000_000Du32 as u64) } else { fail(p, ERROR_INVALID_PARAMETER, 0) };
                 }
                 // Compare major, minor and service pack as an ordered version.
                 if matches!(i,1|0|5|4) {
@@ -6803,9 +6807,11 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                     decided = true;
                 }
                 let pass = match op {1=>x==y,2=>x>y,3=>x>=y,4=>x<y,5=>x<=y,6=>x&y==y,_=>x&y!=0};
-                if !pass {return fail(p,1150,0);}
+                if !pass {
+                    return if is_rtl { Ok(0xC000_0059u32 as u64) } else { fail(p, 1150, 0) };
+                }
             }
-            Ok(1)
+            Ok(if is_rtl { 0 } else { 1 })
         }
         "GetVersionExA" | "GetVersionExW" => {
             let size = get32(p, a[0])? as usize; let mut b = vec![0u8; size.clamp(20, 284)];

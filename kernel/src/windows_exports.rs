@@ -611,6 +611,7 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("kernel32", "RtlDeleteFunctionTable"),
     ("kernel32", "RtlFillMemory"),
     ("kernel32", "RtlGetVersion"),
+    ("kernel32", "RtlVerifyVersionInfo"),
     ("kernel32", "RtlInstallFunctionTableCallback"),
     ("kernel32", "RtlLookupFunctionEntry"),
     ("kernel32", "RtlMoveMemory"),
