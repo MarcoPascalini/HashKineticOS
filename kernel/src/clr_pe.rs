@@ -14,15 +14,15 @@ use alloc::vec::Vec;
 #[cfg(feature = "kernel_crate")]
 use crate::pure::clr_runtime::{
     CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DeclSecurityInfo, DesktopOp,
-    GenericParamInfo, IntrinsicMethod, ManifestResourceInfo, MethodSpecInfo, PInvokeFlags,
-    PInvokeInfo, ParsedMethodHeader, RuntimeOp,
+    ExportedTypeInfo, GenericParamInfo, IntrinsicMethod, ManifestResourceInfo, MethodSpecInfo,
+    PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[cfg(not(feature = "kernel_crate"))]
 use super::clr_runtime::{
     CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DeclSecurityInfo, DesktopOp,
-    GenericParamInfo, IntrinsicMethod, ManifestResourceInfo, MethodSpecInfo, PInvokeFlags,
-    PInvokeInfo, ParsedMethodHeader, RuntimeOp,
+    ExportedTypeInfo, GenericParamInfo, IntrinsicMethod, ManifestResourceInfo, MethodSpecInfo,
+    PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -369,7 +369,9 @@ where
     let mut method_impl_off = None;
     let mut module_ref_off = None;
     let mut type_spec_off = None;
+    let mut exported_type_off = None;
     let mut manifest_resource_off = None;
+    let mut nested_class_off = None;
     let mut impl_map_off = None;
     let mut field_rva_off = None;
     let mut generic_param_off = None;
@@ -461,11 +463,18 @@ where
             }
             0x20 => 16 + blob_sz + str_sz * 2,
             0x23 => 12 + blob_sz * 2 + str_sz * 2,
+            0x27 => {
+                exported_type_off = Some(tcur);
+                8 + str_sz * 2 + coded_sz(&[0x26, 0x23, 0x27], 2)
+            }
             0x28 => {
                 manifest_resource_off = Some(tcur);
                 8 + str_sz + coded_sz(&[0x26, 0x23, 0x27], 2)
             }
-            0x29 => idx_sz(0x02) * 2,
+            0x29 => {
+                nested_class_off = Some(tcur);
+                idx_sz(0x02) * 2
+            }
             0x2A => {
                 generic_param_off = Some(tcur);
                 4 + coded_sz(&[0x02, 0x06], 1) + str_sz
@@ -1253,6 +1262,50 @@ where
                     implementation_token,
                 },
             );
+        }
+    }
+
+    // ExportedType (0x27) + NestedClass (0x29) — type forwarding and nested class hierarchy (Mono metadata/metadata.c).
+    if let Some(mut off) = exported_type_off {
+        let impl_sz = coded_sz(&[0x26, 0x23, 0x27], 2);
+        for row in 1..=rows[0x27] {
+            let flags = u32_le(s_tables, off).ok_or(ClrPeError::InvalidMetadata)?;
+            let type_def_id = u32_le(s_tables, off + 4).ok_or(ClrPeError::InvalidMetadata)?;
+            off += 8;
+            let name_i = read_idx(s_tables, &mut off, str_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let ns_i = read_idx(s_tables, &mut off, str_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let impl_coded =
+                read_idx(s_tables, &mut off, impl_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let impl_row = impl_coded >> 2;
+            let implementation_token = match impl_coded & 0x3 {
+                0 if impl_row != 0 => 0x2600_0000 | impl_row,
+                1 if impl_row != 0 => 0x2300_0000 | impl_row,
+                2 if impl_row != 0 => 0x2700_0000 | impl_row,
+                _ => 0,
+            };
+            asm.exported_types.insert(
+                0x2700_0000 | row,
+                ExportedTypeInfo {
+                    flags,
+                    type_def_id,
+                    name: read_cstr(s_strings, name_i),
+                    namespace: read_cstr(s_strings, ns_i),
+                    implementation_token,
+                },
+            );
+        }
+    }
+    if let Some(mut off) = nested_class_off {
+        let td_idx_sz = idx_sz(0x02);
+        for _ in 0..rows[0x29] {
+            let nested_row =
+                read_idx(s_tables, &mut off, td_idx_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let enclosing_row =
+                read_idx(s_tables, &mut off, td_idx_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            if nested_row != 0 && enclosing_row != 0 {
+                asm.nested_classes
+                    .insert(0x0200_0000 | nested_row, 0x0200_0000 | enclosing_row);
+            }
         }
     }
 

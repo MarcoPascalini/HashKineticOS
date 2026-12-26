@@ -725,6 +725,16 @@ pub struct PInvokeInfo {
     pub module_name: String,
 }
 
+/// `ExportedType` (0x27) descriptor ported from Mono `mono/metadata/metadata.c`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportedTypeInfo {
+    pub flags: u32,
+    pub type_def_id: u32,
+    pub name: String,
+    pub namespace: String,
+    pub implementation_token: u32,
+}
+
 /// `DeclSecurity` (0x0E) descriptor ported from Mono `mono/metadata/metadata.c`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclSecurityInfo {
@@ -801,6 +811,10 @@ pub struct CilAssembly {
     pub decl_security: BTreeMap<u32, Vec<DeclSecurityInfo>>,
     /// `ManifestResource` (0x28): ManifestResource token (`0x2800_0000 | row`) -> embedded/linked resource.
     pub manifest_resources: BTreeMap<u32, ManifestResourceInfo>,
+    /// `ExportedType` (0x27): ExportedType token (`0x2700_0000 | row`) -> forwarded/exported type.
+    pub exported_types: BTreeMap<u32, ExportedTypeInfo>,
+    /// `NestedClass` (0x29): Nested TypeDef token -> Enclosing TypeDef token.
+    pub nested_classes: BTreeMap<u32, u32>,
 }
 
 impl CilAssembly {
