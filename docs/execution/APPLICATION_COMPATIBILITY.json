@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-26T06:26:45Z",
-  "baseline_commit": "9a59285",
+  "updated_at": "2026-12-26T08:30:30Z",
+  "baseline_commit": "bac5e6f",
   "windows_api_layer": {
-    "win64_exports": 1524,
-    "win64_dlls": 38,
+    "win64_exports": 1552,
+    "win64_dlls": 40,
     "win32_apis": 335,
     "shared_win64_win32_symbols": 316,
     "inventory_script": "docs/execution/win_api_inventory.py",
