@@ -2547,6 +2547,7 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("dxgi") => dxgi(&p, f, &name, a),
         Some("d3d9") => d3d9(&p, f, &name, a),
         Some("d3d11") => d3d11(&p, f, &name, a),
+        Some("d3d12") => d3d12(&p, f, &name, a),
         Some("iphlpapi") => iphlpapi(&p, f, &name, a),
         Some("userenv") => userenv(&p, f, &name, a),
         Some("psapi") => psapi(&p, f, &name, a),
@@ -10713,6 +10714,33 @@ fn dxgi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option
         "DXGIGetDebugInterface" => {
             if a[1] != 0 { put64(p, a[1], 0)?; }
             Ok(0x8000_4002u64) // E_NOINTERFACE
+        }
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
+
+// exports:d3d12
+fn d3d12(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    Some((|| -> Result<u64, i64> { match name {
+        "D3D12CreateDevice" => {
+            let pp_device = a[3];
+            if pp_device != 0 {
+                put64(p, pp_device, 0)?;
+                let dev_ptr = alloc_com_object(p, ComObjectKind::D3d11Device {
+                    feature_level: 0xC000,
+                    ctx_ptr: 0,
+                })?;
+                put64(p, pp_device, dev_ptr)?;
+            }
+            Ok(0)
+        }
+        "D3D12GetDebugInterface" => {
+            if a[1] != 0 { put64(p, a[1], 0)?; }
+            Ok(0x8000_4002u64) // E_NOINTERFACE
+        }
+        "D3D12SerializeRootSignature" | "D3D12CreateRootSignatureDeserializer" => {
+            Ok(0x8000_4001u64) // E_NOTIMPL
         }
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
