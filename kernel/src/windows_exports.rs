@@ -1538,6 +1538,8 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("ws2_32", "htonl"),
     ("ws2_32", "htons"),
     ("ws2_32", "inet_addr"),
+    ("ws2_32", "inet_ntop"),
+    ("ws2_32", "inet_pton"),
     ("ws2_32", "ioctlsocket"),
     ("ws2_32", "listen"),
     ("ws2_32", "ntohl"),

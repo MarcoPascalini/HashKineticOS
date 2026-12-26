@@ -9785,6 +9785,45 @@ fn ws2_32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Optio
         "ntohs" => Ok(u16::from_be(a[0] as u16) as u64),
         "htonl" => Ok((a[0] as u32).to_be() as u64),
         "ntohl" => Ok(u32::from_be(a[0] as u32) as u64),
+        "inet_pton" => {
+            // Adapted from Wine's WS_inet_pton (dlls/ws2_32/socket.c, LGPL-2.1-or-later).
+            let af = a[0] as i32;
+            if a[1] == 0 || a[2] == 0 { return fail(p, 10014, u64::MAX); } // WSAEFAULT
+            let s = cstr(p, a[1], false)?;
+            match af {
+                2 => {
+                    let Ok(ip) = s.parse::<core::net::Ipv4Addr>() else { return Ok(0); };
+                    copy_out(p, a[2], &ip.octets())?;
+                    Ok(1)
+                }
+                23 => {
+                    let Ok(ip) = s.parse::<core::net::Ipv6Addr>() else { return Ok(0); };
+                    copy_out(p, a[2], &ip.octets())?;
+                    Ok(1)
+                }
+                _ => fail(p, 10022, u64::MAX), // WSAEINVAL
+            }
+        }
+        "inet_ntop" => {
+            // Adapted from Wine's WS_inet_ntop (dlls/ws2_32/socket.c, LGPL-2.1-or-later).
+            let af = a[0] as i32;
+            let size = a[3] as usize;
+            if a[1] == 0 || a[2] == 0 || size == 0 { return fail(p, 10022, 0); }
+            let formatted = match af {
+                2 => {
+                    let octets: [u8; 4] = copy_in(p, a[1], 4)?.try_into().unwrap();
+                    alloc::format!("{}", core::net::Ipv4Addr::from(octets))
+                }
+                23 => {
+                    let octets: [u8; 16] = copy_in(p, a[1], 16)?.try_into().unwrap();
+                    alloc::format!("{}", core::net::Ipv6Addr::from(octets))
+                }
+                _ => return fail(p, 10022, 0),
+            };
+            if formatted.len() + 1 > size { return fail(p, 10022, 0); }
+            put_str(p, a[2], size, &formatted, false)?;
+            Ok(a[2])
+        }
         "inet_addr" => {
             if a[0] == 0 { return Ok(0xFFFF_FFFF); }
             let s = cstr_a(p, a[0])?;
