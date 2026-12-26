@@ -725,6 +725,22 @@ pub struct PInvokeInfo {
     pub module_name: String,
 }
 
+/// `DeclSecurity` (0x0E) descriptor ported from Mono `mono/metadata/metadata.c`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclSecurityInfo {
+    pub action: u16,
+    pub permission_set: Vec<u8>,
+}
+
+/// `ManifestResource` (0x28) descriptor ported from Mono `mono/metadata/metadata.c`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestResourceInfo {
+    pub offset: u32,
+    pub flags: u32,
+    pub name: String,
+    pub implementation_token: u32,
+}
+
 /// `MethodSpec` (0x2B) descriptor ported from Mono `mono/metadata/metadata.c`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MethodSpecInfo {
@@ -781,6 +797,10 @@ pub struct CilAssembly {
     pub standalone_sigs: BTreeMap<u32, Vec<u8>>,
     /// `MethodSpec` (0x2B): MethodSpec token (`0x2B00_0000 | row`) -> generic method instantiation.
     pub method_specs: BTreeMap<u32, MethodSpecInfo>,
+    /// `DeclSecurity` (0x0E): Parent token (TypeDef/MethodDef/Assembly) -> security declarations.
+    pub decl_security: BTreeMap<u32, Vec<DeclSecurityInfo>>,
+    /// `ManifestResource` (0x28): ManifestResource token (`0x2800_0000 | row`) -> embedded/linked resource.
+    pub manifest_resources: BTreeMap<u32, ManifestResourceInfo>,
 }
 
 impl CilAssembly {

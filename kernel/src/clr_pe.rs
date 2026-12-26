@@ -13,14 +13,16 @@ use alloc::vec::Vec;
 
 #[cfg(feature = "kernel_crate")]
 use crate::pure::clr_runtime::{
-    CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DesktopOp, GenericParamInfo,
-    IntrinsicMethod, MethodSpecInfo, PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
+    CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DeclSecurityInfo, DesktopOp,
+    GenericParamInfo, IntrinsicMethod, ManifestResourceInfo, MethodSpecInfo, PInvokeFlags,
+    PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[cfg(not(feature = "kernel_crate"))]
 use super::clr_runtime::{
-    CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DesktopOp, GenericParamInfo,
-    IntrinsicMethod, MethodSpecInfo, PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
+    CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DeclSecurityInfo, DesktopOp,
+    GenericParamInfo, IntrinsicMethod, ManifestResourceInfo, MethodSpecInfo, PInvokeFlags,
+    PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -362,10 +364,12 @@ where
     let mut method_def_off = None;
     let mut constant_off = None;
     let mut custom_attr_off = None;
+    let mut decl_security_off = None;
     let mut interface_impl_off = None;
     let mut method_impl_off = None;
     let mut module_ref_off = None;
     let mut type_spec_off = None;
+    let mut manifest_resource_off = None;
     let mut impl_map_off = None;
     let mut field_rva_off = None;
     let mut generic_param_off = None;
@@ -420,7 +424,10 @@ where
                     + blob_sz
             }
             0x0D => coded_sz(&[0x04, 0x17], 1) + blob_sz,
-            0x0E => 2 + coded_sz(&[0x02, 0x06, 0x20], 2) + blob_sz,
+            0x0E => {
+                decl_security_off = Some(tcur);
+                2 + coded_sz(&[0x02, 0x06, 0x20], 2) + blob_sz
+            }
             0x0F => 2 + 4 + idx_sz(0x02),
             0x10 => 4 + idx_sz(0x04),
             0x11 => {
@@ -454,7 +461,10 @@ where
             }
             0x20 => 16 + blob_sz + str_sz * 2,
             0x23 => 12 + blob_sz * 2 + str_sz * 2,
-            0x28 => 8 + str_sz + coded_sz(&[0x26, 0x23, 0x27], 2),
+            0x28 => {
+                manifest_resource_off = Some(tcur);
+                8 + str_sz + coded_sz(&[0x26, 0x23, 0x27], 2)
+            }
             0x29 => idx_sz(0x02) * 2,
             0x2A => {
                 generic_param_off = Some(tcur);
@@ -1187,6 +1197,62 @@ where
                     },
                 );
             }
+        }
+    }
+
+    // DeclSecurity (0x0E) + ManifestResource (0x28) — security permissions and manifest resources (Mono metadata/metadata.c).
+    if let Some(mut off) = decl_security_off {
+        let has_decl_sec_sz = coded_sz(&[0x02, 0x06, 0x20], 2);
+        for _ in 0..rows[0x0E] {
+            let action = u16_le(s_tables, off).ok_or(ClrPeError::InvalidMetadata)?;
+            off += 2;
+            let parent_coded =
+                read_idx(s_tables, &mut off, has_decl_sec_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let perm_idx = read_idx(s_tables, &mut off, blob_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let parent_row = parent_coded >> 2;
+            let parent_tok = match parent_coded & 0x3 {
+                0 if parent_row != 0 => 0x0200_0000 | parent_row,
+                1 if parent_row != 0 => 0x0600_0000 | parent_row,
+                2 if parent_row != 0 => 0x2000_0000 | parent_row,
+                _ => 0,
+            };
+            if parent_tok != 0 {
+                let permission_set = read_blob(s_blob, perm_idx).map(|b| b.to_vec()).unwrap_or_default();
+                asm.decl_security
+                    .entry(parent_tok)
+                    .or_default()
+                    .push(DeclSecurityInfo {
+                        action,
+                        permission_set,
+                    });
+            }
+        }
+    }
+    if let Some(mut off) = manifest_resource_off {
+        let impl_sz = coded_sz(&[0x26, 0x23, 0x27], 2);
+        for row in 1..=rows[0x28] {
+            let offset = u32_le(s_tables, off).ok_or(ClrPeError::InvalidMetadata)?;
+            let flags = u32_le(s_tables, off + 4).ok_or(ClrPeError::InvalidMetadata)?;
+            off += 8;
+            let name_i = read_idx(s_tables, &mut off, str_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let impl_coded =
+                read_idx(s_tables, &mut off, impl_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let impl_row = impl_coded >> 2;
+            let implementation_token = match impl_coded & 0x3 {
+                0 if impl_row != 0 => 0x2600_0000 | impl_row,
+                1 if impl_row != 0 => 0x2300_0000 | impl_row,
+                2 if impl_row != 0 => 0x2700_0000 | impl_row,
+                _ => 0,
+            };
+            asm.manifest_resources.insert(
+                0x2800_0000 | row,
+                ManifestResourceInfo {
+                    offset,
+                    flags,
+                    name: read_cstr(s_strings, name_i),
+                    implementation_token,
+                },
+            );
         }
     }
 
