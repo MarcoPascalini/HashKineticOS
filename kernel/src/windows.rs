@@ -12346,6 +12346,34 @@ fn shlwapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             };
             Ok(channel(h+80)|(channel(h)<<8)|(channel(h-80)<<16))
         }
+        "PathAddBackslashA" | "PathAddBackslashW" => {
+            // Adapted from Wine's PathAddBackslashA/W (dlls/shlwapi/path.c, LGPL-2.1-or-later).
+            if a[0] == 0 { return Ok(0); }
+            let wide = name.ends_with('W');
+            let mut s = cstr(p, a[0], wide)?;
+            let char_len = if wide { s.encode_utf16().count() } else { s.len() };
+            if char_len >= 260 { return Ok(0); }
+            if !s.is_empty() && !s.ends_with('\\') {
+                if char_len + 1 >= 260 { return Ok(0); }
+                s.push('\\');
+                put_str(p, a[0], 260, &s, wide)?;
+            }
+            let new_len = if wide { s.encode_utf16().count() * 2 } else { s.len() } as u64;
+            Ok(a[0] + new_len)
+        }
+        "PathRemoveBackslashA" | "PathRemoveBackslashW" => {
+            // Adapted from Wine's PathRemoveBackslashA/W (dlls/shlwapi/path.c, LGPL-2.1-or-later).
+            if a[0] == 0 { return Ok(0); }
+            let wide = name.ends_with('W');
+            let mut s = cstr(p, a[0], wide)?;
+            let is_root = s == "\\" || (s.len() == 3 && s.as_bytes()[1] == b':' && s.as_bytes()[2] == b'\\');
+            if !is_root && s.ends_with('\\') {
+                s.pop();
+                put_str(p, a[0], 260, &s, wide)?;
+            }
+            let new_len = if wide { s.encode_utf16().count() * 2 } else { s.len() } as u64;
+            Ok(a[0] + new_len)
+        }
         "PathIsRelativeW" | "PathIsRelativeA" => {
             if a[0]==0 {return Ok(1);}
             let path=cstr(p,a[0],name.ends_with('W'))?;
