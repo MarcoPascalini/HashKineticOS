@@ -2371,33 +2371,39 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
 // A private RX trampoline calls each dependency in mapping order, then tail
 // jumps to the original entry with the original stack. No foreign ring-0 code.
 fn prepare_startup_attach(p: &Process, f: &mut TrapFrame) -> Result<(), i64> {
-    let (base, tls_cbs, entries) = with(p, |s| {
-        let mut cbs: Vec<(u64, u64)> = Vec::new();
-        for l in &s.libraries { for &cb in &l.tls_callbacks { cbs.push((l.base, cb)); } }
-        cbs.extend_from_slice(&s.tls_callbacks);
-        let ents = s.libraries.iter().filter(|l| l.entry != 0).map(|l| (l.base, l.entry)).collect::<Vec<_>>();
-        (s.image_base, cbs, ents)
+    let (base, libs, exe_tls) = with(p, |s| {
+        let libs = s.libraries.iter().map(|l| (l.base, l.entry, l.tls_callbacks.clone())).collect::<Vec<_>>();
+        (s.image_base, libs, s.tls_callbacks.clone())
     });
-    if tls_cbs.is_empty() && entries.is_empty() { return Ok(()); }
+    if exe_tls.is_empty() && libs.iter().all(|l| l.1 == 0 && l.2.is_empty()) { return Ok(()); }
     let mut code = Vec::new();
     // Windows x64: entry RSP is 8 mod 16; reserve shadow space and align.
     code.extend_from_slice(&[0x48,0x83,0xec,0x28]);
-    // Invoke PE32+ TLS callbacks (void PIMAGE_TLS_CALLBACK(DllHandle, DLL_PROCESS_ATTACH, NULL)).
-    for (module, cb) in tls_cbs {
-        code.extend_from_slice(&[0x48,0xb9]); code.extend_from_slice(&module.to_le_bytes());
-        code.extend_from_slice(&[0xba,1,0,0,0,0x45,0x31,0xc0]); // rdx=1 (DLL_PROCESS_ATTACH), r8=0
-        code.extend_from_slice(&[0x48,0xb8]); code.extend_from_slice(&cb.to_le_bytes());
-        code.extend_from_slice(&[0xff,0xd0]); // call rax (void return)
+    // Per-DLL initialization in dependency order: TLS callbacks then DllMain(DLL_PROCESS_ATTACH).
+    for (module, entry, cbs) in libs {
+        for cb in cbs {
+            code.extend_from_slice(&[0x48,0xb9]); code.extend_from_slice(&module.to_le_bytes());
+            code.extend_from_slice(&[0xba,1,0,0,0,0x45,0x31,0xc0]); // rdx=1 (DLL_PROCESS_ATTACH), r8=0
+            code.extend_from_slice(&[0x48,0xb8]); code.extend_from_slice(&cb.to_le_bytes());
+            code.extend_from_slice(&[0xff,0xd0]); // call rax (void return)
+        }
+        if entry != 0 {
+            code.extend_from_slice(&[0x48,0xb9]); code.extend_from_slice(&module.to_le_bytes());
+            code.extend_from_slice(&[0xba,1,0,0,0,0x49,0xb8]); // attach, non-NULL for static load
+            code.extend_from_slice(&base.to_le_bytes());
+            code.extend_from_slice(&[0x48,0xb8]); code.extend_from_slice(&entry.to_le_bytes());
+            code.extend_from_slice(&[0xff,0xd0,0x85,0xc0,0x75,19]); // call; skip failure if TRUE
+            code.extend_from_slice(&[0xb9,0x5a,0x04,0,0,0x49,0x89,0xca,0xb8]);
+            code.extend_from_slice(&((THUNK_MAGIC | EXIT_SLOT) as u32).to_le_bytes());
+            code.extend_from_slice(&[0x0f,0x05,0x0f,0x0b,0x90,0x90]);
+        }
     }
-    for (module, entry) in entries {
+    // Main executable TLS callbacks run after all dependency DLLs are initialized.
+    for (module, cb) in exe_tls {
         code.extend_from_slice(&[0x48,0xb9]); code.extend_from_slice(&module.to_le_bytes());
-        code.extend_from_slice(&[0xba,1,0,0,0,0x49,0xb8]); // attach, non-NULL for static load
-        code.extend_from_slice(&base.to_le_bytes());
-        code.extend_from_slice(&[0x48,0xb8]); code.extend_from_slice(&entry.to_le_bytes());
-        code.extend_from_slice(&[0xff,0xd0,0x85,0xc0,0x75,19]); // call; skip failure if TRUE
-        code.extend_from_slice(&[0xb9,0x5a,0x04,0,0,0x49,0x89,0xca,0xb8]);
-        code.extend_from_slice(&((THUNK_MAGIC | EXIT_SLOT) as u32).to_le_bytes());
-        code.extend_from_slice(&[0x0f,0x05,0x0f,0x0b,0x90,0x90]);
+        code.extend_from_slice(&[0xba,1,0,0,0,0x45,0x31,0xc0]);
+        code.extend_from_slice(&[0x48,0xb8]); code.extend_from_slice(&cb.to_le_bytes());
+        code.extend_from_slice(&[0xff,0xd0]);
     }
     code.extend_from_slice(&[0x48,0x83,0xc4,0x28,0x48,0xb9]);
     code.extend_from_slice(&base.to_le_bytes());
