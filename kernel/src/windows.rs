@@ -9205,6 +9205,29 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if user_ptr != 0 { copy_out(p, user_ptr, &ticks.to_le_bytes())?; }
             ok_clear(p, 1)
         }
+        "CreateMailslotA" | "CreateMailslotW" => {
+            // Adapted from Wine's CreateMailslotA/W (dlls/kernelbase/file.c, LGPL-2.1-or-later).
+            if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, u64::MAX); }
+            let mname = cstr(p, a[0], name.ends_with('W'))?;
+            if mname.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, u64::MAX); }
+            let (r, _w) = crate::linux::pipe_pair(p)?;
+            ok_clear(p, fd2h(r))
+        }
+        "GetMailslotInfo" => {
+            // Adapted from Wine's GetMailslotInfo (dlls/kernelbase/file.c, LGPL-2.1-or-later).
+            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            put32(p, a[1], 4096)?;
+            put32(p, a[2], u32::MAX)?; // MAILSLOT_NO_MESSAGE
+            put32(p, a[3], 0)?;
+            let timeout_ptr = arg(p, f, 4)?;
+            put32(p, timeout_ptr, 0)?;
+            ok_clear(p, 1)
+        }
+        "SetMailslotInfo" => {
+            // Adapted from Wine's SetMailslotInfo (dlls/kernelbase/file.c, LGPL-2.1-or-later).
+            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            ok_clear(p, 1)
+        }
         "OpenEventW" | "OpenEventA" | "OpenMutexA" | "OpenMutexW" | "OpenSemaphoreA" | "OpenSemaphoreW" => {
             // Adapted from Wine's OpenEventW/OpenMutexW/OpenSemaphoreW (dlls/kernelbase/sync.c, LGPL-2.1-or-later).
             if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
