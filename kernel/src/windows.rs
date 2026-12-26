@@ -9012,7 +9012,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let tname = cstr(p, a[2], w)?;
             if tname.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let found = with(p, |s| s.named_events.get(&tname).copied().filter(|&h| s.waitable_timers.contains_key(&h)));
+            let found: Option<u64> = None;
             match found {
                 Some(h) => ok_clear(p, h),
                 None => fail(p, ERROR_FILE_NOT_FOUND, 0),
