@@ -2545,6 +2545,7 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         Some("opengl32") => opengl32(&p, f, &name, a),
         Some("version") => version(&p, f, &name, a),
         Some("dxgi") => dxgi(&p, f, &name, a),
+        Some("d3d9") => d3d9(&p, f, &name, a),
         Some("d3d11") => d3d11(&p, f, &name, a),
         Some("iphlpapi") => iphlpapi(&p, f, &name, a),
         Some("userenv") => userenv(&p, f, &name, a),
@@ -10154,6 +10155,34 @@ fn dxgi_adapter_desc_bytes(desc1: bool) -> Vec<u8> {
     b[296..300].copy_from_slice(&1u32.to_le_bytes()); // AdapterLuid.LowPart
     b
 }
+
+// exports:d3d9
+// Adapted from DXVK (src/d3d9/d3d9_main.cpp, zlib/libpng license).
+fn d3d9(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    const D3DERR_INVALIDCALL: u64 = 0x8876_086C;
+    Some((|| -> Result<u64, i64> { match name {
+        "Direct3DCreate9" => {
+            let obj = alloc_com_object(p, ComObjectKind::DxgiFactory)?;
+            Ok(obj)
+        }
+        "Direct3DCreate9Ex" => {
+            let pp_d3d9 = a[1];
+            if pp_d3d9 == 0 {
+                return Ok(D3DERR_INVALIDCALL);
+            }
+            put64(p, pp_d3d9, 0)?;
+            let obj = alloc_com_object(p, ComObjectKind::DxgiFactory)?;
+            put64(p, pp_d3d9, obj)?;
+            Ok(0)
+        }
+        "D3DPERF_BeginEvent" | "D3DPERF_EndEvent" | "D3DPERF_QueryRepeatFrame"
+        | "D3DPERF_GetStatus" | "DebugSetLevel" | "Direct3D9EnableMaximizedWindowedModeShim" => Ok(0),
+        "D3DPERF_SetMarker" | "D3DPERF_SetRegion" | "D3DPERF_SetOptions"
+        | "DebugSetMute" | "Direct3D9ForceHybridEnumeration" => Ok(0),
+        _ => return Err(i64::MIN),
+    } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
+}
+// end exports
 
 // exports:dxgi
 fn dxgi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
