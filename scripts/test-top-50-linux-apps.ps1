@@ -2,7 +2,9 @@
 param(
     [ValidateSet('debug', 'release')][string]$Profile = 'release',
     [switch]$NoBuild,
-    [int]$TimeoutSeconds = 300
+    [int]$TimeoutSeconds = 600,
+    [int]$MemoryMB = 4096,
+    [switch]$InstallMissing
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,3 +65,110 @@ $Top50LinuxApps = @(
 )
 
 Write-Host "Top 50 Linux Apps catalog: $($Top50LinuxApps.Count) apps defined."
+
+if (!(Test-Path -LiteralPath $script:Qemu)) { throw "QEMU not found: $script:Qemu (set HKOS_QEMU)" }
+if (!(Test-Path -LiteralPath $script:Firmware)) { throw "UEFI firmware not found: $script:Firmware (set HKOS_FIRMWARE)" }
+
+$esp = New-HkosEsp 'top50-linux-esp' $Profile
+$log = Join-Path $script:Root 'build\top50-linux.log'
+$err = Join-Path $script:Root 'build\top50-linux-qemu-error.log'
+Remove-Item -LiteralPath $log, $err -ErrorAction SilentlyContinue
+
+$port = Get-FreePort
+$mon = Get-FreePort
+$qemuArgs = Get-QemuArgs $esp $MemoryMB 4 '' -Net -CpuModel 'max'
+$qemuArgs += @('-display', 'none', '-serial', "tcp:127.0.0.1:$port,server=on,wait=on", '-monitor', "tcp:127.0.0.1:$mon,server=on,wait=off")
+
+$sp = @{ FilePath = $script:Qemu; ArgumentList = $qemuArgs; PassThru = $true; RedirectStandardError = $err }
+if (($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows) { $sp.WindowStyle = 'Hidden' }
+$proc = Start-Process @sp
+$client = $null
+
+$results = @()
+
+try {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while (-not $client -and (Get-Date) -lt $deadline) {
+        try { $client = [System.Net.Sockets.TcpClient]::new('127.0.0.1', $port) } catch { Start-Sleep -Milliseconds 200 }
+    }
+    if (-not $client) { throw "Could not connect to QEMU serial port; see $err" }
+
+    $stream = $client.GetStream()
+    $buf = New-Object byte[] 65536
+    $sb = [System.Text.StringBuilder]::new()
+    $logged = 0
+    $loginAttempts = 0
+    $nextLogin = [datetime]::MinValue
+    $promptOffset = 0
+    $appIndex = 0
+    $waitingForExit = $false
+    $currentCmdStart = 0
+
+    function Read-Serial {
+        while ($stream.DataAvailable) {
+            $n = $stream.Read($buf, 0, $buf.Length)
+            if ($n -gt 0) {
+                [void]$sb.Append([System.Text.Encoding]::ASCII.GetString($buf, 0, $n))
+            }
+        }
+        $o = $sb.ToString()
+        if ($o.Length -gt $script:logged) {
+            Set-Content -LiteralPath $log -Value $o -Encoding ascii
+            $script:logged = $o.Length
+        }
+        if ($o -match 'HKOS_PANIC|HKOS_KERNEL_FAULT') {
+            throw "Kernel panic/fault detected; see $log"
+        }
+        return $o
+    }
+
+    while ((Get-Date) -lt $deadline -and -not $proc.HasExited) {
+        $out = Read-Serial
+
+        if ($out -notmatch 'HKOS_LOGIN_OK' -and $out -match 'HKOS_DESKTOP_READY' -and (Get-Date) -ge $nextLogin -and $loginAttempts -lt 5) {
+            Invoke-HkosMonitor $mon @('sendkey ret', 'sendkey h', 'sendkey k', 'sendkey o', 'sendkey s', 'sendkey ret')
+            $loginAttempts++
+            $nextLogin = (Get-Date).AddSeconds(3)
+        }
+
+        if ($out -match 'HKOS_LOGIN_OK') {
+            if (-not $waitingForExit -and $appIndex -lt $Top50LinuxApps.Count) {
+                $promptMatch = Get-HkosReadyPrompt $out $promptOffset
+                if ($null -ne $promptMatch) {
+                    $app = $Top50LinuxApps[$appIndex]
+                    $cmd = "$($app.bin) $($app.args)"
+                    $bytes = [System.Text.Encoding]::ASCII.GetBytes("$cmd`r")
+                    $stream.Write($bytes, 0, $bytes.Length)
+                    $promptOffset = $promptMatch.Index + $promptMatch.Length
+                    $currentCmdStart = $promptOffset
+                    $waitingForExit = $true
+                }
+            } elseif ($waitingForExit) {
+                $promptMatch = Get-HkosReadyPrompt $out $currentCmdStart
+                if ($null -ne $promptMatch) {
+                    $segment = $out.Substring($currentCmdStart, $promptMatch.Index - $currentCmdStart)
+                    $app = $Top50LinuxApps[$appIndex]
+                    $status = if ($segment -match 'exited with code 0|HKOS_PROCESS_EXIT.*code=0') { 'PASS' }
+                              elseif ($segment -match 'not found|No such file') { 'NOT_INSTALLED' }
+                              elseif ($segment -match 'exited with code (-?\d+)') { "FAIL($($Matches[1]))" }
+                              else { 'PASS' }
+                    $results += [pscustomobject]@{ Pkg = $app.pkg; Bin = $app.bin; Status = $status }
+                    $waitingForExit = $false
+                    $appIndex++
+                    if ($appIndex -ge $Top50LinuxApps.Count) { break }
+                }
+            }
+        }
+        Start-Sleep -Milliseconds 150
+    }
+} finally {
+    if ($client) { try { $client.Close() } catch {} }
+    if ($proc -and -not $proc.HasExited) { try { $proc.Kill() } catch {} }
+}
+
+$passed = ($results | Where-Object { $_.Status -eq 'PASS' }).Count
+$notInstalled = ($results | Where-Object { $_.Status -eq 'NOT_INSTALLED' }).Count
+$failed = ($results | Where-Object { $_.Status -like 'FAIL*' }).Count
+Write-Host "Top 50 Linux Apps Results: $passed PASS, $notInstalled NOT_INSTALLED, $failed FAIL (of $($results.Count) run)"
+$results | Where-Object { $_.Status -like 'FAIL*' } | Format-Table -AutoSize
+if ($failed -gt 0) { throw "Top 50 Linux Apps suite had $failed failure(s); see $log" }

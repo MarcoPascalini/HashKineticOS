@@ -89,8 +89,11 @@ impl AddressSpace {
         let end = super::align_up(start.checked_add(len).ok_or(crate::syscall::EINVAL)?, PAGE);
         if self.overlaps(start, end) { return Err(crate::syscall::EEXIST); }
         let pages = (end - start) / PAGE;
-        if self.reserved.saturating_add(pages) > self.quota_pages { return Err(crate::syscall::ENOMEM); }
-        self.vmas.insert(start, Vma { start, end, prot, file, shared: 0 }); self.reserved += pages;
+        if prot != 0 {
+            if self.reserved.saturating_add(pages) > self.quota_pages { return Err(crate::syscall::ENOMEM); }
+            self.reserved += pages;
+        }
+        self.vmas.insert(start, Vma { start, end, prot, file, shared: 0 });
         crate::mm::pressure::update(); Ok(())
     }
     pub fn add_vma(&mut self, start: u64, len: u64, prot: u8) -> Result<(), i64> { self.add(start, len, prot, None) }
@@ -416,7 +419,8 @@ fn prune_empty_user_tables(root: u64, start: u64, end: u64) -> Vec<u64> {
             let v = self.vmas.remove(&k).unwrap();
             if v.start < start { self.vmas.insert(v.start, Vma { start: v.start, end: start, ..v }); }
             if v.end > end { self.vmas.insert(end, Vma { start: end, end: v.end, file: v.file.map(|f| FileMap { id: f.id, offset: f.offset + end - v.start }), ..v }); }
-            let (a, b) = (v.start.max(start), v.end.min(end)); self.reserved = self.reserved.saturating_sub((b - a) / PAGE);
+            let (a, b) = (v.start.max(start), v.end.min(end));
+            if v.prot != 0 { self.reserved = self.reserved.saturating_sub((b - a) / PAGE); }
             let mut va = a;
             while va < b {
                 crate::mm::swap::discard(self.root, va);

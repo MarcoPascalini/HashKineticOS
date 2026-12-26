@@ -61,7 +61,13 @@ pub fn handle(f: &mut TrapFrame) {
                 if let Some(p) = crate::process::current() {
                     let mut insn = [0u8; 8];
                     let _ = p.space.lock().copy_in(f.rip, &mut insn);
-                    crate::kprintln!("HKOS_USER_FAULT pid={} name={} {} rip={:#x} err={:#x} insn={:02x?} rax={:#x} rdi={:#x} rsi={:#x}", p.pid, p.name, name(v), f.rip, f.error, insn, f.rax, f.rdi, f.rsi);
+                    let mut rsi_buf = [0u8; 64];
+                    let rsi_str = if f.rsi >= 0x1000 && p.space.lock().copy_in(f.rsi, &mut rsi_buf) {
+                        let len = rsi_buf.iter().position(|&b| b == 0).unwrap_or(rsi_buf.len());
+                        core::str::from_utf8(&rsi_buf[..len]).ok().filter(|s| s.bytes().all(|b| b.is_ascii_graphic() || b == b' ')).unwrap_or("")
+                    } else { "" };
+                    crate::kprintln!("HKOS_USER_FAULT pid={} name={} {} rip={:#x} err={:#x} insn={:02x?} rax={:#x} rdi={:#x} rsi={:#x} ({:?}) rdx={:#x} rsp={:#x}", p.pid, p.name, name(v), f.rip, f.error, insn, f.rax, f.rdi, f.rsi, rsi_str, f.rdx, f.rsp);
+                    if v == 6 { crate::linux::dump_recent_syscalls(p.pid); }
                 }
                 drop_and_exit(-(v as i64) - 100);
             }

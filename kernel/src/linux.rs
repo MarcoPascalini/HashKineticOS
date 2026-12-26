@@ -1517,10 +1517,28 @@ fn translate_x32_syscall(raw: u64) -> Option<u64> {
     })
 }
 
+static RECENT_SYSCALLS: crate::sync::Mutex<[(u64, u64, i64); 16]> = crate::sync::Mutex::new([(0, 0, 0); 16]);
+static RECENT_IDX: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+pub fn dump_recent_syscalls(pid: u64) {
+    let buf = RECENT_SYSCALLS.lock();
+    let idx = RECENT_IDX.load(core::sync::atomic::Ordering::Relaxed);
+    for i in 0..16 {
+        let (p, nr, ret) = buf[(idx + i) % 16];
+        if p == pid { crate::kprintln!("  recent_syscall nr={} ret={}", nr, ret); }
+    }
+}
+
 pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
+    let nr = f.rax;
     let compat = process::current().is_some_and(|p| p.linux.lock().as_ref().is_some_and(|s| s.compat32));
-    if compat { return dispatch32(f); }
-    dispatch64(f)
+    let res = if compat { dispatch32(f) } else { dispatch64(f) };
+    if let Some(p) = process::current() {
+        let ret = match &res { Ok(v) => *v as i64, Err(e) => *e };
+        let idx = RECENT_IDX.fetch_add(1, core::sync::atomic::Ordering::Relaxed) % 16;
+        RECENT_SYSCALLS.lock()[idx] = (p.pid, nr, ret);
+    }
+    res
 }
 fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
     let (raw_n, a0, a1, a2, a3, a4, a5) = (f.rax, f.rdi, f.rsi, f.rdx, f.r10, f.r8, f.r9);
