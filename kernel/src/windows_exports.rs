@@ -549,6 +549,7 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("kernel32", "NtQueryVirtualMemory"),
     ("kernel32", "NtReadFile"),
     ("kernel32", "NtSetInformationFile"),
+    ("kernel32", "NtSetInformationProcess"),
     ("kernel32", "NtSetInformationThread"),
     ("kernel32", "NtTerminateProcess"),
     ("kernel32", "NtUnlockVirtualMemory"),

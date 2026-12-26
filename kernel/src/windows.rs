@@ -8185,6 +8185,27 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(STATUS_SUCCESS as u64)
         }
         // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/ps/query.c, GPL-2.0-or-later)
+        "NtSetInformationProcess" => {
+            if a[0] != u64::MAX && a[0] != p.pid {
+                return Ok(STATUS_INVALID_HANDLE as u64);
+            }
+            let info_class = a[1] as u32;
+            let buf = a[2];
+            let len = a[3] as usize;
+            if buf == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            match info_class {
+                12 | 18 | 29 | 34 => {
+                    if len < 4 { return Ok(0xC000_0004u32 as u64); }
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                21 => {
+                    if len < 8 { return Ok(0xC000_0004u32 as u64); }
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                _ => Ok(0xC000_0003u32 as u64),
+            }
+        }
+        // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/ps/query.c, GPL-2.0-or-later)
         "NtQueryInformationThread" => {
             if a[0] != u64::MAX && a[0] != crate::sched::current_tid() {
                 return Ok(STATUS_INVALID_HANDLE as u64);
