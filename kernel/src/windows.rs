@@ -9289,6 +9289,15 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if user_ptr != 0 { copy_out(p, user_ptr, &ticks.to_le_bytes())?; }
             ok_clear(p, 1)
         }
+        "CallNamedPipeA" | "CallNamedPipeW" => {
+            // Adapted from Wine's CallNamedPipeA/W (dlls/kernelbase/file.c, LGPL-2.1-or-later).
+            let bytes_read_ptr = arg(p, f, 5)?;
+            if a[0] == 0 || bytes_read_ptr == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let pname = cstr(p, a[0], name.ends_with('W'))?;
+            if pname.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            put32(p, bytes_read_ptr, 0)?;
+            fail(p, ERROR_FILE_NOT_FOUND, 0)
+        }
         "CreateMailslotA" | "CreateMailslotW" => {
             // Adapted from Wine's CreateMailslotA/W (dlls/kernelbase/file.c, LGPL-2.1-or-later).
             if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, u64::MAX); }

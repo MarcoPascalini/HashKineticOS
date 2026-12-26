@@ -157,6 +157,8 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("kernel32", "Beep"),
     ("kernel32", "CLSIDFromProgID"),
     ("kernel32", "CLSIDFromString"),
+    ("kernel32", "CallNamedPipeA"),
+    ("kernel32", "CallNamedPipeW"),
     ("kernel32", "CancelIo"),
     ("kernel32", "CancelIoEx"),
     ("kernel32", "CancelWaitableTimer"),
