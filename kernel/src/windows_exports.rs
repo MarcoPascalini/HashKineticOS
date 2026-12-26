@@ -161,6 +161,7 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("kernel32", "CallNamedPipeW"),
     ("kernel32", "CancelIo"),
     ("kernel32", "CancelIoEx"),
+    ("kernel32", "CancelSynchronousIo"),
     ("kernel32", "CancelWaitableTimer"),
     ("kernel32", "CheckRemoteDebuggerPresent"),
     ("kernel32", "CheckTokenMembership"),

@@ -9431,6 +9431,11 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if user_ptr != 0 { copy_out(p, user_ptr, &ticks.to_le_bytes())?; }
             ok_clear(p, 1)
         }
+        "CancelSynchronousIo" => {
+            // Adapted from Wine's CancelSynchronousIo (dlls/kernelbase/file.c, LGPL-2.1-or-later).
+            if a[0] == 0 { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            fail(p, 1168, 0) // ERROR_NOT_FOUND: no pending synchronous I/O to cancel
+        }
         "CallNamedPipeA" | "CallNamedPipeW" => {
             // Adapted from Wine's CallNamedPipeA/W (dlls/kernelbase/file.c, LGPL-2.1-or-later).
             let bytes_read_ptr = arg(p, f, 5)?;
