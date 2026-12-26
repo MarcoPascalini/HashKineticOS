@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T09:07:30Z",
+  "baseline_commit": "bac5e6f",
+  "linux_abi_files": [
+    "kernel/src/syscall.rs",
+    "kernel/src/elf.rs",
+    "kernel/src/linux_compat.rs"
+  ],
+  "status": "ACTIVE_LINUX_ELF64_COMPAT",
+  "verified_evidence": "scripts/test-top-50-linux-apps.ps1 (13 PASS, 0 FAIL); Chromium 150.0.7871.100 live"
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T09:07:30Z",
+  "baseline_commit": "bac5e6f",
+  "nt_layer_files": [
+    "kernel/src/windows.rs",
+    "kernel/src/windows32.rs",
+    "kernel/src/windows_exports.rs"
+  ],
+  "win64_export_count": 1552,
+  "win64_dll_count": 40,
+  "win32_api_count": 335,
+  "stage1_focus": "NT object/handle lifetime, section/virtual memory, APC/SEH, Nt* syscall & Win32/NT synchronization primitives"
+}

@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T09:07:30Z",
+  "upstream_root": "K:\\MadOS\\upstream",
+  "repositories": [
+    {
+      "name": "wine",
+      "ref": "wine-10.0",
+      "commit": "b07385967506",
+      "license": "LGPL-2.1-or-later",
+      "role": "Win32/NT synchronization, IPC, locale, shlwapi, shell32, ole32, ws2_32 reference"
+    },
+    {
+      "name": "reactos",
+      "ref": "releases/0.4.14",
+      "commit": "5b02d3862ac2",
+      "license": "GPL-2.0-or-later / LGPL-2.1-or-later",
+      "role": "NT object/handle/section/SEH/RTL/Nt* syscall reference"
+    },
+    {
+      "name": "mono",
+      "ref": "mono-6.12.0.206",
+      "commit": "0cbf0e290c31",
+      "license": "MIT / LGPL-2.1",
+      "role": "PE/CLR metadata tables, P/Invoke marshaling, runtime execution reference"
+    },
+    {
+      "name": "dxvk",
+      "ref": "master",
+      "commit": "104cf5c72298",
+      "license": "zlib/libpng",
+      "role": "D3D9/D3D11/DXGI/DXBC-to-Vulkan ICD reference"
+    },
+    {
+      "name": "windows-rs",
+      "ref": "master",
+      "commit": "cdb96e7fe28e",
+      "license": "MIT OR Apache-2.0",
+      "role": "Win32/COM/DXGI/D3D ABI struct & metadata reference"
+    }
+  ]
+}

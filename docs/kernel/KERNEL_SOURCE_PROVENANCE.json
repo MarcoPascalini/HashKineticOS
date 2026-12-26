@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T09:07:30Z",
+  "baseline_commit": "bac5e6f",
+  "provenance_entries": [
+    {
+      "upstream": "wine",
+      "ref": "wine-10.0",
+      "license": "LGPL-2.1-or-later",
+      "target_files": ["kernel/src/windows.rs", "kernel/src/windows_exports.rs"],
+      "ported_items": [
+        "TzSpecificLocalTimeToSystemTime (dlls/kernelbase/locale.c)",
+        "OpenWaitableTimerA / OpenWaitableTimerW / SetWaitableTimerEx (dlls/kernelbase/sync.c)",
+        "PathAddBackslashA / PathAddBackslashW / PathRemoveBackslashA / PathRemoveBackslashW (dlls/shlwapi/path.c)",
+        "IsEqualGUID (dlls/ole32/compobj.c)",
+        "SHGetSpecialFolderPathA / SHGetSpecialFolderPathW (dlls/shell32/shellpath.c)"
+      ]
+    },
+    {
+      "upstream": "reactos",
+      "ref": "releases/0.4.14",
+      "license": "GPL-2.0-or-later / LGPL-2.1-or-later",
+      "target_files": ["kernel/src/windows.rs", "kernel/src/windows_exports.rs"],
+      "ported_items": [
+        "RtlVerifyVersionInfo (sdk/lib/rtl/version.c)",
+        "RtlGetNtVersionNumbers (sdk/lib/rtl/version.c)",
+        "RtlNtStatusToDosError / RtlNtStatusToDosErrorNoTeb (sdk/lib/rtl/error.c)"
+      ]
+    },
+    {
+      "upstream": "mono",
+      "ref": "mono-6.12.0.206",
+      "license": "MIT / LGPL-2.1",
+      "target_files": ["kernel/src/pure/clr_runtime.rs", "kernel/src/clr_pe.rs"],
+      "ported_items": [
+        "PInvokeFlags (mono/metadata/tabledefs.h)",
+        "ModuleRef (0x1A) / ImplMap (0x1C) (mono/metadata/loader.c)",
+        "InterfaceImpl (0x09) / MethodImpl (0x19) (mono/metadata/class-init.c)"
+      ]
+    },
+    {
+      "upstream": "dxvk",
+      "ref": "master",
+      "license": "zlib/libpng",
+      "target_files": ["kernel/src/windows.rs", "kernel/src/windows_exports.rs"],
+      "ported_items": [
+        "d3d9 entry points: Direct3DCreate9, Direct3DCreate9Ex, D3DPERF_*, DebugSetLevel, DebugSetMute, Direct3D9EnableMaximizedWindowedModeShim, Direct3D9ForceHybridEnumeration (src/d3d9/d3d9_main.cpp)"
+      ]
+    }
+  ]
+}
