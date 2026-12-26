@@ -6826,6 +6826,56 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             b[0..4].copy_from_slice(&(size as u32).to_le_bytes()); b[4..8].copy_from_slice(&10u32.to_le_bytes()); b[12..16].copy_from_slice(&19045u32.to_le_bytes()); b[16..20].copy_from_slice(&2u32.to_le_bytes());
             copy_out(p, a[0], &b)?; Ok(0)
         }
+        // Ported/adapted from ReactOS 0.4.14 (sdk/lib/rtl/version.c, ntdll, GPL-2.0-or-later / LGPL-2.1-or-later)
+        "RtlGetNtVersionNumbers" => {
+            if a[0] != 0 { put32(p, a[0], 10)?; }
+            if a[1] != 0 { put32(p, a[1], 0)?; }
+            if a[2] != 0 { put32(p, a[2], 0xF000_0000 | 19045)?; }
+            Ok(0)
+        }
+        // Ported/adapted from ReactOS 0.4.14 (sdk/lib/rtl/error.c, LGPL-2.1-or-later)
+        // Copyright 2000 Alexandre Julliard, 2002 Andriy Palamarchuk, 2010 Andre Hentschel
+        "RtlNtStatusToDosError" | "RtlNtStatusToDosErrorNoTeb" => {
+            let mut status = a[0] as u32;
+            if status == 0 || (status & 0x2000_0000) != 0 {
+                return Ok(status as u64);
+            }
+            if (status & 0xF000_0000) == 0xD000_0000 {
+                status &= !0x1000_0000;
+            }
+            let hi = (status >> 16) as u16;
+            if hi == 0xC001 || hi == 0x8007 {
+                return Ok((status & 0xFFFF) as u64);
+            }
+            let err: u32 = match status {
+                0x0000_0102 => 258,  // STATUS_TIMEOUT -> WAIT_TIMEOUT
+                0x0000_0103 => 997,  // STATUS_PENDING -> ERROR_IO_PENDING
+                0x8000_0005 => 234,  // STATUS_BUFFER_OVERFLOW -> ERROR_MORE_DATA
+                0x8000_0006 => 18,   // STATUS_NO_MORE_FILES -> ERROR_NO_MORE_FILES
+                0xC000_0001 => 31,   // STATUS_UNSUCCESSFUL -> ERROR_GEN_FAILURE
+                0xC000_0002 => 1,    // STATUS_NOT_IMPLEMENTED -> ERROR_INVALID_FUNCTION
+                0xC000_0005 => 998,  // STATUS_ACCESS_VIOLATION -> ERROR_NOACCESS
+                0xC000_0008 => 6,    // STATUS_INVALID_HANDLE -> ERROR_INVALID_HANDLE
+                0xC000_000D => 87,   // STATUS_INVALID_PARAMETER -> ERROR_INVALID_PARAMETER
+                0xC000_000E => 2,    // STATUS_NO_SUCH_DEVICE -> ERROR_FILE_NOT_FOUND
+                0xC000_000F => 2,    // STATUS_NO_SUCH_FILE -> ERROR_FILE_NOT_FOUND
+                0xC000_0010 => 1,    // STATUS_INVALID_DEVICE_REQUEST -> ERROR_INVALID_FUNCTION
+                0xC000_0011 => 38,   // STATUS_END_OF_FILE -> ERROR_HANDLE_EOF
+                0xC000_0017 => 8,    // STATUS_NO_MEMORY -> ERROR_NOT_ENOUGH_MEMORY
+                0xC000_0022 => 5,    // STATUS_ACCESS_DENIED -> ERROR_ACCESS_DENIED
+                0xC000_0023 => 122,  // STATUS_BUFFER_TOO_SMALL -> ERROR_INSUFFICIENT_BUFFER
+                0xC000_0034 => 2,    // STATUS_OBJECT_NAME_NOT_FOUND -> ERROR_FILE_NOT_FOUND
+                0xC000_0035 => 183,  // STATUS_OBJECT_NAME_COLLISION -> ERROR_ALREADY_EXISTS
+                0xC000_003A => 3,    // STATUS_OBJECT_PATH_NOT_FOUND -> ERROR_PATH_NOT_FOUND
+                0xC000_0043 => 32,   // STATUS_SHARING_VIOLATION -> ERROR_SHARING_VIOLATION
+                0xC000_0059 => 1150, // STATUS_REVISION_MISMATCH -> ERROR_OLD_WIN_VERSION
+                0xC000_009A => 1450, // STATUS_INSUFFICIENT_RESOURCES -> ERROR_NO_SYSTEM_RESOURCES
+                0xC000_00BA => 5,    // STATUS_FILE_IS_A_DIRECTORY -> ERROR_ACCESS_DENIED
+                0xC000_00BB => 50,   // STATUS_NOT_SUPPORTED -> ERROR_NOT_SUPPORTED
+                _ => 317,            // ERROR_MR_MID_NOT_FOUND
+            };
+            Ok(err as u64)
+        }
         "IsWow64Process" => {
             if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             if a[0] != u64::MAX && a[0] != p.pid { return fail(p, ERROR_INVALID_HANDLE, 0); }
