@@ -9205,7 +9205,14 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if user_ptr != 0 { copy_out(p, user_ptr, &ticks.to_le_bytes())?; }
             ok_clear(p, 1)
         }
-        "OpenEventW" | "OpenEventA" => fail(p, ERROR_FILE_NOT_FOUND, 0),
+        "OpenEventW" | "OpenEventA" | "OpenMutexA" | "OpenMutexW" | "OpenSemaphoreA" | "OpenSemaphoreW" => {
+            // Adapted from Wine's OpenEventW/OpenMutexW/OpenSemaphoreW (dlls/kernelbase/sync.c, LGPL-2.1-or-later).
+            if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let oname = cstr(p, a[2], name.ends_with('W'))?;
+            if oname.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let found = with(p, |s| s.named_events.get(&oname).copied());
+            match found { Some(h) => ok_clear(p, h), None => fail(p, ERROR_FILE_NOT_FOUND, 0) }
+        }
         "CreateFileMappingW" | "CreateFileMappingA" => {
             let requested = ((a[3] as u32 as u64)<<32) | arg(p,f,4)? as u32 as u64;
             let protect = a[2] as u32;
