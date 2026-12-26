@@ -13,16 +13,16 @@ use alloc::vec::Vec;
 
 #[cfg(feature = "kernel_crate")]
 use crate::pure::clr_runtime::{
-    CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DeclSecurityInfo, DesktopOp,
-    ExportedTypeInfo, GenericParamInfo, IntrinsicMethod, ManifestResourceInfo, MethodSpecInfo,
-    PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
+    AssemblyFileInfo, AssemblyRefInfo, CilAssembly, CilMethod, CilValue, CustomAttributeInfo,
+    DeclSecurityInfo, DesktopOp, ExportedTypeInfo, GenericParamInfo, IntrinsicMethod,
+    ManifestResourceInfo, MethodSpecInfo, PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[cfg(not(feature = "kernel_crate"))]
 use super::clr_runtime::{
-    CilAssembly, CilMethod, CilValue, CustomAttributeInfo, DeclSecurityInfo, DesktopOp,
-    ExportedTypeInfo, GenericParamInfo, IntrinsicMethod, ManifestResourceInfo, MethodSpecInfo,
-    PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
+    AssemblyFileInfo, AssemblyRefInfo, CilAssembly, CilMethod, CilValue, CustomAttributeInfo,
+    DeclSecurityInfo, DesktopOp, ExportedTypeInfo, GenericParamInfo, IntrinsicMethod,
+    ManifestResourceInfo, MethodSpecInfo, PInvokeFlags, PInvokeInfo, ParsedMethodHeader, RuntimeOp,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -369,6 +369,8 @@ where
     let mut method_impl_off = None;
     let mut module_ref_off = None;
     let mut type_spec_off = None;
+    let mut assembly_ref_off = None;
+    let mut file_off = None;
     let mut exported_type_off = None;
     let mut manifest_resource_off = None;
     let mut nested_class_off = None;
@@ -462,7 +464,14 @@ where
                 4 + idx_sz(0x04)
             }
             0x20 => 16 + blob_sz + str_sz * 2,
-            0x23 => 12 + blob_sz * 2 + str_sz * 2,
+            0x23 => {
+                assembly_ref_off = Some(tcur);
+                12 + blob_sz * 2 + str_sz * 2
+            }
+            0x26 => {
+                file_off = Some(tcur);
+                4 + str_sz + blob_sz
+            }
             0x27 => {
                 exported_type_off = Some(tcur);
                 8 + str_sz * 2 + coded_sz(&[0x26, 0x23, 0x27], 2)
@@ -1306,6 +1315,51 @@ where
                 asm.nested_classes
                     .insert(0x0200_0000 | nested_row, 0x0200_0000 | enclosing_row);
             }
+        }
+    }
+
+    // AssemblyRef (0x23) + File (0x26) — referenced assemblies and module files (Mono metadata/assembly.c).
+    if let Some(mut off) = assembly_ref_off {
+        for row in 1..=rows[0x23] {
+            let major_version = u16_le(s_tables, off).ok_or(ClrPeError::InvalidMetadata)?;
+            let minor_version = u16_le(s_tables, off + 2).ok_or(ClrPeError::InvalidMetadata)?;
+            let build_number = u16_le(s_tables, off + 4).ok_or(ClrPeError::InvalidMetadata)?;
+            let revision_number = u16_le(s_tables, off + 6).ok_or(ClrPeError::InvalidMetadata)?;
+            let flags = u32_le(s_tables, off + 8).ok_or(ClrPeError::InvalidMetadata)?;
+            off += 12;
+            let _pubkey_idx = read_idx(s_tables, &mut off, blob_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let name_i = read_idx(s_tables, &mut off, str_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let culture_i = read_idx(s_tables, &mut off, str_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let _hash_idx = read_idx(s_tables, &mut off, blob_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            asm.assembly_refs.insert(
+                0x2300_0000 | row,
+                AssemblyRefInfo {
+                    major_version,
+                    minor_version,
+                    build_number,
+                    revision_number,
+                    flags,
+                    name: read_cstr(s_strings, name_i),
+                    culture: read_cstr(s_strings, culture_i),
+                },
+            );
+        }
+    }
+    if let Some(mut off) = file_off {
+        for row in 1..=rows[0x26] {
+            let flags = u32_le(s_tables, off).ok_or(ClrPeError::InvalidMetadata)?;
+            off += 4;
+            let name_i = read_idx(s_tables, &mut off, str_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let hash_idx = read_idx(s_tables, &mut off, blob_sz).ok_or(ClrPeError::InvalidMetadata)?;
+            let hash_value = read_blob(s_blob, hash_idx).map(|b| b.to_vec()).unwrap_or_default();
+            asm.files.insert(
+                0x2600_0000 | row,
+                AssemblyFileInfo {
+                    flags,
+                    name: read_cstr(s_strings, name_i),
+                    hash_value,
+                },
+            );
         }
     }
 

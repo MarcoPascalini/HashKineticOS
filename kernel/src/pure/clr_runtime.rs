@@ -725,6 +725,26 @@ pub struct PInvokeInfo {
     pub module_name: String,
 }
 
+/// `AssemblyRef` (0x23) descriptor ported from Mono `mono/metadata/assembly.c`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssemblyRefInfo {
+    pub major_version: u16,
+    pub minor_version: u16,
+    pub build_number: u16,
+    pub revision_number: u16,
+    pub flags: u32,
+    pub name: String,
+    pub culture: String,
+}
+
+/// `File` (0x26) descriptor ported from Mono `mono/metadata/metadata.c`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssemblyFileInfo {
+    pub flags: u32,
+    pub name: String,
+    pub hash_value: Vec<u8>,
+}
+
 /// `ExportedType` (0x27) descriptor ported from Mono `mono/metadata/metadata.c`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExportedTypeInfo {
@@ -815,6 +835,10 @@ pub struct CilAssembly {
     pub exported_types: BTreeMap<u32, ExportedTypeInfo>,
     /// `NestedClass` (0x29): Nested TypeDef token -> Enclosing TypeDef token.
     pub nested_classes: BTreeMap<u32, u32>,
+    /// `AssemblyRef` (0x23): AssemblyRef token (`0x2300_0000 | row`) -> referenced assembly.
+    pub assembly_refs: BTreeMap<u32, AssemblyRefInfo>,
+    /// `File` (0x26): File token (`0x2600_0000 | row`) -> module/resource file.
+    pub files: BTreeMap<u32, AssemblyFileInfo>,
 }
 
 impl CilAssembly {
