@@ -51,6 +51,7 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("d3d11", "D3D11CoreCreateDevice"),
     ("d3d11", "D3D11CreateDevice"),
     ("d3d11", "D3D11CreateDeviceAndSwapChain"),
+    ("d3d11", "D3D11On12CreateDevice"),
     ("dbghelp", "MiniDumpWriteDump"),
     ("dbghelp", "SymCleanup"),
     ("dbghelp", "SymFromAddr"),
