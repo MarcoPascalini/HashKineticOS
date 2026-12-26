@@ -8950,7 +8950,18 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 Err(e) => fail(p, e, 0),
             }
         }
-        "SetWaitableTimer" => {
+        "OpenWaitableTimerA" | "OpenWaitableTimerW" => {
+            // Adapted from Wine's OpenWaitableTimerW (dlls/kernelbase/sync.c, LGPL-2.1-or-later).
+            if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let tname = cstr(p, a[2], w)?;
+            if tname.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let found = with(p, |s| s.named_events.get(&tname).copied().filter(|&h| s.waitable_timers.contains_key(&h)));
+            match found {
+                Some(h) => ok_clear(p, h),
+                None => fail(p, ERROR_FILE_NOT_FOUND, 0),
+            }
+        }
+        "SetWaitableTimer" | "SetWaitableTimerEx" => {
             if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let period = a[2] as i32;
             if period < 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
