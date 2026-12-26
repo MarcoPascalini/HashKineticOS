@@ -6877,6 +6877,58 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             };
             Ok(err as u64)
         }
+        // Ported/adapted from ReactOS 0.4.14 (sdk/lib/rtl/unicode.c, GPL-2.0-or-later / LGPL-2.1-or-later)
+        "RtlInitUnicodeString" => {
+            if a[0] == 0 { return Ok(0); }
+            let src = a[1];
+            if src != 0 {
+                let s = read_wstr(p, src)?;
+                let max_bytes = 0xFFFCusize;
+                let byte_len = (s.len().saturating_mul(2)).min(max_bytes) as u16;
+                put16(p, a[0], byte_len)?;
+                put16(p, a[0] + 2, byte_len.saturating_add(2))?;
+                put64(p, a[0] + 8, src)?;
+            } else {
+                put16(p, a[0], 0)?;
+                put16(p, a[0] + 2, 0)?;
+                put64(p, a[0] + 8, 0)?;
+            }
+            Ok(0)
+        }
+        "RtlCompareUnicodeString" | "RtlEqualUnicodeString" => {
+            if a[0] == 0 || a[1] == 0 {
+                return Ok(if name == "RtlEqualUnicodeString" { (a[0] == a[1]) as u64 } else { 0 });
+            }
+            let len1 = get16(p, a[0])? as usize;
+            let buf1 = get64(p, a[0] + 8)?;
+            let len2 = get16(p, a[1])? as usize;
+            let buf2 = get64(p, a[1] + 8)?;
+            let n = (len1.min(len2)) / 2;
+            let b1 = if n > 0 && buf1 != 0 { copy_in(p, buf1, (n * 2) as u64)? } else { Vec::new() };
+            let b2 = if n > 0 && buf2 != 0 { copy_in(p, buf2, (n * 2) as u64)? } else { Vec::new() };
+            let ci = (a[2] & 0xFF) != 0;
+            let mut cmp: i32 = 0;
+            for i in 0..n {
+                let mut c1 = u16::from_le_bytes([b1[i * 2], b1[i * 2 + 1]]);
+                let mut c2 = u16::from_le_bytes([b2[i * 2], b2[i * 2 + 1]]);
+                if ci {
+                    if (b'a' as u16..=b'z' as u16).contains(&c1) { c1 -= 32; }
+                    if (b'a' as u16..=b'z' as u16).contains(&c2) { c2 -= 32; }
+                }
+                if c1 != c2 {
+                    cmp = (c1 as i32) - (c2 as i32);
+                    break;
+                }
+            }
+            if cmp == 0 {
+                cmp = (len1 as i32) - (len2 as i32);
+            }
+            if name == "RtlEqualUnicodeString" {
+                Ok((cmp == 0) as u64)
+            } else {
+                Ok((cmp as i64) as u64)
+            }
+        }
         "IsWow64Process" => {
             if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             if a[0] != u64::MAX && a[0] != p.pid { return fail(p, ERROR_INVALID_HANDLE, 0); }
@@ -9981,6 +10033,58 @@ fn opengl32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Op
                 }
             });
             Ok(err as u64)
+        }
+        // Ported/adapted from ReactOS 0.4.14 (sdk/lib/rtl/unicode.c, GPL-2.0-or-later / LGPL-2.1-or-later)
+        "RtlInitUnicodeString" => {
+            if a[0] == 0 { return Ok(0); }
+            let src = a[1];
+            if src != 0 {
+                let s = read_wstr(p, src)?;
+                let max_bytes = 0xFFFCusize;
+                let byte_len = (s.len().saturating_mul(2)).min(max_bytes) as u16;
+                put16(p, a[0], byte_len)?;
+                put16(p, a[0] + 2, byte_len.saturating_add(2))?;
+                put64(p, a[0] + 8, src)?;
+            } else {
+                put16(p, a[0], 0)?;
+                put16(p, a[0] + 2, 0)?;
+                put64(p, a[0] + 8, 0)?;
+            }
+            Ok(0)
+        }
+        "RtlCompareUnicodeString" | "RtlEqualUnicodeString" => {
+            if a[0] == 0 || a[1] == 0 {
+                return Ok(if name == "RtlEqualUnicodeString" { (a[0] == a[1]) as u64 } else { 0 });
+            }
+            let len1 = get16(p, a[0])? as usize;
+            let buf1 = get64(p, a[0] + 8)?;
+            let len2 = get16(p, a[1])? as usize;
+            let buf2 = get64(p, a[1] + 8)?;
+            let n = (len1.min(len2)) / 2;
+            let b1 = if n > 0 && buf1 != 0 { copy_in(p, buf1, (n * 2) as u64)? } else { Vec::new() };
+            let b2 = if n > 0 && buf2 != 0 { copy_in(p, buf2, (n * 2) as u64)? } else { Vec::new() };
+            let ci = (a[2] & 0xFF) != 0;
+            let mut cmp: i32 = 0;
+            for i in 0..n {
+                let mut c1 = u16::from_le_bytes([b1[i * 2], b1[i * 2 + 1]]);
+                let mut c2 = u16::from_le_bytes([b2[i * 2], b2[i * 2 + 1]]);
+                if ci {
+                    if (b'a' as u16..=b'z' as u16).contains(&c1) { c1 -= 32; }
+                    if (b'a' as u16..=b'z' as u16).contains(&c2) { c2 -= 32; }
+                }
+                if c1 != c2 {
+                    cmp = (c1 as i32) - (c2 as i32);
+                    break;
+                }
+            }
+            if cmp == 0 {
+                cmp = (len1 as i32) - (len2 as i32);
+            }
+            if name == "RtlEqualUnicodeString" {
+                Ok((cmp == 0) as u64)
+            } else {
+                Ok((cmp as i64) as u64)
+            }
         }
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
