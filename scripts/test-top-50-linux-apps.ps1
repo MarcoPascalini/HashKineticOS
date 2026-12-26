@@ -4,7 +4,8 @@ param(
     [switch]$NoBuild,
     [int]$TimeoutSeconds = 600,
     [int]$MemoryMB = 4096,
-    [switch]$InstallMissing
+    [switch]$InstallMissing,
+    [string[]]$Only = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -64,7 +65,8 @@ $Top50LinuxApps = @(
     @{ pkg = 'openoffice'; bin = '/opt/openoffice4/program/soffice.bin'; args = '--headless --version' }
 )
 
-Write-Host "Top 50 Linux Apps catalog: $($Top50LinuxApps.Count) apps defined."
+$appsToRun = if ($Only.Count -gt 0) { $Top50LinuxApps | Where-Object { $Only -contains $_.pkg } } else { $Top50LinuxApps }
+Write-Host "Top 50 Linux Apps catalog: $($Top50LinuxApps.Count) apps defined (running $($appsToRun.Count))."
 
 if (!(Test-Path -LiteralPath $script:Qemu)) { throw "QEMU not found: $script:Qemu (set HKOS_QEMU)" }
 if (!(Test-Path -LiteralPath $script:Firmware)) { throw "UEFI firmware not found: $script:Firmware (set HKOS_FIRMWARE)" }
@@ -102,6 +104,7 @@ try {
     $promptOffset = 0
     $appIndex = 0
     $waitingForExit = $false
+    $installing = $false
     $currentCmdStart = 0
 
     function Read-Serial {
@@ -132,22 +135,39 @@ try {
         }
 
         if ($out -match 'HKOS_LOGIN_OK') {
-            if (-not $waitingForExit -and $appIndex -lt $Top50LinuxApps.Count) {
+            if (-not $waitingForExit -and -not $installing -and $appIndex -lt $appsToRun.Count) {
                 $promptMatch = Get-HkosReadyPrompt $out $promptOffset
                 if ($null -ne $promptMatch) {
-                    $app = $Top50LinuxApps[$appIndex]
+                    $app = $appsToRun[$appIndex]
+                    if ($InstallMissing) {
+                        $cmd = "hk install -y $($app.pkg)"
+                        $installing = $true
+                    } else {
+                        $cmd = "$($app.bin) $($app.args)"
+                        $waitingForExit = $true
+                    }
+                    $bytes = [System.Text.Encoding]::ASCII.GetBytes("$cmd`r")
+                    $stream.Write($bytes, 0, $bytes.Length)
+                    $promptOffset = $promptMatch.Index + $promptMatch.Length
+                    $currentCmdStart = $promptOffset
+                }
+            } elseif ($installing) {
+                $promptMatch = Get-HkosReadyPrompt $out $currentCmdStart
+                if ($null -ne $promptMatch) {
+                    $app = $appsToRun[$appIndex]
                     $cmd = "$($app.bin) $($app.args)"
                     $bytes = [System.Text.Encoding]::ASCII.GetBytes("$cmd`r")
                     $stream.Write($bytes, 0, $bytes.Length)
                     $promptOffset = $promptMatch.Index + $promptMatch.Length
                     $currentCmdStart = $promptOffset
+                    $installing = $false
                     $waitingForExit = $true
                 }
             } elseif ($waitingForExit) {
                 $promptMatch = Get-HkosReadyPrompt $out $currentCmdStart
                 if ($null -ne $promptMatch) {
                     $segment = $out.Substring($currentCmdStart, $promptMatch.Index - $currentCmdStart)
-                    $app = $Top50LinuxApps[$appIndex]
+                    $app = $appsToRun[$appIndex]
                     $status = if ($segment -match 'exited with code 0|HKOS_PROCESS_EXIT.*code=0') { 'PASS' }
                               elseif ($segment -match 'not found|No such file') { 'NOT_INSTALLED' }
                               elseif ($segment -match 'exited with code (-?\d+)') { "FAIL($($Matches[1]))" }
@@ -155,7 +175,7 @@ try {
                     $results += [pscustomobject]@{ Pkg = $app.pkg; Bin = $app.bin; Status = $status }
                     $waitingForExit = $false
                     $appIndex++
-                    if ($appIndex -ge $Top50LinuxApps.Count) { break }
+                    if ($appIndex -ge $appsToRun.Count) { break }
                 }
             }
         }
