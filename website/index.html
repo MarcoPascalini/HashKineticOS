@@ -59,7 +59,7 @@
   <main id="main-content">
     <section class="hero">
       <div class="container">
-        <div class="pill">Preview 0.1.58 &bull; Apache-2.0 Open Source &bull; Built in Rust</div>
+        <div class="pill">Preview 0.1.59 &bull; Apache-2.0 Open Source &bull; Built in Rust</div>
         <h1>One Free Desktop for HKOS, Windows &amp; Linux Apps.</h1>
         <p class="hero-sub">
           HashKineticOS (HKOS) is a from-scratch x86-64 operating system written in Rust.
@@ -68,7 +68,7 @@
         </p>
 
         <div class="hero-actions">
-          <a class="btn btn-primary" href="#downloads">Download Live ISO (0.1.58)</a>
+          <a class="btn btn-primary" href="#downloads">Download Live ISO (0.1.59)</a>
           <a class="btn btn-amber" href="donate.html">Support HKOS Development</a>
           <a class="btn btn-secondary" href="features.html">What It Does for You</a>
           <a class="btn btn-outline" href="https://github.com/MarcoPascalini/HashKineticOS" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -116,7 +116,7 @@
 
         <div class="grid-3">
           <article class="glass wow-card reveal">
-            <div class="wow-number">211,668+</div>
+            <div class="wow-number">212,445+</div>
             <h3>Lines of Rust &amp; Assembly</h3>
             <p>Written across <strong>387 source files</strong>, <strong>134 pure kernel modules</strong>, and <strong>23 native user-space binaries</strong> — from scratch, not a Linux distro or Wine skin.</p>
           </article>
@@ -153,13 +153,13 @@
         </div>
 
         <div class="glass feature-card reveal" style="margin-top:1.25rem;">
-          <span class="badge">What's New in Preview 0.1.58</span>
-          <h3>1,859 Windows Exports, SATAPI `/mnt/dvd`, Top-50 Linux Runner &amp; 6/6 Daily Apps</h3>
+          <span class="badge">What's New in Preview 0.1.59</span>
+          <h3>Wine/ReactOS NT &amp; Named-Pipe APIs, 1,859 Win Exports &amp; 6/6 Daily Apps</h3>
           <ul class="price-list">
+            <li><strong>Expanded Windows NT &amp; Pipe Compatibility:</strong> Added <code>CancelSynchronousIo</code>, <code>CallNamedPipeA/W</code>, <code>GetNamedPipeInfo</code>, <code>NtQueryVolumeInformationFile</code>, <code>NtQuery/SetTimerResolution</code>, <code>NtQuery/SetInformationThread</code>, and <code>NtSetInformationProcess</code></li>
             <li><strong>1,859 Windows API Exports (1,524 Win64 + 335 Win32):</strong> Per-DLL TLS/<code>DllMain</code> dependency-order execution, PE32 <code>NX_COMPAT</code>, and deferred DLL binding</li>
             <li><strong>SATAPI Optical &amp; ISO9660 <code>/mnt/dvd</code> Auto-Mount:</strong> Streaming offline-zip <code>hk</code> <code>.deb</code> installs, <code>#!</code> shebangs, and <code>chmod +x</code></li>
-            <li><strong>Top-50 Debian 12 Linux Apps Runner:</strong> Catalog &amp; QEMU runner with <code>vmm</code> <code>PROT_NONE</code> handling, SBOM, and <code>APPLICATION_COMPATIBILITY.json</code></li>
-            <li><strong>Complete Daily-Driver Suite (6/6 Verified in QEMU UI):</strong> Photos, Paint &amp; Draw, HK Writer, Calendar (<code>.ics</code>), Online Meetings, YouTube Music + 6 offline ISO archives</li>
+            <li><strong>Top-50 Debian 12 Linux Apps Runner &amp; 6/6 Daily Apps:</strong> Photos, Paint &amp; Draw, HK Writer, Calendar (<code>.ics</code>), Online Meetings, YouTube Music + 6 offline ISO archives</li>
           </ul>
         </div>
 
@@ -183,11 +183,11 @@
         <div class="download-grid">
           <article class="glass download-card reveal">
             <div>
-              <span class="badge">Preview 0.1.58 &bull; 573 MB</span>
+              <span class="badge">Preview 0.1.59 &bull; 572 MB</span>
               <h3>Direct Live ISO Download</h3>
-              <p>Bootable UEFI &amp; Legacy BIOS ISO with Chromium, OpenOffice, VLC, Winamp, Tools &amp; Games. <a href="https://hashkinetic.com/downloads/HashKineticOS-0.1.58-live.iso.sha256">SHA-256</a></p>
+              <p>Bootable UEFI &amp; Legacy BIOS ISO with Chromium, OpenOffice, VLC, Winamp, Tools &amp; Games. <a href="https://hashkinetic.com/downloads/HashKineticOS-0.1.59-live.iso.sha256">SHA-256</a></p>
             </div>
-            <a class="btn btn-primary" href="https://hashkinetic.com/downloads/HashKineticOS-0.1.58-live.iso">Download Live ISO (0.1.58)</a>
+            <a class="btn btn-primary" href="https://hashkinetic.com/downloads/HashKineticOS-0.1.59-live.iso">Download Live ISO (0.1.59)</a>
           </article>
 
           <article class="glass download-card reveal">
@@ -285,7 +285,7 @@
         </div>
         <div class="faq-list">
           <details class="glass faq-item reveal"><summary>Is HashKineticOS a Linux distribution or a Wine wrapper?</summary><p>No. HashKineticOS boots its own from-scratch hybrid kernel written in Rust 1.95.0, using isolated per-process ABI personalities to run native HKOS binaries alongside selected Windows and Linux programs.</p></details>
-          <details class="glass faq-item reveal"><summary>Can I install it on my main PC today?</summary><p>Physical hardware support is still experimental. For now, test Preview 0.1.58 in a disposable virtual machine (such as QEMU) and keep important disks disconnected.</p></details>
+          <details class="glass faq-item reveal"><summary>Can I install it on my main PC today?</summary><p>Physical hardware support is still experimental. For now, test Preview 0.1.59 in a disposable virtual machine (such as QEMU) and keep important disks disconnected.</p></details>
           <details class="glass faq-item reveal"><summary>Will HashKineticOS ever have ads, telemetry, or paid tiers?</summary><p>Never. HashKineticOS is Apache-2.0 open source and free forever — with zero ads, zero tracking, and zero mandatory cloud accounts.</p></details>
           <details class="glass faq-item reveal"><summary>How can I help if I cannot donate?</summary><p>Test the preview in QEMU, star the <a href="https://github.com/MarcoPascalini/HashKineticOS" target="_blank" rel="noopener noreferrer">GitHub repository</a>, report bugs with exact steps, and share devlogs from <a href="https://www.youtube.com/@quantum-alchemy" target="_blank" rel="noopener noreferrer">@quantum-alchemy</a>.</p></details>
           <details class="glass faq-item reveal"><summary>Where do donations go?</summary><p>Directly to real test hardware (PCs, laptops, Wi-Fi cards, GPUs), cloud hosting for <code>/updates/</code> and <code>/downloads/</code>, and dedicated coding time while Marco undergoes daily dialysis.</p></details>
