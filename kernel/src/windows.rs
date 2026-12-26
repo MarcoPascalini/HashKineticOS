@@ -5516,6 +5516,23 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 sched::sleep_ms(if ms == u32::MAX { 10 } else { remaining.min(10) });
             }
         }
+        "GetNamedPipeInfo" => {
+            // Adapted from Wine's GetNamedPipeInfo (dlls/kernelbase/file.c, LGPL-2.1-or-later).
+            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            put32(p, a[1], 0)?; // PIPE_TYPE_BYTE | PIPE_WAIT
+            put32(p, a[2], 4096)?;
+            put32(p, a[3], 4096)?;
+            let max_inst = arg(p, f, 4)?;
+            put32(p, max_inst, 1)?;
+            ok_clear(p, 1)
+        }
+        "GetNamedPipeClientProcessId" | "GetNamedPipeServerProcessId" => {
+            // Adapted from Wine's GetNamedPipeClientProcessId/ServerProcessId (dlls/kernelbase/file.c, LGPL-2.1-or-later).
+            if h2fd(a[0]).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            put32(p, a[1], p.pid as u32)?;
+            ok_clear(p, 1)
+        }
         "PeekNamedPipe" => {
             let buf_ptr = a[1];
             let buf_sz = a[2] as u32 as usize;
