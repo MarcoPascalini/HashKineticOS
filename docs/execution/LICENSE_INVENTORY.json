@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T01:05:00Z",
+  "project_license": "Apache-2.0",
+  "license_file": "LICENSE",
+  "attribution_file": "LICENSES.md",
+  "licenses_observed": [
+    "Apache-2.0",
+    "MIT",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "CDLA-Permissive-2.0",
+    "OFL-1.1"
+  ],
+  "external_host_tools_not_bundled": [
+    { "name": "e2fsprogs (debugfs, e2fsck, mke2fs)", "license": "GPL-2.0 / LGPL", "note": "Host dev/test only; not linked or redistributed" },
+    { "name": "QEMU / OVMF", "license": "GPL-2.0 / BSD", "note": "Host VM/firmware dev dependencies" }
+  ],
+  "audit_notes": "Full distribution-wide SBOM and license audit remains open under M1-26."
+}

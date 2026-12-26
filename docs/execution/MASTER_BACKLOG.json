@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T01:05:00Z",
+  "baseline_commit": "9a59285",
+  "baseline_version": "0.1.58",
+  "source_references": [
+    "STATUS.md",
+    "REQUIREMENTS.md",
+    "requirements-matrix.json",
+    "docs/TICKET_STATUS.json"
+  ],
+  "active_swarm_tasks": [
+    {
+      "id": "SWARM-AUDITOR-01",
+      "owner": "auditor",
+      "title": "Maintain docs/execution/* baseline and live verification updates",
+      "status": "in_progress",
+      "verification_state": "PENDING_VERIFIER"
+    },
+    {
+      "id": "SWARM-LINUX-01",
+      "owner": "linux-compat",
+      "title": "Diagnose and fix Chromium --no-sandbox #UD (-106 at page offset 0xf03 under -cpu max)",
+      "priority": "P1",
+      "status": "assigned",
+      "verification_state": "PENDING_VERIFIER"
+    },
+    {
+      "id": "SWARM-LINUX-02",
+      "owner": "linux-compat",
+      "title": "Verify OpenOffice (OPENOFF.ZIP) and Firefox ESR launch and document save/reopen in QEMU",
+      "priority": "P2",
+      "status": "assigned",
+      "verification_state": "PENDING_VERIFIER"
+    },
+    {
+      "id": "SWARM-LINUX-03",
+      "owner": "linux-compat",
+      "title": "Complete and run scripts/test-top-50-linux-apps.ps1 in QEMU and fix Linux ABI/syscall/ld-linux/X11/Wayland bugs",
+      "priority": "P3",
+      "status": "assigned",
+      "verification_state": "PENDING_VERIFIER"
+    }
+  ],
+  "milestone_gates": [
+    { "id": "M1-01-BOOT", "name": "UEFI & Legacy BIOS boot (BootInfo v2)", "baseline_status": "Partial (QEMU pass; physical PC pending)" },
+    { "id": "M1-01-SERIAL", "name": "Serial output, boot log & panic diagnostics", "baseline_status": "Partial (QEMU pass; physical PC pending)" },
+    { "id": "M1-01-PLATFORM", "name": "ACPI/AML, framebuffer, initramfs, HPET/APIC, SMP, PCI/MSI", "baseline_status": "Partial (QEMU pass; physical PC pending)" },
+    { "id": "M1-01-PREVIEW", "name": "Reproducible build, test dashboard & VM preview", "baseline_status": "Partial (Windows build/preview pass; Git baseline pending owner review)" },
+    { "id": "M1-02", "name": "Kernel execution, scheduling, IPC, signals & isolation", "baseline_status": "Partial (QEMU/host pass; mixed-ABI & physical pending)" },
+    { "id": "M1-03", "name": "Physical/virtual memory, CoW, page cache, swap, NUMA & GC", "baseline_status": "Partial (QEMU/host pass; real low-memory OOM/physical pending)" },
+    { "id": "M1-04", "name": "Storage safety, HKFS2 persistence & read-only foreign FS", "baseline_status": "Partial (QEMU/host pass; native foreign writes gated/experimental)" },
+    { "id": "M1-05", "name": "Device & driver framework (AHCI, NVMe, xHCI, VirtIO, NICs)", "baseline_status": "Partial (QEMU pass; physical hardware & IOMMU pending)" },
+    { "id": "M1-06", "name": "Networking (IPv4/IPv6, TCP/UDP, DHCP, DNS, TLS/HTTPS)", "baseline_status": "Partial (QEMU pass; physical NICs/Wi-Fi/Bluetooth pending)" },
+    { "id": "M1-07", "name": "Security foundations (CSPRNG, Argon2id, Ed25519, W^X, quotas, audit)", "baseline_status": "Partial (QEMU/host pass; Secure Boot, TPM & disk encryption open)" },
+    { "id": "M1-08", "name": "System services, recovery, packages (hk / Debian 12) & updates", "baseline_status": "Partial (QEMU/host slice pass; A/B loader slot & non-Debian repos open)" },
+    { "id": "M1-09-M1-10", "name": "Kinetic Glass desktop shell, Explorer, Task Manager, Terminal", "baseline_status": "Partial (QEMU interactive/screenshot pass; user-mode compositor open)" },
+    { "id": "M1-11", "name": "Installer, live USB & distribution", "baseline_status": "Partial (QEMU live USB & pure installer tests pass; physical install pending)" },
+    { "id": "M1-12", "name": "Native application runtime (hkos_rt, shell, toolchain)", "baseline_status": "Partial (native binaries & shell verified in QEMU; full SDK open)" },
+    { "id": "M1-13", "name": "Linux ELF64/ELF32 compatibility layer", "baseline_status": "Partial (selected static/musl/glibc fixtures in QEMU; full app matrix open)" },
+    { "id": "M1-14", "name": "Windows PE32/PE32+ compatibility layer", "baseline_status": "Partial (early PE/CRT/TEB probes; full Win32/COM/DirectX/.NET open)" },
+    { "id": "M1-15-M1-25", "name": "macOS compat, bundled apps, AI, HAPE/HGAE, compute mesh, mobile, QPU", "baseline_status": "Not implemented / Early scaffolding" },
+    { "id": "M1-26", "name": "Public release hardening, SBOM, license audit & final qualification", "baseline_status": "Partial (LICENSES.md & packaging checks started; full gate open)" },
+    { "id": "R01-R10", "name": "Milestone 2 research gates (independent of M1)", "baseline_status": "Not implemented (R&D)" }
+  ]
+}

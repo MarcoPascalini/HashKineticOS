@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T01:05:00Z",
+  "swarm_status": "active",
+  "baseline_commit": "9a59285",
+  "working_tree_dirty": [
+    "scripts/test-preinstalled-apps-live.ps1"
+  ],
+  "agents": {
+    "auditor": {
+      "status": "active",
+      "owns": "docs/execution/*"
+    },
+    "linux-compat": {
+      "status": "active",
+      "owns": "kernel/src/linux.rs, kernel/src/pure/linux_abi.rs, kernel/src/wayland_srv.rs, kernel/src/x11_srv.rs, scripts/test-top-50-linux-apps.ps1"
+    },
+    "monitor": {
+      "status": "active",
+      "owns": "stall monitoring"
+    }
+  },
+  "verifier_results": [
+    {
+      "seq": 37,
+      "timestamp": "2026-12-26T01:38:20Z",
+      "scope": "host_tests_and_reviews",
+      "reviewed": ["#28 (eee4022)", "#29 (desktop-ui 9a59285)"],
+      "results": {
+        "kernel_lib": "905 passed, 0 failed, 2 ignored",
+        "kernel_regressions": "20 passed, 0 failed",
+        "hk_tests": "115 passed (114+1), 0 failed, 1 ignored",
+        "dx_shader_host": "13 passed, 0 failed"
+      }
+    },
+    {
+      "seq": 79,
+      "timestamp": "2026-12-26T02:29:55Z",
+      "scope": "final_qa_and_live_qemu_gates",
+      "verified_workers": {
+        "desktop-ui": "9a59285: test-ui-41-and-thumbnails, test-explorer-a11y-smart, test-daily-apps-ui PASS",
+        "storage-net": "9a59285: test-fs-reliability, test-all-disk-formats, test-package-transaction, net:: (22), drivers:: (7) PASS",
+        "linux-compat": "c91c62b: test-hk-chromium PASS (Chromium 150.0.7871.100), test-top-50-linux-apps ran (0 PASS, 50 NOT_INSTALLED, 0 FAIL)",
+        "win-compat": "eee4022: test-dx-gpu PASS (HKOS_DX_GPU_SUITE_OK)"
+      },
+      "open_gaps": [
+        "vlc.exe (libvlccore.dll + 0xb0411 NULL [0x1402A3828])",
+        "winamp.exe (nsutil.dll NX_COMPAT .data 0x10067690 err=0x15)",
+        "dotnet.exe",
+        "notepad++.exe",
+        "OPENOFF.ZIP save/reopen",
+        "scripts/package.ps1 ISO build (hung 45m)"
+      ]
+    }
+  ]
+}

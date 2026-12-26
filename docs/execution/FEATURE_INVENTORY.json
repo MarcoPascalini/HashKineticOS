@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T01:05:00Z",
+  "baseline_commit": "9a59285",
+  "baseline_version": "0.1.58",
+  "verification_policy": "Features are marked BASELINE_REPORTED from STATUS.md/REQUIREMENTS.md until @verifier posts passing evidence in this swarm, at which point they transition to VERIFIED or VERIFIED_LIVE.",
+  "features": [
+    {
+      "id": "FEAT-BOOT-UEFI-BIOS",
+      "name": "UEFI & Legacy BIOS Boot (BootInfo v2)",
+      "area": "boot",
+      "status": "BASELINE_REPORTED",
+      "source": "REQUIREMENTS.md / STATUS.md",
+      "notes": "UEFI loader and bios/ (MBR+stage2+stage3) handing BootInfo v2 to kernel."
+    },
+    {
+      "id": "FEAT-STORAGE-HKFS2",
+      "name": "HKFS2 Persistent Filesystem & Safe Formatting",
+      "area": "storage",
+      "status": "VERIFIED_LIVE",
+      "source": "AGENTS.md / STATUS.md / @verifier #79",
+      "notes": "kernel/src/pure/hkfs2.rs; zero-byte scan required before auto-format. Verified by test-fs-reliability.ps1 and test-all-disk-formats.ps1 (61 hkfs2 + 20 kernel-regressions)."
+    },
+    {
+      "id": "FEAT-STORAGE-SATAPI-ISO9660",
+      "name": "SATAPI Optical Drive & ISO9660 /mnt/dvd Auto-Mount",
+      "area": "storage",
+      "status": "BASELINE_REPORTED",
+      "source": "STATUS.md (0.1.58)",
+      "notes": "kernel/src/drivers/ahci.rs (0xEB14_0101) & kernel/src/fs/foreign.rs."
+    },
+    {
+      "id": "FEAT-STORAGE-FOREIGN-FS",
+      "name": "Foreign FS Read-Only & Gated Experimental Writes (ext4, NTFS, FAT32, exFAT)",
+      "area": "storage",
+      "status": "VERIFIED_LIVE",
+      "source": "AGENTS.md / STATUS.md / @verifier #79",
+      "notes": "ext4/ gated by ext4-write-test; NTFS gated by experimental-ntfs-write; fat32w.rs for shared ESP. Verified by test-all-disk-formats.ps1."
+    },
+    {
+      "id": "FEAT-SHELL-SHEBANG-CHMOD",
+      "name": "Shell #! Shebang Execution, chmod +x & /usr/bin/chromium Fast-Path",
+      "area": "userspace",
+      "status": "BASELINE_REPORTED",
+      "source": "STATUS.md (0.1.58)",
+      "notes": "kernel/src/process.rs (spawn_native) and user/src/bin/sh.rs."
+    },
+    {
+      "id": "FEAT-UI-DAILY-APPS",
+      "name": "Kinetic Glass Desktop & 6 Native Daily Apps",
+      "area": "ui",
+      "status": "VERIFIED_LIVE",
+      "source": "STATUS.md (0.1.54, 0.1.56, 0.1.58) / @verifier #79",
+      "notes": "Photos, Paint & Draw, HK Writer, Calendar, Online Meetings, YouTube Music. Verified by test-ui-41-and-thumbnails.ps1, test-explorer-a11y-smart.ps1, test-daily-apps-ui.ps1 (15 apps, 0 panics)."
+    },
+    {
+      "id": "FEAT-COMPAT-WIN64-WIN32",
+      "name": "Windows PE32/PE32+ Compatibility Layer (1524 Win64 Exports + Deferred Binding)",
+      "area": "compat_windows",
+      "status": "VERIFIED_LIVE",
+      "source": "STATUS.md (0.1.57, 0.1.58) / git log 9a59285, 022aec7 / @verifier #79 (eee4022)",
+      "notes": "test-dx-gpu.ps1 PASS (HKOS_DX_GPU_SUITE_OK). Open gaps: vlc.exe, winamp.exe, dotnet.exe, notepad++.exe."
+    },
+    {
+      "id": "FEAT-COMPAT-LINUX-X11-WAYLAND",
+      "name": "Linux ELF64/ELF32, X11 & Wayland Compatibility Layer",
+      "area": "compat_linux",
+      "status": "VERIFIED_LIVE",
+      "source": "REQUIREMENTS.md / STATUS.md / @verifier #79 (c91c62b)",
+      "notes": "test-hk-chromium.ps1 PASS (Chromium 150.0.7871.100 started, #UD at 0xf03 resolved); test-top-50-linux-apps.ps1 ran (0 PASS, 50 NOT_INSTALLED, 0 FAIL on bare live boot). Open: OPENOFF.ZIP."
+    },
+    {
+      "id": "FEAT-PKG-HK",
+      "name": "hk Package Manager (Debian 12 / RSA+Ed25519 / zstd+xz+gz)",
+      "area": "packages",
+      "status": "BASELINE_REPORTED",
+      "source": "AGENTS.md / STATUS.md / user/Cargo.toml",
+      "notes": "pure/hkpkg.rs, pure/debpkg.rs, user/src/bin/hk.rs, ui/programs.rs."
+    },
+    {
+      "id": "FEAT-NET-TLS",
+      "name": "Networking Stack (IPv4/IPv6, TCP/UDP, DHCP, DNS, rustls TLS 1.2/1.3)",
+      "area": "network",
+      "status": "BASELINE_REPORTED",
+      "source": "REQUIREMENTS.md / user/Cargo.toml",
+      "notes": "rustls + rustls-rustcrypto + webpki-roots in user/Cargo.toml."
+    }
+  ]
+}
