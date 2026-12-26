@@ -56,6 +56,13 @@ if ($hasCsc) {
 }
 
 $dotnetHost = (Get-Command dotnet.exe -ErrorAction SilentlyContinue).Source
+$hostfxr = $null
+if ($dotnetHost) {
+    $fxrRoot = Join-Path (Split-Path -Parent $dotnetHost) 'host\fxr'
+    if (Test-Path -LiteralPath $fxrRoot) {
+        $hostfxr = Get-ChildItem -LiteralPath $fxrRoot -Filter 'hostfxr.dll' -Recurse -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
+}
 
 # Build FAT32 manifest
 $items = @()
@@ -84,6 +91,7 @@ if ($hasCsc) {
 }
 if ($dotnetHost) {
     Add-DiskItem 'DOTNET  EXE' $dotnetHost
+    if ($hostfxr) { Add-DiskItem 'HOSTFXR DLL' $hostfxr }
 }
 
 $disk = Join-Path $env:TEMP 'hkos-win-dx-disk.img'
@@ -250,6 +258,7 @@ if ($dotnetHost -and (Want-Suite 'dotnet-host')) {
     $cmds += @(
         'echo === RUN dotnet.exe ===',
         'cp /mnt/disk1p1/DOTNET.EXE /tmp/apps/dotnet.exe',
+        $(if ($hostfxr) { 'mkdir -p /tmp/apps/host/fxr/8.0.0'; 'cp /mnt/disk1p1/HOSTFXR.DLL /tmp/apps/host/fxr/8.0.0/hostfxr.dll' }),
         'chmod 755 /tmp/apps/dotnet.exe',
         '/tmp/apps/dotnet.exe --info',
         'echo === END dotnet.exe ==='
