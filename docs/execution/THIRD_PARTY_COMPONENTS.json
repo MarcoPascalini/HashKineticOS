@@ -8,7 +8,7 @@
     "LICENSES.md"
   ],
   "windows_compat_provenance": {
-    "wine": "wine-10.0 (b073859675060c9211fcbccfd90e4e87520dc2c2, LGPL-2.1-or-later) cloned in upstream/wine; TzSpecificLocalTimeToSystemTime (dlls/kernelbase/locale.c), OpenWaitableTimerA/W + SetWaitableTimerEx (dlls/kernelbase/sync.c), and PathAddBackslashA/W + PathRemoveBackslashA/W (dlls/shlwapi/path.c) adapted into kernel/src/windows.rs & kernel/src/windows_exports.rs",
+    "wine": "wine-10.0 (b073859675060c9211fcbccfd90e4e87520dc2c2, LGPL-2.1-or-later) cloned in upstream/wine; TzSpecificLocalTimeToSystemTime (dlls/kernelbase/locale.c), OpenWaitableTimerA/W + SetWaitableTimerEx (dlls/kernelbase/sync.c), PathAddBackslashA/W + PathRemoveBackslashA/W (dlls/shlwapi/path.c), IsEqualGUID (dlls/ole32/compobj.c), and SHGetSpecialFolderPathA/W (dlls/shell32/shellpath.c) adapted into kernel/src/windows.rs & kernel/src/windows_exports.rs",
     "reactos": "None incorporated",
     "dxvk": "None incorporated (clean-room DXGI/D3D11/Vulkan ICD in kernel/src/pure/vulkan_icd.rs)",
     "vkd3d": "None incorporated",

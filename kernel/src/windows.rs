@@ -12144,6 +12144,21 @@ fn shell32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opti
                 }
             }
         }
+        "SHGetSpecialFolderPathA" | "SHGetSpecialFolderPathW" => {
+            // Adapted from Wine's SHGetSpecialFolderPathA/W (dlls/shell32/shellpath.c, LGPL-2.1-or-later).
+            if a[1] == 0 { return Ok(0); }
+            let wide = name.ends_with('W');
+            let path = shell_folder_path(a[2] as u32);
+            put_str(p, a[1], 260, path, wide)?;
+            Ok(1)
+        }
+        "IsEqualGUID" => {
+            // Adapted from Wine's IsEqualGUID (dlls/ole32/compobj.c, LGPL-2.1-or-later).
+            if a[0] == 0 || a[1] == 0 { return Ok(0); }
+            let g1 = copy_in(p, a[0], 16)?;
+            let g2 = copy_in(p, a[1], 16)?;
+            Ok((g1 == g2) as u64)
+        }
         "SHGetFolderPathA" | "SHGetFolderPathW" => {
             let wide = name == "SHGetFolderPathW";
             let psz_path = arg(p, f, 4)?;
