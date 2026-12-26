@@ -1137,6 +1137,35 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
 pub(crate) fn with<R>(p: &Process, f: impl FnOnce(&mut State) -> R) -> R { f(p.windows.lock().as_mut().expect("windows state")) }
 pub(crate) fn fail(_p: &Process, err: u32, ret: u64) -> Result<u64, i64> { sched::set_win_last_error(err); Ok(ret) }
 pub(crate) fn ok_clear(_p: &Process, ret: u64) -> Result<u64, i64> { sched::set_win_last_error(0); Ok(ret) }
+/// Convert between UTC SYSTEMTIME and local SYSTEMTIME using a fixed-bias TIME_ZONE_INFORMATION.
+/// Adapted from Wine's `TzSpecificLocalTimeToSystemTime` (`dlls/kernelbase/locale.c`, LGPL-2.1-or-later).
+fn tz_convert_system_time(p: &Process, tz_ptr: u64, in_ptr: u64, out_ptr: u64, to_local: bool) -> Result<u64, i64> {
+    if in_ptr == 0 || out_ptr == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+    let input = copy_in(p, in_ptr, 16)?;
+    let field = |i: usize| u16::from_le_bytes([input[i * 2], input[i * 2 + 1]]);
+    let (y, m, d, h, mi, sec, ms) = (field(0), field(1), field(3), field(4), field(5), field(6), field(7));
+    if !(1601..=9999).contains(&y) || m > 12 || d > 31 || h > 23 || mi > 59 || sec > 59 || ms > 999 {
+        return fail(p, ERROR_INVALID_PARAMETER, 0);
+    }
+    // HKOS system zone is UTC. Honor explicit fixed offsets in minutes.
+    let bias = if tz_ptr == 0 { 0 } else {
+        let tz = copy_in(p, tz_ptr, 172)?;
+        if tz[70..72] != [0, 0] || tz[154..156] != [0, 0] {
+            return fail(p, 50, 0); // transition rules not supported
+        }
+        i32::from_le_bytes(tz[..4].try_into().unwrap()) as i64
+    };
+    let shift = if y < 1970 { 400 } else { 0 };
+    let Some(t) = hkos_kernel::civil_time::unix_seconds(y + shift, m as u8, d as u8, h as u8, mi as u8, sec as u8)
+        else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
+    let delta = if to_local { -bias * 60 } else { bias * 60 };
+    let converted = t as i64 + if shift == 0 { 12622780800 } else { 0 } + delta;
+    if !(978307200..266025081600).contains(&converted) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+    let (yr, mo, day, hr, min, s) = hkos_kernel::civil_time::civil(converted as u64);
+    let fields = [yr - 400, mo as u16, ((converted / 86400 + 4) % 7) as u16, day as u16, hr as u16, min as u16, s as u16, ms];
+    copy_out(p, out_ptr, &fields.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>())?;
+    Ok(1)
+}
 pub(crate) fn h2fd(h: u64) -> Option<u64> { if h == 0 || h % 4 != 0 || h > 4 * 4096 { None } else { Some(h / 4 - 1) } }
 pub(crate) fn fd2h(fd: u64) -> u64 { (fd + 1) * 4 }
 pub(crate) fn put32(p: &Process, ptr: u64, v: u32) -> Result<(), i64> { if ptr != 0 { copy_out(p, ptr, &v.to_le_bytes())?; } Ok(()) }
@@ -6352,32 +6381,8 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(if x < y { u32::MAX as u64 } else if x > y { 1 } else { 0 })
         }
         "FileTimeToLocalFileTime" | "LocalFileTimeToFileTime" => { let ft = get64(p, a[0])?; put64(p, a[1], ft)?; Ok(1) }
-        "SystemTimeToTzSpecificLocalTime" => {
-            if a[1] == 0 || a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let input = copy_in(p, a[1], 16)?;
-            let field = |i: usize| u16::from_le_bytes([input[i*2],input[i*2+1]]);
-            let (y,m,d,h,mi,sec,ms) = (field(0),field(1),field(3),field(4),field(5),field(6),field(7));
-            if !(1601..=9999).contains(&y) || m > 12 || d > 31 || h > 23 || mi > 59 || sec > 59 || ms > 999 {
-                return fail(p, ERROR_INVALID_PARAMETER, 0);
-            }
-            // HKOS system zone is UTC. Honor explicit fixed offsets in minutes.
-            let bias = if a[0] == 0 { 0 } else {
-                let tz = copy_in(p,a[0],172)?;
-                if tz[70..72] != [0,0] || tz[154..156] != [0,0] {
-                    return fail(p, 50, 0); // transition rules not supported
-                }
-                i32::from_le_bytes(tz[..4].try_into().unwrap()) as i64
-            };
-            let shift = if y < 1970 {400} else {0};
-            let Some(t) = hkos_kernel::civil_time::unix_seconds(y+shift,m as u8,d as u8,h as u8,mi as u8,sec as u8)
-                else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
-            let local = t as i64 + if shift == 0 {12622780800} else {0} - bias*60;
-            if !(978307200..266025081600).contains(&local) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let (yr,mo,day,hr,min,s) = hkos_kernel::civil_time::civil(local as u64);
-            let fields = [yr-400, mo as u16, ((local/86400+4)%7) as u16, day as u16, hr as u16, min as u16, s as u16, ms];
-            copy_out(p,a[2],&fields.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>())?;
-            Ok(1)
-        }
+        "SystemTimeToTzSpecificLocalTime" => tz_convert_system_time(p, a[0], a[1], a[2], true),
+        "TzSpecificLocalTimeToSystemTime" => tz_convert_system_time(p, a[0], a[1], a[2], false),
         "GetTimeZoneInformation" => { copy_out(p, a[0], &[0u8; 172])?; Ok(0) } // TIME_ZONE_ID_UNKNOWN, UTC
         "GetProcessHeap" => Ok(1),
         "HeapCreate" => {

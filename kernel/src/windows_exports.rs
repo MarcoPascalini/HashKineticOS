@@ -678,6 +678,7 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("kernel32", "SystemFunction036"),
     ("kernel32", "SystemTimeToFileTime"),
     ("kernel32", "SystemTimeToTzSpecificLocalTime"),
+    ("kernel32", "TzSpecificLocalTimeToSystemTime"),
     ("kernel32", "TerminateJobObject"),
     ("kernel32", "TerminateProcess"),
     ("kernel32", "TerminateThread"),

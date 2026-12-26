@@ -8,7 +8,7 @@
     "LICENSES.md"
   ],
   "windows_compat_provenance": {
-    "wine": "None incorporated (clean-room HKOS PE32/PE32+ & Win32/Win64 shims)",
+    "wine": "wine-10.0 (b073859675060c9211fcbccfd90e4e87520dc2c2, LGPL-2.1-or-later) cloned in upstream/wine; TzSpecificLocalTimeToSystemTime adapted from dlls/kernelbase/locale.c into kernel/src/windows.rs & kernel/src/windows_exports.rs",
     "reactos": "None incorporated",
     "dxvk": "None incorporated (clean-room DXGI/D3D11/Vulkan ICD in kernel/src/pure/vulkan_icd.rs)",
     "vkd3d": "None incorporated",
