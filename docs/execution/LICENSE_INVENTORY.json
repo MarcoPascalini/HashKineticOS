@@ -17,5 +17,5 @@
     { "name": "e2fsprogs (debugfs, e2fsck, mke2fs)", "license": "GPL-2.0 / LGPL", "note": "Host dev/test only; not linked or redistributed" },
     { "name": "QEMU / OVMF", "license": "GPL-2.0 / BSD", "note": "Host VM/firmware dev dependencies" }
   ],
-  "audit_notes": "Full distribution-wide SBOM and license audit remains open under M1-26."
+  "audit_notes": "Full distribution-wide SBOM and license audit remains open under M1-26. No Wine (LGPL-2.1), ReactOS (GPL-2.0/LGPL-2.1), DXVK (Zlib), VKD3D (LGPL-2.1), or Mono (MIT) source code is incorporated into the HKOS kernel."
 }

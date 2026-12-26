@@ -7,6 +7,13 @@
     "user/Cargo.toml",
     "LICENSES.md"
   ],
+  "windows_compat_provenance": {
+    "wine": "None incorporated (clean-room HKOS PE32/PE32+ & Win32/Win64 shims)",
+    "reactos": "None incorporated",
+    "dxvk": "None incorporated (clean-room DXGI/D3D11/Vulkan ICD in kernel/src/pure/vulkan_icd.rs)",
+    "vkd3d": "None incorporated",
+    "dotnet_mono": "None incorporated in kernel (clean-room CoreCLR PAL + ECMA-335 CIL interpreter in kernel/src/pure/clr_runtime.rs; .NET 8.0.5 hostfxr/CoreCLR tested as external guest binaries)"
+  },
   "components": [
     { "name": "font8x8", "version": "0.3.x", "scope": "kernel", "license": "MIT", "purpose": "8x8 bitmap font" },
     { "name": "sha2", "version": "0.10 / 0.11", "scope": "kernel, user, diskguard", "license": "MIT OR Apache-2.0", "purpose": "SHA-256 hashing" },

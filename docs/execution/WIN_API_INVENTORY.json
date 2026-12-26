@@ -1,10 +1,15 @@
 {
   "schema_version": 1,
   "win64_exports_file": "kernel/src/windows_exports.rs",
+  "win64_impl_file": "kernel/src/windows.rs",
   "win32_exports_file": "kernel/src/windows32.rs",
   "win64_dll_count": 38,
   "win64_export_count": 1524,
+  "win64_unique_symbols": 1524,
+  "win64_implemented_in_windows_rs": 971,
+  "win64_other_or_stubbed": 553,
   "win32_api_count": 335,
+  "win32_implemented_in_windows32_rs": 335,
   "shared_symbol_count": 316,
   "win32_only_count": 19,
   "win64_by_dll": {
