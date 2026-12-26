@@ -35,6 +35,7 @@ fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Resu
  let p=w(b,60)? as usize; if w(b,p)?!=0x4550 || h(b,p+4)?!=0x14c || (h(b,p+22)?&0x2000!=0)!=dll{return Err(BAD)}
  let n=h(b,p+6)? as usize;let os=h(b,p+20)? as usize;let o=p+24;
  if n==0||n>96||os<96||h(b,o)?!=0x10b||w(b,o+32)?!=4096{return Err(BAD)}
+ let nx_compat=h(b,o+70)?&0x0100!=0;
  let size=w(b,o+56)? as usize;let headers=w(b,o+60)? as usize;let preferred=w(b,o+28)?;let entry=w(b,o+16)? as usize;
  if size==0||size>128*1024*1024||size%4096!=0||headers==0||headers>size||headers>b.len()||entry>=size{return Err(BAD)}
  if o.checked_add(os+n*40).is_none_or(|x|x>headers){return Err(BAD)} let dirs=w(b,o+92)? as usize; if dirs>16||96+dirs*8>os{return Err(BAD)}
@@ -44,8 +45,8 @@ fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Resu
  if ctx.ranges.iter().any(|&(x,y)|base<y&&x<base+size as u32){return Err(BAD)}ctx.ranges.push((base,base+size as u32));
  let mut mem=Vec::new();mem.try_reserve_exact(size).map_err(|_|OOM)?;mem.resize(size,0u8);mem[..headers].copy_from_slice(&b[..headers]);let mut regions=Vec::new();let head=(headers+4095)&!4095;regions.push((0,head,PROT_R));let mut exec=false;
  for i in 0..n{let t=o+os+i*40;let va=w(b,t+12)? as usize;let raw=w(b,t+16)? as usize;let off=w(b,t+20)? as usize;let len=(w(b,t+8)? as usize).max(raw);let flags=w(b,t+36)?;if len==0{continue}let end=va.checked_add(len).ok_or(BAD)?;let rounded=(end+4095)&!4095;
- if va%4096!=0||rounded>size||off.checked_add(raw).is_none_or(|x|x>b.len())||flags&0xa0000000==0xa0000000{return Err(BAD)}
- let prot=PROT_R|if flags&0x80000000!=0{PROT_W}else{0}|if flags&0x20000000!=0{PROT_X}else{0};if prot&PROT_X!=0&&entry>=va&&entry<va+raw{exec=true}mem[va..va+raw].copy_from_slice(&b[off..off+raw]);regions.push((va,rounded,prot));}
+ if va%4096!=0||rounded>size||off.checked_add(raw).is_none_or(|x|x>b.len())||(nx_compat&&flags&0xa0000000==0xa0000000){return Err(BAD)}
+ let prot=PROT_R|if flags&0x80000000!=0{PROT_W}else{0}|if flags&0x20000000!=0||!nx_compat{PROT_X}else{0};if prot&PROT_X!=0&&entry>=va&&entry<va+raw{exec=true}mem[va..va+raw].copy_from_slice(&b[off..off+raw]);regions.push((va,rounded,prot));}
  regions.sort_by_key(|r|r.0);if (!exec&&(!dll||entry!=0))||regions.windows(2).any(|r|r[0].1>r[1].0){return Err(BAD)}
  if base!=preferred{let (mut r,len)=dir(5)?;let end=r.checked_add(len).ok_or(BAD)?;if r==0||len==0||end>size{return Err(BAD)}while r<end{let page=w(&mem,r)? as usize;let block=w(&mem,r+4)? as usize;if block<8||block%2!=0||block>end-r{return Err(BAD)}for j in (r+8..r+block).step_by(2){let v=h(&mem,j)?;match v>>12{0=>{},3=>{let at=page+(v&4095) as usize;let old=w(&mem,at)?;put(&mut mem,at,old.wrapping_add(base.wrapping_sub(preferred)))?},_=>return Err(BAD)}}r+=block;}}
  let (mut d,len)=dir(1)?;if d!=0||len!=0{let end=d.checked_add(len).ok_or(BAD)?;if d==0||end>size{return Err(BAD)}let mut terminated=false;let mut count=0;while d+20<=end{let lookup=w(&mem,d)? as usize;let dllname=w(&mem,d+12)? as usize;let iat=w(&mem,d+16)? as usize;if lookup==0&&dllname==0&&iat==0{terminated=true;break}if iat==0{return Err(BAD)}let lib=String::from(name(&mem,dllname)?);bind(s,path,&lib,lookup,iat,&mut mem,ctx,&mut count)?;d+=20;}if !terminated{return Err(BAD)}}
