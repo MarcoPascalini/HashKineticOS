@@ -8184,6 +8184,90 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             put64(p, a[2], end.saturating_sub(aligned))?;
             Ok(STATUS_SUCCESS as u64)
         }
+        // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/ps/query.c, GPL-2.0-or-later)
+        "NtQueryInformationThread" => {
+            if a[0] != u64::MAX && a[0] != crate::sched::current_tid() {
+                return Ok(STATUS_INVALID_HANDLE as u64);
+            }
+            let info_class = a[1] as u32;
+            let buf = a[2];
+            let len = a[3] as usize;
+            let ret_len_ptr = arg(p, f, 4)?;
+            match info_class {
+                0 => {
+                    // ThreadBasicInformation (48 bytes on x64)
+                    if len < 48 {
+                        if ret_len_ptr != 0 { put32(p, ret_len_ptr, 48)?; }
+                        return Ok(0xC000_0004u32 as u64); // STATUS_INFO_LENGTH_MISMATCH
+                    }
+                    if buf == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    let mut b = [0u8; 48];
+                    b[0..4].copy_from_slice(&0x0000_0103u32.to_le_bytes()); // STATUS_PENDING
+                    b[8..16].copy_from_slice(&p.win_teb.to_le_bytes());
+                    b[16..24].copy_from_slice(&p.pid.to_le_bytes());
+                    b[24..32].copy_from_slice(&crate::sched::current_tid().to_le_bytes());
+                    b[32..40].copy_from_slice(&1u64.to_le_bytes()); // AffinityMask
+                    b[40..44].copy_from_slice(&8i32.to_le_bytes()); // Priority
+                    b[44..48].copy_from_slice(&8i32.to_le_bytes()); // BasePriority
+                    copy_out(p, buf, &b)?;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, 48)?; }
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                1 => {
+                    // ThreadTimes (32 bytes)
+                    if len < 32 {
+                        if ret_len_ptr != 0 { put32(p, ret_len_ptr, 32)?; }
+                        return Ok(0xC000_0004u32 as u64);
+                    }
+                    if buf == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    copy_out(p, buf, &[0u8; 32])?;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, 32)?; }
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                9 => {
+                    // ThreadQuerySetWin32StartAddress (8 bytes)
+                    if len < 8 {
+                        if ret_len_ptr != 0 { put32(p, ret_len_ptr, 8)?; }
+                        return Ok(0xC000_0004u32 as u64);
+                    }
+                    if buf == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    put64(p, buf, 0)?;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, 8)?; }
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                16 | 18 => {
+                    // ThreadIsIoPending / ThreadIdealProcessor (4 bytes)
+                    if len < 4 {
+                        if ret_len_ptr != 0 { put32(p, ret_len_ptr, 4)?; }
+                        return Ok(0xC000_0004u32 as u64);
+                    }
+                    if buf == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+                    put32(p, buf, 0)?;
+                    if ret_len_ptr != 0 { put32(p, ret_len_ptr, 4)?; }
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                _ => Ok(0xC000_0003u32 as u64), // STATUS_INVALID_INFO_CLASS
+            }
+        }
+        "NtSetInformationThread" => {
+            if a[0] != u64::MAX && a[0] != crate::sched::current_tid() {
+                return Ok(STATUS_INVALID_HANDLE as u64);
+            }
+            let info_class = a[1] as u32;
+            let len = a[3] as usize;
+            match info_class {
+                2 | 3 | 12 | 18 => {
+                    if len < 4 { return Ok(0xC000_0004u32 as u64); }
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                4 => {
+                    if len < 8 { return Ok(0xC000_0004u32 as u64); }
+                    Ok(STATUS_SUCCESS as u64)
+                }
+                17 => Ok(STATUS_SUCCESS as u64), // ThreadHideFromDebugger
+                _ => Ok(0xC000_0003u32 as u64),
+            }
+        }
         "NtProtectVirtualMemory" => {
             if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
             let old_out = arg(p, f, 4)?;
