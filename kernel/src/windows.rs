@@ -8144,6 +8144,21 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 Err((werr, _)) => Ok(win32_to_ntstatus(werr) as u64),
             }
         }
+        // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/mm/ARM3/virtual.c, GPL-2.0-or-later)
+        "NtLockVirtualMemory" | "NtUnlockVirtualMemory" => {
+            if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            if a[1] == 0 || a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let map_type = a[3] as u32;
+            if map_type != 1 && map_type != 2 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let base = get64(p, a[1])?;
+            let raw_size = get64(p, a[2])?;
+            if raw_size == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let aligned = base & !0xFFFu64;
+            let end = base.saturating_add(raw_size).saturating_add(0xFFF) & !0xFFFu64;
+            put64(p, a[1], aligned)?;
+            put64(p, a[2], end.saturating_sub(aligned))?;
+            Ok(STATUS_SUCCESS as u64)
+        }
         "NtFreeVirtualMemory" => {
             if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
             if a[1] == 0 || a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
@@ -8153,6 +8168,21 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 Ok(len) => { put64(p, a[2], len)?; Ok(STATUS_SUCCESS as u64) }
                 Err((werr, _)) => Ok(win32_to_ntstatus(werr) as u64),
             }
+        }
+        // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/mm/ARM3/virtual.c, GPL-2.0-or-later)
+        "NtLockVirtualMemory" | "NtUnlockVirtualMemory" => {
+            if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            if a[1] == 0 || a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let map_type = a[3] as u32;
+            if map_type != 1 && map_type != 2 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let base = get64(p, a[1])?;
+            let raw_size = get64(p, a[2])?;
+            if raw_size == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let aligned = base & !0xFFFu64;
+            let end = base.saturating_add(raw_size).saturating_add(0xFFF) & !0xFFFu64;
+            put64(p, a[1], aligned)?;
+            put64(p, a[2], end.saturating_sub(aligned))?;
+            Ok(STATUS_SUCCESS as u64)
         }
         "NtProtectVirtualMemory" => {
             if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
@@ -8167,6 +8197,21 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 }
                 Err((werr, _)) => Ok(win32_to_ntstatus(werr) as u64),
             }
+        }
+        // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/mm/ARM3/virtual.c, GPL-2.0-or-later)
+        "NtLockVirtualMemory" | "NtUnlockVirtualMemory" => {
+            if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            if a[1] == 0 || a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let map_type = a[3] as u32;
+            if map_type != 1 && map_type != 2 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let base = get64(p, a[1])?;
+            let raw_size = get64(p, a[2])?;
+            if raw_size == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let aligned = base & !0xFFFu64;
+            let end = base.saturating_add(raw_size).saturating_add(0xFFF) & !0xFFFu64;
+            put64(p, a[1], aligned)?;
+            put64(p, a[2], end.saturating_sub(aligned))?;
+            Ok(STATUS_SUCCESS as u64)
         }
         "NtCreateFile" => {
             if a[0] == 0 || a[2] == 0 || a[3] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
@@ -8457,6 +8502,21 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 Ok(_) => Ok(STATUS_SUCCESS as u64),
                 Err((werr, _)) => Ok(win32_to_ntstatus(werr) as u64),
             }
+        }
+        // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/mm/ARM3/virtual.c, GPL-2.0-or-later)
+        "NtLockVirtualMemory" | "NtUnlockVirtualMemory" => {
+            if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
+            if a[1] == 0 || a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let map_type = a[3] as u32;
+            if map_type != 1 && map_type != 2 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let base = get64(p, a[1])?;
+            let raw_size = get64(p, a[2])?;
+            if raw_size == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let aligned = base & !0xFFFu64;
+            let end = base.saturating_add(raw_size).saturating_add(0xFFF) & !0xFFFu64;
+            put64(p, a[1], aligned)?;
+            put64(p, a[2], end.saturating_sub(aligned))?;
+            Ok(STATUS_SUCCESS as u64)
         }
         "NtQueryVirtualMemory" => {
             if a[0] != u64::MAX { return Ok(STATUS_INVALID_HANDLE as u64); }
