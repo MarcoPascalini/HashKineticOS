@@ -10718,7 +10718,7 @@ fn dxgi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option
 // exports:d3d11
 fn d3d11(p: &Arc<Process>, f: &mut TrapFrame, name: &str, _a: [u64; 4]) -> Option<Result<u64, i64>> {
     Some((|| -> Result<u64, i64> { match name {
-        "D3D11CreateDevice" => {
+        "D3D11CreateDevice" | "D3D11CoreCreateDevice" => {
             let pp_device = arg(p, f, 7)?;
             let p_feature_level = arg(p, f, 8)?;
             let pp_context = arg(p, f, 9)?;

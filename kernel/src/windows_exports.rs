@@ -48,6 +48,7 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("d3d9", "Direct3D9ForceHybridEnumeration"),
     ("d3d9", "Direct3DCreate9"),
     ("d3d9", "Direct3DCreate9Ex"),
+    ("d3d11", "D3D11CoreCreateDevice"),
     ("d3d11", "D3D11CreateDevice"),
     ("d3d11", "D3D11CreateDeviceAndSwapChain"),
     ("dbghelp", "MiniDumpWriteDump"),
