@@ -360,6 +360,8 @@ where
     let mut types_off = None;
     let mut fields_off = None;
     let mut method_def_off = None;
+    let mut interface_impl_off = None;
+    let mut method_impl_off = None;
     let mut module_ref_off = None;
     let mut impl_map_off = None;
     let mut member_ref_off = None;
@@ -393,7 +395,10 @@ where
             }
             0x07 => idx_sz(0x08),
             0x08 => 2 + 2 + str_sz,
-            0x09 => idx_sz(0x02) + type_def_or_ref_sz,
+            0x09 => {
+                interface_impl_off = Some(tcur);
+                idx_sz(0x02) + type_def_or_ref_sz
+            }
             0x0A => {
                 member_ref_off = Some(tcur);
                 member_ref_parent_sz + str_sz + blob_sz
@@ -415,7 +420,10 @@ where
             0x15 => idx_sz(0x02) + idx_sz(0x17),
             0x17 => 2 + str_sz + blob_sz,
             0x18 => 2 + idx_sz(0x06) + coded_sz(&[0x14, 0x17], 1),
-            0x19 => idx_sz(0x02) + method_def_or_ref_sz * 2,
+            0x19 => {
+                method_impl_off = Some(tcur);
+                idx_sz(0x02) + method_def_or_ref_sz * 2
+            }
             0x1A => {
                 module_ref_off = Some(tcur);
                 str_sz
@@ -939,6 +947,56 @@ where
                         },
                     );
                 }
+            }
+        }
+    }
+
+    // InterfaceImpl (0x09) + MethodImpl (0x19) — interface/override mapping (Mono metadata/class-init.c).
+    if let Some(mut off) = interface_impl_off {
+        let type_def_idx_sz = idx_sz(0x02);
+        for _ in 0..rows[0x09] {
+            let class_row =
+                read_idx(s_tables, &mut off, type_def_idx_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let iface_coded =
+                read_idx(s_tables, &mut off, type_def_or_ref_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let iface_tok = match iface_coded & 0x3 {
+                0 => 0x0200_0000 | (iface_coded >> 2),
+                1 => 0x0100_0000 | (iface_coded >> 2),
+                2 => 0x1B00_0000 | (iface_coded >> 2),
+                _ => 0,
+            };
+            if class_row != 0 && iface_tok != 0 {
+                asm.interface_impls
+                    .entry(0x0200_0000 | class_row)
+                    .or_default()
+                    .push(iface_tok);
+            }
+        }
+    }
+    if let Some(mut off) = method_impl_off {
+        let type_def_idx_sz = idx_sz(0x02);
+        for _ in 0..rows[0x19] {
+            let class_row =
+                read_idx(s_tables, &mut off, type_def_idx_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let body_coded =
+                read_idx(s_tables, &mut off, method_def_or_ref_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let decl_coded =
+                read_idx(s_tables, &mut off, method_def_or_ref_sz).ok_or(ClrPeError::InvalidMetadata)? as u32;
+            let decode_method = |c: u32| -> u32 {
+                let row = c >> 1;
+                if row == 0 {
+                    0
+                } else if (c & 1) == 0 {
+                    0x0600_0000 | row
+                } else {
+                    0x0A00_0000 | row
+                }
+            };
+            let body_tok = decode_method(body_coded);
+            let decl_tok = decode_method(decl_coded);
+            if class_row != 0 && body_tok != 0 && decl_tok != 0 {
+                asm.method_impls
+                    .insert((0x0200_0000 | class_row, decl_tok), body_tok);
             }
         }
     }

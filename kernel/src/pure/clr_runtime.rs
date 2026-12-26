@@ -739,6 +739,10 @@ pub struct CilAssembly {
     pub methods: BTreeMap<u32, CilMethod>,
     pub module_refs: BTreeMap<u32, String>,
     pub pinvoke_map: BTreeMap<u32, PInvokeInfo>,
+    /// `InterfaceImpl` (0x09): TypeDef token -> implemented interface tokens (TypeDef/TypeRef/TypeSpec).
+    pub interface_impls: BTreeMap<u32, Vec<u32>>,
+    /// `MethodImpl` (0x19): (TypeDef token, MethodDeclaration token) -> MethodBody token.
+    pub method_impls: BTreeMap<(u32, u32), u32>,
 }
 
 impl CilAssembly {
