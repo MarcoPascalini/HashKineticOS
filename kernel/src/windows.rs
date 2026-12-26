@@ -9325,7 +9325,8 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let mname = cstr(p, a[0], name.ends_with('W'))?;
             if mname.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, u64::MAX); }
             let (r, _w) = crate::linux::pipe_pair(false);
-            ok_clear(p, fd2h(r))
+            let fd = p.alloc_fd(crate::linux::FileDesc::PipeRead(r));
+            ok_clear(p, fd2h(fd as u64))
         }
         "GetMailslotInfo" => {
             // Adapted from Wine's GetMailslotInfo (dlls/kernelbase/file.c, LGPL-2.1-or-later).
