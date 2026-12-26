@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T09:18:00Z",
+  "stage": "STAGE_1_COMPLETE_INDEPENDENT_HYBRID_KERNEL",
+  "wave": 2,
+  "baseline_commit": "bac5e6f",
+  "version": "0.1.59",
+  "upstream_manifest": "docs/kernel/KERNEL_UPSTREAM_MANIFEST.json",
+  "source_provenance": "docs/kernel/KERNEL_SOURCE_PROVENANCE.json",
+  "license_inventory": "docs/kernel/KERNEL_LICENSE_INVENTORY.json",
+  "test_matrix": "docs/kernel/KERNEL_TEST_MATRIX.json",
+  "master_backlog": "docs/kernel/KERNEL_MASTER_BACKLOG.json",
+  "feature_inventory": "docs/kernel/KERNEL_FEATURE_INVENTORY.json"
+}

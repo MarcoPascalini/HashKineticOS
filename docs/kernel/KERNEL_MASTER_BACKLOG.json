@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T09:18:00Z",
+  "stage": "STAGE_1_COMPLETE_INDEPENDENT_HYBRID_KERNEL",
+  "items": [
+    {
+      "id": "S1-NT-01",
+      "owner": "reactos-porter",
+      "area": "NT kernel semantics (NtLockVirtualMemory, NtUnlockVirtualMemory, Rtl*)",
+      "status": "IN_PROGRESS",
+      "latest_commit": "3e16296"
+    },
+    {
+      "id": "S1-WINE-01",
+      "owner": "wine-porter",
+      "area": "Win32/NT synchronization & IPC (OpenMutexA/W, OpenSemaphoreA/W, OpenEventA/W)",
+      "status": "IN_PROGRESS",
+      "latest_commit": "000f18f"
+    },
+    {
+      "id": "S1-CLR-01",
+      "owner": "mono-porter",
+      "area": "PE/CLR metadata & execution foundations (GenericParam, GenericParamConstraint, P/Invoke)",
+      "status": "IN_PROGRESS",
+      "board_ref": "#180"
+    },
+    {
+      "id": "S1-DX-01",
+      "owner": "dx-sdk-porter",
+      "area": "DXGI/D3D11/Vulkan ICD kernel-facing foundations (D3D11CoreCreateDevice, DXGI*)",
+      "status": "IN_PROGRESS",
+      "board_ref": "#182"
+    },
+    {
+      "id": "S1-QA-01",
+      "owner": "qa",
+      "area": "Stage 1 kernel baseline host tests",
+      "status": "VERIFIED",
+      "board_ref": "#184"
+    }
+  ]
+}

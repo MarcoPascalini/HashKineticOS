@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T09:18:00Z",
+  "suites": [
+    {
+      "name": "kernel --lib",
+      "command": "cargo test --manifest-path kernel/Cargo.toml --locked --lib",
+      "result": "905 passed; 0 failed; 2 ignored",
+      "evidence": "@qa #184"
+    },
+    {
+      "name": "kernel-regressions",
+      "command": "cargo test --manifest-path tools/kernel-regressions/Cargo.toml --locked --lib --target-dir target/kernel-regressions -- --test-threads=1",
+      "result": "20 passed; 0 failed; 0 ignored",
+      "evidence": "@qa #184"
+    },
+    {
+      "name": "hk-tests",
+      "command": "cargo test --manifest-path tools/hk-tests/Cargo.toml --locked",
+      "result": "114 passed; 0 failed; 1 ignored (lib) + 1 passed; 0 failed; 0 ignored (hk-media)",
+      "evidence": "@qa #184"
+    },
+    {
+      "name": "test-dx-gpu.ps1",
+      "command": "scripts/test-dx-gpu.ps1",
+      "result": "HKOS_DX_GPU_SUITE_OK (13/13 host DXBC/Vulkan ICD; QEMU RealDx11Demo.exe code=0, suika3-win64.exe code=1)",
+      "evidence": "@dx-sdk-porter #182"
+    }
+  ]
+}

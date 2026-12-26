@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T09:18:00Z",
+  "subsystems": [
+    {
+      "name": "Native HKOS Core",
+      "status": "ACTIVE",
+      "modules": ["kernel/src/sched.rs", "kernel/src/pure/hkfs2.rs", "kernel/src/pure/crypto.rs", "kernel/src/acpi.rs"]
+    },
+    {
+      "name": "Linux ELF64 ABI",
+      "status": "ACTIVE",
+      "modules": ["kernel/src/syscall.rs", "kernel/src/elf.rs", "kernel/src/linux_compat.rs"]
+    },
+    {
+      "name": "Windows / NT / Win32 / Win64",
+      "status": "ACTIVE_EXPANDING",
+      "modules": ["kernel/src/windows.rs", "kernel/src/windows32.rs", "kernel/src/windows_exports.rs", "kernel/src/win_crt.rs", "kernel/src/win_user.rs"]
+    },
+    {
+      "name": "CLR / .NET PE Execution",
+      "status": "ACTIVE_EXPANDING",
+      "modules": ["kernel/src/clr_pe.rs", "kernel/src/pure/clr_runtime.rs"]
+    },
+    {
+      "name": "DirectX / DXGI / Vulkan ICD",
+      "status": "ACTIVE_EXPANDING",
+      "modules": ["kernel/src/pure/vulkan_icd.rs", "kernel/src/windows.rs"]
+    }
+  ]
+}
