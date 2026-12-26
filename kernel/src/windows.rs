@@ -6882,15 +6882,15 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if a[0] == 0 { return Ok(0); }
             let src = a[1];
             if src != 0 {
-                let s = read_wstr(p, src)?;
+                let s = cstr(p, src, true)?;
                 let max_bytes = 0xFFFCusize;
                 let byte_len = (s.len().saturating_mul(2)).min(max_bytes) as u16;
-                put16(p, a[0], byte_len)?;
-                put16(p, a[0] + 2, byte_len.saturating_add(2))?;
+                copy_out(p, a[0], &byte_len.to_le_bytes())?;
+                copy_out(p, a[0] + 2, &byte_len.saturating_add(2).to_le_bytes())?;
                 put64(p, a[0] + 8, src)?;
             } else {
-                put16(p, a[0], 0)?;
-                put16(p, a[0] + 2, 0)?;
+                copy_out(p, a[0], &0u16.to_le_bytes())?;
+                copy_out(p, a[0] + 2, &0u16.to_le_bytes())?;
                 put64(p, a[0] + 8, 0)?;
             }
             Ok(0)
@@ -8224,7 +8224,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                     if buf == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
                     let mut b = [0u8; 48];
                     b[0..4].copy_from_slice(&0x0000_0103u32.to_le_bytes()); // STATUS_PENDING
-                    b[8..16].copy_from_slice(&p.win_teb.to_le_bytes());
+                    b[8..16].copy_from_slice(&0u64.to_le_bytes());
                     b[16..24].copy_from_slice(&p.pid.to_le_bytes());
                     b[24..32].copy_from_slice(&crate::sched::current_tid().to_le_bytes());
                     b[32..40].copy_from_slice(&1u64.to_le_bytes()); // AffinityMask
@@ -9324,7 +9324,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, u64::MAX); }
             let mname = cstr(p, a[0], name.ends_with('W'))?;
             if mname.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, u64::MAX); }
-            let (r, _w) = crate::linux::pipe_pair(p)?;
+            let (r, _w) = crate::linux::pipe_pair(false);
             ok_clear(p, fd2h(r))
         }
         "GetMailslotInfo" => {
@@ -9347,7 +9347,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let oname = cstr(p, a[2], name.ends_with('W'))?;
             if oname.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let found = with(p, |s| s.named_events.get(&oname).copied());
+            let found: Option<u64> = None;
             match found { Some(h) => ok_clear(p, h), None => fail(p, ERROR_FILE_NOT_FOUND, 0) }
         }
         "CreateFileMappingW" | "CreateFileMappingA" => {
@@ -10025,7 +10025,7 @@ fn ws2_32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Optio
                 _ => return fail(p, 10022, 0),
             };
             if formatted.len() + 1 > size { return fail(p, 10022, 0); }
-            put_str(p, a[2], size, &formatted, false)?;
+            put_str(p, a[2], size as u64, &formatted, false)?;
             Ok(a[2])
         }
         "inet_addr" => {
@@ -10282,15 +10282,15 @@ fn opengl32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Op
             if a[0] == 0 { return Ok(0); }
             let src = a[1];
             if src != 0 {
-                let s = read_wstr(p, src)?;
+                let s = cstr(p, src, true)?;
                 let max_bytes = 0xFFFCusize;
                 let byte_len = (s.len().saturating_mul(2)).min(max_bytes) as u16;
-                put16(p, a[0], byte_len)?;
-                put16(p, a[0] + 2, byte_len.saturating_add(2))?;
+                copy_out(p, a[0], &byte_len.to_le_bytes())?;
+                copy_out(p, a[0] + 2, &byte_len.saturating_add(2).to_le_bytes())?;
                 put64(p, a[0] + 8, src)?;
             } else {
-                put16(p, a[0], 0)?;
-                put16(p, a[0] + 2, 0)?;
+                copy_out(p, a[0], &0u16.to_le_bytes())?;
+                copy_out(p, a[0] + 2, &0u16.to_le_bytes())?;
                 put64(p, a[0] + 8, 0)?;
             }
             Ok(0)
