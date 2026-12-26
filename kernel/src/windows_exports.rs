@@ -67,6 +67,8 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("dxgi", "CreateDXGIFactory"),
     ("dxgi", "CreateDXGIFactory1"),
     ("dxgi", "CreateDXGIFactory2"),
+    ("dxgi", "DXGIDeclareAdapterRemovalSupport"),
+    ("dxgi", "DXGIGetDebugInterface1"),
     ("gdi32", "BitBlt"),
     ("gdi32", "CreateCompatibleBitmap"),
     ("gdi32", "CreateCompatibleDC"),

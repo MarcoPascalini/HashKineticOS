@@ -10704,6 +10704,12 @@ fn dxgi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option
             put64(p, a[2], factory)?;
             Ok(0)
         }
+        // Adapted from DXVK (src/dxgi/dxgi_main.cpp, zlib/libpng license).
+        "DXGIDeclareAdapterRemovalSupport" => Ok(0),
+        "DXGIGetDebugInterface1" => {
+            if a[2] != 0 { put64(p, a[2], 0)?; }
+            Ok(0x8000_4002u64) // E_NOINTERFACE
+        }
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
