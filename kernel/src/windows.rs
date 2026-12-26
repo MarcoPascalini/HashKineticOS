@@ -10739,8 +10739,13 @@ fn d3d12(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Optio
             if a[1] != 0 { put64(p, a[1], 0)?; }
             Ok(0x8000_4002u64) // E_NOINTERFACE
         }
-        "D3D12SerializeRootSignature" | "D3D12CreateRootSignatureDeserializer" => {
+        "D3D12SerializeRootSignature"
+        | "D3D12CreateRootSignatureDeserializer"
+        | "D3D12SerializeVersionedRootSignature" => {
             Ok(0x8000_4001u64) // E_NOTIMPL
+        }
+        "D3D12EnableExperimentalFeatures" => {
+            if a[0] == 0 { Ok(0) } else { Ok(0x8000_4002u64) }
         }
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
