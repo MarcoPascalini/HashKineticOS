@@ -8184,6 +8184,34 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             put64(p, a[2], end.saturating_sub(aligned))?;
             Ok(STATUS_SUCCESS as u64)
         }
+        // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/ex/time.c, GPL-2.0-or-later)
+        "NtQueryTimerResolution" => {
+            if a[0] == 0 || a[1] == 0 || a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            put32(p, a[0], 156_250)?; // MinimumResolution (15.625ms in 100ns units)
+            put32(p, a[1], 5_000)?;   // MaximumResolution (0.5ms)
+            put32(p, a[2], 156_250)?; // CurrentResolution
+            Ok(STATUS_SUCCESS as u64)
+        }
+        "NtSetTimerResolution" => {
+            if a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let desired = (a[0] as u32).clamp(5_000, 156_250);
+            put32(p, a[2], desired)?;
+            Ok(STATUS_SUCCESS as u64)
+        }
+        // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/ob/oblife.c, GPL-2.0-or-later)
+        "NtSetInformationObject" => {
+            if a[0] == 0 { return Ok(STATUS_INVALID_HANDLE as u64); }
+            if a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let info_class = a[1] as u32;
+            let len = a[3] as usize;
+            if info_class == 4 {
+                // ObjectHandleFlagInformation (2 bytes)
+                if len < 2 { return Ok(0xC000_0004u32 as u64); }
+                Ok(STATUS_SUCCESS as u64)
+            } else {
+                Ok(0xC000_0003u32 as u64)
+            }
+        }
         // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/ps/query.c, GPL-2.0-or-later)
         "NtSetInformationProcess" => {
             if a[0] != u64::MAX && a[0] != p.pid {
