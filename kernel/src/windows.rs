@@ -8201,6 +8201,82 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             put64(p, a[2], end.saturating_sub(aligned))?;
             Ok(STATUS_SUCCESS as u64)
         }
+        // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/io/iomgr/iofunc.c, GPL-2.0-or-later)
+        "NtQueryVolumeInformationFile" => {
+            if a[0] == 0 { return Ok(STATUS_INVALID_HANDLE as u64); }
+            let iosb = a[1];
+            let buf = a[2];
+            let len = a[3] as usize;
+            let fs_class = arg(p, f, 4)? as u32;
+            if iosb == 0 || buf == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
+            let written: usize = match fs_class {
+                1 => {
+                    // FileFsVolumeInformation (18 + 8 = 26 bytes for "HKOS")
+                    if len < 18 { return Ok(0xC000_0004u32 as u64); }
+                    let mut b = vec![0u8; len.min(26)];
+                    b[8..12].copy_from_slice(&0x484B_4F53u32.to_le_bytes());
+                    let label = [b'H' as u16, b'K' as u16, b'O' as u16, b'S' as u16];
+                    let avail = len.saturating_sub(18).min(8) & !1;
+                    b[12..16].copy_from_slice(&(avail as u32).to_le_bytes());
+                    for (i, ch) in label.iter().take(avail / 2).enumerate() {
+                        b[18 + i * 2..20 + i * 2].copy_from_slice(&ch.to_le_bytes());
+                    }
+                    copy_out(p, buf, &b)?;
+                    b.len()
+                }
+                3 => {
+                    // FileFsSizeInformation (24 bytes)
+                    if len < 24 { return Ok(0xC000_0004u32 as u64); }
+                    let mut b = [0u8; 24];
+                    b[0..8].copy_from_slice(&(1024i64 * 1024).to_le_bytes());
+                    b[8..16].copy_from_slice(&(512i64 * 1024).to_le_bytes());
+                    b[16..20].copy_from_slice(&8u32.to_le_bytes());
+                    b[20..24].copy_from_slice(&512u32.to_le_bytes());
+                    copy_out(p, buf, &b)?;
+                    24
+                }
+                4 => {
+                    // FileFsDeviceInformation (8 bytes)
+                    if len < 8 { return Ok(0xC000_0004u32 as u64); }
+                    let mut b = [0u8; 8];
+                    b[0..4].copy_from_slice(&7u32.to_le_bytes());    // FILE_DEVICE_DISK
+                    b[4..8].copy_from_slice(&0x20u32.to_le_bytes()); // FILE_DEVICE_IS_MOUNTED
+                    copy_out(p, buf, &b)?;
+                    8
+                }
+                5 => {
+                    // FileFsAttributeInformation (12 + 8 = 20 bytes for "NTFS")
+                    if len < 12 { return Ok(0xC000_0004u32 as u64); }
+                    let mut b = vec![0u8; len.min(20)];
+                    b[0..4].copy_from_slice(&0x0000_000Fu32.to_le_bytes());
+                    b[4..8].copy_from_slice(&255i32.to_le_bytes());
+                    let fs_name = [b'N' as u16, b'T' as u16, b'F' as u16, b'S' as u16];
+                    let avail = len.saturating_sub(12).min(8) & !1;
+                    b[8..12].copy_from_slice(&(avail as u32).to_le_bytes());
+                    for (i, ch) in fs_name.iter().take(avail / 2).enumerate() {
+                        b[12 + i * 2..14 + i * 2].copy_from_slice(&ch.to_le_bytes());
+                    }
+                    copy_out(p, buf, &b)?;
+                    b.len()
+                }
+                7 => {
+                    // FileFsFullSizeInformation (32 bytes)
+                    if len < 32 { return Ok(0xC000_0004u32 as u64); }
+                    let mut b = [0u8; 32];
+                    b[0..8].copy_from_slice(&(1024i64 * 1024).to_le_bytes());
+                    b[8..16].copy_from_slice(&(512i64 * 1024).to_le_bytes());
+                    b[16..24].copy_from_slice(&(512i64 * 1024).to_le_bytes());
+                    b[24..28].copy_from_slice(&8u32.to_le_bytes());
+                    b[28..32].copy_from_slice(&512u32.to_le_bytes());
+                    copy_out(p, buf, &b)?;
+                    32
+                }
+                _ => return Ok(0xC000_0003u32 as u64),
+            };
+            put64(p, iosb, 0)?;
+            put64(p, iosb + 8, written as u64)?;
+            Ok(STATUS_SUCCESS as u64)
+        }
         // Ported/adapted from ReactOS 0.4.14 (ntoskrnl/ex/time.c, GPL-2.0-or-later)
         "NtQueryTimerResolution" => {
             if a[0] == 0 || a[1] == 0 || a[2] == 0 { return Ok(STATUS_INVALID_PARAMETER as u64); }
