@@ -73,6 +73,7 @@ extern crate alloc;
 #[path = "pure/dma.rs"] pub mod dma;
 #[path = "pure/topology.rs"] pub mod topology;
 #[path = "pure/sched_policy.rs"] pub mod sched_policy;
+#[path = "pure/signal.rs"] pub mod signal;
 #[path = "pure/deadlock.rs"] pub mod deadlock;
 #[path = "pure/mcfg.rs"] pub mod mcfg;
 #[path = "pure/pci_route.rs"] pub mod pci_route;

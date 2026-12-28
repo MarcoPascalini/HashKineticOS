@@ -28,7 +28,7 @@ struct WaitableTimer { manual_reset:bool, signaled:bool, due_ms:Option<u64>, per
 struct IocpQueue { packets:VecDeque<(u32,u32,u32)> }
 struct MemDc32 { w: i32, h: i32, bitmap: u32, text: u32, bk: u32, opaque: bool, brush: u64, pen: u64, font: u64 }
 struct Bitmap32 { w: i32, h: i32, pixels: Vec<u32> }
-pub struct State { initial_tid:Option<sched::Tid>, base:u32, exe_size:u32, exe_path:String, allocations:BTreeMap<u32,u32>, protections:BTreeMap<u32,(u32,u32)>, tls:Vec<bool>, fls:[bool;128], fls_callbacks:[u32;128], fls_high:u32, fls_busy:[bool;128], fls_release:BTreeMap<sched::Tid,(usize,u32,Vec<u32>)>, templates:Vec<Vec<u8>>, workers:BTreeMap<sched::Tid,(u32,u32)>, slots:[bool;64], handles:BTreeMap<u32,(u32,Option<u32>)>, events:BTreeMap<u32,(bool,bool)>, mutexes:BTreeMap<u32,(Option<sched::Tid>,u32)>, semaphores:BTreeMap<u32,(u32,u32)>, critical_sections:crate::win_critical::CriticalSections, pipes:BTreeMap<u32,PipeEnd>, pipe_buffers:BTreeMap<u32,PipeBuffer>, next_pipe_id:u32, srw_locks:crate::win_critical::SrwLocks, tokens:BTreeMap<u32,u32>, waitable_timers:BTreeMap<u32,WaitableTimer>, iocps:BTreeMap<u32,IocpQueue>, next_handle:u32, reg_keys:BTreeMap<String,RegKey>, reg_handles:BTreeMap<u32,String>, next_reg_handle:u32, exiting:Vec<sched::Tid>, modules:Vec<Module>, static_modules:Vec<u32>, disabled:Vec<u32>, loader_owner:Option<sched::Tid>, loader_depth:u32, activation_frames:BTreeMap<sched::Tid,Vec<(u32,u32)>>, activation_cookie:u32, contexts:BTreeMap<u32,(u32,Vec<u8>)>, next_context:u32, seh:BTreeMap<sched::Tid,Vec<SehPending>>, veh_handlers:Vec<(u32,u32)>, next_veh_handle:u32, unhandled_filter:u32, cwd:String, env:Vec<(String,String)>, gui:g::Session, modifiers:u16, mem_dcs:BTreeMap<u32,MemDc32>, bitmaps:BTreeMap<u32,Bitmap32>, next_gdi_handle:u32, conts:BTreeMap<sched::Tid,Vec<Cont32>>, wsa_refs:u32, wave_outs:BTreeMap<u32,(u16,u32,u16)>, com_init:BTreeMap<sched::Tid,(u32,u32)>, gl_contexts:BTreeMap<u32,GlContext32>, gl_current:BTreeMap<sched::Tid,u32>, next_gl_ctx:u32, gl_strings:BTreeMap<u32,u32>, wow64_fs_disabled:BTreeMap<sched::Tid,bool>, dialog_results:BTreeMap<u64,u32>, sym_procs:Vec<u32>, sym_options:u32, inet_handles:Vec<u32>, next_inet_handle:u32, devinfo_sets:Vec<u32>, next_devinfo:u32 }
+pub struct State { initial_tid:Option<sched::Tid>, base:u32, exe_size:u32, exe_path:String, allocations:BTreeMap<u32,u32>, protections:BTreeMap<u32,(u32,u32)>, tls:Vec<bool>, fls:[bool;128], fls_callbacks:[u32;128], fls_high:u32, fls_busy:[bool;128], fls_release:BTreeMap<sched::Tid,(usize,u32,Vec<u32>)>, templates:Vec<Vec<u8>>, workers:BTreeMap<sched::Tid,(u32,u32)>, slots:[bool;64], handles:BTreeMap<u32,(u32,Option<u32>)>, events:BTreeMap<u32,(bool,bool)>, mutexes:BTreeMap<u32,crate::win_critical::WindowsMutex>, semaphores:BTreeMap<u32,(u32,u32)>, critical_sections:crate::win_critical::CriticalSections, pipes:BTreeMap<u32,PipeEnd>, pipe_buffers:BTreeMap<u32,PipeBuffer>, next_pipe_id:u32, srw_locks:crate::win_critical::SrwLocks, tokens:BTreeMap<u32,u32>, waitable_timers:BTreeMap<u32,WaitableTimer>, iocps:BTreeMap<u32,IocpQueue>, next_handle:u32, reg_keys:BTreeMap<String,RegKey>, reg_handles:BTreeMap<u32,String>, next_reg_handle:u32, exiting:Vec<sched::Tid>, modules:Vec<Module>, static_modules:Vec<u32>, disabled:Vec<u32>, loader_owner:Option<sched::Tid>, loader_depth:u32, activation_frames:BTreeMap<sched::Tid,Vec<(u32,u32)>>, activation_cookie:u32, contexts:BTreeMap<u32,(u32,Vec<u8>)>, next_context:u32, seh:BTreeMap<sched::Tid,Vec<SehPending>>, veh_handlers:Vec<(u32,u32)>, next_veh_handle:u32, unhandled_filter:u32, cwd:String, env:Vec<(String,String)>, gui:g::Session, modifiers:u16, mem_dcs:BTreeMap<u32,MemDc32>, bitmaps:BTreeMap<u32,Bitmap32>, next_gdi_handle:u32, conts:BTreeMap<sched::Tid,Vec<Cont32>>, wsa_refs:u32, wave_outs:BTreeMap<u32,(u16,u32,u16)>, com_init:BTreeMap<sched::Tid,(u32,u32)>, gl_contexts:BTreeMap<u32,GlContext32>, gl_current:BTreeMap<sched::Tid,u32>, next_gl_ctx:u32, gl_strings:BTreeMap<u32,u32>, wow64_fs_disabled:BTreeMap<sched::Tid,bool>, dialog_results:BTreeMap<u64,u32>, sym_procs:Vec<u32>, sym_options:u32, inet_handles:Vec<u32>, next_inet_handle:u32, devinfo_sets:Vec<u32>, next_devinfo:u32 }
 fn h(b:&[u8],o:usize)->Result<u16,i64>{Ok(u16::from_le_bytes(b.get(o..o.checked_add(2).ok_or(BAD)?).ok_or(BAD)?.try_into().map_err(|_|BAD)?))}
 fn w(b:&[u8],o:usize)->Result<u32,i64>{Ok(u32::from_le_bytes(b.get(o..o.checked_add(4).ok_or(BAD)?).ok_or(BAD)?.try_into().map_err(|_|BAD)?))}
 fn put(b:&mut[u8],o:usize,v:u32)->Result<(),i64>{b.get_mut(o..o.checked_add(4).ok_or(BAD)?).ok_or(BAD)?.copy_from_slice(&v.to_le_bytes());Ok(())}
@@ -43,7 +43,7 @@ fn api_slot(api:&str)->Option<usize>{
 fn api_entry(slot:usize)->Option<(&'static str,u16)>{
  if slot<APIS.len(){APIS.get(slot).copied()}else{EXTRA_APIS.get(slot-APIS.len()).copied()}
 }
-const EXTRA_APIS:[(&str,u16);5]=[("TryEnterCriticalSection",4),("TryAcquireSRWLockExclusive",4),("TryAcquireSRWLockShared",4),("AcquireSRWLockShared",4),("ReleaseSRWLockShared",4)];
+const EXTRA_APIS:[(&str,u16);9]=[("TryEnterCriticalSection",4),("TryAcquireSRWLockExclusive",4),("TryAcquireSRWLockShared",4),("AcquireSRWLockShared",4),("ReleaseSRWLockShared",4),("SleepConditionVariableCS",12),("WakeConditionVariable",4),("WakeAllConditionVariable",4),("SleepConditionVariableSRW",16)];
 const fn api_offset(i:usize)->usize{if i<47{i*16}else{0xe000+(i-47)*16}}
 fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Result<(u32,u32),i64>{
  let p=w(b,60)? as usize; if w(b,p)?!=0x4550 || h(b,p+4)?!=0x14c || (h(b,p+22)?&0x2000!=0)!=dll{return Err(BAD)}
@@ -398,7 +398,19 @@ fn process_data(base:u32,entry:u32,size:u32,path:&str,cmd:&str,ctx:&Loader)->Res
 }
 pub fn spawn(path:&str,b:&[u8],args:&[u8],ppid:sched::Pid)->Result<sched::Pid,i64>{let mut s=AddressSpace::new().ok_or(OOM)?;let (f,st)=match build(&mut s,b,path,args,process::get(ppid).map_or(0,|p|p.uid),process::get(ppid).map_or(0,|p|p.gid)){Ok(x)=>x,Err(e)=>{s.destroy();return Err(e)}};let p=process::register(ppid,path.rsplit('/').next().unwrap_or(path),s,process::default_handles());p.set_windows32_personality(st);if let Err(e)=process::add_thread_with(&p,f,false,Some(TEB as u64),|tid| { let mut ids=[0u8;8]; ids[..4].copy_from_slice(&(p.pid as u32).to_le_bytes()); ids[4..].copy_from_slice(&(tid as u32).to_le_bytes()); {let mut sp=p.space.lock();if !sp.copy_out((TEB+0x20) as u64,&ids)||!sp.copy_out((TEB+0x6b4) as u64,&ids){return Err(-14)}} let mut g=p.windows32.lock();g.as_mut().ok_or(BAD)?.initial_tid=Some(tid);Ok(()) }){process::discard_unstarted(&p);return Err(e)}crate::kprintln!("HKOS_WIN_EXEC pid={} path={} abi=PE32",p.pid,path);Ok(p.pid)}
 pub fn thread_cleanup(p:&process::Process,tid:sched::Tid,code:i64) {
- if let Some(st)=p.windows32.lock().as_mut(){if st.initial_tid==Some(tid){st.initial_tid=None;let mut sp=p.space.lock();let _=publish_fls_list(&mut sp,st);let _=sp.copy_out(fls_base(TEB as u64),&[0;520]);}st.critical_sections.abandon(tid);st.srw_locks.abandon(tid);for (target,status) in st.handles.values_mut(){if *target==tid as u32{*status=Some(code as u32);}}st.exiting.retain(|&t|t!=tid);st.seh.remove(&tid);st.conts.remove(&tid);if let Some((i,_,_))=st.fls_release.remove(&tid){st.fls_busy[i]=false;}if let Some(frames)=st.activation_frames.remove(&tid){for (_,handle) in frames{context_release(st,handle);}}if st.loader_owner==Some(tid){st.loader_owner=None;st.loader_depth=0;}}
+ if let Some(st)=p.windows32.lock().as_mut(){
+  if st.initial_tid==Some(tid){st.initial_tid=None;let mut sp=p.space.lock();let _=publish_fls_list(&mut sp,st);let _=sp.copy_out(fls_base(TEB as u64),&[0;520]);}
+  st.critical_sections.abandon(tid);
+  st.srw_locks.abandon(tid);
+  for mutex in st.mutexes.values_mut(){mutex.abandon(tid);}
+  for (target,status) in st.handles.values_mut(){if *target==tid as u32{*status=Some(code as u32);}}
+  st.exiting.retain(|&t|t!=tid);
+  st.seh.remove(&tid);
+  st.conts.remove(&tid);
+  if let Some((i,_,_))=st.fls_release.remove(&tid){st.fls_busy[i]=false;}
+  if let Some(frames)=st.activation_frames.remove(&tid){for (_,handle) in frames{context_release(st,handle);}}
+  if st.loader_owner==Some(tid){st.loader_owner=None;st.loader_depth=0;}
+ }
  // TLS values reside in the TEB; worker storage is released by thread_reaped.
 }
 // NT x86 TEB.TlsSlots[64] and TlsExpansionSlots[1024]. The expansion
@@ -508,7 +520,47 @@ pub fn dispatch(f:&mut TrapFrame)->Result<u64,i64>{if f.cs!=crate::arch::gdt::US
 0x1002=>{let tid=sched::current_tid();loop{let acquired={let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;match st.loader_owner{None=>{st.loader_owner=Some(tid);st.loader_depth=1;true},Some(t) if t==tid=>{st.loader_depth=st.loader_depth.checked_add(1).ok_or(BAD)?;true},_=>false}};if acquired{break 1}sched::sleep_ms(1);}},
 0x1003=>{let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if st.loader_owner!=Some(sched::current_tid())||st.loader_depth==0{return Err(BAD)}st.loader_depth-=1;if st.loader_depth==0{st.loader_owner=None;}1},
 0x1001=>{let m=arg(0)?;(!p.windows32.lock().as_ref().ok_or(BAD)?.disabled.contains(&m)) as u32},
-28=>{let h=arg(0)?;let ms=arg(1)?;let tid=sched::current_tid();let start=crate::time::uptime_ms();loop{enum WaitRes{Ready,Pending,Invalid}let res={let mut g=p.windows32.lock();let st=g.as_mut().ok_or(BAD)?;if let Some((_,status))=st.handles.get(&h).copied(){if status.is_some(){WaitRes::Ready}else{WaitRes::Pending}}else if let Some((manual,signaled))=st.events.get_mut(&h){if *signaled{if !*manual{*signaled=false;}WaitRes::Ready}else{WaitRes::Pending}}else if let Some((owner,depth))=st.mutexes.get_mut(&h){match *owner{None=>{*owner=Some(tid);*depth=1;WaitRes::Ready},Some(t) if t==tid=>{*depth=depth.saturating_add(1);WaitRes::Ready},_=>WaitRes::Pending}}else if let Some((count,_))=st.semaphores.get_mut(&h){if *count>0{*count-=1;WaitRes::Ready}else{WaitRes::Pending}}else if let Some(timer)=st.waitable_timers.get_mut(&h){let now=crate::time::uptime_ms();if let Some(due)=timer.due_ms{if now>=due{timer.signaled=true;timer.due_ms=if timer.period_ms>0{Some(now.saturating_add(timer.period_ms as u64))}else{None};}}if timer.signaled{if !timer.manual_reset{timer.signaled=false;}WaitRes::Ready}else{WaitRes::Pending}}else{WaitRes::Invalid}};match res{WaitRes::Invalid=>{sched::set_win_last_error(6);break u32::MAX},WaitRes::Ready=>break 0,WaitRes::Pending=>{if ms!=u32::MAX&&crate::time::uptime_ms().saturating_sub(start)>=ms as u64{break 258}sched::sleep_ms(1);}}}},
+28=>{
+ let h=arg(0)?;
+ let ms=arg(1)?;
+ let tid=sched::current_tid();
+ let start=crate::time::uptime_ms();
+ loop{
+  enum WaitRes{Ready,Abandoned,Pending,Invalid,RecursionOverflow}
+  let res={
+   let mut g=p.windows32.lock();
+   let st=g.as_mut().ok_or(BAD)?;
+   if let Some((_,status))=st.handles.get(&h).copied(){
+    if status.is_some(){WaitRes::Ready}else{WaitRes::Pending}
+   }else if let Some((manual,signaled))=st.events.get_mut(&h){
+    if *signaled{if !*manual{*signaled=false;}WaitRes::Ready}else{WaitRes::Pending}
+   }else if let Some(mutex)=st.mutexes.get_mut(&h){
+    match mutex.try_acquire(tid){
+     crate::win_critical::MutexAcquireResult::Acquired=>WaitRes::Ready,
+     crate::win_critical::MutexAcquireResult::Abandoned=>WaitRes::Abandoned,
+     crate::win_critical::MutexAcquireResult::Busy=>WaitRes::Pending,
+     crate::win_critical::MutexAcquireResult::Invalid=>WaitRes::RecursionOverflow,
+    }
+   }else if let Some((count,_))=st.semaphores.get_mut(&h){
+    if *count>0{*count-=1;WaitRes::Ready}else{WaitRes::Pending}
+   }else if let Some(timer)=st.waitable_timers.get_mut(&h){
+    let now=crate::time::uptime_ms();
+    if let Some(due)=timer.due_ms{if now>=due{timer.signaled=true;timer.due_ms=if timer.period_ms>0{Some(now.saturating_add(timer.period_ms as u64))}else{None};}}
+    if timer.signaled{if !timer.manual_reset{timer.signaled=false;}WaitRes::Ready}else{WaitRes::Pending}
+   }else{WaitRes::Invalid}
+  };
+  match res{
+   WaitRes::Invalid=>{sched::set_win_last_error(6);break u32::MAX}
+   WaitRes::RecursionOverflow=>{sched::set_win_last_error(87);break u32::MAX}
+   WaitRes::Ready=>break 0,
+   WaitRes::Abandoned=>break 0x80,
+   WaitRes::Pending=>{
+    if ms!=u32::MAX&&crate::time::uptime_ms().saturating_sub(start)>=ms as u64{break 258}
+    sched::sleep_ms(1);
+   }
+  }
+ }
+},
 29=>{let h=arg(0)?;let out=arg(1)?;let status=p.windows32.lock().as_ref().ok_or(BAD)?.handles.get(&h).copied();match status{Some((_,v))=>{if p.space.lock().copy_out(out as u64,&v.unwrap_or(259).to_le_bytes()){1}else{sched::set_win_last_error(998);0}},None=>{sched::set_win_last_error(6);0}}},
 30=>{let h=arg(0)?;if close_handle_inner(&p,h)?{1}else{sched::set_win_last_error(6);0}},
 31=>{let h=arg(0)?;if let Some(&(tid,_))=p.windows32.lock().as_ref().ok_or(BAD)?.handles.get(&h){tid}else{sched::set_win_last_error(6);0}},
@@ -646,6 +698,10 @@ pub fn dispatch(f:&mut TrapFrame)->Result<u64,i64>{if f.cs!=crate::arch::gdt::US
  340=>try_acquire_srw_lock_shared(&p,arg(0)?),
  341=>acquire_srw_lock_shared(&p,arg(0)?),
  342=>release_srw_lock_shared(&p,arg(0)?),
+ 343=>sleep_condition_variable_cs(&p,arg(0)?,arg(1)?,arg(2)?),
+ 344=>wake_condition_variable(&p,arg(0)?),
+ 345=>wake_all_condition_variable(&p,arg(0)?),
+ 346=>sleep_condition_variable_srw(&p,arg(0)?,arg(1)?,arg(2)?,arg(3)?),
 218=>open_process_token(&p,arg(0)?,arg(1)?,arg(2)?),
 219=>get_token_information(&p,arg(0)?,arg(1)?,arg(2)?,arg(3)?,arg(4)?),
 220=>allocate_and_initialize_sid(&p,arg(0)?,arg(1)?,[arg(2)?,arg(3)?,arg(4)?,arg(5)?,arg(6)?,arg(7)?,arg(8)?,arg(9)?],arg(10)?),
@@ -1655,6 +1711,97 @@ fn delete_critical_section(p:&process::Process,cs:u32)->u32 {
  0
 }
 
+fn wait_condition_variable(p:&process::Process,condition:u32,tid:sched::Tid,ms:u32)->Option<bool> {
+ let start=crate::time::uptime_ms();
+ loop{
+  let timeout=ms!=u32::MAX&&crate::time::uptime_ms().saturating_sub(start)>=ms as u64;
+  let poll={
+   let mut g=p.windows32.lock();
+   g.as_mut().map_or(crate::win_critical::ConditionPoll::Invalid,|st|
+    st.critical_sections.poll_condition(condition as u64,tid,timeout))
+  };
+  match poll{
+   crate::win_critical::ConditionPoll::Pending=>sched::sleep_ms(1),
+   crate::win_critical::ConditionPoll::Woken=>return Some(true),
+   crate::win_critical::ConditionPoll::TimedOut=>return Some(false),
+   crate::win_critical::ConditionPoll::Invalid=>{sched::set_win_last_error(87);return None},
+  }
+ }
+}
+
+fn condition_variable_result(outcome:Option<bool>)->u32 {
+ match outcome{
+  Some(true)=>1,
+  Some(false)=>{sched::set_win_last_error(1460);0},
+  None=>0,
+ }
+}
+
+fn sleep_condition_variable_cs(p:&process::Process,condition:u32,cs:u32,ms:u32)->u32 {
+ if condition==0||cs==0{sched::set_win_last_error(87);return 0}
+ let tid=sched::current_tid();
+ let registered={
+  let mut g=p.windows32.lock();
+  g.as_mut().is_some_and(|st|st.critical_sections.begin_condition_wait(condition as u64,cs as u64,tid))
+ };
+ if !registered{sched::set_win_last_error(87);return 0}
+ let outcome=wait_condition_variable(p,condition,tid,ms);
+ loop{
+  let acquired={
+   let mut g=p.windows32.lock();
+   g.as_mut().map_or(crate::win_critical::EnterResult::Invalid,|st|
+    st.critical_sections.try_enter(cs as u64,tid))
+  };
+  match acquired{
+   crate::win_critical::EnterResult::Acquired=>break,
+   crate::win_critical::EnterResult::Busy=>sched::sleep_ms(1),
+   crate::win_critical::EnterResult::Invalid=>{sched::set_win_last_error(87);return 0},
+  }
+ }
+ condition_variable_result(outcome)
+}
+
+fn sleep_condition_variable_srw(p:&process::Process,condition:u32,lock:u32,ms:u32,flags:u32)->u32 {
+ if condition==0||lock==0||flags&!1!=0{sched::set_win_last_error(87);return 0}
+ let tid=sched::current_tid();
+ let shared=flags&1!=0;
+ let registered={
+  let mut g=p.windows32.lock();
+  g.as_mut().is_some_and(|st|{
+   if !st.critical_sections.register_condition_wait(condition as u64,tid){return false}
+   if st.srw_locks.release_for_wait(lock as u64,tid,shared){true}else{
+    st.critical_sections.cancel_condition_wait(condition as u64,tid);
+    false
+   }
+  })
+ };
+ if !registered{sched::set_win_last_error(87);return 0}
+ let outcome=wait_condition_variable(p,condition,tid,ms);
+ loop{
+  let acquired={
+   let mut g=p.windows32.lock();
+   g.as_mut().map_or(crate::win_critical::EnterResult::Invalid,|st|
+    st.srw_locks.try_acquire(lock as u64,tid,shared))
+  };
+  match acquired{
+   crate::win_critical::EnterResult::Acquired=>break,
+   crate::win_critical::EnterResult::Busy=>sched::sleep_ms(1),
+   crate::win_critical::EnterResult::Invalid=>{sched::set_win_last_error(87);return 0},
+  }
+ }
+ condition_variable_result(outcome)
+}
+
+fn wake_condition_variable(p:&process::Process,condition:u32)->u32 {
+ if let Some(st)=p.windows32.lock().as_mut(){st.critical_sections.wake_condition_one(condition as u64);}
+ 0
+}
+
+fn wake_all_condition_variable(p:&process::Process,condition:u32)->u32 {
+ if let Some(st)=p.windows32.lock().as_mut(){st.critical_sections.wake_condition_all(condition as u64);}
+ 0
+}
+
 fn create_event(p:&process::Process,attrs:u32,manual:u32,initial:u32,name_ptr:u32)->u32 {
  if attrs!=0||name_ptr!=0{sched::set_win_last_error(120);return 0}
  let mut g=p.windows32.lock();
@@ -2282,7 +2429,7 @@ fn create_mutex(p:&process::Process,attrs:u32,initial:u32,name_ptr:u32)->u32 {
  let h=st.next_handle;
  st.next_handle=next;
  let init=initial!=0;
- st.mutexes.insert(h,(if init{Some(tid)}else{None},if init{1}else{0}));
+ st.mutexes.insert(h,crate::win_critical::WindowsMutex::new(if init{Some(tid)}else{None}));
  sched::set_win_last_error(0);
  h
 }
@@ -2291,10 +2438,8 @@ fn release_mutex(p:&process::Process,h:u32)->u32 {
  let tid=sched::current_tid();
  let mut g=p.windows32.lock();
  let Some(st)=g.as_mut() else{return 0};
- let Some((owner,depth))=st.mutexes.get_mut(&h) else{sched::set_win_last_error(6);return 0};
- if *owner!=Some(tid)||*depth==0{sched::set_win_last_error(288);return 0}
- *depth-=1;
- if *depth==0{*owner=None;}
+ let Some(mutex)=st.mutexes.get_mut(&h) else{sched::set_win_last_error(6);return 0};
+ if !mutex.release(tid){sched::set_win_last_error(288);return 0}
  sched::set_win_last_error(0);
  1
 }
@@ -5350,6 +5495,23 @@ mod tests {
   assert_eq!(api_slot("_TryAcquireSRWLockExclusive@4"),Some(APIS.len()+1));
   assert_eq!(api_slot("_TryAcquireSRWLockShared@4"),Some(APIS.len()+2));
  }
+
+  #[test]
+  fn condition_variable_trampolines_match_pe32_signatures() {
+   for (offset,name,pop) in [
+    (5,"SleepConditionVariableCS",12),
+    (6,"WakeConditionVariable",4),
+    (7,"WakeAllConditionVariable",4),
+    (8,"SleepConditionVariableSRW",16),
+   ] {
+    let slot=APIS.len()+offset;
+    assert_eq!(api_slot(name),Some(slot));
+    assert_eq!(api_entry(slot),Some((name,pop)));
+    assert!(api_offset(slot)+16<=0xff00);
+   }
+   assert_eq!(api_slot("_SleepConditionVariableCS@12"),Some(APIS.len()+5));
+   assert_eq!(api_slot("_SleepConditionVariableSRW@16"),Some(APIS.len()+8));
+  }
 
  #[test]
  fn nt_virtual_region_span_aligns_fixed_base_and_size() {

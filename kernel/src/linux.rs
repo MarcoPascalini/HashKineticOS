@@ -3892,7 +3892,7 @@ fn chown_node(p: &Process, node: &fs::Node, uid: u32, gid: u32) -> Result<u64, i
 
 /// Zero and futex-wake the thread's CLONE_CHILD_CLEARTID word (pthread_join relies on it).
 pub(crate) fn thread_cleanup(p: &Process, tid: u64) {
-    let (addr, robust) = {
+    let (addr, robust, compat32) = {
         let mut state = p.linux.lock();
         let Some(s) = state.as_mut() else { return; };
         let addr = s.clear_tids.iter().find(|e| e.0 == tid).map(|e| e.1);
@@ -3902,9 +3902,9 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64) {
         s.alt_stacks.retain(|e| e.0 != tid);
         let robust = s.robust_lists.iter().find(|e| e.0 == tid).map(|e| e.1);
         s.robust_lists.retain(|e| e.0 != tid);
-        (addr, robust)
+        (addr, robust, s.compat32)
     };
-    if let Some(head) = robust { recover_robust_list(p, tid, head); }
+    if let Some(head) = robust { recover_robust_list(p, tid, head, compat32); }
     if let Some(a) = addr {
         let cleared = p.space.lock().copy_out(a, &0u32.to_le_bytes());
         if cleared { crate::ipc::futex_wake(p.pid, a, 1); }
@@ -3912,9 +3912,10 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64) {
 }
 
 // Bounded non-PI robust-list recovery. Never trust user list pointers or offsets.
-fn recover_robust_list(p: &Process, tid: u64, head: u64) {
-    fn word(p: &Process, addr: u64) -> Option<u64> {
-        let b = copy_in(p, addr, 8).ok()?; Some(u64::from_le_bytes(b.try_into().ok()?))
+fn recover_robust_list(p: &Process, tid: u64, head: u64, compat32: bool) {
+    fn word(p: &Process, addr: u64, compat32: bool) -> Option<u64> {
+        let bytes = copy_in(p, addr, if compat32 { 4 } else { 8 }).ok()?;
+        abi::parse_robust_list_next(&bytes, compat32)
     }
     fn recover(p: &Process, tid: u64, node: u64, offset: i64, pending: bool) {
         if node == 0 || node & 1 != 0 { return; } // PI lists are not supported.
@@ -3922,16 +3923,19 @@ fn recover_robust_list(p: &Process, tid: u64, head: u64) {
         let changed = p.space.lock().robust_owner_died(addr, tid as u32, pending);
         if changed == Some(true) { crate::ipc::futex_wake(p.pid, addr, 1); }
     }
-    let Some(mut node) = word(p, head) else { return; };
-    let Some(offset) = head.checked_add(8).and_then(|a| word(p, a)) else { return; };
-    let Some(pending) = head.checked_add(16).and_then(|a| word(p, a)) else { return; };
+    let head_size = if compat32 { 12 } else { 24 };
+    let Ok(bytes) = copy_in(p, head, head_size) else { return; };
+    let Some(layout) = abi::parse_robust_list_head(&bytes, compat32) else { return; };
+    let mut node = layout.first;
+    let offset = layout.futex_offset;
+    let pending = layout.pending;
     for _ in 0..2048 {
         if node == 0 || node & !1 == head { break; }
-        let next = word(p, node & !1);
-        if node & !1 != pending & !1 { recover(p, tid, node, offset as i64, false); }
+        let next = word(p, node & !1, compat32);
+        if node & !1 != pending & !1 { recover(p, tid, node, offset, false); }
         let Some(n) = next else { break; }; node = n;
     }
-    if pending & !1 != head { recover(p, tid, pending, offset as i64, true); }
+    if pending & !1 != head { recover(p, tid, pending, offset, true); }
 }
 
 /// Pop the oldest queued siginfo fields `(si_code, sender pid, sender uid, si_value)` for `sig`.

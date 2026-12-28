@@ -13,6 +13,9 @@ pub const PAGE: u64 = 4096;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Seg { pub vaddr: u64, pub memsz: u64, pub filesz: u64, pub offset: u64, pub flags: u32 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RobustListHead { pub first: u64, pub futex_offset: i64, pub pending: u64 }
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image { pub etype: u16, pub entry: u64, pub phoff: u64, pub phnum: u16, pub phentsize: u16, pub segs: Vec<Seg>,
     pub interp: Option<String>, pub phdr_vaddr: Option<u64>, pub linux_markers: bool, pub lo: u64, pub hi: u64 }
@@ -23,6 +26,26 @@ pub enum ElfError { NotElf, NotX86_64, BadHeader, BadSegment, NoLoad, FixedAddre
 fn u16le(b: &[u8], o: usize) -> Option<u16> { Some(u16::from_le_bytes(b.get(o..o + 2)?.try_into().ok()?)) }
 fn u32le(b: &[u8], o: usize) -> Option<u32> { Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?)) }
 fn u64le(b: &[u8], o: usize) -> Option<u64> { Some(u64::from_le_bytes(b.get(o..o + 8)?.try_into().ok()?)) }
+
+pub fn parse_robust_list_head(bytes: &[u8], compat32: bool) -> Option<RobustListHead> {
+    if compat32 {
+        Some(RobustListHead {
+            first: u32le(bytes, 0)? as u64,
+            futex_offset: u32le(bytes, 4)? as i32 as i64,
+            pending: u32le(bytes, 8)? as u64,
+        })
+    } else {
+        Some(RobustListHead {
+            first: u64le(bytes, 0)?,
+            futex_offset: u64le(bytes, 8)? as i64,
+            pending: u64le(bytes, 16)?,
+        })
+    }
+}
+
+pub fn parse_robust_list_next(bytes: &[u8], compat32: bool) -> Option<u64> {
+    if compat32 { Some(u32le(bytes, 0)? as u64) } else { u64le(bytes, 0) }
+}
 
 /// Parse and bound-check a 64-bit little-endian x86-64 ELF executable or shared object.
 pub fn parse(b: &[u8]) -> Result<Image, ElfError> {
@@ -415,6 +438,46 @@ pub fn i386_to_x64_syscall(nr: u32) -> Option<u64> {
 mod tests {
     use super::*;
     use alloc::vec;
+
+    #[test]
+    fn robust_list_heads_decode_both_linux_pointer_widths() {
+        let mut compat = vec![0u8; 12];
+        compat[0..4].copy_from_slice(&0x1234_5000u32.to_le_bytes());
+        compat[4..8].copy_from_slice(&(-4i32).to_le_bytes());
+        compat[8..12].copy_from_slice(&0x2345_6000u32.to_le_bytes());
+        assert_eq!(
+            parse_robust_list_head(&compat, true),
+            Some(RobustListHead {
+                first: 0x1234_5000,
+                futex_offset: -4,
+                pending: 0x2345_6000,
+            })
+        );
+        assert_eq!(
+            parse_robust_list_next(&0x3456_7000u32.to_le_bytes(), true),
+            Some(0x3456_7000)
+        );
+        assert_eq!(parse_robust_list_head(&compat[..11], true), None);
+
+        let mut native = vec![0u8; 24];
+        native[0..8].copy_from_slice(&0x1234_5678_9abc_d000u64.to_le_bytes());
+        native[8..16].copy_from_slice(&(-8i64).to_le_bytes());
+        native[16..24].copy_from_slice(&0x2345_6789_abcd_e000u64.to_le_bytes());
+        assert_eq!(
+            parse_robust_list_head(&native, false),
+            Some(RobustListHead {
+                first: 0x1234_5678_9abc_d000,
+                futex_offset: -8,
+                pending: 0x2345_6789_abcd_e000,
+            })
+        );
+        assert_eq!(
+            parse_robust_list_next(&0x3456_789a_bcde_f000u64.to_le_bytes(), false),
+            Some(0x3456_789a_bcde_f000)
+        );
+        assert_eq!(parse_robust_list_head(&native[..23], false), None);
+    }
+
     fn elf(etype: u16, osabi: u8, phdrs: &[(u32, u64, u64, u64, u64)], extra: &[u8]) -> Vec<u8> {
         let mut b = vec![0u8; 64];
         b[..4].copy_from_slice(b"\x7fELF"); b[4] = 2; b[5] = 1; b[6] = 1; b[7] = osabi;

@@ -384,13 +384,31 @@ pub fn yield_now() { schedule(); }
 pub fn prepare_block(timeout_ticks: Option<u64>) {
     let i = cpu_index();
     let mut s = SCHED.lock();
+    mark_current_blocked(&mut s, i, timeout_ticks);
+}
+/// Atomically check for termination or an unblocked signal before blocking.
+/// Returns false without blocking when an interrupt is already pending.
+pub fn prepare_block_if_uninterrupted(timeout_ticks: Option<u64>) -> bool {
+    let i = cpu_index();
+    let mut s = SCHED.lock();
     let cur = s.current[i];
-    let t = s.tasks.get_mut(&cur).unwrap();
-    if t.idle { return; }
-    t.native_stop_wait = false;
-    t.native_stop_ack = 0;
-    t.state = State::Blocked;
-    if let Some(n) = timeout_ticks { t.wake_at = crate::time::ticks().saturating_add(n.max(1)); s.sleeping.push(cur); } else { t.wake_at = 0; }
+    let t = s.tasks.get(&cur).unwrap();
+    if t.kill || crate::signal::deliverable_mask(&t.sig_counts, t.sig_mask) != 0 { return false; }
+    mark_current_blocked(&mut s, i, timeout_ticks);
+    true
+}
+fn mark_current_blocked(s: &mut Sched, i: usize, timeout_ticks: Option<u64>) {
+    let cur = s.current[i];
+    let wake_at = timeout_ticks.map(|n| crate::time::ticks().saturating_add(n.max(1))).unwrap_or(0);
+    {
+        let t = s.tasks.get_mut(&cur).unwrap();
+        if t.idle { return; }
+        t.native_stop_wait = false;
+        t.native_stop_ack = 0;
+        t.state = State::Blocked;
+        t.wake_at = wake_at;
+    }
+    if timeout_ticks.is_some() { s.sleeping.push(cur); }
 }
 pub fn block(timeout_ticks: Option<u64>) { prepare_block(timeout_ticks); schedule(); }
 pub fn sleep_ms(ms: u64) { block(Some(crate::time::ms_to_ticks(ms))); }
@@ -690,7 +708,7 @@ pub fn set_mask(m: u128) { let i = cpu_index(); let mut s = SCHED.lock(); let c 
 /// Pending signals the current thread does not block (interrupts blocking Linux calls).
 pub fn deliverable_signals() -> u128 {
     let i = cpu_index(); let s = SCHED.lock(); let c = s.current[i];
-    s.tasks.get(&c).map(|t| (1..65).filter(|&n| t.sig_counts[n] > 0 && t.sig_mask & (1u128 << n) == 0).fold(0u128, |m, n| m | 1u128 << n)).unwrap_or(0)
+    s.tasks.get(&c).map(|t| crate::signal::deliverable_mask(&t.sig_counts, t.sig_mask)).unwrap_or(0)
 }
 pub fn current_sig_mask() -> u128 { let i = cpu_index(); let s = SCHED.lock(); let c = s.current[i]; s.tasks.get(&c).map(|t| t.sig_mask).unwrap_or(0) }
 pub fn pending_signals() -> u128 {

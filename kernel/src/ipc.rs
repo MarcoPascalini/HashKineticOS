@@ -51,7 +51,21 @@ impl Drop for Endpoint {
     fn drop(&mut self) { self.chan.closed[self.side].store(true, Ordering::Release); self.chan.sides[1 - self.side].readers.wake_all(); }
 }
 
-static FUTEX: SpinLock<BTreeMap<(Pid, u64), VecDeque<(Tid, u32)>>> = SpinLock::new(BTreeMap::new());
+type FutexMap = BTreeMap<(Pid, u64), VecDeque<(Tid, u32)>>;
+static FUTEX: SpinLock<FutexMap> = SpinLock::new(BTreeMap::new());
+
+fn futex_has_waiter(map: &FutexMap, pid: Pid, tid: Tid) -> bool {
+    map.iter().any(|(&(owner, _), q)| owner == pid && q.iter().any(|&(waiter, _)| waiter == tid))
+}
+
+fn futex_remove_waiter(map: &mut FutexMap, pid: Pid, tid: Tid) {
+    map.retain(|&(owner, _), q| {
+        if owner == pid {
+            q.retain(|&(waiter, _)| waiter != tid);
+        }
+        !q.is_empty()
+    });
+}
 
 /// Block if *addr == expected. Returns 0 on wake, -EAGAIN on mismatch, -ETIMEDOUT.
 pub fn futex_wait(pid: Pid, addr: u64, expected: u32, timeout: Option<u64>, read: impl FnOnce() -> Option<u32>) -> i64 {
@@ -60,23 +74,33 @@ pub fn futex_wait(pid: Pid, addr: u64, expected: u32, timeout: Option<u64>, read
 pub fn futex_wait_mask(pid: Pid, addr: u64, expected: u32, timeout: Option<u64>, mask: u32, read: impl FnOnce() -> Option<u32>) -> i64 {
     if mask == 0 { return crate::syscall::EINVAL; }
     let tid = sched::current_tid();
-    {
+    let deadline = {
         let mut map = FUTEX.lock();
         match read() { None => return crate::syscall::EFAULT, Some(v) if v != expected => return crate::syscall::EAGAIN, _ => {} }
         if timeout == Some(0) { return crate::syscall::ETIMEDOUT; }
         map.entry((pid, addr)).or_default().push_back((tid, mask));
-        sched::prepare_block(timeout);
+        let deadline = timeout.map(|ticks| crate::time::ticks().saturating_add(ticks.max(1)));
+        if !sched::prepare_block_if_uninterrupted(timeout) {
+            futex_remove_waiter(&mut map, pid, tid);
+            return crate::syscall::EINTR;
+        }
+        deadline
+    };
+    loop {
+        sched::schedule();
+        let mut map = FUTEX.lock();
+        if !futex_has_waiter(&map, pid, tid) { return 0; }
+        let remaining = deadline.map(|at| at.saturating_sub(crate::time::ticks()));
+        if remaining == Some(0) {
+            futex_remove_waiter(&mut map, pid, tid);
+            return crate::syscall::ETIMEDOUT;
+        }
+        if !sched::prepare_block_if_uninterrupted(remaining) {
+            futex_remove_waiter(&mut map, pid, tid);
+            return crate::syscall::EINTR;
+        }
+        drop(map);
     }
-    sched::schedule();
-    let mut map = FUTEX.lock();
-    // A requeued waiter may now belong to a different address in this process.
-    let mut pending = false;
-    map.retain(|&(owner, _), q| {
-        if owner == pid { let before = q.len(); q.retain(|&(t, _)| t != tid); pending |= before != q.len(); }
-        !q.is_empty()
-    });
-    if pending { return if sched::current_killed() || sched::deliverable_signals() != 0 { crate::syscall::EINTR } else { crate::syscall::ETIMEDOUT }; }
-    0
 }
 pub fn futex_wake(pid: Pid, addr: u64, count: usize) -> usize {
     futex_wake_mask(pid, addr, count, u32::MAX)

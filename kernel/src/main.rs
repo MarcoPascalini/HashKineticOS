@@ -29,6 +29,7 @@ mod win_crt;
 #[path = "pure/win32_modules.rs"] mod win32_modules;
 #[path = "pure/win_once.rs"] mod win_once;
 #[path = "pure/win_critical.rs"] mod win_critical;
+#[path = "pure/signal.rs"] mod signal;
 mod ipc;
 mod fs;
 mod net;
