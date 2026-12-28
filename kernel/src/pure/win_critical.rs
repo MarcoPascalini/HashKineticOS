@@ -321,12 +321,63 @@ impl WindowsMutex {
             self.abandoned = true;
         }
     }
+
+    pub fn is_owned(&self) -> bool {
+        self.owner.is_some()
+    }
+
+    pub fn is_owned_by(&self, tid: u64) -> bool {
+        self.owner == Some(tid)
+    }
+}
+
+#[derive(Default)]
+pub struct CrtLocks {
+    files: BTreeMap<u64, WindowsMutex>,
+    locales: WindowsMutex,
+}
+
+impl CrtLocks {
+    pub fn try_file_lock(&mut self, file: u64, tid: u64) -> MutexAcquireResult {
+        if file == 0 {
+            return MutexAcquireResult::Invalid;
+        }
+        self.files.entry(file).or_default().try_acquire(tid)
+    }
+
+    pub fn unlock_file(&mut self, file: u64, tid: u64) -> bool {
+        self.files.get_mut(&file).is_some_and(|lock| lock.release(tid))
+    }
+
+    pub fn close_file(&mut self, file: u64, tid: u64) -> bool {
+        if self.files.get(&file).is_some_and(|lock| lock.is_owned() && !lock.is_owned_by(tid)) {
+            return false;
+        }
+        self.files.remove(&file);
+        true
+    }
+
+    pub fn try_lock_locales(&mut self, tid: u64) -> MutexAcquireResult {
+        self.locales.try_acquire(tid)
+    }
+
+    pub fn unlock_locales(&mut self, tid: u64) -> bool {
+        self.locales.release(tid)
+    }
+
+    pub fn abandon_thread(&mut self, tid: u64) {
+        for lock in self.files.values_mut() {
+            lock.abandon(tid);
+        }
+        self.locales.abandon(tid);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        ConditionPoll, CriticalSections, EnterResult, MutexAcquireResult, SrwLocks, WindowsMutex,
+        ConditionPoll, CrtLocks, CriticalSections, EnterResult, MutexAcquireResult, SrwLocks,
+        WindowsMutex,
     };
 
     #[test]
@@ -412,6 +463,33 @@ mod tests {
         assert!(mutex.release(2));
         assert!(!mutex.release(1));
         assert_eq!(mutex.try_acquire(3), MutexAcquireResult::Acquired);
+    }
+
+    #[test]
+    fn crt_file_and_locale_locks_are_owned_recursive_and_recoverable() {
+        let mut locks = CrtLocks::default();
+        assert_eq!(locks.try_file_lock(0, 1), MutexAcquireResult::Invalid);
+        assert_eq!(locks.try_file_lock(0x1000, 1), MutexAcquireResult::Acquired);
+        assert_eq!(locks.try_file_lock(0x1000, 1), MutexAcquireResult::Acquired);
+        assert_eq!(locks.try_file_lock(0x1000, 2), MutexAcquireResult::Busy);
+        assert_eq!(locks.try_file_lock(0x2000, 2), MutexAcquireResult::Acquired);
+        assert!(!locks.close_file(0x1000, 2));
+        assert!(locks.unlock_file(0x1000, 1));
+        assert!(!locks.close_file(0x1000, 2));
+        assert!(locks.unlock_file(0x1000, 1));
+        assert!(locks.close_file(0x1000, 2));
+        assert!(locks.close_file(0x2000, 2));
+        assert!(!locks.unlock_file(0x2000, 2));
+
+        assert_eq!(locks.try_file_lock(0x3000, 1), MutexAcquireResult::Acquired);
+        assert!(locks.close_file(0x3000, 1));
+        assert!(!locks.unlock_file(0x3000, 1));
+
+        assert_eq!(locks.try_lock_locales(1), MutexAcquireResult::Acquired);
+        assert_eq!(locks.try_lock_locales(2), MutexAcquireResult::Busy);
+        locks.abandon_thread(1);
+        assert_eq!(locks.try_lock_locales(2), MutexAcquireResult::Abandoned);
+        assert!(locks.unlock_locales(2));
     }
 
     #[test]

@@ -629,9 +629,9 @@ pub fn dispatch(f:&mut TrapFrame)->Result<u64,i64>{if f.cs!=crate::arch::gdt::US
 134|135=>return gui_dispatch_message(&p,f,teb,arg(0)?,id==135),
 136=>{if let Some(st)=p.windows32.lock().as_mut(){st.gui.post_quit(arg(0)? as i32);}0},
 137=>gui_begin_paint(&p,arg(0)?,arg(1)?),
-138=>1,
+138=>gui_end_paint(&p,arg(0)?,arg(1)?),
 139=>gui_get_dc(&p,arg(0)?),
-140=>1,
+140=>gui_release_dc(&p,arg(0)?,arg(1)?),
 141=>gui_fill_rect(&p,arg(0)?,arg(1)?,arg(2)?),
 142|143=>gui_text_out(&p,arg(0)?,arg(1)? as i32,arg(2)? as i32,arg(3)?,arg(4)? as i32,id==143),
 144=>gui_get_system_metrics(arg(0)?),
@@ -2706,7 +2706,7 @@ fn gui_update_window(p:&process::Process,f:&mut TrapFrame,teb:u64,hwnd:u32)->Res
  match info {
   None=>{sched::set_win_last_error(1400);sync_last_error32(p,teb)?;Ok(0)}
   Some((false,_))=>{sync_last_error32(p,teb)?;Ok(1)}
-  Some((true,0))=>{if let Some(st)=p.windows32.lock().as_mut(){st.gui.begin_paint(hwnd as u64);}sync_last_error32(p,teb)?;Ok(1)}
+  Some((true,0))=>{let painted=p.windows32.lock().as_mut().and_then(|st|{let(hdc,_)=st.gui.begin_paint(hwnd as u64)?;Some(st.gui.end_paint(hwnd as u64,hdc))}).unwrap_or(false);if painted{present32(p);sync_last_error32(p,teb)?;Ok(1)}else{sched::set_win_last_error(1400);sync_last_error32(p,teb)?;Ok(0)}}
   Some((true,proc_))=>{let c=Cont32{ret_rsp:f.rsp as u32,ret_rip:f.rip as u32,steps:VecDeque::from([(proc_,[hwnd,g::WM_PAINT,0,0])]),finish:Finish32::Value(1),last:0};run_cont32(p,f,teb,c)}
  }
 }
@@ -2820,15 +2820,29 @@ fn gui_begin_paint(p:&process::Process,hwnd:u32,ps_ptr:u32)->u32 {
  b[4..8].copy_from_slice(&(erase as u32).to_le_bytes());
  b[16..20].copy_from_slice(&ww.to_le_bytes());
  b[20..24].copy_from_slice(&hh.to_le_bytes());
- if !p.space.lock().copy_out(ps_ptr as u64,&b){sched::set_win_last_error(998);return 0}
+ if !p.space.lock().copy_out(ps_ptr as u64,&b){if let Some(st)=p.windows32.lock().as_mut(){st.gui.end_paint(hwnd as u64,hdc);}sched::set_win_last_error(998);return 0}
  hdc as u32
+}
+
+fn gui_end_paint(p:&process::Process,hwnd:u32,ps_ptr:u32)->u32 {
+ if ps_ptr==0{sched::set_win_last_error(87);return 0}
+ let mut b=[0u8;4];
+ if !p.space.lock().copy_in(ps_ptr as u64,&mut b){sched::set_win_last_error(998);return 0}
+ let hdc=u32::from_le_bytes(b) as u64;
+ let ended=p.windows32.lock().as_mut().is_some_and(|st|st.gui.end_paint(hwnd as u64,hdc));
+ if ended{present32(p);1}else{sched::set_win_last_error(6);0}
 }
 
 fn gui_get_dc(p:&process::Process,hwnd:u32)->u32 {
  let mut g=p.windows32.lock();
  let Some(st)=g.as_mut() else{return 0};
  let h=if hwnd==0{st.gui.shown().next().map(|x|x.hwnd).unwrap_or(0)}else{hwnd as u64};
- st.gui.get_dc(h).unwrap_or(0) as u32
+ st.gui.acquire_dc(h).unwrap_or(0) as u32
+}
+
+fn gui_release_dc(p:&process::Process,hwnd:u32,hdc:u32)->u32 {
+ let released=p.windows32.lock().as_mut().is_some_and(|st|st.gui.release_dc(hwnd as u64,hdc as u64));
+ if released{present32(p);1}else{sched::set_win_last_error(6);0}
 }
 
 fn gui_fill_rect(p:&process::Process,hdc:u32,rc_ptr:u32,hbr:u32)->u32 {

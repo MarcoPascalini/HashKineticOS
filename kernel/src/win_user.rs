@@ -9,7 +9,7 @@ use crate::arch::idt::TrapFrame;
 use crate::process::Process;
 use crate::sync::SpinLock;
 use crate::syscall::{copy_in, copy_out};
-use crate::windows::{self as w, arg, cstr, fail, get32, put32, with, Cont, Finish};
+use crate::windows::{self as w, arg, cstr, fail, get32, put32, with, Cont, Finish, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER};
 use crate::ui::{fb::Canvas, text::{self as tx, Face}};
 use alloc::{collections::{BTreeMap, VecDeque}, format, string::String, sync::Arc, vec, vec::Vec};
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -926,8 +926,17 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "BeginPaint" => { let r = with(p, |s| { let builtin = s.gui.wins.get(&a[0]).is_some_and(|x| x.wndproc == 0); let r = s.gui.begin_paint(a[0]); (r, s.gui.wins.get(&a[0]).map(|x| (x.w, x.h)), builtin) });
             let (Some((hdc, erase)), Some((ww, hh)), _) = r else { return Ok(0) };
             let mut b = [0u8; 72]; b[0..8].copy_from_slice(&hdc.to_le_bytes()); b[8..12].copy_from_slice(&(erase as u32).to_le_bytes()); b[20..24].copy_from_slice(&ww.to_le_bytes()); b[24..28].copy_from_slice(&hh.to_le_bytes());
-            copy_out(p, a[1], &b)?; Ok(hdc) }
-        "EndPaint" => { publish(p); Ok(1) }
+            if let Err(error) = copy_out(p, a[1], &b) {
+                with(p, |s| { s.gui.end_paint(a[0], hdc); });
+                return Err(error);
+            }
+            Ok(hdc) }
+        "EndPaint" => {
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let hdc = u64::from_le_bytes(copy_in(p, a[1], 8)?.try_into().map_err(|_| crate::syscall::EFAULT)?);
+            let ended = with(p, |s| s.gui.end_paint(a[0], hdc));
+            if ended { publish(p); Ok(1) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
+        }
         "InvalidateRect" => {
             let rect = if a[1] != 0 { Some(read_rect(p, a[1])?) } else { None };
             let ok = with(p, |s| s.gui.invalidate_rect(a[0], rect, a[2] != 0));
@@ -1069,8 +1078,11 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         }
         "GetDlgItem" => Ok(with(p, |s| s.gui.wins.values().find(|x| x.parent == a[0] && x.id == a[1] & 0xFFFF).map(|x| x.hwnd)).unwrap_or(0)),
         "SetDlgItemTextA" | "SetDlgItemTextW" => { let h = with(p, |s| s.gui.wins.values().find(|x| x.parent == a[0] && x.id == a[1] & 0xFFFF).map(|x| x.hwnd)); match h { Some(h) => send(p, f, h, g::WM_SETTEXT, 0, a[2], wide), None => fail(p, ERROR_INVALID_WINDOW_HANDLE, 0) } }
-        "GetDC" | "GetWindowDC" => Ok(with(p, |s| { let h = if a[0] == 0 { s.gui.shown().next().map(|x| x.hwnd).unwrap_or(0) } else { a[0] }; s.gui.get_dc(h).unwrap_or(0) })),
-        "ReleaseDC" => { publish(p); Ok(1) }
+        "GetDC" | "GetWindowDC" => Ok(with(p, |s| { let h = if a[0] == 0 { s.gui.shown().next().map(|x| x.hwnd).unwrap_or(0) } else { a[0] }; s.gui.acquire_dc(h).unwrap_or(0) })),
+        "ReleaseDC" => {
+            let released = with(p, |s| s.gui.release_dc(a[0], a[1]));
+            if released { publish(p); Ok(1) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
+        }
         "FillRect" => { let r = read_rect(p, a[1])?; let ok = with(p, |s| s.gui.fill_rect(a[0], r, a[2])); Ok(ok as u64) }
         "FrameRect" => { let r = read_rect(p, a[1])?; let ok = with(p, |s| { let b = a[2]; s.gui.fill_rect(a[0], (r.0, r.1, r.2, r.1 + 1), b) && s.gui.fill_rect(a[0], (r.0, r.3 - 1, r.2, r.3), b) && s.gui.fill_rect(a[0], (r.0, r.1, r.0 + 1, r.3), b) && s.gui.fill_rect(a[0], (r.2 - 1, r.1, r.2, r.3), b) }); Ok(ok as u64) }
         "DrawTextA" | "DrawTextW" => { // (hdc, text, len, rect, format)

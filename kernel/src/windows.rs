@@ -1140,6 +1140,7 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
         s.execution_state.remove(&tid);
         s.thread_error_modes.remove(&tid);
         s.thread_locales.remove(&tid);
+        s.crt.thread_cleanup(tid);
         if let Some(fh) = s.thread_fiber.remove(&tid) { s.fibers.remove(&fh); }
         if s.loader_owner.is_some_and(|(t, _)| t == tid) {
             s.loader_busy = false;
@@ -2354,7 +2355,7 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
                     // resolve their thunks now and fail explicitly if actually called.
                     if !implemented(g, &name) && !name.starts_with('?') && !matches!(name.as_str(),
                         "_seh_filter_dll"|"_wcserror_s"|"_invoke_watson"|
-                        "_lock_locales"|"_unlock_locales"|"setvbuf"|"_wfsopen"|"fputwc"|"_gmtime64_s"|"wcsftime"|
+                        "setvbuf"|"_wfsopen"|"fputwc"|"_gmtime64_s"|"wcsftime"|
                         "_free_locale"|"_create_locale") {
                         crate::kprintln!("HKOS_WIN_IMPORT_DEFERRED pid={} {}!{}", p.pid, im.dll, name);
                     }
@@ -10323,15 +10324,23 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "GetVolumeInformationW" | "GetVolumeInformationA" => {
             let wide = name.ends_with('W');
-            if a[1] != 0 && a[2] != 0 { let _ = put_str(p, a[1], a[2] as u32 as u64, "HKOS", wide); }
-            if a[3] != 0 { let _ = put32(p, a[3], 0x484B_4F53); }
+            if a[1] != 0 && a[2] != 0 {
+                if put_str(p, a[1], a[2] as u32 as u64, "HKOS", wide)?.is_err() {
+                    return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
+                }
+            }
+            if a[3] != 0 { put32(p, a[3], 0x484B_4F53)?; }
             let max_comp = arg(p, f, 4)?;
-            if max_comp != 0 { let _ = put32(p, max_comp, 255); }
+            if max_comp != 0 { put32(p, max_comp, 255)?; }
             let flags_ptr = arg(p, f, 5)?;
-            if flags_ptr != 0 { let _ = put32(p, flags_ptr, 0x0000_0006); }
+            if flags_ptr != 0 { put32(p, flags_ptr, 0x0000_0006)?; }
             let fs_buf = arg(p, f, 6)?;
             let fs_len = arg(p, f, 7)?;
-            if fs_buf != 0 && fs_len != 0 { let _ = put_str(p, fs_buf, fs_len as u32 as u64, "HKFS2", wide); }
+            if fs_buf != 0 && fs_len != 0
+                && put_str(p, fs_buf, fs_len as u32 as u64, "HKFS2", wide)?.is_err()
+            {
+                return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
+            }
             ok_clear(p, 1)
         }
         "MoveFileWithProgressW" => {
@@ -13637,8 +13646,7 @@ fn shlwapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if cut == bytes.len() { return Ok(0); }
             let new_len = if cut > 1 && !(cut == 3 && bytes.get(1) == Some(&b':')) { cut - 1 } else { cut };
             let trimmed = &s[..new_len];
-            let _ = put_str(p, a[0], (s.len() + 1) as u64, trimmed, wide);
-            Ok(1)
+            Ok(if put_str(p, a[0], (s.len() + 1) as u64, trimmed, wide)?.is_ok() { 1 } else { 0 })
         }
         "ColorRGBToHLS" => {
             let [r,g,b]=( [a[0]&255,(a[0]>>8)&255,(a[0]>>16)&255] ).map(|x|x as i32);
@@ -13783,8 +13791,7 @@ fn shlwapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let m = more.trim_start_matches(['\\', '/']);
             if !base.is_empty() && !base.ends_with(['\\', '/']) { base.push('\\'); }
             base.push_str(m);
-            let _ = put_str(p, a[0], 260, &base, true);
-            Ok(1)
+            Ok(if put_str(p, a[0], 260, &base, true)?.is_ok() { 1 } else { 0 })
         }
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })

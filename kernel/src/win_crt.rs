@@ -13,10 +13,17 @@ use hkos_kernel::win_fmt;
 #[derive(Default)]
 pub struct Crt {
     exception_slots: BTreeMap<u64, u64>,
-    iob: u64, files: BTreeMap<u64, u64>, bufs: BTreeMap<u64, u64>, eof: BTreeSet<u64>, atexit: Vec<u64>,
+    iob: u64, files: BTreeMap<u64, u64>, bufs: BTreeMap<u64, u64>, eof: BTreeSet<u64>, errors: BTreeSet<u64>, atexit: Vec<u64>,
     args: Option<(u64, u64, u64, u64)>, errno: BTreeMap<u64, u64>, rand: u64, env_cache: BTreeMap<String, u64>, locale: u64, ints: u64,
+    locks: crate::win_critical::CrtLocks,
 }
 const FILE_SIZE: u64 = 48;
+
+impl Crt {
+    pub(crate) fn thread_cleanup(&mut self, tid: u64) {
+        self.locks.abandon_thread(tid);
+    }
+}
 
 /// printf arguments taken from the call itself (registers, then stack) starting at argument `start`.
 pub struct CallArgs<'a> { p: &'a Process, regs: [u64; 4], rsp: u64, i: u64, flip: bool }
@@ -56,35 +63,113 @@ fn iob(p: &Process) -> Result<u64, i64> {
     with(p, |s| { s.crt.iob = a; for i in 0..3 { s.crt.files.insert(a + i * FILE_SIZE, i); } }); Ok(a)
 }
 fn fd_of(p: &Process, file: u64) -> Option<u64> { let _ = iob(p); with(p, |s| s.crt.files.get(&file).copied()) }
+fn lock_file(p: &Process, file: u64) -> Result<u64, i64> {
+    let tid = crate::sched::current_tid();
+    loop {
+        let result = with(p, |s| {
+            if !s.crt.files.contains_key(&file) {
+                crate::win_critical::MutexAcquireResult::Invalid
+            } else {
+                s.crt.locks.try_file_lock(file, tid)
+            }
+        });
+        match result {
+            crate::win_critical::MutexAcquireResult::Acquired
+            | crate::win_critical::MutexAcquireResult::Abandoned => return Ok(0),
+            crate::win_critical::MutexAcquireResult::Busy => {
+                if crate::sched::current_killed() { return Err(crate::syscall::EINTR); }
+                crate::sched::sleep_ms(1);
+            }
+            crate::win_critical::MutexAcquireResult::Invalid => return Err(crate::syscall::EINVAL),
+        }
+    }
+}
+fn unlock_file(p: &Process, file: u64) -> Result<u64, i64> {
+    let tid = crate::sched::current_tid();
+    let released = with(p, |s| {
+        s.crt.files.contains_key(&file) && s.crt.locks.unlock_file(file, tid)
+    });
+    if released { Ok(0) } else { Err(crate::syscall::EINVAL) }
+}
+fn lock_locales(p: &Process) -> Result<u64, i64> {
+    let tid = crate::sched::current_tid();
+    loop {
+        let result = with(p, |s| s.crt.locks.try_lock_locales(tid));
+        match result {
+            crate::win_critical::MutexAcquireResult::Acquired
+            | crate::win_critical::MutexAcquireResult::Abandoned => return Ok(0),
+            crate::win_critical::MutexAcquireResult::Busy => {
+                if crate::sched::current_killed() { return Err(crate::syscall::EINTR); }
+                crate::sched::sleep_ms(1);
+            }
+            crate::win_critical::MutexAcquireResult::Invalid => return Err(crate::syscall::EINVAL),
+        }
+    }
+}
+fn unlock_locales(p: &Process) -> Result<u64, i64> {
+    if with(p, |s| s.crt.locks.unlock_locales(crate::sched::current_tid())) {
+        Ok(0)
+    } else {
+        Err(crate::syscall::EINVAL)
+    }
+}
 fn write_stream(p: &Process, file: u64, data: &[u8]) -> Result<u64, i64> {
-    let Some(fd) = fd_of(p, file) else { return Ok(u64::MAX) };
-    match crate::linux::write_fd(p, fd, data) { Ok(n) => Ok(n as u64), Err(_) => Ok(u64::MAX) }
+    let Some(fd) = fd_of(p, file) else {
+        with(p, |s| s.crt.errors.insert(file));
+        return Ok(u64::MAX);
+    };
+    match crate::linux::write_fd(p, fd, data) {
+        Ok(n) => {
+            if n != data.len() as u64 { with(p, |s| s.crt.errors.insert(file)); }
+            Ok(n as u64)
+        }
+        Err(_) => {
+            with(p, |s| s.crt.errors.insert(file));
+            Ok(u64::MAX)
+        }
+    }
 }
 fn read_byte(p: &Process, file: u64) -> Option<u8> {
-    let fd = fd_of(p, file)?;
+    let Some(fd) = fd_of(p, file) else {
+        with(p, |s| s.crt.errors.insert(file));
+        return None;
+    };
     let Some(buf) = with(p, |s| s.crt.bufs.get(&file).copied()) else {
-        let d = crate::linux::read_fd(p, fd, 1).ok()?;
+        let d = match crate::linux::read_fd(p, fd, 1) {
+            Ok(data) => data,
+            Err(_) => { with(p, |s| s.crt.errors.insert(file)); return None; }
+        };
         if d.is_empty() { with(p, |s| s.crt.eof.insert(file)); return None; }
         return Some(d[0]);
     };
-    let cnt = get32(p, file + 16).ok()? as i32;
-    let ptr = get64(p, file).ok()?;
+    let cnt = match get32(p, file + 16) { Ok(n) => n as i32, Err(_) => { with(p, |s| s.crt.errors.insert(file)); return None; } };
+    let ptr = match get64(p, file) { Ok(v) => v, Err(_) => { with(p, |s| s.crt.errors.insert(file)); return None; } };
     if cnt > 0 {
-        let b = copy_in(p, ptr, 1).ok()?[0];
-        let _ = put64(p, file, ptr + 1);
-        let _ = put32(p, file + 16, (cnt - 1) as u32);
+        let b = match copy_in(p, ptr, 1) { Ok(v) => v[0], Err(_) => { with(p, |s| s.crt.errors.insert(file)); return None; } };
+        if put64(p, file, ptr + 1).is_err() || put32(p, file + 16, (cnt - 1) as u32).is_err() {
+            with(p, |s| s.crt.errors.insert(file));
+            return None;
+        }
         return Some(b);
     }
-    let d = crate::linux::read_fd(p, fd, 4096).ok()?;
+    let d = match crate::linux::read_fd(p, fd, 4096) {
+        Ok(data) => data,
+        Err(_) => { with(p, |s| s.crt.errors.insert(file)); return None; }
+    };
     if d.is_empty() {
         with(p, |s| s.crt.eof.insert(file));
-        let _ = put64(p, file, buf);
-        let _ = put32(p, file + 16, 0);
+        if put64(p, file, buf).is_err() || put32(p, file + 16, 0).is_err() {
+            with(p, |s| s.crt.errors.insert(file));
+        }
         return None;
     }
-    let _ = copy_out(p, buf, &d);
-    let _ = put64(p, file, buf + 1);
-    let _ = put32(p, file + 16, (d.len() - 1) as u32);
+    if copy_out(p, buf, &d).is_err()
+        || put64(p, file, buf + 1).is_err()
+        || put32(p, file + 16, (d.len() - 1) as u32).is_err()
+    {
+        with(p, |s| s.crt.errors.insert(file));
+        return None;
+    }
     Some(d[0])
 }
 fn set_errno(p: &Process, e: u32) { let a = errno_ptr(p).unwrap_or(0); let _ = put32(p, a, e); }
@@ -131,6 +216,17 @@ fn open_mode(mode: &str) -> (bool, u64, bool) { // (write, disposition, append)
     let plus = mode.contains('+');
     match mode.chars().next() { Some('w') => (true, 2, false), Some('a') => (true, 4, true), _ => (plus, 3, false) }
 }
+fn strerror_message(error: u32) -> &'static str {
+    match error {
+        0 => "No error",
+        2 => "No such file or directory",
+        12 => "Not enough space",
+        13 => "Permission denied",
+        22 => "Invalid argument",
+        34 => "Result too large",
+        _ => "Unknown error",
+    }
+}
 
 pub(crate) fn unsupported_export(name: &str) -> bool {
     matches!(name,
@@ -154,6 +250,8 @@ pub(crate) fn unsupported_export(name: &str) -> bool {
         | "div" | "freopen" | "iswctype" | "raise" | "strcoll" | "strftime" | "strpbrk"
         | "strspn" | "strxfrm" | "wcschr" | "wcscoll" | "wcsrchr" | "wcstombs" | "wcsxfrm"
         | "_flushall" | "qsort" | "_invalid_parameter_noinfo"
+        | "_register_thread_local_exe_atexit_callback" | "_XcptFilter"
+        | "__CxxFrameHandler" | "__CxxFrameHandler3" | "__CxxFrameHandler4"
     )
 }
 
@@ -301,10 +399,10 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             if over || v < lo || v > hi { set_errno(p, 34); return Ok(if v < 0 { lo as i64 as u64 } else { hi as u64 }); } // ERANGE
             Ok(if name.contains('u') { (v as i64 as u64) & if is_32_unsigned { 0xFFFF_FFFF } else { u64::MAX } } else { v as i64 as u64 }) }
         "abs" | "labs" => Ok((a[0] as u32 as i32).unsigned_abs() as u64), "llabs" | "_abs64" => Ok((a[0] as i64).unsigned_abs()),
-        "printf" | "wprintf" => { let fm = fmt_of(p, a[0], wide)?; let mut ca = CallArgs::new(p, f, 1); ca.flip = wide; let out = win_fmt::format(&fm, &mut ca); let fl = iob(p)? + FILE_SIZE; write_stream(p, fl, &out)?; Ok(out.len() as u64) }
-        "fprintf" | "fwprintf" => { let fm = fmt_of(p, a[1], wide)?; let mut ca = CallArgs::new(p, f, 2); ca.flip = wide; let out = win_fmt::format(&fm, &mut ca); write_stream(p, a[0], &out)?; Ok(out.len() as u64) }
-        "vprintf" | "vwprintf" => { let fm = fmt_of(p, a[0], wide)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: a[1], flip: wide }); let fl = iob(p)? + FILE_SIZE; write_stream(p, fl, &out)?; Ok(out.len() as u64) }
-        "vfprintf" | "vfwprintf" => { let fm = fmt_of(p, a[1], wide)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: a[2], flip: wide }); write_stream(p, a[0], &out)?; Ok(out.len() as u64) }
+        "printf" | "wprintf" => { let fm = fmt_of(p, a[0], wide)?; let mut ca = CallArgs::new(p, f, 1); ca.flip = wide; let out = win_fmt::format(&fm, &mut ca); let fl = iob(p)? + FILE_SIZE; if write_stream(p, fl, &out)? != out.len() as u64 { return Ok(u64::MAX); } Ok(out.len() as u64) }
+        "fprintf" | "fwprintf" => { let fm = fmt_of(p, a[1], wide)?; let mut ca = CallArgs::new(p, f, 2); ca.flip = wide; let out = win_fmt::format(&fm, &mut ca); if write_stream(p, a[0], &out)? != out.len() as u64 { return Ok(u64::MAX); } Ok(out.len() as u64) }
+        "vprintf" | "vwprintf" => { let fm = fmt_of(p, a[0], wide)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: a[1], flip: wide }); let fl = iob(p)? + FILE_SIZE; if write_stream(p, fl, &out)? != out.len() as u64 { return Ok(u64::MAX); } Ok(out.len() as u64) }
+        "vfprintf" | "vfwprintf" => { let fm = fmt_of(p, a[1], wide)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: a[2], flip: wide }); if write_stream(p, a[0], &out)? != out.len() as u64 { return Ok(u64::MAX); } Ok(out.len() as u64) }
         "sprintf" | "snprintf" | "_snprintf" | "vsprintf" | "vsnprintf" | "_vsnprintf" => {
             let counted = name.contains("nprintf"); let fi = if counted { 2 } else { 1 }; let cap = if counted { a[1] } else { u64::MAX };
             let fm = fmt_of(p, a[fi], false)?;
@@ -313,7 +411,7 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let n = (out.len() as u64).min(cap.saturating_sub(if name.starts_with('_') { 0 } else { 1 }));
             let mut b = out[..n as usize].to_vec(); if n < cap { b.push(0); } copy_out(p, a[0], &b)?;
             Ok(if name.starts_with('_') && (out.len() as u64) > cap { u64::MAX } else { out.len() as u64 }) }
-        "__stdio_common_vfprintf" | "__stdio_common_vfwprintf" => { let wd = name.contains("vfw"); let fm = fmt_of(p, a[2], wd)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: arg(p, f, 4)?, flip: wd }); write_stream(p, a[1], &out)?; Ok(out.len() as u64) }
+        "__stdio_common_vfprintf" | "__stdio_common_vfwprintf" => { let wd = name.contains("vfw"); let fm = fmt_of(p, a[2], wd)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: arg(p, f, 4)?, flip: wd }); if write_stream(p, a[1], &out)? != out.len() as u64 { return Ok(u64::MAX); } Ok(out.len() as u64) }
         "__stdio_common_vsprintf" => { let (opts, buf, cap) = (a[0], a[1], a[2]); let fm = fmt_of(p, a[3], false)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: arg(p, f, 5)?, flip: false });
             if buf == 0 || cap == 0 { return Ok(out.len() as u64); }
             let n = (out.len() as u64).min(cap - 1); let mut b = out[..n as usize].to_vec(); b.push(0); copy_out(p, buf, &b)?;
@@ -343,12 +441,27 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         }
         "__acrt_iob_func" => Ok(iob(p)? + (a[0] & 3) * FILE_SIZE),
         "__iob_func" => iob(p),
-        "puts" => { let mut s = cstr_bytes(p, a[0], 1 << 20)?; s.push(b'\n'); let fl = iob(p)? + FILE_SIZE; write_stream(p, fl, &s)?; Ok(0) }
-        "putchar" | "_putch" => { let fl = iob(p)? + FILE_SIZE; write_stream(p, fl, &[a[0] as u8])?; Ok(a[0] & 0xFF) }
-        "fputs" => { let s = cstr_bytes(p, a[0], 1 << 20)?; Ok(if write_stream(p, a[1], &s)? == u64::MAX { u64::MAX } else { 0 }) }
-        "fputc" | "putc" => Ok(if write_stream(p, a[1], &[a[0] as u8])? == u64::MAX { u64::MAX } else { a[0] & 0xFF }),
-        "fwrite" => { let n = a[1].saturating_mul(a[2]).min(1 << 26); if n == 0 { return Ok(0); } let mut off = 0; while off < n { let c = (n - off).min(1 << 20); let b = copy_in(p, a[0] + off, c)?; if write_stream(p, a[3], &b)? == u64::MAX { break; } off += c; } Ok(off / a[1].max(1)) }
-        "fflush" => Ok(0),
+        "puts" => { let mut s = cstr_bytes(p, a[0], 1 << 20)?; s.push(b'\n'); let fl = iob(p)? + FILE_SIZE; if write_stream(p, fl, &s)? != s.len() as u64 { return Ok(u64::MAX); } Ok(0) }
+        "putchar" | "_putch" => { let fl = iob(p)? + FILE_SIZE; if write_stream(p, fl, &[a[0] as u8])? != 1 { return Ok(u64::MAX); } Ok(a[0] & 0xFF) }
+        "fputs" => { let s = cstr_bytes(p, a[0], 1 << 20)?; Ok(if write_stream(p, a[1], &s)? == s.len() as u64 { 0 } else { u64::MAX }) }
+        "fputc" | "putc" => Ok(if write_stream(p, a[1], &[a[0] as u8])? == 1 { a[0] & 0xFF } else { u64::MAX }),
+        "fwrite" => { let n = a[1].saturating_mul(a[2]).min(1 << 26); if n == 0 { return Ok(0); } let mut off = 0; while off < n { let c = (n - off).min(1 << 20); let b = copy_in(p, a[0] + off, c)?; let written = write_stream(p, a[3], &b)?; if written == u64::MAX { break; } off += written.min(c); if written < c { break; } } Ok(off / a[1].max(1)) }
+        "fflush" => {
+            if a[0] == 0 { return Ok(0); }
+            let stream = with(p, |s| {
+                s.crt.files.contains_key(&a[0]).then(|| s.crt.bufs.get(&a[0]).copied())
+            });
+            match stream {
+                None => { set_errno(p, 9); Ok(u64::MAX) }
+                Some(Some(buf)) => {
+                    if put64(p, a[0], buf).is_err() || put32(p, a[0] + 16, 0).is_err() {
+                        with(p, |s| s.crt.errors.insert(a[0]));
+                        Ok(u64::MAX)
+                    } else { Ok(0) }
+                }
+                Some(None) => Ok(0),
+            }
+        }
         "fopen" | "_wfopen" | "_wfsopen" | "fopen_s" | "_wfopen_s" => {
             let s_ = name.ends_with("_s"); let (pn, pm) = if s_ { (a[1], a[2]) } else { (a[0], a[1]) };
             let (path, mode) = (w::win_path(p, &cstr(p, pn, wide)?), cstr(p, pm, wide)?); let (wr, disp, app) = open_mode(&mode);
@@ -360,11 +473,26 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             put64(p, fl, buf)?;
             put64(p, fl + 8, buf)?;
             put32(p, fl + 16, 0)?;
-            with(p, |s| { s.crt.files.insert(fl, fd); s.crt.bufs.insert(fl, buf); });
+            with(p, |s| { s.crt.files.insert(fl, fd); s.crt.bufs.insert(fl, buf); s.crt.eof.remove(&fl); s.crt.errors.remove(&fl); });
             if s_ { put64(p, a[0], fl)?; return Ok(0); } Ok(fl) }
         "fclose" => {
-            let (fd, buf) = with(p, |s| { s.crt.eof.remove(&a[0]); (s.crt.files.remove(&a[0]), s.crt.bufs.remove(&a[0])) });
-            let Some(fd) = fd else { return Ok(u64::MAX) };
+            if let Err(e) = lock_file(p, a[0]) {
+                set_errno(p, if e == crate::syscall::EINTR { 4 } else { 9 });
+                return Ok(u64::MAX);
+            }
+            let tid = crate::sched::current_tid();
+            let closed = with(p, |s| {
+                if !s.crt.files.contains_key(&a[0]) { return Err(9); }
+                if !s.crt.locks.close_file(a[0], tid) { return Err(16); }
+                s.crt.eof.remove(&a[0]);
+                s.crt.errors.remove(&a[0]);
+                Ok((s.crt.files.remove(&a[0]), s.crt.bufs.remove(&a[0])))
+            });
+            let (fd, buf) = match closed {
+                Ok((Some(fd), buf)) => (fd, buf),
+                Ok((None, _)) | Err(9) => { set_errno(p, 9); return Ok(u64::MAX); }
+                Err(e) => { set_errno(p, e); return Ok(u64::MAX); }
+            };
             if let Some(b) = buf { heap_free(p, b); }
             if fd > 2 { let _ = w::close_fd(p,fd); heap_free(p, a[0]); }
             Ok(0)
@@ -398,8 +526,8 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             Ok(ch as u64)
         }
         "feof" => Ok(with(p, |s| s.crt.eof.contains(&a[0])) as u64),
-        "ferror" => Ok(0),
-        "clearerr" => { with(p, |s| s.crt.eof.remove(&a[0])); Ok(0) }
+        "ferror" => Ok(with(p, |s| s.crt.errors.contains(&a[0])) as u64),
+        "clearerr" => { with(p, |s| { s.crt.eof.remove(&a[0]); s.crt.errors.remove(&a[0]); }); Ok(0) }
         "fseek" | "_fseeki64" | "rewind" | "fsetpos" | "fgetpos" | "ftell" | "_ftelli64" => {
             let invalid = |e| { set_errno(p,e); Ok(u64::MAX) };
             let Some(fd) = fd_of(p,a[0]) else { return invalid(9); };
@@ -470,7 +598,7 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "srand" => { with(p, |s| s.crt.rand = a[0] as u32 as u64); Ok(0) }
         "rand" => Ok(with(p, |s| { s.crt.rand = (s.crt.rand.wrapping_mul(214013).wrapping_add(2531011)) & 0xFFFF_FFFF; (s.crt.rand >> 16) & 0x7FFF })),
         "setlocale" => { let l = with(p, |s| s.crt.locale); if l != 0 { return Ok(l); } let at = heap_bytes(p, b"C")?; with(p, |s| s.crt.locale = at); Ok(at) }
-        "strerror" => { let m: &[u8] = match a[0] as u32 { 0 => b"No error", 2 => b"No such file or directory", 12 => b"Not enough space", 13 => b"Permission denied", 22 => b"Invalid argument", 34 => b"Result too large", _ => b"Unknown error" }; heap_bytes(p, m) }
+        "strerror" => heap_bytes(p, strerror_message(a[0] as u32).as_bytes()),
         "_get_osfhandle" => {
             let fd = a[0] as u32 as i32;
             if fd < 0 { set_errno(p, 9); Ok(u64::MAX) } else { Ok(0x100 + fd as u64 * 4) }
@@ -551,12 +679,10 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             if start != 0 { heap_free(p,start); }
             w::run(p,f,Cont::new(f,steps,Finish::Value(0)))
         }
-        "_register_thread_local_exe_atexit_callback" => Ok(0),
         "_get_wide_winmain_command_line" => Ok(with(p, |s| s.cmd_w)),
         "_get_narrow_winmain_command_line" => Ok(with(p, |s| s.cmd_a)),
         "_callnewh" => Ok(0),
         "__C_specific_handler" => w::c_specific_handler(p,f,a),
-        "_XcptFilter" | "__CxxFrameHandler" | "__CxxFrameHandler3" | "__CxxFrameHandler4" => Ok(1),
         "__std_exception_copy" => {
             if a[0] == a[1] { return Ok(0); }
             let mut data = copy_in(p, a[0], 16)?;
@@ -597,11 +723,24 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "??1type_info@@UEAA@XZ" => Ok(0),
         // .NET 8.0.5 CRT imports
         "_invalid_parameter_noinfo_noreturn" => w::exit(p.clone(), 3),
-        "_lock_file" | "_unlock_file" | "_lock_locales" | "_unlock_locales" => Ok(0),
+        "_lock_file" => lock_file(p, a[0]),
+        "_unlock_file" => unlock_file(p, a[0]),
+        "_lock_locales" => lock_locales(p),
+        "_unlock_locales" => unlock_locales(p),
         "localeconv" => Ok(with(p, |s| s.crt_data + 0x900)),
         "_wcserror_s" => {
-            if a[0] != 0 && a[1] > 0 { let _ = w::put_str(p, a[0], a[1].min(256), "Unknown error", true); }
-            Ok(0)
+            if a[0] == 0 || a[1] == 0 {
+                set_errno(p, 22);
+                return Ok(22);
+            }
+            match w::put_str(p, a[0], a[1], strerror_message(a[2] as u32), true)? {
+                Ok(_) => Ok(0),
+                Err(_) => {
+                    copy_out(p, a[0], &[0, 0])?;
+                    set_errno(p, 34);
+                    Ok(34)
+                }
+            }
         }
         "_itow_s" | "_ltow_s" => {
             let radix = a[3] as u32;

@@ -162,6 +162,7 @@ pub struct Session {
     pub menus: menus::Menus,
     pub classes: BTreeMap<String, Class>, pub wins: BTreeMap<u64, Win>, pub queue: VecDeque<Msg>, pub quit: Option<i32>,
     pub objects: BTreeMap<u64, Obj>, pub dcs: BTreeMap<u64, Dc>, next_hwnd: u64, next_obj: u64, pub focus: u64,
+    paint_dcs: BTreeMap<u64, u64>, window_dc_refs: BTreeMap<u64, u32>,
     pub capture: u64,
     pub damage: BTreeMap<u64, DamageList>,
     pub layered: BTreeMap<u64, LayeredAttrs>,
@@ -192,6 +193,7 @@ impl Session {
             menus: menus::Menus::default(), classes: BTreeMap::new(), wins: BTreeMap::new(),
             queue: VecDeque::new(), quit: None, objects: BTreeMap::new(), dcs: BTreeMap::new(),
             next_hwnd: 0x10010, next_obj: 0x20000, focus: 0, capture: 0,
+            paint_dcs: BTreeMap::new(), window_dc_refs: BTreeMap::new(),
             damage: BTreeMap::new(), layered: BTreeMap::new(),
             dpi_awareness: DpiAwareness::Unaware, system_dpi: DEFAULT_DPI, window_dpi: BTreeMap::new(),
             owners: BTreeMap::new(), modal_owners: BTreeMap::new(), key_state: KeyTranslator::default(),
@@ -282,6 +284,7 @@ impl Session {
     }
     /// BeginPaint: returns (hdc, erase-requested) and validates the window.
     pub fn begin_paint(&mut self, hwnd: u64) -> Option<(u64, bool)> {
+        if self.paint_dcs.contains_key(&hwnd) { return None; }
         let (erase, bg, ww, hh) = {
             let w = self.wins.get_mut(&hwnd)?;
             let erase = w.erase; w.invalid = false; w.erase = false;
@@ -293,13 +296,39 @@ impl Session {
                 self.record_damage(hwnd, (0, 0, ww, hh));
             }
         }
-        Some((self.get_dc(hwnd)?, erase))
+        let hdc = self.get_dc(hwnd)?;
+        self.paint_dcs.insert(hwnd, hdc);
+        Some((hdc, erase))
+    }
+    pub fn end_paint(&mut self, hwnd: u64, hdc: u64) -> bool {
+        if self.paint_dcs.get(&hwnd) != Some(&hdc) { return false; }
+        self.paint_dcs.remove(&hwnd);
+        if !self.window_dc_refs.contains_key(&hwnd) { self.dcs.remove(&hdc); }
+        true
     }
     pub fn get_dc(&mut self, hwnd: u64) -> Option<u64> {
         if !self.wins.contains_key(&hwnd) { return None; }
         let hdc = hwnd | 0x4000_0000;
         self.dcs.entry(hdc).or_insert(Dc { hwnd, text: 0, bk: 0xFFFFFF, opaque: true, brush: STOCK_BASE, pen: STOCK_BASE | 7, font: STOCK_BASE | 13, pos: (0, 0) });
         Some(hdc)
+    }
+    pub fn acquire_dc(&mut self, hwnd: u64) -> Option<u64> {
+        let hdc = self.get_dc(hwnd)?;
+        let refs = self.window_dc_refs.entry(hwnd).or_default();
+        *refs = refs.checked_add(1)?;
+        Some(hdc)
+    }
+    pub fn release_dc(&mut self, hwnd: u64, hdc: u64) -> bool {
+        let Some(owner) = self.dcs.get(&hdc).map(|dc| dc.hwnd) else { return false };
+        if hwnd != 0 && hwnd != owner { return false; }
+        let Some(refs) = self.window_dc_refs.get_mut(&owner) else { return false };
+        if *refs == 0 { return false; }
+        *refs -= 1;
+        if *refs == 0 {
+            self.window_dc_refs.remove(&owner);
+            if self.paint_dcs.get(&owner) != Some(&hdc) { self.dcs.remove(&hdc); }
+        }
+        true
     }
     pub fn resize(&mut self, hwnd: u64, w: i32, h: i32) -> bool {
         let w = w.clamp(1, MAX_DIM); let h = h.clamp(1, MAX_DIM); let bgc = self.wins.get(&hwnd).and_then(|x| self.brush_color(x.background)).unwrap_or(0xFFFFFF);
@@ -428,6 +457,21 @@ mod tests {
         assert!(!s.wins[&h].invalid);
         assert!(!s.fill_rect(dc, (0, 0, 1, 1), 0x9999)); // unknown brush
         assert!(s.fill_rect(dc, (-50, -50, 5000, 5000), red)); // clipped, no panic
+    }
+    #[test] fn paint_and_window_dc_lifetimes_are_validated() {
+        let (mut s, h) = sess();
+        let (paint_dc, _) = s.begin_paint(h).unwrap();
+        assert!(s.begin_paint(h).is_none());
+        assert!(!s.end_paint(h, paint_dc + 4));
+        assert!(s.end_paint(h, paint_dc));
+        assert!(!s.dcs.contains_key(&paint_dc));
+        assert!(!s.end_paint(h, paint_dc));
+
+        let dc = s.acquire_dc(h).unwrap();
+        assert!(!s.release_dc(h + 2, dc));
+        assert!(s.release_dc(0, dc));
+        assert!(!s.dcs.contains_key(&dc));
+        assert!(!s.release_dc(h, dc));
     }
     #[test] fn rectangle_uses_selected_pen_and_brush_and_select_returns_old() {
         let (mut s, h) = sess(); let dc = s.get_dc(h).unwrap();
@@ -1094,6 +1138,8 @@ impl Session {
             self.modal_owners.retain(|m, o| *m != h && *o != h);
             self.wins.remove(&h);
             self.dcs.retain(|_, d| d.hwnd != h);
+            self.paint_dcs.remove(&h);
+            self.window_dc_refs.remove(&h);
             self.timers.retain(|k, _| k.0 != h);
             self.queue.retain(|m| m.hwnd != h);
         }
