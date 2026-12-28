@@ -2,6 +2,7 @@
 #![no_std]
 //! Host-testable, hardware-independent kernel logic.
 extern crate alloc;
+#[path = "pure/firmware_map.rs"] pub mod firmware_map;
 #[cfg(test)] extern crate std;
 #[path = "pure/storage.rs"] pub mod storage;
 #[path = "pure/installer.rs"] pub mod installer;

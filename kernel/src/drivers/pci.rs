@@ -74,21 +74,9 @@ fn prepare_ecam_page(segment:u16, bus:u8, dev:u8, func:u8) -> Option<bool> {
     let pa = crate::acpi::mcfg_allocations().iter()
         .find_map(|a| a.address(segment, bus, dev, func, 0))?;
     if pa < 0x10_0000 || pa >= (1u64 << 46) { return None; }
-    let page = pa & !4095;
-    {
-        let map = crate::mm::frame::MAP.lock();
-        if map.ranges[..map.count].iter().any(|r| crate::mm::frame::is_ram(r.kind)
-            && r.start < page + 4096 && page < r.end) { return None; }
-    }
     let _guard = CONFIG.lock();
-    let va = crate::mm::phys_to_virt(page);
-    let root = crate::mm::paging::kernel_root();
-    use crate::mm::paging::{self, PCD, PWT, U};
-    let created = paging::entry(root, va).is_none();
-    if created { paging::map_mmio(page, 4096).ok()?; }
-    let entry = paging::entry(root, va)?;
-    if entry & (PCD | PWT | U) != (PCD | PWT) || paging::translate(root, va)? != page { return None; }
-    Some(created)
+    let (_, installed) = crate::mm::paging::map_mmio_status(pa & !4095, 4096).ok()?;
+    Some(installed != 0)
 }
 static ECAM_MAPPED: SpinLock<usize> = SpinLock::new(0);
 pub fn ecam_mapped() -> usize { *ECAM_MAPPED.lock() }

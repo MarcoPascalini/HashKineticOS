@@ -105,7 +105,8 @@ impl Port {
         }
         true
     }
-    pub fn flush(&mut self) -> bool { self.command(0xEA, 0, 0, false) } // FLUSH CACHE EXT
+    // ATAPI is read-only here. FLUSH CACHE EXT is an ATA disk command.
+    pub fn flush(&mut self) -> bool { self.atapi || self.command(0xEA, 0, 0, false) } // FLUSH CACHE EXT
 }
 
 fn init_port(regs: u64) -> Option<Port> {

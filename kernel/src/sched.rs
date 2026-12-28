@@ -39,6 +39,7 @@ pub struct Task {
     /// Priority set by the owner; `priority` may be temporarily raised above it (inheritance).
     base_priority: u8,
     native_stop_ack: u64,
+    win_start_count: u8,
     native_stop_wait: bool,
 }
 
@@ -165,7 +166,7 @@ pub fn init_cpu_idle() {
     let mut s = SCHED.lock();
     let tid = s.next_tid; s.next_tid += 1;
     let t = Box::new(Task { tid, pid: 0, name: alloc::format!("idle{}", i), rsp: 0, on_cpu: AtomicBool::new(true), stack: None,
-        state: State::Running, wake_at: 0, priority: PRIO_IDLE_WORK, cpu_ticks: 0, cr3: cpu::cr3(), kill: false, quantum: 0, idle: true, fx: None, fs_base: 0, user_gs_base: 0, compat_fs: false, sig_counts: [0; 65], win_last_error: 0, sig_mask: 0, last_cpu: i, affinity: u64::MAX, policy: hkos_kernel::sched_policy::SchedPolicy::Normal { prio: PRIO_IDLE_WORK }, switches: 0, base_priority: PRIO_IDLE_WORK, native_stop_ack: 0, native_stop_wait: false });
+        state: State::Running, wake_at: 0, priority: PRIO_IDLE_WORK, cpu_ticks: 0, cr3: cpu::cr3(), kill: false, quantum: 0, idle: true, fx: None, fs_base: 0, user_gs_base: 0, compat_fs: false, sig_counts: [0; 65], win_last_error: 0, sig_mask: 0, last_cpu: i, affinity: u64::MAX, policy: hkos_kernel::sched_policy::SchedPolicy::Normal { prio: PRIO_IDLE_WORK }, switches: 0, base_priority: PRIO_IDLE_WORK, native_stop_ack: 0, win_start_count: 0, native_stop_wait: false });
     s.tasks.insert(tid, t); s.current[i] = tid; s.idle[i] = tid;
 }
 
@@ -176,6 +177,11 @@ fn insert_task_with(mut t: Box<Task>, prep: impl FnOnce(Tid) -> Result<(), i64>)
     t.tid = tid;
     if let Err(e) = prep(tid) { if let Some(st) = t.stack.take() { drop(st); } return Err(e); }
     let mut s = SCHED.lock();
+    if t.win_start_count!=0 {
+        t.state=State::Blocked;
+        s.tasks.insert(tid,t);
+        return Ok(tid);
+    }
     s.tasks.insert(tid, t); let c = enqueue(&mut s, tid);
     drop(s); kick_cpu(c);
     Ok(tid)
@@ -193,7 +199,7 @@ pub fn spawn_kernel(name: &str, f: extern "C" fn(u64), arg: u64, priority: u8) -
         p.add(4).write(0); p.add(5).write(0); p.add(6).write(hkos_kthread_start as *const () as u64);
     }
     Some(insert_task(Box::new(Task { tid: 0, pid: 0, name: name.into(), rsp, on_cpu: AtomicBool::new(false), stack: Some(stack),
-        state: State::Ready, wake_at: 0, priority, cpu_ticks: 0, cr3: crate::mm::paging::kernel_root(), kill: false, quantum: 0, idle: false, fx: None, fs_base: 0, user_gs_base: 0, compat_fs: false, sig_counts: [0; 65], win_last_error: 0, sig_mask: 0, last_cpu: cpu_index(), affinity: u64::MAX, policy: hkos_kernel::sched_policy::SchedPolicy::Normal { prio: priority }, switches: 0, base_priority: priority, native_stop_ack: 0, native_stop_wait: false })))
+        state: State::Ready, wake_at: 0, priority, cpu_ticks: 0, cr3: crate::mm::paging::kernel_root(), kill: false, quantum: 0, idle: false, fx: None, fs_base: 0, user_gs_base: 0, compat_fs: false, sig_counts: [0; 65], win_last_error: 0, sig_mask: 0, last_cpu: cpu_index(), affinity: u64::MAX, policy: hkos_kernel::sched_policy::SchedPolicy::Normal { prio: priority }, switches: 0, base_priority: priority, native_stop_ack: 0, win_start_count: 0, native_stop_wait: false })))
 }
 
 /// Create a user thread that starts by returning through `frame`. With `inherit`, the new
@@ -204,9 +210,9 @@ pub fn spawn_user(pid: Pid, name: &str, cr3: u64, frame: TrapFrame, inherit: boo
 /// As `spawn_user`, with an explicit FS base (TLS) and a hook that runs once the tid is known
 /// but before the thread can be scheduled (Linux CLONE_*SETTID semantics).
 pub fn spawn_user_with(pid: Pid, name: &str, cr3: u64, frame: TrapFrame, inherit: bool, tls: Option<u64>, prep: impl FnOnce(Tid) -> Result<(), i64>) -> Result<Tid, i64> {
-    spawn_user_with_gs(pid, name, cr3, frame, inherit, tls, None, prep)
+    spawn_user_with_gs(pid, name, cr3, frame, inherit, tls, None, false, prep)
 }
-pub fn spawn_user_with_gs(pid: Pid, name: &str, cr3: u64, frame: TrapFrame, inherit: bool, tls: Option<u64>, gs: Option<u64>, prep: impl FnOnce(Tid) -> Result<(), i64>) -> Result<Tid, i64> {
+pub fn spawn_user_with_gs(pid: Pid, name: &str, cr3: u64, frame: TrapFrame, inherit: bool, tls: Option<u64>, gs: Option<u64>, suspended:bool, prep: impl FnOnce(Tid) -> Result<(), i64>) -> Result<Tid, i64> {
     let mut fx = cpu::FpuState::new(); let mut fs_base = 0;
     let mut user_gs_base = 0;
     if inherit { unsafe { fx.save(); fs_base = cpu::rdmsr(cpu::MSR_FS_BASE); user_gs_base = cpu::rdmsr(cpu::MSR_KERNEL_GS_BASE); } }
@@ -225,7 +231,7 @@ pub fn spawn_user_with_gs(pid: Pid, name: &str, cr3: u64, frame: TrapFrame, inhe
     }
     let sig_mask = if inherit { let i = cpu_index(); let s = SCHED.lock(); let c = s.current[i]; s.tasks.get(&c).map(|t| t.sig_mask).unwrap_or(0) } else { 0 };
     insert_task_with(Box::new(Task { tid: 0, pid, name: name.into(), rsp, on_cpu: AtomicBool::new(false), stack: Some(stack),
-        state: State::Ready, wake_at: 0, priority: PRIO_NORMAL, cpu_ticks: 0, cr3, kill: false, quantum: 0, idle: false, fx: Some(fx), fs_base, user_gs_base, compat_fs: frame.cs == gdt::USER_CS32 as u64 && tls.is_some(), sig_counts: [0; 65], win_last_error: 0, sig_mask, last_cpu: cpu_index(), affinity: u64::MAX, policy: hkos_kernel::sched_policy::SchedPolicy::Normal { prio: PRIO_NORMAL }, switches: 0, base_priority: PRIO_NORMAL, native_stop_ack: 0, native_stop_wait: false }), prep)
+        state: State::Ready, wake_at: 0, priority: PRIO_NORMAL, cpu_ticks: 0, cr3, kill: false, quantum: 0, idle: false, fx: Some(fx), fs_base, user_gs_base, compat_fs: frame.cs == gdt::USER_CS32 as u64 && tls.is_some(), sig_counts: [0; 65], win_last_error: 0, sig_mask, last_cpu: cpu_index(), affinity: u64::MAX, policy: hkos_kernel::sched_policy::SchedPolicy::Normal { prio: PRIO_NORMAL }, switches: 0, base_priority: PRIO_NORMAL, native_stop_ack: 0, win_start_count: suspended as u8, native_stop_wait: false }), prep)
 }
 
 pub fn user_frame(rip: u64, rsp: u64, rdi: u64, rsi: u64) -> TrapFrame {
@@ -389,12 +395,34 @@ pub fn prepare_block(timeout_ticks: Option<u64>) {
 pub fn block(timeout_ticks: Option<u64>) { prepare_block(timeout_ticks); schedule(); }
 pub fn sleep_ms(ms: u64) { block(Some(crate::time::ms_to_ticks(ms))); }
 
+// Only a newly created suspended thread can be nested here. Do not
+// freeze a running thread in a kernel critical section.
+pub fn win_start_control(pid:Pid,tid:Tid,resume:bool)->Option<u64>{
+    let mut s=SCHED.lock();
+    let t=s.tasks.get_mut(&tid)?;
+    if t.pid!=pid || t.kill || t.state==State::Dead {return None}
+    let old=t.win_start_count;
+    if !resume {
+        if old==0 || old>=127 {return None}
+        t.win_start_count+=1;
+    } else if old!=0 {
+        t.win_start_count-=1;
+        if old==1 {
+            t.state=State::Ready;
+            let c=enqueue(&mut s,tid);
+            drop(s);
+            kick_cpu(c);
+        }
+    }
+    Some(old as u64)
+}
+
 pub fn wake(tid: Tid) { wake_impl(tid, false); }
 /// Only policy transitions and termination may bypass a native stop wait.
 fn wake_impl(tid: Tid, force: bool) {
     let mut s = SCHED.lock();
     if let Some(t) = s.tasks.get_mut(&tid) {
-        if t.state == State::Blocked && (force || t.kill || !t.native_stop_wait) { t.state = State::Ready; let c = enqueue(&mut s, tid); drop(s); kick_cpu(c); }
+        if t.state == State::Blocked && (t.kill || (t.win_start_count==0 && (force || !t.native_stop_wait))) { t.state = State::Ready; let c = enqueue(&mut s, tid); drop(s); kick_cpu(c); }
     }
 }
 

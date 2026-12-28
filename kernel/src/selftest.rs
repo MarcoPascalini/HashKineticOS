@@ -10,7 +10,23 @@ pub fn memory() {
     let before = frame::stats().free;
     for _ in 0..2048 { match frame::alloc() { Some(p) => v.push(p), None => break } }
     let mut ok = v.len() == 2048;
-    let probe = v[0];
+    let Some(&probe) = v.first() else {
+        crate::kprintln!("HKOS_FRAME_STRESS_ERROR no free frame");
+        return;
+    };
+    #[cfg(debug_assertions)]
+    {
+        paging::device_test::allocation_failures();
+        use paging::MmioMapError;
+        let va = crate::mm::phys_to_virt(probe);
+        let old = paging::entry(paging::kernel_root(),va);
+        assert_eq!(paging::map_mmio(probe,PAGE),Err(MmioMapError::OverlapsRam));
+        assert_eq!(paging::map_mmio(u64::MAX-1,4),Err(MmioMapError::Overflow));
+        assert_eq!(paging::map_mmio(probe,0),Err(MmioMapError::InvalidRange));
+        assert_eq!(paging::entry(paging::kernel_root(),va),old);
+        assert_eq!(paging::translate(paging::kernel_root(),va),Some(probe));
+        crate::kprintln!("HKOS_MMIO_GUARD_OK cases=3");
+    }
     unsafe { core::ptr::write_bytes(crate::mm::phys_ptr::<u8>(probe), 0xAB, PAGE as usize); }
     for p in v.drain(..) { frame::free(p); }
     let mut zero_ok = true;
@@ -38,17 +54,34 @@ pub fn memory() {
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 static DONE: AtomicU64 = AtomicU64::new(0);
+#[cfg(debug_assertions)]
+static TEST_ROOT: AtomicU64 = AtomicU64::new(0);
+#[cfg(debug_assertions)]
+static WORKER_CPUS: AtomicU64 = AtomicU64::new(0);
 extern "C" fn worker(n: u64) {
+    #[cfg(debug_assertions)]
+    {
+        WORKER_CPUS.fetch_or(1u64 << crate::arch::percpu::index(), Ordering::Relaxed);
+        paging::device_test::run(TEST_ROOT.load(Ordering::Acquire));
+    }
     for i in 0..n { COUNTER.fetch_add(1, Ordering::Relaxed); if i % 100 == 0 { crate::sched::yield_now(); } }
     DONE.fetch_add(1, Ordering::SeqCst);
 }
 pub fn scheduler() {
+    #[cfg(debug_assertions)]
+    TEST_ROOT.store(paging::device_test::setup(), Ordering::Release);
     let threads = 16; let per = 2000;
     let start = crate::sched::SWITCHES.load(Ordering::Relaxed);
     for _ in 0..threads { crate::sched::spawn_kernel("stress", worker, per, crate::sched::PRIO_NORMAL); }
     let t0 = crate::time::uptime_ms();
     while DONE.load(Ordering::SeqCst) < threads && crate::time::uptime_ms() - t0 < 20_000 { crate::sched::sleep_ms(10); }
-    let ok = COUNTER.load(Ordering::SeqCst) == threads * per;
+    let ok = DONE.load(Ordering::SeqCst) == threads && COUNTER.load(Ordering::SeqCst) == threads * per;
+    #[cfg(debug_assertions)]
+    if ok {
+        paging::device_test::finish(TEST_ROOT.swap(0, Ordering::AcqRel));
+        crate::kprintln!("HKOS_MMIO_ROLLBACK_OK workers={} failures={} cpus={}", threads,
+            threads * 32, WORKER_CPUS.load(Ordering::Relaxed).count_ones());
+    }
     crate::kprintln!("{} threads={} increments={} switches={} cpus={}", if ok { "HKOS_SCHED_STRESS_OK" } else { "HKOS_SCHED_STRESS_ERROR" },
         threads, COUNTER.load(Ordering::SeqCst), crate::sched::SWITCHES.load(Ordering::Relaxed) - start, crate::arch::percpu::ONLINE.load(Ordering::Relaxed));
     crate::sched::sleep_ms(20); crate::sched::reap();

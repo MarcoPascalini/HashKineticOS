@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-26T09:07:30Z",
-  "upstream_root": "K:\\MadOS\\upstream",
+  "updated_at": "2026-12-26T16:05:54Z",
+  "upstream_root": "upstream",
   "repositories": [
     {
       "name": "wine",
@@ -38,5 +38,23 @@
       "license": "MIT OR Apache-2.0",
       "role": "Win32/COM/DXGI/D3D ABI struct & metadata reference"
     }
-  ]
+  ],
+  "boot_audit": {
+    "reactos": {
+      "head": "5b02d3862ac29805647b732967d457c50d62fff1",
+      "files_indexed": 9
+    },
+    "linux": {
+      "status": "BLOCKED_EXTERNAL",
+      "reason": "local checkout missing"
+    },
+    "freebsd-src": {
+      "status": "BLOCKED_EXTERNAL",
+      "reason": "local checkout missing"
+    },
+    "redox-kernel": {
+      "status": "BLOCKED_EXTERNAL",
+      "reason": "local checkout missing"
+    }
+  }
 }

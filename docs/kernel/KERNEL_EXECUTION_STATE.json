@@ -1,14 +1,54 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-26T09:18:00Z",
+  "updated_at": "2026-12-26T22:50:09.335182+00:00",
   "stage": "STAGE_1_COMPLETE_INDEPENDENT_HYBRID_KERNEL",
-  "wave": 2,
+  "wave": 1,
   "baseline_commit": "bac5e6f",
-  "version": "0.1.59",
+  "version": "0.1.60",
   "upstream_manifest": "docs/kernel/KERNEL_UPSTREAM_MANIFEST.json",
   "source_provenance": "docs/kernel/KERNEL_SOURCE_PROVENANCE.json",
   "license_inventory": "docs/kernel/KERNEL_LICENSE_INVENTORY.json",
   "test_matrix": "docs/kernel/KERNEL_TEST_MATRIX.json",
   "master_backlog": "docs/kernel/KERNEL_MASTER_BACKLOG.json",
-  "feature_inventory": "docs/kernel/KERNEL_FEATURE_INVENTORY.json"
+  "feature_inventory": "docs/kernel/KERNEL_FEATURE_INVENTORY.json",
+  "working_tree_reference": "5a2cfd4",
+  "active_ticket": "S1-IRQ-01",
+  "next_action": "Exercise physical multi-controller hardware and whole-system pressure recovery. Validate reserved BIOS memory ownership on hardware.",
+  "upstream_audit": {
+    "reactos": {
+      "head": "5b02d3862ac29805647b732967d457c50d62fff1",
+      "files_indexed": 9
+    },
+    "linux": {
+      "status": "BLOCKED_EXTERNAL",
+      "reason": "local checkout missing"
+    },
+    "freebsd-src": {
+      "status": "BLOCKED_EXTERNAL",
+      "reason": "local checkout missing"
+    },
+    "redox-kernel": {
+      "status": "BLOCKED_EXTERNAL",
+      "reason": "local checkout missing"
+    }
+  },
+  "build": {
+    "profile": "debug",
+    "loaderFeatures": "",
+    "kernelSha256": "D9FD4E0793BA577C38618DB6C1085DFD80DB19966C40C47D43F6B9DDA8960B50",
+    "sourceSha256": "cb6b2cbe7c504288f4bfa9923ff727b9dcf48444b2997560b71f9779eba7095a",
+    "kernelFeatures": "",
+    "id": "0cefad5c85b45df1e605396669d8f39e"
+  },
+  "latest_guest_results": [
+    "PE32 and PE32+ wrote ABCDE, overwrote offset 2 with xy, appended F and reopened ABxyEF in the guest home directory. QEMU FAT16 removal passed on PE32, PE32+ and Linux ELF64. Both Windows probes checked synchronous and positional reads, error 1117, zero byte counts, status 0xc0000185 and handle close. This does not cover pending asynchronous requests, writes during unplug or mapped files."
+  ],
+  "previous_build": {
+    "kernelSha256": "F9A44E5E389B521A40BE43124C164BC688604A1F99CC1F6201F6E6DDC578547D",
+    "kernelFeatures": "",
+    "id": "99918589fe936de423d3591a314097c9",
+    "loaderFeatures": "",
+    "sourceSha256": "cc297a165b5533c43eba1529dee7c651754e541392880db9efb13fd93c81e6c6",
+    "profile": "debug"
+  }
 }

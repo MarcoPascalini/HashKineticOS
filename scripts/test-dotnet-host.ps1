@@ -44,7 +44,7 @@ $commands+='echo HOST_CHECK_FINISHED'
 $markers+='(?m)^HOST_CHECK_FINISHED\s*$'
 Test-HkosBoot -Name $name -Profile $Profile -CpuModel max -Cpus 2 -MemoryMB 1536 -TimeoutSeconds $TimeoutSeconds -Commands $commands -Markers $markers
 $log=Get-Content -Raw -LiteralPath "$script:Root/build/$name.log"
-if ([regex]::Matches($log,'(?m)^HKOS_PROCESS_EXIT pid=\d+ name=dotnet\.exe code=0\s*$').Count -ne $expected -or
-    $log -match 'HKOS_USER_FAULT|HKOS_WIN_UNIMPLEMENTED|HKOS_WIN_EXEC_REFUSED') {
+if ([regex]::Matches($log,'(?m)HKOS_PROCESS_EXIT pid=\d+ name=dotnet\.exe code=0\s*$').Count -ne $expected -or
+    $log -match 'HKOS_KERNEL_FAULT|HKOS_PANIC|HKOS_USER_FAULT|HKOS_WIN_UNIMPLEMENTED|HKOS_WIN_EXEC_REFUSED') {
     throw "Microsoft host check failed. See build/$name.log"
 }

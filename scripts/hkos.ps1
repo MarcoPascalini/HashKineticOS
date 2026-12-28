@@ -11,7 +11,7 @@ $script:Firmware = if ($env:HKOS_FIRMWARE) { $env:HKOS_FIRMWARE } else { 'C:\Pro
 # A bare prompt can be followed by asynchronous persistence telemetry before polling.
 # Only this known kernel record is allowed; never accept arbitrary command output.
 function Get-HkosReadyPrompt([string]$Output, [int]$ConsumedOffset) {
-    $pattern = '(?m)^/[^\r\n>\x1b]*[>$] (?=(?:(?:(?:HKOS_PERSIST_SYNC_FAILED read failed\r?\n)?HKOS_PERSIST_SYNC changes=[0-9]+|HKOS_DESKTOPS_SAVED ok=(?:true|false) windows=[0-9]+|\[hk:[0-9]+\] HKOS_DRIVER_(?:SCAN|AUTO) [^\r\n]*|HKOS_PNP_(?:READY|REMOVED|NOTIFY|RESCAN) [^\r\n]*)\r?\n)*\z)'
+    $pattern = '(?m)^/[^\r\n>\x1b]*[>$] (?=(?:(?:(?:HKOS_PERSIST_SYNC_FAILED read failed\r?\n)?HKOS_PERSIST_SYNC changes=[0-9]+|HKOS_DESKTOPS_SAVED ok=(?:true|false) windows=[0-9]+|\[hk:[0-9]+\] HKOS_DRIVER_(?:SCAN|AUTO) [^\r\n]*|HKOS_PNP_(?:READY|REMOVED|NOTIFY|RESCAN) [^\r\n]*|HKOS_(?:DISK_(?:ADDED|REMOVED)|DRIVE(?:_GONE|_LETTERS_(?:LOADED|SAVED))?|USB_HOTPLUG|MSC_DMA_RELEASED) [^\r\n]*)\r?\n)*\z)'
     $match = [regex]::Match($Output, $pattern)
     if ($match.Success -and $match.Index -ge $ConsumedOffset) { return $match }
     return $null
@@ -176,7 +176,7 @@ function Test-HkosGuestProvenance([string]$Output, $Identity) {
 # HKOS_PANIC (unless expected) or timeout. Optionally type serial input lines.
 function Test-HkosBoot {
     param([string]$Name, [string[]]$Markers, [int]$TimeoutSeconds = 90, [int]$MemoryMB = 512, [int]$Cpus = 4,
-          [string]$Profile = 'debug', [switch]$AllowPanic, [string[]]$Commands = @(), [switch]$Screenshot, [string]$Disk = '', [ValidateSet('ide','nvme')][string]$DiskBus = 'ide', [switch]$Net, [string]$CpuModel = '', [string[]]$ExtraArgs = @(), [switch]$Bios, [string]$Machine = 'q35', [string]$EscapeOnWindow = '', [ref]$EscapedPid, [string]$OpticalIso='', [string]$CaptureOnMarker='', [array]$MonitorSteps=@())
+          [string]$Profile = 'debug', [switch]$AllowPanic, [string[]]$Commands = @(), [switch]$Screenshot, [string]$Disk = '', [ValidateSet('ide','nvme')][string]$DiskBus = 'ide', [switch]$Net, [string]$CpuModel = '', [string[]]$ExtraArgs = @(), [switch]$Bios, [string]$Machine = 'q35', [string]$EscapeOnWindow = '', [ref]$EscapedPid, [string]$OpticalIso='', [string]$CaptureOnMarker='', [array]$MonitorSteps=@(), [switch]$ExpectPowerOff)
     if (!(Test-Path -LiteralPath $script:Qemu)) { throw "QEMU not found: $script:Qemu (set HKOS_QEMU)" }
     if (!$Bios -and !(Test-Path -LiteralPath $script:Firmware)) { throw "UEFI firmware not found: $script:Firmware (set HKOS_FIRMWARE)" }
     $receipt = Join-Path $script:Root "build\kernel-$Profile-identity.json"
@@ -305,9 +305,19 @@ function Test-HkosBoot {
                     }
                     if (!$shotOk) { throw "Desktop screenshot check failed: $shot" }
                 }
+                if ($ExpectPowerOff) {
+                    if ($out -notmatch 'HKOS_SHUTDOWN' -or !$p.WaitForExit(10000) -or $p.ExitCode -ne 0) {
+                        throw "Guest did not power off cleanly: $log"
+                    }
+                    Write-Output "Guest powered off with QEMU exit code 0"
+                }
                 Write-Output "PASS: $Name ($log)"; return
             }
-            if ($p.HasExited) { break }
+            if ($p.HasExited) {
+                # The guest can power off during the monitor command. Drain final serial output.
+                if ($ExpectPowerOff -and $stream.DataAvailable) { continue }
+                break
+            }
             Start-Sleep -Milliseconds 200
         }
         $phase = if ($out -notmatch 'HKOS_LOGIN_READY') { 'boot' } elseif ($needsLogin -and $out -notmatch 'HKOS_LOGIN_OK') { 'login' } else { 'commands/markers' }

@@ -28,20 +28,45 @@ pub enum MmioMapError { InvalidRange, Overflow, OverlapsRam, Map(MapError), BadA
 #[inline] fn table(phys: u64) -> &'static mut [u64; 512] { unsafe { &mut *phys_ptr::<[u64; 512]>(phys) } }
 #[inline] fn idx(va: u64, level: u32) -> usize { ((va >> (12 + 9 * (level - 1))) & 511) as usize }
 
-/// Walk to the level-1 table entry for `va`, creating tables if `create`.
-fn walk(root: u64, va: u64, create: bool) -> Result<Option<&'static mut u64>, MapError> {
-    let user = va < 0x0000_8000_0000_0000;
+/// Build the missing suffix off-tree. No existing entry changes until every
+/// frame is available. The caller serializes mutations to this address space.
+fn walk_to(
+    root: u64, va: u64, leaf: u32, create: bool, mut allocate: impl FnMut() -> Option<u64>,
+) -> Result<Option<&'static mut u64>, MapError> {
+    debug_assert!(matches!(leaf, 1 | 2));
+    let flags = P | W | if va < 0x0000_8000_0000_0000 { U } else { 0 };
     let mut t = root;
-    for level in (2..=4).rev() {
-        let e = &mut table(t)[idx(va, level)];
-        if *e & P == 0 {
-            if !create { return Ok(None); }
-            let f = frame::alloc().ok_or(MapError::OutOfMemory)?;
-            *e = f | P | W | if user { U } else { 0 };
-        } else if *e & PS != 0 { return Err(MapError::HugePageConflict); }
-        t = *e & ADDR;
+    for level in ((leaf + 1)..=4).rev() {
+        let slot = idx(va, level);
+        let e = table(t)[slot];
+        if e & P != 0 {
+            if e & PS != 0 { return Err(MapError::HugePageConflict); }
+            t = e & ADDR;
+            continue;
+        }
+        if !create { return Ok(None); }
+        let count = (level - leaf) as usize;
+        let mut frames = [0u64; 3];
+        for i in 0..count {
+            let Some(f) = allocate() else {
+                for &unused in frames[..i].iter().rev() { frame::free(unused); }
+                return Err(MapError::OutOfMemory);
+            };
+            frames[i] = f;
+        }
+        for i in 1..count {
+            table(frames[i-1])[idx(va, level - i as u32)] = frames[i] | flags;
+        }
+        core::sync::atomic::fence(Ordering::Release);
+        table(t)[slot] = frames[0] | flags;
+        t = frames[count-1];
+        break;
     }
-    Ok(Some(&mut table(t)[idx(va, 1)]))
+    Ok(Some(&mut table(t)[idx(va, leaf)]))
+}
+
+fn walk(root: u64, va: u64, create: bool) -> Result<Option<&'static mut u64>, MapError> {
+    walk_to(root, va, 1, create, frame::alloc)
 }
 
 pub fn map(root: u64, va: u64, pa: u64, flags: u64) -> Result<(), MapError> {
@@ -120,13 +145,7 @@ pub fn demote_2m(root: u64, va: u64) -> Option<u64> {
 }
 
 fn map_huge_2m(root: u64, va: u64, pa: u64, flags: u64) -> Result<(), MapError> {
-    let mut t = root;
-    for level in [4u32, 3] {
-        let e = &mut table(t)[idx(va, level)];
-        if *e & P == 0 { let f = frame::alloc().ok_or(MapError::OutOfMemory)?; *e = f | P | W; }
-        t = *e & ADDR;
-    }
-    let e = &mut table(t)[idx(va, 2)];
+    let e = walk_to(root, va, 2, true, frame::alloc)?.ok_or(MapError::OutOfMemory)?;
     if *e & P != 0 { return Err(MapError::AlreadyMapped); }
     *e = (pa & ADDR) | flags | P | PS; Ok(())
 }
@@ -196,22 +215,19 @@ pub fn init(info: &BootInfo, nx_supported: bool, trampoline: Option<u64>) -> Res
 pub fn map_kernel_page(va: u64, pa: u64) -> Result<(), MapError> { map(kernel_root(), va, pa, W | G | nx()) }
 pub fn nx_flag() -> u64 { nx() }
 
-/// Map device MMIO (uncached) into the direct map when it lies above the RAM limit.
-/// Call during boot, before user address spaces copy the kernel half.
-pub fn map_mmio(pa: u64, len: u64) -> Result<u64, MapError> {
-    let start = super::align_down(pa, PAGE); let end = super::align_up(pa + len, PAGE);
-    let mut p = start;
-    while p < end {
-        // A 2 MiB/1 GiB page that already covers it (e.g. the IOAPIC/LAPIC window) is fine.
-        match map(kernel_root(), HHDM_BASE + p, p, W | G | nx() | PCD | PWT) { Ok(()) | Err(MapError::AlreadyMapped) | Err(MapError::HugePageConflict) => {}, Err(e) => return Err(e) }
-        p += PAGE;
-    }
-    Ok(HHDM_BASE + pa)
+/// Keep the existing driver entry point, with the same checks as APIC mappings.
+pub fn map_mmio(pa: u64, len: u64) -> Result<u64, MmioMapError> {
+    map_mmio_checked(pa, len)
 }
 
 /// Safely map a validated MMIO region and verify every page in `[pa, pa + len)`
 /// maps identically with supervisor-only uncached attributes (`W | PCD | PWT`).
 pub fn map_mmio_checked(pa: u64, len: u64) -> Result<u64, MmioMapError> {
+    map_mmio_status(pa,len).map(|(va,_)| va)
+}
+
+/// Return the number of newly installed leaves from inside the transaction.
+pub(crate) fn map_mmio_status(pa:u64, len:u64) -> Result<(u64,usize), MmioMapError> {
     if len == 0 || pa < 0x10_0000 { return Err(MmioMapError::InvalidRange); }
     let end_raw = pa.checked_add(len).ok_or(MmioMapError::Overflow)?;
     if end_raw > (1u64 << 46) { return Err(MmioMapError::InvalidRange); }
@@ -224,29 +240,110 @@ pub fn map_mmio_checked(pa: u64, len: u64) -> Result<u64, MmioMapError> {
             return Err(MmioMapError::OverlapsRam);
         }
     }
-    let root = kernel_root();
-    let mut created: alloc::vec::Vec<u64> = alloc::vec::Vec::new();
-    let mut p = start;
-    while p < end {
-        let va = HHDM_BASE + p;
-        match map(root, va, p, W | G | nx() | PCD | PWT) {
-            Ok(()) => created.push(va),
-            Err(MapError::AlreadyMapped) | Err(MapError::HugePageConflict) => {},
-            Err(e) => {
-                for cva in created { let _ = unmap(root, cva); }
-                return Err(MmioMapError::Map(e));
+    let installed = map_device_pages(kernel_root(), HHDM_BASE, start, end)?;
+    Ok((HHDM_BASE + pa, installed))
+}
+
+// Keep the entire check/install/rollback sequence indivisible to other MMIO
+// clients. No caller receives a pointer to a leaf until the batch commits.
+static DEVICE_TABLES: crate::sync::SpinLock<()> = crate::sync::SpinLock::new(());
+
+fn map_device_pages(root: u64, offset: u64, start: u64, end: u64) -> Result<usize, MmioMapError> {
+    let _guard = DEVICE_TABLES.lock();
+    let mut created = alloc::vec::Vec::new();
+    for p in (start..end).step_by(PAGE as usize) {
+        let va = offset + p;
+        // The direct map usually already has a large leaf. Do not allocate a
+        // journal or walk it for insertion if it is already present.
+        let error = if entry(root, va).is_none() {
+            if created.try_reserve(1).is_err() {
+                Some(MmioMapError::Map(MapError::OutOfMemory))
+            } else {
+                match map(root, va, p, W | G | nx() | PCD | PWT) {
+                    Ok(()) => { created.push(va); None }
+                    Err(e) => Some(MmioMapError::Map(e)),
+                }
+            }
+        } else { None };
+        if error.is_some() || !entry(root, va).is_some_and(|e|
+            e & (P | W | PCD | PWT | U) == (P | W | PCD | PWT)) || translate(root, va) != Some(p) {
+            for cva in created {
+                if unmap(root, cva).is_some() && root == kernel_root() {
+                    unsafe { cpu::invlpg(cva); }
+                }
+            }
+            return Err(error.unwrap_or(MmioMapError::BadAttributes));
+        }
+    }
+    Ok(created.len())
+}
+
+// The scratch hierarchy is never installed in CR3. Use the same mapping
+// implementation as real devices, without reading or writing device registers.
+#[cfg(debug_assertions)]
+pub(crate) mod device_test {
+    use super::*;
+    const START: u64 = 0x200000;
+    const LAST: u64 = START + 2 * PAGE;
+    // Before AP startup the frame count is stable. Exhaust a per-walk
+    // budget, using real frames without draining the machine's free memory.
+    pub fn allocation_failures() {
+        let before = frame::stats().free;
+        let root = frame::alloc().expect("page-table test root");
+        let mut cases = 0;
+        for (addr, leaf, depth) in [(START,1,3), (START,2,2)] {
+            for budget in 0..depth {
+                fail_walk(root,addr,leaf,budget);
+                assert_eq!(table(root)[idx(addr,4)], 0);
+                cases += 1;
             }
         }
-        p += PAGE;
-    }
-    p = start;
-    while p < end {
-        let va = HHDM_BASE + p;
-        let Some(e) = entry(root, va) else { return Err(MmioMapError::BadAttributes); };
-        if e & (P | W | PCD | PWT | U) != (P | W | PCD | PWT) || translate(root, va) != Some(p) {
-            return Err(MmioMapError::BadAttributes);
+        map(root, START, START, W | U).unwrap();
+        let other = START + (1 << 30);
+        for budget in 0..2 {
+            fail_walk(root,other,1,budget);
+            assert_eq!(translate(root,START), Some(START));
+            assert_eq!(entry(root,other), None);
+            cases += 1;
         }
-        p += PAGE;
+        let huge = 2 * HUGE_2M;
+        map_huge_2m(root,huge,huge,W).unwrap();
+        assert_eq!(map(root,huge + PAGE,START,W), Err(MapError::HugePageConflict));
+        assert_eq!(translate(root,huge + PAGE), Some(huge + PAGE));
+        free_user_tables(root);
+        assert_eq!(frame::stats().free,before);
+        crate::kprintln!("HKOS_TABLE_OOM_OK cases={} leaked=0 huge_conflict=preserved",cases);
     }
-    Ok(HHDM_BASE + pa)
+
+    fn fail_walk(root:u64, va:u64, leaf:u32, mut budget:usize) {
+        let before = frame::stats().free;
+        let result = walk_to(root,va,leaf,true,|| {
+            if budget == 0 { return None; }
+            budget -= 1;
+            frame::alloc()
+        });
+        assert!(matches!(result,Err(MapError::OutOfMemory)));
+        assert_eq!(budget,0);
+        assert_eq!(frame::stats().free,before);
+    }
+
+    pub fn setup() -> u64 {
+        let root = frame::alloc().expect("MMIO test root");
+        map(root, LAST, LAST, W | nx()).expect("MMIO conflicting leaf");
+        root
+    }
+    pub fn run(root: u64) {
+        for _ in 0..32 {
+            // The first page may already be committed by another worker.
+            assert_eq!(map_device_pages(root, 0, START, LAST + PAGE), Err(MmioMapError::BadAttributes));
+            map_device_pages(root, 0, START, START + PAGE).expect("MMIO shared leaf");
+        }
+    }
+    pub fn finish(root: u64) {
+        assert_eq!(translate(root, START), Some(START));
+        assert!(entry(root, START + PAGE).is_none());
+        assert_eq!(translate(root, LAST), Some(LAST));
+        assert_eq!(entry(root,LAST).unwrap() & (PCD | PWT), 0);
+        free_user_tables(root);
+    }
 }

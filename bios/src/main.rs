@@ -25,8 +25,8 @@ fn die(s: &[u8]) -> ! { log(s); loop { unsafe { core::arch::asm!("cli; hlt"); } 
 fn find_rsdp() -> u64 {
     let ebda = unsafe { core::ptr::read_volatile(0x40e as *const u16) } as u64 * 16;
     let check = |a: u64| -> bool { let s = unsafe { core::slice::from_raw_parts(a as *const u8, 20) }; &s[..8] == b"RSD PTR " && s.iter().fold(0u8, |x, &y| x.wrapping_add(y)) == 0 };
-    if ebda >= 0x80000 && ebda < 0xa0000 { let mut a = ebda; while a < ebda + 1024 { if check(a) { return a; } a += 16; } }
-    let mut a = 0xe0000u64; while a < 0x100000 { if check(a) { return a; } a += 16; }
+    if ebda >= 0x80000 && ebda < 0xa0000 { let mut a = ebda; while a + 20 <= (ebda + 1024).min(0xa0000) { if check(a) { return a; } a += 16; } }
+    let mut a = 0xe0000u64; while a + 20 <= 0x100000 { if check(a) { return a; } a += 16; }
     0
 }
 
@@ -85,7 +85,21 @@ extern "C" fn stage3_main() -> ! {
     let over = [Range { start: 0, end: 0x1000, kind: 0 }, Range { start: 0x7000, end: 0x100000, kind: mt::LOADER_DATA },
                 Range { start: lo, end: hi, kind: mt::LOADER_CODE }, Range { start: initrd, end: initrd_end, kind: mt::LOADER_DATA }];
     let map = unsafe { &mut *core::ptr::addr_of_mut!(MAP) };
-    let nd = build(&e820[..count], &over, map);
+    let mut nd = build(&e820[..count], &over, map);
+    let rsdp = find_rsdp();
+    if rsdp != 0 {
+        // find_rsdp already checked the first 20 bytes and legacy checksum.
+        let limit = if rsdp < 0xa0000 { 0xa0000 } else { 0x100000 };
+        let revision = unsafe { ((rsdp + 15) as *const u8).read_volatile() };
+        let len = if revision < 2 { 20 } else if rsdp + 36 <= limit {
+            unsafe { ((rsdp + 20) as *const u32).read_unaligned() as u64 }
+        } else { 0 };
+        log(b"HKOS_BIOS_RSDP address="); hex(rsdp); log(b" bytes="); hex(len); log(b"\r\n");
+        if let Some(new_count) = hkos_bios::reserve_rsdp(map,nd,rsdp,len) {
+            if new_count > nd { log(b"HKOS_BIOS_RSDP_RESERVED_GAP\r\n"); }
+            nd = new_count;
+        }
+    }
     let top = map[..nd].iter().map(|d| d.physical + d.pages * 4096).max().unwrap_or(0);
     let conv: u64 = map[..nd].iter().filter(|d| d.kind == mt::CONVENTIONAL).map(|d| d.pages).sum();
     log(b"HKOS_CONVENTIONAL_PAGES="); hex(conv); log(b"\r\n");
@@ -94,7 +108,7 @@ extern "C" fn stage3_main() -> ! {
     *info = BootInfo { version: BOOT_INFO_VERSION, size: core::mem::size_of::<BootInfo>() as u32, memory_map_address: map.as_ptr() as u64,
         memory_map_bytes: (nd * core::mem::size_of::<MemoryDescriptor>()) as u64, memory_descriptor_size: core::mem::size_of::<MemoryDescriptor>() as u64,
         framebuffer_address: 0, framebuffer_bytes: 0, framebuffer_width: 0, framebuffer_height: 0, framebuffer_stride: 0, framebuffer_format: 0,
-        initramfs_address: if h.initrd_bytes > 0 { initrd } else { 0 }, initramfs_bytes: h.initrd_bytes as u64, acpi_rsdp_address: find_rsdp(), live_esp_address: 0, live_esp_bytes: 0 };
+        initramfs_address: if h.initrd_bytes > 0 { initrd } else { 0 }, initramfs_bytes: h.initrd_bytes as u64, acpi_rsdp_address: rsdp, live_esp_address: 0, live_esp_bytes: 0 };
     if info.acpi_rsdp_address != 0 { log(b"HKOS_ACPI_RSDP_OK\r\n"); }
     if unsafe { core::ptr::read_volatile(core::ptr::addr_of!(hk_vbe_ok)) } != 0 {
         let m = 0x6200 as *const u8;

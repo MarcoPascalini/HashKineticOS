@@ -2416,6 +2416,10 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         self.dirty = true;
     }
     fn key(&mut self, ev: KeyEvent) {
+        if ev.pressed && ev.ctrl && ev.alt && ev.shift && ev.key == Key::End {
+            self.start_act(StartAct::Shutdown);
+            return;
+        }
         self.mouse_mods = 4 * ev.shift as usize + 8 * ev.alt as usize + 16 * ev.ctrl as usize;
         if self.display.is_some() { if ev.pressed { self.display_key(ev.key); } return; }
         if ev.pressed && !ev.super_key && ev.key != Key::Super && !self.start_open && !self.smart_hub_open && self.focused().is_some_and(|w| matches!(w.kind, Kind::Writer)) {

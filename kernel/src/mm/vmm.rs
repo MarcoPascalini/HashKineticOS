@@ -24,10 +24,31 @@ pub struct FileMap { pub id: u64, pub offset: u64 }
 /// `shared`: MAP_SHARED. Its pages live in the global shared-page table keyed by (object, page), so
 /// every mapping of the same object (a file, or an anonymous object inherited over fork) uses the
 /// same physical frames and sees every write at once. Shared pages are never copy-on-write or swapped.
-pub struct Vma { pub start: u64, pub end: u64, pub prot: u8, pub file: Option<FileMap>, pub shared: u8 }
+pub struct Vma { pub start: u64, pub end: u64, pub prot: u8, pub file: Option<FileMap>, pub shared: u8, pub uncommitted: bool, pub allocation_protect: u32 }
+impl Vma {
+    // Windows commit survives PAGE_NOACCESS. Linux still charges by protection.
+    fn charged(self) -> bool {
+        self.prot != 0 || (self.allocation_protect != 0 && !self.uncommitted)
+    }
+}
 /// `Vma::shared`: 0 private, 1 shared file (id = page-cache id), 2 shared anonymous (id = object number).
 pub const SHARED_FILE: u8 = 1; pub const SHARED_ANON: u8 = 2;
 static NEXT_ANON: AtomicU64 = AtomicU64::new(1);
+// A section owns a reference to each faulted page even between views.
+const SECTION: u8 = 3;
+pub struct SectionBacking(u64, crate::sync::SpinLock<Vec<(u64,u64)>>);
+impl SectionBacking {
+    pub fn new() -> Self { Self(NEXT_ANON.fetch_add(1, Ordering::Relaxed), crate::sync::SpinLock::new(Vec::new())) }
+}
+impl Drop for SectionBacking {
+    fn drop(&mut self) {
+        let mut table = SHARED.lock();
+        while let Some((&key, _)) = table.range((SECTION,self.0,0)..=(SECTION,self.0,u64::MAX)).next() {
+            if let Some(frame) = table.remove(&key) { frame::release(frame); }
+        }
+    }
+}
+
 type SharedKey = (u8, u64, u64);
 static SHARED: crate::sync::SpinLock<BTreeMap<SharedKey, u64>> = crate::sync::SpinLock::new(BTreeMap::new());
 fn shared_key(v: &Vma, va: u64) -> Option<SharedKey> { if v.shared == 0 { return None; } let f = v.file?; Some((v.shared, f.id, (va - v.start + f.offset) / PAGE)) }
@@ -61,6 +82,7 @@ pub fn unregister_shared_shm(id: u64, pages: usize) {
 }
 
 pub struct AddressSpace {
+    locked: alloc::collections::BTreeSet<u64>,
     pub root: u64, pub vmas: BTreeMap<u64, Vma>, pub resident: u64, pub mmap_next: u64,
     pub reserved: u64, pub quota_pages: u64,
 }
@@ -74,7 +96,7 @@ fn pte_flags(prot: u8) -> u64 {
 
 impl AddressSpace {
     pub fn new() -> Option<Self> {
-        Some(Self { root: paging::new_user_root()?, vmas: BTreeMap::new(), resident: 0, mmap_next: MMAP_BASE,
+        Some(Self { locked: Default::default(), root: paging::new_user_root()?, vmas: BTreeMap::new(), resident: 0, mmap_next: MMAP_BASE,
             reserved: 0, quota_pages: DEFAULT_QUOTA_PAGES })
     }
     pub fn find(&self, addr: u64) -> Option<Vma> {
@@ -93,10 +115,19 @@ impl AddressSpace {
             if self.reserved.saturating_add(pages) > self.quota_pages { return Err(crate::syscall::ENOMEM); }
             self.reserved += pages;
         }
-        self.vmas.insert(start, Vma { start, end, prot, file, shared: 0 });
+        self.vmas.insert(start, Vma { start, end, prot, file, shared: 0, uncommitted: false, allocation_protect: 0 });
         crate::mm::pressure::update(); Ok(())
     }
     pub fn add_vma(&mut self, start: u64, len: u64, prot: u8) -> Result<(), i64> { self.add(start, len, prot, None) }
+    pub fn add_windows_vma(&mut self, start:u64, len:u64, prot:u8, initial:u32, reserve_only:bool) -> Result<(),i64> {
+        // Charge inaccessible committed pages before publishing the VMA.
+        self.add(start, len, if !reserve_only && prot == 0 { PROT_R } else { prot }, None)?;
+        let v = self.vmas.get_mut(&start).unwrap();
+        v.prot = prot;
+        v.uncommitted = reserve_only;
+        v.allocation_protect = initial;
+        Ok(())
+    }
     pub fn add_file_vma(&mut self, start: u64, len: u64, prot: u8, id: u64, offset: u64) -> Result<(), i64> {
         if offset % PAGE != 0 { return Err(crate::syscall::EINVAL); }
         self.add(start, len, prot, Some(FileMap { id, offset }))
@@ -110,6 +141,60 @@ impl AddressSpace {
         Ok(())
     }
     /// Map an existing native SHM object (`id` from `register_shared_shm`) into this address space.
+    pub fn attach_section(&mut self, start:u64, len:u64, backing:&SectionBacking, offset:u64, prot:u8) -> bool {
+        let Some(v) = self.vmas.get_mut(&start) else { return false; };
+        if v.end-start != len || v.file.is_some() || v.shared != 0 ||
+            (start..v.end).step_by(PAGE as usize).any(|va| paging::entry(self.root,va).is_some()) {
+            return false;
+        }
+        v.file = Some(FileMap {id:backing.0,offset});
+        v.shared = SECTION;
+        v.prot = prot;
+        true
+    }
+    // Commit backing offsets across all aliases. Reserved pages have no PTEs,
+    // so the entire quota check can precede any VMA splits.
+    pub fn commit_section(&mut self, backing:&SectionBacking, start:u64, len:u64, add:bool)->bool {
+        let mut ranges=backing.1.lock();
+        let mut pending=Vec::new();
+        let mut charge=self.reserved;
+        let mut wanted=ranges.clone();
+        if add {
+            wanted.clear();
+            wanted.push((start,start+len));
+        }
+        for v in self.vmas.values().filter(|v| v.shared==SECTION && v.uncommitted) {
+            let Some(file)=v.file else {continue};
+            if file.id!=backing.0 {continue}
+            for &(lo,hi) in &wanted {
+                let a=lo.max(file.offset);
+                let b=hi.min(file.offset+(v.end-v.start));
+                if a>=b {continue}
+                charge=charge.saturating_add((b-a)/PAGE);
+                if charge>self.quota_pages {return false}
+                pending.push((v.start+(a-file.offset),b-a));
+            }
+        }
+        for (addr,bytes) in pending {
+            let v=self.find(addr).unwrap();
+            let rights=match v.allocation_protect {4=>PROT_R|PROT_W,0x20=>PROT_R|PROT_X,_=>PROT_R};
+            if self.protect(addr,bytes,rights).is_err(){return false}
+        }
+        if add {
+            let (mut lo,mut hi)=(start,start+len);
+            ranges.retain(|&(a,b)|{
+                if b<lo || a>hi {return true}
+                lo=lo.min(a);hi=hi.max(b);false
+            });
+            ranges.push((lo,hi));
+        }
+        true
+    }
+    pub fn section_offset(&self,backing:&SectionBacking,addr:u64)->Option<u64>{
+        let v=self.find(addr)?;
+        let file=v.file?;
+        (v.shared==SECTION && file.id==backing.0).then(||file.offset+(addr-v.start))
+    }
     pub fn add_shared_shm_vma(&mut self, start: u64, len: u64, prot: u8, id: u64, offset: u64) -> Result<(), i64> {
         if offset % PAGE != 0 { return Err(crate::syscall::EINVAL); }
         self.add(start, len, prot, Some(FileMap { id, offset }))?;
@@ -122,19 +207,23 @@ impl AddressSpace {
     }
     /// Choose a free region for an anonymous mapping.
     pub fn find_free(&mut self, len: u64) -> Option<u64> {
+        self.find_free_aligned(len,PAGE)
+    }
+    pub fn find_free_aligned(&mut self,len:u64,alignment:u64)->Option<u64>{
+        if alignment<PAGE || !alignment.is_power_of_two() || alignment>USER_END {return None}
         let len = super::align_up(len, PAGE);
         let limit = USER_STACK_TOP - USER_STACK_SIZE - PAGE;
-        let mut cand = self.mmap_next;
+        let mut cand = super::align_up(self.mmap_next,alignment);
         let mut wrapped = false;
         loop {
             if cand.checked_add(len).is_none_or(|e| e > limit) {
                 if wrapped { return None; }
-                cand = MMAP_BASE;
+                cand = super::align_up(MMAP_BASE,alignment);
                 wrapped = true;
                 if cand.checked_add(len).is_none_or(|e| e > limit) { return None; }
             }
             match self.vmas.range(..cand + len).next_back() {
-                Some((_, v)) if v.end > cand => cand = super::align_up(v.end + PAGE, PAGE),
+                Some((_, v)) if v.end > cand => cand = super::align_up(v.end + PAGE, alignment),
                 _ => { self.mmap_next = cand + len + PAGE; return Some(cand); }
             }
         }
@@ -178,7 +267,7 @@ impl AddressSpace {
         for v in self.vmas.values().copied().filter(|v| v.shared == 0).collect::<Vec<_>>() {
             let mut va = v.start;
             while va < v.end {
-                if va != exclude {
+                if va != exclude && !self.locked.contains(&va) {
                     if paging::entry(self.root, va).is_some_and(|e| e & paging::PS != 0) && !single_thread() { return false; }
                     if !self.demote_for_page(va) { return false; }
                     if let Some(e) = paging::entry(self.root, va) {
@@ -205,6 +294,40 @@ impl AddressSpace {
     fn alloc_for_fault(&mut self, va: u64) -> Option<u64> {
         frame::alloc().or_else(|| { if self.reclaim_one(va) { frame::alloc() } else { None } })
     }
+    /// Residency belongs to the mapping, not the physical frame. Fork starts unlocked.
+    pub fn lock_range(&mut self, base:u64, len:u64, lock:bool, strict:bool) -> Result<(u64,u64),i64> {
+        use crate::syscall::{EINVAL,ENOMEM};
+        let start = base & !(PAGE-1);
+        let end = base.checked_add(len).and_then(|v| v.checked_add(PAGE-1))
+            .map(|v| v & !(PAGE-1)).ok_or(EINVAL)?;
+        if len == 0 || !super::is_user_range(start,end-start) { return Err(EINVAL); }
+        let pages = || (start..end).step_by(PAGE as usize);
+        if (end-start)/PAGE > self.quota_pages { return Err(ENOMEM); }
+        for va in pages() {
+            let v = self.find(va).ok_or(ENOMEM)?;
+            if lock && v.prot == 0 { return Err(ENOMEM); }
+            if !lock && strict && !self.locked.contains(&va) { return Err(-37); }
+        }
+        if !lock {
+            for va in pages() { self.locked.remove(&va); }
+        } else {
+            let mut added = Vec::new();
+            for va in pages() {
+                if self.locked.contains(&va) { continue; }
+                let write = self.find(va).is_some_and(|v| v.prot & PROT_W != 0 && v.prot & PROT_R == 0);
+                if self.locked.len() as u64 >= self.quota_pages ||
+                    (paging::entry(self.root,va).is_none() && self.handle_fault(va,write,false).is_err()) {
+                    for old in added { self.locked.remove(&old); }
+                    return Err(ENOMEM);
+                }
+                self.locked.insert(va);
+                added.push(va);
+            }
+        }
+        Ok((start,end-start))
+    }
+    pub fn unlock_all(&mut self) { self.locked.clear(); }
+
     /// Resolve a user page fault. `write`/`exec` describe the access.
     pub fn handle_fault(&mut self, addr: u64, write: bool, exec: bool) -> Result<(), Fault> {
         let va = super::align_down(addr, PAGE);
@@ -227,6 +350,7 @@ impl AddressSpace {
                     if fresh { t.remove(&key); }
                     drop(t); frame::release(f); return Err(Fault::OutOfMemory);
                 }
+                if fresh && key.0 == SECTION { frame::ref_inc(f); }
                 drop(t); self.resident += 1; crate::mm::pressure::update(); Ok(())
             }
             None => {
@@ -264,7 +388,7 @@ impl AddressSpace {
     }
     fn user_phys(&mut self, addr: u64, write: bool) -> Option<u64> {
         let va = super::align_down(addr, PAGE); let vma = self.find(addr)?;
-        if write && vma.prot & PROT_W == 0 { return None; }
+        if vma.prot == 0 || (write && vma.prot & PROT_W == 0) { return None; }
         let need = match paging::entry(self.root, va) { None => true, Some(e) => write && e & paging::W == 0 };
         if need { self.handle_fault(addr, write, false).ok()?; }
         paging::translate(self.root, addr)
@@ -307,7 +431,7 @@ impl AddressSpace {
     }
     pub fn read_u32(&mut self, addr: u64) -> Option<u32> { let mut b = [0u8; 4]; if addr % 4 == 0 && self.copy_in(addr, &mut b) { Some(u32::from_le_bytes(b)) } else { None } }
     fn writeback_page(&self, v: &Vma, va: u64, e: u64) -> Result<(), i64> {
-        let Some(file) = v.file else { return Ok(()); }; if v.prot & PROT_W == 0 || v.shared == SHARED_ANON { return Ok(()); }
+        let Some(file) = v.file else { return Ok(()); }; if v.prot & PROT_W == 0 || matches!(v.shared, SHARED_ANON | SECTION) { return Ok(()); }
         let page = (va - v.start).checked_add(file.offset).ok_or(crate::syscall::EINVAL)? / PAGE;
         let data = unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(e & paging::ADDR), PAGE as usize) };
         crate::mm::page_cache::write(file.id, page, data).map_err(|e| e.errno())
@@ -406,7 +530,11 @@ fn prune_empty_user_tables(root: u64, start: u64, end: u64) -> Vec<u64> {
         let keys: Vec<u64> = self.vmas.range(..end).filter(|(_, v)| v.end > start).map(|(k, _)| *k).collect();
         // Complete fallible preparation before removing any VMA or releasing pages.
         for k in &keys {
-            let v = self.vmas[k]; let mut va = v.start.max(start);
+            let v = self.vmas[k];
+            // Windows reservations have no resident or swapped pages until
+            // commit splits out a separate VMA. Avoid scanning every page.
+            if v.uncommitted {continue}
+            let mut va = v.start.max(start);
             while va < v.end.min(end) {
                 if !self.demote_for_page(va) { return Err(crate::syscall::ENOMEM); }
                 if let Some(e) = paging::entry(self.root, va) { self.writeback_page(&v, va, e)?; }
@@ -420,9 +548,11 @@ fn prune_empty_user_tables(root: u64, start: u64, end: u64) -> Vec<u64> {
             if v.start < start { self.vmas.insert(v.start, Vma { start: v.start, end: start, ..v }); }
             if v.end > end { self.vmas.insert(end, Vma { start: end, end: v.end, file: v.file.map(|f| FileMap { id: f.id, offset: f.offset + end - v.start }), ..v }); }
             let (a, b) = (v.start.max(start), v.end.min(end));
-            if v.prot != 0 { self.reserved = self.reserved.saturating_sub((b - a) / PAGE); }
+            if v.charged() { self.reserved = self.reserved.saturating_sub((b - a) / PAGE); }
+            if v.uncommitted {continue}
             let mut va = a;
             while va < b {
+                self.locked.remove(&va);
                 crate::mm::swap::discard(self.root, va);
                 if let Some(e) = paging::unmap(self.root, va) {
                     match shared_key(&v, va) { Some(k) => shared_release(k, e & paging::ADDR), None => frame::release(e & paging::ADDR) }
@@ -450,18 +580,30 @@ fn prune_empty_user_tables(root: u64, start: u64, end: u64) -> Vec<u64> {
         let mut va = start;
         while va < end { if !self.demote_for_page(va) { return Err(crate::syscall::ENOMEM); } va += PAGE; }
         let keys: Vec<u64> = self.vmas.range(..end).filter(|(_, v)| v.end > start).map(|(k, _)| *k).collect();
+        let mut charge = self.reserved;
+        for key in &keys {
+            let v = &self.vmas[key];
+            let pages = (v.end.min(end)-v.start.max(start))/PAGE;
+            let charged_after = prot != 0 || v.allocation_protect != 0;
+            if !v.charged() && charged_after { charge = charge.saturating_add(pages); }
+            if v.charged() && !charged_after { charge = charge.saturating_sub(pages); }
+        }
+        if charge > self.quota_pages { return Err(crate::syscall::ENOMEM); }
+        self.reserved = charge;
         for k in keys {
             let v = self.vmas.remove(&k).unwrap();
             let fm = |at: u64| v.file.map(|f| FileMap { id: f.id, offset: f.offset + at - v.start });
             if v.start < start { self.vmas.insert(v.start, Vma { end: start, ..v }); }
             if v.end > end { self.vmas.insert(end, Vma { start: end, file: fm(end), ..v }); }
             let (a, b) = (v.start.max(start), v.end.min(end));
-            self.vmas.insert(a, Vma { start: a, end: b, prot, file: fm(a), shared: v.shared });
+            self.vmas.insert(a, Vma { start: a, end: b, prot, file: fm(a), uncommitted: false, ..v });
         }
         let mut va = start;
         while va < end {
             if let Some(e) = paging::entry(self.root, va) {
-                let mut n = e & !(paging::W | paging::NX);
+                // Retain the frame across PROT_NONE, but revoke ring-3 reads too.
+                let mut n = e & !(paging::U | paging::W | paging::NX);
+                if prot != 0 { n |= paging::U; }
                 if prot & PROT_W != 0 && e & paging::COW == 0 { n |= paging::W; }
                 if prot & PROT_X == 0 { n |= paging::nx_flag(); }
                 let _ = paging::set_entry(self.root, va, n);

@@ -27,6 +27,22 @@ pub struct Handle { pub obj: Object, pub rights: u32 }
 #[derive(Clone, Default)]
 pub struct HandleTable { slots: Vec<Option<Handle>> }
 impl HandleTable {
+    /// Descriptor aliases of one open description, excluding independent opens of the same node.
+    pub fn io_aliases(&self, fd:u64) -> Result<Vec<u64>,i64> {
+        let source = self.get(fd,0)?;
+        let mut ids = Vec::new();
+        for (index,slot) in self.slots.iter().enumerate() {
+            let Some(other) = slot else { continue; };
+            let same = match (&source.obj,&other.obj) {
+                (Object::File(a),Object::File(b)) => Arc::ptr_eq(a,b),
+                (Object::Pipe(a),Object::Pipe(b)) => Arc::ptr_eq(a,b),
+                _ => false,
+            };
+            if same { ids.push(index as u64); }
+        }
+        if ids.is_empty() { Err(EBADF) } else { Ok(ids) }
+    }
+
     pub fn insert(&mut self, h: Handle) -> Result<u64, i64> {
         if let Some(i) = self.slots.iter().position(|s| s.is_none()) { self.slots[i] = Some(h); return Ok(i as u64); }
         if self.slots.len() >= MAX_HANDLES { return Err(EMFILE); }
@@ -185,13 +201,16 @@ pub(crate) fn add_windows_thread(p: &Arc<Process>, frame: crate::arch::idt::Trap
     add_windows_thread_with(p, frame, teb, |_| Ok(()))
 }
 pub(crate) fn add_windows_thread_with(p: &Arc<Process>, frame: crate::arch::idt::TrapFrame, teb: u64, prep: impl FnOnce(Tid) -> Result<(), i64>) -> Result<Tid, i64> {
+    add_windows_thread_start(p,frame,teb,false,prep)
+}
+pub(crate) fn add_windows_thread_start(p: &Arc<Process>, frame: crate::arch::idt::TrapFrame, teb: u64, suspended:bool, prep: impl FnOnce(Tid) -> Result<(), i64>) -> Result<Tid, i64> {
     let mut gate = p.pipeline_closed.lock();
     if gate.closed { return Err(EPERM); }
     gate.admission = gate.admission.wrapping_add(1);
     let root = p.space.lock().root;
     *p.unreaped.lock() += 1;
     let mut threads = p.threads.lock();
-    match sched::spawn_user_with_gs(p.pid, &p.name, root, frame, false, None, Some(teb), |tid| {
+    match sched::spawn_user_with_gs(p.pid, &p.name, root, frame, false, None, Some(teb), suspended, |tid| {
         let mut ids = [0u8; 16]; ids[..8].copy_from_slice(&p.pid.to_le_bytes()); ids[8..].copy_from_slice(&tid.to_le_bytes());
         let written = p.space.lock().copy_out(teb + 0x40, &ids);
         if written { prep(tid) } else { Err(crate::syscall::EFAULT) }
@@ -375,7 +394,15 @@ pub fn thread_exited(pid: Pid, tid: Tid, code: i64) {
         };
         for gate in gates { close_and_terminate_group(&p, &gate); }
         if p.windows.lock().is_some() || p.windows32.lock().is_some() { crate::win_user::gone(pid); }
-        { let mut st = p.state.lock(); if *st == PState::Running { *st = PState::Exited(code); } }
+        // The last worker may have been killed during process teardown.
+        // Report the process exit status already published to its parent.
+        let code = {
+            let mut st=p.state.lock();
+            match *st {
+                PState::Exited(status)=>status,
+                PState::Running=>{*st=PState::Exited(code);code}
+            }
+        };
         sched::kill_process_threads(pid);
         // Handles close now; memory is freed once every thread is reaped.
         *p.handles.lock() = HandleTable::default();

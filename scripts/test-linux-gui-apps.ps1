@@ -4,11 +4,12 @@
 param(
     [ValidateSet('debug', 'release')][string]$Profile = 'release',
     [switch]$NoBuild,
+    [ValidateSet('xeyes','galculator','featherpad')][string[]]$Apps=@('xeyes','galculator','featherpad'),
     [int]$TimeoutSeconds = 300,
     [int]$Cpus = 4,
     [int]$MemoryMB = 1024,
     [string]$FixturesDir = '',
-    [string]$ScreenshotDir = 'C:\Users\marco\.gemini\antigravity\brain\648ec2b0-8523-4deb-a2fd-7e9464703a8c'
+    [string]$ScreenshotDir = (Join-Path $PSScriptRoot '../build/linux-gui-shots')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 if (!$FixturesDir) {
     $candidates = @(
         (Join-Path $script:Root 'build\real-app-fixtures\debian'),
-        'D:\Proiecte-AI\MadOS\build\real-app-fixtures\debian'
+        'K:\MadOS\build\real-app-fixtures\debian'
     )
     foreach ($c in $candidates) {
         if (Test-Path -LiteralPath $c) { $FixturesDir = $c; break }
@@ -28,7 +29,7 @@ if (!$FixturesDir -or !(Test-Path -LiteralPath $FixturesDir)) {
 }
 
 New-Item -ItemType Directory -Force -Path $ScreenshotDir | Out-Null
-$work = Join-Path $env:TEMP 'hkos-linux-gui-work'
+$work = Join-Path $script:Root ('build/gui-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 
 # Stage a clean FAT32 disk with extracted Debian ELF binaries + .so libraries (x11-apps, galculator, featherpad)
@@ -41,80 +42,36 @@ import os, sys, struct, io, tarfile, lzma, gzip
 fixtures_dir = sys.argv[1]
 out_img = sys.argv[2]
 
-def extract_deb_data(deb_path, out_tar_files):
-    with open(deb_path, 'rb') as f:
-        magic = f.read(8)
-        if magic != b'!<arch>\n':
-            return
-        while True:
-            hdr = f.read(60)
-            if len(hdr) < 60:
-                break
-            name = hdr[:16].decode('ascii', errors='ignore').strip().rstrip('/')
-            size = int(hdr[48:58].decode('ascii', errors='ignore').strip())
-            data = f.read(size)
-            if size % 2 == 1:
-                f.read(1)
-            if name.startswith('data.tar'):
-                bio = io.BytesIO(data)
-                if name.endswith('.xz'):
-                    raw = lzma.decompress(data)
-                    tf = tarfile.open(fileobj=io.BytesIO(raw), mode='r:')
-                elif name.endswith('.gz'):
-                    tf = tarfile.open(fileobj=bio, mode='r:gz')
-                else:
-                    continue
-                for m in tf.getmembers():
-                    if m.isfile() and (m.name.startswith('./usr/bin/') or m.name.startswith('./lib/') or m.name.startswith('./lib64/') or m.name.startswith('./usr/lib/')):
-                        if any(k in m.name for k in ['xeyes', 'xcalc', 'galculator', 'featherpad', '.so', 'ld-linux']):
-                            out_tar_files[m.name.lstrip('./')] = ('file', tf.extractfile(m).read())
-                tf.close()
-                break
+sys.path.insert(0,sys.argv[3])
+from gui_deps import resolve
+extracted=resolve(fixtures_dir,['usr/bin/'+a for a in sys.argv[4:]])
 
-extracted = {}
-for fn in sorted(os.listdir(fixtures_dir)):
-    if fn.endswith('.deb') and any(fn.startswith(p) for p in ['x11-apps_', 'galculator_', 'featherpad_', 'libc6_', 'libx11-6_', 'libxcb1_', 'libxau6_', 'libxdmcp6_', 'libxext6_', 'libxt6_', 'libxmu6_', 'libsm6_', 'libice6_', 'libuuid1_', 'libbsd0_', 'libmd0_']):
-        try:
-            extract_deb_data(os.path.join(fixtures_dir, fn), extracted)
-        except Exception as e:
-            print(f"warn: {fn}: {e}")
-
-# Ensure lib64/ld-linux-x86-64.so.2 exists as a real file if symlink target is present
-if 'lib64/ld-linux-x86-64.so.2' not in extracted or extracted['lib64/ld-linux-x86-64.so.2'][0] == 'sym':
-    for k, v in list(extracted.items()):
-        if k.endswith('ld-linux-x86-64.so.2') and v[0] == 'file':
-            extracted['lib64/ld-linux-x86-64.so.2'] = v
-            break
-
-# Also write extracted files into HKOS_LINUX_TEST_ROOT overlay for instant execution without tar
-overlay_dir = os.path.join(os.path.dirname(out_img), 'overlay')
-if os.path.exists(overlay_dir):
-    import shutil
-    shutil.rmtree(overlay_dir, ignore_errors=True)
-for rel_path, item in extracted.items():
-    kind, payload = item
-    if kind == 'file':
-        dst = os.path.join(overlay_dir, rel_path.replace('/', os.sep))
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        with open(dst, 'wb') as df:
-            df.write(payload)
-
-# Pack extracted ELF binaries + .so libs into DEBIAN.TAR.GZ
-tar_buf = io.BytesIO()
-with tarfile.open(fileobj=tar_buf, mode='w') as tf:
-    for rel_path, item in extracted.items():
-        kind, payload = item
-        ti = tarfile.TarInfo(name=rel_path)
-        if kind == 'file':
-            ti.size = len(payload)
-            ti.mode = 0o755 if ('/bin/' in rel_path or '.so' in rel_path) else 0o644
-            tf.addfile(ti, io.BytesIO(payload))
-        else:
-            ti.type = tarfile.SYMTYPE
-            ti.linkname = payload
-            tf.addfile(ti)
-deb_tar_bytes = tar_buf.getvalue()
-print(f"Extracted {len(extracted)} Debian ELF/.so files ({len(deb_tar_bytes)} bytes) into DEBIAN.TAR")
+# Independent uncompressed archives avoid a guest shell pipeline and gzip fork.
+# Each part stays below the FAT reader's per-file limit.
+parts=[]
+pending=[]
+size=0
+def emit(batch):
+    buf=io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w') as tf:
+        for path,data in batch:
+            ti=tarfile.TarInfo(path)
+            ti.size=len(data)
+            ti.mode=0o755
+            tf.addfile(ti,io.BytesIO(data))
+    if buf.tell()>15*1024*1024: raise ValueError('oversized fixture archive')
+    parts.append(buf.getvalue())
+for path,(_,data) in extracted.items():
+    if pending and size+len(data)+2048>14*1024*1024:
+        emit(pending)
+        pending=[]
+        size=0
+    pending.append((path,data))
+    size+=len(data)+2048
+if pending:emit(pending)
+if not parts or len(parts)>12: raise ValueError('unexpected archive count')
+print('Staged',len(extracted),'files in',len(parts),'archives')
+with open(out_img+'.count','w') as f:f.write(str(len(parts)))
 
 # Build 512 MiB FAT32 disk image with DEBIAN.TAR
 part_start = 2048
@@ -150,41 +107,14 @@ set_fat(0, 0x0FFFFFF8)
 set_fat(1, 0x0FFFFFFF)
 set_fat(2, 0x0FFFFFFF)
 
-clusters_needed = max(1, (len(deb_tar_bytes) + cluster_bytes - 1) // cluster_bytes)
-first_cluster = 3
-for c in range(clusters_needed):
-    cur = first_cluster + c
-    set_fat(cur, 0x0FFFFFFF if c + 1 == clusters_needed else cur + 1)
-    cl_off = (part_start + data_start + (cur - 2) * spc) * 512
-    chunk = deb_tar_bytes[c * cluster_bytes : (c + 1) * cluster_bytes]
-    img[cl_off:cl_off + len(chunk)] = chunk
-
 root_off = (part_start + data_start) * 512
-# Volume label at slot 0
 img[root_off:root_off + 11] = b'HKOSDEB    '
 img[root_off + 11] = 0x08
-
-# Volume label at slot 0
-img[root_off:root_off + 11] = b'HKOSDEB    '
-img[root_off + 11] = 0x08
-
-# Write DEBTAR.GZ in <=15 MiB chunks (DEB01, DEB02, ...), plus BUSYBOX, XEYES, GALCULAT, FEATHERP
-next_cluster = first_cluster
-dir_slot = 1
-busybox_path = os.path.join(os.path.dirname(fixtures_dir), 'busybox')
-extra_files = []
-chunk_sz = 15 * 1024 * 1024
-for idx in range(0, len(deb_tar_bytes), chunk_sz):
-    part_idx = (idx // chunk_sz) + 1
-    name_bytes = f'DEB{part_idx:02d}      '.encode('ascii')[:11]
-    extra_files.append((name_bytes, deb_tar_bytes[idx:idx + chunk_sz]))
-if os.path.isfile(busybox_path):
-    with open(busybox_path, 'rb') as bf:
-        extra_files.append((b'BUSYBOX    ', bf.read()))
-for dos_name, key in [(b'XEYES      ', 'usr/bin/xeyes'), (b'GALCULAT   ', 'usr/bin/galculator'), (b'FEATHERP   ', 'usr/bin/featherpad')]:
-    if key in extracted and extracted[key][0] == 'file':
-        extra_files.append((dos_name, extracted[key][1]))
-
+next_cluster=3
+dir_slot=1
+extra_files=[(f'DEB{i:02d}'.ljust(11).encode(),part) for i,part in enumerate(parts,1)]
+with open(os.path.join(os.path.dirname(fixtures_dir),'busybox'),'rb') as f:
+    extra_files.append((b'BUSYBOX    ',f.read()))
 for dos_name, fbytes in extra_files:
     fc_needed = max(1, (len(fbytes) + cluster_bytes - 1) // cluster_bytes)
     f_first = next_cluster
@@ -209,14 +139,14 @@ print("Created FAT32 disk:", out_img)
 '@
 
 [System.IO.File]::WriteAllText($pyFile, $py, [System.Text.UTF8Encoding]::new($false))
-& $script:Python $pyFile $FixturesDir $disk
+& $script:Python $pyFile $FixturesDir $disk $PSScriptRoot @Apps
 if ($LASTEXITCODE -ne 0) { throw 'Failed to create Linux GUI disk image' }
 
 $serialLog = Join-Path $work 'linux-gui-serial.log'
 $errLog = Join-Path $work 'linux-gui-err.log'
 Remove-Item -LiteralPath $serialLog, $errLog -ErrorAction SilentlyContinue
 
-$env:HKOS_LINUX_TEST_ROOT = (Join-Path $work 'overlay')
+
 if (!$NoBuild) { Build-Hkos $Profile }
 $espDir = New-HkosEsp "linux-gui-$Profile-esp" $Profile
 $port = Get-FreePort
@@ -246,12 +176,20 @@ try {
     $logged = 0
     $nextLogin = [datetime]::MinValue
     $promptOffset = 0
-    $ldPath = '/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu:/lib:/usr/lib'
+    $ldPath = '/tmp/gui/lib/x86_64-linux-gnu:/tmp/gui/usr/lib/x86_64-linux-gnu:/tmp/gui/lib:/tmp/gui/usr/lib'
+    $launch = ($Apps | ForEach-Object { "/tmp/gui/lib64/ld-linux-x86-64.so.2 /tmp/gui/usr/bin/$_ &" }) -join ' '
     $cmds = @(
         'cp /mnt/disk1p1/BUSYBOX /tmp/busybox',
         'chmod 755 /tmp/busybox',
-        '/tmp/busybox ls -l /lib64/ld-linux-x86-64.so.2',
-        "/tmp/busybox sh -c `"export DISPLAY=:0 LD_LIBRARY_PATH=$ldPath; /usr/bin/xeyes & /usr/bin/galculator & /usr/bin/featherpad & sleep 5`""
+        'mkdir /tmp/gui'
+    )
+    $partCount = [int](Get-Content -Raw "$disk.count")
+    foreach ($part in 1..$partCount) {
+        $cmds += ('/tmp/busybox tar -xf /mnt/disk1p1/DEB{0:D2} -C /tmp/gui' -f $part)
+    }
+    $cmds += @(
+        '/tmp/busybox ls -l /tmp/gui/lib64/ld-linux-x86-64.so.2',
+        "/tmp/busybox sh -c `"export DISPLAY=:0 LD_LIBRARY_PATH=$ldPath; $launch /tmp/busybox sleep 5; /tmp/busybox ps`""
     )
     $sent = 0
     $shotTaken = $false
@@ -268,7 +206,7 @@ try {
             [System.IO.File]::AppendAllText($serialLog, $out.Substring($logged), [System.Text.Encoding]::ASCII)
             $logged = $out.Length
         }
-        if ($out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT|command not found|tar: can.t open|(?m)^(?![^\r\n]*HKOS_DRIVER_SCAN).*No such file or directory') {
+        if ($out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT|HKOS_USER_FAULT|HKOS_WATCHDOG_ALERT|HKOS_PROCESS_EXIT [^\r\n]*code=-?[1-9]\d*|error while loading shared libraries|command not found|tar: can.t open|(?m)^(?![^\r\n]*HKOS_DRIVER_SCAN).*No such file or directory') {
             throw "QEMU panicked or command failed; see $serialLog"
         }
 
@@ -287,7 +225,7 @@ try {
             }
         }
 
-        if ($sent -eq $cmds.Count -and !$shotTaken) {
+        if ($sent -eq $cmds.Count -and !$shotTaken -and (Get-HkosReadyPrompt $out $promptOffset)) {
             Start-Sleep -Seconds 5
             Invoke-HkosMonitor $mon @("screendump `"$($ppmPath.Replace('\', '/'))`"")
             $shotTaken = $true
@@ -300,15 +238,20 @@ try {
 
     if (!$shotTaken) { throw "Timed out waiting for Debian GUI apps (sent=$sent/$($cmds.Count)); see $serialLog" }
 
+    foreach ($app in $Apps) {
+        $pattern = '(?m)^\s*\d+\s+[^\r\n]*\s/tmp/gui/usr/bin/'+[regex]::Escape($app)+'\s*$'
+        if ($out -notmatch $pattern) { throw "No live process evidence for $app. See $serialLog" }
+    }
+    if (!(Test-Path $ppmPath)) { throw "Missing guest screenshot" }
     if (Test-Path $ppmPath) {
         & $script:Python -c "from PIL import Image; Image.open(r'$ppmPath').save(r'$pngPath')" 2>$null
         if (!(Test-Path $pngPath)) { Copy-Item $ppmPath $pngPath -Force }
-        Write-Output "Screenshot: $pngPath | Real Debian GTK3 and Qt5 apps in QEMU"
+        Write-Output "Screenshot: $pngPath | Debian process probe"
     }
-    Write-Output "PASS: test-linux-gui-apps.ps1 (QEMU booted, logged in, unpacked DEBIAN.TAR, and ran Debian GUI apps)"
+    Write-Output "PASS: test-linux-gui-apps.ps1 (processes observed: $Apps. Inspect screenshot for rendering)"
 } finally {
-    $env:HKOS_LINUX_TEST_ROOT = $null
+
     if ($client) { try { $client.Close() } catch {} }
     if ($proc -and !$proc.HasExited) { try { $proc.Kill() } catch {} }
-    if (!$NoBuild) { Build-Hkos $Profile }
+
 }

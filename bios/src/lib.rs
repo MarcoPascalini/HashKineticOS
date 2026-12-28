@@ -17,7 +17,7 @@ fn e820_kind(k: u32) -> (u32, u8) {
 }
 fn bounds(e: &E820) -> Option<(u64, u64)> {
     let end = e.base.checked_add(e.len)?;
-    if e.kind == 1 { let s = (e.base + PAGE - 1) & !(PAGE - 1); let t = end & !(PAGE - 1); if s < t { Some((s, t)) } else { None } }
+    if e.kind == 1 { let s = e.base.checked_add(PAGE - 1)? & !(PAGE - 1); let t = end & !(PAGE - 1); if s < t { Some((s, t)) } else { None } }
     else { let s = e.base & !(PAGE - 1); let t = end.checked_add(PAGE - 1)? & !(PAGE - 1); Some((s, t)) }
 }
 
@@ -123,5 +123,67 @@ mod tests {
         let full = [E820 { base: 0x100000, len: 0x100000, kind: 1 }; 1];
         let mut tiny: [MemoryDescriptor; 0] = [];
         assert_eq!(build(&full, &[], &mut tiny), 0);
+    }
+}
+
+
+/// E820 can omit ROM and the EBDA. Describe only missing pages containing
+/// the loader-validated RSDP. Never overwrite a firmware classification.
+pub fn reserve_rsdp(map: &mut [MemoryDescriptor], count: usize, addr: u64, len: u64) -> Option<usize> {
+    let end = addr.checked_add(len)?;
+    if count > map.len() || addr % 16 != 0 || !(len == 20 || (36..=4096).contains(&len)) ||
+        !((addr >= 0x80000 && end <= 0xa0000) || (addr >= 0xe0000 && end <= 0x100000)) {
+        return None;
+    }
+    let mut missing = [0; 2];
+    let mut n = 0;
+    for page in ((addr & !(PAGE-1))..end).step_by(PAGE as usize) {
+        let mut covered = false;
+        for d in &map[..count] {
+            let top = d.physical.checked_add(d.pages.checked_mul(PAGE)?)?;
+            if d.physical < page+PAGE && page < top {
+                if !matches!(d.kind, 0 | mt::ACPI_NVS | mt::ACPI_RECLAIM | mt::LOADER_DATA) {
+                    return None;
+                }
+                covered = true;
+            }
+        }
+        if !covered { missing[n] = page; n += 1; }
+    }
+    if count+n > map.len() { return None; }
+    for (i,&page) in missing[..n].iter().enumerate() {
+        let at = map[..count+i].partition_point(|d| d.physical < page);
+        map.copy_within(at..count+i,at+1);
+        map[at] = MemoryDescriptor {kind:0,pad:0,physical:page,virtual_address:0,pages:1,attributes:0};
+    }
+    Some(count+n)
+}
+
+#[cfg(test)]
+mod rom_tests {
+    use super::*;
+    const EMPTY: MemoryDescriptor = MemoryDescriptor {kind:0,pad:0,physical:0,virtual_address:0,pages:0,attributes:0};
+    #[test]
+    fn omitted_rom_and_cross_page_descriptor() {
+        let mut map=[EMPTY;3];
+        map[0]=MemoryDescriptor {physical:0x100000,pages:128,kind:mt::CONVENTIONAL,..EMPTY};
+        assert_eq!(reserve_rsdp(&mut map,1,0xefff0,36),Some(3));
+        assert_eq!(map.map(|d|d.physical),[0xef000,0xf0000,0x100000]);
+        assert_eq!(reserve_rsdp(&mut map,3,0xefff0,36),Some(3));
+        assert_eq!(map[2].kind,mt::CONVENTIONAL);
+    }
+    #[test]
+    fn reject_conflicts_and_out_of_bounds_without_changes() {
+        let mut map=[MemoryDescriptor {physical:0xf0000,pages:1,kind:mt::UNUSABLE,..EMPTY};2];
+        assert_eq!(reserve_rsdp(&mut map,1,0xefff0,36),None);
+        assert_eq!(map[0].physical,0xf0000);
+        assert_eq!(reserve_rsdp(&mut map[..1],0,0xefff0,36),None);
+        for a in [0x7fff0,0x9fff0,0xdfff0,0xffff0,u64::MAX] {
+            assert_eq!(reserve_rsdp(&mut map,0,a,20),None);
+        }
+    }
+    #[test]
+    fn invalid_e820_end_cannot_wrap() {
+        assert_eq!(bounds(&E820 {base:u64::MAX-1,len:1,kind:1}),None);
     }
 }

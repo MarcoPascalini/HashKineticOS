@@ -5,6 +5,7 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
+usb-storage-test = [] # Disposable marked QEMU images only
 ecam-probe = []
 ecam-segment-scan = ["ecam-probe"]
 ecam-write-test = ["ecam-probe"]

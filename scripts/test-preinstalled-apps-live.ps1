@@ -16,6 +16,8 @@ $log = Join-Path $script:Root 'build\test-preinstalled-apps-live.log'
 $err = Join-Path $script:Root 'build\test-preinstalled-apps-live.err'
 Remove-Item -LiteralPath $log, $err -ErrorAction SilentlyContinue
 
+. (Join-Path $PSScriptRoot 'assert-app-run.ps1')
+$complete = $false
 $port = Get-FreePort
 $mon = Get-FreePort
 $qemuArgs = (Get-QemuArgs $esp 2048 2 '') + @(
@@ -42,10 +44,10 @@ try {
     $loginAttempts = 0; $nextLogin = [datetime]::MinValue
     $po = 0; $ci = 0
     $cmds = @(
-        '/mnt/disk0p1/apps/games/hk-arcade.elf --help',
-        '/mnt/disk0p1/apps/games/suika3-win64.exe',
         '/mnt/disk0p1/apps/vlc/vlc.exe --version',
-        '/mnt/disk0p1/apps/winamp/winamp.exe'
+        '/mnt/disk0p1/apps/winamp/winamp.exe',
+        '/mnt/disk0p1/apps/games/hk-arcade.elf --help',
+        '/mnt/disk0p1/apps/games/suika3-win64.exe'
     )
     while ((Get-Date) -lt $dl -and -not $proc.HasExited) {
         while ($stream.DataAvailable) {
@@ -53,7 +55,7 @@ try {
             if ($n -gt 0) { [void]$sb.Append([System.Text.Encoding]::ASCII.GetString($buf, 0, $n)) }
         }
         $out = $sb.ToString()
-        if ($out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT') { throw "Kernel panic/fault; see $log" }
+        if ($out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT') { break }
         if ($out -notmatch 'HKOS_LOGIN_OK' -and $out -match 'HKOS_DESKTOP_READY' -and (Get-Date) -ge $nextLogin -and $loginAttempts -lt 5) {
             Invoke-HkosMonitor $mon @('sendkey ret', 'sendkey h', 'sendkey k', 'sendkey o', 'sendkey s', 'sendkey ret')
             $loginAttempts++; $nextLogin = (Get-Date).AddSeconds(3)
@@ -68,13 +70,14 @@ try {
             }
         } elseif ($ci -eq $cmds.Count) {
             $pm = Get-HkosReadyPrompt $out $po
-            if ($null -ne $pm) { break }
+            if ($null -ne $pm) { $complete = $true; break }
         }
         Start-Sleep -Milliseconds 200
     }
     Set-Content -LiteralPath $log -Value $sb.ToString() -Encoding ascii
     $finalOut = $sb.ToString()
     if ($finalOut -match 'HKOS_PANIC|HKOS_KERNEL_FAULT') { throw "Kernel panic/fault; see $log" }
+    Assert-HkosAppRun $finalOut $cmds $complete
     Write-Host "Completed preinstalled app probes; see $log"
     ($finalOut -split "`n" | Where-Object { $_ -match 'HKOS_PROCESS_EXIT|HKOS_WIN32_IMPORT_REFUSED|missing|error|VLC|Winamp|suika|arcade' }) -join "`n"
 } finally {

@@ -1,7 +1,7 @@
 // Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
 //! Local APIC (xAPIC MMIO or x2APIC MSR mode), timer and IPIs.
 use super::cpu;
-use crate::mm::phys_to_virt;
+use crate::mm::paging::map_mmio_checked;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static BASE: AtomicU64 = AtomicU64::new(0);
@@ -26,10 +26,18 @@ pub fn id() -> u32 { if X2.load(Ordering::Relaxed) { read(ID) } else { read(ID) 
 pub fn is_x2apic() -> bool { X2.load(Ordering::Relaxed) }
 
 /// Select the access mode once (BSP): honour firmware-enabled x2APIC.
-pub fn select_mode(physical_base: u64) {
+pub fn select_mode(physical_base: u64) -> Result<(), &'static str> {
     let msr = unsafe { cpu::rdmsr(cpu::MSR_APIC_BASE) };
-    X2.store(msr & (1 << 10) != 0, Ordering::SeqCst);
-    BASE.store(phys_to_virt(physical_base), Ordering::SeqCst);
+    let x2 = msr & (1 << 10) != 0;
+    if !x2 {
+        if msr & 0x000f_ffff_ffff_f000 != physical_base {
+            return Err("MADT and CPU disagree on local APIC address");
+        }
+        let base = map_mmio_checked(physical_base, 4096).map_err(|_| "invalid local APIC mapping")?;
+        BASE.store(base, Ordering::SeqCst);
+    }
+    X2.store(x2, Ordering::SeqCst);
+    Ok(())
 }
 
 /// Enable and configure the calling CPU's local APIC.
@@ -119,7 +127,7 @@ pub fn broadcast_others(vector: u8, kind: u32) {
 fn local_msi_bitmap() -> Option<(u32, [u32; 4], [u32; 4])> {
     let was_enabled = cpu::interrupts_enabled();
     cpu::disable_interrupts();
-    let result = if BASE.load(Ordering::Relaxed) == 0 ||
+    let result = if (!is_x2apic() && BASE.load(Ordering::Relaxed) == 0) ||
         unsafe { cpu::rdmsr(cpu::MSR_APIC_BASE) } & (1 << 11) == 0 {
         None
     } else {
@@ -420,7 +428,7 @@ static DRAIN_ACK_MASK: AtomicU64 = AtomicU64::new(0);
 static DRAIN_ACTIVE_MASK: AtomicU64 = AtomicU64::new(0);
 
 fn local_vector_active(vector: u8) -> bool {
-    if BASE.load(Ordering::Relaxed) == 0 ||
+    if (!is_x2apic() && BASE.load(Ordering::Relaxed) == 0) ||
         unsafe { cpu::rdmsr(cpu::MSR_APIC_BASE) } & (1 << 11) == 0 {
         return false;
     }

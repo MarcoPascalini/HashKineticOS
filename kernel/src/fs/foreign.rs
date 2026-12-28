@@ -54,6 +54,21 @@ pub fn access_label(v: &hkos_kernel::drive_letters::Volume) -> &'static str {
     else { "Read-only (limited snapshot)" }
 }
 /// Current drive-letter table: C: = HKOS system root, then every other partition.
+pub(super) fn mounted_disk_path(path: &str) -> bool {
+    path.strip_prefix("/mnt/disk").and_then(|tail| tail.split('/').next())
+        .and_then(|name| name.split_once('p'))
+        .is_some_and(|(disk, part)| disk.parse::<usize>().is_ok() && part.parse::<usize>().is_ok())
+}
+
+pub(super) fn check_attached(path: &str) -> Result<(), crate::fs::FsError> {
+    let disk = VOLUMES.lock().iter().find_map(|vol| {
+        let base = vol.path.as_deref()?;
+        path.strip_prefix(base).filter(|tail| tail.is_empty() || tail.starts_with('/')).map(|_| vol.disk)
+    }).ok_or(crate::fs::FsError::Io)?;
+    if crate::drivers::block::is_removed(disk) { return Err(crate::fs::FsError::Io); }
+    Ok(())
+}
+
 pub fn drives() -> alloc::vec::Vec<hkos_kernel::drive_letters::Drive> {
     let saved = SAVED.lock().clone();
     hkos_kernel::drive_letters::assign_saved(system_volume(), VOLUMES.lock().clone(), &saved).0
@@ -266,7 +281,10 @@ pub fn fat32_create(path: &str, data: &[u8]) -> Option<Result<(), crate::fs::FsE
 /// Replace an existing short-name file on a validated clean FAT32 volume. Returns None for non-FAT32 paths.
 pub fn fat32_write(path: &str, data: &[u8]) -> Option<Result<(), crate::fs::FsError>> {
     let _guard = REFRESH.lock();
-    run_fat32_mut(path, |part, vol, parent, name| hkos_kernel::fat32w::replace_file(part, vol, parent, name, data))
+    let result = run_fat32_mut(path, |part, vol, parent, name| hkos_kernel::fat32w::replace_file(part, vol, parent, name, data));
+    // A vanished mount must never turn a failed write into a RAM-only success.
+    if result.is_none() && mounted_disk_path(path) { return Some(Err(crate::fs::FsError::Io)); }
+    result
 }
 /// Delete an existing short-name file on a validated clean FAT32 volume. Returns None for non-FAT32 paths.
 pub fn fat32_delete(path: &str) -> Option<Result<(), crate::fs::FsError>> {

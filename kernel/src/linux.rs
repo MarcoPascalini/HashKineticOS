@@ -2346,19 +2346,14 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             let start = a0 & !4095;
             let end = a0.checked_add(a1).and_then(|v| v.checked_add(4095)).map(|v| v & !4095).ok_or(EINVAL)?;
             if !crate::mm::is_user_range(start, end - start) { return Err(ENOMEM); }
-            let space = p.space.lock();
-            let mut cur = start;
-            while cur < end {
-                let Some(vma) = space.find(cur) else { return Err(ENOMEM); };
-                cur = vma.end;
-            }
+            p.space.lock().lock_range(start,end-start,n == 149,false)?;
             Ok(0)
         }
         151 => { // mlockall(flags): MCL_CURRENT 1, MCL_FUTURE 2, MCL_ONFAULT 4
             if a0 == 0 || a0 & !(1 | 2 | 4) != 0 || (a0 & 4 != 0 && a0 & (1 | 2) == 0) { return Err(EINVAL); }
-            Ok(0)
+            Err(-38) // Future mappings and on-fault locking are not implemented.
         }
-        152 => Ok(0), // munlockall
+        152 => { p.space.lock().unlock_all(); Ok(0) }
         162 => persist_sync(), // sync
         188 => { // setxattr(path, name, value, size, flags)
             let node = xattr_node_path(&p, a0, true)?;

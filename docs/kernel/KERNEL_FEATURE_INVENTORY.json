@@ -1,31 +1,126 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-26T09:18:00Z",
+  "updated_at": "2026-12-26T22:50:09.327747+00:00",
   "subsystems": [
     {
       "name": "Native HKOS Core",
       "status": "ACTIVE",
-      "modules": ["kernel/src/sched.rs", "kernel/src/pure/hkfs2.rs", "kernel/src/pure/crypto.rs", "kernel/src/acpi.rs"]
+      "modules": [
+        "kernel/src/sched.rs",
+        "kernel/src/pure/hkfs2.rs",
+        "kernel/src/pure/crypto.rs",
+        "kernel/src/acpi.rs"
+      ]
     },
     {
       "name": "Linux ELF64 ABI",
       "status": "ACTIVE",
-      "modules": ["kernel/src/syscall.rs", "kernel/src/elf.rs", "kernel/src/linux_compat.rs"]
+      "modules": [
+        "kernel/src/syscall.rs",
+        "kernel/src/elf.rs",
+        "kernel/src/linux_compat.rs"
+      ]
     },
     {
       "name": "Windows / NT / Win32 / Win64",
       "status": "ACTIVE_EXPANDING",
-      "modules": ["kernel/src/windows.rs", "kernel/src/windows32.rs", "kernel/src/windows_exports.rs", "kernel/src/win_crt.rs", "kernel/src/win_user.rs"]
+      "modules": [
+        "kernel/src/windows.rs",
+        "kernel/src/windows32.rs",
+        "kernel/src/windows_exports.rs",
+        "kernel/src/win_crt.rs",
+        "kernel/src/win_user.rs"
+      ]
     },
     {
       "name": "CLR / .NET PE Execution",
       "status": "ACTIVE_EXPANDING",
-      "modules": ["kernel/src/clr_pe.rs", "kernel/src/pure/clr_runtime.rs"]
+      "modules": [
+        "kernel/src/clr_pe.rs",
+        "kernel/src/pure/clr_runtime.rs"
+      ]
     },
     {
       "name": "DirectX / DXGI / Vulkan ICD",
       "status": "ACTIVE_EXPANDING",
-      "modules": ["kernel/src/pure/vulkan_icd.rs", "kernel/src/windows.rs"]
+      "modules": [
+        "kernel/src/pure/vulkan_icd.rs",
+        "kernel/src/windows.rs"
+      ]
+    },
+    {
+      "id": "S1-BOOT-01",
+      "name": "Boot and ACPI",
+      "status": "PARTIAL",
+      "modules": [
+        "kernel/src/acpi.rs",
+        "kernel/src/pure/madt.rs",
+        "bios/src/main.rs",
+        "bios/src/lib.rs",
+        "kernel/src/pure/firmware_map.rs"
+      ]
+    },
+    {
+      "id": "S1-MM-01",
+      "name": "Physical ownership",
+      "status": "PARTIAL",
+      "modules": [
+        "kernel/src/mm/frame.rs",
+        "kernel/src/pure/firmware_map.rs",
+        "kernel/src/lib.rs"
+      ]
+    },
+    {
+      "id": "S1-IRQ-01",
+      "name": "APIC topology",
+      "status": "PARTIAL",
+      "modules": [
+        "kernel/src/pure/madt.rs",
+        "kernel/src/main.rs",
+        "kernel/src/arch/ioapic.rs",
+        "kernel/src/arch/apic.rs"
+      ]
+    },
+    {
+      "id": "S1-MM-02",
+      "name": "Device and AML mappings",
+      "status": "PARTIAL",
+      "modules": [
+        "kernel/src/mm/paging.rs",
+        "kernel/src/aml.rs",
+        "kernel/src/selftest.rs",
+        "kernel/src/drivers/pci.rs"
+      ]
+    },
+    {
+      "id": "S1-MM-03",
+      "name": "Page-table allocation failure",
+      "status": "PARTIAL",
+      "modules": [
+        "kernel/src/mm/paging.rs",
+        "kernel/src/selftest.rs"
+      ]
+    },
+    {
+      "id": "S1-USB-01",
+      "name": "USB-only terminal input",
+      "status": "VERIFIED_LIVE",
+      "modules": [
+        "scripts/hkos.ps1",
+        "test-usb-prompt.ps1",
+        "scripts/usb-fixture.ps1",
+        "tests/usb_fd.rs",
+        "test-usb-linux-fd.ps1",
+        "kernel/src/fs/mod.rs",
+        "kernel/src/fs/foreign.rs",
+        "kernel/src/main.rs",
+        "kernel/src/drivers/xhci.rs",
+        "test-live-usb.ps1",
+        "test-usb-storage.ps1",
+        "kernel/Cargo.toml",
+        "kernel/src/windows.rs",
+        "tests/usb_fd.c"
+      ]
     }
   ]
 }

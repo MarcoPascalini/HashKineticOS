@@ -30,9 +30,9 @@ impl Ring {
 /// Where a device sits: route string below its root port, speed, transaction-translator (dw2) and hub info.
 #[derive(Clone, Copy)] struct Dev { route: u32, root: u32, speed: u32, tt: u32, hub_ports: u32, depth: u32 }
 impl Dev { const NONE: Dev = Dev { route: 0, root: 0, speed: 0, tt: 0, hub_ports: 0, depth: 0 }; }
-struct Uas { cmd_dci: u8, st_dci: u8, cmd: Ring, st: Ring, streams: bool }
-struct Msc { uas: Option<Uas>, slot: u8, in_dci: u8, out_dci: u8, in_ep: u8, out_ep: u8, in_ring: Ring, out_ring: Ring, buf: u64, small: u64, tag: u32, pub sectors: u64, pub model: alloc::string::String, gone: bool }
-struct Hid { slot: u8, dci: u8, kind: Kind, ring: Ring, buf: u64, prev: [u8; 8], pending: bool }
+struct Uas { stream_pages: [u64;3], cmd_dci: u8, st_dci: u8, cmd: Ring, st: Ring, streams: bool }
+struct Msc { context: Option<[u64;3]>, uas: Option<Uas>, slot: u8, in_dci: u8, out_dci: u8, in_ep: u8, out_ep: u8, in_ring: Ring, out_ring: Ring, buf: u64, small: u64, tag: u32, pub sectors: u64, pub model: alloc::string::String, gone: bool }
+struct Hid { input_context: u64, output_context: u64, descriptors: u64, slot: u8, dci: u8, kind: Kind, ring: Ring, buf: u64, prev: [u8; 8], pending: bool }
 struct HubPoll { slot: u8, buffer: u64, port: u32 }
 struct Xhci { hubs: Vec<HubPoll>, hub_cursor: usize, next_poll: u64, host: u8, parent: alloc::string::String, bindings: alloc::collections::BTreeMap<u8,super::pnp::Binding>, op: u64, rt: u64, db: u64, ports: u32, ctx64: bool, dcbaa: u64, cmd: Ring, ev: u64, ev_idx: usize, ev_cycle: u32,
     ep0: [Option<Ring>; 256], hids: Vec<Hid>, mscs: Vec<Msc>, devs: [Dev; 256] }
@@ -229,9 +229,12 @@ impl Xhci {
         }
         self.command(input as u32, (input >> 32) as u32, 0, (12 << 10) | (slot as u32) << 24)?;
         let hb = frame::alloc()?;
-        self.hids.push(Hid { slot, dci, kind, ring, buf: hb, prev: [0; 8], pending: false });
+        self.hids.push(Hid { input_context: input, output_context: out, descriptors: buf, slot, dci, kind, ring, buf: hb, prev: [0; 8], pending: false });
         Some(())
         })();
+        if let Some(disk) = self.mscs.iter_mut().rev().find(|x| x.slot == slot && !x.gone) {
+            disk.context = Some([input,out,buf]);
+        }
         if let Some(binding) = binding {
             if !driver.is_empty() && (class != 8 || result.is_none() || !self.mscs.iter().any(|m| m.slot == slot && !m.gone)) {
                 binding.finish(result.is_some() && (is_hub || self.hids.iter().any(|h|h.slot == slot)));
@@ -353,9 +356,54 @@ impl Xhci {
                     for &b in &out[..n]{super::ps2::scancode(b);}
                 } else if h.prev[0]&7!=0 {crate::ui::desktop::on_mouse(0,0,0);}
             }
-            self.hids.retain(|h|h.slot!=slot);
-            let _=self.command(0,0,0,(10<<10)|(slot as u32)<<24);
-            self.ep0[i]=None;
+            // Stop routing transfers before waiting. A timed-out controller
+            // may still DMA into its slot, so never recycle those frames.
+            let hid = self.hids.iter().position(|h|h.slot==slot)
+                .map(|index| self.hids.swap_remove(index));
+            let stopped = self.command(0,0,0,(10<<10)|(slot as u32)<<24)
+                .is_some_and(|e| e.kind == 33 && e.slot == slot);
+            let ep0 = self.ep0[i].take();
+            // Keep the disk index as a tombstone. A replacement may reuse
+            // this controller slot but must never inherit the old disk handle.
+            if let Some(disk) = self.mscs.iter_mut().find(|x| x.slot == slot) {
+                disk.slot = 0;
+                disk.gone = true;
+                if stopped {
+                    if let (Some(context), Some(control)) = (disk.context.take(), ep0.as_ref()) {
+                        unsafe { write_volatile(phys_ptr::<u64>(self.dcbaa).add(i), 0); }
+                        for page in context { frame::free(page); }
+                        for page in [control.phys,disk.in_ring.phys,disk.out_ring.phys,disk.small] {
+                            frame::free(page);
+                        }
+                        frame::free_order(disk.buf,4);
+                        let mut pages = 23;
+                        if let Some(uas) = disk.uas.take() {
+                            frame::free(uas.cmd.phys);
+                            frame::free(uas.st.phys);
+                            pages += 2;
+                            for page in uas.stream_pages {
+                                if page != 0 { frame::free(page); pages += 1; }
+                            }
+                        }
+                        disk.buf = 0;
+                        disk.small = 0;
+                        crate::kprintln!("HKOS_MSC_DMA_RELEASED slot={} pages={}", slot,pages);
+                    }
+                } else {
+                    crate::kprintln!("HKOS_MSC_DMA_RETAINED slot={} reason=disable_failed",slot);
+                }
+            }
+            if let (Some(h),Some(control)) = (hid,ep0) {
+                if stopped {
+                    unsafe { write_volatile(phys_ptr::<u64>(self.dcbaa).add(i), 0); }
+                    for page in [h.ring.phys,h.buf,h.input_context,h.output_context,h.descriptors,control.phys] {
+                        frame::free(page);
+                    }
+                    crate::kprintln!("HKOS_HID_DMA_RELEASED slot={} pages=6",slot);
+                } else {
+                    crate::kprintln!("HKOS_HID_DMA_RETAINED slot={} reason=disable_failed",slot);
+                }
+            }
             self.devs[i]=Dev::NONE;
         }
     }
@@ -363,6 +411,15 @@ impl Xhci {
     fn probe_new(&mut self,before:usize,root:u32,added:&mut Vec<usize>) {
         for m in before..self.mscs.len() {
             if self.msc_probe(m) {
+                #[cfg(debug_assertions)]
+                if let Some(old) = self.mscs[..before].iter().rposition(|d| d.gone && d.slot == 0 && d.sectors != 0) {
+                    let mut sentinel = [0xa5; 512];
+                    assert!(!self.msc_rw(old, 0, DiskIo::Read(&mut sentinel)));
+                    assert_eq!(sentinel, [0xa5; 512]);
+                    assert!(!self.msc_rw(old, 0, DiskIo::Write(&[])));
+                    assert!(!self.msc_cmd(old, &hkos_kernel::usb_msc::sync_cache10(), false, 0));
+                    crate::kprintln!("HKOS_USB_STALE_REJECTED old={} new={}", old, m);
+                }
                 let x=&self.mscs[m];
                 crate::kprintln!("HKOS_USB_HOTPLUG added port={} sectors={} model='{}'",root,x.sectors,x.model);
                 added.push(m);
@@ -385,7 +442,7 @@ impl Xhci {
         }
         self.command(input as u32, (input >> 32) as u32, 0, (12 << 10) | (slot as u32) << 24)?;
         let buf = frame::alloc_order(4)?; let small = frame::alloc()?; // 64 KiB data (64 KiB aligned: no TRB boundary crossing), CBW/CSW page
-        self.mscs.push(Msc { uas: None, slot, in_dci, out_dci, in_ep: iep, out_ep: oep, in_ring, out_ring, buf, small, tag: 1, sectors: 0, model: alloc::string::String::new(), gone: false });
+        self.mscs.push(Msc { context: None, uas: None, slot, in_dci, out_dci, in_ep: iep, out_ep: oep, in_ring, out_ring, buf, small, tag: 1, sectors: 0, model: alloc::string::String::new(), gone: false });
         crate::kprintln!("HKOS_USB_MSC port={} slot={} bulk_in={:#x} bulk_out={:#x}", port + 1, slot, iep, oep);
         Some(())
     }
@@ -396,6 +453,7 @@ impl Xhci {
         let streams = speed >= 4;
         if streams && eps[1..].iter().any(|e| e.2 == 0) { crate::kprintln!("HKOS_USB_UAS needs streams but device reports none"); return None; }
         let dci = |a: u8| (a & 0xF) * 2 + if a & 0x80 != 0 { 1 } else { 0 };
+        let mut stream_pages = [0u64;3];
         let rings = [Ring::new()?, Ring::new()?, Ring::new()?, Ring::new()?];
         let mut mask = 1u32; let mut maxd = 0;
         unsafe {
@@ -406,7 +464,7 @@ impl Xhci {
                 write_volatile(c.add(1), (3 << 1) | (ty << 3) | ((e.1 as u32) << 16)); write_volatile(c.add(4), 3072);
                 if streams && k > 0 {
                     // Primary stream context array: 4 entries (MaxPStreams=1), entry 1 = our ring, SCT=1, DCS=1.
-                    let sca = frame::alloc()?; core::ptr::write_bytes(phys_ptr::<u8>(sca), 0, 4096);
+                    let sca = frame::alloc()?; stream_pages[k-1] = sca; core::ptr::write_bytes(phys_ptr::<u8>(sca), 0, 4096);
                     write_volatile(phys_ptr::<u64>(sca + 16), rings[k].phys | (1 << 1) | 1);
                     write_volatile(c, (1 << 10) | (1 << 15)); write_volatile(c.add(2), sca as u32); write_volatile(c.add(3), (sca >> 32) as u32);
                 } else { write_volatile(c.add(2), rings[k].phys as u32 | 1); write_volatile(c.add(3), (rings[k].phys >> 32) as u32); }
@@ -417,7 +475,7 @@ impl Xhci {
         self.command(input as u32, (input >> 32) as u32, 0, (12 << 10) | (slot as u32) << 24)?;
         let [cmd, st, di, dout] = rings;
         let buf = frame::alloc_order(4)?; let small = frame::alloc()?;
-        self.mscs.push(Msc { uas: Some(Uas { cmd_dci: dci(eps[0].0), st_dci: dci(eps[1].0), cmd, st, streams }), slot, in_dci: dci(eps[2].0), out_dci: dci(eps[3].0), in_ep: eps[2].0, out_ep: eps[3].0, in_ring: di, out_ring: dout, buf, small, tag: 1, sectors: 0, model: alloc::string::String::new(), gone: false });
+        self.mscs.push(Msc { context: None, uas: Some(Uas { stream_pages, cmd_dci: dci(eps[0].0), st_dci: dci(eps[1].0), cmd, st, streams }), slot, in_dci: dci(eps[2].0), out_dci: dci(eps[3].0), in_ep: eps[2].0, out_ep: eps[3].0, in_ring: di, out_ring: dout, buf, small, tag: 1, sectors: 0, model: alloc::string::String::new(), gone: false });
         crate::kprintln!("HKOS_USB_UAS port={} slot={} streams={}", port + 1, slot, streams);
         Some(())
     }
@@ -480,7 +538,7 @@ impl Xhci {
     fn msc_cmd(&mut self, m: usize, cdb: &[u8], inp: bool, len: u32) -> bool {
         use hkos_kernel::usb_msc as u;
         if len > 65536 { return false; }
-        if self.mscs[m].gone { return false; }
+        if !self.mscs.get(m).is_some_and(|disk| !disk.gone && disk.slot != 0) { return false; }
         if self.mscs[m].uas.is_some() { return self.uas_cmd(m, cdb, inp, len); }
         let tag = { let x = &mut self.mscs[m]; x.tag = x.tag.wrapping_add(1); x.tag }; let small = self.mscs[m].small; let buf = self.mscs[m].buf;
         let c = u::cbw(tag, len, inp, 0, cdb); unsafe { core::ptr::copy_nonoverlapping(c.as_ptr(), phys_ptr::<u8>(small), 31); }
@@ -506,26 +564,48 @@ impl Xhci {
         if cap.is_none() && self.msc_cmd(m, &u::read_capacity16(), true, 32) { cap = u::parse_capacity16(unsafe { core::slice::from_raw_parts(phys_ptr::<u8>(buf), 32) }); }
         match cap { Some((n, 512)) => { self.mscs[m].sectors = n; true } Some((_, bs)) => { crate::kprintln!("HKOS_USB_MSC unsupported block size {}", bs); false } None => false }
     }
-    fn msc_rw(&mut self, m: usize, write: bool, mut lba: u64, data: &mut [u8]) -> bool {
+    fn msc_rw(&mut self, m: usize, mut lba: u64, mut data: DiskIo<'_>) -> bool {
         use hkos_kernel::usb_msc as u;
-        let buf = self.mscs[m].buf;
-        for chunk in data.chunks_mut((u::MAX_SECTORS_PER_CMD * 512) as usize) {
-            let n = chunk.len() / 512; let (cdb, cl) = u::rw(write, lba, n as u16);
-            if write { unsafe { core::ptr::copy_nonoverlapping(chunk.as_ptr(), phys_ptr::<u8>(buf), chunk.len()); } }
-            if !self.msc_cmd(m, &cdb[..cl], !write, chunk.len() as u32) { return false; }
-            if !write { unsafe { core::ptr::copy_nonoverlapping(phys_ptr::<u8>(buf), chunk.as_mut_ptr(), chunk.len()); } }
-            lba += n as u64;
+        let Some(disk) = self.mscs.get(m) else { return false; };
+        let (write, len) = match &data {
+            DiskIo::Read(dst) => (false, dst.len()),
+            DiskIo::Write(src) => (true, src.len()),
+        };
+        if disk.gone || disk.slot == 0 || len % 512 != 0 ||
+            !lba.checked_add((len / 512) as u64).is_some_and(|end| end <= disk.sectors) {
+            return false;
+        }
+        // HC stays locked through the transfer. Only the fixed DMA window is device-visible.
+        let buf = disk.buf;
+        let limit = (u::MAX_SECTORS_PER_CMD * 512) as usize;
+        for start in (0..len).step_by(limit) {
+            let bytes = (len - start).min(limit);
+            let sectors = bytes / 512;
+            let (cdb, cl) = u::rw(write, lba, sectors as u16);
+            if let DiskIo::Write(src) = &data {
+                unsafe { core::ptr::copy_nonoverlapping(src[start..].as_ptr(), phys_ptr::<u8>(buf), bytes); }
+            }
+            if !self.msc_cmd(m, &cdb[..cl], !write, bytes as u32) { return false; }
+            if let DiskIo::Read(dst) = &mut data {
+                unsafe { core::ptr::copy_nonoverlapping(phys_ptr::<u8>(buf), dst[start..].as_mut_ptr(), bytes); }
+            }
+            lba += sectors as u64;
         }
         true
     }
+}
+
+enum DiskIo<'a> {
+    Read(&'a mut [u8]),
+    Write(&'a [u8]),
 }
 
 /// A USB stick / disk behind an xHCI controller, addressed through `HC`.
 pub struct UsbDisk { hc: usize, m: usize, pub sectors: u64, pub model: alloc::string::String }
 impl UsbDisk {
     pub fn is(&self, hc: usize, m: usize) -> bool { self.hc == hc && self.m == m }
-    pub fn read(&mut self, lba: u64, out: &mut [u8]) -> bool { if out.len() % 512 != 0 { return false; } HC.lock().get_mut(self.hc).is_some_and(|h| h.msc_rw(self.m, false, lba, out)) }
-    pub fn write(&mut self, lba: u64, d: &[u8]) -> bool { if d.len() % 512 != 0 { return false; } let mut v = d.to_vec(); HC.lock().get_mut(self.hc).is_some_and(|h| h.msc_rw(self.m, true, lba, &mut v)) }
+    pub fn read(&mut self, lba: u64, out: &mut [u8]) -> bool { if out.len() % 512 != 0 { return false; } HC.lock().get_mut(self.hc).is_some_and(|h| h.msc_rw(self.m, lba, DiskIo::Read(out))) }
+    pub fn write(&mut self, lba: u64, d: &[u8]) -> bool { if d.len() % 512 != 0 { return false; } HC.lock().get_mut(self.hc).is_some_and(|h| h.msc_rw(self.m, lba, DiskIo::Write(d))) }
     pub fn flush(&mut self) -> bool { HC.lock().get_mut(self.hc).is_some_and(|h| { let m = self.m; h.msc_cmd(m, &hkos_kernel::usb_msc::sync_cache10(), false, 0) }) }
 }
 
@@ -564,6 +644,10 @@ fn init_one(bar: u64, host:u8, parent:alloc::string::String) -> Option<Xhci> {
     Some(Xhci { hubs: Vec::new(), hub_cursor: 0, next_poll: 0, host, parent, bindings: alloc::collections::BTreeMap::new(), op, rt, db, ports: (hcs1 >> 24) & 0xFF, ctx64: hcc1 & 4 != 0, dcbaa, cmd, ev, ev_idx: 0, ev_cycle: 1, ep0: [NONE; 256], hids: Vec::new(), mscs: Vec::new(), devs: [Dev::NONE; 256] })
 }
 
+pub fn has_keyboard() -> bool {
+    HC.lock().iter().any(|hc| hc.hids.iter().any(|hid| hid.kind == Kind::Keyboard))
+}
+
 pub fn init() -> usize {
     let devs: Vec<_> = super::pci::DEVICES.lock().iter().filter(|d| d.class == 0x0C && d.subclass == 3 && d.prog_if == 0x30).copied().collect();
     let mut hcs = Vec::new(); let mut hid = 0; let mut usb_disks = Vec::new();
@@ -586,7 +670,11 @@ pub fn init() -> usize {
     }
     *HC.lock() = hcs;
     // Added after boot-time persistence selection: USB disks are never auto-formatted; the installer and file tools see them.
-    for d in usb_disks { super::block::add(super::block::Disk::Usb(d)); }
+    for d in usb_disks {
+        #[cfg(feature = "usb-storage-test")]
+        verify_disposable_disk(&d);
+        super::block::add(super::block::Disk::Usb(d));
+    }
     crate::fs::foreign::refresh(); // boot-time USB disks get letters too
     if !HC.lock().is_empty() { crate::sched::spawn_kernel("usbd", usbd, 0, crate::sched::PRIO_IDLE_WORK); }
     hid
@@ -617,6 +705,8 @@ impl Xhci {
     }
 }
 extern "C" fn usbd(_: u64) {
+    #[cfg(feature = "usb-storage-test")]
+    let mut held: Option<alloc::sync::Arc<crate::fs::OpenFile>> = None;
     loop {
         let mut changed: Vec<(usize, Vec<usize>, Vec<usize>, Vec<(u64, alloc::string::String)>)> = Vec::new();
         { let mut g = HC.lock(); for (i, hc) in g.iter_mut().enumerate() {
@@ -644,8 +734,61 @@ extern "C" fn usbd(_: u64) {
                 for m in gone { if let Some(i) = super::block::remove_usb(hc, m) { crate::kprintln!("HKOS_DISK_REMOVED disk={}", i); } }
                 for (m, (sectors, model)) in added.into_iter().zip(info) { let i = super::block::add(super::block::Disk::Usb(UsbDisk { hc, m, sectors, model })); crate::kprintln!("HKOS_DISK_ADDED disk={}", i); }
             }
+            #[cfg(feature = "usb-storage-test")]
+            if let Some(file) = &held {
+                file.seek(0);
+                if matches!(file.read(32), Err(crate::fs::FsError::Io)) {
+                    crate::kprintln!("HKOS_USB_FD_REJECTED before-refresh");
+                }
+            }
             crate::fs::foreign::refresh();
+            #[cfg(feature = "usb-storage-test")]
+            {
+                if let Some(file) = &held {
+                    file.seek(0);
+                    if matches!(file.read(32), Err(crate::fs::FsError::Io)) {
+                        crate::kprintln!("HKOS_USB_FD_REJECTED after-refresh");
+                    }
+                }
+                for drive in crate::fs::foreign::drives() {
+                    let Some(base) = drive.vol.path else { continue; };
+                    let path = alloc::format!("{}/./HKPROBE.TXT", base);
+                    let Ok(file) = crate::fs::open(&path, 0) else { continue; };
+                    let Ok(bytes) = file.read(32) else { continue; };
+                    if bytes == b"HKOS-FIRST" && held.is_none() {
+                        held = Some(file);
+                        crate::kprintln!("HKOS_USB_FD_OPEN first");
+                    } else if bytes == b"HKOS-SECOND" && held.is_some() {
+                        crate::kprintln!("HKOS_USB_FD_OPEN second");
+                    }
+                }
+            }
         }
         crate::sched::sleep_ms(4);
     }
+}
+
+
+// Only the explicit test kernel can write the marked, otherwise zero test extent.
+#[cfg(feature = "usb-storage-test")]
+fn verify_disposable_disk(disk: &UsbDisk) {
+    if disk.sectors != 65536 || disk.model != "QEMU QEMU HARDDISK" { return; }
+    let mut d = UsbDisk { hc: disk.hc, m: disk.m, sectors: disk.sectors, model: disk.model.clone() };
+    let mut label = [0; 512];
+    let magic = b"HKOS-QEMU-USB-SCRATCH-129";
+    if !d.read(0, &mut label) || !label.starts_with(magic) || label[magic.len()..].iter().any(|&v| v != 0) { return; }
+    let mut data = alloc::vec![0u8; 129 * 512];
+    let start = d.sectors - 129;
+    assert!(!d.read(u64::MAX, &mut label));
+    assert!(!d.write(start + 1, &data));
+    assert!(!d.write(start, &data[..511]));
+    assert!(d.read(start, &mut data));
+    let expected: Vec<u8> = (0..data.len()).map(|i| ((i * 17 + i / 512) % 251) as u8).collect();
+    let blank = data.iter().all(|&b| b == 0);
+    if blank {
+        assert!(d.write(start, &expected) && d.flush());
+        assert!(d.read(start, &mut data));
+    }
+    assert!(data == expected);
+    crate::kprintln!("HKOS_USB_EXTENT_OK sectors=129 mode={}", if blank { "write" } else { "restore" });
 }

@@ -1026,12 +1026,21 @@ fn finish_open(path: &str, node: Arc<Node>, flags: u64, uid: u32) -> Result<Arc<
     Ok(Arc::new(OpenFile { node, pos: SpinLock::new(pos), writable, path: path.into(), caller_uid: uid }))
 }
 impl OpenFile {
-    pub fn read(&self, max: usize) -> Result<Vec<u8>, FsError> {
-        // Canonicalize aliases before dispatch; stale handles must not reach a replacement mount.
-        let canonical = alloc::format!("/{}", components(&self.path)?.join("/"));
-        if self.node.readonly && canonical.starts_with("/mnt/disk") {
-            if !lookup(&canonical).is_ok_and(|current| Arc::ptr_eq(&current, &self.node)) { return Err(FsError::Io); }
+    // The block layer retires a disk before refresh removes its directory.
+    // Reject even cached reads during this window, including through aliases.
+    fn checked_path(&self) -> Result<String, FsError> {
+        let path = alloc::format!("/{}", components(&self.path)?.join("/"));
+        if foreign::mounted_disk_path(&path) {
+            foreign::check_attached(&path)?;
+            if !lookup(&path).is_ok_and(|n| Arc::ptr_eq(&n, &self.node)) {
+                return Err(FsError::Io);
+            }
         }
+        Ok(path)
+    }
+
+    pub fn read(&self, max: usize) -> Result<Vec<u8>, FsError> {
+        let canonical = self.checked_path()?;
         if let Kind::File(f) = &self.node.kind {
             let (secondary, iso) = { let g = f.lock(); (g.secondary, g.iso_extent) };
             if let Some(handle) = secondary {
@@ -1043,7 +1052,8 @@ impl OpenFile {
                 if *pos >= sz || max == 0 { return Ok(Vec::new()); }
                 let n = (sz - *pos).min(max);
                 let mut buf = alloc::vec![0u8; n];
-                let got = foreign::read_disk_at(disk, base + *pos as u64, &mut buf);
+                let got = foreign::read_disk_at(disk, base.checked_add(*pos as u64).ok_or(FsError::Io)?, &mut buf);
+                if got != n { return Err(FsError::Io); }
                 buf.truncate(got);
                 *pos += got;
                 return Ok(buf);
@@ -1066,6 +1076,7 @@ impl OpenFile {
                 return Ok(bytes);
             }
         }
+        if foreign::mounted_disk_path(&canonical) { foreign::check_attached(&canonical)?; }
         self.node.ensure_loaded()?;
         match &self.node.kind {
             Kind::File(d) => { let d = d.lock(); let mut p = self.pos.lock(); if *p >= d.bytes.len() || max == 0 { return Ok(Vec::new()); } let s = *p; let e = (s.saturating_add(max)).min(d.bytes.len()); *p = e; Ok(d.bytes.read_range(s, e)) }
@@ -1098,7 +1109,7 @@ impl OpenFile {
         let seals = self.node.get_seals().unwrap_or(0);
         if seals & F_SEAL_WRITE != 0 { return Err(FsError::ReadOnly); }
         self.node.ensure_loaded()?;
-        let canonical = alloc::format!("/{}", components(&self.path)?.join("/"));
+        let canonical = self.checked_path()?;
         match &self.node.kind {
             Kind::File(d) => {
                 if data.is_empty() { return Ok(0); }
@@ -1134,7 +1145,7 @@ impl OpenFile {
         let seals = self.node.get_seals().unwrap_or(0);
         if seals & F_SEAL_WRITE != 0 { return Err(FsError::ReadOnly); }
         self.node.ensure_loaded()?;
-        let canonical = alloc::format!("/{}", components(&self.path)?.join("/"));
+        let canonical = self.checked_path()?;
         let Kind::File(d) = &self.node.kind else { return Err(FsError::IsDir) };
         let mut d = d.lock(); let old = d.bytes.len();
         if len > old && (seals & F_SEAL_GROW != 0) { return Err(FsError::ReadOnly); }

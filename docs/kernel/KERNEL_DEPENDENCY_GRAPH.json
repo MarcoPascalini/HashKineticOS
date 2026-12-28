@@ -1,0 +1,23 @@
+{
+  "scope": "Stage 1 tracked dependencies only",
+  "edges": {
+    "S1-BOOT-01": [
+      "S1-MM-01"
+    ],
+    "S1-MM-01": [],
+    "S1-IRQ-01": [
+      "S1-BOOT-01",
+      "S1-MM-01",
+      "S1-MM-02"
+    ],
+    "S1-MM-02": [
+      "S1-MM-01"
+    ],
+    "S1-MM-03": [
+      "S1-MM-01"
+    ],
+    "S1-USB-01": [
+      "S1-IRQ-01"
+    ]
+  }
+}

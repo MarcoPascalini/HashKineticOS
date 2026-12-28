@@ -187,7 +187,7 @@ extern "C" fn kmain(info_ptr: *const BootInfo) -> ! {
     }
     let madt = acpi::madt().unwrap();
     pit::disable_pic();
-    apic::select_mode(madt.local_apic_address);
+    apic::select_mode(madt.local_apic_address).unwrap_or_else(|e| stop(e));
     apic::init_local(madt.nmi_lint);
     let bsp_apic = apic::id();
     BSP_APIC.store(bsp_apic as u64, Ordering::Relaxed);
@@ -200,7 +200,7 @@ extern "C" fn kmain(info_ptr: *const BootInfo) -> ! {
     let (apic_ticks, tsc_hz) = apic::calibrate();
     time::set_tsc_hz(tsc_hz);
     kprintln!("HKOS_LAPIC_OK id={} x2apic={} timer_ticks_per_10ms={} tsc_mhz={}", bsp_apic, apic::is_x2apic(), apic_ticks, tsc_hz / 1_000_000);
-    let n = ioapic::init(madt);
+    let n = ioapic::init(madt).unwrap_or_else(|e| stop(e));
     kprintln!("HKOS_IOAPIC_OK count={}", n);
     arch::syscall::init_cpu();
 
@@ -326,8 +326,15 @@ extern "C" fn kinit(_: u64) {
     { sched::sleep_ms(1500); panic!("intentional panic during the boot screen (boot-panic-test)"); }
     ui::boot::begin(5);
     drivers::xhci::init();
-    ui::boot::detail(5, if drivers::ps2::HAS_KEYBOARD.load(Ordering::SeqCst) { "keyboard present" } else { "no keyboard detected" });
-    ui::boot::finish(5, if drivers::ps2::HAS_KEYBOARD.load(Ordering::SeqCst) { ui::boot::State::Ready } else { ui::boot::State::Warning });
+    let ps2 = drivers::ps2::HAS_KEYBOARD.load(Ordering::SeqCst);
+    let usb = drivers::xhci::has_keyboard();
+    ui::boot::detail(5, match (ps2,usb) {
+        (true,true) => "PS/2 and USB keyboards present",
+        (false,true) => "USB keyboard present",
+        (true,false) => "PS/2 keyboard present",
+        _ => "no keyboard detected",
+    });
+    ui::boot::finish(5, if ps2 || usb { ui::boot::State::Ready } else { ui::boot::State::Warning });
     selftest::scheduler();
     selftest::core_architecture();
     ui::boot::begin(6);

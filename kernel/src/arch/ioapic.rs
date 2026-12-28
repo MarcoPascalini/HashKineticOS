@@ -1,6 +1,6 @@
 // Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you.
 //! I/O APIC redirection programming.
-use crate::mm::phys_to_virt;
+use crate::mm::paging::map_mmio_checked;
 use crate::sync::SpinLock;
 use hkos_kernel::madt::Madt;
 
@@ -11,18 +11,34 @@ static MADT: SpinLock<Option<Madt>> = SpinLock::new(None);
 unsafe fn rd(base: u64, reg: u32) -> u32 { core::ptr::write_volatile(base as *mut u32, reg); core::ptr::read_volatile((base + 0x10) as *const u32) }
 unsafe fn wr(base: u64, reg: u32, v: u32) { core::ptr::write_volatile(base as *mut u32, reg); core::ptr::write_volatile((base + 0x10) as *mut u32, v) }
 
-pub fn init(madt: &Madt) -> usize {
-    let mut list = IOAPICS.lock();
+pub fn init(madt: &Madt) -> Result<usize, &'static str> {
+    let mut list: [Option<IoApic>; 8] = [const { None }; 8];
     let mut n = 0;
     for (i, io) in madt.ioapics().iter().enumerate().take(8) {
-        let base = phys_to_virt(io.address as u64);
-        let count = unsafe { ((rd(base, 1) >> 16) & 0xff) + 1 };
-        for pin in 0..count { unsafe { wr(base, 0x10 + pin * 2, 1 << 16); wr(base, 0x11 + pin * 2, 0); } }
+        let base = map_mmio_checked(io.address as u64, 4096).map_err(|_| "invalid IOAPIC MMIO")?;
+        if crate::mm::paging::translate(crate::mm::paging::kernel_root(), base) != Some(io.address as u64) {
+            return Err("IOAPIC mapping aliases another frame");
+        }
+        let count = hkos_kernel::madt::ioapic_pins(unsafe { rd(base, 1) }, io.gsi_base)
+            .ok_or("invalid IOAPIC version or pin range")?;
+        if list[..i].iter().flatten().any(|prev|
+            hkos_kernel::madt::routes_overlap(io.gsi_base, count, prev.gsi_base, prev.count)) {
+            return Err("overlapping IOAPIC routes");
+        }
         list[i] = Some(IoApic { base, gsi_base: io.gsi_base, count });
         n += 1;
     }
+    for io in list.iter().flatten() {
+        for pin in 0..io.count {
+            unsafe {
+                wr(io.base, 0x10 + pin * 2, 1 << 16);
+                wr(io.base, 0x11 + pin * 2, 0);
+            }
+        }
+    }
+    *IOAPICS.lock() = list;
     *MADT.lock() = Some(*madt);
-    n
+    Ok(n)
 }
 
 /// Program a reserved GSI while masked. Only the driver registry may call this.

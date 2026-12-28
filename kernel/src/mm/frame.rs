@@ -40,7 +40,9 @@ pub unsafe fn import(info: &BootInfo) -> Result<(), &'static str> {
     // Sort by address (insertion sort; n is small) and reject overlaps among RAM.
     let c = map.count;
     for i in 1..c { let mut j = i; while j > 0 && map.ranges[j - 1].start > map.ranges[j].start { map.ranges.swap(j - 1, j); j -= 1; } }
-    for i in 1..c { if map.ranges[i].start < map.ranges[i - 1].end && is_ram(map.ranges[i].kind) && is_ram(map.ranges[i - 1].kind) { return Err("overlapping RAM descriptors"); } }
+    if !hkos_kernel::firmware_map::disjoint_ram(map.ranges[..c].iter().map(|r| (r.start,r.end,is_ram(r.kind)))) {
+        return Err("invalid or overlapping physical memory descriptors");
+    }
     Ok(())
 }
 

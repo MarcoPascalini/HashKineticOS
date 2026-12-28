@@ -9,19 +9,56 @@ use alloc::{boxed::Box, vec::Vec};
 use aml::{pci_routing::{Pin, PciRoutingTable}, AmlContext, AmlName, AmlValue, value::Args, DebugVerbosity};
 
 struct Kernel;
-fn mem(addr: usize, len: usize) -> usize {
-    // Firmware regions (OperationRegion SystemMemory) may lie outside the RAM direct map.
-    crate::mm::paging::map_mmio(addr as u64, len as u64).map(|v| v as usize).unwrap_or(crate::mm::phys_to_virt(addr as u64) as usize)
+// AML SystemMemory can describe either device registers or firmware RAM.
+// Never fall back to an arbitrary direct-map pointer on a failed mapping.
+fn mem(addr: usize, len: usize, write: bool) -> Option<usize> {
+    use crate::mm::{frame, paging, phys_to_virt};
+    use hkos_boot_abi::memory_type as mt;
+    let pa = addr as u64;
+    let end = pa.checked_add(len as u64)?;
+    if pa == 0 || end > (1u64 << 46) || addr % len != 0 { return None; }
+    let firmware = {
+        let map = frame::MAP.lock();
+        map.ranges[..map.count].iter().any(|r| r.start <= pa && end <= r.end &&
+            (r.kind == mt::ACPI_NVS || (!write && r.kind == mt::ACPI_RECLAIM)))
+    };
+    if firmware {
+        // Naturally aligned accesses up to 8 bytes cannot straddle a page.
+        let va = phys_to_virt(pa);
+        return (paging::translate(paging::kernel_root(), va) == Some(pa)).then_some(va as usize);
+    }
+    paging::map_mmio_checked(pa, len as u64).ok().map(|v| v as usize)
 }
+
+fn denied(addr: usize, write: bool) {
+    static REPORTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+    if !REPORTED.swap(true, core::sync::atomic::Ordering::Relaxed) {
+        crate::kprintln!("HKOS_AML_MEMORY_DENIED address={:#x} write={}",addr,write);
+    }
+}
+
+macro_rules! memory_access {
+    ($read:ident, $write:ident, $ty:ty) => {
+        fn $read(&self, a: usize) -> $ty {
+            match mem(a, core::mem::size_of::<$ty>(), false) {
+                Some(p) => unsafe { core::ptr::read_volatile(p as *const $ty) },
+                // The AML handler trait has no error channel. Return an open bus.
+                None => { denied(a,false); <$ty>::MAX }
+            }
+        }
+        fn $write(&mut self, a: usize, value: $ty) {
+            if let Some(p) = mem(a, core::mem::size_of::<$ty>(), true) {
+                unsafe { core::ptr::write_volatile(p as *mut $ty, value); }
+            } else { denied(a,true); }
+        }
+    };
+}
+
 impl aml::Handler for Kernel {
-    fn read_u8(&self, a: usize) -> u8 { unsafe { core::ptr::read_volatile(mem(a, 1) as *const u8) } }
-    fn read_u16(&self, a: usize) -> u16 { unsafe { core::ptr::read_volatile(mem(a, 2) as *const u16) } }
-    fn read_u32(&self, a: usize) -> u32 { unsafe { core::ptr::read_volatile(mem(a, 4) as *const u32) } }
-    fn read_u64(&self, a: usize) -> u64 { unsafe { core::ptr::read_volatile(mem(a, 8) as *const u64) } }
-    fn write_u8(&mut self, a: usize, v: u8) { unsafe { core::ptr::write_volatile(mem(a, 1) as *mut u8, v) } }
-    fn write_u16(&mut self, a: usize, v: u16) { unsafe { core::ptr::write_volatile(mem(a, 2) as *mut u16, v) } }
-    fn write_u32(&mut self, a: usize, v: u32) { unsafe { core::ptr::write_volatile(mem(a, 4) as *mut u32, v) } }
-    fn write_u64(&mut self, a: usize, v: u64) { unsafe { core::ptr::write_volatile(mem(a, 8) as *mut u64, v) } }
+    memory_access!(read_u8,write_u8,u8);
+    memory_access!(read_u16,write_u16,u16);
+    memory_access!(read_u32,write_u32,u32);
+    memory_access!(read_u64,write_u64,u64);
     fn read_io_u8(&self, p: u16) -> u8 { unsafe { inb(p) } }
     fn read_io_u16(&self, p: u16) -> u16 { unsafe { inw(p) } }
     fn read_io_u32(&self, p: u16) -> u32 { unsafe { inl(p) } }

@@ -8,7 +8,10 @@ R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 names = []
 for f in ['windows.rs', 'win_user.rs', 'win_crt.rs']:
     group = None
-    for line in open(os.path.join(R, 'kernel/src', f)):
+    with open(os.path.join(R, 'kernel/src', f), encoding='utf-8') as source:
+        # A match pattern may continue on the next line with a leading pipe.
+        lines = re.sub(r'(?<=")\n[ \t]*\|[ \t]*(?=")', ' | ', source.read())
+    for line in lines.splitlines():
         m = re.match(r'\s*// exports:(\w+)', line)
         if m: group = m.group(1); continue
         if '// end exports' in line: group = None; continue

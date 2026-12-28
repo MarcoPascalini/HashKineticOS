@@ -25,29 +25,59 @@ pub fn nmi_lint() -> Option<u8> { MADT.get().and_then(|m| m.nmi_lint) }
 pub fn hpet_address() -> u64 { HPET.load(Ordering::Relaxed) }
 pub fn mcfg_address() -> u64 { MCFG.load(Ordering::Relaxed) }
 
-unsafe fn bytes(phys: u64, len: usize) -> &'static [u8] { core::slice::from_raw_parts(phys_ptr::<u8>(phys), len) }
+// Firmware addresses are physical. Reject holes and aliases before constructing a slice.
+unsafe fn bytes(phys: u64, len: usize) -> Option<&'static [u8]> {
+    use crate::mm::{paging, HHDM_BASE, VMALLOC_BASE};
+    let end = phys.checked_add(len as u64)?;
+    if phys == 0 || end > VMALLOC_BASE - HHDM_BASE || len > 1 << 20 { return None; }
+    let rsdp = crate::BOOT.get()?.acpi_rsdp_address;
+    let bios = hkos_kernel::firmware_map::legacy_window(rsdp, rsdp.checked_add(20)?);
+    {
+        let map = crate::mm::frame::MAP.lock();
+        if !hkos_kernel::firmware_map::firmware_span(phys,end,bios,
+            map.ranges[..map.count].iter().map(|r| (r.start,r.end,r.kind))) { return None; }
+    }
+    let root = paging::kernel_root();
+    if root == 0 { return None; }
+    for page in ((phys & !4095)..end).step_by(4096) {
+        if paging::translate(root, phys_ptr::<u8>(page) as u64) != Some(page) { return None; }
+    }
+    Some(core::slice::from_raw_parts(phys_ptr::<u8>(phys), len))
+}
 unsafe fn table(phys: u64) -> Option<&'static [u8]> {
-    let h = bytes(phys, 36);
+    let h = bytes(phys, 36)?;
     let len = u32::from_le_bytes(h[4..8].try_into().ok()?) as usize;
     if !(36..=1 << 20).contains(&len) { return None; }
-    let t = bytes(phys, len);
+    let t = bytes(phys, len)?;
     if madt::checksum_ok(t) { Some(t) } else { None }
 }
 
 pub struct Summary { pub tables: usize, pub cpus: usize, pub ioapics: usize, pub revision: u8 }
 
+// Mutate only a private copy. Repair the checksum so malformed records
+// exercise the actual topology parser rather than the checksum guard.
+#[cfg(debug_assertions)]
+fn check_madt_rejection(table: &[u8]) {
+    let mut copy = table.to_vec();
+    for extra in [&[1u8, 1][..], &[2,10,0,0,2,0,0,0,2,0], &[1,12,0,0,1,0,192,254,0,0,0,0]] {
+        copy.truncate(table.len());
+        copy.extend_from_slice(extra);
+        let len = copy.len() as u32;
+        copy[4..8].copy_from_slice(&len.to_le_bytes());
+        copy[9] = 0;
+        copy[9] = copy.iter().fold(0u8, |sum, b| sum.wrapping_sub(*b));
+        assert!(madt::checksum_ok(&copy) && madt::parse(&copy).is_none());
+    }
+    crate::kprintln!("HKOS_MADT_REJECTION_OK cases=3");
+}
+
 pub fn init(rsdp: u64) -> Result<Summary, &'static str> {
     if rsdp == 0 { return Err("no RSDP"); }
-    let r = unsafe { bytes(rsdp, 36) };
-    if &r[..8] != b"RSD PTR " || !madt::checksum_ok(&r[..20]) { return Err("bad RSDP"); }
-    let revision = r[15];
-    let (root, entry) = if revision >= 2 {
-        let len = u32::from_le_bytes(r[20..24].try_into().unwrap()) as usize;
-        if len < 36 || !madt::checksum_ok(unsafe { bytes(rsdp, len) }) { return Err("bad RSDP v2 checksum"); }
-        (u64::from_le_bytes(r[24..32].try_into().unwrap()), 8)
-    } else { (u32::from_le_bytes(r[16..20].try_into().unwrap()) as u64, 4) };
+    let (revision, root, entry) = madt::discover_root(|n| unsafe { bytes(rsdp, n) })
+        .ok_or("invalid or unmapped RSDP")?;
     let root_t = unsafe { table(root) }.ok_or("bad XSDT/RSDT")?;
     let sig: &[u8] = if entry == 8 { b"XSDT" } else { b"RSDT" };
+    if (root_t.len() - 36) % entry != 0 { return Err("partial ACPI root entry"); }
     if &root_t[..4] != sig { return Err("root signature"); }
     let mut count = 0;
     for e in root_t[36..].chunks_exact(entry) {
@@ -56,7 +86,12 @@ pub fn init(rsdp: u64) -> Result<Summary, &'static str> {
         let Some(t) = (unsafe { table(addr) }) else { crate::kprintln!("HKOS_ACPI_TABLE_CHECKSUM_ERROR at {:#x}", addr); continue; };
         count += 1;
         match &t[..4] {
-            b"APIC" => { if let Some(m) = madt::parse(t) { MADT.call_once(|| m); } }
+            b"APIC" => {
+                let m = madt::parse(t).ok_or("invalid MADT")?;
+                #[cfg(debug_assertions)]
+                check_madt_rejection(t);
+                MADT.call_once(|| m);
+            }
             b"FACP" => { FADT.store(addr, Ordering::Relaxed); }
             b"HPET" => { if t.len() >= 52 { HPET.store(u64::from_le_bytes(t[44..52].try_into().unwrap()), Ordering::Relaxed); } }
             b"MCFG" => { if let Some(a) = hkos_kernel::mcfg::parse(t) { crate::kprintln!("HKOS_MCFG_VALID allocations={}", a.len()); MCFG_ALLOC.call_once(|| a); MCFG.store(addr, Ordering::Relaxed); } else { crate::kprintln!("HKOS_MCFG_INVALID"); } }
@@ -125,7 +160,14 @@ pub fn flush_all() -> (bool, bool, bool) {
     let pc = crate::mm::page_cache::sync().is_ok();
     let vol = !crate::fs::persist::mounted() || crate::fs::persist::sync().is_ok();
     let mut disks = true;
-    for d in crate::drivers::block::DISKS.lock().iter() { if !d.lock().flush() { disks = false; } }
+    for (index,d) in crate::drivers::block::DISKS.lock().iter().enumerate() {
+        let mut disk = d.lock();
+        if matches!(&*disk, crate::drivers::block::Disk::Removed(_)) { continue; }
+        if !disk.flush() {
+            crate::kprintln!("HKOS_POWER_FLUSH_FAILED disk={}",index);
+            disks = false;
+        }
+    }
     (pc, vol, disks)
 }
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-26T10:32:00Z",
+  "updated_at": "2026-12-26T22:50:09.329751+00:00",
   "verified_commit": "b23360e",
   "version": "0.1.59",
   "suites": [
@@ -45,6 +45,209 @@
       "command": "scripts/test-dvd.ps1",
       "result": "PASS (dvd-uefi)",
       "evidence": "v0.1.59 (b23360e)"
+    },
+    {
+      "id": "section-test",
+      "name": "section.exe",
+      "command": "/mnt/disk0p1/section.exe",
+      "result": "PASS",
+      "output": "HKOS_SECTION_REOPEN_OK",
+      "exit": "HKOS_PROCESS_EXIT pid=4 name=section.exe code=0",
+      "evidence": "f12446265ea542555755c008e37d333c",
+      "binary_sha256": "7cf2c37de7d1877756c259a65ede1e6d2f0f89c8b6ba2d74b931fc6d540012c6"
+    },
+    {
+      "id": "w3-linux",
+      "name": "busybox",
+      "command": "/mnt/disk0p1/busybox expr 123 + 456",
+      "result": "PASS",
+      "output": "579",
+      "exit": "HKOS_PROCESS_EXIT pid=4 name=busybox code=0",
+      "evidence": "f12446265ea542555755c008e37d333c",
+      "binary_sha256": "6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348"
+    },
+    {
+      "id": "vm-usb",
+      "name": "usb",
+      "command": "test-usb.ps1 -NoBuild",
+      "result": "PASS",
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "vm-nvme-1",
+      "name": "nvme-1",
+      "command": "test-nvme.ps1 -NoBuild",
+      "result": "PASS",
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "vm-nvme-2",
+      "name": "nvme-2",
+      "command": "test-nvme.ps1 -NoBuild",
+      "result": "PASS",
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "vm-security-hw",
+      "name": "security-hw",
+      "command": "test-security.ps1 -NoBuild",
+      "result": "PASS",
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "vm-security-degraded",
+      "name": "security-degraded",
+      "command": "test-security.ps1 -NoBuild",
+      "result": "PASS",
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "vm-userspace",
+      "name": "userspace",
+      "command": "test-userspace.ps1 -NoBuild",
+      "result": "PASS",
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "vm-network",
+      "name": "network",
+      "command": "test-network.ps1 -NoBuild",
+      "result": "PASS",
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "vm-caller-safety",
+      "name": "caller-safety",
+      "command": "test-safety.ps1 -NoBuild",
+      "result": "PASS",
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "S1-BOOT-01",
+      "name": "Boot and ACPI",
+      "command": "test-boot.ps1, scripts/test-kernel-platform.ps1, scripts/test-kernel-malformed-madt.ps1 and two-core BIOS",
+      "result": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "bios": "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "guest": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "S1-MM-01",
+      "name": "Physical ownership",
+      "command": "test-boot.ps1, scripts/test-kernel-platform.ps1, scripts/test-kernel-malformed-madt.ps1 and two-core BIOS",
+      "result": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "bios": "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "guest": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "S1-IRQ-01",
+      "name": "APIC topology",
+      "command": "test-boot.ps1, scripts/test-kernel-platform.ps1, scripts/test-kernel-malformed-madt.ps1 and two-core BIOS",
+      "result": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "bios": "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "guest": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "S1-MM-02",
+      "name": "Device and AML mappings",
+      "command": "test-boot.ps1, scripts/test-kernel-platform.ps1, scripts/test-kernel-malformed-madt.ps1 and two-core BIOS",
+      "result": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "bios": "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "guest": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "S1-MM-03",
+      "name": "Page-table allocation failure",
+      "command": "test-boot.ps1, scripts/test-kernel-platform.ps1, scripts/test-kernel-malformed-madt.ps1 and two-core BIOS",
+      "result": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "bios": "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "guest": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "evidence": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "S1-USB-01",
+      "name": "USB-only terminal input",
+      "command": "test-usb-linux-fd.ps1 -WindowsGuest followed by test-usb-linux-fd.ps1 -NoBuild",
+      "result": "QEMU debug. PE32+ STALE.EXE opened e: and E: paths on a FAT16 USB disk. Synchronous and overlapped reads returned ten bytes before unplug. After unmount, both returned false with ERROR_IO_DEVICE (1117), zero transferred bytes and overlapped status 0xC0000185. Both handles closed. Linux ELF64 received EIO twice. Both guests exited 0 and the shell printed FD_DONE. Windows section, BusyBox, USB enumeration and live USB replacement passed. Host tests 919 passed, 2 ignored.",
+      "bios": "not exercised",
+      "guest": [
+        "usb-win-fd",
+        "usb-linux-fd",
+        "section-test",
+        "w8-linux",
+        "usb",
+        "live-usb"
+      ],
+      "evidence": "d874c10caa5e8d8a5700525309187c28",
+      "unit": "919 passed, 2 ignored",
+      "wow64_read": {
+        "result": "QEMU FAT16 removal passed on PE32, PE32+ and Linux ELF64. Both Windows probes checked synchronous and positional reads, error 1117, zero byte counts, status 0xc0000185 and handle close. This does not cover pending asynchronous requests, PE32 file writes or mapped files.",
+        "build": "99918589fe936de423d3591a314097c9",
+        "command": "test-usb-linux-fd.ps1 -Wow64"
+      },
+      "wow64_write": {
+        "result": "PE32 and PE32+ wrote ABCDE, overwrote offset 2 with xy, appended F and reopened ABxyEF in the guest home directory. QEMU FAT16 removal passed on PE32, PE32+ and Linux ELF64. Both Windows probes checked synchronous and positional reads, error 1117, zero byte counts, status 0xc0000185 and handle close. This does not cover pending asynchronous requests, writes during unplug or mapped files.",
+        "build": "0cefad5c85b45df1e605396669d8f39e",
+        "command": "test-usb-linux-fd.ps1 -Wow64"
+      }
     }
   ]
 }

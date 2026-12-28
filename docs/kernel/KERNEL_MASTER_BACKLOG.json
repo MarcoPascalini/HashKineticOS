@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-26T09:18:00Z",
+  "updated_at": "2026-12-26T22:50:09.325750+00:00",
   "stage": "STAGE_1_COMPLETE_INDEPENDENT_HYBRID_KERNEL",
   "items": [
     {
@@ -37,6 +37,394 @@
       "area": "Stage 1 kernel baseline host tests",
       "status": "VERIFIED",
       "board_ref": "#184"
+    },
+    {
+      "id": "S1-BOOT-01",
+      "area": "Boot and ACPI",
+      "priority": "P0",
+      "owner": "kernel",
+      "dependencies": [
+        "S1-MM-01"
+      ],
+      "existing": "acpi::init and madt::checksum_ok",
+      "required": "Load valid RSDT/XSDT without dereferencing invalid spans or assuming legacy firmware has a v2 header. Reserve the missing ROM pages for a validated legacy RSDP without overriding conflicting E820 classifications. Reserve the missing ROM pages for a validated legacy RSDP without overriding conflicting E820 classifications.",
+      "upstream": {
+        "head": "5b02d3862ac29805647b732967d457c50d62fff1",
+        "files_indexed": 9
+      },
+      "reference": [
+        {
+          "reference": "AcpiTbValidateRsdp",
+          "reactos": [
+            "drivers/bus/acpi/acpica/tables/tbxfroot.c:103"
+          ],
+          "hkos": [
+            "kernel/src/pure/madt.rs:115"
+          ],
+          "review": "inspect semantics",
+          "ticket": "S1-BOOT-01"
+        },
+        {
+          "reference": "AcpiTbParseRootTable",
+          "reactos": [
+            "drivers/bus/acpi/acpica/tables/tbutils.c:277"
+          ],
+          "hkos": [
+            "kernel/src/acpi.rs:50"
+          ],
+          "review": "inspect semantics",
+          "ticket": "S1-BOOT-01"
+        },
+        {
+          "reference": "AcpiTbVerifyChecksum",
+          "reactos": [
+            "drivers/bus/acpi/acpica/tables/tbprint.c:203"
+          ],
+          "hkos": [
+            "kernel/src/pure/madt.rs:30"
+          ],
+          "review": "inspect semantics",
+          "ticket": "S1-BOOT-01"
+        }
+      ],
+      "provenance": "Original Rust. ACPICA in ReactOS reviewed for behavior only. No upstream source included.",
+      "license": "HKOS project terms for changes. Reference files retain ACPICA terms.",
+      "strategy": "Read legacy header first, bound extended length, check each mapped page against its physical frame and validate root entry alignment. Tested VirtualBox BIOS reserved gap at address 0xe0000. Tested VirtualBox BIOS reserved gap at address 0xe0000.",
+      "source_files": [
+        "kernel/src/acpi.rs",
+        "kernel/src/pure/madt.rs",
+        "bios/src/main.rs",
+        "bios/src/lib.rs",
+        "kernel/src/pure/firmware_map.rs"
+      ],
+      "status": "PARTIAL",
+      "unit": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "integration": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "runtime": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "live": "untested",
+      "installed": "untested",
+      "physical": "untested",
+      "regression": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "performance": "No benchmark yet",
+      "security": "Validate every byte against the imported memory map and physical page translations. BIOS reserved regions are not proof of firmware authenticity.",
+      "limitations": "Injected malformed MADT rejected on BIOS. Physical firmware and multi-controller coverage still required.",
+      "commits": [
+        "base 5a2cfd4",
+        "local changes uncommitted"
+      ],
+      "build_id": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "S1-MM-01",
+      "area": "Physical ownership",
+      "priority": "P0",
+      "owner": "kernel",
+      "dependencies": [],
+      "existing": "kernel/src/mm/frame.rs",
+      "required": "Reject any RAM overlap before allocator initialization, including across nested reservations.",
+      "reference": "HKOS boot ABI and E820 conversion",
+      "provenance": "Original HKOS Rust. No copied upstream source.",
+      "license": "HKOS project terms for changes. Reference files retain ACPICA terms.",
+      "strategy": "Reject any RAM overlap before allocator initialization, including across nested reservations.",
+      "source_files": [
+        "kernel/src/mm/frame.rs",
+        "kernel/src/pure/firmware_map.rs",
+        "kernel/src/lib.rs"
+      ],
+      "status": "PARTIAL",
+      "unit": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "integration": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "runtime": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "live": "untested",
+      "installed": "untested",
+      "physical": "untested",
+      "regression": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "performance": "No benchmark yet",
+      "security": "Reject any RAM overlap before allocator initialization, including across nested reservations.",
+      "limitations": "Malformed maps exercised in host tests only.",
+      "commits": [
+        "base 5a2cfd4",
+        "local changes uncommitted"
+      ],
+      "build_id": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "S1-IRQ-01",
+      "area": "APIC topology",
+      "priority": "P0",
+      "owner": "kernel",
+      "dependencies": [
+        "S1-BOOT-01",
+        "S1-MM-01",
+        "S1-MM-02"
+      ],
+      "existing": "kernel/src/pure/madt.rs",
+      "required": "Check enabled APIC identities, controller MMIO, version, register limits and GSI conflicts before programming routes. Validate local APIC address against CPU and reject conflicting ISA overrides.",
+      "reference": "ReactOS hal/halx86/mp/ioapic.c at 5b02d3862ac29805647b732967d457c50d62fff1",
+      "provenance": "Original HKOS Rust. No copied upstream source.",
+      "license": "HKOS project terms for changes. Reference files retain ACPICA terms.",
+      "strategy": "Check enabled APIC identities, controller MMIO, version, register limits and GSI conflicts before programming routes.",
+      "source_files": [
+        "kernel/src/pure/madt.rs",
+        "kernel/src/main.rs",
+        "kernel/src/arch/ioapic.rs",
+        "kernel/src/arch/apic.rs"
+      ],
+      "status": "PARTIAL",
+      "unit": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "integration": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "runtime": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "live": "untested",
+      "installed": "untested",
+      "physical": "untested",
+      "regression": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "performance": "No benchmark yet",
+      "security": "Check enabled APIC identities, controller MMIO, version, register limits and GSI conflicts before programming routes.",
+      "limitations": "Physical multi-controller testing outstanding. Existing routing limit of 32 GSIs remains.",
+      "commits": [
+        "base 5a2cfd4",
+        "local changes uncommitted"
+      ],
+      "build_id": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "S1-MM-02",
+      "area": "Device and AML mappings",
+      "priority": "P0",
+      "owner": "kernel",
+      "dependencies": [
+        "S1-MM-01"
+      ],
+      "existing": "map_mmio_checked",
+      "required": "Check device mappings and roll back new leaf entries on failure.",
+      "reference": "HKOS frame map, page table and AML interfaces",
+      "provenance": "Original HKOS Rust. No copied upstream source.",
+      "license": "HKOS project terms for changes. Reference files retain ACPICA terms.",
+      "strategy": "Serialize mapping and rollback, count new leaves while locked and preserve previous entries. Permit ACPI NVS and read-only reclaimable memory for aligned AML operations.",
+      "source_files": [
+        "kernel/src/mm/paging.rs",
+        "kernel/src/aml.rs",
+        "kernel/src/selftest.rs",
+        "kernel/src/drivers/pci.rs"
+      ],
+      "status": "PARTIAL",
+      "unit": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "integration": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "runtime": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "live": "untested",
+      "installed": "untested",
+      "physical": "untested",
+      "regression": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "performance": "No benchmark yet",
+      "security": "Deny unchecked direct pointers. Failed AML reads return all ones. Denied writes are dropped.",
+      "limitations": "Concurrent guest test uses isolated page tables. Hardware and allocator exhaustion not tested. Unaligned firmware memory operations are denied.",
+      "commits": [
+        "base 5a2cfd4",
+        "local changes uncommitted"
+      ],
+      "build_id": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "S1-MM-03",
+      "area": "Page-table allocation failure",
+      "priority": "P0",
+      "owner": "kernel",
+      "dependencies": [
+        "S1-MM-01"
+      ],
+      "existing": "walk_to",
+      "required": "Do not publish partial page-table paths on allocation failure.",
+      "reference": "HKOS frame allocation and four-level x86-64 page tables",
+      "provenance": "Original HKOS Rust. No copied upstream source.",
+      "license": "HKOS project terms for changes. Reference files retain ACPICA terms.",
+      "strategy": "Allocate missing tables privately, populate links and publish the top entry last.",
+      "source_files": [
+        "kernel/src/mm/paging.rs",
+        "kernel/src/selftest.rs"
+      ],
+      "status": "PARTIAL",
+      "unit": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "integration": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "runtime": [
+        "PASS: boot-1536-2",
+        "PASS: boot-nohpet",
+        "PASS: boot-bios-w8",
+        "Verified stage1-low with 1 CPU(s)",
+        "Verified stage1-smp with 4 CPU(s)",
+        "Verified stage1-legacy with 2 CPU(s)",
+        "Verified malformed MADT rejected before controller setup",
+        "VirtualBox kernel boot passed",
+        "WHPX kernel boot passed",
+        "QEMU boot matrix 12/12 across UEFI, BIOS q35 and BIOS pc"
+      ],
+      "live": "untested",
+      "installed": "untested",
+      "physical": "untested",
+      "regression": "test result: ok. 919 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 56.21s",
+      "performance": "No benchmark yet",
+      "security": "Preserve existing mappings and huge leaves on conflicts.",
+      "limitations": "Seven forced per-walk failures with buddy allocator active. Early bump allocation is not reclaimable. Whole-machine exhaustion and five-level paging untested.",
+      "commits": [
+        "base 5a2cfd4",
+        "local changes uncommitted"
+      ],
+      "build_id": "f12446265ea542555755c008e37d333c"
+    },
+    {
+      "id": "S1-USB-01",
+      "area": "USB-only terminal input",
+      "priority": "P0",
+      "owner": "kernel",
+      "dependencies": [
+        "S1-IRQ-01"
+      ],
+      "existing": "xHCI USB keyboard and mouse detected with i8042 disabled",
+      "required": "Report USB keyboard presence and execute ps using USB input",
+      "reference": "Live USB guest log",
+      "provenance": "Original HKOS Rust. No copied upstream source.",
+      "license": "HKOS project terms for changes. Reference files retain ACPICA terms.",
+      "strategy": "Read attached xHCI HID types and focus terminal before keyboard test",
+      "source_files": [
+        "scripts/hkos.ps1",
+        "test-usb-prompt.ps1",
+        "scripts/usb-fixture.ps1",
+        "tests/usb_fd.rs",
+        "test-usb-linux-fd.ps1",
+        "kernel/src/fs/mod.rs",
+        "kernel/src/fs/foreign.rs",
+        "kernel/src/main.rs",
+        "kernel/src/drivers/xhci.rs",
+        "test-live-usb.ps1",
+        "test-usb-storage.ps1",
+        "kernel/Cargo.toml",
+        "kernel/src/windows.rs",
+        "tests/usb_fd.c"
+      ],
+      "status": "VERIFIED_LIVE",
+      "unit": "not tested",
+      "integration": "QEMU live USB, i8042 disabled. USB keyboard opened Kinetic Terminal and ps listed init and sh. USB mouse enumerated. Three keyboard detach and reattach cycles each released six DMA frames after Disable Slot and executed a distinct echo command. Two bulk-only USB disks on port 4 reported 16384 and 32768 sectors, with distinct disk indices. Each removal released 23 DMA pages. The shell returned 816 afterward. The retired disk index rejected read, empty write and flush. Separate usb-storage-test build 6546368fad05e68e966c1556ba451f9c verified 129 sectors at end of disk on BOT and UAS, flush, reboot, full host image comparison and invalid range rejection. The same feature build held a FAT16 file open through removal. The stale handle returned Io before and after refresh. A new handle read distinct replacement content. FAT16 mounts remained read-only. On the normal debug kernel a static Linux x86-64 ELF read the file, signalled readiness for unplug, received EIO twice with a two-second delay, closed the descriptor and exited zero. Shell returned FD_DONE. First run timed out on interleaved shell logs. Updated prompt parser verified separately via transcript replay and test-usb-prompt.ps1.",
+      "runtime": "QEMU debug. PE32+ STALE.EXE opened e: and E: paths on a FAT16 USB disk. Synchronous and overlapped reads returned ten bytes before unplug. After unmount, both returned false with ERROR_IO_DEVICE (1117), zero transferred bytes and overlapped status 0xC0000185. Both handles closed. Linux ELF64 received EIO twice. Both guests exited 0 and the shell printed FD_DONE. Windows section, BusyBox, USB enumeration and live USB replacement passed. Host tests 919 passed, 2 ignored.",
+      "live": "QEMU passed",
+      "installed": "untested",
+      "physical": "untested",
+      "regression": "Windows section, Linux BusyBox and USB enumeration passed",
+      "performance": "No benchmark yet",
+      "security": "Disposable image with networking disabled",
+      "limitations": "Physical devices, WOW64 write removal, active DMA cancellation, failed enumeration, writable races and mapped file invalidation remain unverified.",
+      "commits": [
+        "base 5a2cfd4",
+        "local changes uncommitted"
+      ],
+      "build_id": "d874c10caa5e8d8a5700525309187c28",
+      "wow64_read": {
+        "result": "QEMU FAT16 removal passed on PE32, PE32+ and Linux ELF64. Both Windows probes checked synchronous and positional reads, error 1117, zero byte counts, status 0xc0000185 and handle close. This does not cover pending asynchronous requests, PE32 file writes or mapped files.",
+        "build": "99918589fe936de423d3591a314097c9",
+        "command": "test-usb-linux-fd.ps1 -Wow64"
+      },
+      "wow64_write": {
+        "result": "PE32 and PE32+ wrote ABCDE, overwrote offset 2 with xy, appended F and reopened ABxyEF in the guest home directory. QEMU FAT16 removal passed on PE32, PE32+ and Linux ELF64. Both Windows probes checked synchronous and positional reads, error 1117, zero byte counts, status 0xc0000185 and handle close. This does not cover pending asynchronous requests, writes during unplug or mapped files.",
+        "build": "0cefad5c85b45df1e605396669d8f39e",
+        "command": "test-usb-linux-fd.ps1 -Wow64"
+      }
     }
   ]
 }
