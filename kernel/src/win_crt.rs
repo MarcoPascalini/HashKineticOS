@@ -132,6 +132,31 @@ fn open_mode(mode: &str) -> (bool, u64, bool) { // (write, disposition, append)
     match mode.chars().next() { Some('w') => (true, 2, false), Some('a') => (true, 4, true), _ => (plus, 3, false) }
 }
 
+pub(crate) fn unsupported_export(name: &str) -> bool {
+    matches!(name,
+        "strtok_s" | "wcstok_s" | "_gmtime64_s" | "wcsftime" | "_fdopen"
+        | "setvbuf" | "fputwc" | "fputws"
+        | "__stdio_common_vsprintf_s" | "__stdio_common_vsnprintf_s" | "__stdio_common_vsscanf"
+        | "_copysign" | "_copysignf" | "_finite" | "_isnan" | "_isnanf"
+        | "acos" | "acosf" | "acosh" | "acoshf" | "asin" | "asinf" | "asinh" | "asinhf"
+        | "atan" | "atan2" | "atan2f" | "atanf" | "atanh" | "atanhf" | "cbrt" | "cbrtf"
+        | "ceil" | "cos" | "cosf" | "cosh" | "coshf" | "exp" | "expf" | "floor" | "floorf"
+        | "fma" | "fmaf" | "fmod" | "fmodf" | "frexp" | "ilogb" | "ilogbf"
+        | "log" | "log10" | "log10f" | "log2" | "log2f" | "logf" | "modf" | "modff"
+        | "pow" | "powf" | "sin" | "sinf" | "sinh" | "sinhf" | "sqrt" | "sqrtf"
+        | "tan" | "tanf" | "tanh" | "tanhf" | "trunc" | "truncf"
+        | "__initenv" | "__mb_cur_max" | "_access" | "_acmdln" | "_commit" | "_filbuf"
+        | "_findclose" | "_flsbuf" | "_fmode" | "_fstat64" | "_getcwd" | "_getpid"
+        | "_gmtime64" | "_localtime64" | "_lock" | "_lseeki64" | "_mktime64" | "_open"
+        | "_open_osfhandle" | "_pipe" | "_putenv" | "_snwprintf" | "_stat64" | "_sys_errlist"
+        | "_sys_nerr" | "_unlock" | "_vsnwprintf" | "_wfindfirst64" | "_wfindnext64"
+        | "_wfullpath" | "_wgetcwd" | "_wmkdir" | "_wopen" | "_wstat64" | "atof" | "bsearch"
+        | "div" | "freopen" | "iswctype" | "raise" | "strcoll" | "strftime" | "strpbrk"
+        | "strspn" | "strxfrm" | "wcschr" | "wcscoll" | "wcsrchr" | "wcstombs" | "wcsxfrm"
+        | "_flushall" | "qsort" | "_invalid_parameter_noinfo"
+    )
+}
+
 // exports:msvcrt
 pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     let wide = name.starts_with("wcs") || name.starts_with('w') && name.contains("printf") || name.starts_with("_w") || name.starts_with("fw") || name.starts_with("vfw") || name.starts_with("vsw") || name.starts_with("vw");
@@ -609,10 +634,6 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let rej = cstr_bytes(p, a[1], 1 << 16)?;
             Ok(s.iter().position(|b| rej.contains(b)).unwrap_or(s.len()) as u64)
         }
-        "strtok_s" | "wcstok_s" => Ok(0),
-        "_gmtime64_s" => { if a[0] != 0 { copy_out(p, a[0], &[0u8; 36])?; } Ok(0) }
-        "wcsftime" => { if a[0] != 0 && a[1] > 0 { let _ = copy_out(p, a[0], &[0u8; 2]); } Ok(0) }
-        "_fdopen" => Ok(0),
         "_dup" => {
             let result = w::duplicate_fd(p,a[0] as u32 as u64);
             match result {
@@ -631,18 +652,7 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             if a[3] != 0 { put64(p, a[3], fl + 16)?; }
             Ok(0)
         }
-        "setvbuf" => Ok(0),
-        "fputwc" | "fputws" => Ok(0),
-        "__stdio_common_vsprintf_s" | "__stdio_common_vsnprintf_s" | "__stdio_common_vsscanf" => Ok(0),
-        "_copysign" | "_copysignf" | "_finite" | "_isnan" | "_isnanf" => Ok(0),
-        "acos" | "acosf" | "acosh" | "acoshf" | "asin" | "asinf" | "asinh" | "asinhf" => Ok(0),
-        "atan" | "atan2" | "atan2f" | "atanf" | "atanh" | "atanhf" | "cbrt" | "cbrtf" => Ok(0),
-        "ceil" | "cos" | "cosf" | "cosh" | "coshf" | "exp" | "expf" | "floor" | "floorf" => Ok(0),
-        "fma" | "fmaf" | "fmod" | "fmodf" | "frexp" | "ilogb" | "ilogbf" => Ok(0),
-        "log" | "log10" | "log10f" | "log2" | "log2f" | "logf" | "modf" | "modff" => Ok(0),
-        "pow" | "powf" | "sin" | "sinf" | "sinh" | "sinhf" | "sqrt" | "sqrtf" => Ok(0),
-        "tan" | "tanf" | "tanh" | "tanhf" | "trunc" | "truncf" => Ok(0),
-        "__initenv" | "__mb_cur_max" | "_access" | "_acmdln" | "_commit" | "_filbuf" | "_findclose" | "_flsbuf" | "_fmode" | "_fstat64" | "_getcwd" | "_getpid" | "_gmtime64" | "_localtime64" | "_lock" | "_lseeki64" | "_mktime64" | "_open" | "_open_osfhandle" | "_pipe" | "_putenv" | "_snwprintf" | "_stat64" | "_sys_errlist" | "_sys_nerr" | "_unlock" | "_vsnwprintf" | "_wfindfirst64" | "_wfindnext64" | "_wfullpath" | "_wgetcwd" | "_wmkdir" | "_wopen" | "_wstat64" | "atof" | "bsearch" | "div" | "freopen" | "iswctype" | "raise" | "strcoll" | "strftime" | "strpbrk" | "strspn" | "strxfrm" | "wcschr" | "wcscoll" | "wcsrchr" | "wcstombs" | "wcsxfrm" => Ok(0),
+        name if unsupported_export(name) => Err(i64::MIN),
         _ => Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }

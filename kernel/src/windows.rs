@@ -8,8 +8,9 @@
 //! procedures, _initterm, atexit) rewrite the trap frame to call the target with a return address on the
 //! callback-return stub, keeping a continuation stack; nothing runs the program's code in kernel mode.
 //! An import outside the implemented set stops the program with HKOS_WIN_UNIMPLEMENTED naming dll!function;
-//! GetProcAddress returns NULL for those so programs can fall back. Not provided yet: threads, full TEB/PEB,
-//! SEH unwinding, DLLs shipped with programs, COM, and memory DCs/bitmaps.
+//! GetProcAddress returns NULL for imports that are outside the implemented set. Threads, sections,
+//! exception dispatch, DLL resolution, COM and GDI/DC support are partial and must not be inferred
+//! complete from successful import resolution alone.
 use crate::process::{self, Object, Process, RIGHT_READ, RIGHT_WRITE};
 use crate::mm::vmm::{self, AddressSpace, PROT_R, PROT_W, PROT_X};
 use crate::sched;
@@ -2055,7 +2056,10 @@ pub(crate) fn group(dll: &str) -> Option<&'static str> {
         _ => return resolve_apiset(d),
     })
 }
-pub(crate) fn implemented(group: &str, name: &str) -> bool { IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name) }
+pub(crate) fn implemented(group: &str, name: &str) -> bool {
+    if group == "msvcrt" && crate::win_crt::unsupported_export(name) { return false; }
+    IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name)
+}
 fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, "iphlpapi" => 0x7FFC_0000_0000, "userenv" => 0x7FFD_0000_0000, "psapi" => 0x7FFE_0000_0000, "crypt32" => 0x7FFF_0000_0000, "dbghelp" => 0x7FE0_0000_0000, "secur32" => 0x7FE1_0000_0000, "dnsapi" => 0x7FE2_0000_0000, "dwmapi" => 0x7FE3_0000_0000, "uxtheme" => 0x7FE4_0000_0000, "winhttp" => 0x7FE5_0000_0000, "wininet" => 0x7FE6_0000_0000, "powrprof" => 0x7FE7_0000_0000, "hid" => 0x7FE8_0000_0000, "winspool" => 0x7FE9_0000_0000, "setupapi" => 0x7FEA_0000_0000, "wtsapi32" => 0x7FEB_0000_0000, "msimg32" => 0x7FEC_0000_0000, "avrt" => 0x7FED_0000_0000, "mscoree" => 0x7FEE_0000_0000, "comctl32" => 0x7FEF_0000_0000, "oleaut32" => 0x7FC0_0000_0000, "shell32" => 0x7FC1_0000_0000, "comdlg32" => 0x7FC2_0000_0000, "gdiplus" => 0x7FC3_0000_0000, "imm32" => 0x7FC4_0000_0000, "shlwapi" => 0x7FC5_0000_0000, "cabinet" => 0x7FC6_0000_0000, "d3d9" => 0x7FC7_0000_0000, "d3d12" => 0x7FC8_0000_0000, "msvcrt" => 0x7FF4_0000_0000, _ => return None }) }
 fn module_group(h: u64) -> Option<&'static str> { Some(match h { 0x7FF1_0000_0000 => "kernel32", 0x7FF2_0000_0000 => "user32", 0x7FF3_0000_0000 => "gdi32", 0x7FF4_0000_0000 => "msvcrt", 0x7FF5_0000_0000 => "ws2_32", 0x7FF6_0000_0000 => "winmm", 0x7FF7_0000_0000 => "xinput", 0x7FF8_0000_0000 => "opengl32", 0x7FF9_0000_0000 => "version", 0x7FFA_0000_0000 => "dxgi", 0x7FFB_0000_0000 => "d3d11", 0x7FFC_0000_0000 => "iphlpapi", 0x7FFD_0000_0000 => "userenv", 0x7FFE_0000_0000 => "psapi", 0x7FFF_0000_0000 => "crypt32", 0x7FE0_0000_0000 => "dbghelp", 0x7FE1_0000_0000 => "secur32", 0x7FE2_0000_0000 => "dnsapi", 0x7FE3_0000_0000 => "dwmapi", 0x7FE4_0000_0000 => "uxtheme", 0x7FE5_0000_0000 => "winhttp", 0x7FE6_0000_0000 => "wininet", 0x7FE7_0000_0000 => "powrprof", 0x7FE8_0000_0000 => "hid", 0x7FE9_0000_0000 => "winspool", 0x7FEA_0000_0000 => "setupapi", 0x7FEB_0000_0000 => "wtsapi32", 0x7FEC_0000_0000 => "msimg32", 0x7FED_0000_0000 => "avrt", 0x7FEE_0000_0000 => "mscoree", 0x7FEF_0000_0000 => "comctl32", 0x7FC0_0000_0000 => "oleaut32", 0x7FC1_0000_0000 => "shell32", 0x7FC2_0000_0000 => "comdlg32", 0x7FC3_0000_0000 => "gdiplus", 0x7FC4_0000_0000 => "imm32", 0x7FC5_0000_0000 => "shlwapi", 0x7FC6_0000_0000 => "cabinet", 0x7FC7_0000_0000 => "d3d9", 0x7FC8_0000_0000 => "d3d12", _ => return None }) }
 fn dll_name(n: &str) -> String { let l = n.rsplit(['\\', '/']).next().unwrap_or(n).to_ascii_lowercase(); if l.contains('.') { l } else { format!("{}.dll", l) } }
@@ -10317,9 +10321,15 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             }
             Ok(1)
         }
-        "CreateMemoryResourceNotification" => Ok(0x5000_0001),
-        "CreateThreadpoolTimer" => Ok(0x5000_0002),
-        "SetThreadpoolTimer" | "CloseThreadpoolTimer" => Ok(0),
+        "CreateMemoryResourceNotification" => {
+            fail(p, ERROR_NOT_SUPPORTED, 0)
+        }
+        "CreateThreadpoolTimer" => {
+            fail(p, ERROR_NOT_SUPPORTED, 0)
+        }
+        "SetThreadpoolTimer" | "CloseThreadpoolTimer" => {
+            fail(p, ERROR_NOT_SUPPORTED, 0)
+        }
         "SignalObjectAndWait" => {
             let tid = sched::current_tid();
             let signaled = with(p,|s| {
@@ -13089,9 +13099,9 @@ fn oleaut32(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Op
 
 
 // exports:msvcrt
-fn msvcrt_extra(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+fn msvcrt_extra(_p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    if crate::win_crt::unsupported_export(name) { return None; }
     Some((|| -> Result<u64, i64> { match name {
-        "_invalid_parameter_noinfo" | "_flushall" | "qsort" => Ok(0),
         "_seh_filter_dll" => Ok(0), // EXCEPTION_CONTINUE_SEARCH
         "iswupper" => Ok(if (a[0] as u32) >= b'A' as u32 && (a[0] as u32) <= b'Z' as u32 { 1 } else { 0 }),
         "iswspace" => Ok(if matches!(a[0] as u32, 0x20 | 0x09..=0x0D) { 1 } else { 0 }),
@@ -14161,7 +14171,15 @@ fn cabinet(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opti
                 }
                 return Ok(0);
             }
-            Ok(1)
+            // FDI callback extraction is not implemented. Header recognition above
+            // is a diagnostic-only result and must never be reported as extraction.
+            if ctx.perf != 0 {
+                let mut erf = [0u8; 12];
+                erf[0..4].copy_from_slice(&3u32.to_le_bytes()); // FDIERROR_UNKNOWN_CABINET
+                erf[8..12].copy_from_slice(&1u32.to_le_bytes());
+                let _ = copy_out(p, ctx.perf, &erf);
+            }
+            Ok(0)
         })()),
         _ => None,
     }
@@ -14383,6 +14401,9 @@ mod tests {
         }
         for name in ["D3D11CreateDevice", "D3D11CreateDeviceAndSwapChain"] {
             assert!(implemented("d3d11", name), "missing d3d11!{name}");
+        }
+        for name in ["qsort", "_flushall", "acos", "strtok_s", "_gmtime64_s"] {
+            assert!(!implemented("msvcrt", name), "unsupported msvcrt!{name} must not be advertised");
         }
     }
 

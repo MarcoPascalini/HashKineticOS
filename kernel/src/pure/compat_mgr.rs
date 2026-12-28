@@ -284,10 +284,10 @@ impl CompatManager {
             },
             ExecFormat::Elf32 => CompatProfile {
                 format,
-                readiness: Readiness::Unsupported,
+                readiness: Readiness::Partial,
                 requirements: vec![RuntimeRequirement::LinuxElf32],
-                missing_dependencies: vec!["ia32-compat-syscalls", "elf32-user-loader"],
-                notes: "32-bit Linux ELF execution is not implemented.",
+                missing_dependencies: vec!["full-ia32-syscall-coverage", "glibc-musl-compat-depth"],
+                notes: "32-bit Linux ELF loading exists; complete syscall and distribution compatibility is not qualified.",
             },
             ExecFormat::Pe32Plus => CompatProfile {
                 format,
@@ -301,10 +301,10 @@ impl CompatManager {
             },
             ExecFormat::Pe32 => CompatProfile {
                 format,
-                readiness: Readiness::Unsupported,
+                readiness: Readiness::Partial,
                 requirements: vec![RuntimeRequirement::Win32, RuntimeRequirement::Wow64],
-                missing_dependencies: vec!["wow64-thunk-layer", "pe32-user-loader"],
-                notes: "32-bit Windows PE requires WoW64 which is not implemented.",
+                missing_dependencies: vec!["wow64-dispatch-depth", "full-kernelbase-ntdll-depth"],
+                notes: "32-bit Windows PE loading and a native Win32 compatibility subset exist; full Wow64 is not yet qualified.",
             },
             ExecFormat::ClrManaged => CompatProfile {
                 format,
@@ -1010,8 +1010,12 @@ mod tests {
         assert!(!elf64.missing_dependencies.is_empty());
 
         let pe32 = CompatManager::analyze(&make_pe(0x010b, false));
-        assert_eq!(pe32.readiness, Readiness::Unsupported);
+        assert_eq!(pe32.readiness, Readiness::Partial);
         assert!(pe32.requirements.contains(&RuntimeRequirement::Wow64));
+
+        let elf32 = CompatManager::analyze(b"\x7FELF\x01\x01\x01\x00");
+        assert_eq!(elf32.readiness, Readiness::Partial);
+        assert!(elf32.requirements.contains(&RuntimeRequirement::LinuxElf32));
 
         let mz = CompatManager::analyze(&make_mz());
         assert_eq!(mz.format, ExecFormat::DosMz);

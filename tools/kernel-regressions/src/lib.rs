@@ -34,7 +34,12 @@ pub mod sched {
     pub fn native_stop_counts(_: &[Pid],_:u64,_:bool)->(u64,u64){panic!("native stop accounting requires a real scheduler")}
     pub fn spawn_user(_:u64,_:&str,_:u64,_:crate::arch::idt::TrapFrame,_:bool)->Option<u64>{if FAIL_THREAD.load(std::sync::atomic::Ordering::Relaxed){None}else{Some(1)}}
     pub fn spawn_user_with(a:u64,b:&str,c:u64,d:crate::arch::idt::TrapFrame,e:bool,_:Option<u64>,prep:impl FnOnce(u64)->Result<(),i64>)->Result<u64,i64>{let t=spawn_user(a,b,c,d,e).ok_or(crate::syscall::ENOMEM)?;prep(t)?;Ok(t)}
-    pub fn spawn_user_with_gs(a:u64,b:&str,c:u64,d:crate::arch::idt::TrapFrame,e:bool,tls:Option<u64>,_:Option<u64>,prep:impl FnOnce(u64)->Result<(),i64>)->Result<u64,i64>{spawn_user_with(a,b,c,d,e,tls,prep)}
+    pub fn spawn_user_with_gs(a:u64,b:&str,c:u64,d:crate::arch::idt::TrapFrame,e:bool,tls:Option<u64>,gs:Option<u64>,suspended:bool,prep:impl FnOnce(u64)->Result<(),i64>)->Result<u64,i64>{
+        let t=spawn_user(a,b,c,d,e).ok_or(crate::syscall::ENOMEM)?;
+        if suspended { return Err(crate::syscall::EPERM); }
+        let _=(tls,gs);
+        prep(t)?;Ok(t)
+    }
     pub fn signal_process(_:u64,_:u32)->Result<(),bool>{Ok(())} pub fn wake(_:u64){}
     pub fn user_frame(_:u64,_:u64,_:u64,_:u64)->crate::arch::idt::TrapFrame{Default::default()}
     pub fn kill_process_threads(_:u64)->usize{1} pub fn schedule(){}pub fn reap(){}pub fn current_killed()->bool{false}

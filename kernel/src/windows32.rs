@@ -722,6 +722,19 @@ fn version_info(p:&process::Process,out:u32,wide:bool)->u32 {
  if !sp.copy_out(out as u64,&buf[..n]){sched::set_win_last_error(998);return 0}1
 }
 // Dedicated low-address allocation arena. Never unmap image, stack or another allocation.
+fn nt_region_span(base:u32,size:u32)->Option<(u32,u32)> {
+ let aligned_base=base&!4095;
+ let offset=base&4095;
+ let size=size.checked_add(offset)?.checked_add(4095)?&!4095;
+ if size==0||size>64*1024*1024{return None;}
+ Some((aligned_base,size))
+}
+
+fn nt_decommit_span(base:u32,size:u32)->Option<(u32,u32)> {
+ let (start,_) = nt_region_span(base,size)?;
+ Some((start,size.checked_add(base&4095)?.checked_add(4095)?&!4095))
+}
+
 fn allocate(p:&process::Process,size:u32,prot:u8,heap:bool)->u32 {
  let Some(len)=size.checked_add(4095).map(|n|n&!4095) else {sched::set_win_last_error(8);return 0};
  if len==0||len>64*1024*1024 {sched::set_win_last_error(8);return 0}
@@ -3606,13 +3619,38 @@ fn nt_allocate_virtual_memory(p:&process::Process,h:u32,base_ptr:u32,zero_bits:u
  let base=u32::from_le_bytes(bb);
  let size=u32::from_le_bytes(sb);
  if size==0{return 0xC000_000D;}
- if base!=0 {
-  if p.windows32.lock().as_ref().is_some_and(|st|st.allocations.contains_key(&base)){return 0;}
-  return 0xC000_0018;
- }
- let addr=allocate(p,size,prot_bits,false);
+ let aligned_size=size.checked_add(4095).map(|n|n&!4095).unwrap_or(0);
+ if aligned_size==0||aligned_size>64*1024*1024{return 0xC000_000D;}
+ let addr=if base==0 {
+  allocate(p,size,prot_bits,false)
+ } else {
+  let Some((addr,len))=nt_region_span(base,size) else{return 0xC000_0018};
+  if addr==0||len==0{return 0xC000_0018;}
+  let mut st=p.windows32.lock();
+  let Some(st)=st.as_mut() else{return 0xC000_000D};
+  let state_len=st.allocations.get(&addr).copied().map(|n|n&!1);
+  if let Some(reserved_len)=state_len {
+   if len>reserved_len{return 0xC000_0018;}
+   let mut sp=p.space.lock();
+   if sp.find(addr as u64).is_none(){drop(sp);drop(st);return 0xC000_0018;}
+   if alloc_type&0x1000!=0 {
+    if sp.protect(addr as u64,len as u64,prot_bits).is_err(){drop(sp);drop(st);return 0xC000_000D;}
+   }
+   st.protections.insert(addr,(len,if prot_bits==PROT_R{2}else if prot_bits&(PROT_R|PROT_W)==(PROT_R|PROT_W){4}else{4}));
+   addr
+  } else {
+   if st.allocations.len()>=1024{return 0xC000_0017;}
+   let mut sp=p.space.lock();
+   let reserve_only=alloc_type&0x1000==0;
+   let win_prot=if prot_bits==PROT_R{2}else if prot_bits&(PROT_R|PROT_W)==(PROT_R|PROT_W){4}else{0x20};
+   match sp.add_windows_vma(addr as u64,len as u64,prot_bits,win_prot,reserve_only) {
+    Ok(())=>{st.allocations.insert(addr,len);st.protections.insert(addr,(len,win_prot));addr}
+    Err(_) =>0
+   }
+  }
+ };
  if addr==0{return 0xC000_0017;}
- let aligned=size.saturating_add(4095)&!4095;
+ let aligned=aligned_size;
  let mut sp=p.space.lock();
  if !sp.copy_out(base_ptr as u64,&addr.to_le_bytes())||!sp.copy_out(size_ptr as u64,&aligned.to_le_bytes()) {
   drop(sp);
@@ -3641,7 +3679,24 @@ fn nt_free_virtual_memory(p:&process::Process,h:u32,base_ptr:u32,size_ptr:u32,fr
    0xC000_0019
   }
  } else if free_type==0x4000 {
-  if p.windows32.lock().as_ref().is_some_and(|st|st.allocations.contains_key(&base)){0}else{0xC000_000D}
+  if size==0{return 0xC000_000D;}
+  let Some((start,len))=nt_decommit_span(base,size) else{return 0xC000_000D};
+  let start=start as u64;
+  let len64=len as u64;
+  let mut st=p.windows32.lock();
+  let Some(state)=st.as_mut() else{return 0xC000_000D};
+  let Some(&record)=state.allocations.get(&(start as u32)) else{drop(st);return 0xC000_0019};
+  let reserved=record&!1;
+  if len>reserved{return 0xC000_0019;}
+  let mut sp=p.space.lock();
+  if sp.find(start).is_none(){drop(sp);drop(st);return 0xC000_0019;}
+  if sp.unmap(start,len64).is_err(){drop(sp);drop(st);return 0xC000_0019;}
+  let initial=state.protections.get(&(start as u32)).map(|&(_,old)|old).unwrap_or(4);
+  if sp.add_windows_vma(start,len64,0,initial,true).is_err(){drop(sp);drop(st);return 0xC000_0019;}
+  state.protections.insert(start as u32,(len as u32,initial));
+  drop(sp);drop(st);
+  let _=p.space.lock().copy_out(size_ptr as u64,&len.to_le_bytes());
+  0
  } else {
   0xC000_000D
  }
@@ -5000,34 +5055,48 @@ fn cabinet_fdi_create(p:&process::Process,pfn_alloc:u32,pfn_free:u32,pfn_open:u3
    erf[8..12].copy_from_slice(&1u32.to_le_bytes());
    let _=p.space.lock().copy_out(perf as u64,&erf);
   }
+  sched::set_win_last_error(87);
   return 0
  }
  if perf!=0 {
   let _=p.space.lock().copy_out(perf as u64,&[0u8;12]);
  }
- 0x4644_0001
+ // The cabinet parser exists, but the guest callback and virtual-file FDI
+ // bridge do not. Returning a synthetic FDI handle here would be false success.
+ sched::set_win_last_error(127);
+ 0
 }
 
 fn cabinet_fdi_copy(_p:&process::Process,hfdi:u32,psz_cab:u32,_psz_path:u32,_flags:u32,pfn_fdin:u32,_pfn_fdid:u32,_pv_user:u32)->u32 {
  if hfdi==0||psz_cab==0||pfn_fdin==0{return 0}
+ sched::set_win_last_error(127);
  0
 }
 
 fn cabinet_fdi_is_cabinet(p:&process::Process,hfdi:u32,_hf:u32,pfdici:u32)->u32 {
- if hfdi==0{return 0}
+ if hfdi==0||_hf==0{return 0}
  if pfdici!=0 {
   let _=p.space.lock().copy_out(pfdici as u64,&[0u8;20]);
  }
+ sched::set_win_last_error(127);
  0
 }
 
 fn cabinet_fdi_destroy(hfdi:u32)->u32 {
- u32::from(hfdi!=0)
+ if hfdi==0 {0}else{0}
 }
 
 #[cfg(test)]
 mod tests {
  use super::*;
+
+ #[test]
+ fn nt_virtual_region_span_aligns_fixed_base_and_size() {
+  assert_eq!(nt_region_span(0x20001001, 1), Some((0x20001000, 4096)));
+  assert_eq!(nt_region_span(0x20001000, 8193), Some((0x20001000, 12288)));
+  assert_eq!(nt_region_span(0x20001001, 64 * 1024 * 1024), None);
+  assert_eq!(nt_decommit_span(0x20001001, 1), Some((0x20001000, 4096)));
+ }
 
  #[test]
  fn wave9_builtin_dlls_and_api_table() {

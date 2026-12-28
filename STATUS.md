@@ -1,6 +1,22 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
+## Compatibility audit — 2026-12-28
+
+- Fresh host baseline: kernel library **919 passed, 0 failed, 2 ignored** after the compatibility changes.
+- Kernel regressions: **20 passed, 0 failed** after repairing the kernel-regression scheduler mock's `spawn_user_with_gs` signature to match the real scheduler API.
+- Targeted compatibility profile tests: **10 passed, 0 failed**.
+- Added Win32 NT fixed-base region-span/decommit helpers and host unit coverage for aligned fixed bases, sizes, and overflow limits.
+- Cabinet FDI entry points no longer return synthetic handles or success values: unsupported callback extraction returns null/failure and `Win32Error=127` instead of false success.
+- 64-bit FDI extraction now refuses to report success after header-only recognition. Memory-resource notification and threadpool timer creation APIs return `ERROR_NOT_SUPPORTED` instead of synthetic handles.
+- Win32 NT virtual-memory dispatch now supports fixed-address reservation/commit, decommit, and aligned region handling instead of treating every nonzero fixed allocation as success/failure-only behavior.
+- PE32 and ELF32 compatibility profiles were stale: loader support exists for both in `process::spawn_native`; profiles now report `Partial` and name the remaining full-syscall/Wow64 compatibility gaps.
+- Windows API documentation no longer claims threads, sections, exception dispatch, DLL resolution, COM, or GDI/DC support are absent when partial implementations exist. These remain compatibility subsets, not universal runtime claims.
+- Follow-up false-success cleanup: unimplemented MSVCRT/UCRT functions (including sorting, tokenization, time conversion, stdio, and math placeholders) now fall through to the explicit unsupported-import path and are excluded from `GetProcAddress` capability reporting instead of returning fabricated zero values.
+- Export-table audit: **1,600** DLL/name entries checked, **0 duplicate pairs** found.
+- Actual Windows-personality compile: `cargo check --manifest-path kernel/Cargo.toml --locked --target x86_64-unknown-none --bin hkos-kernel` **passed**. Host `kernel --lib` tests do not compile the Windows personality; `cargo test --bin hkos-kernel` is blocked by the kernel `panic_impl` conflicting with the host test harness, so the Windows-specific capability regression was compile-checked but not run.
+- Remaining scope from the requested backlog is explicitly not certified as complete: full CoreCLR activation, complete ELF dynamic linking, complete SEH/x64 unwind tables, complete shipped-DLL dependency resolution, full registry persistence, completion-port I/O, GTK/Qt/X11/Wayland and accelerated GPU/DirectX qualification require separate executable acceptance evidence.
+
 Updated 2026-12-25 (kernel 0.1.0, version 0.1.58). Authoritative scope: `HKOS_CODEX_MASTER_PLAN.md`,
 
 ## Release v0.1.58: SATAPI ISO9660 `/mnt/dvd`, `#!` Shebangs, `chmod +x` & Complete Daily OS (0.1.58)
