@@ -810,6 +810,19 @@ fn screen_origin(gui:&g::Session,mut h:u64)->Option<(i32,i32)>{
 }
 // Registered messages share a namespace for the lifetime of the desktop.
 static REGISTERED_MESSAGES:SpinLock<BTreeMap<String,u32>>=SpinLock::new(BTreeMap::new());
+pub(crate) fn unsupported_user32_export(name: &str) -> bool {
+    matches!(name,
+        "OpenClipboard" | "CloseClipboard" | "EmptyClipboard" | "SetClipboardData"
+        | "RegisterClipboardFormatW" | "RegisterClipboardFormatA" | "CheckMenuRadioItem"
+        | "WindowFromPoint" | "ChildWindowFromPointEx" | "LoadBitmapW" | "LoadBitmapA"
+        | "GetCaretPos" | "GetClipboardOwner" | "GetClipboardViewer" | "GetInputState"
+        | "GetMessagePos" | "GetOpenClipboardWindow" | "GetProcessWindowStation"
+        | "BringWindowToTop" | "FlashWindow" | "MessageBeep" | "SetActiveWindow"
+        | "SetForegroundWindow" | "GetCursorPos" | "SetCursor" | "DestroyCursor"
+        | "DestroyIcon" | "LoadCursorA" | "LoadCursorW" | "LoadIconA" | "LoadIconW"
+        | "LoadImageA" | "LoadImageW" | "GetSysColorBrush" | "ShowCursor"
+    )
+}
 // exports:user32
 pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     let wide = name.ends_with('W');
@@ -1069,14 +1082,9 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             with(p, |s| text_out(s, a[0], x, y, &t)); Ok(th as u64)
         }
         "MessageBoxA" | "MessageBoxW" | "MessageBoxExA" | "MessageBoxExW" => { let t = if a[1] == 0 { String::new() } else { cstr(p, a[1], wide)? }; let c = if a[2] == 0 { String::from("Error") } else { cstr(p, a[2], wide)? }; message_box(p, &t, &c, a[3] as u32) }
-        "LoadCursorA" | "LoadCursorW" | "LoadIconA" | "LoadIconW" => Ok(0x1_0000 | (a[1] & 0xFFFF)),
-        "LoadImageA" | "LoadImageW" => Ok(0x1_0000 | (a[1] & 0xFFFF)),
-        "SetCursor" | "DestroyCursor" | "DestroyIcon" => Ok(0),
-        "ShowCursor" => Ok(1),
         "GetSystemMetrics" => { let (sw, sh) = crate::ui::fb::size().unwrap_or((1024, 768)); Ok(match a[0] { 0 | 16 => sw as u64, 1 => sh as u64, 17 => (sh as u64).saturating_sub(48), 4 => 34, 5 | 6 | 32 | 33 => 1, 11 | 12 => 32, 49 | 50 => 16, _ => 0 }) }
         "GetCaretBlinkTime" => Ok(500), // matches the HKOS desktop caret period
         "GetSysColor" => Ok({ let c = g::sys_color_for_theme(a[0] as u32, crate::ui::kit::active_colors()); (((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)) as u64 }),
-        "GetSysColorBrush" => Ok(a[0] + 1),
         "SetWindowLongPtrA" | "SetWindowLongPtrW" | "SetWindowLongA" | "SetWindowLongW" | "GetWindowLongPtrA" | "GetWindowLongPtrW" | "GetWindowLongA" | "GetWindowLongW" => {
             let set = name.starts_with("Set"); let idx = a[1] as u32 as i32 as i64; let v = if name.contains("Ptr") { a[2] } else { a[2] as u32 as i32 as i64 as u64 };
             let base = with(p, |s| s.image_base);
@@ -1170,7 +1178,6 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             for &(h,id) in &ids {s.gui.check_button(h,(id as u32==a[3] as u32) as u64);render_control(s,h);}
             (!ids.is_empty()) as u64
         })),
-        "SetForegroundWindow" | "BringWindowToTop" | "SetActiveWindow" | "FlashWindow" | "MessageBeep" => Ok(1),
         "ReleaseCapture" => { with(p, |s| { let _ = s.gui.release_capture(); }); Ok(1) }
         "SetCapture" => Ok(with(p, |s| s.gui.set_capture(a[0]))),
         "GetCapture" => Ok(with(p, |s| s.gui.get_capture())),
@@ -1272,7 +1279,6 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             for c in class.chars(){let k=if wide{c.len_utf16()}else{c.len_utf8()};if n+k>=cap as usize{break}text.push(c);n+=k;}
             Ok(w::put_str(p,a[1],cap as u64,&text,wide)?.unwrap_or(0))
         }
-        "GetCursorPos" => { copy_out(p, a[0], &[0u8; 8])?; Ok(1) }
         "SetTimer" => { let id = if a[1] == 0 { 0x7000 + with(p, |s| s.gui.timers.len() as u64) } else { a[1] }; let ms = (a[2] as u32 as u64).clamp(10, 0x7FFF_FFFF);
             with(p, |s| { if s.gui.timers.len() < 256 { s.gui.timers.insert((a[0], id), (ms, crate::time::uptime_ms() + ms, a[3])); } }); Ok(id) }
         "KillTimer" => Ok(with(p, |s| s.gui.timers.remove(&(a[0], a[1])).is_some()) as u64),
@@ -1330,13 +1336,7 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             Ok(1)
         }
         "MapVirtualKeyW" | "MapVirtualKeyA" => Ok(a[0] & 0xFF),
-        "OpenClipboard" | "CloseClipboard" | "EmptyClipboard" => Ok(1),
-        "SetClipboardData" => Ok(a[1]),
-        "RegisterClipboardFormatW" | "RegisterClipboardFormatA" => Ok(0xC001),
-        "CheckMenuRadioItem" => Ok(1),
-        "WindowFromPoint" | "ChildWindowFromPointEx" => Ok(0),
-        "LoadBitmapW" | "LoadBitmapA" => Ok(with(p, |s| s.gui.bitmap(16, 16, Vec::new()))),
-        "GetCaretPos" | "GetClipboardOwner" | "GetClipboardViewer" | "GetInputState" | "GetMessagePos" | "GetOpenClipboardWindow" | "GetProcessWindowStation" => Ok(0),
+        name if unsupported_user32_export(name) => Err(i64::MIN),
         _ => Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }

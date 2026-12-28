@@ -9,6 +9,7 @@ API void ExitProcess(D),Sleep(D);
 API void AcquireSRWLockExclusive(void*),ReleaseSRWLockExclusive(void*),WakeAllConditionVariable(void*);
 API int SleepConditionVariableSRW(void*,void*,D,D);
 API D GetLastError(void);
+API H GetCurrentProcess(void),GetCurrentThread(void);
 static void *lock, *cv;
 static unsigned count;
 static D worker(void *arg) {
@@ -22,6 +23,8 @@ static D worker(void *arg) {
 }
 void mainCRTStartup(void){
  D n=0,c=0; H h[2];
+ if(CloseHandle(GetCurrentProcess())||GetLastError()!=6) ExitProcess(5);
+ if(CloseHandle(GetCurrentThread())||GetLastError()!=6) ExitProcess(6);
  AcquireSRWLockExclusive(&lock);
  if(SleepConditionVariableSRW(&cv,&lock,0,0)||GetLastError()!=1460) ExitProcess(1);
  ReleaseSRWLockExclusive(&lock);

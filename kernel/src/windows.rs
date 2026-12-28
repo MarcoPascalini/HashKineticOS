@@ -358,9 +358,10 @@ pub struct State {
     libraries: Vec<Library>,
     loader_busy: bool,
     loader_owner: Option<(u64, u32)>,
-    critical_sections: BTreeMap<u64, (u64, u32)>,
+    critical_sections: crate::win_critical::CriticalSections,
     cv_waiters: BTreeMap<(u64, u64), bool>,
     srw: BTreeMap<u64, (Option<u64>, BTreeMap<u64, u32>)>,
+    init_once: BTreeMap<u64, crate::win_once::InitOnceState>,
     wait_flags: BTreeMap<u64,u32>,
     events: BTreeMap<u64, Arc<crate::sync::SpinLock<WaitObject>>>, next_event: u64,
     std_handles: [u64; 3], startup_handles: [u64; 3], worker_threads: BTreeMap<u64, Arc<crate::sync::SpinLock<WaitObject>>>, thread_creations: usize, pending_threads: usize,
@@ -368,6 +369,8 @@ pub struct State {
     pub(crate) cmd_a: u64, pub(crate) cmd_w: u64, pub(crate) crt_data: u64, heap_next: u64, heap_end: u64,
     primary_wait: Option<Arc<crate::sync::SpinLock<WaitObject>>>,
     file_apis_oem: bool,
+    error_mode: u32,
+    thread_error_modes: BTreeMap<u64, u32>,
     cng_next: u64,
     cng_providers: alloc::collections::BTreeSet<u64>,
     cng_hashes: BTreeMap<u64,Option<hkos_kernel::crypto::Sha256Stream>>,
@@ -1072,8 +1075,9 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         ("TEMP".into(), "C:\\tmp".into()), ("TMP".into(), "C:\\tmp".into()), ("COMPUTERNAME".into(), "HKOS".into()), ("USERNAME".into(), "user".into()), ("OS".into(), "Windows_NT".into()),
         ("HKOS".into(), "1".into()), ("NUMBER_OF_PROCESSORS".into(), format!("{}", (crate::arch::percpu::ONLINE.load(core::sync::atomic::Ordering::Relaxed) as usize).max(1)))];
     let reg_keys = default_registry();
-    Ok((f, State { managed_start:None, libraries: Vec::new(), loader_busy: false, loader_owner: None, critical_sections: BTreeMap::new(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), wait_flags:BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, crt_data, heap_next: 0, heap_end: 0,
-        primary_wait:None, file_apis_oem:false, cng_next: 0x434e47000000, cng_providers: alloc::collections::BTreeSet::new(), cng_hashes: BTreeMap::new(),
+    Ok((f, State { managed_start:None, libraries: Vec::new(), loader_busy: false, loader_owner: None, critical_sections: crate::win_critical::CriticalSections::default(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), init_once: BTreeMap::new(), wait_flags:BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, crt_data, heap_next: 0, heap_end: 0,
+        primary_wait:None, file_apis_oem:false, error_mode:0, thread_error_modes:BTreeMap::new(),
+        cng_next: 0x434e47000000, cng_providers: alloc::collections::BTreeSet::new(), cng_hashes: BTreeMap::new(),
         heap_live: BTreeMap::new(), heap_free: Vec::new(), virt: BTreeMap::new(), cwd, tbase, cap, conts: BTreeMap::new(), argv, env, module_path,
         tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gdip_images:BTreeMap::new(), accelerators:BTreeMap::new(), modifiers:0, dialogs:BTreeMap::new(), gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
@@ -1113,8 +1117,10 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
         s.conts.remove(&tid);
         s.apcs.remove(&tid);
         s.cv_waiters.retain(|&(_, t), _| t != tid);
-        s.critical_sections.retain(|_, (owner, _)| *owner != tid);
+        s.critical_sections.abandon(tid);
         s.srw.retain(|_, (writer, readers)| { if *writer == Some(tid) { *writer = None; } readers.remove(&tid); writer.is_some() || !readers.is_empty() });
+        for once in s.init_once.values_mut() { once.abandon(tid); }
+        s.init_once.retain(|_, once| !once.is_uninitialized());
         if let Some(primary)=&s.primary_wait {
             if let WaitObject::Thread{tid:owner,code:result}=&mut *primary.lock(){
                 if *owner==tid {*result=Some(code as u32);}
@@ -1132,6 +1138,7 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
         s.com_init.remove(&tid);
         s.gl_current.remove(&tid);
         s.execution_state.remove(&tid);
+        s.thread_error_modes.remove(&tid);
         s.thread_locales.remove(&tid);
         if let Some(fh) = s.thread_fiber.remove(&tid) { s.fibers.remove(&fh); }
         if s.loader_owner.is_some_and(|(t, _)| t == tid) {
@@ -1994,20 +2001,7 @@ pub(crate) fn stop(p: Arc<Process>, why: &str) -> ! {
 
 include!("windows_exports.rs");
 fn resolve_apiset(d: &str) -> Option<&'static str> {
-    let rest = d.strip_prefix("api-ms-win-").or_else(|| d.strip_prefix("ext-ms-win-"))?;
-    Some(if rest.starts_with("crt-") {
-        "msvcrt"
-    } else if rest.starts_with("ntuser-") || rest.starts_with("rtcore-ntuser-") || rest.starts_with("ui-") || rest.starts_with("downlevel-user32-") {
-        "user32"
-    } else if rest.starts_with("gdi-") || rest.starts_with("downlevel-gdi32-") {
-        "gdi32"
-    } else if rest.starts_with("winsock-") {
-        "ws2_32"
-    } else if rest.starts_with("mm-") {
-        "winmm"
-    } else {
-        "kernel32"
-    })
+    crate::win32_modules::api_set_group(d)
 }
 pub(crate) fn group(dll: &str) -> Option<&'static str> {
     let lower = dll.rsplit(['\\', '/']).next().unwrap_or(dll).to_ascii_lowercase();
@@ -2057,7 +2051,14 @@ pub(crate) fn group(dll: &str) -> Option<&'static str> {
     })
 }
 pub(crate) fn implemented(group: &str, name: &str) -> bool {
-    if group == "msvcrt" && crate::win_crt::unsupported_export(name) { return false; }
+    if (group == "msvcrt" && crate::win_crt::unsupported_export(name))
+        || (group == "wininet" && unsupported_wininet_export(name))
+        || (group == "ws2_32" && unsupported_ws2_export(name))
+        || (group == "user32" && crate::win_user::unsupported_user32_export(name))
+        || (group == "kernel32" && unsupported_kernel32_export(name))
+    {
+        return false;
+    }
     IMPLEMENTED.iter().any(|(g, n)| *g == group && *n == name)
 }
 fn module_handle(dll: &str) -> Option<u64> { let g = group(dll)?; Some(match g { "kernel32" => 0x7FF1_0000_0000, "user32" => 0x7FF2_0000_0000, "gdi32" => 0x7FF3_0000_0000, "ws2_32" => 0x7FF5_0000_0000, "winmm" => 0x7FF6_0000_0000, "xinput" => 0x7FF7_0000_0000, "opengl32" => 0x7FF8_0000_0000, "version" => 0x7FF9_0000_0000, "dxgi" => 0x7FFA_0000_0000, "d3d11" => 0x7FFB_0000_0000, "iphlpapi" => 0x7FFC_0000_0000, "userenv" => 0x7FFD_0000_0000, "psapi" => 0x7FFE_0000_0000, "crypt32" => 0x7FFF_0000_0000, "dbghelp" => 0x7FE0_0000_0000, "secur32" => 0x7FE1_0000_0000, "dnsapi" => 0x7FE2_0000_0000, "dwmapi" => 0x7FE3_0000_0000, "uxtheme" => 0x7FE4_0000_0000, "winhttp" => 0x7FE5_0000_0000, "wininet" => 0x7FE6_0000_0000, "powrprof" => 0x7FE7_0000_0000, "hid" => 0x7FE8_0000_0000, "winspool" => 0x7FE9_0000_0000, "setupapi" => 0x7FEA_0000_0000, "wtsapi32" => 0x7FEB_0000_0000, "msimg32" => 0x7FEC_0000_0000, "avrt" => 0x7FED_0000_0000, "mscoree" => 0x7FEE_0000_0000, "comctl32" => 0x7FEF_0000_0000, "oleaut32" => 0x7FC0_0000_0000, "shell32" => 0x7FC1_0000_0000, "comdlg32" => 0x7FC2_0000_0000, "gdiplus" => 0x7FC3_0000_0000, "imm32" => 0x7FC4_0000_0000, "shlwapi" => 0x7FC5_0000_0000, "cabinet" => 0x7FC6_0000_0000, "d3d9" => 0x7FC7_0000_0000, "d3d12" => 0x7FC8_0000_0000, "msvcrt" => 0x7FF4_0000_0000, _ => return None }) }
@@ -3861,7 +3862,7 @@ fn close_handle_raw(p: &Process, h: u64) -> bool {
     }) {
         return true;
     }
-    let Some(fd) = h2fd(h) else { return h >= u64::MAX - 1; };
+    let Some(fd) = h2fd(h) else { return false; };
     if fd < 3 { return true; }
     close_fd(p,fd)
 }
@@ -4124,6 +4125,9 @@ fn populate_section(p:&Process,sec:&SectionObject,at:u64,offset:u64,raw:u64,len:
         } else { Err(ERROR_INVALID_PARAMETER) };
     }
     if let Some(fobj)=&sec.file {
+        if hkos_kernel::win_vm::file_mapping_writeback_required(sec.protect,prot) {
+            return Err(ERROR_ACCESS_DENIED);
+        }
         if (prot==0x20 && sec.protect!=0x20) || !matches!(prot,1|2|4|8|0x20) {return Err(ERROR_ACCESS_DENIED)}
         let positional=crate::fs::OpenFile{
             node:fobj.node.clone(),pos:crate::sync::SpinLock::new(offset as usize),
@@ -5160,8 +5164,13 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
             }
             Ok(0)
         }
-        "ID3D11Device_CreateTexture2D"
-        | "ID3D11Device_GetCreationFlags" | "ID3D11Device_GetDeviceRemovedReason" | "ID3D11Device_Stub" => Ok(0),
+        "ID3D11Device_CreateTexture2D" => {
+            if a[3] == 0 { return Ok(E_INVALIDARG as u64); }
+            put64(p, a[3], 0)?;
+            Ok(E_NOTIMPL as u64)
+        }
+        "ID3D11Device_GetCreationFlags" | "ID3D11Device_GetDeviceRemovedReason" => Ok(0),
+        "ID3D11Device_Stub" => Ok(E_NOTIMPL as u64),
         "ID3D11DeviceContext_GetDevice" => {
             if a[1] == 0 { return Ok(E_INVALIDARG as u64); }
             let dev = with(p, |s| {
@@ -5392,7 +5401,8 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
             Ok(0)
         }
         // Software draws complete synchronously. Only Present rotates the buffers.
-        "ID3D11DeviceContext_Flush" | "ID3D11DeviceContext_Stub" => Ok(0),
+        "ID3D11DeviceContext_Flush" => Ok(0),
+        "ID3D11DeviceContext_Stub" => Ok(E_NOTIMPL as u64),
         "IDXGISwapChain_Present" => {
             if a[1]>4{return Ok(E_INVALIDARG as u64)}
             let result=with(p,|s|{
@@ -6715,10 +6725,6 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             copy_out(p, a[2], &0u16.to_le_bytes())?;
             Ok(1)
         }
-        "GetThreadContext" | "SetThreadContext" => {
-            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            Ok(1)
-        }
         "LocateXStateFeature" => {
             if a[2] != 0 { put32(p, a[2], 0)?; }
             Ok(0)
@@ -6982,7 +6988,16 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let i = usize::from(name != "VirtualAlloc");
             if i != 0 && a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
             let rights = if i == 0 { a[3] } else { arg(p,f,4)? };
-            match vm_alloc(p, a[i], a[i+1], a[i+2] as u32, rights as u32, true) {
+            let allocation_type = a[i+2] as u32;
+            let (base, size) = if a[i] == 0 {
+                (a[i], a[i+1])
+            } else {
+                match hkos_kernel::win_vm::virtual_alloc_span(a[i], a[i+1], allocation_type) {
+                    Some(span) => span,
+                    None => return fail(p, ERROR_INVALID_PARAMETER, 0),
+                }
+            };
+            match vm_alloc(p, base, size, allocation_type, rights as u32, false) {
                 Ok((at, _)) => Ok(at),
                 Err((err, _)) => fail(p, err, 0),
             }
@@ -7616,40 +7631,28 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "InitializeCriticalSection" | "InitializeCriticalSectionAndSpinCount" | "InitializeCriticalSectionEx" => {
             if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             copy_out(p, a[0], &[0u8; 40])?;
-            with(p, |s| { s.critical_sections.remove(&a[0]); });
+            with(p, |s| { s.critical_sections.initialize(a[0]); });
             Ok(1)
         }
         "EnterCriticalSection" | "TryEnterCriticalSection" => {
             if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let tid = sched::current_tid();
             loop {
-                let acquired = with(p, |s| {
-                    let entry = s.critical_sections.entry(a[0]).or_insert((tid, 0));
-                    if entry.0 != tid { return false; }
-                    if entry.1 == u32::MAX { return false; }
-                    entry.1 += 1;
-                    true
-                });
-                if acquired { return Ok(1); }
-                if name == "TryEnterCriticalSection" { return Ok(0); }
-                sched::sleep_ms(1);
+                let result = with(p, |s| s.critical_sections.try_enter(a[0], tid));
+                match result {
+                    crate::win_critical::EnterResult::Acquired => return Ok(1),
+                    crate::win_critical::EnterResult::Invalid => return fail(p, ERROR_INVALID_PARAMETER, 0),
+                    crate::win_critical::EnterResult::Busy if name == "TryEnterCriticalSection" => return Ok(0),
+                    crate::win_critical::EnterResult::Busy => sched::sleep_ms(1),
+                }
             }
         }
         "LeaveCriticalSection" => {
             let tid = sched::current_tid();
-            let valid = with(p, |s| {
-                match s.critical_sections.get_mut(&a[0]) {
-                    Some((owner, depth)) if *owner == tid && *depth > 0 => {
-                        *depth -= 1;
-                        if *depth == 0 { s.critical_sections.remove(&a[0]); }
-                        true
-                    }
-                    _ => false,
-                }
-            });
+            let valid = with(p, |s| s.critical_sections.leave(a[0], tid));
             if valid { Ok(0) } else { fail(p, ERROR_INVALID_PARAMETER, 0) }
         }
-        "DeleteCriticalSection" => { with(p, |s| { s.critical_sections.remove(&a[0]); }); Ok(0) }
+        "DeleteCriticalSection" => { with(p, |s| { s.critical_sections.delete(a[0]); }); Ok(0) }
         "InitializeSRWLock" => {
             if a[0] == 0 || a[0] & 7 != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             copy_out(p, a[0], &[0u8; 8])?;
@@ -7728,8 +7731,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                     }
                     if writer.is_none() && readers.is_empty() { s.srw.remove(&a[1]); }
                 } else {
-                    if s.critical_sections.get(&a[1]) != Some(&(tid, 1)) { return false; }
-                    s.critical_sections.remove(&a[1]);
+                    if !s.critical_sections.release_for_wait(a[1], tid) { return false; }
                 }
                 s.cv_waiters.insert(key, false); true
             });
@@ -7747,24 +7749,95 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 sched::sleep_ms(1);
             };
             loop {
-                let acquired = with(p, |s| {
+                let result = with(p, |s| {
                     if srw {
                         let (writer, readers) = s.srw.entry(a[1]).or_insert_with(|| (None, BTreeMap::new()));
-                        if writer.is_some() { return false; }
+                        if writer.is_some() { return crate::win_critical::EnterResult::Busy; }
                         if shared { readers.insert(tid, 1); }
-                        else { if !readers.is_empty() { return false; } *writer = Some(tid); }
+                        else { if !readers.is_empty() { return crate::win_critical::EnterResult::Busy; } *writer = Some(tid); }
+                        crate::win_critical::EnterResult::Acquired
                     } else {
-                        if s.critical_sections.contains_key(&a[1]) { return false; }
-                        s.critical_sections.insert(a[1], (tid, 1));
+                        s.critical_sections.try_enter(a[1], tid)
                     }
-                    true
                 });
-                if acquired { break; } sched::sleep_ms(1);
+                match result {
+                    crate::win_critical::EnterResult::Acquired => break,
+                    crate::win_critical::EnterResult::Busy => sched::sleep_ms(1),
+                    crate::win_critical::EnterResult::Invalid => return fail(p, ERROR_INVALID_PARAMETER, 0),
+                }
             }
             if signaled { Ok(1) } else { fail(p, 1460, 0) }
         }
-        "InitOnceBeginInitialize" => { let done = get64(p, a[0])? != 0; put32(p, a[2], if done { 0 } else { 1 })?; Ok(1) }
-        "InitOnceComplete" => { put64(p, a[0], 1)?; Ok(1) }
+        "InitOnceBeginInitialize" => {
+            let address = a[0];
+            let flags = a[1] as u32;
+            let pending_out = a[2];
+            let context_out = a[3];
+            if address == 0 || address & 7 != 0 || pending_out == 0 || flags & !3 != 0 {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let once_word = get64(p, address)?;
+            put64(p, address, once_word)?;
+            let pending_word = get32(p, pending_out)?;
+            put32(p, pending_out, pending_word)?;
+            let asynchronous = flags & 2 != 0;
+            let check_only = flags & 1 != 0;
+            let tid = sched::current_tid();
+            loop {
+                let result = with(p, |s| {
+                    s.init_once
+                        .entry(address)
+                        .or_default()
+                        .begin(tid, asynchronous, check_only)
+                });
+                match result {
+                    crate::win_once::BeginResult::Started => {
+                        put32(p, pending_out, 1)?;
+                        return Ok(1);
+                    }
+                    crate::win_once::BeginResult::Complete(context) => {
+                        put32(p, pending_out, 0)?;
+                        if context_out != 0 { put64(p, context_out, context)?; }
+                        return Ok(1);
+                    }
+                    crate::win_once::BeginResult::NotComplete => {
+                        put32(p, pending_out, 1)?;
+                        return Ok(0);
+                    }
+                    crate::win_once::BeginResult::Pending if check_only => {
+                        put32(p, pending_out, 1)?;
+                        return Ok(0);
+                    }
+                    crate::win_once::BeginResult::Pending => sched::sleep_ms(1),
+                    crate::win_once::BeginResult::ModeMismatch
+                    | crate::win_once::BeginResult::Reentrant => {
+                        return fail(p, ERROR_INVALID_PARAMETER, 0);
+                    }
+                }
+            }
+        }
+        "InitOnceComplete" => {
+            let address = a[0];
+            let flags = a[1] as u32;
+            let context = a[2];
+            let asynchronous = flags & 2 != 0;
+            let failed = flags & 4 != 0;
+            if address == 0 || address & 7 != 0 || flags & !6 != 0
+                || (asynchronous && failed) || (failed && context != 0)
+                || (!failed && context & 3 != 0)
+            {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
+            let once_word = get64(p, address)?;
+            put64(p, address, once_word)?;
+            let tid = sched::current_tid();
+            let valid = with(p, |s| {
+                s.init_once.get_mut(&address).is_some_and(|once| {
+                    once.complete(tid, asynchronous, failed, context)
+                })
+            });
+            if valid { Ok(1) } else { fail(p, ERROR_INVALID_PARAMETER, 0) }
+        }
         "TlsAlloc" => {
             let index = with(p, |s| { if let Some(i) = s.tls.iter().position(|x| x.is_none()) { s.tls[i] = Some(BTreeMap::new()); Some(i as u64) } else if s.tls.len() < 1088 { s.tls.push(Some(BTreeMap::new())); Some(s.tls.len() as u64 - 1) } else { None } });
             match index { Some(i) => Ok(i), None => fail(p, ERROR_NOT_ENOUGH_MEMORY, 0xffff_ffff) }
@@ -7821,9 +7894,23 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             exit(p.clone(),code as i64)
         }
         "RaiseException" => raise_exception(p, f, a),
-        "SetErrorMode" | "GetErrorMode" => Ok(0),
-        "SetThreadErrorMode" => { put32(p, a[1], 0)?; Ok(1) }
-        "Beep" => Ok(1),
+        "SetErrorMode" => {
+            let mode = a[0] as u32 & 0x8007;
+            Ok(with(p, |s| core::mem::replace(&mut s.error_mode, mode)) as u64)
+        }
+        "GetErrorMode" => Ok(with(p, |s| s.error_mode) as u64),
+        "SetThreadErrorMode" => {
+            let mode = a[0] as u32;
+            if mode & !0x8007 != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let tid = sched::current_tid();
+            let old = with(p, |s| s.thread_error_modes.get(&tid).copied().unwrap_or(0));
+            if a[1] != 0 { put32(p, a[1], old)?; }
+            with(p, |s| {
+                if mode == 0 { s.thread_error_modes.remove(&tid); }
+                else { s.thread_error_modes.insert(tid, mode); }
+            });
+            ok_clear(p, 1)
+        }
         "FindFirstChangeNotificationA" | "FindFirstChangeNotificationW" => {
             let filter=a[2] as u32;
             if filter==0 || filter & !0x5f!=0 {return fail(p,ERROR_INVALID_PARAMETER,INVALID_HANDLE)}
@@ -9220,7 +9307,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let insensitive = get32(p, a[2] + 24)? & 0x40 != 0;
             // Allocate an independent handle. Closing the new one must not close the creator's.
             let opened = with(p, |s| {
-                let section = s.sections.values().find(|sec| sec.name.as_ref().is_some_and(|n|
+                let section = s.sections.values().chain(s.section_views.values()).find(|sec| sec.name.as_ref().is_some_and(|n|
                     if insensitive { n.eq_ignore_ascii_case(&name) } else { n == &name }
                 )).cloned().ok_or(0xC000_0034u64)?;
                 let h = s.next_section;
@@ -9994,23 +10081,29 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "AreFileApisANSI" => Ok(with(p,|s|!s.file_apis_oem) as u64),
         "GetLargePageMinimum" => ok_clear(p, 0),
         "FlushInstructionCache" => ok_clear(p, 1),
-        "GlobalMemoryStatusEx" => {
+        "GlobalMemoryStatusEx" | "GlobalMemoryStatus" => {
             if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let total_virtual = 0x7FFF_FFFF_0000;
+            let used_virtual = p.space.lock().vmas.values().fold(0u64, |total, vma| {
+                total.saturating_add(vma.end.saturating_sub(vma.start))
+            });
+            let frames = crate::mm::frame::stats();
+            let (used_swap_slots, swap_capacity) = crate::mm::swap::disk_info();
+            let status = crate::win_memory_status::WindowsMemoryStatus::from_resources(
+                frames.total,
+                frames.free,
+                swap_capacity,
+                used_swap_slots as u64,
+                total_virtual,
+                used_virtual,
+            );
+            if name == "GlobalMemoryStatus" {
+                copy_out(p, a[0], &status.legacy_bytes())?;
+                return ok_clear(p, 1);
+            }
             let sz = get32(p, a[0])?;
             if sz < 64 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let total_phys: u64 = 1024 * 1024 * 1024;
-            let avail_phys: u64 = 512 * 1024 * 1024;
-            let total_virt: u64 = 0x7FFF_FFFF_0000;
-            let mut buf = [0u8; 64];
-            buf[0..4].copy_from_slice(&64u32.to_le_bytes());
-            buf[4..8].copy_from_slice(&50u32.to_le_bytes()); // dwMemoryLoad
-            buf[8..16].copy_from_slice(&total_phys.to_le_bytes());
-            buf[16..24].copy_from_slice(&avail_phys.to_le_bytes());
-            buf[24..32].copy_from_slice(&total_phys.to_le_bytes());
-            buf[32..40].copy_from_slice(&avail_phys.to_le_bytes());
-            buf[40..48].copy_from_slice(&total_virt.to_le_bytes());
-            buf[48..56].copy_from_slice(&total_virt.to_le_bytes());
-            copy_out(p, a[0], &buf)?;
+            copy_out(p, a[0], &status.extended_bytes())?;
             ok_clear(p, 1)
         }
         "SuspendThread" | "ResumeThread" => {
@@ -10255,17 +10348,11 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "FindNextStreamW" => fail(p, 38, 0),
         "DeviceIoControl" => fail(p, 1, 0),
         "GlobalSize" => ok_clear(p, with(p, |s| s.heap_live.get(&a[0]).copied().unwrap_or(0))),
-        "LookupPrivilegeValueW" | "LookupPrivilegeValueA" => {
-            if a[2] != 0 { copy_out(p, a[2], &1u64.to_le_bytes())?; }
-            ok_clear(p, 1)
-        }
-        "AdjustTokenPrivileges" => ok_clear(p, 1),
         "GetFileSecurityW" | "SetFileSecurityW" => fail(p, 50, 0),
         "LsaOpenPolicy" => {
             if a[3] != 0 { put64(p, a[3], 0x5555_0001)?; }
             Ok(0xC000_0022u32 as u64) // STATUS_ACCESS_DENIED (benign non-admin)
         }
-        "LsaAddAccountRights" | "LsaClose" => Ok(0),
         "LookupAccountNameW" | "LookupAccountNameA" => fail(p, 1332, 0),
         "lstrcpynA" => {
             let max = a[2] as u32 as usize;
@@ -10361,19 +10448,8 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "InterlockedPushEntrySList" | "InterlockedPopEntrySList" | "InterlockedFlushSList" => Ok(0),
         "QueryThreadCycleTime" => { if a[1] != 0 { put64(p, a[1], crate::time::uptime_ms() * 1000)?; } Ok(1) }
-        "K32GetProcessMemoryInfo" => {
-            if a[1] != 0 && a[2] >= 40 {
-                let zeros = alloc::vec![0u8; a[2] as usize];
-                copy_out(p, a[1], &zeros)?;
-                put32(p, a[1], a[2] as u32)?;
-            }
-            Ok(1)
-        }
+        "K32GetProcessMemoryInfo" => get_process_memory_info(p, a[0], a[1], a[2] as u32),
         "GetLogicalProcessorInformation" => fail(p, 122, 0), // ERROR_INSUFFICIENT_BUFFER
-        // advapi32
-        "RegisterEventSourceW" => Ok(0x5000_0010),
-        "DeregisterEventSource" | "ReportEventW" | "SetKernelObjectSecurity" | "SetThreadToken" | "RevertToSelf" => Ok(1),
-        "EventRegister" | "EventWriteTransfer" | "EventWrite" => Ok(0),
         // ole32
         "IsEqualGUID" => {
             // Adapted from Wine's IsEqualGUID (dlls/ole32/compobj.c, LGPL-2.1-or-later).
@@ -10386,15 +10462,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "CoUnmarshalInterface" | "CoGetMarshalSizeMax" | "CLSIDFromProgID" | "CoReleaseMarshalData" => Ok(0x8000_4001),
         "CoRegisterInitializeSpy" | "CoMarshalInterface" => Ok(0x8000_4001),
         "CoWaitForMultipleHandles" => Ok(0),
-        // advapi32 Crypt* + kernel32 compat
-        "CryptAcquireContextA" | "CryptAcquireContextW" => { if a[0] != 0 { let _ = p.space.lock().copy_out(a[0], &1u64.to_le_bytes()); } Ok(1) }
-        "CryptGenRandom" => {
-            let n = (a[1] as usize).min(4096);
-            if a[2] != 0 && n > 0 { let mut b = vec![0u8; n]; let _ = crate::random::fill(&mut b); let _ = p.space.lock().copy_out(a[2], &b); }
-            Ok(1)
-        }
-        "CryptReleaseContext" | "SetNamedPipeHandleState" | "GetProcessWorkingSetSize" | "CreateTimerQueueTimer" | "DeleteTimerQueueTimer" => Ok(1),
-        "IsDBCSLeadByteEx" | "OpenThread" | "TerminateThread" | "TransactNamedPipe" | "GlobalMemoryStatus" | "GetThreadTimes" | "EnumSystemLocalesA" | "EnumResourceLanguagesA" => Ok(0),
+        name if unsupported_kernel32_export(name) => Err(i64::MIN),
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
@@ -10833,7 +10901,9 @@ fn ws2_32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Optio
                 _ => return fail(p, 10022, 0),
             };
             if formatted.len() + 1 > size { return fail(p, 10022, 0); }
-            put_str(p, a[2], size as u64, &formatted, false)?;
+            if put_str(p, a[2], size as u64, &formatted, false)?.is_err() {
+                return fail(p, 10022, 0); // WSAEINVAL
+            }
             Ok(a[2])
         }
         "inet_addr" => {
@@ -10841,8 +10911,7 @@ fn ws2_32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Optio
             let s = cstr_a(p, a[0])?;
             Ok(wsa_parse_ipv4(&s).map(|b| u32::from_le_bytes(b) as u64).unwrap_or(0xFFFF_FFFF))
         }
-        "WSACloseEvent" | "WSACreateEvent" => Ok(1),
-        "WSAEnumNetworkEvents" | "WSAEventSelect" | "WSARecv" | "WSARecvFrom" | "WSASendTo" | "WSAWaitForMultipleEvents" | "__WSAFDIsSet" | "gethostname" | "getnameinfo" | "getpeername" | "getsockname" | "shutdown" => Ok(0),
+        name if unsupported_ws2_export(name) => Err(i64::MIN),
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
@@ -11855,6 +11924,18 @@ fn encode_process_memory_counters(cb: u32, faults: u32, working_set: u64) -> Opt
     Some(b)
 }
 
+fn get_process_memory_info(p: &Process, process: u64, out: u64, cb: u32) -> Result<u64, i64> {
+    if process != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
+    if out == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+    let working_set = p.space.lock().resident.saturating_mul(4096);
+    let faults = p.fault_count.load(core::sync::atomic::Ordering::Relaxed) as u32;
+    let Some(buf) = encode_process_memory_counters(cb, faults, working_set) else {
+        return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
+    };
+    copy_out(p, out, &buf)?;
+    ok_clear(p, 1)
+}
+
 fn resolve_module_win_path(p: &Process, hmod: u64) -> Option<String> {
     if hmod == 0 || hmod == with(p, |s| s.image_base) {
         return Some(with(p, |s| s.module_path.clone()));
@@ -11869,16 +11950,7 @@ fn resolve_module_win_path(p: &Process, hmod: u64) -> Option<String> {
 fn psapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     Some((|| -> Result<u64, i64> { match name {
         "GetProcessMemoryInfo" => {
-            if a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
-            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let cb = a[2] as u32;
-            let ws = p.space.lock().resident.saturating_mul(4096);
-            let faults = p.fault_count.load(core::sync::atomic::Ordering::Relaxed) as u32;
-            let Some(buf) = encode_process_memory_counters(cb, faults, ws) else {
-                return fail(p, ERROR_INSUFFICIENT_BUFFER, 0);
-            };
-            copy_out(p, a[1], &buf)?;
-            ok_clear(p, 1)
+            get_process_memory_info(p, a[0], a[1], a[2] as u32)
         }
         "EnumProcesses" => {
             if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
@@ -12571,6 +12643,37 @@ fn winhttp(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opti
 // end exports
 
 // exports:wininet
+fn unsupported_ws2_export(name: &str) -> bool {
+    matches!(name,
+        "WSACloseEvent" | "WSACreateEvent" | "WSAEnumNetworkEvents" | "WSAEventSelect"
+        | "WSARecv" | "WSARecvFrom" | "WSASendTo" | "WSAWaitForMultipleEvents"
+        | "__WSAFDIsSet" | "gethostname" | "getnameinfo" | "getpeername"
+        | "getsockname" | "shutdown"
+    )
+}
+
+fn unsupported_wininet_export(name: &str) -> bool {
+    matches!(name,
+        "HttpAddRequestHeadersW" | "HttpOpenRequestW" | "HttpQueryInfoW" | "HttpSendRequestW"
+        | "InternetConnectW" | "InternetCrackUrlW" | "InternetQueryDataAvailable"
+        | "InternetSetOptionW"
+    )
+}
+
+fn unsupported_kernel32_export(name: &str) -> bool {
+    matches!(name,
+        "AdjustTokenPrivileges" | "CreateTimerQueueTimer" | "DeleteTimerQueueTimer"
+        | "DeregisterEventSource" | "EnumResourceLanguagesA" | "EnumSystemLocalesA"
+        | "EventRegister" | "EventWrite" | "EventWriteTransfer" | "GetProcessWorkingSetSize"
+        | "GetThreadContext" | "GetThreadTimes" | "IsDBCSLeadByteEx"
+        | "LsaAddAccountRights" | "LsaClose" | "LookupPrivilegeValueA" | "LookupPrivilegeValueW"
+        | "OpenThread" | "RegisterEventSourceW" | "RevertToSelf" | "ReportEventW"
+        | "SetKernelObjectSecurity" | "SetNamedPipeHandleState" | "SetThreadContext" | "SetThreadToken" | "Beep"
+        | "TerminateThread" | "TransactNamedPipe"
+        | "CryptAcquireContextA" | "CryptAcquireContextW" | "CryptGenRandom" | "CryptReleaseContext"
+    )
+}
+
 fn wininet(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     const ERROR_INTERNET_UNRECOGNIZED_SCHEME: u32 = 12006;
     const ERROR_INTERNET_CANNOT_CONNECT: u32 = 12029;
@@ -12617,7 +12720,7 @@ fn wininet(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "InternetCloseHandle" => {
             if close_net_handle(p, a[0]) { ok_clear(p, 1) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
         }
-        "HttpAddRequestHeadersW" | "HttpOpenRequestW" | "HttpQueryInfoW" | "HttpSendRequestW" | "InternetConnectW" | "InternetCrackUrlW" | "InternetQueryDataAvailable" | "InternetSetOptionW" => Ok(0),
+        name if unsupported_wininet_export(name) => Err(i64::MIN),
         _ => return Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
 }
@@ -13361,7 +13464,7 @@ fn shell32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opti
             if a[1] == 0 { return Ok(0); }
             let wide = name.ends_with('W');
             let path = shell_folder_path(a[2] as u32);
-            put_str(p, a[1], 260, path, wide)?;
+            if put_str(p, a[1], 260, path, wide)?.is_err() { return Ok(0); }
             Ok(1)
         }
         "SHGetFolderPathA" | "SHGetFolderPathW" => {
@@ -13576,7 +13679,7 @@ fn shlwapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if !s.is_empty() && !s.ends_with('\\') {
                 if char_len + 1 >= 260 { return Ok(0); }
                 s.push('\\');
-                put_str(p, a[0], 260, &s, wide)?;
+                if put_str(p, a[0], 260, &s, wide)?.is_err() { return Ok(0); }
             }
             let new_len = if wide { s.encode_utf16().count() * 2 } else { s.len() } as u64;
             Ok(a[0] + new_len)
@@ -13589,7 +13692,7 @@ fn shlwapi(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let is_root = s == "\\" || (s.len() == 3 && s.as_bytes()[1] == b':' && s.as_bytes()[2] == b'\\');
             if !is_root && s.ends_with('\\') {
                 s.pop();
-                put_str(p, a[0], 260, &s, wide)?;
+                if put_str(p, a[0], 260, &s, wide)?.is_err() { return Ok(0); }
             }
             let new_len = if wide { s.encode_utf16().count() * 2 } else { s.len() } as u64;
             Ok(a[0] + new_len)
@@ -14388,7 +14491,15 @@ mod tests {
         assert_eq!(group("version.dll"), Some("version"));
         assert_eq!(group("dxgi.dll"), Some("dxgi"));
         assert_eq!(group("d3d11.dll"), Some("d3d11"));
+        assert_eq!(group("api-ms-win-core-file-l1-1-0.dll"), Some("kernel32"));
+        assert_eq!(group("ext-ms-win-ntuser-window-l1-1-0.dll"), Some("user32"));
+        assert_eq!(group("api-ms-win-unknown-l1-1-0.dll"), None);
         assert!(implemented("kernel32", "BCryptGenRandom"));
+        assert!(implemented("kernel32", "K32GetProcessMemoryInfo"));
+        assert!(implemented("psapi", "GetProcessMemoryInfo"));
+        assert!(implemented("user32", "MessageBoxA"));
+        assert!(!implemented("user32", "GetLastError"));
+        assert!(!implemented("kernel32", "MessageBoxA"));
         for name in [
             "GetFileVersionInfoSizeA", "GetFileVersionInfoSizeW",
             "GetFileVersionInfoA", "GetFileVersionInfoW",
@@ -14405,6 +14516,36 @@ mod tests {
         for name in ["qsort", "_flushall", "acos", "strtok_s", "_gmtime64_s"] {
             assert!(!implemented("msvcrt", name), "unsupported msvcrt!{name} must not be advertised");
         }
+        for name in ["InternetConnectW", "HttpOpenRequestW", "HttpSendRequestW", "InternetCrackUrlW"] {
+            assert!(!implemented("wininet", name), "unsupported wininet!{name} must not be advertised");
+        }
+        for name in ["WSACreateEvent", "WSARecv", "WSASendTo", "getpeername", "shutdown"] {
+            assert!(!implemented("ws2_32", name), "unsupported ws2_32!{name} must not be advertised");
+        }
+        for name in [
+            "OpenClipboard", "SetClipboardData", "CheckMenuRadioItem", "LoadBitmapW",
+            "GetCursorPos", "SetCursor", "DestroyCursor", "DestroyIcon",
+            "LoadCursorA", "LoadCursorW", "LoadIconA", "LoadIconW",
+            "LoadImageA", "LoadImageW", "GetSysColorBrush", "ShowCursor",
+        ] {
+            assert!(!implemented("user32", name), "unsupported user32!{name} must not be advertised");
+        }
+        for name in [
+            "CryptAcquireContextA", "CryptAcquireContextW", "CryptGenRandom", "CryptReleaseContext",
+            "AdjustTokenPrivileges", "Beep", "CreateTimerQueueTimer", "DeleteTimerQueueTimer",
+            "DeregisterEventSource", "EventRegister", "EventWrite", "EventWriteTransfer",
+            "EnumResourceLanguagesA", "EnumSystemLocalesA", "GetThreadContext",
+            "GetProcessWorkingSetSize", "GetThreadTimes",
+            "IsDBCSLeadByteEx", "LsaAddAccountRights", "LsaClose",
+            "LookupPrivilegeValueA", "LookupPrivilegeValueW", "OpenThread",
+            "RegisterEventSourceW", "RevertToSelf", "ReportEventW", "SetKernelObjectSecurity",
+            "SetNamedPipeHandleState", "SetThreadContext", "SetThreadToken",
+            "TerminateThread", "TransactNamedPipe",
+        ] {
+            assert!(!implemented("kernel32", name), "unsupported kernel32!{name} must not be advertised");
+        }
+        assert!(implemented("kernel32", "GlobalMemoryStatus"));
+        assert!(implemented("kernel32", "GlobalMemoryStatusEx"));
     }
 
     #[test]
