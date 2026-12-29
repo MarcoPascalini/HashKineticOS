@@ -17,7 +17,7 @@
       "module": "kernel/src/pure/fat32w.rs",
       "read": "supported",
       "write": "experimental_exclusive",
-      "format": "not_implemented",
+      "format": "supported",
       "fsck": "read_only_check",
       "status": "supported_rw_gated",
       "notes": "Read-only by default; exclusive offline/legacy write via open_legacy_write, packed 12-bit helpers, fsck_fat."
@@ -27,7 +27,7 @@
       "module": "kernel/src/pure/fat32w.rs",
       "read": "supported",
       "write": "experimental_exclusive",
-      "format": "not_implemented",
+      "format": "supported",
       "fsck": "read_only_check",
       "status": "supported_rw_gated",
       "notes": "Read-only by default; exclusive offline/legacy write via open_legacy_write, 16-bit helpers, fsck_fat."
@@ -37,7 +37,7 @@
       "module": "kernel/src/pure/fat32w.rs",
       "read": "supported",
       "write": "supported",
-      "format": "not_implemented",
+      "format": "supported",
       "fsck": "read_only_check",
       "status": "production_esp_and_rw",
       "notes": "Shared-ESP add_dir, exclusive R/W, VFAT LFN encode/decode, 4 GiB-1 size guard, fsck_fat."

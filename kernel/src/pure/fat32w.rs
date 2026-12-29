@@ -424,6 +424,71 @@ pub fn rename_file(p: &mut dyn Part, v: &Vol, parent: &str, old: &str, new: &str
     Ok(())
 }
 
+/// Rename an empty FAT32 directory without moving or reallocating its cluster.
+pub fn rename_dir(p: &mut dyn Part, v: &Vol, parent: &str, old: &str, new: &str) -> Result<(), FatError> {
+    if v.bits != 32 || !v.clean(p)? { return Err(FatError::Dirty); }
+    let old_nm = short_name(old)?;
+    let new_nm = short_name(new)?;
+    let (dir, pc, _) = v.lookup(p, parent)?;
+    if !dir { return Err(FatError::NotFound); }
+    let pc = if pc == 0 { v.root } else { pc };
+    let (ch, raw) = v.dir_raw(p, pc)?;
+    if v.list(p, pc)?.iter().any(|e| e.0.eq_ignore_ascii_case(new)) { return Err(FatError::Exists); }
+    for (i, e) in raw.chunks_exact(32).enumerate() {
+        if e[0] == 0 { break; }
+        if e[0] == 0xE5 || e[11] == 0x0F || e[..11] != old_nm { continue; }
+        if e[11] & 0x10 == 0 { return Err(FatError::BadName); }
+        let first = ((u16::from_le_bytes([e[20], e[21]]) as u32) << 16) | u16::from_le_bytes([e[26], e[27]]) as u32;
+        if first < 2 { return Err(FatError::Corrupt); }
+        let (dch, draw) = v.dir_raw(p, first)?;
+        let occupied = draw.chunks_exact(32).enumerate().any(|(j, de)| j >= 2 && de[0] != 0 && de[0] != 0xE5);
+        if occupied { return Err(FatError::Exists); }
+        let lba = v.slot_lba(&ch, i)?;
+        let off = i * 32 % 512;
+        let mut sector = rd(p, lba, 1)?;
+        if &sector[off..off + 32] != e { return Err(FatError::Corrupt); }
+        sector[off..off + 11].copy_from_slice(&new_nm);
+        sector[off + 12] &= !0x18;
+        if !p.write(lba, &sector) || !p.flush() { return Err(FatError::Io); }
+        let _ = dch;
+        if rd(p, lba, 1)? != sector { return Err(FatError::Corrupt); }
+        return Ok(());
+    }
+    Err(FatError::NotFound)
+}
+
+/// Delete an empty FAT32 directory. Its cluster chain is released only after
+/// the directory entry has been tombstoned and flushed.
+pub fn delete_dir(p: &mut dyn Part, v: &Vol, parent: &str, name: &str) -> Result<(), FatError> {
+    if v.bits != 32 || !v.clean(p)? { return Err(FatError::Dirty); }
+    let nm = short_name(name)?;
+    let (dir, pc, _) = v.lookup(p, parent)?;
+    if !dir { return Err(FatError::NotFound); }
+    let pc = if pc == 0 { v.root } else { pc };
+    let (ch, raw) = v.dir_raw(p, pc)?;
+    for (i, e) in raw.chunks_exact(32).enumerate() {
+        if e[0] == 0 { break; }
+        if e[0] == 0xE5 || e[11] == 0x0F || e[..11] != nm { continue; }
+        if e[11] & 0x10 == 0 { return Err(FatError::BadName); }
+        let first = ((u16::from_le_bytes([e[20], e[21]]) as u32) << 16) | u16::from_le_bytes([e[26], e[27]]) as u32;
+        if first < 2 { return Err(FatError::Corrupt); }
+        let (_, draw) = v.dir_raw(p, first)?;
+        if draw.chunks_exact(32).enumerate().any(|(j, de)| j >= 2 && de[0] != 0 && de[0] != 0xE5) { return Err(FatError::Exists); }
+        let lba = v.slot_lba(&ch, i)?;
+        let off = i * 32 % 512;
+        let mut sector = rd(p, lba, 1)?;
+        if &sector[off..off + 32] != e { return Err(FatError::Corrupt); }
+        sector[off] = 0xE5;
+        if !p.write(lba, &sector) || !p.flush() { return Err(FatError::Io); }
+        let chain = v.chain(p, first)?;
+        let release: Vec<(u32, u32, u32)> = chain.iter().map(|&c| Ok((c, v.get(p, c)?, 0))).collect::<Result<Vec<_>, FatError>>()?;
+        let sectors = mutation_fat(p, v, &release)?;
+        commit_fat(p, v, &sectors)?;
+        return Ok(());
+    }
+    Err(FatError::NotFound)
+}
+
 /// Replace or delete a short-name file on an exclusively held, checked volume.
 /// Replacement uses fresh clusters; deletion commits the tombstone before freeing.
 /// On any I/O failure stop using the volume and run offline repair before retrying.
@@ -699,6 +764,153 @@ pub fn check_fat_file_size(size: u64) -> Result<u32, FatError> {
     u32::try_from(size).map_err(|_| FatError::TooLarge)
 }
 
+/// Format a blank FAT12/16/32 volume. 512-byte sectors are mandatory and only
+/// wholly blank partitions should be passed to this routine by the caller.
+pub fn format_fat(p: &mut dyn Part, sectors: u64, force_bits: Option<u8>) -> Result<Vol, FatError> {
+    if p.sectors() < sectors || sectors < 32 || (p.sectors() as u64) == 0 {
+        return Err(FatError::Corrupt);
+    }
+    if sectors > u32::MAX as u64 {
+        return Err(FatError::TooLarge);
+    }
+    if let Some(bits) = force_bits {
+        if !matches!(bits, 12 | 16 | 32) {
+            return Err(FatError::Corrupt);
+        }
+    }
+
+    let sectors = sectors as u32;
+    let bits = force_bits.unwrap_or_else(|| {
+        if sectors < 820 { 12 } else if sectors < 65536 { 16 } else { 32 }
+    });
+
+    let mut boot = vec![0u8; 512];
+    boot[0..3].copy_from_slice(&[0xEB, 0x58, 0x90]);
+    boot[3..11].copy_from_slice(b"HKOSFAT ");
+    boot[11..13].copy_from_slice(&512u16.to_le_bytes());
+    boot[13] = 1;
+
+    let (reserved, fats, root_entries, fat_size, root_sectors, root, _fat_mirroring) = if bits == 32 {
+        let reserved = 32u64;
+        let fats = 2u64;
+        let root_entries = 0u64;
+        let mut fat_size = 1u64;
+        let root = 2u32;
+        loop {
+            let clusters = (sectors as u64 - reserved - fats * fat_size) / 1;
+            let needed = (clusters as u64 + 2).div_ceil(128);
+            if needed <= fat_size { break; }
+            fat_size = needed;
+        }
+        let root_sectors = 0;
+        (reserved, fats, root_entries, fat_size, root_sectors, root, true)
+    } else {
+        let reserved = 1u64;
+        let fats = 2u64;
+        let root_entries = if bits == 12 { 224u64 } else { 512u64 };
+        let root_sectors = root_entries * 32 / 512;
+        let mut fat_size = 1u64;
+        loop {
+            let data = sectors as u64 - reserved - fats * fat_size - root_sectors;
+            let clusters = data;
+            let needed = if bits == 12 {
+                (clusters as u64 + 2).checked_mul(3).and_then(|n| n.checked_div(2)).unwrap_or(u64::MAX).div_ceil(512)
+            } else {
+                (clusters as u64 + 2).checked_mul(2).unwrap_or(u64::MAX).div_ceil(512)
+            };
+            if needed <= fat_size { break; }
+            fat_size = needed;
+            if fat_size > sectors as u64 { return Err(FatError::NoSpace); }
+        }
+        (reserved, fats, root_entries, fat_size, root_sectors, 0, true)
+    };
+
+    boot[14..16].copy_from_slice(&(reserved as u16).to_le_bytes());
+    boot[16] = fats as u8;
+    boot[17..19].copy_from_slice(&(root_entries as u16).to_le_bytes());
+    let total16 = if bits == 32 { 0u16 } else { sectors as u16 };
+    boot[19..21].copy_from_slice(&total16.to_le_bytes());
+    boot[21] = 0xF8;
+    if bits == 32 {
+        boot[22..24].copy_from_slice(&0u16.to_le_bytes());
+        boot[24..26].copy_from_slice(&0u16.to_le_bytes());
+    } else {
+        boot[22..24].copy_from_slice(&(fat_size as u16).to_le_bytes());
+        boot[24..26].copy_from_slice(&6u16.to_le_bytes());
+    }
+    boot[26..28].copy_from_slice(&1u16.to_le_bytes());
+    boot[28..32].copy_from_slice(&sectors.to_le_bytes());
+    boot[32..36].copy_from_slice(&sectors.to_le_bytes());
+    if bits == 32 {
+        boot[36..40].copy_from_slice(&(fat_size as u32).to_le_bytes());
+        boot[40..42].copy_from_slice(&0u16.to_le_bytes());
+        boot[42..44].copy_from_slice(&0u16.to_le_bytes());
+        boot[44..48].copy_from_slice(&root.to_le_bytes());
+        boot[48..50].copy_from_slice(&1u16.to_le_bytes());
+        boot[50..52].copy_from_slice(&6u16.to_le_bytes());
+    }
+    boot[64] = 0;
+    boot[66] = 0x29;
+    boot[67..71].copy_from_slice(&0x484B4F53u32.to_le_bytes());
+    boot[71..82].copy_from_slice(&b"NO NAME    "[..]);
+    boot[82..90].copy_from_slice(if bits == 32 { b"FAT32   " } else if bits == 16 { b"FAT16   " } else { b"FAT12   " });
+    boot[510..512].copy_from_slice(&[0x55, 0xAA]);
+    if !p.write(0, &boot) || !p.flush() {
+        return Err(FatError::Io);
+    }
+
+    let mut fat = vec![0u8; fat_size as usize * 512];
+    if bits == 32 {
+        for (i, value) in [0x0FFF_FFF8u32, 0x0FFF_FFFFu32].iter().enumerate() {
+            let o = i * 4;
+            fat[o..o + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        fat[8..12].copy_from_slice(&0x0FFF_FFFFu32.to_le_bytes());
+    } else if bits == 16 {
+        fat[0..2].copy_from_slice(&0xFFF8u16.to_le_bytes());
+        fat[2..4].copy_from_slice(&0xFFFFu16.to_le_bytes());
+    } else {
+        fat12_set(&mut fat, 0, 0xFF8)?;
+        fat12_set(&mut fat, 1, 0xFFF)?;
+    }
+    for fat_no in 0..fats {
+        if !p.write(reserved + fat_no * fat_size, &fat) {
+            return Err(FatError::Io);
+        }
+    }
+    if !p.flush() {
+        return Err(FatError::Io);
+    }
+
+    if bits == 32 {
+        let mut root_dir = vec![0u8; 512];
+        root_dir[..11].copy_from_slice(b".          ");
+        root_dir[11] = 0x10;
+        root_dir[26..28].copy_from_slice(&2u16.to_le_bytes());
+        root_dir[32..43].copy_from_slice(b"..         ");
+        root_dir[43] = 0x10;
+        root_dir[32 + 26..32 + 28].copy_from_slice(&0u16.to_le_bytes());
+        let root_lba = reserved + fats * fat_size;
+        if !p.write(root_lba, &root_dir) {
+            return Err(FatError::Io);
+        }
+    } else {
+        let mut root = vec![0u8; root_sectors as usize * 512];
+        root[..11].copy_from_slice(b".          ");
+        root[11] = 0x10;
+        root[32..43].copy_from_slice(b"..         ");
+        root[43] = 0x10;
+        let root_lba = reserved + fats * fat_size;
+        if !p.write(root_lba, &root) {
+            return Err(FatError::Io);
+        }
+    }
+    if !p.flush() {
+        return Err(FatError::Io);
+    }
+    Vol::open_read(p)
+}
+
 /// Read a packed 12-bit FAT12 entry from an in-memory FAT buffer.
 pub fn fat12_get(fat: &[u8], cluster: u32) -> Result<u16, FatError> {
     let off = (cluster as u64).checked_mul(3).ok_or(FatError::Corrupt)? / 2;
@@ -954,6 +1166,17 @@ mod overwrite_tests {
         b[32..36].copy_from_slice(&(sectors as u32).to_le_bytes()); b[36..40].copy_from_slice(&(fat_size as u32).to_le_bytes()); b[44..48].copy_from_slice(&2u32.to_le_bytes()); b[48..50].copy_from_slice(&0u16.to_le_bytes()); b[510] = 0x55; b[511] = 0xAA;
         for f in 0..fats { let o = ((res + f * fat_size) * 512) as usize; d[o..o + 4].copy_from_slice(&0x0FFF_FFF8u32.to_le_bytes()); d[o + 4..o + 8].copy_from_slice(&0x0C00_0000u32.to_le_bytes()); d[o + 8..o + 12].copy_from_slice(&EOC.to_le_bytes()); }
         Img(d)
+    }
+    #[test]
+    fn formatter_round_trips_fat12_16_and_32() {
+        for (sectors, bits) in [(2880u64, 12u8), (20_000u64, 16u8), (140_000u64, 32u8)] {
+            let mut p = Img(vec![0u8; sectors as usize * 512]);
+            let v = format_fat(&mut p, sectors, Some(bits)).unwrap_or_else(|e| panic!("format FAT{bits}: {e:?}"));
+            assert_eq!(v.bits, bits);
+            assert!(v.clean(&mut p).unwrap());
+            let entries = v.directory_entries(&mut p, "").unwrap();
+            assert!(entries.is_empty());
+        }
     }
     #[test] fn legacy_fat_live_read_and_mutation_refusal() {
         for (total, fat_size, bits) in [(2880usize,9usize,12u8),(10000,40,16)] {

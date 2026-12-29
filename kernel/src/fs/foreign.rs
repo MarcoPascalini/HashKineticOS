@@ -258,8 +258,13 @@ fn run_fat32_mut(path: &str, op: impl FnOnce(&mut WritableFatPart, &hkos_kernel:
     }
     let mut part = WritableFatPart { disk, start, sectors, write_failed: false };
     let res = (|| {
-        let vol = hkos_kernel::fat32w::Vol::open(&mut part).map_err(fat_err)?;
+        let vol = hkos_kernel::fat32w::Vol::open_read(&mut part).map_err(fat_err)?;
         if !vol.clean(&mut part).map_err(fat_err)? { return Err(crate::fs::FsError::ReadOnly); }
+        let vol = if vol.bits == 32 {
+            hkos_kernel::fat32w::Vol::open(&mut part).map_err(fat_err)?
+        } else {
+            hkos_kernel::fat32w::Vol::open_legacy_write(&mut part).map_err(fat_err)?
+        };
         op(&mut part, &vol, &parent, &name).map_err(fat_err)
     })();
     if part.write_failed || matches!(res, Err(crate::fs::FsError::Io | crate::fs::FsError::ReadOnly)) {
@@ -289,7 +294,58 @@ pub fn fat32_write(path: &str, data: &[u8]) -> Option<Result<(), crate::fs::FsEr
 /// Delete an existing short-name file on a validated clean FAT32 volume. Returns None for non-FAT32 paths.
 pub fn fat32_delete(path: &str) -> Option<Result<(), crate::fs::FsError>> {
     let _guard = REFRESH.lock();
-    run_fat32_mut(path, |part, vol, parent, name| hkos_kernel::fat32w::delete_file(part, vol, parent, name))
+    run_fat32_mut(path, |part, vol, parent, name| {
+        let rel = if parent.is_empty() { name.into() } else { alloc::format!("{}/{}", parent, name) };
+        let (is_dir, _, _) = vol.lookup(part, &rel)?;
+        if is_dir {
+            if vol.bits == 32 {
+                hkos_kernel::fat32w::delete_dir(part, vol, parent, name)
+            } else {
+                hkos_kernel::fat32w::remove_legacy_dir(part, vol, parent, name)
+            }
+        } else {
+            hkos_kernel::fat32w::delete_file(part, vol, parent, name)
+        }
+    })
+}
+/// Create a short-name directory on FAT12/16/32 volumes.
+pub fn fat32_mkdir(path: &str) -> Option<Result<(), crate::fs::FsError>> {
+    let _guard = REFRESH.lock();
+    run_fat32_mut(path, |part, vol, parent, name| {
+        if vol.bits == 32 {
+            hkos_kernel::fat32w::add_dir(part, vol, parent, name, &[])
+        } else {
+            hkos_kernel::fat32w::create_legacy_dir(part, vol, parent, name)
+        }
+    })
+}
+/// Rename an existing regular file or legacy directory; FAT32 directories use
+/// their existing same-parent mutation path.
+pub fn fat32_rename(path: &str, new_name: &str) -> Option<Result<(), crate::fs::FsError>> {
+    let _guard = REFRESH.lock();
+    let (base, disk, start, sectors, parent, name) = fat32_target(path)?;
+    if is_quarantined_path(path) { return Some(Err(crate::fs::FsError::ReadOnly)); }
+    if !FOREIGN_FAT32_WRITE_OPT_IN.load(core::sync::atomic::Ordering::Acquire) { return Some(Err(crate::fs::FsError::ReadOnly)); }
+    if crate::drivers::block::is_removed(disk) { quarantine_fat_volume(&base, disk, start, sectors); return Some(Err(crate::fs::FsError::Io)); }
+    let mut part = WritableFatPart { disk, start, sectors, write_failed: false };
+    let res = (|| {
+        let vol = hkos_kernel::fat32w::Vol::open_read(&mut part).map_err(fat_err)?;
+        if !vol.clean(&mut part).map_err(fat_err)? { return Err(crate::fs::FsError::ReadOnly); }
+        let rel = if parent.is_empty() { name.clone() } else { alloc::format!("{}/{}", parent, name) };
+        let (is_dir, _, _) = vol.lookup(&mut part, &rel).map_err(fat_err)?;
+        let vol = if vol.bits == 32 { hkos_kernel::fat32w::Vol::open(&mut part).map_err(fat_err)? } else { hkos_kernel::fat32w::Vol::open_legacy_write(&mut part).map_err(fat_err)? };
+        if is_dir {
+            if vol.bits == 32 {
+                hkos_kernel::fat32w::rename_dir(&mut part, &vol, &parent, &name, new_name).map_err(fat_err)
+            } else {
+                hkos_kernel::fat32w::rename_legacy_dir(&mut part, &vol, &parent, &name, new_name).map_err(fat_err)
+            }
+        } else {
+            hkos_kernel::fat32w::rename_file(&mut part, &vol, &parent, &name, new_name).map_err(fat_err)
+        }
+    })();
+    if part.write_failed || matches!(res, Err(crate::fs::FsError::Io | crate::fs::FsError::ReadOnly)) { quarantine_fat_volume(&base, disk, start, sectors); }
+    Some(res)
 }
 /// None means this path has no live FAT32 backend. Errors never fall back to stale data.
 pub fn preview(path:&str, max:usize)->Option<Result<alloc::vec::Vec<u8>, hkos_kernel::fat32w::FatError>> {
@@ -529,16 +585,16 @@ fn try_mount(id: alloc::string::String, disk: usize, part: usize, first: u64, la
         kind
     };
     let quarantined = QUARANTINED_FAT.lock().iter().any(|(b, d, s, len)| b == &base && *d == disk && *s == first && *len == sectors);
-    let writable_fat32 = FOREIGN_FAT32_WRITE_OPT_IN.load(core::sync::atomic::Ordering::Acquire)
+    let writable_fat = FOREIGN_FAT32_WRITE_OPT_IN.load(core::sync::atomic::Ordering::Acquire)
         && !quarantined
-        && kind == "FAT32"
-        && hkos_kernel::fat32w::Vol::open(&mut src).and_then(|v| v.clean(&mut src)).unwrap_or(false);
-    crate::fs::mkdir_p_system(&base, !writable_fat32);
-    let mut count = 0; import(&base, &tree, &mut count, !writable_fat32);
+        && matches!(kind, "FAT12" | "FAT16" | "FAT32")
+        && hkos_kernel::fat32w::Vol::open_read(&mut src).and_then(|v| v.clean(&mut src)).unwrap_or(false);
+    crate::fs::mkdir_p_system(&base, !writable_fat);
+    let mut count = 0; import(&base, &tree, &mut count, !writable_fat);
     if matches!(kind, "FAT12" | "FAT16" | "FAT32") && hkos_kernel::fat32w::Vol::open_read(&mut src).is_ok() { LIVE_FAT.lock().push((base.clone(),disk,first,sectors)); }
-    if writable_fat32 { WRITABLE_FAT.lock().push((base.clone(),disk,first,sectors)); }
-    register_mode(id, disk, part, kind, sectors, Some(base.clone()), writable_fat32);
-    crate::kprintln!("HKOS_FOREIGN_MOUNTED disk={} partition={} fs={} path={} entries={} mode={}", disk, part, kind, base, count, if writable_fat32 { "read-write" } else { "read-only" });
+    if writable_fat { WRITABLE_FAT.lock().push((base.clone(),disk,first,sectors)); }
+    register_mode(id, disk, part, kind, sectors, Some(base.clone()), writable_fat);
+    crate::kprintln!("HKOS_FOREIGN_MOUNTED disk={} partition={} fs={} path={} entries={} mode={}", disk, part, kind, base, count, if writable_fat { "read-write" } else { "read-only" });
 }
 pub fn log_drives() { for d in drives() { crate::kprintln!("HKOS_DRIVE letter={} fs={} path={} id={}", d.letter.unwrap_or('-'), d.vol.fs, d.vol.path.as_deref().unwrap_or("none"), if d.vol.id.is_empty() { "none" } else { &d.vol.id }); } }
 

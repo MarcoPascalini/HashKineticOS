@@ -568,6 +568,10 @@ pub fn mkdir_as(path: &str, uid: u32, gid: u32) -> Result<(), FsError> {
 pub fn mkdir_as_mode(path: &str, uid: u32, gid: u32, mode: u16) -> Result<(), FsError> {
     writable_parent(path, uid, gid)?;
     let node = new_dir_as(uid, gid); *node.mode.lock() = mode & 0o777;
+    let canonical = alloc::format!("/{}", components(path)?.join("/"));
+    if canonical.starts_with("/mnt/") {
+        if let Some(res) = foreign::fat32_mkdir(&canonical) { res?; }
+    }
     insert(path, node, false)?;
     notify_watch(hkos_kernel::fs_watch::WatchEventKind::Mkdir, path, true);
     Ok(())
@@ -580,6 +584,15 @@ pub fn remove_as(path: &str, uid: u32, gid: u32) -> Result<(), FsError> {
 pub fn rename_file_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: bool) -> Result<(), FsError> {
     writable_parent(src, uid, gid)?;
     writable_parent(dst, uid, gid)?;
+    let canonical_src = alloc::format!("/{}", components(src)?.join("/"));
+    let canonical_dst = alloc::format!("/{}", components(dst)?.join("/"));
+    if canonical_src.starts_with("/mnt/") {
+        let src_parent = canonical_src.rsplit_once('/').map(|(p,_)| p).unwrap_or("");
+        let dst_parent = canonical_dst.rsplit_once('/').map(|(p,_)| p).unwrap_or("");
+        if src_parent == dst_parent {
+            if let Some(res) = foreign::fat32_rename(&canonical_src, canonical_dst.rsplit('/').next().unwrap_or("")) { res?; }
+        }
+    }
     let (sp, sn) = parent_of(src)?;
     let (dp, dn) = parent_of(dst)?;
     let (Kind::Dir(sc), Kind::Dir(dc)) = (&sp.kind, &dp.kind) else { return Err(FsError::NotDir); };
