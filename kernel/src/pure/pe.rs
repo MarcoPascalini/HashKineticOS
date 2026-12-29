@@ -222,14 +222,21 @@ fn parse_kind(b: &[u8], library: bool, bitness: PeBitness) -> Result<Image, PeEr
 
 /// Lay the image out as it appears in memory (headers + sections, zero-filled), size_of_image bytes.
 pub fn layout(b: &[u8], img: &Image) -> Vec<u8> {
-    let mut m = alloc::vec![0u8; img.size_of_image as usize];
+    try_layout(b, img).expect("PE image allocation")
+}
+
+/// Materialize a parsed image without aborting on a failed heap reservation.
+pub fn try_layout(b: &[u8], img: &Image) -> Result<Vec<u8>, alloc::collections::TryReserveError> {
+    let mut m = Vec::new();
+    m.try_reserve_exact(img.size_of_image as usize)?;
+    m.resize(img.size_of_image as usize, 0);
     let h = (img.size_of_headers as usize).min(b.len()); m[..h].copy_from_slice(&b[..h]);
     for s in &img.sections {
         let n = s.raw_size.min(s.vsize.max(s.raw_size)) as usize; if n == 0 { continue; }
         let n = n.min(m.len() - s.rva as usize);
         m[s.rva as usize..s.rva as usize + n].copy_from_slice(&b[s.raw_off as usize..s.raw_off as usize + n]);
     }
-    m
+    Ok(m)
 }
 /// Apply DIR64 relocations for a load at `base`.
 pub fn relocate(mem: &mut [u8], img: &Image, base: u64) {

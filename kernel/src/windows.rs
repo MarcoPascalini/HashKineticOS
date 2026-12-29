@@ -788,7 +788,7 @@ fn spawn_primary(path:&str,image:&[u8],args:&[u8],ppid:sched::Pid,cwd:Option<&st
     };
     let img = match parsed { Ok(i) => i, Err(e) => { crate::kprintln!("HKOS_WIN_EXEC_REFUSED path={} {:?}", path, e); return Err(ENOEXEC); } };
     if let Some(dir) = clr_dir {
-        let mem = pe::layout(image, &img);
+        let mem = pe::try_layout(image, &img).map_err(|_| ENOMEM)?;
         let Some(clr) = pe::parse_clr(&mem, dir) else {
             crate::kprintln!("HKOS_WIN_CLR_INVALID path={}", path);
             return Err(ENOEXEC);
@@ -953,7 +953,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
     // Preferred base when it is a free user address, otherwise anywhere (needs relocations).
     let base = if crate::mm::is_user_range(img.image_base, size) && img.image_base + size < vmm::MMAP_BASE { img.image_base }
         else if !img.relocs.is_empty() { space.find_free(size).ok_or(ENOMEM)? } else { return Err(ENOEXEC) };
-    let mut mem = pe::layout(image, img);
+    let mut mem = pe::try_layout(image, img).map_err(|_| ENOMEM)?;
     let is_pe32_clr = pe::detect_bitness(image) == Ok(pe::PeBitness::Pe32) && is_clr(image);
     if !is_pe32_clr {
         pe::relocate(&mut mem, img, base);
@@ -2358,11 +2358,8 @@ fn map_dll_tls(space:&mut AddressSpace,teb:u64,index:u32,data:&[u8])->Result<(u6
 fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool) -> Result<u64,i64> {
     let path=String::from(path);
     if let Some(base)=with(p,|s| s.libraries.iter().find(|l| l.path==path).map(|l| l.base)) { return Ok(base); }
-    if with(p,|s| s.libraries.len())>=16 { return Err(ENOMEM); }
     crate::fs::access(&path,p.uid,p.gid,4).map_err(|_| -13i64)?;
-    let node=crate::fs::lookup(&path).map_err(|_| -2i64)?;
-    if node.size()>16*1024*1024 { return Err(ENOMEM); }
-    let bytes=crate::fs::read_all(&path).map_err(|_| -2i64)?;
+    let bytes=crate::fs::read_all(&path).map_err(|e| e.errno())?;
     let managed = pe::directory(&bytes,14).filter(|dir| *dir != (0,0));
     let pe32 = matches!(pe::detect_bitness(&bytes),Ok(pe::PeBitness::Pe32));
     let img = match (managed.is_some(),pe32) {
@@ -2370,8 +2367,8 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
         (true,false) => pe::parse_library(&bytes).or_else(|_|pe::parse(&bytes)),
         (false,_) => pe::parse_library(&bytes),
     }.map_err(|_| ENOEXEC)?;
-    if img.size_of_image>16*1024*1024 || (!startup && img.entry_rva!=0) { return Err(ENOEXEC); }
-    let mut mem=pe::layout(&bytes,&img);
+    if !startup && img.entry_rva!=0 { return Err(ENOEXEC); }
+    let mut mem=pe::try_layout(&bytes,&img).map_err(|_| ENOMEM)?;
     // CoreCLR loads ReadyToRun assemblies as PE images and owns managed
     // startup. Do not treat a mixed-mode entry point as native DllMain.
     if let Some((rva,size)) = managed {
@@ -2485,7 +2482,6 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
         }
     }
     }
-    if with(p,|s| s.libraries.len())>=16 { return Err(ENOMEM); }
     let size=img.size_of_image as u64;
     let mut sp=p.space.lock();
     let base=if img.relocs.is_empty() { img.image_base } else { sp.find_free(size).ok_or(ENOMEM)? };
@@ -6501,7 +6497,14 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 let leaf = if name_arg.contains('.') { name_arg } else { format!("{}.dll", name_arg) };
                 format!("{}/{}", parent, leaf)
             };
-            match load_library(p, f, &path, as_datafile) {
+            let loaded = load_library(p, f, &path, as_datafile);
+            crate::kprintln!("HKOS_LOADER_TRACE {:?} {:?}",path,loaded);
+            if let Err(e) = loaded {
+                if cfg!(debug_assertions) {
+                    crate::kprintln!("HKOS_WIN_LOAD_ERROR pid={} path={:?} err={}",p.pid,path,e);
+                }
+            }
+            match loaded {
                 Err(-16) => fail(p, 170, 0),
                 Ok(h) => ok_clear(p, h), Err(-2) => fail(p, ERROR_MOD_NOT_FOUND, 0),
                 Err(ENOMEM) => fail(p, ERROR_NOT_ENOUGH_MEMORY, 0), Err(_) => fail(p, 193, 0),
