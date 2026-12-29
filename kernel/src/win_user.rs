@@ -9,7 +9,7 @@ use crate::arch::idt::TrapFrame;
 use crate::process::Process;
 use crate::sync::SpinLock;
 use crate::syscall::{copy_in, copy_out};
-use crate::windows::{self as w, arg, cstr, fail, get32, put32, with, Cont, Finish, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER};
+use crate::windows::{self as w, arg, cstr, fail, get32, put32, with, Cont, Finish, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED};
 use crate::ui::{fb::Canvas, text::{self as tx, Face}};
 use alloc::{collections::{BTreeMap, VecDeque}, format, string::String, sync::Arc, vec, vec::Vec};
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -173,18 +173,21 @@ fn font_px(s: &w::State, hdc: u64) -> i32 {
     let f = s.gui.dcs.get(&hdc).map(|d| d.font).unwrap_or(0);
     match s.gui.object(f) { Some(Obj::Font { height }) if height != 0 => (height.unsigned_abs() as i32 * if height < 0 { 1 } else { 4 } / if height < 0 { 1 } else { 5 }).clamp(7, 96), _ => 13 }
 }
+fn has_gdi_target(s: &w::State, hdc: u64) -> bool {
+    s.gui.dcs.get(&hdc).is_some_and(|dc| s.gui.wins.contains_key(&dc.hwnd) || s.gui.bitmaps.contains_key(&dc.hwnd))
+}
 fn measure(text: &str, size: i32) -> (i32, i32) { (tx::measure(text, Face::Regular, size), tx::line_h(Face::Regular, size)) }
-/// Draws text into the window behind `hdc` (top-left at x,y); returns the text extent.
-fn text_out(s: &mut w::State, hdc: u64, x: i32, y: i32, text: &str) -> (i32, i32) {
+/// Draws text into the window or bitmap behind `hdc` (top-left at x,y).
+fn text_out(s: &mut w::State, hdc: u64, x: i32, y: i32, text: &str) -> Option<(i32, i32)> {
+    let dc = s.gui.dcs.get(&hdc)?.clone();
     let size = font_px(s, hdc); let ext = measure(text, size);
-    let Some(dc) = s.gui.dcs.get(&hdc).cloned() else { return ext };
-    let Some(win) = s.gui.wins.get_mut(&dc.hwnd) else { return ext };
+    let win = s.gui.wins.get_mut(&dc.hwnd).or_else(|| s.gui.bitmaps.get_mut(&dc.hwnd))?;
     let mut c = Canvas::new(0, 0); c.buf = core::mem::take(&mut win.surface); c.w = win.w as usize; c.h = win.h as usize; c.reset_clip();
     if dc.opaque { c.fill(x, y, ext.0, ext.1, dc.bk); }
     tx::draw(&mut c, x, y, text, Face::Regular, size, dc.text);
     win.surface = core::mem::take(&mut c.buf); win.generation += 1;
     s.gui.record_damage(dc.hwnd, (x, y, ext.0, ext.1));
-    ext
+    Some(ext)
 }
 fn read_rect(p: &Process, ptr: u64) -> Result<(i32, i32, i32, i32), i64> { let b = copy_in(p, ptr, 16)?; let v = |i: usize| i32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap()); Ok((v(0), v(1), v(2), v(3))) }
 fn write_rect(p: &Process, ptr: u64, r: (i32, i32, i32, i32)) -> Result<(), i64> { let mut b = [0u8; 16]; for (i, v) in [r.0, r.1, r.2, r.3].iter().enumerate() { b[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes()); } copy_out(p, ptr, &b) }
@@ -823,6 +826,9 @@ pub(crate) fn unsupported_user32_export(name: &str) -> bool {
         | "LoadImageA" | "LoadImageW" | "GetSysColorBrush" | "ShowCursor"
     )
 }
+pub(crate) fn unsupported_gdi_export(name: &str) -> bool {
+    matches!(name, "SetTextAlign" | "SetMapMode" | "SetStretchBltMode" | "SetROP2")
+}
 // exports:user32
 pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     let wide = name.ends_with('W');
@@ -1086,12 +1092,14 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "FillRect" => { let r = read_rect(p, a[1])?; let ok = with(p, |s| s.gui.fill_rect(a[0], r, a[2])); Ok(ok as u64) }
         "FrameRect" => { let r = read_rect(p, a[1])?; let ok = with(p, |s| { let b = a[2]; s.gui.fill_rect(a[0], (r.0, r.1, r.2, r.1 + 1), b) && s.gui.fill_rect(a[0], (r.0, r.3 - 1, r.2, r.3), b) && s.gui.fill_rect(a[0], (r.0, r.1, r.0 + 1, r.3), b) && s.gui.fill_rect(a[0], (r.2 - 1, r.1, r.2, r.3), b) }); Ok(ok as u64) }
         "DrawTextA" | "DrawTextW" => { // (hdc, text, len, rect, format)
+            if !with(p, |s| has_gdi_target(s, a[0])) { return fail(p, ERROR_INVALID_HANDLE, 0); }
             let t = str_arg(p, a[1], a[2] as u32 as i32 as i64, wide)?; let r = read_rect(p, a[3])?; let fl = arg(p, f, 4)? as u32;
             let (tw, th) = with(p, |s| { let size = font_px(s, a[0]); measure(&t, size) });
             if fl & 0x400 != 0 { write_rect(p, a[3], (r.0, r.1, r.0 + tw, r.1 + th))?; return Ok(th as u64); }
             let x = if fl & 1 != 0 { r.0 + (r.2 - r.0 - tw) / 2 } else if fl & 2 != 0 { r.2 - tw } else { r.0 };
             let y = if fl & 0x24 == 0x24 { r.1 + (r.3 - r.1 - th) / 2 } else if fl & 0x28 == 0x28 { r.3 - th } else { r.1 };
-            with(p, |s| text_out(s, a[0], x, y, &t)); Ok(th as u64)
+            if with(p, |s| text_out(s, a[0], x, y, &t)).is_none() { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            Ok(th as u64)
         }
         "MessageBoxA" | "MessageBoxW" | "MessageBoxExA" | "MessageBoxExW" => { let t = if a[1] == 0 { String::new() } else { cstr(p, a[1], wide)? }; let c = if a[2] == 0 { String::from("Error") } else { cstr(p, a[2], wide)? }; message_box(p, &t, &c, a[3] as u32) }
         "GetSystemMetrics" => { let (sw, sh) = crate::ui::fb::size().unwrap_or((1024, 768)); Ok(match a[0] { 0 | 16 => sw as u64, 1 => sh as u64, 17 => (sh as u64).saturating_sub(48), 4 => 34, 5 | 6 | 32 | 33 => 1, 11 | 12 => 32, 49 | 50 => 16, _ => 0 }) }
@@ -1386,10 +1394,21 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
             match old { Some(o) => Ok(g::colorref(o) as u64), None => Ok(0xFFFF_FFFF) } }
         "GetTextColor" | "GetBkColor" => Ok(with(p, |s| s.gui.dcs.get(&a[0]).map(|d| g::colorref(if name == "GetTextColor" { d.text } else { d.bk }))).unwrap_or(0xFFFF_FFFF) as u64),
         "SetBkMode" => Ok(with(p, |s| s.gui.dcs.get_mut(&a[0]).map(|d| { let old = if d.opaque { 2 } else { 1 }; d.opaque = a[1] as u32 == 2; old })).unwrap_or(0)),
-        "SetTextAlign" | "SetMapMode" | "SetStretchBltMode" | "SetROP2" | "GdiFlush" => Ok(if name == "GdiFlush" { 1 } else { 0 }),
-        "TextOutA" | "TextOutW" => { let t = str_arg(p, arg(p, f, 3)?, arg(p, f, 4)? as u32 as i32 as i64, wide)?; with(p, |s| text_out(s, a[0], a[1] as u32 as i32, a[2] as u32 as i32, &t)); Ok(1) }
-        "ExtTextOutA" | "ExtTextOutW" => { let t = str_arg(p, arg(p, f, 5)?, arg(p, f, 6)? as u32 as i32 as i64, wide)?; with(p, |s| text_out(s, a[0], a[1] as u32 as i32, a[2] as u32 as i32, &t)); Ok(1) }
+        "GdiFlush" => Ok(1),
+        name if unsupported_gdi_export(name) => Err(i64::MIN),
+        "TextOutA" | "TextOutW" => {
+            let t = str_arg(p, arg(p, f, 3)?, arg(p, f, 4)? as u32 as i32 as i64, wide)?;
+            if with(p, |s| text_out(s, a[0], a[1] as u32 as i32, a[2] as u32 as i32, &t)).is_some() { Ok(1) }
+            else { fail(p, ERROR_INVALID_HANDLE, 0) }
+        }
+        "ExtTextOutA" | "ExtTextOutW" => {
+            if a[3] != 0 || arg(p, f, 7)? != 0 { return fail(p, ERROR_NOT_SUPPORTED, 0); }
+            let t = str_arg(p, arg(p, f, 5)?, arg(p, f, 6)? as u32 as i32 as i64, wide)?;
+            if with(p, |s| text_out(s, a[0], a[1] as u32 as i32, a[2] as u32 as i32, &t)).is_some() { Ok(1) }
+            else { fail(p, ERROR_INVALID_HANDLE, 0) }
+        }
         "GetTextExtentPoint32A" | "GetTextExtentPoint32W" | "GetTextExtentPointA" | "GetTextExtentPointW" => {
+            if !with(p, |s| has_gdi_target(s, a[0])) { return fail(p, ERROR_INVALID_HANDLE, 0); }
             let t = str_arg(p, a[1], a[2] as u32 as i32 as i64, wide)?; let (tw, th) = with(p, |s| { let size = font_px(s, a[0]); measure(&t, size) });
             put32(p, a[3], tw as u32)?; put32(p, a[3] + 4, th as u32)?; Ok(1) }
         "EnumFontFamiliesExW" => {
@@ -1441,15 +1460,36 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
             cont.last=1;
             w::run(p,f,cont)
         }
-        "GetTextMetricsA" | "GetTextMetricsW" => { let h = with(p, |s| { let size = font_px(s, a[0]); measure("M", size) }); let mut b = vec![0u8; if wide { 60 } else { 56 }];
+        "GetTextMetricsA" | "GetTextMetricsW" => {
+            if !with(p, |s| has_gdi_target(s, a[0])) { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            let h = with(p, |s| { let size = font_px(s, a[0]); measure("M", size) }); let mut b = vec![0u8; if wide { 60 } else { 56 }];
             b[0..4].copy_from_slice(&(h.1 as u32).to_le_bytes()); b[4..8].copy_from_slice(&((h.1 * 4 / 5) as u32).to_le_bytes()); b[8..12].copy_from_slice(&((h.1 / 5) as u32).to_le_bytes()); b[20..24].copy_from_slice(&((h.0 * 3 / 4) as u32).to_le_bytes()); b[24..28].copy_from_slice(&(h.0 as u32).to_le_bytes());
             copy_out(p, a[1], &b)?; Ok(1) }
         "Rectangle" => { let r = (a[1] as u32 as i32, a[2] as u32 as i32, a[3] as u32 as i32, arg(p, f, 4)? as u32 as i32); Ok(with(p, |s| s.gui.rectangle(a[0], r)) as u64) }
-        "MoveToEx" => { let old = with(p, |s| s.gui.move_to(a[0], a[1] as u32 as i32, a[2] as u32 as i32)); if let Some((x, y)) = old { put32(p, a[3], x as u32)?; put32(p, a[3] + 4, y as u32).ok(); Ok(1) } else { Ok(0) } }
+        "MoveToEx" => {
+            let old = with(p, |s| s.gui.move_to(a[0], a[1] as u32 as i32, a[2] as u32 as i32));
+            if let Some((x, y)) = old {
+                if a[3] != 0 {
+                    let mut point = [0u8; 8];
+                    point[..4].copy_from_slice(&(x as u32).to_le_bytes());
+                    point[4..].copy_from_slice(&(y as u32).to_le_bytes());
+                    copy_out(p, a[3], &point)?;
+                }
+                Ok(1)
+            } else { Ok(0) }
+        }
         "LineTo" => Ok(with(p, |s| s.gui.line_to(a[0], a[1] as u32 as i32, a[2] as u32 as i32)) as u64),
-        "SetPixel" | "SetPixelV" => { let c = g::colorref(a[3] as u32); with(p, |s| s.gui.set_pixel(a[0], a[1] as u32 as i32, a[2] as u32 as i32, c)); Ok(if name == "SetPixel" { a[3] & 0xFF_FFFF } else { 1 }) }
+        "SetPixel" | "SetPixelV" => {
+            let c = g::colorref(a[3] as u32);
+            let ok = with(p, |s| s.gui.set_pixel(a[0], a[1] as u32 as i32, a[2] as u32 as i32, c));
+            if ok { Ok(if name == "SetPixel" { a[3] & 0xFF_FFFF } else { 1 }) }
+            else { Ok(if name == "SetPixel" { 0xFFFF_FFFF } else { 0 }) }
+        }
         "GetPixel" => Ok(with(p, |s| s.gui.get_pixel(a[0], a[1] as u32 as i32, a[2] as u32 as i32)).map(|c| g::colorref(c) as u64).unwrap_or(0xFFFF_FFFF)),
-        "GetDeviceCaps" => { let (sw, sh) = crate::ui::fb::size().unwrap_or((1024, 768)); Ok(match a[1] { 8 => sw as u64, 10 => sh as u64, 12 => 32, 88 | 90 => 96, _ => 0 }) }
+        "GetDeviceCaps" => {
+            if !with(p, |s| has_gdi_target(s, a[0])) { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            let (sw, sh) = crate::ui::fb::size().unwrap_or((1024, 768)); Ok(match a[1] { 8 => sw as u64, 10 => sh as u64, 12 => 32, 88 | 90 => 96, _ => 0 })
+        }
         "CreateDIBSection" => {
             if a[1] == 0 { return Ok(0); }
             let bw = (get32(p, a[1] + 4)? as i32).abs().clamp(1, 4096);

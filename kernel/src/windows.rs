@@ -2056,6 +2056,7 @@ pub(crate) fn implemented(group: &str, name: &str) -> bool {
         || (group == "wininet" && unsupported_wininet_export(name))
         || (group == "ws2_32" && unsupported_ws2_export(name))
         || (group == "user32" && crate::win_user::unsupported_user32_export(name))
+        || (group == "gdi32" && crate::win_user::unsupported_gdi_export(name))
         || (group == "kernel32" && unsupported_kernel32_export(name))
     {
         return false;
@@ -8225,7 +8226,16 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 s.reg_handles.insert(h, full);
                 Some(h)
             });
-            match res { Some(h) => { put64(p, out, h)?; Ok(0) } None => Ok(ERROR_FILE_NOT_FOUND as u64) }
+            match res {
+                Some(h) => {
+                    if let Err(e) = put64(p, out, h) {
+                        with(p, |s| { s.reg_handles.remove(&h); });
+                        return Err(e);
+                    }
+                    Ok(0)
+                }
+                None => Ok(ERROR_FILE_NOT_FOUND as u64),
+            }
         }
         "RegCreateKeyExW" | "RegCreateKeyExA" => {
             let _registry = match reg_begin(p) { Ok(g)=>g, Err(e)=>return Ok(e as u64) };
@@ -8258,7 +8268,17 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                             return Ok(e as u64);
                         }
                     }
-                    put64(p, out, h)?; put32(p, disp, d)?; Ok(0)
+                    if let Err(e) = put64(p, out, h) {
+                        with(p, |s| { s.reg_handles.remove(&h); });
+                        return Err(e);
+                    }
+                    if disp != 0 {
+                        if let Err(e) = put32(p, disp, d) {
+                            with(p, |s| { s.reg_handles.remove(&h); });
+                            return Err(e);
+                        }
+                    }
+                    Ok(0)
                 }
                 None => Ok(ERROR_INVALID_HANDLE as u64),
             }
@@ -8407,6 +8427,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let _registry = match reg_begin(p) { Ok(g)=>g, Err(e)=>return Ok(e as u64) };
             let kpath = with(p, |s| reg_base_path(s, a[0]));
             if kpath.is_none() { return Ok(ERROR_INVALID_HANDLE as u64); }
+            if let Err(e) = reg_save_hive(p) { return Ok(e as u64); }
             if crate::fs::persist::mounted() && crate::fs::persist::sync().is_err() { return Ok(1016); }
             Ok(0)
         }
@@ -14537,6 +14558,10 @@ mod tests {
         ] {
             assert!(!implemented("user32", name), "unsupported user32!{name} must not be advertised");
         }
+        for name in ["SetTextAlign", "SetMapMode", "SetStretchBltMode", "SetROP2"] {
+            assert!(!implemented("gdi32", name), "unsupported gdi32!{name} must not be advertised");
+        }
+        assert!(implemented("gdi32", "GdiFlush"));
         for name in [
             "CryptAcquireContextA", "CryptAcquireContextW", "CryptGenRandom", "CryptReleaseContext",
             "AdjustTokenPrivileges", "Beep", "CreateTimerQueueTimer", "DeleteTimerQueueTimer",

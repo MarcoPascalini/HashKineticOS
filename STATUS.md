@@ -1,8 +1,10 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-## Compatibility audit — 2026-12-28
+## Compatibility audit — 2026-12-29
 
+- Win64 registry open/create now release allocated key handles when required output writes fail; `RegCreateKeyEx` also accepts its optional disposition pointer as null.
+- Win64 `RegFlushKey` now serializes and publishes the hive before syncing the mounted persistent filesystem, and reports serialization/write failures instead of claiming an unperformed flush succeeded.
 - Fresh host baseline: kernel library **919 passed, 0 failed, 2 ignored** after the compatibility changes.
 - Kernel regressions: **20 passed, 0 failed** after repairing the kernel-regression scheduler mock's `spawn_user_with_gs` signature to match the real scheduler API.
 - Targeted compatibility profile tests: **10 passed, 0 failed**.
@@ -19,6 +21,10 @@
 - MSVC `_wcserror_s` now formats the requested error number, reports invalid arguments and insufficient capacity with errno results, and no longer discards output-buffer failures; its messages share the existing `strerror` mapping. The freestanding kernel check passes; guest CRT behavior was not run.
 - Win64 volume-information and Shlwapi path mutators now check output-buffer capacity and propagate copy faults instead of returning success after a failed string write; a source scan found no remaining discarded `put_str` results in Windows/CRT dispatch files. The freestanding kernel check passes; guest API behavior was not run.
 - Win64 and PE32 `EndPaint` now require a matching active `BeginPaint` HDC; `ReleaseDC` validates and releases acquired window-DC references rather than always succeeding. Failed `BeginPaint` output writes roll back the active paint state. The focused GUI lifetime test passes **1/1**, and the freestanding kernel check passes; guest GUI behavior was not run.
+- Win64 GDI text output no longer reports success for invalid or unrenderable HDCs; text measurement, metrics, `DrawText` (including `DT_CALCRECT`), and `GetDeviceCaps` validate the target, and `ExtTextOut` rejects unsupported options/spacing. Text drawing supports window- and bitmap-backed DCs. The freestanding kernel check passes; guest GDI behavior was not run.
+- Win64 GDI `SetPixel` and `SetPixelV` now fail for invalid DCs and coordinates outside the backing surface rather than reporting success; the GDI model test covers success, invalid handles, and out-of-bounds coordinates.
+- Win64 GDI `MoveToEx` now accepts its optional null previous-position pointer and propagates failures when writing a supplied output point instead of discarding the second coordinate write.
+- GDI mode setters that had no state or rendering effect (`SetTextAlign`, `SetMapMode`, `SetStretchBltMode`, and `SetROP2`) no longer return ambiguous zero values or appear implemented through `GetProcAddress`; `GdiFlush` remains available because rendering is synchronous.
 - MSVC CRT file and locale locks now have recursive ownership, wait for competing threads, reject unowned unlocks, and release abandoned ownership at thread exit; `fclose` serializes with active stream locks. The focused lock-manager test passes **1/1** and the freestanding kernel check passes; guest CRT contention was not run.
 - Additional false-success cleanup: incomplete WinINet request, Winsock event/async/name-query/shutdown, and User32 clipboard/menu/resource APIs now use the explicit unsupported path and are excluded from capability reporting. String-output call sites now check the nested capacity result instead of discarding it.
 - A further Windows dispatch scan found fourteen kernel32 placeholders reporting false success for unimplemented operations: ten named APIs (including `GlobalMemoryStatus`) plus four CryptoAPI shims (`CryptAcquireContextA/W`, `CryptGenRandom`, `CryptReleaseContext`). The remaining unsupported entries use the explicit unsupported path and are excluded from capability reporting; `GlobalMemoryStatus` has since been implemented from real memory statistics. `K32GetProcessMemoryInfo` now shares the validated PSAPI implementation rather than returning fabricated zeroed counters.

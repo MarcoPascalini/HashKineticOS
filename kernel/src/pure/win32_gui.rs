@@ -382,11 +382,12 @@ impl Session {
         true
     }
     pub fn set_pixel(&mut self, hdc: u64, x: i32, y: i32, c: u32) -> bool {
+        let Some(dc) = self.dcs.get(&hdc) else { return false };
+        let Some(target) = self.wins.get(&dc.hwnd).or_else(|| self.bitmaps.get(&dc.hwnd)) else { return false };
+        if x < 0 || y < 0 || x >= target.w || y >= target.h { return false; }
         let Some((dc, w)) = self.target(hdc) else { return false };
-        if x >= 0 && y >= 0 && x < w.w && y < w.h {
-            w.surface[(y * w.w + x) as usize] = c;
-            self.record_damage(dc.hwnd, (x, y, 1, 1));
-        }
+        w.surface[(y * w.w + x) as usize] = c;
+        self.record_damage(dc.hwnd, (x, y, 1, 1));
         true
     }
     pub fn get_pixel(&self, hdc: u64, x: i32, y: i32) -> Option<u32> { let key=self.dcs.get(&hdc)?.hwnd;let w=self.wins.get(&key).or_else(||self.bitmaps.get(&key))?; if x >= 0 && y >= 0 && x < w.w && y < w.h { Some(w.surface[(y * w.w + x) as usize]) } else { None } }
@@ -482,7 +483,8 @@ mod tests {
     #[test] fn lines_and_pixels() {
         let (mut s, h) = sess(); let dc = s.get_dc(h).unwrap();
         s.move_to(dc, 0, 0); s.line_to(dc, 10, 0); assert_eq!(s.get_pixel(dc, 9, 0), Some(0)); assert_ne!(s.get_pixel(dc, 10, 0), Some(0));
-        s.set_pixel(dc, 199, 99, 0x123456); assert_eq!(s.get_pixel(dc, 199, 99), Some(0x123456)); assert!(s.set_pixel(dc, 500, 500, 1));
+        assert!(s.set_pixel(dc, 199, 99, 0x123456)); assert_eq!(s.get_pixel(dc, 199, 99), Some(0x123456));
+        assert!(!s.set_pixel(dc, 500, 500, 1)); assert!(!s.set_pixel(0, 0, 0, 1));
     }
     #[test] fn destroy_includes_children_and_resize_keeps_pixels() {
         let (mut s, h) = sess(); let c = s.create("hkwin", "child", WS_CHILD | WS_VISIBLE, 0, 0, 0, 10, 10, h, 7).unwrap();
