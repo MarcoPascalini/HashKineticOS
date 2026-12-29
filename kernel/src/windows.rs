@@ -71,7 +71,7 @@ const E_HANDLE: u64 = 0x8007_0006;
 pub(crate) enum ExceptionPhase { Veh, Catch(u64), Frame(u16), Unhandled, Vch }
 
 /// Program state finished after a sequence of callbacks into the program.
-pub(crate) enum Finish { CFilter { args:[u64;4], target:u64, next:u32 }, Subclass { hwnd:u64, wide:bool, id:u64, data:u64, pending:Vec<(u64,u64)> }, Dialog(u64), Last, Value(u64), Create(u64,u64), EnumFonts(u64), Destroy(Vec<u64>), Exit(i64), ExitThread(i64), Attach { handle: u64, pending_entry: Option<u64> }, Detach(u64, u64), Exception { code: u32, buf: u64, phase: ExceptionPhase }, LookupFnEntry { out_image_base: u64, base_addr: u64 } }
+pub(crate) enum Finish { Sort(crate::win_crt::Sort), CFilter { args:[u64;4], target:u64, next:u32 }, Subclass { hwnd:u64, wide:bool, id:u64, data:u64, pending:Vec<(u64,u64)> }, Dialog(u64), Last, Value(u64), Create(u64,u64), EnumFonts(u64), Destroy(Vec<u64>), Exit(i64), ExitThread(i64), Attach { handle: u64, pending_entry: Option<u64> }, Detach(u64, u64), Exception { code: u32, buf: u64, phase: ExceptionPhase }, LookupFnEntry { out_image_base: u64, base_addr: u64 } }
 pub(crate) struct Cont { pub ret_rsp: u64, pub steps: VecDeque<(u64, [u64; 4])>, pub finish: Finish, pub last: u64, pub stop_nonzero: bool }
 impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: Finish) -> Self { Cont { ret_rsp: f.rsp, steps, finish, last: 0, stop_nonzero: false } } }
 
@@ -391,6 +391,10 @@ pub struct State {
     recent_docs: VecDeque<String>,
     reg_keys: BTreeMap<String, RegKey>,
     reg_handles: BTreeMap<u64, String>,
+    // ETW registrations belong to the process. No trace controllers are enabled.
+    etw_providers: BTreeMap<u64, ([u8; 16], u64, u64, Vec<u8>)>,
+    next_etw: u64,
+    event_sources: BTreeMap<u64, String>,
     next_reg_handle: u64,
     reg_generation: u64,
     /// Vectored exception handlers: (handle, callback_addr).
@@ -842,6 +846,9 @@ fn spawn_primary(path:&str,image:&[u8],args:&[u8],ppid:sched::Pid,cwd:Option<&st
     }
 }
 
+core::arch::global_asm!(include_str!("guest_pow.s"));
+extern "C" { static hkos_guest_pow: [u8; 320]; }
+
 fn thunk(id: u32) -> [u8; 16] { let mut t = [0xCCu8; 16]; t[0] = 0xB8; t[1..5].copy_from_slice(&id.to_le_bytes()); t[5..8].copy_from_slice(&[0x49, 0x89, 0xCA]); t[8..10].copy_from_slice(&[0x0F, 0x05]); t[10] = 0xC3; t }
 /// `mov rcx, rax; mov eax, id; mov r10, rcx; syscall` - hands the callee's rax to the kernel.
 fn result_stub(id: u32) -> [u8; 16] { let mut t = [0xCCu8; 16]; t[0..3].copy_from_slice(&[0x48, 0x89, 0xC1]); t[3] = 0xB8; t[4..8].copy_from_slice(&id.to_le_bytes()); t[8..11].copy_from_slice(&[0x49, 0x89, 0xCA]); t[11..13].copy_from_slice(&[0x0F, 0x05]); t }
@@ -967,7 +974,10 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
     // Thunk page(s): one 16-byte stub per import, spare stubs for GetProcAddress/delay-imports, then the exit and callback-return stubs.
     let n = img.imports.len(); let cap = n + DYN_SLOTS;
     if cap >= CALLBACK_SLOT as usize { return Err(ENOEXEC); }
-    let tsize = hkos_kernel::linux_abi::align_up(((cap + 2) * 16) as u64);
+    let pow_offset = (cap + 2) * 16;
+    // The assembler pads the relocation-free guest routine to exactly 320 bytes.
+    let pow_code = unsafe { &hkos_guest_pow };
+    let tsize = hkos_kernel::linux_abi::align_up((pow_offset + pow_code.len()) as u64);
     let tbase = space.find_free(tsize).ok_or(ENOMEM)?;
     let mut thunks = vec![0xCCu8; tsize as usize];
     for i in 0..cap { thunks[i * 16..i * 16 + 16].copy_from_slice(&thunk((THUNK_MAGIC as u32) | i as u32)); }
@@ -992,7 +1002,17 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
     if !imports.iter().any(|(d,n)|group(d)==Some("msvcrt") && n=="ceilf") && imports.len()<cap {
         imports.push((String::from("msvcrt.dll"),String::from("ceilf")));
     }
+    if !imports.iter().any(|(d,n)|group(d)==Some("msvcrt") && n=="pow") {
+        if imports.len() >= cap { return Err(ENOEXEC); }
+        imports.push((String::from("msvcrt.dll"),String::from("pow")));
+    }
+    thunks[pow_offset..pow_offset+pow_code.len()].copy_from_slice(pow_code);
     for (i,(dll,name)) in imports.iter().enumerate() {
+        if group(dll)==Some("msvcrt") && name=="pow" {
+            let at = i * 16;
+            thunks[at] = 0xe9;
+            thunks[at+1..at+5].copy_from_slice(&((pow_offset-at-5) as i32).to_le_bytes());
+        }
         if group(dll)==Some("msvcrt") && name=="ceilf" {
             let code=&mut thunks[i*16..i*16+16];
             code[..5].copy_from_slice(&[0x66,0x0f,0x7e,0xc2,0xb8]);
@@ -1081,6 +1101,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         heap_live: BTreeMap::new(), heap_free: Vec::new(), virt: BTreeMap::new(), cwd, tbase, cap, conts: BTreeMap::new(), argv, env, module_path,
         tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gdip_images:BTreeMap::new(), accelerators:BTreeMap::new(), modifiers:0, dialogs:BTreeMap::new(), gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
+        etw_providers: BTreeMap::new(), next_etw: 1, event_sources: BTreeMap::new(),
         image_lists:BTreeMap::new(), recent_docs: VecDeque::new(), reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000, reg_generation: 0,
         veh_handlers: Vec::new(), next_veh: 1, vch_handlers: Vec::new(), next_vch: 1,
         dyn_func_tables: Vec::new(), dyn_func_callbacks: Vec::new(),
@@ -1899,6 +1920,12 @@ pub(crate) fn run(p: &Arc<Process>, f: &mut TrapFrame, mut c: Cont) -> Result<u6
 }
 fn finish(p: &Arc<Process>, f: &mut TrapFrame, c: Cont) -> Result<u64, i64> {
     let v = match c.finish {
+        Finish::Sort(mut sort) => {
+            if sort.advance(p, c.last as i32)? {
+                return sort.compare(p, f, c.ret_rsp);
+            }
+            0
+        }
         Finish::CFilter { args,target,next } => match c.last as i32 {
             n if n < 0 => 0,
             // EXCEPTION_CONTINUE_SEARCH rejects only this scope. Keep the
@@ -2336,9 +2363,50 @@ fn map_library(p: &Process, path: &str, active: &mut Vec<String>, startup: bool)
     let node=crate::fs::lookup(&path).map_err(|_| -2i64)?;
     if node.size()>16*1024*1024 { return Err(ENOMEM); }
     let bytes=crate::fs::read_all(&path).map_err(|_| -2i64)?;
-    let img=pe::parse_library(&bytes).map_err(|_| ENOEXEC)?;
-    if img.size_of_image>16*1024*1024 || (!startup && img.entry_rva!=0) || pe::directory(&bytes,14).is_some_and(|(r,n)| r!=0 || n!=0) { return Err(ENOEXEC); }
+    let managed = pe::directory(&bytes,14).filter(|dir| *dir != (0,0));
+    let pe32 = matches!(pe::detect_bitness(&bytes),Ok(pe::PeBitness::Pe32));
+    let img = match (managed.is_some(),pe32) {
+        (true,true) => pe::parse_pe32(&bytes).or_else(|_|pe::parse_pe32_library(&bytes)),
+        (true,false) => pe::parse_library(&bytes).or_else(|_|pe::parse(&bytes)),
+        (false,_) => pe::parse_library(&bytes),
+    }.map_err(|_| ENOEXEC)?;
+    if img.size_of_image>16*1024*1024 || (!startup && img.entry_rva!=0) { return Err(ENOEXEC); }
     let mut mem=pe::layout(&bytes,&img);
+    // CoreCLR loads ReadyToRun assemblies as PE images and owns managed
+    // startup. Do not treat a mixed-mode entry point as native DllMain.
+    if let Some((rva,size)) = managed {
+        if rva == 0 || size < 72 { return Err(ENOEXEC); }
+        let header = mem.get(rva as usize..rva as usize+72).ok_or(ENOEXEC)?;
+        let field = |i:usize| u32::from_le_bytes(header[i..i+4].try_into().unwrap());
+        let metadata = field(8) as usize;
+        let length = field(12) as usize;
+        if field(0) < 72 || field(0) > size || field(16) & 0x10 != 0 ||
+            !mem.get(metadata..metadata+length).is_some_and(|m| m.starts_with(b"BSJB")) {
+            return Err(ENOEXEC);
+        }
+        // A pure IL application may have an x86 mscoree bootstrap stub.
+        // Map only data for the CLR. Never execute native callbacks or
+        // expose native exports from this cross-bitness image.
+        if field(16) & 1 != 0 && field(64) == 0 && field(68) == 0 {
+            if field(16) & 0x20002 == 2 { return Err(ENOEXEC); }
+            let size = img.size_of_image as u64;
+            let mut sp = p.space.lock();
+            let base = sp.find_free_aligned(size,65536).ok_or(ENOMEM)?;
+            sp.add_vma(base,size,PROT_R)?;
+            if sp.map_with_data(base,size,&mem,PROT_R).is_err() {
+                let _ = sp.unmap(base,size);
+                drop(sp);
+                crate::arch::smp::shootdown();
+                return Err(ENOMEM);
+            }
+            drop(sp);
+            with(p,|s| s.libraries.push(Library {entry:0,base,size,path,
+                exports:BTreeMap::new(),ordinals:BTreeMap::new(),tls_callbacks:Vec::new(),
+                ref_count:1,pinned:false,as_datafile:false}));
+            return Ok(base);
+        }
+        if pe32 || img.entry_rva != 0 { return Err(ENOEXEC); }
+    }
     for im in &img.imports {
         let addr = if let Some(g) = group(&im.dll) {
             let name = match &im.symbol {
@@ -2662,7 +2730,7 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         if let Some(Ok(value))=&r {
             static VM_LOG_COUNT:core::sync::atomic::AtomicUsize=core::sync::atomic::AtomicUsize::new(0);
             if (if name=="TlsAlloc" {*value as u32==u32::MAX} else {*value==0}) && VM_LOG_COUNT.fetch_add(1,core::sync::atomic::Ordering::Relaxed)<64 {
-                crate::kprintln!("HKOS_WIN_VM_RESULT pid={} api={} arg2={:#x} arg3={:#x} arg4={:#x} result={:#x}",p.pid,name,a[1],a[2],a[3],value);
+                crate::kprintln!("HKOS_WIN_VM_RESULT pid={} api={} arg1={:#x} arg2={:#x} arg3={:#x} arg4={:#x} result={:#x} error={}",p.pid,name,a[0],a[1],a[2],a[3],value,sched::win_last_error());
             }
         }
     }
@@ -3683,6 +3751,11 @@ fn search_exception_frames(p:&Arc<Process>, f:&mut TrapFrame, ret_rsp:u64, code:
 fn raise_exception(p: &Arc<Process>, f: &mut TrapFrame, a: [u64; 4]) -> Result<u64, i64> {
     let code = a[0] as u32;
     crate::kprintln!("HKOS_WIN_RAISE pid={} code={:#x} flags={:#x} count={} caller={:#x}", p.pid, code, a[1] as u32, a[2] as u32, get64(p,f.rsp).unwrap_or(0));
+    if code == 0xe0434352 && a[2] == 5 {
+        if let Ok(hr) = get64(p, a[3]) {
+            crate::kprintln!("HKOS_CLR_EXCEPTION pid={} tid={} hresult={:#x} rsp={:#x}", p.pid, sched::current_tid(), hr as u32, f.rsp);
+        }
+    }
     if code==0xe06d7363 && a[2]==4 {
         let ty=(|| -> Option<String> {
             let args=copy_in(p,a[3],32).ok()?;
@@ -4122,7 +4195,7 @@ fn populate_section(p:&Process,sec:&SectionObject,at:u64,offset:u64,raw:u64,len:
         if reserve && !matches!(prot,2|4|0x20) {return Err(ERROR_ACCESS_DENIED)}
         return if sp.attach_section(at,len,&sec.backing,offset,if reserve {0}else{rights}) {
             sp.vmas.get_mut(&at).unwrap().allocation_protect = prot;
-            if reserve && !sp.commit_section(&sec.backing,0,0,false) {return Err(ERROR_NOT_ENOUGH_MEMORY)}
+            if reserve && !sp.commit_section(&sec.backing,0,0,None) {return Err(ERROR_NOT_ENOUGH_MEMORY)}
             Ok(())
         } else { Err(ERROR_INVALID_PARAMETER) };
     }
@@ -4168,8 +4241,11 @@ fn vm_alloc(p: &Process, base: u64, raw_size: u64, alloc_type: u32, protect: u32
                 if sec.alloc_attrs!=0x0400_0000 || sec.file.is_some() {return Err((ERROR_INVALID_PARAMETER,0))}
                 let mut sp=p.space.lock();
                 let offset=sp.section_offset(&sec.backing,req).ok_or((ERROR_INVALID_PARAMETER,0))?;
-                if sp.find(req).unwrap().allocation_protect!=protect {return Err((ERROR_ACCESS_DENIED,0))}
-                if !sp.commit_section(&sec.backing,offset,len,true) {return Err((ERROR_NOT_ENOUGH_MEMORY,0))}
+                let initial = sp.find(req).ok_or((ERROR_INVALID_PARAMETER,0))?.allocation_protect;
+                // A dual-capability JIT view may select RW or RX per page, never RWX.
+                let dual = sec.protect == 0x20 && !sec.read_only_handle;
+                if initial != protect && !(dual && protect == 4) {return Err((ERROR_ACCESS_DENIED,0))}
+                if !sp.commit_section(&sec.backing,offset,len,Some((req,prot))) {return Err((ERROR_NOT_ENOUGH_MEMORY,0))}
                 return Ok((req,len));
             }
             p.space.lock().protect(req & !0xfff, len, prot).map_err(|e| (ERROR_INVALID_PARAMETER, e))?;
@@ -5595,6 +5671,100 @@ fn nt_object_name(p: &Process, oa: u64) -> Result<Option<String>, i64> {
 fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     let w = name.ends_with('W');
     Some((|| -> Result<u64, i64> { match name {
+        // Local text event sources use the kernel diagnostic stream. Reject
+        // unsupported remote servers, security identifiers and binary payloads.
+        "RegisterEventSourceW" => {
+            if a[0] != 0 && !cstr_w(p, a[0])?.is_empty() { return fail(p, 50, 0); }
+            if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let source = cstr_w(p, a[1])?;
+            if source.is_empty() || source.len() > 255 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let id = with(p, |s| {
+                if s.event_sources.len() >= 256 || s.next_etw >= 1 << 60 { return None; }
+                let id = (1u64 << 60) | s.next_etw;
+                s.next_etw += 1;
+                s.event_sources.insert(id, source);
+                Some(id)
+            });
+            match id { Some(id) => Ok(id), None => fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) }
+        }
+        "DeregisterEventSource" => {
+            if with(p, |s| s.event_sources.remove(&a[0]).is_some()) { Ok(1) }
+            else { fail(p, ERROR_INVALID_HANDLE, 0) }
+        }
+        "ReportEventW" => {
+            let Some(source) = with(p, |s| s.event_sources.get(&a[0]).cloned()) else {
+                return fail(p, ERROR_INVALID_HANDLE, 0);
+            };
+            let count = arg(p, f, 5)? as u16;
+            let strings = arg(p, f, 7)?;
+            if arg(p, f, 4)? != 0 || arg(p, f, 6)? as u32 != 0 { return fail(p, 50, 0); }
+            if count > 64 || (count != 0 && strings == 0) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let mut message = String::new();
+            for i in 0..count {
+                let Some(slot) = strings.checked_add(8 * i as u64) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
+                let ptr = get64(p, slot)?;
+                if ptr == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                let text = cstr_w(p, ptr)?;
+                if message.len() + text.len() + 1 > 8192 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                if i != 0 { message.push(' '); }
+                message.push_str(&text);
+            }
+            crate::kprintln!("HKOS_WIN_EVENT pid={} source={:?} type={} category={} id={} message={:?}",
+                p.pid, source, a[1] as u16, a[2] as u16, a[3] as u32, message);
+            Ok(1)
+        }
+        "EventRegister" => {
+            if a[0] == 0 || a[3] == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
+            let mut guid = [0u8; 16];
+            guid.copy_from_slice(&copy_in(p, a[0], 16)?);
+            let handle = with(p, |s| {
+                if s.etw_providers.len() >= 1024 || s.next_etw == u64::MAX { return None; }
+                let id = s.next_etw;
+                s.next_etw += 1;
+                s.etw_providers.insert(id, (guid, a[1], a[2], Vec::new()));
+                Some(id)
+            });
+            let Some(id) = handle else { return Ok(ERROR_NOT_ENOUGH_MEMORY as u64); };
+            if let Err(err) = put64(p, a[3], id) {
+                with(p, |s| s.etw_providers.remove(&id));
+                return Err(err);
+            }
+            Ok(0)
+        }
+        "EventSetInformation" => {
+            // EventProviderSetTraits owns a length-prefixed UTF-8 name and
+            // optional binary traits for the lifetime of the registration.
+            if a[1] as u32 != 2 { return Ok(50); }
+            let len = a[3] as u32;
+            if a[2] == 0 || !(3..=65535).contains(&len) {
+                return Ok(ERROR_INVALID_PARAMETER as u64);
+            }
+            let traits = copy_in(p, a[2], len as u64)?;
+            if u16::from_le_bytes([traits[0],traits[1]]) as u32 != len ||
+                !traits[2..].contains(&0) {
+                return Ok(ERROR_INVALID_PARAMETER as u64);
+            }
+            Ok(with(p, |s| match s.etw_providers.get_mut(&a[0]) {
+                Some(provider) => { provider.3 = traits; 0 }
+                None => ERROR_INVALID_HANDLE as u64,
+            }))
+        }
+        "EventUnregister" => {
+            let removed = with(p, |s| s.etw_providers.remove(&a[0]).is_some());
+            Ok(if removed { 0 } else { ERROR_INVALID_HANDLE as u64 })
+        }
+        "EventWrite" | "EventWriteTransfer" => {
+            if !with(p, |s| s.etw_providers.contains_key(&a[0])) {
+                return Ok(ERROR_INVALID_HANDLE as u64);
+            }
+            let (count, data) = if name == "EventWrite" { (a[2] as u32, a[3]) }
+                else { (arg(p, f, 4)? as u32, arg(p, f, 5)?) };
+            if a[1] == 0 || count > 128 || (count != 0 && data == 0) {
+                return Ok(ERROR_INVALID_PARAMETER as u64);
+            }
+            // With no enabled sessions, ETW filters the event before reading its payload.
+            Ok(0)
+        }
         "RtlMoveMemory" | "RtlCopyMemory" => { rtl_move(p, a[0], a[1], a[2])?; Ok(0) }
         "RtlFillMemory" => { rtl_fill(p, a[0], a[1], a[2] as u8)?; Ok(0) }
         "RtlZeroMemory" => { rtl_fill(p, a[0], a[1], 0)?; Ok(0) }
@@ -6383,7 +6553,16 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             };
             match resolve_proc_address(p, a[0], &sym, 0) {
                 Ok(Some(addr)) => ok_clear(p, addr),
-                Ok(None) => fail(p, ERROR_PROC_NOT_FOUND, 0),
+                Ok(None) => {
+                    #[cfg(debug_assertions)]
+                    if let Symbol::Name(ref import) = sym {
+                        static MISSES: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+                        if MISSES.fetch_add(1, core::sync::atomic::Ordering::Relaxed) < 256 {
+                            crate::kprintln!("HKOS_WIN_MISSING_EXPORT pid={} module={:#x} name={:?}", p.pid, a[0], import.get(..128).unwrap_or(import));
+                        }
+                    }
+                    fail(p, ERROR_PROC_NOT_FOUND, 0)
+                },
                 Err(err) => fail(p, err, 0),
             }
         }
@@ -6643,7 +6822,26 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let valid = with(p, |s| s.events.get(&a[0]).is_some_and(|o| matches!(&*o.lock(), WaitObject::Thread { .. })));
             if valid { Ok(p.pid) } else { fail(p, ERROR_INVALID_HANDLE, 0) }
         },
-        "GetThreadId" => { if a[0] == u64::MAX - 1 { return Ok(sched::current_tid()); } let tid = with(p, |s| s.events.get(&a[0]).and_then(|o| match &*o.lock() { WaitObject::Thread { tid, .. } => Some(*tid), _ => None })); match tid { Some(t) => Ok(t), None => fail(p, ERROR_INVALID_HANDLE, 0) } },
+        "GetThreadId" | "GetThreadIOPendingFlag" => {
+            let tid = if a[0] == u64::MAX - 1 {
+                sched::current_tid()
+            } else {
+                let found = with(p, |s| s.events.get(&a[0]).and_then(|o| match &*o.lock() {
+                    WaitObject::Thread { tid, .. } => Some(*tid),
+                    _ => None,
+                }));
+                let Some(tid) = found else { return fail(p, ERROR_INVALID_HANDLE, 0); };
+                tid
+            };
+            if name == "GetThreadId" { return Ok(tid); }
+            // Overlapped pipe connects remain outstanding until completion or
+            // cancellation. A queued completion is no longer pending I/O.
+            let pending = with(p, |s| s.pipe_instances.values().any(|pipe|
+                pipe.pending_connect_ov.is_some_and(|(_, _, owner)| owner == tid)
+            ));
+            if put32(p, a[1], pending as u32).is_err() { return fail(p, 998, 0); }
+            Ok(1)
+        }
         "SetThreadDescription" | "GetThreadDescription" => {
             // HRESULT APIs, not BOOL/LastError APIs. Only own live threads supported.
             let tid = if a[0] == u64::MAX - 1 { Some(sched::current_tid()) } else {
@@ -6831,18 +7029,15 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if ms == 0 {
                 sched::yield_now();
                 if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
-            } else if ms == u32::MAX && alertable {
-                loop {
-                    if let Some(v) = drain_apcs(p, f)? { return Ok(v); }
-                    sched::sleep_ms(10);
-                }
             } else {
-                let deadline = crate::time::uptime_ms().saturating_add(ms as u64);
+                let deadline = (ms != u32::MAX).then(|| crate::time::uptime_ms().saturating_add(ms as u64));
                 loop {
+                    if sched::current_killed() { break; }
                     if alertable { if let Some(v) = drain_apcs(p, f)? { return Ok(v); } }
-                    let remaining = deadline.saturating_sub(crate::time::uptime_ms());
-                    if remaining == 0 { break; }
-                    sched::sleep_ms(remaining.min(if alertable { 10 } else { 3_600_000 }));
+                    let remaining = deadline.map(|end| end.saturating_sub(crate::time::uptime_ms()));
+                    if remaining == Some(0) { break; }
+                    let delay = if alertable { Some(remaining.unwrap_or(10).min(10)) } else { remaining };
+                    if !sched::win_sleep_unless_killed(delay) { break; }
                 }
             }
             Ok(0)
@@ -6862,6 +7057,23 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "SwitchToThread" => Ok(sched::schedule_switch() as u64),
         "QueryPerformanceFrequency" => { if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); } if put64(p, a[0], 1_000_000_000).is_err() { return fail(p, ERROR_INVALID_PARAMETER, 0); } Ok(1) }
         "QueryPerformanceCounter" => { if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); } if put64(p, a[0], crate::time::uptime_ns()).is_err() { return fail(p, ERROR_INVALID_PARAMETER, 0); } Ok(1) }
+        "QueryUnbiasedInterruptTime" => {
+            if a[0] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            // Count running timer interrupts, excluding suspended wall time.
+            let elapsed = crate::time::ticks() as u128 * 10_000_000 / crate::time::HZ as u128;
+            put64(p, a[0], elapsed as u64)?;
+            Ok(1)
+        }
+        "GetSystemTimes" => {
+            let [idle, supervisor, user] = crate::sched::system_ticks();
+            // Win32 reports idle time as part of kernel time. Outputs are optional.
+            for (addr, ticks) in a[..3].iter().zip([idle, idle + supervisor, user]) {
+                if *addr != 0 {
+                    put64(p, *addr, ((ticks as u128 * 10_000_000) / crate::time::HZ as u128) as u64)?;
+                }
+            }
+            Ok(1)
+        }
         "GetSystemTimeAsFileTime" | "GetSystemTimePreciseAsFileTime" => { put64(p, a[0], (now_ms() + 11_644_473_600_000) * 10_000)?; Ok(0) }
         "GetDateFormatW" | "GetDateFormatA" | "GetDateFormatEx" | "GetTimeFormatW" | "GetTimeFormatA" | "GetTimeFormatEx" => {
             let extended=name.ends_with("Ex");
@@ -7952,8 +8164,20 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             });
             if closed {Ok(1)}else{fail(p,ERROR_INVALID_HANDLE,0)}
         }
-        "CreateEventA" | "CreateEventW" => {
-            if a[3]!=0 {return fail(p,120,0)}
+        "CreateEventA" | "CreateEventW" | "CreateEventExA" | "CreateEventExW" => {
+            let (event_name, manual, signaled) = if name.starts_with("CreateEventEx") {
+                let flags = a[2] as u32;
+                if flags & !3 != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+                // CoreCLR requests MAXIMUM_ALLOWED with SYNCHRONIZE and
+                // EVENT_MODIFY_STATE. Only private, default-security events
+                // are supported below. Reject handles lacking either operation.
+                let access = a[3] as u32 & !0x0200_0000;
+                if !matches!(access, 0x001f0003 | 0x00100002 | 0x10000000) { return fail(p, 120, 0); }
+                (a[1], flags & 1 != 0, flags & 2 != 0)
+            } else {
+                (a[3], a[1] as u32 != 0, a[2] as u32 != 0)
+            };
+            if event_name!=0 {return fail(p,120,0)}
             let inherit=if a[0]==0 {false} else {
                 let Ok(sa)=copy_in(p,a[0],24) else {return fail(p,998,0)};
                 if sa[..4]!=24u32.to_le_bytes() {return fail(p,ERROR_INVALID_PARAMETER,0)}
@@ -7965,7 +8189,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 let h = s.next_event;
                 s.next_event = h.checked_add(4).filter(|v| *v < 0x20000000)?;
                 if inherit {s.wait_flags.insert(h,1);}
-                s.events.insert(h, Arc::new(crate::sync::SpinLock::new(WaitObject::Event { manual: a[1] as u32 != 0, signaled: a[2] as u32 != 0 })));
+                s.events.insert(h, Arc::new(crate::sync::SpinLock::new(WaitObject::Event { manual, signaled })));
                 Some(h)
             });
             match handle { Some(h) => { sched::set_win_last_error(0); Ok(h) }, None => fail(p, ERROR_NOT_ENOUGH_MEMORY, 0) }
@@ -8160,15 +8384,23 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                     return fail(p,ERROR_INVALID_PARAMETER,0);
                 }
             }
-            get_locale_info(p,a,true)
+            let neutral = a[0] != 0 && cstr_w(p, a[0])?.eq_ignore_ascii_case("en");
+            get_locale_info(p,a,true,neutral)
         }
-        "GetLocaleInfoA" | "GetLocaleInfoW" => get_locale_info(p, a, w),
+        "GetLocaleInfoA" | "GetLocaleInfoW" => get_locale_info(p, a, w, a[0] as u32 == 9),
         "EncodePointer" | "DecodePointer" => Ok(a[0]),
         "InitializeSListHead" => { copy_out(p, a[0], &[0u8; 16])?; Ok(0) }
         "CreateThread" => {
             let flags = arg(p, f, 4)? as u32; let out = arg(p, f, 5)?;
-            if a[0] != 0 || flags & !4 != 0 { return fail(p, 120, 0); }
-            match create_win_thread_start(p, a[1], a[2], a[3], out, 0,flags&4!=0)? {
+            const STACK_RESERVATION: u32 = 0x10000;
+            if a[0] != 0 || flags & !(4 | STACK_RESERVATION) != 0 { return fail(p, 120, 0); }
+            // Stack reservations round up to allocation granularity. HKOS
+            // allocates physical pages lazily as the new thread touches them.
+            let size = if flags & STACK_RESERVATION != 0 && a[1] != 0 {
+                let Some(n) = a[1].checked_add(65535) else { return fail(p, ERROR_INVALID_PARAMETER, 0); };
+                n & !65535
+            } else { a[1] };
+            match create_win_thread_start(p, size, a[2], a[3], out, 0,flags&4!=0)? {
                 Ok(handle) => Ok(handle),
                 Err(werr) => fail(p, werr, 0),
             }
@@ -10270,7 +10502,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if sec.read_only_handle && access!=4 {return fail(p,ERROR_ACCESS_DENIED,0);}
             // FILE_MAP_EXECUTE | FILE_MAP_READ | FILE_MAP_WRITE on a reserve
             // request describes capabilities, not committed page permissions.
-            // Limit the executable view to RX. Writes require a separate view.
+            // Default to RX for alias commits. Only 0x26 also permits switching to RW.
             let execute=(matches!(access,0x24|0x26) && sec.protect==0x40 && sec.alloc_attrs==0x0400_0000)
                 || (access==0x24 && sec.protect==0x20 && sec.file.is_some());
             if !execute && sec.file.is_none() && (!matches!(access,2|4|6|0xf001f) || (access!=4 && sec.protect==2)) {
@@ -10288,7 +10520,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 let _=vm_free(p,base,0,0x8000);
                 return fail(p,err,0);
             }
-            with(p,|s|{s.section_views.insert(base,SectionObject{read_only_handle:access==4 || execute,protect:if execute {0x20}else{sec.protect},..sec});});
+            with(p,|s|{s.section_views.insert(base,SectionObject{read_only_handle:access==4 || (execute && access!=0x26),protect:if execute {0x20}else{sec.protect},..sec});});
             ok_clear(p,base)
         }
         "UnmapViewOfFile" => {
@@ -10426,6 +10658,26 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "DisableThreadLibraryCalls" | "SetThreadStackGuarantee" | "SetThreadIdealProcessorEx" | "GetThreadIdealProcessorEx" | "WerRegisterRuntimeExceptionModule" => Ok(1),
         "GetNumaHighestNodeNumber" => { if a[0] != 0 { put32(p, a[0], 0)?; } Ok(1) }
         "GetNumaProcessorNodeEx" => { if a[1] != 0 { copy_out(p, a[1], &0u16.to_le_bytes())?; } Ok(1) }
+        "GetUserPreferredUILanguages" | "GetSystemPreferredUILanguages" => {
+            // HKOS currently provides one Windows UI language. The size is
+            // in UTF-16 units including the final empty MULTI_SZ entry.
+            let language = match a[0] as u32 {
+                0 | 8 => "en-US",
+                4 => "0409",
+                _ => return fail(p, ERROR_INVALID_FLAGS, 0),
+            };
+            if a[1] == 0 || a[3] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let capacity = get32(p, a[3])?;
+            if capacity != 0 && a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            let units = language.len() as u32 + 2;
+            put32(p, a[1], 1)?;
+            put32(p, a[3], units)?;
+            if capacity == 0 { return ok_clear(p, 1); }
+            if capacity < units { return fail(p, ERROR_INSUFFICIENT_BUFFER, 0); }
+            let bytes: Vec<u8> = language.encode_utf16().chain([0,0]).flat_map(u16::to_le_bytes).collect();
+            copy_out(p, a[2], &bytes)?;
+            ok_clear(p, 1)
+        }
         "GetUserDefaultLocaleName" => {
             // (lpLocaleName, cchLocaleName) -> write "en-US\0", return 6
             let cch = a[1] as u32 as usize;
@@ -11295,6 +11547,16 @@ fn read_pe_version_info(p: &Process, path_ptr: u64, wide: bool) -> Result<Result
 
 // exports:version
 fn version(p: &Arc<Process>, _f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
+    // Extended queries add a flags argument before the ordinary parameters.
+    // The local version resource reader has no external MUI satellite files.
+    if matches!(name,"GetFileVersionInfoSizeExW"|"GetFileVersionInfoExW") {
+        if a[0] & !7 != 0 { return Some(fail(p, ERROR_INVALID_PARAMETER, 0)); }
+        if name=="GetFileVersionInfoSizeExW" {
+            return version(p, _f, "GetFileVersionInfoSizeW", [a[1],a[2],0,0]);
+        }
+        let dst = match arg(p, _f, 4) { Ok(ptr) => ptr, Err(e) => return Some(Err(e)) };
+        return version(p, _f, "GetFileVersionInfoW", [a[1],a[2],a[3],dst]);
+    }
     Some((|| -> Result<u64, i64> { match name {
         "GetFileVersionInfoSizeA" | "GetFileVersionInfoSizeW" => {
             if a[1] != 0 { put32(p, a[1], 0)?; }
@@ -12702,11 +12964,11 @@ fn unsupported_wininet_export(name: &str) -> bool {
 fn unsupported_kernel32_export(name: &str) -> bool {
     matches!(name,
         "AdjustTokenPrivileges" | "CreateTimerQueueTimer" | "DeleteTimerQueueTimer"
-        | "DeregisterEventSource" | "EnumResourceLanguagesA" | "EnumSystemLocalesA"
-        | "EventRegister" | "EventWrite" | "EventWriteTransfer" | "GetProcessWorkingSetSize"
+        | "EnumResourceLanguagesA" | "EnumSystemLocalesA"
+        | "GetProcessWorkingSetSize"
         | "GetThreadContext" | "GetThreadTimes" | "IsDBCSLeadByteEx"
         | "LsaAddAccountRights" | "LsaClose" | "LookupPrivilegeValueA" | "LookupPrivilegeValueW"
-        | "OpenThread" | "RegisterEventSourceW" | "RevertToSelf" | "ReportEventW"
+        | "OpenThread" | "RevertToSelf"
         | "SetKernelObjectSecurity" | "SetNamedPipeHandleState" | "SetThreadContext" | "SetThreadToken" | "Beep"
         | "TerminateThread" | "TransactNamedPipe"
         | "CryptAcquireContextA" | "CryptAcquireContextW" | "CryptGenRandom" | "CryptReleaseContext"
@@ -14398,18 +14660,26 @@ fn locale_info_en_us(lctype: u32) -> Option<&'static str> {
     }
 }
 
-fn get_locale_info(p: &Arc<Process>, a: [u64; 4], wide:bool) -> Result<u64, i64> {
+fn get_locale_info(p: &Arc<Process>, a: [u64; 4], wide:bool, neutral:bool) -> Result<u64, i64> {
     let lctype = a[1] as u32;
     let lp_data = a[2];
     let cch_data = a[3] as u32 as i32;
     if cch_data < 0 || (cch_data > 0 && lp_data == 0) {
         return fail(p, ERROR_INVALID_PARAMETER, 0);
     }
-    let Some(val) = locale_info_en_us(lctype) else {
+    let value = match lctype & 0x0fff_ffff {
+        0x005c if neutral => Some("en"),
+        0x006d => Some(if neutral { "" } else { "en" }),
+        0x0071 => Some(if neutral { "1" } else { "0" }),
+        0x0001 if neutral => Some("0009"),
+        _ => locale_info_en_us(lctype),
+    };
+    let Some(val) = value else {
         return fail(p, ERROR_INVALID_FLAGS, 0);
     };
     if (lctype & 0x2000_0000) != 0 {
         let num = match lctype & 0x0FFF_FFFF {
+            0x0001 if neutral => 9,
             0x0001 | 0x0009 => 0x0409u32,
             _ => match val.parse::<u32>() {
                 Ok(n) => n,
@@ -14574,12 +14844,11 @@ mod tests {
         for name in [
             "CryptAcquireContextA", "CryptAcquireContextW", "CryptGenRandom", "CryptReleaseContext",
             "AdjustTokenPrivileges", "Beep", "CreateTimerQueueTimer", "DeleteTimerQueueTimer",
-            "DeregisterEventSource", "EventRegister", "EventWrite", "EventWriteTransfer",
             "EnumResourceLanguagesA", "EnumSystemLocalesA", "GetThreadContext",
             "GetProcessWorkingSetSize", "GetThreadTimes",
             "IsDBCSLeadByteEx", "LsaAddAccountRights", "LsaClose",
             "LookupPrivilegeValueA", "LookupPrivilegeValueW", "OpenThread",
-            "RegisterEventSourceW", "RevertToSelf", "ReportEventW", "SetKernelObjectSecurity",
+            "RevertToSelf", "SetKernelObjectSecurity",
             "SetNamedPipeHandleState", "SetThreadContext", "SetThreadToken",
             "TerminateThread", "TransactNamedPipe",
         ] {

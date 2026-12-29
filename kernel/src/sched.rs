@@ -411,6 +411,20 @@ fn mark_current_blocked(s: &mut Sched, i: usize, timeout_ticks: Option<u64>) {
     if timeout_ticks.is_some() { s.sleeping.push(cur); }
 }
 pub fn block(timeout_ticks: Option<u64>) { prepare_block(timeout_ticks); schedule(); }
+/// A Windows sleep must not re-block after process termination wakes it.
+/// Serialize the last kill check with kill_process_threads to avoid a lost wake.
+pub fn win_sleep_unless_killed(ms: Option<u64>) -> bool {
+    let ticks = ms.map(crate::time::ms_to_ticks);
+    let i = cpu_index();
+    let mut s = SCHED.lock();
+    let tid = s.current[i];
+    if s.tasks.get(&tid).is_none_or(|t| t.kill) { return false; }
+    mark_current_blocked(&mut s, i, ticks);
+    drop(s);
+    schedule();
+    true
+}
+
 pub fn sleep_ms(ms: u64) { block(Some(crate::time::ms_to_ticks(ms))); }
 
 // Only a newly created suspended thread can be nested here. Do not
@@ -444,8 +458,16 @@ fn wake_impl(tid: Tid, force: bool) {
     }
 }
 
+// Aggregate sampled CPU time across all processors, including exited tasks.
+// Updates and snapshots are serialized by SCHED.
+static SYSTEM_TICKS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+pub fn system_ticks() -> [u64; 3] {
+    let _guard = SCHED.lock();
+    core::array::from_fn(|i| SYSTEM_TICKS[i].load(Ordering::Relaxed))
+}
+
 /// Timer hook: accounting, sleeper wakeups, quantum expiry.
-pub fn on_tick(_from_user: bool) {
+pub fn on_tick(from_user: bool) {
     if !STARTED.load(Ordering::Relaxed) || !percpu::ready() { return; }
     let i = percpu::index();
     crate::watchdog::pet(i);
@@ -459,6 +481,8 @@ pub fn on_tick(_from_user: bool) {
     let mut expired = false; let mut pid = 0;
     if let Some(t) = s.tasks.get_mut(&cur) {
         if t.idle { percpu::current().idle_ticks.fetch_add(1, Ordering::Relaxed); }
+        let counter = &SYSTEM_TICKS[if t.idle { 0 } else if from_user { 2 } else { 1 }];
+        counter.store(counter.load(Ordering::Relaxed).wrapping_add(1), Ordering::Relaxed);
         t.cpu_ticks += 1; t.quantum += 1; pid = t.pid;
         if t.quantum >= QUANTUM_TICKS { expired = true; }
     }

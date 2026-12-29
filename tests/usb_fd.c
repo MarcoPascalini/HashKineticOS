@@ -473,7 +473,11 @@ int mainCRTStartup(void) {
         if(!jit) return 232;
         void *reservation=MapViewOfFile(jit,0x26,0,0,4096);
         if(!reservation || VirtualQuery(reservation,&info,sizeof info)!=48 || info.state!=0x2000 ||
-           VirtualAlloc(reservation,4096,0x1000,0x40) || !UnmapViewOfFile(reservation)) return 238;
+           VirtualAlloc(reservation,4096,0x1000,0x40) ||
+           VirtualAlloc(reservation,4096,0x1000,4)!=reservation ||
+           VirtualQuery(reservation,&info,sizeof info)!=48 || info.protect!=4 ||
+           !VirtualProtect(reservation,4096,0x20,&n) || n!=4 ||
+           VirtualProtect(reservation,4096,0x40,&n) || !UnmapViewOfFile(reservation)) return 238;
         void *rx=MapViewOfFile(jit,0x24,0,0,4096);
         if(!rx || VirtualAlloc(rx,4096,0x1000,0x20)!=rx) return 233;
         unsigned char *rw=MapViewOfFile(jit,2,0,0,4096);

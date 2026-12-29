@@ -228,11 +228,55 @@ fn strerror_message(error: u32) -> &'static str {
     }
 }
 
+// Shell sort keeps comparator arguments in the original guest array. One
+// continuation per comparison allows nested guest calls without kernel recursion.
+pub(crate) struct Sort {
+    base: u64, count: u64, width: u64, callback: u64,
+    gap: u64, index: u64, cursor: u64,
+}
+impl Sort {
+    fn pair(&self) -> (u64, u64) {
+        (self.base + (self.cursor - self.gap) * self.width,
+         self.base + self.cursor * self.width)
+    }
+
+    pub(crate) fn compare(self, p: &Arc<Process>, f: &mut TrapFrame, rsp: u64) -> Result<u64, i64> {
+        let (left, right) = self.pair();
+        let steps = VecDeque::from([(self.callback, [left, right, 0, 0])]);
+        let mut cont = Cont::new(f, steps, Finish::Sort(self));
+        cont.ret_rsp = rsp;
+        w::run(p, f, cont)
+    }
+
+    pub(crate) fn advance(&mut self, p: &Process, result: i32) -> Result<bool, i64> {
+        if result > 0 {
+            let (left, right) = self.pair();
+            let mut off = 0;
+            while off < self.width {
+                let n = (self.width - off).min(4096);
+                let a = copy_in(p, left + off, n)?;
+                let b = copy_in(p, right + off, n)?;
+                copy_out(p, left + off, &b)?;
+                copy_out(p, right + off, &a)?;
+                off += n;
+            }
+            self.cursor -= self.gap;
+            if self.cursor >= self.gap { return Ok(true); }
+        }
+        self.index += 1;
+        if self.index == self.count {
+            self.gap /= 2;
+            self.index = self.gap;
+        }
+        self.cursor = self.index;
+        Ok(self.gap != 0)
+    }
+}
+
 pub(crate) fn unsupported_export(name: &str) -> bool {
     matches!(name,
         "strtok_s" | "wcstok_s" | "_gmtime64_s" | "wcsftime" | "_fdopen"
-        | "setvbuf" | "fputwc" | "fputws"
-        | "__stdio_common_vsprintf_s" | "__stdio_common_vsnprintf_s" | "__stdio_common_vsscanf"
+        | "setvbuf" | "__stdio_common_vsscanf"
         | "_copysign" | "_copysignf" | "_finite" | "_isnan" | "_isnanf"
         | "acos" | "acosf" | "acosh" | "acoshf" | "asin" | "asinf" | "asinh" | "asinhf"
         | "atan" | "atan2" | "atan2f" | "atanf" | "atanh" | "atanhf" | "cbrt" | "cbrtf"
@@ -249,7 +293,7 @@ pub(crate) fn unsupported_export(name: &str) -> bool {
         | "_wfullpath" | "_wgetcwd" | "_wmkdir" | "_wopen" | "_wstat64" | "atof" | "bsearch"
         | "div" | "freopen" | "iswctype" | "raise" | "strcoll" | "strftime" | "strpbrk"
         | "strspn" | "strxfrm" | "wcschr" | "wcscoll" | "wcsrchr" | "wcstombs" | "wcsxfrm"
-        | "_flushall" | "qsort" | "_invalid_parameter_noinfo"
+        | "_flushall" | "_invalid_parameter_noinfo"
         | "_register_thread_local_exe_atexit_callback" | "_XcptFilter"
         | "__CxxFrameHandler" | "__CxxFrameHandler3" | "__CxxFrameHandler4"
     )
@@ -412,6 +456,32 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let mut b = out[..n as usize].to_vec(); if n < cap { b.push(0); } copy_out(p, a[0], &b)?;
             Ok(if name.starts_with('_') && (out.len() as u64) > cap { u64::MAX } else { out.len() as u64 }) }
         "__stdio_common_vfprintf" | "__stdio_common_vfwprintf" => { let wd = name.contains("vfw"); let fm = fmt_of(p, a[2], wd)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: arg(p, f, 4)?, flip: wd }); if write_stream(p, a[1], &out)? != out.len() as u64 { return Ok(u64::MAX); } Ok(out.len() as u64) }
+        "__stdio_common_vsprintf_s" | "__stdio_common_vsnprintf_s" => {
+            let (buf, cap) = (a[1], a[2]);
+            let bounded = name == "__stdio_common_vsnprintf_s";
+            let limit = if bounded { a[3] } else { cap };
+            let fmt = if bounded { arg(p, f, 4)? } else { a[3] };
+            if buf == 0 || cap == 0 || fmt == 0 {
+                if buf != 0 && cap != 0 { copy_out(p, buf, &[0])?; }
+                set_errno(p, 22);
+                return Ok(u64::MAX);
+            }
+            let fm = fmt_of(p, fmt, false)?;
+            let mut out = win_fmt::format(&fm, &mut VaArgs {
+                p, ptr: arg(p, f, if bounded { 6 } else { 5 })?, flip: false
+            });
+            let len = out.len() as u64;
+            if len >= cap && limit >= cap && limit != u64::MAX {
+                copy_out(p, buf, &[0])?;
+                set_errno(p, 34);
+                return Ok(u64::MAX);
+            }
+            let written = len.min(cap - 1).min(limit);
+            out.truncate(written as usize);
+            out.push(0);
+            copy_out(p, buf, &out)?;
+            Ok(if written == len { len } else { u64::MAX })
+        }
         "__stdio_common_vsprintf" => { let (opts, buf, cap) = (a[0], a[1], a[2]); let fm = fmt_of(p, a[3], false)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: arg(p, f, 5)?, flip: false });
             if buf == 0 || cap == 0 { return Ok(out.len() as u64); }
             let n = (out.len() as u64).min(cap - 1); let mut b = out[..n as usize].to_vec(); b.push(0); copy_out(p, buf, &b)?;
@@ -444,6 +514,21 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "puts" => { let mut s = cstr_bytes(p, a[0], 1 << 20)?; s.push(b'\n'); let fl = iob(p)? + FILE_SIZE; if write_stream(p, fl, &s)? != s.len() as u64 { return Ok(u64::MAX); } Ok(0) }
         "putchar" | "_putch" => { let fl = iob(p)? + FILE_SIZE; if write_stream(p, fl, &[a[0] as u8])? != 1 { return Ok(u64::MAX); } Ok(a[0] & 0xFF) }
         "fputs" => { let s = cstr_bytes(p, a[0], 1 << 20)?; Ok(if write_stream(p, a[1], &s)? == s.len() as u64 { 0 } else { u64::MAX }) }
+        "fputwc" => {
+            let unit = a[0] as u16;
+            let Some(ch) = char::from_u32(unit as u32) else {
+                with(p, |s| s.crt.errors.insert(a[1]));
+                set_errno(p, 42);
+                return Ok(0xffff);
+            };
+            let mut bytes = [0; 4];
+            let data = ch.encode_utf8(&mut bytes).as_bytes();
+            Ok(if write_stream(p, a[1], data)? == data.len() as u64 { unit as u64 } else { 0xffff })
+        }
+        "fputws" => {
+            let text = w::cstr_w(p, a[0])?;
+            Ok(if write_stream(p, a[1], text.as_bytes())? == text.len() as u64 { 0 } else { u64::MAX })
+        }
         "fputc" | "putc" => Ok(if write_stream(p, a[1], &[a[0] as u8])? == 1 { a[0] & 0xFF } else { u64::MAX }),
         "fwrite" => { let n = a[1].saturating_mul(a[2]).min(1 << 26); if n == 0 { return Ok(0); } let mut off = 0; while off < n { let c = (n - off).min(1 << 20); let b = copy_in(p, a[0] + off, c)?; let written = write_stream(p, a[3], &b)?; if written == u64::MAX { break; } off += written.min(c); if written < c { break; } } Ok(off / a[1].max(1)) }
         "fflush" => {
@@ -790,6 +875,18 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             if a[2] != 0 { put64(p, a[2], fl)?; }
             if a[3] != 0 { put64(p, a[3], fl + 16)?; }
             Ok(0)
+        }
+        "qsort" => {
+            let [base, count, width, callback] = a;
+            if count == 0 { return Ok(0); }
+            if base == 0 || width == 0 || callback == 0 ||
+                !count.checked_mul(width).is_some_and(|len| crate::mm::is_user_range(base, len)) {
+                set_errno(p, 22);
+                return Ok(0);
+            }
+            if count == 1 { return Ok(0); }
+            let gap = count / 2;
+            Sort { base, count, width, callback, gap, index: gap, cursor: gap }.compare(p, f, f.rsp)
         }
         name if unsupported_export(name) => Err(i64::MIN),
         _ => Err(i64::MIN),

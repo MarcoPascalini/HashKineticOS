@@ -27,7 +27,11 @@ impl<T: ?Sized> SpinLock<T> {
         let irq = cpu::interrupts_enabled();
         cpu::disable_interrupts();
         while self.locked.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
-            while self.locked.load(Ordering::Relaxed) { core::hint::spin_loop(); }
+            while self.locked.load(Ordering::Relaxed) {
+                // The lock owner may be waiting for our TLB acknowledgement.
+                crate::arch::smp::service_tlb();
+                core::hint::spin_loop();
+            }
         }
         Guard { lock: self, irq }
     }

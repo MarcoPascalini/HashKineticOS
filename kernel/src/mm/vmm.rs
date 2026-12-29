@@ -143,8 +143,10 @@ impl AddressSpace {
     /// Map an existing native SHM object (`id` from `register_shared_shm`) into this address space.
     pub fn attach_section(&mut self, start:u64, len:u64, backing:&SectionBacking, offset:u64, prot:u8) -> bool {
         let Some(v) = self.vmas.get_mut(&start) else { return false; };
+        // A fresh uncommitted reservation cannot have resident pages. Avoid
+        // walking millions of empty page slots for large sparse JIT sections.
         if v.end-start != len || v.file.is_some() || v.shared != 0 ||
-            (start..v.end).step_by(PAGE as usize).any(|va| paging::entry(self.root,va).is_some()) {
+            (!v.uncommitted && (start..v.end).step_by(PAGE as usize).any(|va| paging::entry(self.root,va).is_some())) {
             return false;
         }
         v.file = Some(FileMap {id:backing.0,offset});
@@ -154,7 +156,8 @@ impl AddressSpace {
     }
     // Commit backing offsets across all aliases. Reserved pages have no PTEs,
     // so the entire quota check can precede any VMA splits.
-    pub fn commit_section(&mut self, backing:&SectionBacking, start:u64, len:u64, add:bool)->bool {
+    pub fn commit_section(&mut self, backing:&SectionBacking, start:u64, len:u64, target:Option<(u64,u8)>)->bool {
+        let add = target.is_some();
         let mut ranges=backing.1.lock();
         let mut pending=Vec::new();
         let mut charge=self.reserved;
@@ -177,7 +180,12 @@ impl AddressSpace {
         }
         for (addr,bytes) in pending {
             let v=self.find(addr).unwrap();
-            let rights=match v.allocation_protect {4=>PROT_R|PROT_W,0x20=>PROT_R|PROT_X,_=>PROT_R};
+            // Only the initiating view receives the requested commit rights.
+            // Every alias retains its own mapping permissions.
+            let rights = match target {
+                Some((base, prot)) if addr >= base && addr - base < len => prot,
+                _ => match v.allocation_protect {4=>PROT_R|PROT_W,0x20=>PROT_R|PROT_X,_=>PROT_R},
+            };
             if self.protect(addr,bytes,rights).is_err(){return false}
         }
         if add {

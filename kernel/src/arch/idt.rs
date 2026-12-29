@@ -113,7 +113,7 @@ extern "C" fn hkos_trap_dispatch(frame: &mut TrapFrame) {
         0x20..=0x2f => {} // spurious legacy PIC vectors: the PIC is masked
         VEC_SYSCALL => { crate::syscall::dispatch_frame(frame); }
         VEC_RESCHED => { super::apic::eoi(); super::percpu::current().need_resched.store(true, core::sync::atomic::Ordering::Relaxed); }
-        VEC_TLB => { super::cpu::flush_tlb(); super::smp::tlb_ack(); super::apic::eoi(); }
+        VEC_TLB => { super::smp::service_tlb(); super::apic::eoi(); }
         VEC_IRQ_DRAIN => { super::apic::drain_ipi_ack(); super::apic::eoi(); }
         VEC_HALT => { super::cpu::halt_forever(); }
         VEC_APIC_ERROR => { super::apic::eoi(); }

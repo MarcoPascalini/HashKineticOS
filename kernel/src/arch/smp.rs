@@ -173,18 +173,38 @@ pub fn start_aps(trampoline: u64, bsp_apic: u32) -> u32 {
     started
 }
 
-static TLB_LOCK: AtomicBool = AtomicBool::new(false);
-static TLB_PENDING: AtomicU32 = AtomicU32::new(0);
-pub fn tlb_ack() { TLB_PENDING.fetch_sub(1, Ordering::AcqRel); }
-/// Flush every CPU's TLB. Call with interrupts enabled and no locks held.
+static TLB_LOCK: crate::sync::SpinLock<()> = crate::sync::SpinLock::new(());
+static TLB_PENDING: [AtomicBool; percpu::MAX_CPUS] =
+    [const { AtomicBool::new(false) }; percpu::MAX_CPUS];
+
+/// Called with interrupts masked, both from the IPI and while waiting on
+/// locks. A delayed IPI must never acknowledge a flush on another CPU.
+#[inline]
+pub fn service_tlb() {
+    if percpu::ONLINE.load(Ordering::Acquire) < 2 || !percpu::ready() { return; }
+    let pending = &TLB_PENDING[percpu::index()];
+    if pending.load(Ordering::Acquire) {
+        cpu::flush_tlb();
+        pending.store(false, Ordering::Release);
+    }
+}
+
 pub fn shootdown() {
     cpu::flush_tlb();
-    let others = percpu::ONLINE.load(Ordering::Acquire).saturating_sub(1);
-    if others == 0 { return; }
-    while TLB_LOCK.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() { core::hint::spin_loop(); }
-    TLB_PENDING.store(others, Ordering::SeqCst);
+    if percpu::ONLINE.load(Ordering::Acquire) < 2 { return; }
+    // SpinLock pins the initiator and services competing requests while
+    // acquiring the lock. Only one generation can be outstanding.
+    let _guard = TLB_LOCK.lock();
+    let me = percpu::index();
+    for (i, slot) in percpu::CPUS.iter().enumerate() {
+        let ptr = slot.load(Ordering::Acquire);
+        // Installed CPU blocks have static lifetime.
+        if i != me && !ptr.is_null() && unsafe { (*ptr).online.load(Ordering::Acquire) } {
+            TLB_PENDING[i].store(true, Ordering::Release);
+        }
+    }
     apic::broadcast_others(super::idt::VEC_TLB, 0);
-    let mut n = 0u64;
-    while TLB_PENDING.load(Ordering::Acquire) != 0 && n < 50_000_000 { n += 1; core::hint::spin_loop(); }
-    TLB_LOCK.store(false, Ordering::Release);
+    for pending in &TLB_PENDING {
+        while pending.load(Ordering::Acquire) { core::hint::spin_loop(); }
+    }
 }
