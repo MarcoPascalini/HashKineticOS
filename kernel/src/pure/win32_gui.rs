@@ -82,6 +82,13 @@ pub struct Class { pub name: String, pub wndproc: u64, pub style: u32, pub backg
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Obj { Brush(u32), NullBrush, Pen { color: u32, width: i32, null: bool }, Font { height: i32 } }
+pub fn create_pen(style: u32, width: i32, color: u32) -> Option<Obj> {
+    match style {
+        0 if (0..=64).contains(&width) => Some(Obj::Pen { color, width: width.max(1), null: false }),
+        5 => Some(Obj::Pen { color, width: 1, null: true }),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dc { pub hwnd: u64, pub text: u32, pub bk: u32, pub opaque: bool, pub brush: u64, pub pen: u64, pub font: u64, pub pos: (i32, i32) }
@@ -390,6 +397,13 @@ impl Session {
         self.record_damage(dc.hwnd, (x, y, 1, 1));
         true
     }
+    pub fn set_background_mode(&mut self, hdc: u64, mode: u32) -> Option<u32> {
+        if !matches!(mode, 1 | 2) { return None; }
+        let dc = self.dcs.get_mut(&hdc)?;
+        let previous = if dc.opaque { 2 } else { 1 };
+        dc.opaque = mode == 2;
+        Some(previous)
+    }
     pub fn get_pixel(&self, hdc: u64, x: i32, y: i32) -> Option<u32> { let key=self.dcs.get(&hdc)?.hwnd;let w=self.wins.get(&key).or_else(||self.bitmaps.get(&key))?; if x >= 0 && y >= 0 && x < w.w && y < w.h { Some(w.surface[(y * w.w + x) as usize]) } else { None } }
     pub fn move_to(&mut self, hdc: u64, x: i32, y: i32) -> Option<(i32, i32)> { let d = self.dcs.get_mut(&hdc)?; Some(core::mem::replace(&mut d.pos, (x, y))) }
     /// LineTo with the selected pen (Bresenham, end point excluded as in GDI).
@@ -480,11 +494,26 @@ mod tests {
         assert_eq!(s.select(dc, b), STOCK_BASE); assert_eq!(s.select(dc, p), STOCK_BASE | 7);
         s.rectangle(dc, (0, 0, 10, 10)); assert_eq!(s.get_pixel(dc, 0, 0), Some(0x0000FF)); assert_eq!(s.get_pixel(dc, 5, 5), Some(0x00FF00)); assert_eq!(s.get_pixel(dc, 9, 9), Some(0x0000FF));
     }
+    #[test] fn create_pen_rejects_unrendered_styles_and_widths() {
+        assert_eq!(create_pen(0, 0, 0x123456), Some(Obj::Pen { color: 0x123456, width: 1, null: false }));
+        assert_eq!(create_pen(5, -1, 0), Some(Obj::Pen { color: 0, width: 1, null: true }));
+        assert_eq!(create_pen(1, 1, 0), None);
+        assert_eq!(create_pen(0, -1, 0), None);
+        assert_eq!(create_pen(0, 65, 0), None);
+    }
     #[test] fn lines_and_pixels() {
         let (mut s, h) = sess(); let dc = s.get_dc(h).unwrap();
         s.move_to(dc, 0, 0); s.line_to(dc, 10, 0); assert_eq!(s.get_pixel(dc, 9, 0), Some(0)); assert_ne!(s.get_pixel(dc, 10, 0), Some(0));
         assert!(s.set_pixel(dc, 199, 99, 0x123456)); assert_eq!(s.get_pixel(dc, 199, 99), Some(0x123456));
         assert!(!s.set_pixel(dc, 500, 500, 1)); assert!(!s.set_pixel(0, 0, 0, 1));
+    }
+    #[test] fn background_mode_rejects_invalid_values_without_mutation() {
+        let (mut s, h) = sess(); let dc = s.get_dc(h).unwrap();
+        assert_eq!(s.set_background_mode(dc, 1), Some(2));
+        assert_eq!(s.set_background_mode(dc, 3), None);
+        assert!(!s.dcs[&dc].opaque);
+        assert_eq!(s.set_background_mode(dc, 2), Some(1));
+        assert_eq!(s.set_background_mode(0, 1), None);
     }
     #[test] fn destroy_includes_children_and_resize_keeps_pixels() {
         let (mut s, h) = sess(); let c = s.create("hkwin", "child", WS_CHILD | WS_VISIBLE, 0, 0, 0, 10, 10, h, 7).unwrap();

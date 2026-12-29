@@ -8285,17 +8285,24 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "RegQueryValueExW" | "RegQueryValueExA" => {
             let _registry = match reg_begin(p) { Ok(g)=>g, Err(e)=>return Ok(e as u64) };
+            if a[2] != 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
             let vname = if a[1] != 0 { cstr(p, a[1], w)?.to_ascii_lowercase() } else { String::new() };
             let ty_out = a[3];
             let data_out = arg(p, f, 4)?;
             let len_inout = arg(p, f, 5)?;
+            if data_out != 0 && len_inout == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
             let val = with(p, |s| {
                 let kpath = reg_base_path(s, a[0])?;
                 s.reg_keys.get(&kpath)?.values.get(&vname).cloned()
             });
             let Some(val) = val else { return Ok(ERROR_FILE_NOT_FOUND as u64); };
-            put32(p, ty_out, val.ty)?;
-            let bytes: Vec<u8> = if !w && (val.ty == 1 || val.ty == 2) {
+            if ty_out != 0 { put32(p, ty_out, val.ty)?; }
+            let bytes: Vec<u8> = if !w && val.ty == 7 {
+                let Some(bytes) = hkos_kernel::win_registry::multi_sz_to_ansi(&val.data) else {
+                    return Ok(ERROR_INVALID_DATA as u64);
+                };
+                bytes
+            } else if !w && (val.ty == 1 || val.ty == 2) {
                 let u16s: Vec<u16> = val.data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
                 let s = String::from_utf16_lossy(&u16s);
                 let mut b = s.trim_end_matches('\0').as_bytes().to_vec(); b.push(0); b
@@ -8357,7 +8364,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                     else { String::from_utf16_lossy(&units).into_bytes() };
             }
             let bit = match val.ty { 0=>1,1=>2,2=>4,3=>8,4=>16,7=>32,11=>64,_=>0 };
-            put32(p,ty_out,val.ty)?;
+            if ty_out != 0 { put32(p,ty_out,val.ty)?; }
             put32(p,len_out,val.data.len() as u32)?;
             if filter != 0 && filter != 0xffff && filter & bit == 0 { return reject(1630); }
             if val.ty == 3 && ((filter == 24 && val.data.len()!=4) || (filter == 72 && val.data.len()!=8)) {
@@ -8457,12 +8464,14 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "RegEnumValueW" => {
             let _registry = match reg_begin(p) { Ok(g)=>g, Err(e)=>return Ok(e as u64) };
+            if arg(p, f, 4)? != 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
             let idx = a[1] as usize;
             let name_ptr = a[2];
             let cch_ptr = a[3];
             let ty_out = arg(p, f, 5)?;
             let data_out = arg(p, f, 6)?;
             let len_inout = arg(p, f, 7)?;
+            if data_out != 0 && len_inout == 0 { return Ok(ERROR_INVALID_PARAMETER as u64); }
             let item = with(p, |s| {
                 let kpath = reg_base_path(s, a[0])?;
                 s.reg_keys.get(&kpath)?.values.iter().nth(idx).map(|(k, v)| (k.clone(), v.clone()))
@@ -8474,7 +8483,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 Ok(n) => put32(p, cch_ptr, n as u32)?,
                 Err(need) => { put32(p, cch_ptr, need as u32)?; return Ok(234); }
             }
-            put32(p, ty_out, val.ty)?;
+            if ty_out != 0 { put32(p, ty_out, val.ty)?; }
             if len_inout != 0 {
                 let dcap = u32::from_le_bytes(copy_in(p, len_inout, 4)?.try_into().unwrap()) as usize;
                 put32(p, len_inout, val.data.len() as u32)?;
@@ -14558,7 +14567,7 @@ mod tests {
         ] {
             assert!(!implemented("user32", name), "unsupported user32!{name} must not be advertised");
         }
-        for name in ["SetTextAlign", "SetMapMode", "SetStretchBltMode", "SetROP2"] {
+        for name in ["CreateDIBSection", "SetTextAlign", "SetMapMode", "SetStretchBltMode", "SetROP2"] {
             assert!(!implemented("gdi32", name), "unsupported gdi32!{name} must not be advertised");
         }
         assert!(implemented("gdi32", "GdiFlush"));

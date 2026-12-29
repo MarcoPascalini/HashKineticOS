@@ -89,6 +89,7 @@ extern crate alloc;
 #[path = "pure/x11.rs"] pub mod x11;
 #[path = "pure/win_prefix.rs"] pub mod win_prefix;
 #[path = "pure/win_vm.rs"] pub mod win_vm;
+#[path = "pure/win_registry.rs"] pub mod win_registry;
 #[path = "pure/win_memory_status.rs"] pub mod win_memory_status;
 #[path = "pure/win32_modules.rs"] pub mod win32_modules;
 #[path = "pure/win_once.rs"] pub mod win_once;

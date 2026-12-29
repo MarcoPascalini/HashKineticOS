@@ -827,7 +827,7 @@ pub(crate) fn unsupported_user32_export(name: &str) -> bool {
     )
 }
 pub(crate) fn unsupported_gdi_export(name: &str) -> bool {
-    matches!(name, "SetTextAlign" | "SetMapMode" | "SetStretchBltMode" | "SetROP2")
+    matches!(name, "CreateDIBSection" | "SetTextAlign" | "SetMapMode" | "SetStretchBltMode" | "SetROP2")
 }
 // exports:user32
 pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
@@ -1368,7 +1368,12 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
     Some((|| -> Result<u64, i64> { match name {
         "GetStockObject" => Ok(if a[0] < 20 { g::STOCK_BASE | a[0] } else { 0 }),
         "CreateSolidBrush" => Ok(with(p, |s| s.gui.add_object(Obj::Brush(g::colorref(a[0] as u32))))),
-        "CreatePen" => Ok(with(p, |s| s.gui.add_object(Obj::Pen { color: g::colorref(a[2] as u32), width: (a[1] as u32 as i32).clamp(1, 64), null: a[0] as u32 == 5 }))),
+        "CreatePen" => {
+            let Some(pen) = g::create_pen(a[0] as u32, a[1] as u32 as i32, g::colorref(a[2] as u32)) else {
+                return fail(p, ERROR_NOT_SUPPORTED, 0);
+            };
+            Ok(with(p, |s| s.gui.add_object(pen)))
+        }
         "CreateFontA" | "CreateFontW" => Ok(with(p, |s| s.gui.add_object(Obj::Font { height: a[0] as u32 as i32 }))),
         "CreateFontIndirectA" | "CreateFontIndirectW" => { let h = get32(p, a[0])? as i32; Ok(with(p, |s| s.gui.add_object(Obj::Font { height: h }))) }
         "CreateCompatibleDC" => Ok(with(p,|s|if a[0]==0||s.gui.dcs.contains_key(&a[0]){s.gui.memory_dc()}else{0})),
@@ -1393,7 +1398,13 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
         "SetTextColor" | "SetBkColor" => { let c = g::colorref(a[1] as u32); let old = with(p, |s| s.gui.dcs.get_mut(&a[0]).map(|d| { let slot = if name == "SetTextColor" { &mut d.text } else { &mut d.bk }; core::mem::replace(slot, c) }));
             match old { Some(o) => Ok(g::colorref(o) as u64), None => Ok(0xFFFF_FFFF) } }
         "GetTextColor" | "GetBkColor" => Ok(with(p, |s| s.gui.dcs.get(&a[0]).map(|d| g::colorref(if name == "GetTextColor" { d.text } else { d.bk }))).unwrap_or(0xFFFF_FFFF) as u64),
-        "SetBkMode" => Ok(with(p, |s| s.gui.dcs.get_mut(&a[0]).map(|d| { let old = if d.opaque { 2 } else { 1 }; d.opaque = a[1] as u32 == 2; old })).unwrap_or(0)),
+        "SetBkMode" => {
+            if !with(p, |s| has_gdi_target(s, a[0])) { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            match with(p, |s| s.gui.set_background_mode(a[0], a[1] as u32)) {
+                Some(previous) => Ok(previous as u64),
+                None => fail(p, ERROR_INVALID_PARAMETER, 0),
+            }
+        }
         "GdiFlush" => Ok(1),
         name if unsupported_gdi_export(name) => Err(i64::MIN),
         "TextOutA" | "TextOutW" => {
@@ -1489,16 +1500,6 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
         "GetDeviceCaps" => {
             if !with(p, |s| has_gdi_target(s, a[0])) { return fail(p, ERROR_INVALID_HANDLE, 0); }
             let (sw, sh) = crate::ui::fb::size().unwrap_or((1024, 768)); Ok(match a[1] { 8 => sw as u64, 10 => sh as u64, 12 => 32, 88 | 90 => 96, _ => 0 })
-        }
-        "CreateDIBSection" => {
-            if a[1] == 0 { return Ok(0); }
-            let bw = (get32(p, a[1] + 4)? as i32).abs().clamp(1, 4096);
-            let bh = (get32(p, a[1] + 8)? as i32).abs().clamp(1, 4096);
-            let bytes = (bw as u64) * (bh as u64) * 4;
-            let bits = w::heap_alloc(p, bytes, true)?;
-            if bits == 0 { return Ok(0); }
-            if a[3] != 0 { w::put64(p, a[3], bits)?; }
-            Ok(with(p, |s| s.gui.bitmap(bw, bh, Vec::new())))
         }
         _ => Err(i64::MIN),
     } })()).and_then(|r| if r == Err(i64::MIN) { None } else { Some(r) })
