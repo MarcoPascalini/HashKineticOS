@@ -303,7 +303,7 @@ impl Search {
 
 pub(crate) fn unsupported_export(name: &str) -> bool {
     matches!(name,
-        "strtok_s" | "wcstok_s" | "_gmtime64_s" | "wcsftime" | "_fdopen"
+        "strtok_s" | "wcstok_s" | "_gmtime64_s" | "wcsftime"
         | "setvbuf" | "__stdio_common_vsscanf"
         | "_copysign" | "_copysignf" | "_finite" | "_isnan" | "_isnanf"
         | "acos" | "acosf" | "acosh" | "acoshf" | "asin" | "asinf" | "asinh" | "asinhf"
@@ -313,13 +313,13 @@ pub(crate) fn unsupported_export(name: &str) -> bool {
         | "log" | "log10" | "log10f" | "log2" | "log2f" | "logf" | "modf" | "modff"
         | "pow" | "powf" | "sin" | "sinf" | "sinh" | "sinhf" | "sqrt" | "sqrtf"
         | "tan" | "tanf" | "tanh" | "tanhf" | "trunc" | "truncf"
-        | "__initenv" | "__mb_cur_max" | "_access" | "_acmdln" | "_commit" | "_filbuf"
-        | "_flsbuf" | "_fmode" | "_getcwd" | "_getpid"
+        | "__initenv" | "__mb_cur_max" | "_access" | "_acmdln" | "_filbuf"
+        | "_flsbuf" | "_fmode" | "_getcwd"
         | "_gmtime64" | "_localtime64" | "_lseeki64" | "_mktime64"
         | "_open_osfhandle" | "_pipe" | "_sys_errlist"
         | "_sys_nerr"
         | "_wmkdir" | "atof"
-        | "div" | "freopen" | "iswctype" | "raise" | "strcoll" | "strftime" | "strpbrk"
+        | "div" | "iswctype" | "raise" | "strcoll" | "strftime" | "strpbrk"
         | "strspn" | "strxfrm" | "wcscoll" | "wcstombs" | "wcsxfrm"
         | "_flushall"
         | "_register_thread_local_exe_atexit_callback" | "_XcptFilter"
@@ -671,31 +671,103 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             Ok(dst)
         }
         "_open" | "_wopen" => {
-            // Binary read-only descriptors. Accept sequential/random access hints.
-            // Never silently downgrade creation, update or translation requests.
-            if a[0] == 0 || (a[1] as u32 & !0x8030) != 0 {
-                set_errno(p, 22);
-                return Ok(u64::MAX);
+            let flags = a[1] as u32;
+            let access = flags & 3;
+            let create = flags & 0x100 != 0;
+            let truncate = flags & 0x200 != 0;
+            let exclusive = flags & 0x400 != 0;
+            let append = flags & 8 != 0;
+            if a[0] == 0 || flags & !0x87bb != 0 || access == 3 ||
+                (access == 0 && (truncate || append || create)) || (exclusive && !create) {
+                set_errno(p, 22); return Ok(u64::MAX);
             }
+            let disposition = match (create, exclusive, truncate) {
+                (true, true, _) => 1,
+                (true, false, true) => 2,
+                (true, false, false) => 4,
+                (false, _, true) => 5,
+                _ => 3,
+            };
             let path = cstr(p, a[0], name == "_wopen")?;
             if path.is_empty() {
                 set_errno(p, 2);
                 return Ok(u64::MAX);
             }
-            match w::open_path(p, &w::win_path(p, &path), false, 3)? {
+            let opened = w::open_descriptor(p, &w::win_path(p, &path), access, disposition, append, a[2] as u32)?;
+            match opened {
                 Ok(fd) => Ok(fd),
                 Err(code) => {
-                    set_errno(p, match code { 2 | 3 => 2, 5 => 13, _ => 22 });
+                    set_errno(p, match code { 2 | 3 => 2, 5 => 13, 80 | 183 => 17, _ => 22 });
                     Ok(u64::MAX)
                 }
             }
         }
-        "fopen" | "_wfopen" | "_wfsopen" | "fopen_s" | "_wfopen_s" => {
+        "_getpid" => Ok(p.pid),
+        "_commit" => match w::flush_file_handle(p, w::fd2h(a[0] as u32 as u64)) {
+            Ok(()) => Ok(0),
+            Err(code) => { set_errno(p, if code == 6 { 9 } else { 5 }); Ok(u64::MAX) }
+        },
+        "freopen" => {
+            let stream = a[2];
+            if a[0] == 0 || a[1] == 0 || stream == 0 {
+                set_errno(p, 22); return Ok(0);
+            }
+            let raw = cstr(p, a[0], false)?;
+            let mode = cstr(p, a[1], false)?;
+            if raw.is_empty() || !matches!(mode.as_bytes().first(), Some(b'r' | b'w' | b'a')) {
+                set_errno(p, 22); return Ok(0);
+            }
+            let base = iob(p)?;
+            if lock_crt(p, stream, false).is_err() { set_errno(p, 9); return Ok(0); }
+            let (write, disposition, append) = open_mode(&mode);
+            #[cfg(debug_assertions)]
+            crate::kprintln!("HKOS_WIN_FREOPEN pid={} path={:?} mode={:?} stream={:#x}", p.pid, w::win_path(p, &raw), mode, stream);
+            let opened = if raw.eq_ignore_ascii_case("CONOUT$") && write {
+                Ok(Ok(if stream == base + 2 * FILE_SIZE { 2 } else { 1 }))
+            } else if raw.eq_ignore_ascii_case("CONIN$") && !write {
+                Ok(Ok(0))
+            } else {
+                w::open_path(p, &w::win_path(p, &raw), write, disposition)
+            };
+            let fd = match opened {
+                Ok(Ok(fd)) => fd,
+                error => {
+                    let _ = unlock_file(p, stream);
+                    set_errno(p, match error { Ok(Err(2 | 3)) => 2, Ok(Err(5)) => 13, _ => 22 });
+                    return Ok(0);
+                }
+            };
+            if append {
+                if let Some(file) = w::file_of(p, w::fd2h(fd)) { file.seek(file.node.size()); }
+            }
+            let old = with(p, |s| {
+                s.crt.eof.remove(&stream);
+                s.crt.errors.remove(&stream);
+                s.crt.files.insert(stream, fd)
+            });
+            if let Some(old) = old.filter(|&old| old > 2 && old != fd) {
+                let _ = w::close_fd(p, old);
+            }
+            unlock_file(p, stream)?;
+            Ok(stream)
+        }
+        "_fdopen" | "fopen" | "_wfopen" | "_wfsopen" | "fopen_s" | "_wfopen_s" => {
             let s_ = name.ends_with("_s"); let (pn, pm) = if s_ { (a[1], a[2]) } else { (a[0], a[1]) };
+            let fd = if name == "_fdopen" {
+                let mode = cstr(p, pm, false)?;
+                let fd = pn as u32 as u64;
+                let Some(file) = w::file_of(p, w::fd2h(fd)) else { set_errno(p, 9); return Ok(0); };
+                if !matches!(mode.as_bytes().first(), Some(b'r' | b'w' | b'a')) ||
+                    (open_mode(&mode).0 && !file.writable) { set_errno(p, 22); return Ok(0); }
+                if mode.starts_with('a') { file.seek(file.node.size()); }
+                fd
+            } else {
             let (path, mode) = (w::win_path(p, &cstr(p, pn, wide)?), cstr(p, pm, wide)?); let (wr, disp, app) = open_mode(&mode);
             let r = w::open_path(p, &path, wr, disp)?;
             let fd = match r { Ok(fd) => fd, Err(_) => { set_errno(p, 2); if s_ { put64(p, a[0], 0)?; return Ok(2); } return Ok(0) } };
             if app { if let Some(of) = w::file_of(p, w::fd2h(fd)) { of.seek(of.node.size()); } }
+            fd
+            };
             let fl = heap_alloc(p, FILE_SIZE, true)?;
             let buf = heap_alloc(p, 4096, false)?;
             put64(p, fl, buf)?;
@@ -722,7 +794,10 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
                 Err(e) => { set_errno(p, e); return Ok(u64::MAX); }
             };
             if let Some(b) = buf { heap_free(p, b); }
-            if fd > 2 { let _ = w::close_fd(p,fd); heap_free(p, a[0]); }
+            if fd > 2 { let _ = w::close_fd(p,fd); }
+            // freopen can redirect a static standard stream to an ordinary descriptor.
+            let base = iob(p)?;
+            if !(base..base + 3 * FILE_SIZE).contains(&a[0]) { heap_free(p, a[0]); }
             Ok(0)
         }
         "fread" => { let n = a[1].saturating_mul(a[2]).min(1 << 26); let mut got = Vec::new(); while (got.len() as u64) < n { match read_byte(p, a[3]) { Some(b) => got.push(b), None => break } if got.len() % 65536 == 0 { copy_out(p, a[0] + got.len() as u64 - 65536, &got[got.len() - 65536..])?; } }

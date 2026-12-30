@@ -1340,8 +1340,13 @@ pub(crate) fn to_win(path: &str) -> String {
     format!("C:{}", if path == "/" { String::from("\\") } else { path.replace('/', "\\") }) }
 
 pub(crate) fn open_path(p: &Process, path: &str, write: bool, disposition: u64) -> Result<Result<u64, u32>, i64> {
+    open_descriptor(p, path, if write { 2 } else { 0 }, disposition, false, 0x180)
+}
+pub(crate) fn open_descriptor(p: &Process, path: &str, access: u32, disposition: u64, append: bool, permissions: u32) -> Result<Result<u64, u32>, i64> {
+    let write = access != 0;
     let exists = crate::fs::lookup(path).is_ok();
     let mut fl = if write { crate::fs::O_WRITE } else { 0 };
+    if append { fl |= crate::fs::O_APPEND; }
     match disposition {
         1 => { if exists { return Ok(Err(ERROR_FILE_EXISTS)); } fl |= crate::fs::O_CREATE | crate::fs::O_WRITE | crate::fs::O_EXCL; } // CREATE_NEW
         2 => fl |= crate::fs::O_CREATE | crate::fs::O_TRUNC | crate::fs::O_WRITE, // CREATE_ALWAYS
@@ -1352,9 +1357,9 @@ pub(crate) fn open_path(p: &Process, path: &str, write: bool, disposition: u64) 
     }
     if exists && crate::fs::lookup(path).is_ok_and(|n| n.is_dir()) { return Ok(Err(ERROR_ACCESS_DENIED)); }
     // Set the creation mode atomically. Existing files retain their permissions.
-    let mode=if path.starts_with("/home/user/Programs/") && path.to_ascii_lowercase().ends_with(".exe"){0o744}else{0o644};
+    let mode=if permissions & 0x80 == 0 {0o444} else if path.starts_with("/home/user/Programs/") && path.to_ascii_lowercase().ends_with(".exe"){0o744}else{0o644};
     let f = match crate::fs::open_as_mode(path, fl, p.uid, p.gid,mode) { Ok(f) => f, Err(crate::fs::FsError::NotFound) => return Ok(Err(ERROR_PATH_NOT_FOUND)), Err(crate::fs::FsError::Exists) => return Ok(Err(ERROR_FILE_EXISTS)), Err(_) => return Ok(Err(ERROR_ACCESS_DENIED)) };
-    let rights = RIGHT_READ | if f.writable { RIGHT_WRITE } else { 0 } | process::RIGHT_DUP;
+    let rights = (if access == 1 { 0 } else { RIGHT_READ }) | if f.writable { RIGHT_WRITE } else { 0 } | process::RIGHT_DUP;
     Ok(Ok(p.handles.lock().insert(process::Handle { obj: Object::File(f), rights })?))
 }
 static FILE_SHARES: crate::sync::SpinLock<BTreeMap<usize, Vec<(u64, u64, u8, u8)>>> = crate::sync::SpinLock::new(BTreeMap::new());
@@ -4167,7 +4172,7 @@ fn query_virtual_memory_basic(p: &Process, addr: u64) -> [u8; 48] {
 }
 
 /// Flush buffered writes for a Win32/NT file or pipe handle.
-fn flush_file_handle(p: &Process, handle: u64) -> Result<(), u32> {
+pub(crate) fn flush_file_handle(p: &Process, handle: u64) -> Result<(), u32> {
     if with(p, |s| s.pipe_handles.contains_key(&handle)) {
         return Ok(());
     }

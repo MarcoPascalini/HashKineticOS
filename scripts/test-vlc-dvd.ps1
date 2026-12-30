@@ -17,8 +17,9 @@ if ($LASTEXITCODE) {throw 'Failed to stage VLC resource sample'}
 $commands=@('hk portable /mnt/disk0p1/vlc-3.0.21/vlc.exe','/mnt/disk0p1/busybox sh /mnt/disk0p1/check.sh')
 $markers=@('(?m)^VLC_BYTES_MATCH\s*$','(?m)^VLC_DONE\s*$')
 if (!$ResourcesOnly) {
-    $commands+='vlc --version'
+    $commands+=@('vlc --version','/mnt/disk0p1/busybox sh -c "/mnt/disk0p1/busybox grep -F 3.0.21 /home/user/vlc-help.txt && echo VLC_OUTPUT_MATCH"')
+    $markers+='(?m)^VLC_OUTPUT_MATCH\s*$'
     $markers+='HKOS_PROCESS_EXIT .*name=vlc\.exe code=0\b'
 }
 $commands+='echo VLC_DONE'
-Test-HkosBoot -Name vlc-stage -Profile debug -CpuModel max -Cpus 2 -MemoryMB 2048 -TimeoutSeconds 600 -Commands $commands -Markers $markers -FailurePattern 'HKOS_WIN_MSGBOX [^\r\n]*Assertion|HKOS_USER_FAULT|HKOS_CALLBACK_FAIL|HKOS_WIN_UNIMPLEMENTED|HKOS_PROCESS_EXIT [^\r\n]*code=(?!0\b)'
+Test-HkosBoot -MonitorSteps @(@{After="Press the RETURN key"; SerialInput="`r"}) -Name vlc-stage -Profile debug -CpuModel max -Cpus 2 -MemoryMB 2048 -TimeoutSeconds 600 -Commands $commands -Markers $markers -FailurePattern 'HKOS_WIN_MSGBOX [^\r\n]*Assertion|HKOS_USER_FAULT|HKOS_CALLBACK_FAIL|HKOS_WIN_UNIMPLEMENTED|HKOS_PROCESS_EXIT [^\r\n]*code=(?!0\b)'

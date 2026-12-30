@@ -100,12 +100,13 @@ fn sector(disk: usize, lba: u64) -> Option<[u8; 512]> {
     let mut b = [0; 512]; let disks = DISKS.lock(); let ok = disks.get(disk)?.lock().read(lba, &mut b); ok.then_some(b)
 }
 fn safe_name(s: &str) -> bool { !s.is_empty() && s != "." && s != ".." && !s.contains('/') && !s.contains('\0') }
-fn import(path: &str, entries: &[Entry], count: &mut usize, readonly: bool) {
+// Transfer snapshot buffers to the VFS without duplicating entire application images.
+fn import(path: &str, entries: alloc::vec::Vec<Entry>, count: &mut usize, readonly: bool) {
     for e in entries {
         if *count >= 4096 || !safe_name(&e.name) { continue; }
         *count += 1; let p = alloc::format!("{}/{}", path, e.name);
-        if e.dir { crate::fs::mkdir_p_system(&p, readonly); import(&p, &e.children, count, readonly); }
-        else { let _ = crate::fs::add_system_file(&p, e.data.clone(), readonly); }
+        if e.dir { crate::fs::mkdir_p_system(&p, readonly); import(&p, e.children, count, readonly); }
+        else { let _ = crate::fs::add_system_file(&p, e.data, readonly); }
     }
 }
 static USAGE: crate::sync::SpinLock<alloc::vec::Vec<(usize,usize,u64,u64)>> = crate::sync::SpinLock::new(alloc::vec::Vec::new());
@@ -590,7 +591,7 @@ fn try_mount(id: alloc::string::String, disk: usize, part: usize, first: u64, la
         && matches!(kind, "FAT12" | "FAT16" | "FAT32")
         && hkos_kernel::fat32w::Vol::open_read(&mut src).and_then(|v| v.clean(&mut src)).unwrap_or(false);
     crate::fs::mkdir_p_system(&base, !writable_fat);
-    let mut count = 0; import(&base, &tree, &mut count, !writable_fat);
+    let mut count = 0; import(&base, tree, &mut count, !writable_fat);
     if matches!(kind, "FAT12" | "FAT16" | "FAT32") && hkos_kernel::fat32w::Vol::open_read(&mut src).is_ok() { LIVE_FAT.lock().push((base.clone(),disk,first,sectors)); }
     if writable_fat { WRITABLE_FAT.lock().push((base.clone(),disk,first,sectors)); }
     register_mode(id, disk, part, kind, sectors, Some(base.clone()), writable_fat);

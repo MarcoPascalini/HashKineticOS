@@ -5,10 +5,17 @@ sys.path.insert(0,'scripts')
 audit=runpy.run_path('scripts/audit-dvd.py')
 from gui_deps import elf
 src=Path('build/real-app-fixtures')
-dest=Path('build/dvd-elf-esp')
+missing='--unresolved' in sys.argv
+dest=Path('build/dvd-pending-esp' if missing else 'build/dvd-elf-esp')
 dest.mkdir(exist_ok=True)
+if missing:
+    # Keep the FAT root small and bound contiguous allocations on the live disk.
+    for directory in ['apps','libs']:
+        folder=dest/directory
+        if folder.exists():shutil.rmtree(folder)
+        folder.mkdir()
 shutil.copyfile(src/'busybox',dest/'busybox')
-rows=[x for x in json.load(open('build/dvd-dependencies.json')) if x.get('missing')==[] and x['archive']!='GAMES']
+rows=[x for x in json.load(open('build/dvd-dependencies.json')) if (bool(x.get('missing')) if missing else x.get('missing')==[] and x['archive']!='GAMES')]
 sources=defaultdict(set)
 for i,r in enumerate(rows):
     for pkg in [r['archive']+'/'+r['package']]+r['providers']:sources[pkg].add(i)
@@ -30,7 +37,7 @@ for source,targets in sources.items():
             if selected:
                 data=tar.extractfile(m).read()
                 for i in selected:
-                    folder=dest/str(i)
+                    folder=(dest/'apps' if missing else dest)/str(i)
                     folder.mkdir(exist_ok=True)
                     (folder/base).write_bytes(data)
             elif '.so' in base:
@@ -46,22 +53,42 @@ for source,targets in sources.items():
                     libs.setdefault(name,(source,data,needs))
     if disc!='cache':z.close()
 lines=['cd /mnt/disk0p1 || exit 1','export LC_ALL=C DISPLAY=:0 LD_LIBRARY_PATH=/mnt/disk0p1']
+if missing: lines[1]+='/libs'
 used=set()
+large=[]
 for i,r in enumerate(rows):
-    app=str(i)+'/'+Path(r['path']).name
+    app=('apps/' if missing else '')+str(i)+'/'+Path(r['path']).name
     _,needed,interp=elf((dest/app).read_bytes())
     todo=needed+[Path(interp).name]
     while todo:
         key=todo.pop()
         if key in used:continue
+        if missing and key not in libs:continue
         source,data,needs=libs[key]
-        (dest/key).write_bytes(data)
+        ((dest/'libs' if missing else dest)/key).write_bytes(data)
         used.add(key)
         todo.extend(needs)
     arg='--help' if 'crash' in app or 'pagein' in app or 'vlc-wrapper' in app or 'gnome-open' in app else '--version'
     if app.endswith('uri-encode'):arg="'Hello HKOS'"
     if app.endswith('python.bin'):arg='-V'
-    lines.extend([f'echo PROBE_{i}',f'./busybox timeout -s KILL 12 ./ld-linux-x86-64.so.2 ./{app} {arg} </dev/null',f'echo RESULT_{i}=$?'])
+    loader='./libs/ld-linux-x86-64.so.2' if missing else './ld-linux-x86-64.so.2'
+    target='./'+app
+    commands=lines
+    if missing and (dest/app).stat().st_size>64<<20:
+        commands=large
+        path=dest/app
+        expected=path.stat().st_size
+        with path.open('rb') as stream:
+            n=0
+            while block:=stream.read(8<<20):
+                (path.parent/f'part{n:06d}').write_bytes(block)
+                n+=1
+        path.unlink()
+        target=f'/tmp/dvd-probe-{i}'
+        commands.append(f'./busybox cat apps/{i}/part* >{target} || exit 1')
+        commands.append(f'[ "$(./busybox wc -c <{target})" -eq {expected} ] || exit 1')
+    commands.extend([f'echo PROBE_{i}',f'./busybox timeout -s KILL 12 {loader} {target} {arg} </dev/null','rc=$?', 'echo', f'echo RESULT_{i}=$rc'])
+lines.extend(large)
 lines.append('./busybox sleep 14')
 (dest/'run.sh').write_bytes(('\n'.join(lines)+'\n').encode())
 print(len(rows),len(used))
