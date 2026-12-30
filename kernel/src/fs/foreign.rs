@@ -260,7 +260,7 @@ fn run_fat32_mut(path: &str, op: impl FnOnce(&mut WritableFatPart, &hkos_kernel:
     let res = (|| {
         let vol = hkos_kernel::fat32w::Vol::open_read(&mut part).map_err(fat_err)?;
         if !vol.clean(&mut part).map_err(fat_err)? { return Err(crate::fs::FsError::ReadOnly); }
-        let vol = if vol.bits == 32 {
+        let vol = if vol.is_fat32() {
             hkos_kernel::fat32w::Vol::open(&mut part).map_err(fat_err)?
         } else {
             hkos_kernel::fat32w::Vol::open_legacy_write(&mut part).map_err(fat_err)?
@@ -298,7 +298,7 @@ pub fn fat32_delete(path: &str) -> Option<Result<(), crate::fs::FsError>> {
         let rel = if parent.is_empty() { name.into() } else { alloc::format!("{}/{}", parent, name) };
         let (is_dir, _, _) = vol.lookup(part, &rel)?;
         if is_dir {
-            if vol.bits == 32 {
+            if vol.is_fat32() {
                 hkos_kernel::fat32w::delete_dir(part, vol, parent, name)
             } else {
                 hkos_kernel::fat32w::remove_legacy_dir(part, vol, parent, name)
@@ -312,7 +312,7 @@ pub fn fat32_delete(path: &str) -> Option<Result<(), crate::fs::FsError>> {
 pub fn fat32_mkdir(path: &str) -> Option<Result<(), crate::fs::FsError>> {
     let _guard = REFRESH.lock();
     run_fat32_mut(path, |part, vol, parent, name| {
-        if vol.bits == 32 {
+        if vol.is_fat32() {
             hkos_kernel::fat32w::add_dir(part, vol, parent, name, &[])
         } else {
             hkos_kernel::fat32w::create_legacy_dir(part, vol, parent, name)
@@ -333,9 +333,9 @@ pub fn fat32_rename(path: &str, new_name: &str) -> Option<Result<(), crate::fs::
         if !vol.clean(&mut part).map_err(fat_err)? { return Err(crate::fs::FsError::ReadOnly); }
         let rel = if parent.is_empty() { name.clone() } else { alloc::format!("{}/{}", parent, name) };
         let (is_dir, _, _) = vol.lookup(&mut part, &rel).map_err(fat_err)?;
-        let vol = if vol.bits == 32 { hkos_kernel::fat32w::Vol::open(&mut part).map_err(fat_err)? } else { hkos_kernel::fat32w::Vol::open_legacy_write(&mut part).map_err(fat_err)? };
+        let vol = if vol.is_fat32() { hkos_kernel::fat32w::Vol::open(&mut part).map_err(fat_err)? } else { hkos_kernel::fat32w::Vol::open_legacy_write(&mut part).map_err(fat_err)? };
         if is_dir {
-            if vol.bits == 32 {
+            if vol.is_fat32() {
                 hkos_kernel::fat32w::rename_dir(&mut part, &vol, &parent, &name, new_name).map_err(fat_err)
             } else {
                 hkos_kernel::fat32w::rename_legacy_dir(&mut part, &vol, &parent, &name, new_name).map_err(fat_err)

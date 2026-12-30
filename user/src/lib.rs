@@ -475,3 +475,27 @@ pub fn driver_active_report() -> Result<String, String> {
     b.truncate(n);
     String::from_utf8(b).map_err(|_| String::from("invalid external driver report"))
 }
+
+pub fn root_prefix() -> String {
+    let uid = getuid();
+    if uid == 0 { String::new() }
+    else if uid == 1000 { String::from("/home/user/.local") }
+    else { format!("/home/u{}/.local", uid) }
+}
+pub fn operands(s: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new(); let mut word = String::new(); let mut quote = None; let mut started = false;
+    for c in s.chars() {
+        if let Some(q) = quote { if c == q { quote = None; } else { word.push(c); } }
+        else if c == '"' || c == '\'' { quote = Some(c); started = true; }
+        else if c.is_whitespace() { if started { out.push(core::mem::take(&mut word)); started = false; } }
+        else { word.push(c); started = true; }
+    }
+    if quote.is_some() { return None; }
+    if started { out.push(word); } Some(out)
+}
+
+
+pub fn portable_root() -> String {
+    if getuid() == 0 { "/Applications".into() }
+    else { format!("{}/apps", root_prefix()) }
+}

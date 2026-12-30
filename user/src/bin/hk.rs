@@ -20,10 +20,63 @@ const MAX_INDEX: usize = 256 << 20;
 const MAX_DEB: usize = 128 << 20;
 
 fn usage() -> i32 {
-    println!("hk - HKOS package manager (Debian 12 packages)\n  hk driver missing | inventory | list | auto [directory|https://...] | install <path|https://...> | status <name> | rollback <name> | pin <name> | unpin <name> | config ...\n  hk restore           verify and restore saved packages\n  hk offline /directory <pkg...> [-y]  install from signed Bookworm media\n  hk update            download the signed package list\n  hk search <words>    find packages\n  hk show <package>    package details\n  hk get <pkg...> [-y] download and install with dependencies\n  hk remove <pkg...> [-y]  remove installed packages\n  hk download <pkg...> download verified packages only\n  hk plan <pkg...>     preview dependencies\n  hk list              installed packages\n  hk upgradable        list available upgrades\n  hk upgrade [-y]      upgrade installed packages\n  hk check             check installed file presence\n  hk verify-cache      verify cached archives against current index");
+    println!("hk - HKOS package manager (Debian 12 packages)\n  hk portable <executable> [companion files...]  install for this account or globally as root\n  hk driver missing | inventory | list | auto [directory|https://...] | install <path|https://...> | status <name> | rollback <name> | pin <name> | unpin <name> | config ...\n  hk restore           verify and restore saved packages\n  hk offline /directory <pkg...> [-y]  install from signed Bookworm media\n  hk update            download the signed package list\n  hk search <words>    find packages\n  hk show <package>    package details\n  hk get <pkg...> [-y] download and install with dependencies\n  hk remove <pkg...> [-y]  remove installed packages\n  hk download <pkg...> download verified packages only\n  hk plan <pkg...>     preview dependencies\n  hk list              installed packages\n  hk upgradable        list available upgrades\n  hk upgrade [-y]      upgrade installed packages\n  hk check             check installed file presence\n  hk verify-cache      verify cached archives against current index");
     2
 }
+
+fn portable(files: &[String]) -> Result<(), String> {
+    let mut sources = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    for file in files {
+        let path = file.replace('\\', "/");
+        let name = path.rsplit('/').next().unwrap_or("");
+        if name.is_empty() || name.starts_with('.') || name.contains(':') || name.chars().any(char::is_control)
+            || names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+            return Err(format!("invalid or duplicate filename {}", name));
+        }
+        names.push(name.into());
+        sources.push(path);
+    }
+    let entry = names.first().ok_or("missing executable")?;
+    let root = portable_root();
+    mkdir_p(&root)?;
+    let dir = format!("{}/{}", root, entry);
+    let stage = format!("{}/.install-{}", root, getpid());
+    mkdir(&stage).map_err(|e| format!("{} {}", stage, errname(e)))?;
+    let mut copied = Vec::new();
+    let result = (|| {
+        for (src, name) in sources.iter().zip(&names) {
+            let dst = format!("{}/{}", stage, name);
+            copy_file_new(src, &dst).map_err(|e| format!("{} {}", src, errname(e)))?;
+            copied.push(dst);
+        }
+        for (i, dst) in copied.iter().enumerate() {
+            let executable = i == 0 || matches!(names[i].as_str(), "ld-linux-x86-64.so.2" | "ld-linux.so.2");
+            chmod(dst, if executable { 0o755 } else { 0o644 })
+                .map_err(|e| format!("chmod {}", errname(e)))?;
+        }
+        rename_file_new(&stage, &dir).map_err(|e| format!("{} {}", dir, errname(e)))?;
+        println!("Installed {}/{}", dir, entry);
+        Ok(())
+    })();
+    if result.is_err() {
+        for file in copied { let _ = unlink_permanent(&file); }
+        let _ = unlink_permanent(&stage);
+    }
+    result
+}
+
 fn main(args: &str) -> i32 {
+    if let Some((verb, tail)) = args.split_once(char::is_whitespace) {
+        if verb == "portable" || (verb == "install" && tail.contains(['/', '\\'])
+            && !tail.trim_end_matches('"').ends_with(".deb")) {
+            let Some(files) = operands(tail) else { return usage() };
+            return match portable(&files) {
+                Ok(()) => 0,
+                Err(e) => { println!("hk portable failed: {}", e); 1 }
+            };
+        }
+    }
     let a: Vec<&str> = args.split_whitespace().collect();
     let yes = a.iter().any(|x| *x == "-y" || *x == "--yes");
     let rest: Vec<&str> = a.iter().skip(1).copied().filter(|x| !x.starts_with('-')).collect();
@@ -152,6 +205,8 @@ fn mkdir_p(path: &str) -> Result<(), String> {
     let mut cur = String::new();
     for c in path.split('/').filter(|c| !c.is_empty()) {
         cur.push('/'); cur.push_str(c);
+        // An existing ancestor may be searchable but its parent read-only.
+        if stat(&cur).is_ok_and(|info| info.contains("kind=directory")) { continue; }
         match mkdir(&cur) {
             Ok(_) | Err(-17) => {},
             Err(e) => return Err(format!("create directory {}: {} (errno {})", cur, errname(e), e)),
@@ -181,12 +236,6 @@ fn read_bounded(path: &str,limit:usize) -> Result<Vec<u8>, i64> {
     let _ = close(h); result
 }
 fn is_root() -> bool { getuid() == 0 }
-fn root_prefix() -> String {
-    let uid = getuid();
-    if uid == 0 { String::new() }
-    else if uid == 1000 { String::from("/home/user/.local") }
-    else { format!("/home/u{}/.local", uid) }
-}
 fn state_dir() -> String {
     let p = root_prefix();
     if p.is_empty() { String::from(STATE) } else { format!("{}{}", p, STATE) }

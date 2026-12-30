@@ -293,7 +293,7 @@ pub(crate) fn unsupported_export(name: &str) -> bool {
         | "_wfullpath" | "_wgetcwd" | "_wmkdir" | "_wopen" | "_wstat64" | "atof" | "bsearch"
         | "div" | "freopen" | "iswctype" | "raise" | "strcoll" | "strftime" | "strpbrk"
         | "strspn" | "strxfrm" | "wcschr" | "wcscoll" | "wcsrchr" | "wcstombs" | "wcsxfrm"
-        | "_flushall" | "_invalid_parameter_noinfo"
+        | "_flushall"
         | "_register_thread_local_exe_atexit_callback" | "_XcptFilter"
         | "__CxxFrameHandler" | "__CxxFrameHandler3" | "__CxxFrameHandler4"
     )
@@ -807,7 +807,7 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "?terminate@@YAXXZ" | "?_Xlength_error@std@@YAXPEBD@Z" => w::exit(p.clone(), 3),
         "??1type_info@@UEAA@XZ" => Ok(0),
         // .NET 8.0.5 CRT imports
-        "_invalid_parameter_noinfo_noreturn" => w::exit(p.clone(), 3),
+        "_invalid_parameter_noinfo" | "_invalid_parameter_noinfo_noreturn" => w::exit(p.clone(), 3),
         "_lock_file" => lock_file(p, a[0]),
         "_unlock_file" => unlock_file(p, a[0]),
         "_lock_locales" => lock_locales(p),

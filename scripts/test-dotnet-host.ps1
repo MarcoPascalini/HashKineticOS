@@ -7,7 +7,8 @@
 # Run after Build-Hkos. -Activation requires an SDK and checks managed output.
 param([int]$TimeoutSeconds=180,[ValidateSet('debug','release')][string]$Profile='debug',
       [switch]$Activation,[string]$Version='',
-      [ValidateRange(1,8)][int]$Cpus=2,[switch]$Reflection,[switch]$Async,[switch]$AppHost,[switch]$SharedRuntime,[switch]$RollForward)
+      [ValidateRange(1,8)][int]$Cpus=2,[switch]$Reflection,[switch]$Async,[switch]$AppHost,[switch]$SharedRuntime,[switch]$RollForward,
+      [switch]$CompilerVersion,[switch]$CompileInGuest)
 # Extended probes imply activation. Async also exercises reflection.
 if ($SharedRuntime -or $RollForward) { $AppHost=$true }
 if ($AppHost) { $Activation=$true }
@@ -179,6 +180,32 @@ class Hello {
     $markers+='(?m)^HKOS_CORECLR_HELLO_42\s*$'
 }
 $expected=2 + [int]($Activation -and !$AppHost)
+# Use a real installed Roslyn distribution, leaving its runtime policy intact.
+if ($CompilerVersion -or $CompileInGuest) {
+    $compiler=Get-ChildItem "$base/sdk" -Directory | Where-Object {
+        $_.Name -match '^\d+\.\d+\.\d+$' -and ([version]$_.Name).Major -le ([version]$v).Major -and
+        (Test-Path "$($_.FullName)/Roslyn/bincore/csc.dll")
+    } | Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1
+    if (!$compiler) {throw 'No compatible Roslyn installation'}
+    Copy-Item "$($compiler.FullName)/Roslyn/bincore" "$dir/compiler" -Recurse
+    $commands+="$guest/dotnet.exe $guest/compiler/csc.dll -version"
+    $expected++
+    $markers+='(?m)^\d+\.\d+\.\d+[^\r\n]* \([0-9a-f]+\)\s*$'
+}
+if ($CompileInGuest) {
+'using System; class Example { static void Main() { Console.WriteLine("HKOS_GUEST_COMPILED_" + (17*23)); } }' | Set-Content "$dir/Example.cs" -Encoding Ascii
+@"
+/nologo /checksumalgorithm:SHA256 /nostdlib /target:exe /out:C:\tmp\Example.dll
+/reference:D:\dotnet\shared\Microsoft.NETCore.App\$v\System.Private.CoreLib.dll
+/reference:D:\dotnet\shared\Microsoft.NETCore.App\$v\System.Runtime.dll
+/reference:D:\dotnet\shared\Microsoft.NETCore.App\$v\System.Console.dll
+D:\dotnet\Example.cs
+"@ | Set-Content "$dir/example.rsp" -Encoding Ascii
+$commands+="$guest/dotnet.exe $guest/compiler/csc.dll @D:/dotnet/example.rsp"
+$commands+="$guest/dotnet.exe exec --runtimeconfig D:/dotnet/compiler/csc.runtimeconfig.json C:/tmp/Example.dll"
+$expected+=2
+$markers+='(?m)^HKOS_GUEST_COMPILED_391\s*$'
+}
 $commands+='echo HOST_CHECK_FINISHED'
 $finished='(?m)^HOST_CHECK_FINISHED\s*$'
 Test-HkosBoot -Name $name -Profile $Profile -CpuModel max -Cpus $Cpus -MemoryMB 1536 -TimeoutSeconds $TimeoutSeconds -Commands $commands -Markers @($finished)

@@ -111,11 +111,22 @@ impl<'a, S: Source> Fat<'a, S> {
     fn chain(&mut self, start: u32, size_hint: usize) -> Option<Vec<u8>> {
         if start < 2 { return if size_hint == 0 { Some(Vec::new()) } else { None }; }
         let mut out = Vec::new(); let mut c = start; let mut seen = BTreeSet::new();
+        let cluster_bytes = usize::try_from(self.bps.checked_mul(self.spc)?).ok()?;
+        if size_hint != 0 {
+            if size_hint as u64 > self.s.len() || size_hint.div_ceil(cluster_bytes) > self.cluster_count as usize { return None; }
+            out.try_reserve_exact(size_hint).ok()?;
+        }
         for _ in 0..=self.cluster_count {
             if !seen.insert(c) { return None; }
-            out.extend_from_slice(&get(self.s, self.cluster_off(c)?, (self.bps * self.spc) as usize)?);
-            if out.len() >= size_hint && size_hint != 0 { break; }
-            if out.len() >= 16 * 1024 * 1024 { break; }
+            let offset = self.cluster_off(c)?;
+            let start = out.len();
+            let count = if size_hint == 0 { cluster_bytes } else { cluster_bytes.min(size_hint - start) };
+            if offset.checked_add(count as u64)? > self.s.len() { return None; }
+            out.try_reserve(count).ok()?;
+            out.resize(start.checked_add(count)?, 0);
+            if !self.s.read_at(offset, &mut out[start..]) { return None; }
+            if size_hint != 0 && out.len() == size_hint { break; }
+            if size_hint == 0 && out[start..].chunks_exact(32).any(|entry| entry[0] == 0) { break; }
             match self.next(c) { Some(n) if n >= 2 => c = n, Some(_) => break, None => break }
         }
         Some(out)
@@ -140,7 +151,6 @@ impl<'a, S: Source> Fat<'a, S> {
             };
             lfn.clear(); if name.is_empty() { continue; }
             let dir = e[11] & 0x10 != 0; let first = (if self.kind == 32 { ((u16le(e, 20)? as u32) & 0x0fff) << 16 } else { 0 }) | u16le(e, 26)? as u32; let size = u32le(e, 28)? as usize;
-            if !dir && size > 16 * 1024 * 1024 { continue; }
             let children = if dir { self.directory(first, depth + 1, active)? } else { Vec::new() };
             let bytes = if dir { Vec::new() } else { let mut d = if size == 0 { Vec::new() } else { self.chain(first, size)? }; if d.len() < size { return None; } d.truncate(size); d };
             out.push(Entry { name, dir, data: bytes, children });

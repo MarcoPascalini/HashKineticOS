@@ -31,7 +31,7 @@ pub const USER_QUOTA: u64 = 64 * 1024 * 1024;
 /// All sessions use a RAM-scaled logical per-user quota, not a preallocation.
 pub fn user_quota() -> u64 {
     let total = crate::mm::frame::stats().total.saturating_mul(4096);
-    (total.saturating_mul(3) / 4).clamp(USER_QUOTA, 16 * 1024 * 1024 * 1024)
+    (total.saturating_mul(3) / 4).max(USER_QUOTA)
 }
 fn reserve_growth(bytes: usize) -> Result<(), FsError> {
     let free = crate::mm::frame::stats().free.saturating_mul(4096);

@@ -616,7 +616,7 @@ fn spawn_with(path: &str, img: &abi::Image, args: &[u8], ppid: sched::Pid, map_f
     let mut space = AddressSpace::new().ok_or(ENOMEM)?;
     space.mmap_next = 0x4000_0000;
     let mut argv: Vec<String> = vec![String::from(path)]; argv.extend(abi::split_args(args));
-    let envp: Vec<String> = DEFAULT_ENV.iter().map(|s| String::from(*s)).collect();
+    let envp = launch_environment(path, uid);
     match build_with(&mut space, path, img, &argv, &envp, uid, gid, map_fn) {
         Ok((frame, st)) => {
             let name = path.rsplit('/').next().unwrap_or(path);
@@ -852,7 +852,7 @@ pub fn spawn32(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Resul
     space.mmap_next = 0x4000_0000;
     let mut argv = vec![String::from(path)];
     argv.extend(abi::split_args(&args[..args.len().min(4000)]));
-    let envp: Vec<String> = DEFAULT_ENV.iter().map(|s| String::from(*s)).collect();
+    let envp = launch_environment(path, uid);
     let (frame, st, _tls_base, interp) = match build32(&mut space, path, image, &argv, &envp, uid, gid) {
         Ok(v) => v,
         Err(e) => { space.destroy(); return Err(e); }
@@ -1068,7 +1068,41 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
     dispatch64(&mut translated)
 }
 
-const DEFAULT_ENV: [&str; 8] = ["PATH=/home/user/.local/usr/bin:/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin", "HOME=/home/user", "TERM=xterm", "TERMINFO=/usr/share/terminfo", "LANG=C.UTF-8", "SHELL=/bin/sh", "HKOS=1", "LD_LIBRARY_PATH=/home/user/.local/usr/lib/x86_64-linux-gnu:/home/user/.local/lib/x86_64-linux-gnu:/home/user/.local/usr/lib:/home/user/.local/lib:/usr/lib/x86_64-linux-gnu:/lib/x86_64-linux-gnu:/usr/lib:/lib"];
+fn account_home(uid: u32) -> String {
+    match uid {
+        0 => "/root".into(),
+        1000 => "/home/user".into(),
+        _ => alloc::format!("/home/u{}", uid),
+    }
+}
+
+fn app_directory(path: &str, uid: u32) -> Option<&str> {
+    let (dir, file) = path.rsplit_once('/')?;
+    let (root, name) = dir.rsplit_once('/')?;
+    if file != name || name.is_empty() || name.starts_with('.') || name.contains(':') { return None; }
+    (root == "/Applications" || (uid != 0 && root == alloc::format!("{}/.local/apps", account_home(uid)))).then_some(dir)
+}
+
+fn launch_environment(path: &str, uid: u32) -> Vec<String> {
+    let home = account_home(uid);
+    let mut bins = String::from("PATH=");
+    let mut libs = String::from("LD_LIBRARY_PATH=");
+    if let Some(dir) = app_directory(path, uid) {
+        libs.push_str(dir);
+        libs.push(':');
+    }
+    if uid != 0 {
+        bins.push_str(&alloc::format!("{0}/.local/usr/bin:{0}/.local/bin:", home));
+        for lib in ["usr/lib/x86_64-linux-gnu", "lib/x86_64-linux-gnu", "usr/lib", "lib"] {
+            libs.push_str(&alloc::format!("{}/.local/{}:", home, lib));
+        }
+    }
+    bins.push_str("/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin");
+    libs.push_str("/usr/lib/x86_64-linux-gnu:/lib/x86_64-linux-gnu:/usr/lib:/lib");
+    vec![bins, alloc::format!("HOME={}", home), "TERM=xterm".into(),
+         "TERMINFO=/usr/share/terminfo".into(), "LANG=C.UTF-8".into(),
+         "SHELL=/bin/sh".into(), "HKOS=1".into(), libs]
+}
 fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &abi::Image, argv: &[String], envp: &[String], uid: u32, gid: u32) -> Result<(TrapFrame, State), i64> {
     build_with(space, path, img, argv, envp, uid, gid, |sp, bias| map_image(sp, image, img, bias))
 }
@@ -1083,7 +1117,11 @@ fn build_with(space: &mut AddressSpace, path: &str, img: &abi::Image, argv: &[St
     let mut entry = bias.checked_add(img.entry).ok_or(ENOEXEC)?; let mut base = 0;
     if let Some(ip) = &img.interp {
         if !ip.starts_with('/') { return Err(ENOEXEC); }
-        let ip = &resolve(None, ip, true)?; // e.g. /lib64/ld-linux-x86-64.so.2 is a link on most distributions
+        let bundled = app_directory(path, uid)
+            .filter(|_| ip.as_str() == "/lib64/ld-linux-x86-64.so.2")
+            .map(|dir| alloc::format!("{}/ld-linux-x86-64.so.2", dir))
+            .filter(|file| fs::access(file, uid, gid, 5).is_ok());
+        let ip = &resolve(None, bundled.as_deref().unwrap_or(ip), true)?;
         fs::access(ip, uid, gid, 5).map_err(|e| e.errno())?;
         let idata = fs::read_all(ip).map_err(|e| e.errno())?;
         let ii = abi::parse(&idata).map_err(|_| ENOEXEC)?;

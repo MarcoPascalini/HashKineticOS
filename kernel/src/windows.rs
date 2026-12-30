@@ -202,6 +202,7 @@ struct JobObject {
 }
 #[derive(Clone, Copy)]
 struct WinToken {
+    access: u32,
     uid: u32,
     is_admin: bool,
     elevated: bool,
@@ -353,6 +354,34 @@ enum WinNetHandle {
 struct ManagedStart {
     image:Vec<u8>, header:pe::ClrHeader, args:Vec<u8>, path:String,
 }
+#[derive(Clone, Copy)]
+enum CngAlgorithm { Sha1, Sha256 }
+
+enum CngDigest {
+    Sha1(sha1::Sha1),
+    Sha256(hkos_kernel::crypto::Sha256Stream),
+}
+
+impl CngAlgorithm {
+    fn len(self) -> u32 {
+        match self { Self::Sha1 => 20, Self::Sha256 => 32 }
+    }
+    fn start(self) -> CngDigest {
+        match self {
+            Self::Sha1 => CngDigest::Sha1(sha1::Sha1::default()),
+            Self::Sha256 => CngDigest::Sha256(hkos_kernel::crypto::Sha256Stream::new()),
+        }
+    }
+}
+impl CngDigest {
+    fn update(&mut self, data: &[u8]) {
+        match self {
+            Self::Sha1(h) => sha1::Digest::update(h, data),
+            Self::Sha256(h) => h.update(data),
+        }
+    }
+}
+
 pub struct State {
     managed_start:Option<ManagedStart>,
     libraries: Vec<Library>,
@@ -372,8 +401,8 @@ pub struct State {
     error_mode: u32,
     thread_error_modes: BTreeMap<u64, u32>,
     cng_next: u64,
-    cng_providers: alloc::collections::BTreeSet<u64>,
-    cng_hashes: BTreeMap<u64,Option<hkos_kernel::crypto::Sha256Stream>>,
+    cng_providers: BTreeMap<u64,(bool,CngAlgorithm)>,
+    cng_hashes: BTreeMap<u64,(bool,CngAlgorithm,Option<CngDigest>)>,
     pub(crate) heap_live: BTreeMap<u64, u64>, heap_free: Vec<(u64, u64)>, virt: BTreeMap<u64, u64>, pub(crate) cwd: String,
     tbase: u64, cap: usize, conts: BTreeMap<u64, Vec<Cont>>,
     pub(crate) argv: Vec<String>, pub(crate) env: Vec<(String, String)>, module_path: String,
@@ -412,6 +441,7 @@ pub struct State {
     tls_callbacks: Vec<(u64, u64)>,
     /// Next PE32+ TLS directory index.
     dll_tls: BTreeMap<u64,(u32,Arc<Vec<u8>>,Vec<(u64,u64,u64)>)>,
+    pub(crate) thread_dpi: BTreeMap<u64,u64>,
     worker_tebs: BTreeMap<u64,u64>,
     /// Per-thread COM initialization state: tid -> (refcount, coinit_flags).
     pub(crate) drop_targets: BTreeMap<u64,(u64,u64)>,
@@ -462,6 +492,7 @@ pub struct State {
     next_job: u64,
     timer_names: BTreeMap<String, Arc<crate::sync::SpinLock<WaitObject>>>,
     /// Per-process Security Tokens (0x9000_0000..).
+    process_queries: alloc::collections::BTreeSet<u64>,
     tokens: BTreeMap<u64, WinToken>,
     next_token: u64,
     /// Per-process Certificate Store handles (0xA000_0000..).
@@ -1097,7 +1128,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
     let reg_keys = default_registry();
     Ok((f, State { managed_start:None, libraries: Vec::new(), loader_busy: false, loader_owner: None, critical_sections: crate::win_critical::CriticalSections::default(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), init_once: BTreeMap::new(), wait_flags:BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, crt_data, heap_next: 0, heap_end: 0,
         primary_wait:None, file_apis_oem:false, error_mode:0, thread_error_modes:BTreeMap::new(),
-        cng_next: 0x434e47000000, cng_providers: alloc::collections::BTreeSet::new(), cng_hashes: BTreeMap::new(),
+        cng_next: 0x434e47000000, cng_providers: BTreeMap::new(), cng_hashes: BTreeMap::new(),
         heap_live: BTreeMap::new(), heap_free: Vec::new(), virt: BTreeMap::new(), cwd, tbase, cap, conts: BTreeMap::new(), argv, env, module_path,
         tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gdip_images:BTreeMap::new(), accelerators:BTreeMap::new(), modifiers:0, dialogs:BTreeMap::new(), gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
@@ -1106,7 +1137,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         veh_handlers: Vec::new(), next_veh: 1, vch_handlers: Vec::new(), next_vch: 1,
         dyn_func_tables: Vec::new(), dyn_func_callbacks: Vec::new(),
         apcs: BTreeMap::new(),
-        tls_callbacks, dll_tls:BTreeMap::new(),worker_tebs:BTreeMap::new(), drop_targets:BTreeMap::new(), com_init: BTreeMap::new(),
+        tls_callbacks, dll_tls:BTreeMap::new(),thread_dpi:BTreeMap::new(),worker_tebs:BTreeMap::new(), drop_targets:BTreeMap::new(), com_init: BTreeMap::new(),
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
         hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1,
@@ -1118,7 +1149,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         next_pipe_instance: 1, next_pipe_handle: 0x4000_0000,
         jobs: BTreeMap::new(), job_names: BTreeMap::new(), next_job: 0x8000_0000,
         timer_names: BTreeMap::new(),
-        tokens: BTreeMap::new(), next_token: 0x9000_0000,
+        process_queries: alloc::collections::BTreeSet::new(), tokens: BTreeMap::new(), next_token: 0x9000_0000,
         cert_stores: BTreeMap::new(), next_cert_store: 0xA000_0000,
         sym_initialized: false, sym_options: 0,
         dwm_attrs: BTreeMap::new(),
@@ -1147,6 +1178,7 @@ pub(crate) fn thread_cleanup(p: &Process, tid: u64, code: i64) {
                 if *owner==tid {*result=Some(code as u32);}
             }
         }
+        s.thread_dpi.remove(&tid);
         s.worker_tebs.remove(&tid);
         if let Some(object) = s.worker_threads.remove(&tid) { if let WaitObject::Thread { code: status, .. } = &mut *object.lock() { *status = Some(code as u32); } }
         for object in s.events.values() {
@@ -1654,6 +1686,11 @@ fn token_query_info(tok: &WinToken, info_class: u32, buf_base: u64, buf_len: usi
             }
             Ok(out)
         }
+        3 => {
+            // HKOS identities have no assignable NT privileges.
+            if buf_base == 0 || buf_len < 4 { return Err((ERROR_INSUFFICIENT_BUFFER,4)); }
+            Ok(0u32.to_le_bytes().to_vec())
+        }
         18 => {
             // TokenElevationType: 1=Default, 2=Full
             let needed = 4;
@@ -2036,7 +2073,7 @@ pub(crate) fn group(dll: &str) -> Option<&'static str> {
     let d = lower.trim_end_matches(".dll").trim_end_matches(".drv");
     Some(match d {
         "kernel32" | "kernelbase" | "ntdll" | "advapi32" | "bcrypt" | "ole32" | "combase" => "kernel32",
-        "user32" => "user32",
+        "user32" | "shcore" | "api-ms-win-shcore-scaling-l1-1-0" | "api-ms-win-shcore-scaling-l1-1-1" => "user32",
         "gdi32" => "gdi32",
         "ws2_32" | "wsock32" => "ws2_32",
         "winmm" => "winmm",
@@ -3887,6 +3924,9 @@ fn online_cpu_mask() -> (u64, u32) {
     (mask, mask.count_ones())
 }
 
+fn own_process_query(p: &Process, h: u64) -> bool {
+    h == u64::MAX || with(p, |s| s.process_queries.contains(&h))
+}
 fn close_handle_raw(p: &Process, h: u64) -> bool {
     if with(p, |s| {
         if s.iocps.remove(&h).is_some() {
@@ -3917,7 +3957,7 @@ fn close_handle_raw(p: &Process, h: u64) -> bool {
             s.job_names.retain(|_, j| s.jobs.values().any(|other| Arc::ptr_eq(j, other)));
             return true;
         }
-        if s.tokens.remove(&h).is_some() {
+        if s.process_queries.remove(&h) || s.tokens.remove(&h).is_some() {
             return true;
         }
         if s.sections.remove(&h).is_some() {
@@ -4121,6 +4161,7 @@ fn nt_object_type_name(p: &Process, h: u64) -> Option<&'static str> {
         }
         if s.sections.contains_key(&h) { return Some("Section"); }
         if s.jobs.contains_key(&h) { return Some("Job"); }
+        if s.process_queries.contains(&h) { return Some("Process"); }
         if s.tokens.contains_key(&h) { return Some("Token"); }
         if s.iocps.contains_key(&h) { return Some("IoCompletion"); }
         if s.pipe_handles.contains_key(&h) { return Some("File"); }
@@ -6404,6 +6445,35 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             } else if times[..2].iter().any(|&v|!matches!(v,0|u64::MAX)){return fail(p,ERROR_NOT_SUPPORTED,0)}
             Ok(1)
         }
+        "GetFileInformationByHandleEx" => {
+            let Some(file)=file_of(p,a[0]) else{return fail(p,ERROR_INVALID_HANDLE,0)};
+            let mut info=[0u8;40];
+            let attrs=file_attrs(&file.path,&file.node);
+            let len=match a[1] as u32 {
+                0 => { // FileBasicInfo, using the same VFS timestamp as GetFileTime.
+                    let stamp=unix_to_filetime(file.node.mtime()).to_le_bytes();
+                    for field in info[..32].chunks_exact_mut(8) { field.copy_from_slice(&stamp); }
+                    info[32..36].copy_from_slice(&attrs.to_le_bytes());
+                    40
+                }
+                1 => { // FileStandardInfo
+                    let size=file.node.size() as u64;
+                    info[..8].copy_from_slice(&size.next_multiple_of(4096).to_le_bytes());
+                    info[8..16].copy_from_slice(&size.to_le_bytes());
+                    info[16..20].copy_from_slice(&1u32.to_le_bytes());
+                    info[21]=file.node.is_dir() as u8;
+                    24
+                }
+                9 => { // FileAttributeTagInfo
+                    info[..4].copy_from_slice(&attrs.to_le_bytes());
+                    8
+                }
+                _ => return fail(p,ERROR_INVALID_PARAMETER,0),
+            };
+            if (a[3] as u32) < len as u32 { return fail(p,122,0); }
+            if copy_out(p,a[2],&info[..len]).is_err(){return fail(p,998,0)}
+            Ok(1)
+        }
         "GetFileTime" | "GetFileInformationByHandle" => {
             let Some(file)=file_of(p,a[0]) else{return fail(p,ERROR_INVALID_HANDLE,0)};
             // VFS currently exposes only one persistent timestamp.
@@ -6497,14 +6567,12 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 let leaf = if name_arg.contains('.') { name_arg } else { format!("{}.dll", name_arg) };
                 format!("{}/{}", parent, leaf)
             };
-            let loaded = load_library(p, f, &path, as_datafile);
-            crate::kprintln!("HKOS_LOADER_TRACE {:?} {:?}",path,loaded);
-            if let Err(e) = loaded {
-                if cfg!(debug_assertions) {
-                    crate::kprintln!("HKOS_WIN_LOAD_ERROR pid={} path={:?} err={}",p.pid,path,e);
-                }
+            let result = load_library(p, f, &path, as_datafile);
+            #[cfg(debug_assertions)]
+            if let Err(status) = result {
+                crate::kprintln!("HKOS_DLL_LOOKUP pid={} path={:?} status={}",p.pid,path,status);
             }
-            match loaded {
+            match result {
                 Err(-16) => fail(p, 170, 0),
                 Ok(h) => ok_clear(p, h), Err(-2) => fail(p, ERROR_MOD_NOT_FOUND, 0),
                 Err(ENOMEM) => fail(p, ERROR_NOT_ENOUGH_MEMORY, 0), Err(_) => fail(p, 193, 0),
@@ -7006,7 +7074,23 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "FreeResource" => Ok(0),
         "GetCurrentProcess" => Ok(u64::MAX),
         "GetCurrentThread" => Ok(u64::MAX - 1),
-        "GetProcessId" => if a[0] == u64::MAX { Ok(p.pid) } else { fail(p, ERROR_INVALID_HANDLE, 0) },
+        "OpenProcess" => {
+            if a[2] as u32 == 0 {return fail(p,ERROR_INVALID_PARAMETER,0);}
+            // Query-only handles for the caller. Never issue cross-process rights.
+            let access=a[0] as u32;
+            if a[2] as u32 != p.pid as u32 || access==0 || access & !0x1400 != 0 {
+                return fail(p,5,0);
+            }
+            if a[1] as u32 != 0 {return fail(p,ERROR_CALL_NOT_IMPLEMENTED,0);}
+            let handle=with(p, |s| {
+                let h=s.next_token;
+                s.next_token=h.checked_add(4).filter(|v|*v<0xa0000000)?;
+                s.process_queries.insert(h);
+                Some(h)
+            });
+            match handle {Some(h)=>ok_clear(p,h), None=>fail(p,ERROR_NOT_ENOUGH_MEMORY,0)}
+        }
+        "GetProcessId" => if own_process_query(p,a[0]) { Ok(p.pid) } else { fail(p, ERROR_INVALID_HANDLE, 0) },
         "IsDebuggerPresent" => Ok(0),
         "CheckRemoteDebuggerPresent" => {
             if a[1] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
@@ -7139,7 +7223,17 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "FileTimeToLocalFileTime" | "LocalFileTimeToFileTime" => { let ft = get64(p, a[0])?; put64(p, a[1], ft)?; Ok(1) }
         "SystemTimeToTzSpecificLocalTime" => tz_convert_system_time(p, a[0], a[1], a[2], true),
         "TzSpecificLocalTimeToSystemTime" => tz_convert_system_time(p, a[0], a[1], a[2], false),
-        "GetTimeZoneInformation" => { copy_out(p, a[0], &[0u8; 172])?; Ok(0) } // TIME_ZONE_ID_UNKNOWN, UTC
+        "GetTimeZoneInformation" | "GetDynamicTimeZoneInformation" => {
+            // HKOS currently uses fixed UTC without daylight transitions.
+            let mut info=[0u8;432];
+            let utc=reg_utf16_sz("UTC");
+            for offset in [4,88,172] {
+                info[offset..offset+utc.len()].copy_from_slice(&utc);
+            }
+            let len=if name=="GetDynamicTimeZoneInformation" {432} else {172};
+            if copy_out(p,a[0],&info[..len]).is_err() {return fail(p,998,u32::MAX as u64);}
+            Ok(0)
+        }
         "GetProcessHeap" => Ok(1),
         "HeapCreate" => {
             let h = with(p, |s| { let h = s.next_heap; s.next_heap += 1; s.heaps.insert(h, BTreeSet::new()); h });
@@ -7333,24 +7427,51 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 core::cmp::Ordering::Less=>1,core::cmp::Ordering::Equal=>2,core::cmp::Ordering::Greater=>3
             })
         }
-        "CompareStringW" => {
+        "CompareStringW" | "CompareStringEx" => {
+            if name=="CompareStringEx" {
+                if arg(p,f,6)?!=0 || arg(p,f,7)?!=0 || arg(p,f,8)?!=0 {
+                    return fail(p,ERROR_INVALID_PARAMETER,0);
+                }
+                if a[0]!=0 && !matches!(cstr(p,a[0],true)?.to_ascii_lowercase().as_str(),""|"en"|"en-us") {
+                    return fail(p,ERROR_INVALID_PARAMETER,0);
+                }
+            }
             let flags = a[1] as u32;
             let (p1, n1, p2) = (a[2], a[3] as u32 as i32, arg(p, f, 4)?);
             let n2 = arg(p, f, 5)? as u32 as i32;
             if p1 == 0 || p2 == 0 || n1 < -1 || n2 < -1 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let read_w = |ptr: u64, n: i32| -> Result<Vec<u16>, i64> {
-                if n < 0 { read_units(p, ptr, true, 4096) }
-                else {
-                    let cnt = (n as usize).min(4096);
-                    let raw = copy_in(p, ptr, (cnt * 2) as u64)?;
-                    Ok(raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+            // Keep the existing basic English comparison but avoid prefix
+            // truncation and whole-string allocations for counted strings.
+            let mut offset=0u64;
+            let load=|ptr:u64,n:i32,off:u64| -> Result<Vec<u16>,i64> {
+                let left=if n<0 {u64::MAX} else {(n as u64).saturating_sub(off)};
+                if left==0 {return Ok(Vec::new());}
+                let at=ptr.checked_add(off.checked_mul(2).ok_or(-14i64)?).ok_or(-14i64)?;
+                if n<0 {
+                    let mut part=Vec::new();
+                    for i in 0..256 {
+                        let b=copy_in(p,at.checked_add(i*2).ok_or(-14i64)?,2)?;
+                        let ch=u16::from_le_bytes([b[0],b[1]]);
+                        if ch==0 {break;}
+                        part.push(ch);
+                    }
+                    Ok(part)
+                } else {
+                    Ok(copy_in(p,at,left.min(256)*2)?.chunks_exact(2)
+                        .map(|c|u16::from_le_bytes([c[0],c[1]])).collect())
                 }
             };
-            let s1 = read_w(p1, n1)?;
-            let s2 = read_w(p2, n2)?;
-            let norm = |u: u16| if (flags & 1) != 0 { char::from_u32(u as u32).map(|c| c.to_ascii_lowercase() as u16).unwrap_or(u) } else { u };
-            let ord = s1.iter().map(|&u| norm(u)).cmp(s2.iter().map(|&u| norm(u)));
-            Ok(match ord { core::cmp::Ordering::Less => 1, core::cmp::Ordering::Equal => 2, core::cmp::Ordering::Greater => 3 })
+            let norm=|u:u16| if flags&1!=0 && u<128 {(u as u8).to_ascii_lowercase() as u16} else {u};
+            loop {
+                let x=load(p1,n1,offset)?;
+                let y=load(p2,n2,offset)?;
+                match x.into_iter().map(norm).cmp(y.iter().copied().map(norm)) {
+                    core::cmp::Ordering::Less=>break Ok(1),
+                    core::cmp::Ordering::Greater=>break Ok(3),
+                    _ if y.len()<256=>break Ok(2),
+                    _=>offset+=256,
+                }
+            }
         }
         "LCMapStringW" | "LCMapStringEx" => {
             if name == "LCMapStringEx" && (arg(p,f,6)? != 0 || arg(p,f,7)? != 0 || arg(p,f,8)? != 0) {
@@ -7556,7 +7677,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(1)
         }
         "QueryFullProcessImageNameW" | "QueryFullProcessImageNameA" => {
-            if a[0]!=u64::MAX {return fail(p,ERROR_INVALID_HANDLE,0);}
+            if !own_process_query(p,a[0]) {return fail(p,ERROR_INVALID_HANDLE,0);}
             if a[1] as u32>1 || a[2]==0 || a[3]==0 {return fail(p,ERROR_INVALID_PARAMETER,0);}
             let path=with(p,|s|s.module_path.clone());
             let path=if a[1] as u32==1 {win_path(p,&path)} else {path};
@@ -8339,7 +8460,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if put32(p, a[1], code).is_err() { return fail(p, ERROR_INVALID_PARAMETER, 0); } Ok(1)
         }
         "GetExitCodeProcess" => {
-            if a[0] != u64::MAX {
+            if !own_process_query(p,a[0]) {
                 if a[1]==0{return fail(p,87,0)}
                 let _=refresh_wait_source(p,a[0],false);
                 let code=with(p,|s|match &*s.events.get(&a[0])?.lock(){
@@ -8761,21 +8882,31 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let provider = name == "BCryptOpenAlgorithmProvider";
             let out = if provider {a[0]} else {a[1]};
             if out == 0 { return Ok(0xc000000d); }
+            const REUSABLE: u32 = 0x20;
+            let flags = if provider { a[3] } else { arg(p,f,6)? } as u32;
+            let mut reusable = flags & REUSABLE != 0;
+            if flags & !REUSABLE != 0 { return Ok(0xc00000bb); }
+            let alg;
             if provider {
                 let algorithm = cstr(p,a[1],true)?;
-                if !algorithm.eq_ignore_ascii_case("SHA256") || a[2] != 0 || a[3] as u32 != 0 {
+                if a[2] != 0 { return Ok(0xc00000bb); }
+                if algorithm.eq_ignore_ascii_case("SHA256") { alg = CngAlgorithm::Sha256; }
+                else if algorithm.eq_ignore_ascii_case("SHA1") { alg = CngAlgorithm::Sha1; }
+                else {
                     return Ok(0xc00000bb);
                 }
             } else {
-                if !with(p,|s|s.cng_providers.contains(&a[0])) {return Ok(0xc0000008);}
-                if arg(p,f,4)? != 0 || arg(p,f,5)? as u32 != 0 || arg(p,f,6)? as u32 != 0 {return Ok(0xc00000bb);}
+                let Some((inherit,kind))=with(p,|s|s.cng_providers.get(&a[0]).copied()) else {return Ok(0xc0000008)};
+                alg = kind;
+                reusable |= inherit;
+                if arg(p,f,4)? != 0 || arg(p,f,5)? as u32 != 0 {return Ok(0xc00000bb);}
                 if a[2]!=0 && (a[3] as u32)<256 {return Ok(0xc0000023);}
             }
             let id = with(p,|s|{
                 if s.cng_providers.len()+s.cng_hashes.len()>=1024 {return 0}
                 s.cng_next+=1;
-                if provider {s.cng_providers.insert(s.cng_next);}
-                else {s.cng_hashes.insert(s.cng_next,Some(hkos_kernel::crypto::Sha256Stream::new()));}
+                if provider {s.cng_providers.insert(s.cng_next,(reusable,alg));}
+                else {s.cng_hashes.insert(s.cng_next,(reusable,alg,Some(alg.start())));}
                 s.cng_next
             });
             if id == 0 {return Ok(0xc0000017);}
@@ -8787,13 +8918,14 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "BCryptCloseAlgorithmProvider" | "BCryptDestroyHash" => {
             if name == "BCryptCloseAlgorithmProvider" && a[1] as u32 != 0 { return Ok(0xc000000d); }
-            let removed=with(p,|s|if name=="BCryptDestroyHash" {s.cng_hashes.remove(&a[0]).is_some()} else {s.cng_providers.remove(&a[0])});
+            let removed=with(p,|s|if name=="BCryptDestroyHash" {s.cng_hashes.remove(&a[0]).is_some()} else {s.cng_providers.remove(&a[0]).is_some()});
             Ok(if removed {0} else {0xc0000008})
         }
         "BCryptGetProperty" => {
-            if !with(p,|s|s.cng_providers.contains(&a[0]) || s.cng_hashes.contains_key(&a[0])) {return Ok(0xc0000008);}
+            let Some(alg)=with(p,|s|s.cng_providers.get(&a[0]).map(|v|v.1)
+                .or_else(||s.cng_hashes.get(&a[0]).map(|v|v.1))) else {return Ok(0xc0000008)};
             let value = match cstr(p,a[1],true)?.as_str() {
-                "ObjectLength"=>256, "HashDigestLength"=>32, "HashBlockLength"=>64, _=>return Ok(0xc00000bb)
+                "ObjectLength"=>256, "HashDigestLength"=>alg.len(), "HashBlockLength"=>64, _=>return Ok(0xc00000bb)
             };
             let count=arg(p,f,4)?;
             if count==0 || arg(p,f,5)? as u32 != 0 {return Ok(0xc000000d);}
@@ -8808,16 +8940,26 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             if a[3] as u32 != 0 {return Ok(0xc000000d);}
             let n=a[2] as u32 as u64;
             if name=="BCryptFinishHash" {
-                if n!=32 || a[1]==0 {return Ok(0xc000000d);}
-                let Some(hash)=with(p,|s|s.cng_hashes.get_mut(&a[0]).and_then(Option::take)) else {return Ok(0xc0000008)};
-                copy_out(p,a[1],&hash.finish())?;
+                if a[1]==0 {return Ok(0xc000000d);}
+                let hash=with(p,|s| {
+                    let (reuse,alg,state)=s.cng_hashes.get_mut(&a[0]).ok_or(0xc0000008u64)?;
+                    if n!=alg.len() as u64 {return Err(0xc000000d);}
+                    let old=state.take().ok_or(0xc0000008u64)?;
+                    if *reuse { *state=Some(alg.start()); }
+                    Ok(old)
+                });
+                match hash {
+                    Err(status) => return Ok(status),
+                    Ok(CngDigest::Sha1(h)) => copy_out(p,a[1],&sha1::Digest::finalize(h))?,
+                    Ok(CngDigest::Sha256(h)) => copy_out(p,a[1],&h.finish())?,
+                }
             } else {
-                if !with(p,|s|s.cng_hashes.get(&a[0]).is_some_and(Option::is_some)){return Ok(0xc0000008);}
+                if !with(p,|s|s.cng_hashes.get(&a[0]).is_some_and(|(_,_,h)|h.is_some())){return Ok(0xc0000008);}
                 let mut pos=0;
                 while pos<n {
                     let len=(n-pos).min(65536);
                     let bytes=copy_in(p,a[1].checked_add(pos).ok_or(-14i64)?,len)?;
-                    if with(p,|s|s.cng_hashes.get_mut(&a[0]).and_then(Option::as_mut).map(|h|h.update(&bytes))).is_none(){return Ok(0xc0000008);}
+                    if with(p,|s|s.cng_hashes.get_mut(&a[0]).and_then(|(_,_,h)|h.as_mut()).map(|h|h.update(&bytes))).is_none(){return Ok(0xc0000008);}
                     pos+=len;
                 }
             }
@@ -10098,10 +10240,56 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
 
         // ---- Tokens & SIDs (Wave 12) ----
+        "LookupPrivilegeValueA" | "LookupPrivilegeValueW" => {
+            if a[0]!=0 && !cstr(p,a[0],w)?.is_empty() { return fail(p, 53, 0); }
+            if a[1]==0 || a[2]==0 { return fail(p,ERROR_INVALID_PARAMETER,0); }
+            let privilege=cstr(p,a[1],w)?;
+            // Local NT privilege identifiers start at 2. A lookup never grants rights.
+            let names = [
+                "SeCreateTokenPrivilege","SeAssignPrimaryTokenPrivilege","SeLockMemoryPrivilege",
+                "SeIncreaseQuotaPrivilege","SeMachineAccountPrivilege","SeTcbPrivilege",
+                "SeSecurityPrivilege","SeTakeOwnershipPrivilege","SeLoadDriverPrivilege",
+                "SeSystemProfilePrivilege","SeSystemtimePrivilege","SeProfileSingleProcessPrivilege",
+                "SeIncreaseBasePriorityPrivilege","SeCreatePagefilePrivilege","SeCreatePermanentPrivilege",
+                "SeBackupPrivilege","SeRestorePrivilege","SeShutdownPrivilege","SeDebugPrivilege",
+                "SeAuditPrivilege","SeSystemEnvironmentPrivilege","SeChangeNotifyPrivilege",
+                "SeRemoteShutdownPrivilege","SeUndockPrivilege","SeSyncAgentPrivilege",
+                "SeEnableDelegationPrivilege","SeManageVolumePrivilege","SeImpersonatePrivilege",
+                "SeCreateGlobalPrivilege","SeTrustedCredManAccessPrivilege","SeRelabelPrivilege",
+                "SeIncreaseWorkingSetPrivilege","SeTimeZonePrivilege","SeCreateSymbolicLinkPrivilege",
+                "SeDelegateSessionUserImpersonatePrivilege"
+            ];
+            let Some(i)=names.iter().position(|n|n.eq_ignore_ascii_case(&privilege)) else {return fail(p,1313,0)};
+            put64(p,a[2],i as u64+2)?;
+            Ok(1)
+        }
+        "AdjustTokenPrivileges" => {
+            let Some(token)=with(p,|s|s.tokens.get(&a[0]).copied()) else {
+                return fail(p,ERROR_INVALID_HANDLE,0);
+            };
+            let previous=arg(p,f,4)?;
+            let required=if previous==0 {0x20} else {0x28};
+            if token.access & required != required {return fail(p,5,0);}
+            let count=if a[1] as u32 != 0 {0} else {
+                if a[2]==0 {return fail(p,87,0);}
+                get32(p,a[2])?
+            };
+            if previous!=0 {
+                let ret=arg(p,f,5)?;
+                if ret==0 {return fail(p,87,0);}
+                put32(p,ret,4)?;
+                if (a[3] as u32)<4 {return fail(p,122,0);}
+                put32(p,previous,0)?;
+            }
+            // Win32 returns TRUE with ERROR_NOT_ALL_ASSIGNED when the
+            // token lacks requested privileges. Never elevate the HKOS uid.
+            sched::set_win_last_error(if count==0 {0} else {1300});
+            Ok(1)
+        }
         "OpenProcessToken" => {
-            if a[0] != u64::MAX { return fail(p, ERROR_INVALID_HANDLE, 0); }
+            if !own_process_query(p,a[0]) { return fail(p, ERROR_INVALID_HANDLE, 0); }
             if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
-            let tok = WinToken { uid: p.uid, is_admin: p.uid == 0, elevated: p.uid == 0 };
+            let tok = WinToken { access: a[1] as u32, uid: p.uid, is_admin: p.uid == 0, elevated: p.uid == 0 };
             let h = with(p, |s| {
                 let h = s.next_token;
                 s.next_token = h.checked_add(4).filter(|v| *v < 0xA000_0000)?;
@@ -10122,7 +10310,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "GetTokenInformation" => {
             let tok = if matches!(a[0] as i64, -4 | -5 | -6) {
-                Some(WinToken { uid: p.uid, is_admin: p.uid == 0, elevated: p.uid == 0 })
+                Some(WinToken { access: 0, uid: p.uid, is_admin: p.uid == 0, elevated: p.uid == 0 })
             } else {
                 with(p, |s| s.tokens.get(&a[0]).copied())
             };
@@ -10144,7 +10332,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "CheckTokenMembership" => {
             if a[2] == 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let tok = if a[0] == 0 || matches!(a[0] as i64, -4 | -5 | -6) {
-                Some(WinToken { uid: p.uid, is_admin: p.uid == 0, elevated: p.uid == 0 })
+                Some(WinToken { access: 0, uid: p.uid, is_admin: p.uid == 0, elevated: p.uid == 0 })
             } else {
                 with(p, |s| s.tokens.get(&a[0]).copied())
             };
@@ -10681,15 +10869,25 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             copy_out(p, a[2], &bytes)?;
             ok_clear(p, 1)
         }
-        "GetUserDefaultLocaleName" => {
-            // (lpLocaleName, cchLocaleName) -> write "en-US\0", return 6
-            let cch = a[1] as u32 as usize;
-            if a[0] != 0 && cch >= 6 {
-                let mut w = Vec::with_capacity(12);
-                for ch in "en-US\0".encode_utf16() { w.extend_from_slice(&ch.to_le_bytes()); }
-                copy_out(p, a[0], &w)?;
-            }
-            Ok(6)
+        "ResolveLocaleName" | "GetUserDefaultLocaleName" => {
+            let resolve = name == "ResolveLocaleName";
+            let (dst, cap) = if resolve { (a[1], a[2] as i32) } else { (a[0], a[1] as i32) };
+            if cap < 0 || (cap != 0 && dst == 0) { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            // Only the invariant locale and the HKOS default are available.
+            let locale = if resolve && a[0] != 0 {
+                let input = cstr(p,a[0],true)?;
+                match input.to_ascii_lowercase().as_str() {
+                    "" => "",
+                    "en" | "en-us" | "!x-sys-default-locale" => "en-US",
+                    _ => return fail(p, ERROR_INVALID_PARAMETER, 0),
+                }
+            } else { "en-US" };
+            let data = reg_utf16_sz(locale);
+            let count = data.len()/2;
+            if cap == 0 && resolve { return Ok(count as u64); }
+            if (cap as usize) < count { return fail(p,122,0); }
+            copy_out(p,dst,&data)?;
+            Ok(count as u64)
         }
         "GetStringTypeExW" => {
             // (Locale, dwInfoType, lpSrcStr, cchSrc, lpCharType)
@@ -12966,11 +13164,11 @@ fn unsupported_wininet_export(name: &str) -> bool {
 
 fn unsupported_kernel32_export(name: &str) -> bool {
     matches!(name,
-        "AdjustTokenPrivileges" | "CreateTimerQueueTimer" | "DeleteTimerQueueTimer"
+        "CreateTimerQueueTimer" | "DeleteTimerQueueTimer"
         | "EnumResourceLanguagesA" | "EnumSystemLocalesA"
         | "GetProcessWorkingSetSize"
         | "GetThreadContext" | "GetThreadTimes" | "IsDBCSLeadByteEx"
-        | "LsaAddAccountRights" | "LsaClose" | "LookupPrivilegeValueA" | "LookupPrivilegeValueW"
+        | "LsaAddAccountRights" | "LsaClose"
         | "OpenThread" | "RevertToSelf"
         | "SetKernelObjectSecurity" | "SetNamedPipeHandleState" | "SetThreadContext" | "SetThreadToken" | "Beep"
         | "TerminateThread" | "TransactNamedPipe"
@@ -14846,11 +15044,11 @@ mod tests {
         assert!(implemented("gdi32", "GdiFlush"));
         for name in [
             "CryptAcquireContextA", "CryptAcquireContextW", "CryptGenRandom", "CryptReleaseContext",
-            "AdjustTokenPrivileges", "Beep", "CreateTimerQueueTimer", "DeleteTimerQueueTimer",
+            "Beep", "CreateTimerQueueTimer", "DeleteTimerQueueTimer",
             "EnumResourceLanguagesA", "EnumSystemLocalesA", "GetThreadContext",
             "GetProcessWorkingSetSize", "GetThreadTimes",
             "IsDBCSLeadByteEx", "LsaAddAccountRights", "LsaClose",
-            "LookupPrivilegeValueA", "LookupPrivilegeValueW", "OpenThread",
+            "OpenThread",
             "RevertToSelf", "SetKernelObjectSecurity",
             "SetNamedPipeHandleState", "SetThreadContext", "SetThreadToken",
             "TerminateThread", "TransactNamedPipe",
@@ -15043,11 +15241,11 @@ mod tests {
         assert_eq!(sid_len_from_header(2, 1), None);
         assert_eq!(sid_len_from_header(1, 16), None);
 
-        let root_tok = WinToken { uid: 0, is_admin: true, elevated: true };
+        let root_tok = WinToken { access: 0, uid: 0, is_admin: true, elevated: true };
         assert!(token_check_membership(&root_tok, &admin_sid));
         assert!(token_check_membership(&root_tok, &users_sid));
 
-        let user_tok = WinToken { uid: 1000, is_admin: false, elevated: false };
+        let user_tok = WinToken { access: 0, uid: 1000, is_admin: false, elevated: false };
         assert!(!token_check_membership(&user_tok, &admin_sid));
         assert!(token_check_membership(&user_tok, &users_sid));
 

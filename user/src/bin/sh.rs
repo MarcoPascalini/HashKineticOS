@@ -136,18 +136,6 @@ fn resolve(cwd: &str, p: &str) -> String {
 }
 
 // Quoted operands, preserving DOS backslashes. No shell expansion is implied.
-fn operands(s: &str) -> Option<Vec<String>> {
-    let mut out = Vec::new(); let mut word = String::new(); let mut quote = None; let mut started = false;
-    for c in s.chars() {
-        if let Some(q) = quote { if c == q { quote = None; } else { word.push(c); } }
-        else if c == '"' || c == '\'' { quote = Some(c); started = true; }
-        else if c.is_whitespace() { if started { out.push(core::mem::take(&mut word)); started = false; } }
-        else { word.push(c); started = true; }
-    }
-    if quote.is_some() { return None; }
-    if started { out.push(word); } Some(out)
-}
-
 // Built-ins use a local descriptor map; shell console descriptors never change.
 struct PosixIo { fd:[u64;3], owned:Vec<u64> }
 impl Drop for PosixIo {fn drop(&mut self){for h in self.owned.drain(..){let _=close(h);}}}
@@ -262,7 +250,8 @@ fn main(args: &str) -> i32 {
         if line == "posixlist" { println!("usage: posixlist PROGRAM ; PROGRAM"); pipeline_status=Some(2); continue; }
         if let Some(raw)=line.strip_prefix("posixlist ").or_else(|| if compat.is_linux() && shell_posix::implicit_list(line) {Some(line)} else {None}) {
             let cleaned=shell_posix::strip_comments(raw);
-            let search=compat.variables().iter().find(|(k,_)|k=="PATH").map(|(_,v)|v.as_str()).unwrap_or("/home/user/.local/usr/bin:/home/user/.local/bin:/bin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/usr/local/sbin");
+            let default_path = default_search();
+            let search=compat.variables().iter().find(|(k,_)|k=="PATH").map(|(_,v)|v.as_str()).unwrap_or(&default_path);
             match shell_posix::parse(&cleaned) {
                 Err((offset,msg))=>{println!("posixlist: byte {}: {}",offset,msg);pipeline_status=Some(2);},
                 Ok(list)=>{
@@ -552,16 +541,33 @@ fn posix_candidates(prog:&str,cwd:&str,search:Option<&str>)->Vec<String>{
     }).collect()
 }
 
+fn default_search() -> String {
+    let system = "/bin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/usr/local/sbin";
+    let prefix = root_prefix();
+    if prefix.is_empty() { system.into() }
+    else { format!("{0}/usr/bin:{0}/bin:{1}", prefix, system) }
+}
+
 fn program_candidates(prog: &str, cwd: &str) -> Vec<String> {
     if prog.is_empty() { return Vec::new(); }
     let explicit = prog.contains('/') || prog.contains('\\') || prog.as_bytes().get(1) == Some(&b':');
     let mut paths = Vec::new();
-    let roots: &[&str] = if explicit { &[] } else { &["/home/user/.local/usr/bin", "/home/user/.local/bin", "/bin", "/usr/local/bin", "/usr/bin", "/usr/sbin", "/sbin", "/usr/local/sbin"] };
     if explicit { paths.push(resolve(cwd, prog)); }
-    else { for root in roots { paths.push(format!("{}/{}", root, prog)); } }
-    if !prog.to_ascii_lowercase().ends_with(".exe") {
-        let with_extension: Vec<String> = paths.iter().map(|p| format!("{}.exe", p)).collect();
-        paths.extend(with_extension);
+    else {
+        for root in default_search().split(':') { paths.push(format!("{}/{}", root, prog)); }
+    }
+    let extension = !prog.to_ascii_lowercase().ends_with(".exe");
+    if extension {
+        let count = paths.len();
+        for i in 0..count { paths.push(format!("{}.exe", paths[i])); }
+    }
+    if !explicit && !prog.starts_with('.') {
+        let mut add = |root: &str| {
+            paths.push(format!("{0}/{1}/{1}", root, prog));
+            if extension { paths.push(format!("{0}/{1}.exe/{1}.exe", root, prog)); }
+        };
+        add(&portable_root());
+        if getuid() != 0 { add("/Applications"); }
     }
     paths
 }

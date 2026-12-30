@@ -1215,6 +1215,47 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             if a[3] != 0 { put32(p, a[3], attrs.flags)?; }
             Ok(1)
         }
+        "SetProcessDPIAware" => {
+            with(p, |s| s.gui.set_dpi_awareness(g::DpiAwareness::System));
+            Ok(1)
+        }
+        "IsProcessDPIAware" => Ok(with(p, |s|
+            (!matches!(s.gui.dpi_awareness, g::DpiAwareness::Unaware)) as u64)),
+        // The compositor currently only hosts children in their parent's DPI mode.
+        "GetThreadDpiHostingBehavior" => Ok(0),
+        "SetThreadDpiHostingBehavior" => match a[0] as i32 {
+            0 => Ok(0),
+            1 => fail(p,50,u32::MAX as u64),
+            _ => fail(p,87,u32::MAX as u64),
+        },
+        "GetThreadDpiAwarenessContext" | "SetThreadDpiAwarenessContext" => {
+            let tid=crate::sched::current_tid();
+            let set=name.starts_with("Set");
+            if set && !matches!(a[0] as i64,-5..=-1) {return fail(p,87,0)}
+            Ok(with(p,|s| {
+                let previous=s.thread_dpi.get(&tid).copied().unwrap_or_else(||match s.gui.dpi_awareness {
+                    g::DpiAwareness::Unaware => u64::MAX,
+                    g::DpiAwareness::System => u64::MAX-1,
+                    g::DpiAwareness::PerMonitorV2 => u64::MAX-3,
+                });
+                if set { s.thread_dpi.insert(tid,a[0]); }
+                previous
+            }))
+        }
+        "GetAwarenessFromDpiAwarenessContext" => Ok(match a[0] as i64 {
+            -1 | -5 => 0, -2 => 1, -3 | -4 => 2, _ => u32::MAX as u64,
+        }),
+        "AreDpiAwarenessContextsEqual" => Ok((a[0]==a[1] && matches!(a[0] as i64,-5..=-1)) as u64),
+        "GetProcessDpiAwareness" => {
+            if !matches!(a[0], 0 | u64::MAX) || a[1] == 0 { return Ok(0x80070057); }
+            let mode = with(p, |s| match s.gui.dpi_awareness {
+                g::DpiAwareness::Unaware => 0u32,
+                g::DpiAwareness::System => 1,
+                g::DpiAwareness::PerMonitorV2 => 2,
+            });
+            copy_out(p,a[1],&mode.to_le_bytes())?;
+            Ok(0)
+        }
         "GetDpiForWindow" => Ok(with(p, |s| s.gui.dpi_for_window(a[0]) as u64)),
         "GetDpiForSystem" => Ok(with(p, |s| s.gui.system_dpi as u64)),
         "SetProcessDpiAwareness" | "SetProcessDpiAwarenessContext" => {

@@ -28,6 +28,7 @@ const EOC: u32 = 0x0FFF_FFFF;
 fn rd(p: &mut dyn Part, lba: u64, n: usize) -> Result<Vec<u8>, FatError> { let mut v = vec![0u8; n * 512]; if lba.checked_add(n as u64).map_or(true, |end| end > p.sectors()) || !p.read(lba, &mut v) { return Err(FatError::Io); } Ok(v) }
 
 impl Vol {
+    pub fn is_fat32(&self) -> bool { self.bits == 32 }
     pub fn open(p: &mut dyn Part) -> Result<Vol, FatError> {
         let v = Self::open_read(p)?;
         if v.bits != 32 || !v.mirrored { return Err(FatError::NotFat32); }

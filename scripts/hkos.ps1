@@ -219,7 +219,7 @@ function Test-HkosBoot {
         while ((Get-Date) -lt $deadline) {
             while ($stream.DataAvailable) { $n = $stream.Read($buf, 0, $buf.Length); [void]$sb.Append([System.Text.Encoding]::ASCII.GetString($buf, 0, $n)) }
             $out = $sb.ToString()
-            if ($nextStep -lt $MonitorSteps.Count -and $out -match $MonitorSteps[$nextStep].After) {
+            if ($nextStep -lt $MonitorSteps.Count -and $out -match $MonitorSteps[$nextStep].After -and (!$MonitorSteps[$nextStep].WaitForCapture -or $captured)) {
                 Invoke-HkosMonitor $mon @($MonitorSteps[$nextStep].Command)
                 $nextStep++
             }
