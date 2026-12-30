@@ -118,6 +118,17 @@ fn enqueue_input(conn_id: u64, window_id: u32, kind: X11InputKind) {
     }
 }
 
+pub fn pointer_position(conn_id:u64,window_id:u32,x:i32,y:i32,ox:i32,oy:i32) {
+    let conn=CONNECTIONS.lock().get(&conn_id).and_then(Weak::upgrade);
+    if let Some(c)=conn {
+        let mut inner=c.inner.lock();
+        inner.state.pointer=(x as i16,y as i16);
+        if let Some(w)=inner.state.windows.get_mut(&window_id) {
+            if w.parent==hkos_kernel::x11::X11_ROOT_WINDOW {w.x=ox as i16;w.y=oy as i16;}
+        }
+    }
+}
+
 pub fn send_key(conn_id: u64, window_id: u32, evdev_scancode: u32, pressed: bool) {
     let x11_keycode = evdev_scancode.saturating_add(8).min(255) as u8;
     enqueue_input(conn_id, window_id, X11InputKind::Key { keycode: x11_keycode, pressed });
@@ -164,7 +175,11 @@ impl X11Conn {
             rx,
             tx,
             inner: SpinLock::new(X11ConnInner {
-                state: X11ClientState::new(conn_id, 1280, 800),
+                state: {
+                    let mut state=X11ClientState::new(conn_id,1280,800);
+                    state.bitmap_font=Some(&font8x8::legacy::BASIC_LEGACY);
+                    state
+                },
                 rx_buf: Vec::new(),
             }),
         });
@@ -202,7 +217,12 @@ impl X11Conn {
                     wire.extend_from_slice(&encode_key_event(pressed, seq, keycode, now, ev.window_id, 0, 0));
                 }
                 X11InputKind::Button { button, pressed, x, y } => {
-                    wire.extend_from_slice(&encode_button_event(pressed, seq, button, now, ev.window_id, x, y));
+                    let mut event=encode_button_event(pressed,seq,button,now,ev.window_id,x,y);
+                    if let Some(w)=self.inner.lock().state.windows.get(&ev.window_id) {
+                        event[20..22].copy_from_slice(&w.x.wrapping_add(x).to_le_bytes());
+                        event[22..24].copy_from_slice(&w.y.wrapping_add(y).to_le_bytes());
+                    }
+                    wire.extend_from_slice(&event);
                 }
                 X11InputKind::CloseRequest => {
                     wire.extend_from_slice(&encode_client_message(
@@ -238,14 +258,16 @@ impl X11Conn {
                 g.rx_buf.extend_from_slice(&incoming);
             }
             let X11ConnInner { state, rx_buf } = &mut *g;
-            let head=rx_buf.first().copied();
             let (out, dirty) = state.process_bytes(rx_buf);
-            if head.is_some() && state.seq<128 { crate::kprintln!("HKOS_X11_PACKET id={} op={:?} seq={} reply={} pending={}",self.conn_id,head,state.seq,out.len(),rx_buf.len()); }
+            #[cfg(debug_assertions)]
+            if let Some((opcode,seq))=state.unhandled.take() {
+                if seq<512 {crate::kprintln!("HKOS_X11_UNHANDLED op={} seq={}",opcode,seq);}
+            }
             let snap = if dirty {
                 let mut v = Vec::new();
                 for (&wid, win) in &state.windows {
-                    if win.mapped {
-                        v.push((wid, win.title.clone(), win.width as u32, win.height as u32, win.pixels.clone()));
+                    if let Some(pixels)=state.composite(wid) {
+                        v.push((wid, win.title.clone(), win.width as u32, win.height as u32, pixels));
                     }
                 }
                 Some(v)

@@ -27,7 +27,7 @@ def elf(data):
     def string(i):return table[i:table.index(0,i)].decode()
     return string(tags[14]) if 14 in tags else None,[string(v) for t,v in dynamic if t==1],interp
 
-def archives(root):
+def archives(root, resources=None, programs=None):
     for deb in sorted(root.glob('*.deb')):
         pkg=deb.name.split('_')[0]
         if pkg not in ('x11-apps','featherpad','galculator','zlib1g') and not pkg.startswith('lib'):continue
@@ -40,9 +40,14 @@ def archives(root):
                     with tarfile.open(fileobj=io.BytesIO(f.read(size)),mode='r:*') as tf:
                         for m in tf:
                             path=m.name.removeprefix('./')
+                            if resources is not None and m.isfile() and path.startswith('usr/share/'+pkg+'/') and pkg in resources:
+                                if any(v in ('','.','..') or ':' in v or chr(92) in v for v in path.split('/')):
+                                    raise ValueError(path)
+                                resources[pkg][path]=('file',tf.extractfile(m).read())
+                                continue
                             if not m.isfile() or not path.startswith(('usr/bin/','lib/','usr/lib/','lib64/')):continue
                             if any(v in ('','.','..') or ':' in v or '\\' in v for v in path.split('/')):raise ValueError(path)
-                            if path not in APPS and '.so' not in path:continue
+                            if path not in (programs or APPS) and '.so' not in path:continue
                             data=tf.extractfile(m).read()
                             info=elf(data)
                             if info:yield path,data,info
@@ -53,7 +58,8 @@ APPS=('usr/bin/xeyes','usr/bin/galculator','usr/bin/featherpad')
 def resolve(root, apps=APPS):
     files={}
     libs={}
-    for path,b,(soname,needs,interp) in archives(Path(root)):
+    resources={Path(app).name:{} for app in apps}
+    for path,b,(soname,needs,interp) in archives(Path(root),resources,apps):
         files[path]=(b,needs,interp)
         parent,base=path.rsplit('/',1)
         if parent in ('usr/lib/x86_64-linux-gnu','lib/x86_64-linux-gnu','lib64','lib','usr/lib'):
@@ -62,6 +68,7 @@ def resolve(root, apps=APPS):
     result={}
     failed=False
     for app in apps:
+        result.update(resources[Path(app).name])
         todo=[(app,app)]
         if app.endswith('featherpad'):
             todo.append(('usr/lib/x86_64-linux-gnu/qt5/plugins/platforms/libqxcb.so',app))

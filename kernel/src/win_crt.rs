@@ -63,11 +63,13 @@ fn iob(p: &Process) -> Result<u64, i64> {
     with(p, |s| { s.crt.iob = a; for i in 0..3 { s.crt.files.insert(a + i * FILE_SIZE, i); } }); Ok(a)
 }
 fn fd_of(p: &Process, file: u64) -> Option<u64> { let _ = iob(p); with(p, |s| s.crt.files.get(&file).copied()) }
-fn lock_file(p: &Process, file: u64) -> Result<u64, i64> {
+fn lock_crt(p: &Process, file: u64, numbered:bool) -> Result<u64, i64> {
     let tid = crate::sched::current_tid();
     loop {
         let result = with(p, |s| {
-            if !s.crt.files.contains_key(&file) {
+            if numbered {
+                s.crt.locks.try_numbered(file as i32,tid)
+            } else if !s.crt.files.contains_key(&file) {
                 crate::win_critical::MutexAcquireResult::Invalid
             } else {
                 s.crt.locks.try_file_lock(file, tid)
@@ -273,6 +275,32 @@ impl Sort {
     }
 }
 
+// The comparator is guest code. Resume the half-open search after each return.
+pub(crate) struct Search {
+    key: u64, base: u64, width: u64, callback: u64, lo: u64, hi: u64,
+}
+impl Search {
+    fn mid(&self) -> u64 { self.lo + (self.hi - self.lo) / 2 }
+
+    pub(crate) fn advance(&mut self, result: i32) -> Option<u64> {
+        let mid = self.mid();
+        match result {
+            0 => return Some(self.base + mid * self.width),
+            n if n < 0 => self.hi = mid,
+            _ => self.lo = mid + 1,
+        }
+        (self.lo == self.hi).then_some(0)
+    }
+
+    pub(crate) fn compare(self, p: &Arc<Process>, f: &mut TrapFrame, rsp: u64) -> Result<u64, i64> {
+        let element = self.base + self.mid() * self.width;
+        let steps = VecDeque::from([(self.callback, [self.key, element, 0, 0])]);
+        let mut cont = Cont::new(f, steps, Finish::Search(self));
+        cont.ret_rsp = rsp;
+        w::run(p, f, cont)
+    }
+}
+
 pub(crate) fn unsupported_export(name: &str) -> bool {
     matches!(name,
         "strtok_s" | "wcstok_s" | "_gmtime64_s" | "wcsftime" | "_fdopen"
@@ -286,13 +314,13 @@ pub(crate) fn unsupported_export(name: &str) -> bool {
         | "pow" | "powf" | "sin" | "sinf" | "sinh" | "sinhf" | "sqrt" | "sqrtf"
         | "tan" | "tanf" | "tanh" | "tanhf" | "trunc" | "truncf"
         | "__initenv" | "__mb_cur_max" | "_access" | "_acmdln" | "_commit" | "_filbuf"
-        | "_findclose" | "_flsbuf" | "_fmode" | "_fstat64" | "_getcwd" | "_getpid"
-        | "_gmtime64" | "_localtime64" | "_lock" | "_lseeki64" | "_mktime64" | "_open"
-        | "_open_osfhandle" | "_pipe" | "_putenv" | "_snwprintf" | "_stat64" | "_sys_errlist"
-        | "_sys_nerr" | "_unlock" | "_vsnwprintf" | "_wfindfirst64" | "_wfindnext64"
-        | "_wfullpath" | "_wgetcwd" | "_wmkdir" | "_wopen" | "_wstat64" | "atof" | "bsearch"
+        | "_flsbuf" | "_fmode" | "_getcwd" | "_getpid"
+        | "_gmtime64" | "_localtime64" | "_lseeki64" | "_mktime64"
+        | "_open_osfhandle" | "_pipe" | "_sys_errlist"
+        | "_sys_nerr"
+        | "_wmkdir" | "atof"
         | "div" | "freopen" | "iswctype" | "raise" | "strcoll" | "strftime" | "strpbrk"
-        | "strspn" | "strxfrm" | "wcschr" | "wcscoll" | "wcsrchr" | "wcstombs" | "wcsxfrm"
+        | "strspn" | "strxfrm" | "wcscoll" | "wcstombs" | "wcsxfrm"
         | "_flushall"
         | "_register_thread_local_exe_atexit_callback" | "_XcptFilter"
         | "__CxxFrameHandler" | "__CxxFrameHandler3" | "__CxxFrameHandler4"
@@ -405,6 +433,25 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let (mut x, mut y) = (read_units(p, a[0], wd, lim)?, read_units(p, a[1], wd, lim)?);
             if name.contains('i') && name != "strcmp" { for v in [&mut x, &mut y] { for c in v.iter_mut() { if (b'A' as u16..=b'Z' as u16).contains(c) { *c += 32; } } } }
             Ok(cmp_ret(x.cmp(&y))) }
+        "wcschr" | "wcsrchr" => {
+            // Search UTF-16 code units, including the terminating NUL. Keep the
+            // temporary buffer bounded even for long paths and unaligned input.
+            let mut addr = a[0];
+            let mut found = 0;
+            loop {
+                let bytes = ((4096 - (addr & 4095)) & !1).max(2);
+                let block = copy_in(p, addr, bytes)?;
+                for pair in block.chunks_exact(2) {
+                    let unit = u16::from_le_bytes([pair[0], pair[1]]);
+                    if unit == a[1] as u16 {
+                        found = addr;
+                        if name == "wcschr" { return Ok(found); }
+                    }
+                    if unit == 0 { return Ok(found); }
+                    addr = addr.checked_add(2).ok_or(-14i64)?;
+                }
+            }
+        }
         "strchr" | "strrchr" => { let s = cstr_bytes(p, a[0], 1 << 22)?; let c = a[1] as u8; if c == 0 { return Ok(a[0] + s.len() as u64); }
             let pos = if name == "strchr" { s.iter().position(|&x| x == c) } else { s.iter().rposition(|&x| x == c) }; Ok(pos.map(|i| a[0] + i as u64).unwrap_or(0)) }
         "strstr" => { let (h, n) = (cstr_bytes(p, a[0], 1 << 22)?, cstr_bytes(p, a[1], 1 << 16)?); if n.is_empty() { return Ok(a[0]); } Ok(h.windows(n.len()).position(|x| x == &n[..]).map(|i| a[0] + i as u64).unwrap_or(0)) }
@@ -486,6 +533,20 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             if buf == 0 || cap == 0 { return Ok(out.len() as u64); }
             let n = (out.len() as u64).min(cap - 1); let mut b = out[..n as usize].to_vec(); b.push(0); copy_out(p, buf, &b)?;
             Ok(if (out.len() as u64) < cap { out.len() as u64 } else if opts & 2 != 0 { out.len() as u64 } else { u64::MAX }) }
+        "_snwprintf" | "_vsnwprintf" => {
+            if a[2]==0 || (a[0]==0 && a[1]!=0) {set_errno(p,22);return Ok(u32::MAX as u64);}
+            let fmt=fmt_of(p,a[2],true)?;
+            let (units,result)=if name=="_vsnwprintf" {
+                win_fmt::legacy_wide(&fmt,&mut VaArgs{p,ptr:a[3],flip:false},a[1])
+            } else {
+                win_fmt::legacy_wide(&fmt,&mut CallArgs::new(p,f,3),a[1])
+            };
+            if !units.is_empty() {
+                let bytes:Vec<u8>=units.into_iter().flat_map(u16::to_le_bytes).collect();
+                copy_out(p,a[0],&bytes)?;
+            }
+            Ok(result as u32 as u64)
+        }
         "__stdio_common_vswprintf" => { let (opts, buf, cap) = (a[0], a[1], a[2]); let fm = fmt_of(p, a[3], true)?; let out = win_fmt::format(&fm, &mut VaArgs { p, ptr: arg(p, f, 5)?, flip: true });
             let units: Vec<u16> = String::from_utf8_lossy(&out).encode_utf16().collect();
             if buf == 0 || cap == 0 { return Ok(units.len() as u64); }
@@ -547,6 +608,88 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
                 Some(None) => Ok(0),
             }
         }
+        "_stat64" | "_wstat64" | "_fstat64" => {
+            if a[1] == 0 { set_errno(p, 22); return Ok(u64::MAX); }
+            let mut executable = false;
+            let node = if name == "_fstat64" {
+                let Some(file) = w::file_of(p, w::fd2h(a[0] as u32 as u64)) else {
+                    set_errno(p, 9); return Ok(u64::MAX);
+                };
+                file.node.clone()
+            } else {
+                if a[0] == 0 { set_errno(p, 22); return Ok(u64::MAX); }
+                let raw = cstr(p, a[0], name == "_wstat64")?;
+                if raw.is_empty() { set_errno(p, 2); return Ok(u64::MAX); }
+                let path = w::win_path(p, &raw);
+                executable = path.rsplit_once('.').is_some_and(|(_, ext)|
+                    ["exe", "com", "bat", "cmd"].iter().any(|e| ext.eq_ignore_ascii_case(e)));
+                let Ok(node) = crate::fs::lookup(&path) else {
+                    set_errno(p, 2); return Ok(u64::MAX);
+                };
+                node
+            };
+            // Microsoft _stat64 uses 32-bit device IDs, 16-bit mode and
+            // eight-byte aligned size and Unix timestamps, including on LLP64.
+            let mut data = [0u8; 56];
+            let mut mode: u16 = if node.is_dir() { 0o040555 } else { 0o100444 };
+            if executable { mode |= 0o111; }
+            if !node.readonly && *node.mode.lock() & 0o222 != 0 { mode |= 0o222; }
+            data[6..8].copy_from_slice(&mode.to_le_bytes());
+            data[8..10].copy_from_slice(&1u16.to_le_bytes());
+            if !node.is_dir() { data[24..32].copy_from_slice(&(node.size() as u64).to_le_bytes()); }
+            let stamp = node.mtime().to_le_bytes();
+            for field in data[32..].chunks_exact_mut(8) { field.copy_from_slice(&stamp); }
+            if copy_out(p, a[1], &data).is_err() { set_errno(p, 14); return Ok(u64::MAX); }
+            Ok(0)
+        }
+        "_wfindfirst64" | "_wfindnext64" | "_findclose" => {
+            match w::crt_find(p, name, a[0], a[1]) {
+                Ok(result) => Ok(result),
+                Err(errno) => { set_errno(p, errno); Ok(u64::MAX) }
+            }
+        }
+        "_wfullpath" | "_wgetcwd" => {
+            let cwd = name == "_wgetcwd";
+            let raw = if cwd || a[1] == 0 { String::new() } else { w::cstr_w(p, a[1])? };
+            let full = w::to_win(&w::win_path(p, if raw.is_empty() { "." } else { &raw }));
+            let required = full.encode_utf16().count() as u64 + 1;
+            let cap = if cwd {
+                if (a[1] as i32) < 0 { set_errno(p, 22); return Ok(0); }
+                a[1] as u32 as u64
+            } else { a[2] };
+            let dst = if a[0] == 0 {
+                // _wfullpath ignores maxLength when allocating its own result.
+                let units = if cwd { required.max(cap) } else { required };
+                let ptr = heap_alloc(p, units * 2, false)?;
+                if ptr == 0 { set_errno(p, 12); return Ok(0); }
+                ptr
+            } else {
+                if cap < required { set_errno(p, if cap == 0 { 22 } else { 34 }); return Ok(0); }
+                a[0]
+            };
+            w::put_str(p, dst, required, &full, true)?.map_err(|_| -14i64)?;
+            Ok(dst)
+        }
+        "_open" | "_wopen" => {
+            // Binary read-only descriptors. Accept sequential/random access hints.
+            // Never silently downgrade creation, update or translation requests.
+            if a[0] == 0 || (a[1] as u32 & !0x8030) != 0 {
+                set_errno(p, 22);
+                return Ok(u64::MAX);
+            }
+            let path = cstr(p, a[0], name == "_wopen")?;
+            if path.is_empty() {
+                set_errno(p, 2);
+                return Ok(u64::MAX);
+            }
+            match w::open_path(p, &w::win_path(p, &path), false, 3)? {
+                Ok(fd) => Ok(fd),
+                Err(code) => {
+                    set_errno(p, match code { 2 | 3 => 2, 5 => 13, _ => 22 });
+                    Ok(u64::MAX)
+                }
+            }
+        }
         "fopen" | "_wfopen" | "_wfsopen" | "fopen_s" | "_wfopen_s" => {
             let s_ = name.ends_with("_s"); let (pn, pm) = if s_ { (a[1], a[2]) } else { (a[0], a[1]) };
             let (path, mode) = (w::win_path(p, &cstr(p, pn, wide)?), cstr(p, pm, wide)?); let (wr, disp, app) = open_mode(&mode);
@@ -561,7 +704,7 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             with(p, |s| { s.crt.files.insert(fl, fd); s.crt.bufs.insert(fl, buf); s.crt.eof.remove(&fl); s.crt.errors.remove(&fl); });
             if s_ { put64(p, a[0], fl)?; return Ok(0); } Ok(fl) }
         "fclose" => {
-            if let Err(e) = lock_file(p, a[0]) {
+            if let Err(e) = lock_crt(p, a[0],false) {
                 set_errno(p, if e == crate::syscall::EINTR { 4 } else { 9 });
                 return Ok(u64::MAX);
             }
@@ -655,6 +798,20 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "_isatty" => Ok(matches!(p.handles.lock().get(a[0] as u32 as u64, 0).map(|h| h.obj), Ok(crate::process::Object::Console)) as u64),
         "_fileno" => Ok(fd_of(p, a[0]).unwrap_or(u64::MAX)),
         "_setmode" => Ok(0x4000), // _O_TEXT
+        "_putenv" => {
+            let invalid=|| {set_errno(p,22);Ok(u32::MAX as u64)};
+            if a[0]==0 {return invalid();}
+            let Ok(pair)=cstr_a(p,a[0]) else{return invalid();};
+            let Some((key,value))=pair.split_once('=') else{return invalid();};
+            if key.is_empty() {return invalid();}
+            let remove=value.is_empty();
+            if w::set_process_env(p,String::from(key),(!remove).then(||String::from(value))) || remove {
+                Ok(0)
+            } else {
+                set_errno(p,12);
+                Ok(u32::MAX as u64)
+            }
+        }
         "getenv" => { let k = cstr_a(p, a[0])?; let Some(v) = w::getenv(p, &k) else { return Ok(0) };
             if let Some(&at) = with(p, |s| s.crt.env_cache.get(&k).copied()).as_ref() { if cstr_a(p, at).ok().as_deref() == Some(v.as_str()) { return Ok(at); } }
             let at = heap_bytes(p, v.as_bytes())?; with(p, |s| s.crt.env_cache.insert(k, at)); Ok(at) }
@@ -808,7 +965,13 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "??1type_info@@UEAA@XZ" => Ok(0),
         // .NET 8.0.5 CRT imports
         "_invalid_parameter_noinfo" | "_invalid_parameter_noinfo_noreturn" => w::exit(p.clone(), 3),
-        "_lock_file" => lock_file(p, a[0]),
+        "_lock" => lock_crt(p,a[0],true),
+        "_unlock" => {
+            let tid=crate::sched::current_tid();
+            if with(p,|s|s.crt.locks.release_numbered(a[0] as i32,tid)) {Ok(0)}
+            else {Err(crate::syscall::EINVAL)}
+        }
+        "_lock_file" => lock_crt(p,a[0],false),
         "_unlock_file" => unlock_file(p, a[0]),
         "_lock_locales" => lock_locales(p),
         "_unlock_locales" => unlock_locales(p),
@@ -875,6 +1038,17 @@ pub(crate) fn msvcrt(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             if a[2] != 0 { put64(p, a[2], fl)?; }
             if a[3] != 0 { put64(p, a[3], fl + 16)?; }
             Ok(0)
+        }
+        "bsearch" => {
+            let [key, base, count, width] = a;
+            if count == 0 { return Ok(0); }
+            let callback = arg(p, f, 4)?;
+            if key == 0 || base == 0 || width == 0 || callback == 0 ||
+                !count.checked_mul(width).is_some_and(|len| crate::mm::is_user_range(base, len)) {
+                set_errno(p, 22);
+                return Ok(0);
+            }
+            Search { key, base, width, callback, lo: 0, hi: count }.compare(p, f, f.rsp)
         }
         "qsort" => {
             let [base, count, width, callback] = a;

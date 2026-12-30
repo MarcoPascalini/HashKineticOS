@@ -79,6 +79,21 @@ fn float(v: f64, conv: u8, prec: Option<usize>, alt: bool) -> String {
 
 /// Formats `fmt` (bytes, already narrowed from UTF-16 for wide variants) with arguments from `a`.
 pub fn format(fmt: &[u8], a: &mut dyn Args) -> Vec<u8> {
+    format_mode(fmt,a,false)
+}
+
+/// Legacy Microsoft wide printf. Explicit h/l modifiers override the default
+/// string width. The legacy API writes no terminator on an exact fit.
+pub fn legacy_wide(fmt:&[u8],a:&mut dyn Args,capacity:u64)->(Vec<u16>,i32) {
+    let output=format_mode(fmt,a,true);
+    let mut units:Vec<u16>=String::from_utf8_lossy(&output).encode_utf16().collect();
+    let len=units.len() as u64;
+    if len>capacity {units.truncate(capacity as usize);return (units,-1);}
+    if len<capacity {units.push(0);}
+    (units,len as i32)
+}
+
+fn format_mode(fmt:&[u8],a:&mut dyn Args,wide_default:bool)->Vec<u8> {
     let mut out = Vec::new(); let mut i = 0;
     while i < fmt.len() && out.len() < MAX_OUT {
         let c = fmt[i]; i += 1;
@@ -114,9 +129,9 @@ pub fn format(fmt: &[u8], a: &mut dyn Args) -> Vec<u8> {
                 if let Some(p) = prec { if p == 0 && v == 0 { d.clear(); } while d.len() < p { d.insert(0, '0'); } }
                 if alt && v != 0 { match conv { b'x' => d.insert_str(0, "0x"), b'X' => d.insert_str(0, "0X"), b'o' if !d.starts_with('0') => d.insert(0, '0'), _ => {} } } d.into_bytes() }
             b'p' => format!("{:016X}", a.next()).into_bytes(),
-            b'c' | b'C' => { let v = a.next() as u32; let wide = if conv == b'C' { wide_hint != Some(false) } else { wide_hint == Some(true) };
+            b'c' | b'C' => { let v = a.next() as u32; let wide=wide_hint.unwrap_or((conv==b'C') ^ wide_default);
                 if wide { char::from_u32(v & 0xFFFF).map(|ch| { let mut b = [0u8; 4]; ch.encode_utf8(&mut b).as_bytes().to_vec() }).unwrap_or_default() } else { alloc::vec![v as u8] } }
-            b's' | b'S' => { let ptr = a.next(); let wide = if conv == b'S' { wide_hint != Some(false) } else { wide_hint == Some(true) };
+            b's' | b'S' => { let ptr = a.next(); let wide=wide_hint.unwrap_or((conv==b'S') ^ wide_default);
                 let mut s = if ptr == 0 { b"(null)".to_vec() } else { a.string(ptr, wide).unwrap_or_default() };
                 if let Some(p) = prec { if s.len() > p { let mut k = p; while k > 0 && k < s.len() && (s[k] & 0xC0) == 0x80 { k -= 1; } s.truncate(k); } } s }
             b'f' | b'F' | b'e' | b'E' | b'g' | b'G' => { let v = f64::from_bits(a.next()); let mut s = float(v, conv, prec, alt);
@@ -285,4 +300,19 @@ fn calendar_patterns_and_leap_dates(){
     assert_eq!(calendar_format(d,false,14,None).as_deref(),Some("13:03"));
     d[0]=2023;
     assert_eq!(calendar_format(d,true,0,None),None);
+}
+
+#[test]
+fn legacy_wide_lengths_and_argument_types() {
+    struct Input;
+    impl Args for Input {
+        fn next(&mut self)->u64 {7}
+        fn string(&mut self,_:u64,wide:bool)->Option<Vec<u8>> {
+            Some(if wide {b"W".to_vec()} else {b"N".to_vec()})
+        }
+    }
+    assert_eq!(legacy_wide(b"%s%S%ls%hs",&mut Input,5),(alloc::vec![87,78,87,78,0],4));
+    assert_eq!(legacy_wide(b"%d",&mut Input,1),(alloc::vec![55],1));
+    assert_eq!(legacy_wide(b"abc",&mut Input,2),(alloc::vec![97,98],-1));
+    assert_eq!(legacy_wide(b"abc",&mut Input,0),(Vec::new(),-1));
 }

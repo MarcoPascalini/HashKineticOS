@@ -86,15 +86,22 @@ pub struct X11Gc {
 
 #[derive(Clone, Debug)]
 pub struct X11ClientState {
+    pub pointer: (i16,i16),
     pub handshake_done: bool,
     pub seq: u16,
+    pub bitmap_font:Option<&'static [[u8;8];128]>,
+    fonts:BTreeMap<u32,u32>,
+    pub unhandled: Option<(u8,u16)>,
     pub resource_id_base: u32,
     pub screen_w: u16,
     pub screen_h: u16,
     pub windows: BTreeMap<u32, X11Window>,
+    pixmaps: BTreeMap<u32,X11Window>,
     pub gcs: BTreeMap<u32, X11Gc>,
     pub atoms: BTreeMap<String, u32>,
     properties: BTreeMap<(u32,u32),(u32,u8,Vec<u8>)>,
+    selections: BTreeMap<u32,u32>,
+    root_event_mask: u32,
     next_atom: u32,
     pub focus_window: u32,
 }
@@ -110,15 +117,21 @@ impl X11ClientState {
         atoms.insert(String::from("WM_DELETE_WINDOW"), ATOM_WM_DELETE_WINDOW);
         let base = (((conn_id as u32) & 0xFF).max(1)) << 21;
         Self {
+            pointer:(0,0),
             handshake_done: false,
             seq: 0,
+            bitmap_font:None, fonts:BTreeMap::new(),
+            unhandled: None,
             resource_id_base: base,
             screen_w: screen_w.max(320),
             screen_h: screen_h.max(200),
             windows: BTreeMap::new(),
+            pixmaps:BTreeMap::new(),
             gcs: BTreeMap::new(),
             atoms,
             properties: BTreeMap::new(),
+            selections: BTreeMap::new(),
+            root_event_mask: 0,
             next_atom: 260,
             focus_window: X11_ROOT_WINDOW,
         }
@@ -137,7 +150,50 @@ impl X11ClientState {
         id
     }
 
-    /// Consume all complete X11 messages from `rx_buf`, returning `(reply_and_event_bytes, surface_dirty)`.
+    fn tooltip(&self,id:u32)->bool {
+        let Some(&key)=self.atoms.get("_NET_WM_WINDOW_TYPE") else{return false;};
+        let Some(&kind)=self.atoms.get("_NET_WM_WINDOW_TYPE_TOOLTIP") else{return false;};
+        self.properties.get(&(id,key)).is_some_and(|(_,format,data)|
+            *format==32 && data.chunks_exact(4).any(|v|get_u32(v,0)==kind))
+    }
+
+    /// Composite mapped descendants within the clipping rectangle of every parent.
+    pub fn composite(&self, root:u32) -> Option<Vec<u32>> {
+        let top=self.windows.get(&root)?;
+        if !top.mapped || top.parent!=X11_ROOT_WINDOW || self.tooltip(root) {return None;}
+        let mut pixels=top.pixels.clone();
+        let stride=top.width as usize;
+        let mut pending=vec![(root,0i32,0i32,0,0,top.width as i32,top.height as i32)];
+        // Tooltip coordinates are root-relative. Draw them above the underlying
+        // client without registering another focusable desktop application.
+        for tip in self.windows.values().filter(|w|w.mapped && w.parent==X11_ROOT_WINDOW && self.tooltip(w.id)) {
+            let x=tip.x as i32-top.x as i32;
+            let y=tip.y as i32-top.y as i32;
+            let r=(x+tip.width as i32).min(top.width as i32);
+            let b=(y+tip.height as i32).min(top.height as i32);
+            if r>x.max(0) && b>y.max(0) {
+                pending.insert(0,(tip.id,x,y,x.max(0),y.max(0),r,b));
+            }
+        }
+        while let Some((id,x,y,left,up,right,bottom))=pending.pop(){
+            let w=self.windows.get(&id)?;
+            if id!=root {
+                for row in up..bottom {
+                    let dst=row as usize*stride+left as usize;
+                    let src=(row-y) as usize*w.width as usize+(left-x) as usize;
+                    let length=(right-left) as usize;
+                    pixels.get_mut(dst..dst+length)?.copy_from_slice(w.pixels.get(src..src+length)?);
+                }
+            }
+            for child in self.windows.values().rev().filter(|v| v.mapped && v.parent==id && v.id!=root) {
+                let (cx,cy)=(x+child.x as i32,y+child.y as i32);
+                let (l,t,r,b)=(left.max(cx),up.max(cy),right.min(cx+child.width as i32),bottom.min(cy+child.height as i32));
+                if l<r && t<b {pending.push((child.id,cx,cy,l,t,r,b));}
+            }
+        }
+        Some(pixels)
+    }
+
     pub fn process_bytes(&mut self, rx_buf: &mut Vec<u8>) -> (Vec<u8>, bool) {
         let mut out = Vec::new();
         let mut dirty = false;
@@ -192,6 +248,19 @@ impl X11ClientState {
         (out, dirty)
     }
 
+    fn origin(&self, mut id:u32)->Option<(i32,i32)> {
+        let (mut x,mut y)=(0i32,0i32);
+        // Bound traversal even for malformed cyclic window trees.
+        for _ in 0..=self.windows.len() {
+            if id==X11_ROOT_WINDOW {return Some((x,y));}
+            let w=self.windows.get(&id)?;
+            x=x.checked_add(w.x as i32)?;
+            y=y.checked_add(w.y as i32)?;
+            id=w.parent;
+        }
+        None
+    }
+
     fn handle_request(
         &mut self,
         opcode: u8,
@@ -244,12 +313,15 @@ impl X11ClientState {
                 false
             }
             OP_CREATE_WINDOW => {
-                if req.len() < 32 || self.windows.len() >= MAX_WINDOWS_PER_CLIENT {
+                if req.len() < 32 {
                     return false;
                 }
                 let depth = if detail == 0 { 24 } else { detail };
                 let wid = get_u32(req, 4);
                 let parent = get_u32(req, 8);
+                if self.windows.contains_key(&wid) || wid==X11_ROOT_WINDOW || self.pixmaps.contains_key(&wid) {return false;}
+                if parent==X11_ROOT_WINDOW && self.windows.values().filter(|w|w.parent==parent).count()>=MAX_WINDOWS_PER_CLIENT {return false;}
+                if parent!=X11_ROOT_WINDOW && !self.windows.contains_key(&parent) {return false;}
                 let x = get_i16(req, 12);
                 let y = get_i16(req, 14);
                 let width = get_u16(req, 16).clamp(1, MAX_WINDOW_DIM);
@@ -259,7 +331,12 @@ impl X11ClientState {
                 let mut event_mask = 0u32;
                 parse_window_attrs(value_mask, &req[32..], &mut bg_pixel, &mut event_mask);
                 let count = (width as usize).saturating_mul(height as usize);
-                let pixels = vec![bg_pixel | 0xFF00_0000; count];
+                // Child widgets share a storage budget instead of consuming desktop slots.
+                let used:usize=self.windows.values().map(|w|w.pixels.len()+64).sum();
+                if used+count+64>MAX_WINDOWS_PER_CLIENT*(MAX_WINDOW_DIM as usize).pow(2) {return false;}
+                let mut pixels=Vec::new();
+                if pixels.try_reserve_exact(count).is_err(){return false;}
+                pixels.resize(count,bg_pixel | 0xFF00_0000);
                 self.windows.insert(
                     wid,
                     X11Window {
@@ -287,8 +364,21 @@ impl X11ClientState {
                 let value_mask = get_u32(req, 8);
                 if let Some(w) = self.windows.get_mut(&wid) {
                     parse_window_attrs(value_mask, &req[12..], &mut w.bg_pixel, &mut w.event_mask);
+                } else if wid==X11_ROOT_WINDOW {
+                    parse_window_attrs(value_mask,&req[12..],&mut 0,&mut self.root_event_mask);
                 }
                 false
+            }
+            9 | 11 if req.len()==8 => {
+                let parent=get_u32(req,4);
+                let mut changed=false;
+                for child in self.windows.values_mut().filter(|w|w.parent==parent) {
+                    if child.mapped==(opcode==9) {continue;}
+                    child.mapped=opcode==9;
+                    mapped_events(child,seq,out);
+                    changed=true;
+                }
+                changed
             }
             OP_MAP_WINDOW => {
                 if req.len() < 8 {
@@ -296,11 +386,10 @@ impl X11ClientState {
                 }
                 let wid = get_u32(req, 4);
                 if let Some(w) = self.windows.get_mut(&wid) {
+                    if w.mapped {return false;}
                     w.mapped = true;
-                    let (ww, wh) = (w.width, w.height);
-                    self.focus_window = wid;
-                    out.extend_from_slice(&encode_map_notify(seq, wid));
-                    out.extend_from_slice(&encode_expose(seq, wid, 0, 0, ww, wh));
+                    mapped_events(w,seq,out);
+                    if !self.tooltip(wid) {self.focus_window = wid;}
                     return true;
                 }
                 false
@@ -311,7 +400,9 @@ impl X11ClientState {
                 }
                 let wid = get_u32(req, 4);
                 if let Some(w) = self.windows.get_mut(&wid) {
+                    if !w.mapped {return false;}
                     w.mapped = false;
+                    mapped_events(w,seq,out);
                     return true;
                 }
                 false
@@ -368,12 +459,56 @@ impl X11ClientState {
                 }
                 let wid = get_u32(req, 4);
                 if self.windows.remove(&wid).is_some() {
+                    self.selections.retain(|_,owner| *owner != wid);
                     self.properties.retain(|(owner,_),_| *owner != wid);
                     if self.focus_window == wid {
                         self.focus_window = X11_ROOT_WINDOW;
                     }
                     out.extend_from_slice(&encode_destroy_notify(seq, wid));
                     return true;
+                }
+                false
+            }
+            3 | 15 if req.len()==8 => {
+                let id=get_u32(req,4);
+                let mut reply=[0u8;44];
+                reply[2..4].copy_from_slice(&seq.to_le_bytes());
+                let (parent,mask,mapped)=if id==X11_ROOT_WINDOW {
+                    (0,self.root_event_mask,true)
+                } else if let Some(win)=self.windows.get(&id) {
+                    (win.parent,win.event_mask,win.mapped)
+                } else {
+                    reply[1]=3;
+                    reply[4..8].copy_from_slice(&id.to_le_bytes());
+                    reply[10]=opcode;
+                    out.extend_from_slice(&reply[..32]);
+                    return false;
+                };
+                reply[0]=1;
+                if opcode==3 {
+                    reply[4]=3;
+                    reply[8..12].copy_from_slice(&X11_ROOT_VISUAL.to_le_bytes());
+                    reply[12]=1; // InputOutput
+                    reply[15]=1; // NorthWestGravity
+                    reply[16..20].fill(255);
+                    reply[25]=1;
+                    reply[26]=if !mapped {0} else if parent==0 || parent==X11_ROOT_WINDOW ||
+                        self.windows.get(&parent).is_some_and(|p|p.mapped) {2} else {1};
+                    reply[28..32].copy_from_slice(&X11_DEFAULT_COLORMAP.to_le_bytes());
+                    reply[32..36].copy_from_slice(&mask.to_le_bytes());
+                    reply[36..40].copy_from_slice(&mask.to_le_bytes());
+                    out.extend_from_slice(&reply);
+                } else {
+                    let start=out.len();
+                    reply[8..12].copy_from_slice(&X11_ROOT_WINDOW.to_le_bytes());
+                    reply[12..16].copy_from_slice(&parent.to_le_bytes());
+                    out.extend_from_slice(&reply[..32]);
+                    for child in self.windows.values().filter(|w|w.parent==id).take(u16::MAX as usize) {
+                        out.extend_from_slice(&child.id.to_le_bytes());
+                    }
+                    let n=((out.len()-start-32)/4) as u16;
+                    out[start+4..start+6].copy_from_slice(&n.to_le_bytes());
+                    out[start+16..start+18].copy_from_slice(&n.to_le_bytes());
                 }
                 false
             }
@@ -418,6 +553,33 @@ impl X11ClientState {
                 rep[2..4].copy_from_slice(&seq.to_le_bytes());
                 rep[8..12].copy_from_slice(&atom.to_le_bytes());
                 out.extend_from_slice(&rep);
+                false
+            }
+            // Core selection ownership within this connection.
+            22 if req.len()==16 => {
+                let owner=get_u32(req,4);
+                let selection=get_u32(req,8);
+                if owner==0 {
+                    self.selections.remove(&selection);
+                } else if owner==X11_ROOT_WINDOW || self.windows.contains_key(&owner) {
+                    self.selections.insert(selection,owner);
+                } else {
+                    let mut error=[0u8;32];
+                    error[1]=3;
+                    error[2..4].copy_from_slice(&seq.to_le_bytes());
+                    error[4..8].copy_from_slice(&owner.to_le_bytes());
+                    error[10]=opcode;
+                    out.extend_from_slice(&error);
+                }
+                false
+            }
+            23 if req.len()==8 => {
+                let owner=self.selections.get(&get_u32(req,4)).copied().unwrap_or(0);
+                let mut reply=[0u8;32];
+                reply[0]=1;
+                reply[2..4].copy_from_slice(&seq.to_le_bytes());
+                reply[8..12].copy_from_slice(&owner.to_le_bytes());
+                out.extend_from_slice(&reply);
                 false
             }
             OP_CHANGE_PROPERTY | 19 | 20 => {
@@ -492,6 +654,58 @@ impl X11ClientState {
                 }
                 false
             }
+            40 if req.len()==16 => {
+                let src=get_u32(req,4);
+                let dst=get_u32(req,8);
+                let mut reply=[0u8;32];
+                reply[2..4].copy_from_slice(&seq.to_le_bytes());
+                let origins=(self.origin(src),self.origin(dst));
+                if let (Some((sx,sy)),Some((dx,dy)))=origins {
+                    let x=sx as i64-dx as i64+get_i16(req,12) as i64;
+                    let y=sy as i64-dy as i64+get_i16(req,14) as i64;
+                    reply[0]=1;
+                    reply[1]=1; // single screen
+                    if let Some(child)=self.windows.values().rev().find(|c|c.mapped && c.parent==dst &&
+                        (0..c.width as i64).contains(&(x-c.x as i64)) &&
+                        (0..c.height as i64).contains(&(y-c.y as i64))) {
+                        reply[8..12].copy_from_slice(&child.id.to_le_bytes());
+                    }
+                    reply[12..14].copy_from_slice(&(x as i16).to_le_bytes());
+                    reply[14..16].copy_from_slice(&(y as i16).to_le_bytes());
+                } else {
+                    reply[1]=3;
+                    let bad=if origins.0.is_none(){src}else{dst};
+                    reply[4..8].copy_from_slice(&bad.to_le_bytes());
+                    reply[10]=opcode;
+                }
+                out.extend_from_slice(&reply);
+                false
+            }
+            38 if req.len()==8 => {
+                let wid=get_u32(req,4);
+                let mut reply=[0u8;32];
+                reply[2..4].copy_from_slice(&seq.to_le_bytes());
+                let (x,y)=self.pointer;
+                let origin=self.origin(wid);
+                if let Some((ox,oy))=origin {
+                    reply[0]=1; reply[1]=1;
+                    reply[8..12].copy_from_slice(&X11_ROOT_WINDOW.to_le_bytes());
+                    let local=(x.wrapping_sub(ox as i16),y.wrapping_sub(oy as i16));
+                    if let Some(child)=self.windows.values().rev().find(|c|c.mapped && c.parent==wid &&
+                        (0..c.width as i32).contains(&(local.0 as i32-c.x as i32)) &&
+                        (0..c.height as i32).contains(&(local.1 as i32-c.y as i32))) {
+                        reply[12..16].copy_from_slice(&child.id.to_le_bytes());
+                    }
+                    for (dst,value) in reply[16..24].chunks_exact_mut(2).zip([x,y,local.0,local.1]){
+                        dst.copy_from_slice(&value.to_le_bytes());
+                    }
+                } else {
+                    reply[1]=3; reply[10]=opcode;
+                    reply[4..8].copy_from_slice(&wid.to_le_bytes());
+                }
+                out.extend_from_slice(&reply);
+                false
+            }
             OP_SET_INPUT_FOCUS => {
                 if req.len() >= 12 {
                     self.focus_window = get_u32(req, 8);
@@ -507,13 +721,314 @@ impl X11ClientState {
                 out.extend_from_slice(&rep);
                 false
             }
-            OP_CREATE_GC => {
-                if req.len() >= 16 && self.gcs.len() < MAX_GCS_PER_CLIENT {
-                    let cid = get_u32(req, 4);
-                    let drawable = get_u32(req, 8);
-                    self.gcs.insert(cid, X11Gc { id: cid, drawable, fg: 0x00FF_FFFF, bg: 0 });
+            84 | 85 | 91 | 92 => {
+                let mut reply=[0u8;32];
+                reply[2..4].copy_from_slice(&seq.to_le_bytes());
+                let rgb=|pixel:u32| [(pixel>>16) as u8,(pixel>>8) as u8,pixel as u8];
+                let write_rgb=|dst:&mut [u8],color:[u8;3]|{
+                    for (dst,c) in dst.chunks_exact_mut(2).zip(color){dst.fill(c);}
+                };
+                if req.len()<8 || (opcode==84 && req.len()!=16) || (matches!(opcode,85|92) && req.len()<12) {
+                    reply[1]=16;
+                } else if get_u32(req,4)!=X11_DEFAULT_COLORMAP {
+                    reply[1]=12;
+                    reply[4..8].copy_from_slice(&req[4..8]);
+                } else if opcode==91 {
+                    let count=(req.len()-8)/4;
+                    reply[0]=1;
+                    reply[4..8].copy_from_slice(&((count*2) as u32).to_le_bytes());
+                    reply[8..10].copy_from_slice(&(count as u16).to_le_bytes());
+                    out.extend_from_slice(&reply);
+                    for pixel in req[8..].chunks_exact(4){
+                        let mut record=[0;8];
+                        write_rgb(&mut record,rgb(get_u32(pixel,0)));
+                        out.extend_from_slice(&record);
+                    }
+                    return false;
+                } else {
+                    let color=if opcode==84 {Some([req[9],req[11],req[13]])}else{
+                        let n=get_u16(req,8) as usize;
+                        let name=req.get(12..12+n).unwrap_or_default().to_ascii_lowercase();
+                        match name.as_slice(){
+                            b"white"=>Some([255;3]),b"black"=>Some([0;3]),
+                            b"red"=>Some([255,0,0]),b"green"=>Some([0,255,0]),b"blue"=>Some([0,0,255]),
+                            b"yellow"=>Some([255,255,0]),b"gray"|b"grey"=>Some([190;3]),_=>None
+                        }
+                    };
+                    if let Some([r,g,b])=color {
+                        reply[0]=1;
+                        let pixel=[b,g,r,0];
+                        if opcode==84 {
+                            write_rgb(&mut reply[8..14],[r,g,b]);
+                            reply[16..20].copy_from_slice(&pixel);
+                        }else{
+                            let at=if opcode==85 {reply[8..12].copy_from_slice(&pixel);12}else{8};
+                            write_rgb(&mut reply[at..at+6],[r,g,b]);
+                            write_rgb(&mut reply[at+6..at+12],[r,g,b]);
+                        }
+                    } else {reply[1]=15;}
+                }
+                if reply[0]==0 {reply[10]=opcode;}
+                out.extend_from_slice(&reply);
+                false
+            }
+            // The desktop console font is a fixed 8x16 cell with a 12 px baseline.
+            45 if req.len()>=12 => {
+                let id=get_u32(req,4);
+                let len=get_u16(req,8) as usize;
+                if self.bitmap_font.is_some() && self.fonts.len()<MAX_GCS_PER_CLIENT && len>0 && len<=req.len()-12 {
+                    let atom=self.intern_atom("fixed",false);
+                    self.fonts.insert(id,atom);
+                } else {
+                    let mut e=[0u8;32];e[1]=15;e[10]=opcode;
+                    e[2..4].copy_from_slice(&seq.to_le_bytes());out.extend_from_slice(&e);
                 }
                 false
+            }
+            46 if req.len()==8 => {self.fonts.remove(&get_u32(req,4));false}
+            47 | 48 if req.len()>=8 => {
+                let id=get_u32(req,4);
+                let mut packet=[0u8;60];
+                packet[2..4].copy_from_slice(&seq.to_le_bytes());
+                if !self.fonts.contains_key(&id) && !self.gcs.contains_key(&id) {
+                    packet[1]=7;
+                    packet[4..8].copy_from_slice(&id.to_le_bytes());
+                    packet[10]=opcode;
+                    out.extend_from_slice(&packet[..32]);
+                    return false;
+                }
+                packet[0]=1;
+                if opcode==47 {
+                    packet[4]=7;
+                    for start in [8,24] {
+                        packet[start+2]=8;
+                        packet[start+4]=8;
+                        packet[start+6]=12;
+                        packet[start+8]=4;
+                    }
+                    packet[40]=32;packet[42]=126;packet[44]=b'?';
+                    packet[51]=1;packet[52]=12;packet[54]=4;
+                    out.extend_from_slice(&packet);
+                } else {
+                    let chars=((req.len()-8)/2).saturating_sub((detail!=0) as usize);
+                    let width=(chars as i32*8).to_le_bytes();
+                    packet[8]=12;packet[10]=4;packet[12]=12;packet[14]=4;
+                    packet[16..20].copy_from_slice(&width);
+                    packet[24..28].copy_from_slice(&width);
+                    out.extend_from_slice(&packet[..32]);
+                }
+                false
+            }
+            49 if req.len()>=8 => {
+                let n=get_u16(req,6) as usize;
+                let mut reply=[0u8;32];reply[0]=1;
+                reply[2..4].copy_from_slice(&seq.to_le_bytes());
+                let pattern=req.get(8..8+n).unwrap_or_default();
+                if self.bitmap_font.is_some() && get_u16(req,4)>0 &&
+                    (pattern==b"*" || pattern.eq_ignore_ascii_case(b"fixed") || pattern==b"*fixed*") {
+                    reply[4]=2;reply[8]=1;
+                    out.extend_from_slice(&reply);
+                    out.extend_from_slice(b"\x05fixed\0\0");
+                } else {out.extend_from_slice(&reply);}
+                false
+            }
+            74..=77 if req.len()>=16 => {
+                let Some(font)=self.bitmap_font else{return false;};
+                let Some(gc)=self.gcs.get(&get_u32(req,8)) else{return false;};
+                let id=get_u32(req,4);
+                let Some(draw)=self.windows.get_mut(&id).or_else(||self.pixmaps.get_mut(&id)) else{return false;};
+                let mut x=get_i16(req,12) as i32;
+                let y=get_i16(req,14) as i32-12;
+                let step=if opcode&1==1 {2}else{1};
+                let mut pos=16;
+                while pos<req.len() {
+                    let count=if opcode>=76 {detail as usize} else {
+                        if pos+2>req.len(){break;}
+                        if req[pos]==255 {pos+=5;continue;}
+                        let n=req[pos] as usize;
+                        x+=req[pos+1] as i8 as i32;
+                        pos+=2;n
+                    };
+                    let Some(run)=req.get(pos..pos+count*step) else{break;};
+                    for ch in run.chunks_exact(step) {
+                        let code=if step==2 {u16::from_be_bytes([ch[0],ch[1]])}else{ch[0] as u16};
+                        let glyph=&font[if (32..=126).contains(&code){code as usize}else{63}];
+                        for py in y.max(0)..(y+16).min(draw.height as i32) {
+                            let bits=glyph[(py-y) as usize/2];
+                            for px in x.max(0)..(x+8).min(draw.width as i32) {
+                                let color=if bits&(1<<(px-x))!=0 {gc.fg} else if opcode>=76 {gc.bg} else {continue};
+                                draw.pixels[py as usize*draw.width as usize+px as usize]=color|0xff000000;
+                            }
+                        }
+                        x+=8;
+                    }
+                    if opcode>=76 {break;}
+                    pos+=count*step;
+                }
+                draw.mapped
+            }
+            53 if req.len()==16 => {
+                let id=get_u32(req,4);
+                let width=get_u16(req,12);
+                let height=get_u16(req,14);
+                let count=width as usize*height as usize;
+                let used:usize=self.pixmaps.values().map(|p|p.pixels.len()).sum();
+                if id==0 || id==X11_ROOT_WINDOW || self.windows.contains_key(&id) || self.pixmaps.contains_key(&id)
+                    || !matches!(detail,24|32) || count==0 || width>MAX_WINDOW_DIM || height>MAX_WINDOW_DIM ||
+                    self.pixmaps.len()>=MAX_WINDOWS_PER_CLIENT || used+count>(MAX_WINDOW_DIM as usize).pow(2) {
+                    self.unhandled=Some((opcode,seq));
+                    return false;
+                }
+                let mut pixels=Vec::new();
+                if pixels.try_reserve_exact(count).is_err(){return false;}
+                pixels.resize(count,0xff000000);
+                self.pixmaps.insert(id,X11Window{id,parent:0,x:0,y:0,width,height,depth:detail,mapped:false,
+                    event_mask:0,bg_pixel:0,title:String::new(),pixels});
+                false
+            }
+            54 if req.len()==8 => {self.pixmaps.remove(&get_u32(req,4));false}
+            62 | 73 if req.len()==if opcode==62 {28}else{20} => {
+                let id=get_u32(req,4);
+                let src=self.windows.get(&id).or_else(||self.pixmaps.get(&id));
+                let offset=if opcode==62 {16}else{8};
+                let x=get_i16(req,offset) as i32;
+                let y=get_i16(req,offset+2) as i32;
+                let w=get_u16(req,req.len()-if opcode==62 {4}else{8}) as i32;
+                let h=get_u16(req,req.len()-if opcode==62 {2}else{6}) as i32;
+                if opcode==73 {
+                    let mut reply=[0u8;32];
+                    reply[2..4].copy_from_slice(&seq.to_le_bytes());
+                    if let Some(draw)=src.filter(|d|detail==IMAGE_FORMAT_ZPIXMAP && x>=0 && y>=0 &&
+                        w>0 && h>0 && x+w<=d.width as i32 && y+h<=d.height as i32) {
+                        reply[0]=1;
+                        reply[1]=draw.depth;
+                        reply[4..8].copy_from_slice(&(w*h).to_le_bytes());
+                        if self.windows.contains_key(&id){reply[8..12].copy_from_slice(&X11_ROOT_VISUAL.to_le_bytes());}
+                        out.extend_from_slice(&reply);
+                        let mask=get_u32(req,16) & if draw.depth==24 {0xffffff}else{u32::MAX};
+                        for row in y..y+h {
+                            let start=(row*draw.width as i32+x) as usize;
+                            for px in &draw.pixels[start..start+w as usize] {out.extend_from_slice(&(px&mask).to_le_bytes());}
+                        }
+                    } else {
+                        reply[1]=if src.is_none(){9}else{8};
+                        reply[4..8].copy_from_slice(&id.to_le_bytes());
+                        reply[10]=opcode;
+                        out.extend_from_slice(&reply);
+                    }
+                    return false;
+                }
+                let Some(src)=src else{return false;};
+                let dst=get_u32(req,8);
+                let Some(dest)=self.windows.get(&dst).or_else(||self.pixmaps.get(&dst)) else{return false;};
+                let dx=get_i16(req,20) as i32;
+                let dy=get_i16(req,22) as i32;
+                let left=0.max(-x).max(-dx);
+                let top=0.max(-y).max(-dy);
+                let right=w.min(src.width as i32-x).min(dest.width as i32-dx);
+                let bottom=h.min(src.height as i32-y).min(dest.height as i32-dy);
+                if right<=left || bottom<=top {return false;}
+                let n=(right-left) as usize;
+                let mut data=Vec::new();
+                if data.try_reserve_exact(n*(bottom-top) as usize).is_err(){return false;}
+                for row in top..bottom {
+                    let start=((row+y)*src.width as i32+x+left) as usize;
+                    data.extend_from_slice(&src.pixels[start..start+n]);
+                }
+                let Some(dest)=self.windows.get_mut(&dst).or_else(||self.pixmaps.get_mut(&dst)) else{return false;};
+                for (row,line) in (top..bottom).zip(data.chunks_exact(n)) {
+                    let start=((row+dy)*dest.width as i32+dx+left) as usize;
+                    dest.pixels[start..start+n].copy_from_slice(line);
+                }
+                dest.mapped
+            }
+            OP_CREATE_GC | 56 => {
+                let start=if opcode==56 {12}else{16};
+                if req.len()<start {return false;}
+                let cid=get_u32(req,4);
+                let mask=get_u32(req,start-4);
+                if req.len()!=start+mask.count_ones() as usize*4 {return false;}
+                if opcode==OP_CREATE_GC && self.gcs.len()<MAX_GCS_PER_CLIENT {
+                    self.gcs.insert(cid,X11Gc{id:cid,drawable:get_u32(req,8),fg:0,bg:1});
+                }
+                if let Some(gc)=self.gcs.get_mut(&cid){
+                    for bit in [4u32,8] {
+                        if mask&bit==0 {continue;}
+                        let pixel=get_u32(req,start+4*(mask&(bit-1)).count_ones() as usize)&0xffffff;
+                        if bit==4 {gc.fg=pixel;}else{gc.bg=pixel;}
+                    }
+                }
+                false
+            }
+            61 if req.len()==16 => {
+                let Some(w)=self.windows.get_mut(&get_u32(req,4)) else{return false;};
+                let x=get_i16(req,8) as i32;
+                let y=get_i16(req,10) as i32;
+                let width=get_u16(req,12) as i32;
+                let height=get_u16(req,14) as i32;
+                let r=if width==0 {w.width as i32}else{(x+width).min(w.width as i32)};
+                let b=if height==0 {w.height as i32}else{(y+height).min(w.height as i32)};
+                if r<=x.max(0) || b<=y.max(0) {return false;}
+                for row in y.max(0)..b {
+                    let start=row as usize*w.width as usize;
+                    w.pixels[start+x.max(0) as usize..start+r as usize].fill(w.bg_pixel|0xff000000);
+                }
+                if detail!=0 && w.mapped && w.event_mask&(1<<15)!=0 {
+                    out.extend_from_slice(&encode_expose(seq,w.id,x.max(0) as u16,y.max(0) as u16,
+                        (r-x.max(0)) as u16,(b-y.max(0)) as u16));
+                }
+                w.mapped
+            }
+            64..=67 if req.len()>=12 => {
+                let Some(gc)=self.gcs.get(&get_u32(req,8)) else{return false;};
+                let id=get_u32(req,4);
+                let Some(w)=self.windows.get_mut(&id).or_else(||self.pixmaps.get_mut(&id)) else{return false;};
+                let color=gc.fg|0xff000000;
+                let mut prev=None;
+                for data in req[12..].chunks_exact(if opcode>=66 {8}else{4}) {
+                    let mut a=(get_i16(data,0) as i32,get_i16(data,2) as i32);
+                    if opcode<=65 {
+                        if let Some(last)=prev {
+                            let (lx,ly):(i32,i32)=last;
+                            if detail==1 {a=(lx+a.0,ly+a.1);}
+                            if opcode==65 {draw_segment(w,last,a,color);}
+                        }
+                        if opcode==64 {draw_segment(w,a,a,color);}
+                        prev=Some(a);
+                    } else if opcode==66 {
+                        draw_segment(w,a,(get_i16(data,4) as i32,get_i16(data,6) as i32),color);
+                    } else {
+                        let b=(a.0+get_u16(data,4) as i32,a.1+get_u16(data,6) as i32);
+                        for (start,end) in [(a,(a.0,b.1)),(a,(b.0,a.1)),(b,(a.0,b.1)),(b,(b.0,a.1))] {
+                            draw_segment(w,start,end,color);
+                        }
+                    }
+                }
+                w.mapped
+            }
+            70 | 71 if req.len()>=12 => {
+                let Some(gc)=self.gcs.get(&get_u32(req,8)) else{return false;};
+                let Some(win)=self.windows.get_mut(&get_u32(req,4)).or_else(||self.pixmaps.get_mut(&get_u32(req,4))) else{return false;};
+                let mut changed=false;
+                for item in req[12..].chunks_exact(if opcode==71 {12}else{8}) {
+                    let x=get_u16(item,0) as i16 as i64;
+                    let y=get_u16(item,2) as i16 as i64;
+                    let w=get_u16(item,4) as i64;
+                    let h=get_u16(item,6) as i64;
+                    if opcode==71 && (get_u16(item,10) as i16 as i32).abs()<360*64 {continue;}
+                    for py in y.max(0)..(y+h).min(win.height as i64) {
+                        for px in x.max(0)..(x+w).min(win.width as i64) {
+                            if opcode==71 {
+                                let dx=((2*(px-x)+1-w)*h) as i128;
+                                let dy=((2*(py-y)+1-h)*w) as i128;
+                                if dx*dx+dy*dy>(w*h) as i128*(w*h) as i128 {continue;}
+                            }
+                            win.pixels[py as usize*win.width as usize+px as usize]=gc.fg|0xff000000;
+                            changed=true;
+                        }
+                    }
+                }
+                changed && win.mapped
             }
             OP_FREE_GC => {
                 if req.len() >= 8 {
@@ -542,7 +1057,7 @@ impl X11ClientState {
                     return false;
                 }
                 let src = &req[24..24 + src_bytes_needed];
-                if let Some(win) = self.windows.get_mut(&wid) {
+                if let Some(win) = self.windows.get_mut(&wid).or_else(||self.pixmaps.get_mut(&wid)) {
                     let ww = win.width as usize;
                     let wh = win.height as usize;
                     for sy in 0..h {
@@ -564,7 +1079,11 @@ impl X11ClientState {
                 }
                 false
             }
-            _ => false,
+            127 => false, // NoOperation
+            _ => {
+                self.unhandled=Some((opcode,seq));
+                false
+            },
         }
     }
 }
@@ -679,6 +1198,40 @@ pub fn encode_expose(seq: u16, window: u32, x: u16, y: u16, w: u16, h: u16) -> [
     ev
 }
 
+// Iterate the visible portion of the major axis only, even when both
+// endpoints are far outside a small child window.
+fn draw_segment(w:&mut X11Window,a:(i32,i32),b:(i32,i32),color:u32) {
+    let steep=(b.1 as i64-a.1 as i64).abs()>(b.0 as i64-a.0 as i64).abs();
+    let axes=|(x,y)|if steep {(y,x)}else{(x,y)};
+    let (mut start,mut end)=(axes(a),axes(b));
+    if start.0>end.0 {core::mem::swap(&mut start,&mut end);}
+    let dx=end.0 as i64-start.0 as i64;
+    let dy=end.1 as i64-start.1 as i64;
+    let limit=if steep {w.height}else{w.width} as i32;
+    for i in start.0.max(0)..=end.0.min(limit-1) {
+        let j=if dx==0 {start.1} else {
+            (start.1 as i64+((i as i64-start.0 as i64)*dy+dy.signum()*(dx/2))/dx) as i32
+        };
+        let (x,y)=axes((i,j));
+        if x>=0 && y>=0 && x<w.width as i32 && y<w.height as i32 {
+            w.pixels[y as usize*w.width as usize+x as usize]=color;
+        }
+    }
+}
+
+// StructureNotify and Exposure are independent selections. Repeating a map
+// request must not tell GTK to thaw a window whose updates already resumed.
+fn mapped_events(w:&X11Window,seq:u16,out:&mut Vec<u8>) {
+    if w.event_mask & (1<<17)!=0 {
+        let mut event=encode_map_notify(seq,w.id);
+        if !w.mapped {event[0]=18;} // UnmapNotify, from_configure = false
+        out.extend_from_slice(&event);
+    }
+    if w.mapped && w.event_mask & (1<<15)!=0 {
+        out.extend_from_slice(&encode_expose(seq,w.id,0,0,w.width,w.height));
+    }
+}
+
 pub fn encode_map_notify(seq: u16, window: u32) -> [u8; 32] {
     let mut ev = [0u8; 32];
     ev[0] = EV_MAP_NOTIFY;
@@ -738,6 +1291,9 @@ pub fn encode_button_event(is_press: bool, seq: u16, button: u8, time_ms: u32, w
     ev[22..24].copy_from_slice(&y.to_le_bytes());
     ev[24..26].copy_from_slice(&x.to_le_bytes());
     ev[26..28].copy_from_slice(&y.to_le_bytes());
+    if !is_press && (1..=5).contains(&button) {
+        ev[28..30].copy_from_slice(&(1u16 << (7+button)).to_le_bytes());
+    }
     ev[30] = 1;
     ev
 }
@@ -771,6 +1327,161 @@ fn get_u32(b: &[u8], off: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tooltip_is_composited_without_focus_and_release_has_state() {
+        let mut state=super::X11ClientState::new(1,640,480);
+        let key=state.intern_atom("_NET_WM_WINDOW_TYPE",false);
+        let kind=state.intern_atom("_NET_WM_WINDOW_TYPE_TOOLTIP",false);
+        state.properties.insert((13,key),(4,32,kind.to_le_bytes().to_vec()));
+        let mut out=Vec::new();
+        for id in [12u32,13] {
+            state.windows.insert(id,super::X11Window{id,parent:super::X11_ROOT_WINDOW,x:id as i16,y:5,width:2,height:1,depth:24,mapped:false,
+                event_mask:0,bg_pixel:0,title:String::new(),pixels:vec![id;2]});
+            state.handle_request(8,0,&[8,0,2,0,id as u8,0,0,0],1,&mut out);
+        }
+        assert_eq!(state.focus_window,12);
+        assert!(state.composite(13).is_none());
+        assert_eq!(state.composite(12).unwrap(),vec![12,13]);
+        assert_eq!(super::get_u16(&super::encode_button_event(false,1,1,1,12,1,0),28),256);
+    }
+
+    #[test]
+    fn segments_clip_and_clear_restores_background() {
+        let mut state=super::X11ClientState::new(1,640,480);
+        let mut out=Vec::new();
+        state.windows.insert(12,super::X11Window{id:12,parent:super::X11_ROOT_WINDOW,x:0,y:0,width:3,height:2,depth:24,mapped:true,
+            event_mask:0,bg_pixel:2,title:String::new(),pixels:vec![0;6]});
+        state.gcs.insert(5,super::X11Gc{id:5,drawable:12,fg:1,bg:2});
+        state.handle_request(65,0,&[65,0,5,0,12,0,0,0,5,0,0,0,255,255,0,0,4,0,0,0],1,&mut out);
+        state.handle_request(61,0,&[61,0,4,0,12,0,0,0,1,0,0,0,0,0,1,0],2,&mut out);
+        assert_eq!(state.windows[&12].pixels,vec![0xff000001,0xff000002,0xff000002,0,0,0]);
+    }
+
+    #[test]
+    fn fixed_font_metrics_and_clipped_image_text() {
+        let mut state=super::X11ClientState::new(1,640,480);
+        static FONT:[[u8;8];128]=[[1;8];128];
+        state.bitmap_font=Some(&FONT);
+        let mut out=Vec::new();
+        state.handle_request(45,0,b"\x2d\0\x05\0\x09\0\0\0\x05\0\0\0fixed\0\0\0",1,&mut out);
+        state.handle_request(47,0,&[47,0,2,0,9,0,0,0],2,&mut out);
+        assert_eq!(out.len(),60);
+        assert_eq!(super::get_u16(&out,12),8);
+        state.handle_request(48,1,&[48,1,3,0,9,0,0,0,0,65,0,0],3,&mut out);
+        assert_eq!(super::get_u32(&out,76),8);
+        state.gcs.insert(5,super::X11Gc{id:5,drawable:12,fg:1,bg:2});
+        state.handle_request(53,24,&[53,24,4,0,12,0,0,0,1,0,0,0,2,0,1,0],4,&mut out);
+        state.handle_request(76,1,&[76,1,5,0,12,0,0,0,5,0,0,0,0,0,12,0,65,0,0,0],5,&mut out);
+        assert_eq!(state.pixmaps[&12].pixels,vec![0xff000001,0xff000002]);
+    }
+
+    #[test]
+    fn mapping_notifications_follow_mask_and_transition() {
+        let mut state=super::X11ClientState::new(1,640,480);
+        let mut out=Vec::new();
+        state.windows.insert(12,super::X11Window{id:12,parent:super::X11_ROOT_WINDOW,x:0,y:0,width:1,height:1,depth:24,mapped:false,
+            event_mask:1<<17,bg_pixel:0,title:String::new(),pixels:vec![0]});
+        for op in [8,8,10,10] {state.handle_request(op,0,&[op,0,2,0,12,0,0,0],1,&mut out);}
+        assert_eq!(out.len(),64);
+        assert_eq!((out[0],out[32]),(19,18));
+        state.windows.get_mut(&12).unwrap().event_mask=1<<15;
+        state.handle_request(8,0,&[8,0,2,0,12,0,0,0],2,&mut out);
+        assert_eq!(out.len(),96);
+        assert_eq!(out[64],12);
+    }
+
+    #[test]
+    fn pixmap_copy_overlap_and_readback() {
+        let mut state=super::X11ClientState::new(1,640,480);
+        let mut out=Vec::new();
+        state.handle_request(53,24,&[53,24,4,0,9,0,0,0,1,0,0,0,3,0,1,0],1,&mut out);
+        state.pixmaps.get_mut(&9).unwrap().pixels=vec![1,2,3];
+        state.handle_request(62,0,&[62,0,7,0,9,0,0,0,9,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,2,0,1,0],2,&mut out);
+        let req=[73,2,5,0,9,0,0,0,0,0,0,0,3,0,1,0,255,255,255,255];
+        state.handle_request(73,2,&req,3,&mut out);
+        assert_eq!(&out[32..],&[1,0,0,0,1,0,0,0,2,0,0,0]);
+        state.handle_request(54,0,&[54,0,2,0,9,0,0,0],4,&mut out);
+        state.handle_request(73,2,&req,5,&mut out);
+        assert_eq!(&out[44..48],&[0,9,5,0]);
+    }
+
+    #[test]
+    fn translate_nested_coordinates_and_invalid_id() {
+        let mut state=super::X11ClientState::new(1,640,480);
+        for (id,parent,x) in [(12,super::X11_ROOT_WINDOW,10),(13,12,-2)] {
+            state.windows.insert(id,super::X11Window{id,parent,x,y:5,width:20,height:20,depth:24,mapped:true,
+                event_mask:0,bg_pixel:0,title:String::new(),pixels:vec![]});
+        }
+        let mut req=[40,0,4,0,13,0,0,0,0,0,0,0,3,0,1,0];
+        req[8..12].copy_from_slice(&super::X11_ROOT_WINDOW.to_le_bytes());
+        let mut out=Vec::new();
+        state.handle_request(40,0,&req,7,&mut out);
+        assert_eq!(&out[..4],&[1,1,7,0]);
+        assert_eq!(super::get_u32(&out,8),12);
+        assert_eq!(&out[12..16],&[11,0,11,0]);
+        req[4]=99;
+        state.handle_request(40,0,&req,8,&mut out);
+        assert_eq!(&out[32..36],&[0,3,8,0]);
+        assert_eq!(super::get_u32(&out,36),99);
+    }
+
+    #[test]
+    fn child_surface_is_clipped_and_not_published_separately(){
+        let mut state=super::X11ClientState::new(1,640,480);
+        state.handshake_done=true;
+        for (id,parent,x,color) in [(12,super::X11_ROOT_WINDOW,0,0xff123456),(13,12,-1,0xff665544)] {
+            state.windows.insert(id,super::X11Window{id,parent,x,y:0,width:2,height:1,depth:24,mapped:id==12,
+                event_mask:0,bg_pixel:color,title:String::new(),pixels:vec![color;2]});
+        }
+        state.process_bytes(&mut vec![9,0,2,0,12,0,0,0]);
+        assert_eq!(state.composite(12).unwrap(),vec![0xff665544,0xff123456]);
+        assert!(state.composite(13).is_none());
+        state.process_bytes(&mut vec![11,0,2,0,12,0,0,0]);
+        assert_eq!(state.composite(12).unwrap(),vec![0xff123456;2]);
+    }
+
+    #[test]
+    fn truecolor_query_returns_rgb16() {
+        let mut state=super::X11ClientState::new(1,640,480);
+        state.handshake_done=true;
+        let mut packet=vec![91,0,3,0];
+        packet.extend_from_slice(&super::X11_DEFAULT_COLORMAP.to_le_bytes());
+        packet.extend_from_slice(&[0x56,0x34,0x12,0]);
+        let reply=state.process_bytes(&mut packet).0;
+        assert_eq!(&reply[32..], &[0x12,0x12,0x34,0x34,0x56,0x56,0,0]);
+    }
+
+    #[test]
+    fn root_attributes_and_tree_reply_lengths() {
+        let mut state=super::X11ClientState::new(1,640,480);
+        let mut out=Vec::new();
+        let mut request=[3,0,2,0,0,0,0,0];
+        request[4..].copy_from_slice(&super::X11_ROOT_WINDOW.to_le_bytes());
+        state.handle_request(3,0,&request,1,&mut out);
+        assert_eq!(out.len(),44);
+        assert_eq!(out[26],2);
+        assert_eq!(super::get_u32(&out,8),super::X11_ROOT_VISUAL);
+        request[0]=15;
+        state.handle_request(15,0,&request,2,&mut out);
+        assert_eq!(out.len(),76);
+        assert_eq!(super::get_u32(&out,52),super::X11_ROOT_WINDOW);
+    }
+
+    #[test]
+    fn selection_owner_can_be_claimed_and_released() {
+        let mut state=super::X11ClientState::new(1,640,480);
+        let mut out=Vec::new();
+        for owner in [0,super::X11_ROOT_WINDOW,0] {
+            let mut request=[22,0,4,0,0,0,0,0,1,0,0,0,0,0,0,0];
+            request[4..8].copy_from_slice(&owner.to_le_bytes());
+            state.handle_request(22,0,&request,1,&mut out);
+            state.handle_request(23,0,&[23,0,2,0,1,0,0,0],2,&mut out);
+            assert_eq!(out.len(),32);
+            assert_eq!(super::get_u32(&out,8),owner);
+            out.clear();
+        }
+    }
+
     #[test]
     fn property_replies_preserve_padding_offsets_and_delete() {
         let mut state=super::X11ClientState::new(1,640,480);
@@ -838,7 +1549,8 @@ mod tests {
         cw.extend_from_slice(&0u16.to_le_bytes()); // border
         cw.extend_from_slice(&1u16.to_le_bytes()); // InputOutput
         cw.extend_from_slice(&X11_ROOT_VISUAL.to_le_bytes());
-        cw.extend_from_slice(&0u32.to_le_bytes()); // value_mask
+        cw.extend_from_slice(&(1u32<<11).to_le_bytes()); // CWEventMask
+        cw.extend_from_slice(&((1u32<<17)|(1<<15)).to_le_bytes());
         rx.extend_from_slice(&mk_req(OP_CREATE_WINDOW, 24, &cw));
 
         // ChangeProperty WM_NAME = "X11 Test"

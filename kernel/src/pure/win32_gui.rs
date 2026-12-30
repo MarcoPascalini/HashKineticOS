@@ -110,6 +110,7 @@ pub enum GuiError { ClassExists, NoClass, TooMany, BadSize, NoWindow }
 pub struct Choice {pub items:Vec<(String,u64)>,pub selected:Option<usize>,pub dropped:bool}
 #[derive(Default)]
 pub struct ReportList {
+    pub pending_text:Vec<(usize,usize,bool)>,
     pub columns:Vec<(String,i32)>,
     pub rows:Vec<(Vec<String>,u64,u32)>,
     pub first:usize,
@@ -254,6 +255,22 @@ impl Session {
     }
     pub fn remove(&mut self, hwnds: &[u64]) {
         let _ = self.remove_with_cleanup(hwnds, 0);
+    }
+    /// Descend visible children in reverse creation order. Coordinates are
+    /// relative to the parent at each level, including nested panels.
+    pub fn hit_child(&self, root:u64, mut x:i32, mut y:i32)->Option<(u64,i32,i32)> {
+        let mut parent=root;
+        for _ in 0..=self.wins.len() {
+            let Some(child)=self.wins.values().rev().find(|c| {
+                c.parent==parent && c.visible && c.style&0x08000000==0 &&
+                (0..c.w).contains(&x.saturating_sub(c.x)) &&
+                (0..c.h).contains(&y.saturating_sub(c.y))
+            }) else {return (parent!=root).then_some((parent,x,y));};
+            x-=child.x;
+            y-=child.y;
+            parent=child.hwnd;
+        }
+        None
     }
     pub fn post(&mut self, m: Msg) -> bool { if self.queue.len() >= MAX_QUEUE { return false; } self.queue.push_back(m); true }
     pub fn post_quit(&mut self, code: i32) { self.quit = Some(code); }
@@ -451,6 +468,16 @@ mod tests {
         let mut s = Session::new();
         s.register_class(Class { name: "HKWin".into(), wndproc: 0x1000, style: 0, background: 6, extra: 0 }).unwrap(); // COLOR_WINDOW+1
         let h = s.create("hkwin", "Hello", WS_VISIBLE, 0, CW_USEDEFAULT, CW_USEDEFAULT, 200, 100, 0, 0).unwrap(); (s, h)
+    }
+    #[test] fn nested_hit_uses_client_coordinates() {
+        let (mut s,h)=sess();
+        let panel=s.create("hkwin","",WS_CHILD|WS_VISIBLE,0,10,20,100,60,h,1).unwrap();
+        let list=s.create("hkwin","",WS_CHILD|WS_VISIBLE,0,4,8,90,45,panel,2).unwrap();
+        assert_eq!(s.hit_child(h,17,33),Some((list,3,5)));
+        assert_eq!(s.hit_child(h,11,21),Some((panel,1,1)));
+        assert_eq!(s.hit_child(h,110,30),None);
+        s.wins.get_mut(&panel).unwrap().visible=false;
+        assert_eq!(s.hit_child(h,17,33),None);
     }
     #[test] fn msg_layout_round_trips() {
         let m = Msg { hwnd: 0x10010, message: WM_KEYDOWN, wparam: 0x41, lparam: 7, time: 99, x: -3, y: 5 };

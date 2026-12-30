@@ -46,6 +46,11 @@ sys.path.insert(0,sys.argv[3])
 from gui_deps import resolve
 extracted=resolve(fixtures_dir,['usr/bin/'+a for a in sys.argv[4:]])
 
+from pathlib import Path
+font=Path(sys.argv[3]).parent/'kernel/assets/fonts/Inter-Regular.ttf'
+extracted['fonts/Inter-Regular.ttf']=('file',font.read_bytes())
+extracted['fonts.conf']=('file',b'<fontconfig><dir>/tmp/gui/fonts</dir><cachedir>/tmp</cachedir></fontconfig>')
+
 # Independent uncompressed archives avoid a guest shell pipeline and gzip fork.
 # Each part stays below the FAT reader's per-file limit.
 parts=[]
@@ -187,9 +192,15 @@ try {
     foreach ($part in 1..$partCount) {
         $cmds += ('/tmp/busybox tar -xf /mnt/disk1p1/DEB{0:D2} -C /tmp/gui' -f $part)
     }
+    # GTK Builder loads UI definitions by absolute package paths in the disposable guest.
+    if ($Apps -contains 'galculator') {
+        $cmds += '/tmp/busybox mkdir -p /usr/share /home/user/.config'
+        $cmds += '/tmp/busybox cp -R /tmp/gui/usr/share/galculator /usr/share/'
+        $cmds += '/tmp/busybox ls /usr/share/galculator/ui/main_frame.ui'
+    }
     $cmds += @(
         '/tmp/busybox ls -l /tmp/gui/lib64/ld-linux-x86-64.so.2',
-        "/tmp/busybox sh -c `"export LC_ALL=C DISPLAY=:0 LD_LIBRARY_PATH=$ldPath; $launch /tmp/busybox sleep 20; /tmp/busybox ps`""
+        "/tmp/busybox sh -c `"export FONTCONFIG_FILE=/tmp/gui/fonts.conf GDK_BACKEND=x11 LC_ALL=C DISPLAY=:0 LD_LIBRARY_PATH=$ldPath; $launch /tmp/busybox sleep 20; /tmp/busybox ps`""
     )
     $sent = 0
     $shotTaken = $false

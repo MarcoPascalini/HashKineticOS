@@ -333,11 +333,26 @@ impl WindowsMutex {
 
 #[derive(Default)]
 pub struct CrtLocks {
+    numbered: BTreeMap<i32, WindowsMutex>,
     files: BTreeMap<u64, WindowsMutex>,
     locales: WindowsMutex,
 }
 
 impl CrtLocks {
+    pub fn try_numbered(&mut self, number:i32, tid:u64)->MutexAcquireResult {
+        if number<0 {return MutexAcquireResult::Invalid;}
+        if number==12 {return self.try_lock_locales(tid);}
+        self.numbered.entry(number).or_default().try_acquire(tid)
+    }
+
+    pub fn release_numbered(&mut self, number:i32, tid:u64)->bool {
+        if number==12 {return self.unlock_locales(tid);}
+        let Some(lock)=self.numbered.get_mut(&number) else{return false;};
+        if !lock.release(tid) {return false;}
+        if !lock.is_owned() {self.numbered.remove(&number);}
+        true
+    }
+
     pub fn try_file_lock(&mut self, file: u64, tid: u64) -> MutexAcquireResult {
         if file == 0 {
             return MutexAcquireResult::Invalid;
@@ -369,6 +384,10 @@ impl CrtLocks {
         for lock in self.files.values_mut() {
             lock.abandon(tid);
         }
+        self.numbered.retain(|_,lock| {
+            lock.abandon(tid);
+            lock.is_owned()
+        });
         self.locales.abandon(tid);
     }
 }
@@ -379,6 +398,27 @@ mod tests {
         ConditionPoll, CrtLocks, CriticalSections, EnterResult, MutexAcquireResult, SrwLocks,
         WindowsMutex,
     };
+
+    #[test]
+    fn numbered_crt_locks_are_recursive_owned_and_reclaimed() {
+        use MutexAcquireResult::*;
+        let mut locks=CrtLocks::default();
+        assert_eq!(locks.try_numbered(-1,1),Invalid);
+        assert_eq!(locks.try_numbered(8,1),Acquired);
+        assert_eq!(locks.try_numbered(8,1),Acquired);
+        assert!(!locks.release_numbered(8,2));
+        assert!(locks.release_numbered(8,1));
+        assert_eq!(locks.try_numbered(8,2),Busy);
+        assert_eq!(locks.try_numbered(9,2),Acquired);
+        locks.abandon_thread(1);
+        assert_eq!(locks.try_numbered(8,2),Acquired);
+        assert!(locks.release_numbered(9,2));
+        assert!(locks.release_numbered(8,2));
+        assert!(locks.numbered.is_empty());
+        assert_eq!(locks.try_numbered(12,1),Acquired);
+        assert_eq!(locks.try_lock_locales(2),Busy);
+        assert!(locks.release_numbered(12,1));
+    }
 
     #[test]
     fn enter_requires_initialization_and_releases_only_ownership() {

@@ -45,8 +45,18 @@ fn portable(files: &[String]) -> Result<(), String> {
     let stage = format!("{}/.install-{}", root, getpid());
     mkdir(&stage).map_err(|e| format!("{} {}", stage, errname(e)))?;
     let mut copied = Vec::new();
+    let mut created_dirs=Vec::<String>::new();
     let result = (|| {
         for (src, name) in sources.iter().zip(&names) {
+            let mut parent=stage.clone();
+            for component in name.split('/').take(name.matches('/').count()) {
+                parent.push('/');
+                parent.push_str(component);
+                if !created_dirs.contains(&parent) {
+                    mkdir(&parent).map_err(|e|format!("{} {}",parent,errname(e)))?;
+                    created_dirs.push(parent.clone());
+                }
+            }
             let dst = format!("{}/{}", stage, name);
             copy_file_new(src, &dst).map_err(|e| format!("{} {}", src, errname(e)))?;
             copied.push(dst);
@@ -62,6 +72,7 @@ fn portable(files: &[String]) -> Result<(), String> {
     })();
     if result.is_err() {
         for file in copied { let _ = unlink_permanent(&file); }
+        for dir in created_dirs.iter().rev() {let _=unlink_permanent(dir);}
         let _ = unlink_permanent(&stage);
     }
     result
@@ -581,34 +592,82 @@ fn extract_zip_to_dir(zip_path: &str, out_dir: &str) -> Result<Vec<String>, Stri
 }
 
 fn install_raw_debs(debs: &[String], filter: &[&str]) -> Result<(), String> {
+    // Raw media is not a signed repository. Resolve only packages from this
+    // archive and report external requirements separately from unpack success.
+    let versions=load_db()?.versions();
+    let mut media=Vec::new();
+    let mut wanted=Vec::<String>::new();
+    for path in debs.iter().filter(|p|p.ends_with(".deb")) {
+        let bytes=read_bounded(path,MAX_DEB).map_err(|e|format!("{}: {}",path,e))?;
+        let (control,_)=debx::read_control(&bytes,&debx::DEFAULT_LIMITS)
+            .map_err(|e|format!("{}: {:?}",path,e))?;
+        if !matches!(control.get("Architecture"),Some("amd64"|"all")) {continue;}
+        let name=control.get("Package").ok_or("missing package")?.to_string();
+        let version=control.get("Version").ok_or("missing version")?.to_string();
+        let base=path.rsplit('/').next().unwrap_or(path);
+        if filter.is_empty() || filter.iter().any(|f|*f==name || *f==base) {
+            if !wanted.contains(&name) {wanted.push(name.clone());}
+        }
+        media.push((name,version,path,sha256(&bytes),control));
+    }
+    if wanted.is_empty() {return Err("no matching .deb packages found".into());}
+    let mut stanzas=Vec::new();
+    let mut external=Vec::new();
+    for (name,version,_,_,control) in &media {
+        let mut st=control.clone();
+        for (field,value) in &mut st.fields {
+            if !field.eq_ignore_ascii_case("Depends") && !field.eq_ignore_ascii_case("Pre-Depends") {continue;}
+            let mut local=Vec::new();
+            for clause in value.split(',') {
+                let deps=debpkg::parse_depends(clause).ok_or("invalid dependency clause")?;
+                if deps.iter().flatten().any(|d|media.iter().any(|m|m.0==d.name) || versions.contains_key(&d.name)) {
+                    local.push(clause);
+                } else {
+                    external.push((name,version,clause.trim().to_string()));
+                }
+            }
+            *value=local.join(",");
+        }
+        st.fields.retain(|(k,v)|!v.is_empty() || !(k.eq_ignore_ascii_case("Depends") || k.eq_ignore_ascii_case("Pre-Depends")));
+        stanzas.push(st);
+    }
+    let names=wanted.iter().map(String::as_str).collect::<Vec<_>>();
+    let plan=hkpkg::resolve(&hkpkg::Index::for_arch(stanzas,ARCH),&names,&versions)
+        .map_err(|e|format!("offline package plan: {:?}",e))?;
     let mut installed = 0usize;
-    for path in debs {
-        if !path.ends_with(".deb") { continue; }
-        let base = path.rsplit('/').next().unwrap_or(path);
-        if !filter.is_empty() && !filter.iter().any(|f| base.starts_with(f)) { continue; }
-        let bytes = read_file(path).map_err(|e| format!("{}: {}", path, errname(e)))?;
+    let mut incomplete=false;
+    for (name,version) in plan {
+        let (_,_,path,digest,_)=media.iter().find(|m|m.0==name && m.1==version).ok_or("missing planned archive")?;
+        for (_,_,clause) in external.iter().filter(|(n,v,_)|**n==name && **v==version) {
+            println!("Unresolved external dependency of {}: {}",name,clause);
+            incomplete=true;
+        }
+        let base=path.rsplit('/').next().unwrap_or(path);
+        let bytes=read_bounded(path,MAX_DEB).map_err(|e|format!("{}: {}",path,e))?;
+        if sha256(&bytes)!=*digest {return Err(format!("{} changed during installation",base));}
         let d = debx::read_deb(&bytes, &debx::DEFAULT_LIMITS).map_err(|e| format!("{}: {:?}", base, e))?;
         for e in &d.files {
             let Some(p) = hkdb::check_entry(&e.path, e.kind, e.link.as_deref(), e.mode).map_err(|x| format!("{}: {:?}", base, x))? else { continue; };
             let full = pkg_full_path(&p);
+            if e.kind != hkdb::Kind::Dir {
+                if let Some((parent,_))=full.rsplit_once('/') { mkdir_p(parent)?; }
+            }
             match e.kind {
-                hkdb::Kind::Dir => { let _ = mkdir_p(&full); }
+                hkdb::Kind::Dir => mkdir_p(&full)?,
                 hkdb::Kind::Symlink => {
-                    if let Some(target) = &e.link {
-                        if let Some(parent) = full.rsplit_once('/').map(|x| x.0) { let _ = mkdir_p(parent); }
-                        let _ = symlink(target, &full);
-                    }
+                    let target=e.link.as_deref().ok_or_else(||format!("{}: missing link target {}",base,full))?;
+                    symlink(&full,target).map_err(|x|format!("{}: link {} -> {}: {}",base,full,target,errname(x)))?;
                 }
                 hkdb::Kind::File => {
-                    if let Some(parent) = full.rsplit_once('/').map(|x| x.0) { let _ = mkdir_p(parent); }
-                    let _ = write_file(&full, &e.data, false);
-                    let _ = chmod(&full, (e.mode & 0o777) as u16);
+                    write_file(&full,&e.data,false).map_err(|x|format!("{}: write {}: {}",base,full,errname(x)))?;
+                    chmod(&full,(e.mode & 0o777) as u16).map_err(|x|format!("{}: chmod {}: {}",base,full,errname(x)))?;
                 }
             }
         }
         installed += 1;
-        println!("Installed {} from {}", base, path);
+        println!("Unpacked {} from {}", base, path);
     }
+    if incomplete {return Err("unpacked local files with unresolved dependencies".into());}
     if installed == 0 { return Err("no matching .deb packages found".into()); }
     Ok(())
 }

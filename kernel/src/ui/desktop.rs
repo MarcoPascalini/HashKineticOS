@@ -1508,7 +1508,7 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
                 return;
             }
             if let Kind::X11 { conn_id, window_id } = w.kind {
-                crate::x11_srv::send_pointer_button(conn_id, window_id, 1, true, rx - 2, ry - TITLE_H);
+                crate::x11_srv::send_pointer_button(conn_id, window_id, 1, true, rx - 2, ry - TITLE_H - 2);
                 return;
             }
             if let Kind::Network { form } = &mut w.kind {
@@ -3261,6 +3261,14 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         if released { self.marquee = None; if let Some(t)=TERM_SELECTION.lock().as_mut() { t.dragging=false; } }
         let right_released = b & 2 == 0 && old_buttons & 2 != 0;
         if (released || right_released) && self.drag.is_none() && !self.start_open && self.context.is_none() {
+            if released {
+                if let Some(w)=self.focused() {
+                    if let Kind::X11 {conn_id,window_id}=w.kind {
+                        crate::x11_srv::send_pointer_button(conn_id,window_id,1,false,
+                            self.mx-w.x-2,self.my-w.y-TITLE_H-2);
+                    }
+                }
+            }
             if let Some((conn_id, surface_id)) = self.focused().and_then(|w| match w.kind {
                 Kind::Wayland { conn_id, surface_id } => Some((conn_id, surface_id)),
                 _ => None,
@@ -5002,6 +5010,11 @@ impl Desktop {
         let c = &mut self.canvas;
         for r in 0..CUR_H { for k in 0..CUR_W { let (px, py) = (x + k as i32, y + r as i32);
             self.cursor_under[r * CUR_W + k] = if px >= 0 && py >= 0 && (px as usize) < c.w && (py as usize) < c.h { c.buf[py as usize * c.w + px as usize] } else { 0 }; } }
+        for window in &self.windows {
+            if let Kind::X11 {conn_id,window_id}=window.kind {
+                crate::x11_srv::pointer_position(conn_id,window_id,x,y,window.x+2,window.y+TITLE_H+2);
+            }
+        }
         let owner = self.windows.iter().rev().find(|w| !w.minimized &&
             x >= w.x && y >= w.y && x < w.x+w.w && y < w.y+w.h)
             .and_then(|w| match &w.kind {

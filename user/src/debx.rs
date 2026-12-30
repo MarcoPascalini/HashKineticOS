@@ -219,10 +219,10 @@ pub fn tar_entries(t: &[u8], l: &Limits) -> Result<Vec<Entry>, DebError> {
 const SCRIPTS: &[&str] = &["preinst", "postinst", "prerm", "postrm", "config", "triggers"];
 
 /// Read a whole .deb: control stanza, maintainer scripts (not run here) and checked data entries.
-pub fn read_deb(deb: &[u8], l: &Limits) -> Result<Deb, DebError> {
+pub fn read_control(deb: &[u8], l: &Limits) -> Result<(Stanza, Vec<(String, Vec<u8>)>), DebError> {
     let m = crate::hkpkg::deb_members(deb).ok_or(DebError::NotDeb)?;
     let ctl = decompress(&m[1].name, &deb[m[1].offset..m[1].offset + m[1].size], l)?;
-    let data = decompress(&m[2].name, &deb[m[2].offset..m[2].offset + m[2].size], l)?;
+
     let (mut control, mut scripts) = (None, Vec::new());
     for e in tar_entries(&ctl, l)? {
         if e.kind == Kind::Dir { continue; }
@@ -234,5 +234,11 @@ pub fn read_deb(deb: &[u8], l: &Limits) -> Result<Deb, DebError> {
     }
     let control = control.ok_or(DebError::NoControl)?;
     if control.get("Package").is_none() || control.get("Version").and_then(debpkg::split).is_none() { return Err(DebError::NoControl); }
+    Ok((control,scripts))
+}
+pub fn read_deb(deb: &[u8], l: &Limits) -> Result<Deb, DebError> {
+    let (control,scripts)=read_control(deb,l)?;
+    let m = crate::hkpkg::deb_members(deb).ok_or(DebError::NotDeb)?;
+    let data = decompress(&m[2].name, &deb[m[2].offset..m[2].offset + m[2].size], l)?;
     Ok(Deb { control, scripts, files: tar_entries(&data, l)? })
 }

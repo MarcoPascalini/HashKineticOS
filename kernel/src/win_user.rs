@@ -399,11 +399,20 @@ fn deliver(gui: &mut g::Session, modifiers: &mut u16, q: VecDeque<Msg>) {
                     gui.focus = modal;
                     continue;
                 }
-                // Hit-test children (top-most last created): buttons report WM_COMMAND to their parent.
-                let hit = gui.wins.values().filter(|c| c.parent == m.hwnd && c.visible && m.x >= c.x && m.y >= c.y && m.x < c.x + c.w && m.y < c.y + c.h).map(|c| (c.hwnd, c.x, c.y, c.class.to_ascii_lowercase(), c.id)).last();
+                let hit=gui.hit_child(m.hwnd,m.x,m.y).and_then(|(h,x,y)| {
+                    let child=gui.wins.get(&h)?;
+                    Some((h,x,y,child.parent,child.class.eq_ignore_ascii_case("button"),child.id))
+                });
                 match hit {
-                    Some((ch, _, _, cls, id)) if cls == "button" && matches!(m.message,g::WM_LBUTTONDOWN | g::WM_LBUTTONUP) => { if m.message == g::WM_LBUTTONUP && gui.activate_button(ch) { gui.post(Msg { hwnd: m.hwnd, message: g::WM_COMMAND, wparam: id & 0xFFFF, lparam: ch, time: m.time, ..Msg::default() }); } }
-                    Some((ch, cx, cy, _, _)) => { gui.focus = ch; let (x, y) = (m.x - cx, m.y - cy); gui.post(Msg { hwnd: ch, lparam: g::make_lparam(x, y), x, y, ..m }); }
+                    Some((ch,_,_,parent,true,id)) if matches!(m.message,g::WM_LBUTTONDOWN | g::WM_LBUTTONUP) => {
+                        if m.message==g::WM_LBUTTONUP && gui.activate_button(ch) {
+                            gui.post(Msg {hwnd:parent,message:g::WM_COMMAND,wparam:id&0xffff,lparam:ch,time:m.time,..Msg::default()});
+                        }
+                    }
+                    Some((ch,x,y,_,_,_)) => {
+                        gui.focus=ch;
+                        gui.post(Msg {hwnd:ch,lparam:g::make_lparam(x,y),x,y,..m});
+                    }
                     None => { gui.post(m); }
                 }
             }
@@ -526,15 +535,31 @@ fn edit_keydown(p: &Process, hwnd: u64, wp: u64) {
 }
 
 // x64 LVITEM and LVCOLUMN use different pointer offsets.
-fn report_message(p:&Process,h:u64,msg:u32,wp:u64,lp:u64)->Result<u64,i64>{
+fn report_message(p:&Arc<Process>,_f:&mut TrapFrame,h:u64,msg:u32,wp:u64,lp:u64)->Result<u64,i64>{
     let op=msg-0x1000;
+    if op==47 {
+        let count=wp as u32 as usize;
+        return Ok(with(p,|s|{
+            let Some(win)=s.gui.wins.get_mut(&h) else{return 0;};
+            let report=s.gui.reports.entry(h).or_default();
+            if win.style&0x1000!=0 {
+                if count>4096 || (count>report.rows.len() && report.rows.try_reserve(count-report.rows.len()).is_err()){return 0;}
+                report.pending_text.retain(|&(i,_,_)|i<count);
+                report.rows.resize_with(count,Default::default);
+                report.first=report.first.min(count.saturating_sub(1));
+                win.invalid=true;
+            } // Non-virtual controls use this only as a capacity hint.
+            1
+        }));
+    }
     let err=u32::MAX as u64;
-    let wide=matches!(op,75|76|77|95|115|116);
+    let wide=matches!(op,75|76|77|95|97|115|116);
     let mut state=None;
     if op==43 {
         if lp==0 || lp.checked_add(20).is_none(){return Ok(0)}
         state=Some((get32(p,lp+12)?,get32(p,lp+16)?));
     }
+    let mut ask_parent=false;
     let insert=matches!(op,7|77);
     let column=matches!(op,27|97);
     let mut row=wp as u32 as usize;
@@ -603,20 +628,26 @@ fn report_message(p:&Process,h:u64,msg:u32,wp:u64,lp:u64)->Result<u64,i64>{
         }
         if matches!(op,46|116) || mask & (if column{4}else{1})!=0 {
             let ptr=w::get64(p,lp+if column{16}else{24})?;
-            if ptr==u64::MAX{return Ok(if column||insert{err}else{0})}
-            let value=if ptr==0{String::new()}else{cstr(p,ptr,wide||op==97)?};
+            if ptr==u64::MAX && column{return Ok(err)}
+            ask_parent=ptr==u64::MAX;
+            let value=if ptr==0 || ask_parent{String::new()}else{cstr(p,ptr,wide||op==97)?};
             if value.len()>4096{return Ok(if column||insert{err}else{0})}
             text=Some(value);
         }
     }
-    Ok(with(p,|s|{
+    let result=with(p,|s|{
         let Some(win)=s.gui.wins.get(&h) else{return 0};
         let (single,height)=(win.style&4!=0,win.h);
         let report=s.gui.reports.entry(h).or_default();
         let result=match op{
             4=>return report.rows.len() as u64,
-            8 if row<report.rows.len()=>{report.rows.remove(row);report.first=report.first.min(report.rows.len().saturating_sub(report.page(height)));1}
-            9=>{report.rows.clear();report.first=0;1}
+            8 if row<report.rows.len()=>{report.rows.remove(row);
+                report.pending_text.retain_mut(|(i,_,_)| {
+                    if *i==row {return false;}
+                    if *i>row {*i-=1;}
+                    true
+                });report.first=report.first.min(report.rows.len().saturating_sub(report.page(height)));1}
+            9=>{report.pending_text.clear();report.rows.clear();report.first=0;1}
             12=>{
                 let mask=lp as u32 & 15;
                 let start=(wp as u32).wrapping_add(1) as usize;
@@ -639,9 +670,14 @@ fn report_message(p:&Process,h:u64,msg:u32,wp:u64,lp:u64)->Result<u64,i64>{
                 if insert {
                     if report.rows.len()>=4096 || col!=0{return err}
                     row=row.min(report.rows.len());
+                    if row<report.rows.len() {for (i,_,_) in &mut report.pending_text {if *i>=row {*i+=1;}}}
                     report.rows.insert(row,(Vec::new(),0,0));
                 }
                 let Some((cells,param,_))=report.rows.get_mut(row) else{return 0};
+                if ask_parent || text.is_some() {
+                    if !insert {report.pending_text.retain(|&(i,j,_)|i!=row || j!=col); }
+                    if ask_parent {report.pending_text.push((row,col,wide));}
+                }
                 if let Some(data)=data{*param=data}
                 if let Some(value)=text{
                     if cells.len()<=col{cells.resize(col+1,String::new())}
@@ -654,7 +690,35 @@ fn report_message(p:&Process,h:u64,msg:u32,wp:u64,lp:u64)->Result<u64,i64>{
         };
         if let Some(win)=s.gui.wins.get_mut(&h){win.invalid=true}
         result
-    }))
+    });
+
+    Ok(result)
+}
+// Owners may suppress notifications while rebuilding their list. Resolve text
+// only after insertion, when the list is actually asked to paint.
+fn list_text(p:&Arc<Process>, f:&mut TrapFrame,h:u64,row:usize,col:usize,wide:bool)->Result<u64,i64>{
+    let result=0;
+    let Some((parent,proc,id,param))=with(p,|s|{
+        let win=s.gui.wins.get(&h)?;
+        let owner=s.gui.wins.get(&win.parent)?;
+        Some((owner.hwnd,owner.wndproc,win.id,s.gui.reports.get(&h)?.rows.get(row)?.1))
+    }) else {return Ok(result);};
+    if proc==0 {return Ok(result);}
+    // NMLVDISPINFO contains a 24-byte NMHDR followed by LVITEM on Win64.
+    let buffer=w::heap_alloc(p,128+2048,true)?;
+    let mut record=[0u8;128];
+    record[0..8].copy_from_slice(&h.to_le_bytes());
+    record[8..16].copy_from_slice(&id.to_le_bytes());
+    record[16..20].copy_from_slice(&(if wide {-177i32}else{-150i32}).to_le_bytes());
+    record[24..28].copy_from_slice(&1u32.to_le_bytes());
+    record[28..32].copy_from_slice(&(row as u32).to_le_bytes());
+    record[32..36].copy_from_slice(&(col as u32).to_le_bytes());
+    record[48..56].copy_from_slice(&(buffer+128).to_le_bytes());
+    record[56..60].copy_from_slice(&1024u32.to_le_bytes());
+    record[64..72].copy_from_slice(&param.to_le_bytes());
+    if let Err(e)=copy_out(p,buffer,&record){w::heap_free(p,buffer);return Err(e);}
+    w::run(p,f,Cont::new(f,VecDeque::from([(proc,[parent,0x4e,id,buffer])]),
+        Finish::ListText{hwnd:h,row,col,buffer,wide,result}))
 }
 fn def_proc(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, lp: u64, wide: bool) -> Result<u64, i64> {
     if matches!(msg,0xf0|0xf1|0xf2|0xf5) && with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|v|v.class.eq_ignore_ascii_case("button"))){
@@ -699,7 +763,7 @@ fn def_proc(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, l
         if let Some((parent,command))=target{return send(p,f,parent,g::WM_COMMAND,command as u64,hwnd,wide);}
     }
     if (0x1000..=0x10ff).contains(&msg) && with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|win|win.class.eq_ignore_ascii_case("syslistview32"))){
-        return report_message(p,hwnd,msg,wp,lp)
+        return report_message(p,f,hwnd,msg,wp,lp)
     }
     if (0x401..=0x414).contains(&msg)&&with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|v|v.class.eq_ignore_ascii_case("msctls_statusbar32"))){
         match msg{
@@ -750,8 +814,37 @@ fn def_proc(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, l
         }
     }
     match msg {
-        g::WM_CLOSE => { destroy(p, f, hwnd)?; Ok(0) }
-        g::WM_PAINT => { with(p, |s| { let builtin = s.gui.wins.get(&hwnd).is_some_and(|x| x.wndproc == 0); if let Some((dc, _)) = s.gui.begin_paint(hwnd) {
+        g::WM_CLOSE => {
+            with(p,|s| for win in s.gui.wins.values() {
+                crate::kprintln!("HKOS_CONTROL hwnd={:#x} parent={:#x} class={:?} xy={},{} size={}x{} visible={} report={:?}",win.hwnd,win.parent,win.class,win.x,win.y,win.w,win.h,win.visible,s.gui.reports.get(&win.hwnd).map(|r|(r.rows.len(),r.columns.len())));
+            });
+            destroy(p, f, hwnd)?; Ok(0) }
+        g::WM_PAINT => {
+            if let Some((row,col,unicode))=with(p,|s| {
+                let height=s.gui.wins.get(&hwnd)?.h;
+                let report=s.gui.reports.get_mut(&hwnd)?;
+                let end=report.first+report.page(height)+1;
+                let pos=report.pending_text.iter().position(|&(i,_,_)|i>=report.first && i<end)?;
+                let (row,col,unicode)=report.pending_text.swap_remove(pos);
+                // A callback item can supply its subitems without separate
+                // LVM_SETITEM messages. Ask only for cells in the viewport.
+                if col==0 {
+                    let cells=report.rows.get(row)?.0.len();
+                    let width=s.gui.wins.get(&hwnd)?.w;
+                    let mut x=0i32;
+                    for (j,(_,w)) in report.columns.iter().enumerate() {
+                        if x>=width {break;}
+                        if j>=cells && j>0 && *w>0 {
+                            report.pending_text.push((row,j,unicode));
+                        }
+                        x=x.saturating_add(*w);
+                    }
+                }
+                Some((row,col,unicode))
+            }) {
+                return list_text(p,f,hwnd,row,col,unicode);
+            }
+            with(p, |s| { let builtin = s.gui.wins.get(&hwnd).is_some_and(|x| x.wndproc == 0 || BUILTIN.iter().any(|c| x.class.eq_ignore_ascii_case(c))); if let Some((dc, _)) = s.gui.begin_paint(hwnd) {
                 if builtin { render_control(s, hwnd); }
                 s.gui.end_paint(hwnd, dc);
             } }); publish(p); Ok(0) }
@@ -1047,8 +1140,30 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let (ex, cls, title, style) = (a[0] as u32, class_name(p, a[1], wide)?, if a[2] == 0 { String::new() } else { cstr(p, a[2], wide)? }, a[3] as u32);
             let v: Vec<i32> = (4..8).map(|i| arg(p, f, i).map(|x| x as u32 as i32)).collect::<Result<_, _>>()?;
             let (parent, menu, param) = (arg(p, f, 8)?, arg(p, f, 9)?, arg(p, f, 11)?);
+            // Docking controls are born with zero dimensions. Size them to the
+            // parent before the owner measures them to arrange its content.
+            let mut v=v;
+            if style & g::WS_CHILD != 0 {
+                let parent_width=with(p,|s|s.gui.wins.get(&parent).map(|w|w.w)).unwrap_or(1);
+                match cls.to_ascii_lowercase().as_str() {
+                    "toolbarwindow32"|"rebarwindow32"|"msctls_statusbar32"=>{
+                        if v[2]<=0 {v[2]=parent_width;}
+                        if v[3]<=0 {v[3]=if cls.eq_ignore_ascii_case("toolbarwindow32"){36}else{24};}
+                    }
+                    "comboboxex32"|"combobox" if style&3!=1=>v[3]=24,
+                    _=>{}
+                }
+            }
             let r = with(p, |s| { ensure_builtins(s); s.gui.create(&cls, &title, style, ex, v[0], v[1], v[2], v[3], if style & g::WS_CHILD != 0 { parent } else { 0 }, if style & g::WS_CHILD != 0 { menu } else { 0 }) });
             let h = match r { Ok(h) => h, Err(g::GuiError::NoClass) => { crate::kprintln!("HKOS_WIN_CLASS_MISSING class={:?}",cls); return fail(p, ERROR_CANNOT_FIND_WND_CLASS, 0) }, Err(_) => return fail(p, 8, 0) };
+            if cls.eq_ignore_ascii_case("comboboxex32") {
+                with(p,|s| {
+                    let Some(owner)=s.gui.wins.get(&parent) else{return};
+                    if !owner.class.eq_ignore_ascii_case("msctls_statusbar32") {return;}
+                    let (width,height)=(owner.w,owner.h);
+                    s.gui.resize(h,width,height);
+                });
+            }
             if style & g::WS_CHILD == 0 && parent != 0 { with(p, |s| { let _ = s.gui.set_owner(h, parent); }); }
             if style & g::WS_CHILD == 0 && menu != 0 { with(p,|s|menu::op(&mut s.gui,"SetMenu",[h,menu,0,0])); }
             let proc_ = wndproc(p, h).unwrap_or(0);
@@ -1112,7 +1227,7 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
         "PostMessageA" | "PostMessageW" => { let ok = with(p, |s| (a[0] == 0 || s.gui.wins.contains_key(&a[0])) && s.gui.post(Msg { hwnd: a[0], message: a[1] as u32, wparam: a[2], lparam: a[3], time: now(), ..Msg::default() })); if ok { Ok(1) } else { fail(p, ERROR_INVALID_WINDOW_HANDLE, 0) } }
         "PostThreadMessageA" | "PostThreadMessageW" => Ok(with(p, |s| s.gui.post(Msg { hwnd: 0, message: a[1] as u32, wparam: a[2], lparam: a[3], time: now(), ..Msg::default() })) as u64),
         "PostQuitMessage" => { with(p, |s| s.gui.post_quit(a[0] as u32 as i32)); Ok(0) }
-        "BeginPaint" => { let r = with(p, |s| { let builtin = s.gui.wins.get(&a[0]).is_some_and(|x| x.wndproc == 0); let r = s.gui.begin_paint(a[0]); (r, s.gui.wins.get(&a[0]).map(|x| (x.w, x.h)), builtin) });
+        "BeginPaint" => { let r = with(p, |s| { let builtin = s.gui.wins.get(&a[0]).is_some_and(|x| x.wndproc == 0 || BUILTIN.iter().any(|c| x.class.eq_ignore_ascii_case(c))); let r = s.gui.begin_paint(a[0]); (r, s.gui.wins.get(&a[0]).map(|x| (x.w, x.h)), builtin) });
             let (Some((hdc, erase)), Some((ww, hh)), _) = r else { return Ok(0) };
             let mut b = [0u8; 72]; b[0..8].copy_from_slice(&hdc.to_le_bytes()); b[8..12].copy_from_slice(&(erase as u32).to_le_bytes()); b[20..24].copy_from_slice(&ww.to_le_bytes()); b[24..28].copy_from_slice(&hh.to_le_bytes());
             if let Err(error) = copy_out(p, a[1], &b) {

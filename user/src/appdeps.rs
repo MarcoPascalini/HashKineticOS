@@ -64,6 +64,7 @@ pub fn discover(sources: &mut Vec<String>, names: &mut Vec<String>) -> Result<()
     let Ok(list) = readdir(if parent.is_empty() { "/" } else { &parent }) else {
         return Ok(());
     };
+    let mut resource_dirs=Vec::<String>::new();
     let mut index = 0;
     while index < sources.len() {
         let data =
@@ -89,7 +90,18 @@ pub fn discover(sources: &mut Vec<String>, names: &mut Vec<String>) -> Result<()
                 if base.eq_ignore_ascii_case("7zFM") || base.eq_ignore_ascii_case("7zG") {
                     deps.push("7z.dll".into());
                     deps.push("7-zip.dll".into());
+                    resource_dirs.push("Lang".into());
                 }
+                if deps.iter().any(|d|d.eq_ignore_ascii_case("libvlc.dll")) ||
+                    base.eq_ignore_ascii_case("vlc") || base.eq_ignore_ascii_case("vlc-cache-gen") {
+                    for directory in ["plugins","locale","lua","skins","hrtfs"] {
+                        resource_dirs.push(directory.into());
+                    }
+                    deps.push("libvlc.dll".into());
+                    deps.push("libvlccore.dll".into());
+                }
+                resource_dirs.push(format!("{}.exe.local",base));
+                resource_dirs.push(format!("{}.resources",base));
                 for suffix in [
                     ".dll",
                     ".deps.json",
@@ -123,6 +135,29 @@ pub fn discover(sources: &mut Vec<String>, names: &mut Vec<String>) -> Result<()
             println!("Discovered {}", name);
             names.push(name.into());
             sources.push(format!("{}/{}", parent, name));
+        }
+    }
+    // Keep resource paths relative to the application. Do not copy arbitrary
+    // siblings of an executable selected from a downloads folder.
+    let mut pending=Vec::new();
+    for dir in list.lines().filter_map(|line|line.split_once('\t')?.0.strip_suffix('/')) {
+        if resource_dirs.iter().any(|d|d.eq_ignore_ascii_case(dir)) {
+            pending.push(String::from(dir));
+        }
+    }
+    while let Some(dir)=pending.pop() {
+        let path=format!("{}/{}",parent,dir);
+        let entries=readdir(&path).map_err(|e|format!("{} {}",path,errname(e)))?;
+        for entry in entries.lines() {
+            let (raw,_)=entry.split_once('\t').ok_or("invalid resource entry")?;
+            let part=raw.strip_suffix('/').unwrap_or(raw);
+            if part.is_empty() || matches!(part,"."|"..") || part.contains(['/', '\\', ':']) || part.chars().any(char::is_control) {
+                return Err(format!("invalid resource path in {}",dir));
+            }
+            let relative=format!("{}/{}",dir,part);
+            if raw.ends_with('/') {pending.push(relative);continue;}
+            sources.push(format!("{}/{}",parent,relative));
+            names.push(relative);
         }
     }
     Ok(())

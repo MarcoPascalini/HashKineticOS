@@ -176,7 +176,7 @@ function Test-HkosGuestProvenance([string]$Output, $Identity) {
 # HKOS_PANIC (unless expected) or timeout. Optionally type serial input lines.
 function Test-HkosBoot {
     param([string]$Name, [string[]]$Markers, [int]$TimeoutSeconds = 90, [int]$MemoryMB = 512, [int]$Cpus = 4,
-          [string]$Profile = 'debug', [switch]$AllowPanic, [string[]]$Commands = @(), [switch]$Screenshot, [string]$Disk = '', [ValidateSet('ide','nvme')][string]$DiskBus = 'ide', [switch]$Net, [string]$CpuModel = '', [string[]]$ExtraArgs = @(), [switch]$Bios, [string]$Machine = 'q35', [string]$EscapeOnWindow = '', [ref]$EscapedPid, [string]$OpticalIso='', [string]$CaptureOnMarker='', [array]$MonitorSteps=@(), [switch]$ExpectPowerOff)
+          [string]$Profile = 'debug', [switch]$AllowPanic, [string[]]$Commands = @(), [switch]$Screenshot, [string]$Disk = '', [ValidateSet('ide','nvme')][string]$DiskBus = 'ide', [switch]$Net, [string]$CpuModel = '', [string[]]$ExtraArgs = @(), [switch]$Bios, [string]$Machine = 'q35', [string]$EscapeOnWindow = '', [ref]$EscapedPid, [string]$OpticalIso='', [string]$CaptureOnMarker='', [array]$MonitorSteps=@(), [switch]$ExpectPowerOff, [string]$FailurePattern="")
     if (!(Test-Path -LiteralPath $script:Qemu)) { throw "QEMU not found: $script:Qemu (set HKOS_QEMU)" }
     if (!$Bios -and !(Test-Path -LiteralPath $script:Firmware)) { throw "UEFI firmware not found: $script:Firmware (set HKOS_FIRMWARE)" }
     $receipt = Join-Path $script:Root "build\kernel-$Profile-identity.json"
@@ -268,6 +268,9 @@ function Test-HkosBoot {
                 }
             }
             if ($out -match 'HKOS_[A-Z_]*ERROR') { throw "Guest reported an error. See $log" }
+            if ($FailurePattern -and $out -match $FailurePattern) {
+                throw "Guest test $Name failed ($($Matches[0])). See $log"
+            }
             if (!$AllowPanic -and $out -match 'HKOS_PANIC|HKOS_KERNEL_FAULT') { throw "Guest panicked. See $log" }
             # Persistent test disks use the normal password UI, never an auth bypass.
             if ($needsLogin -and $out -match 'HKOS_LOGIN_READY' -and $out -notmatch 'HKOS_LOGIN_OK') {

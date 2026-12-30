@@ -159,9 +159,11 @@ pub(super) fn handle(p: &Process, h: u64, msg: u32, wp: u64, lp: u64) -> Result<
                     28
                 };
                 with(p, |s| {
-                    if !s.gui.wins.get(&child).is_some_and(|c| c.parent == h) {
-                        return 0;
-                    }
+                    let Some(owner)=s.gui.wins.get(&h).map(|w|w.parent) else{return 0;};
+                    let Some(control)=s.gui.wins.get_mut(&child) else{return 0;};
+                    if child==h || control.parent==0 || (control.parent!=owner && control.parent!=h) {return 0;}
+                    control.parent=h;
+                    control.visible=true;
                     let bands = s.gui.bands.entry(h).or_default();
                     bands.retain(|(id, _)| *id != child);
                     bands.insert((wp as usize).min(bands.len()), (child, height));
