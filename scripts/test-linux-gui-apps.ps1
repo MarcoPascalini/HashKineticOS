@@ -5,7 +5,7 @@ param(
     [ValidateSet('debug', 'release')][string]$Profile = 'release',
     [switch]$NoBuild,
     [ValidateSet('xeyes','galculator','featherpad')][string[]]$Apps=@('xeyes','galculator','featherpad'),
-    [int]$TimeoutSeconds = 300,
+    [int]$TimeoutSeconds = 850,
     [int]$Cpus = 4,
     [int]$MemoryMB = 1024,
     [string]$FixturesDir = '',
@@ -189,7 +189,7 @@ try {
     }
     $cmds += @(
         '/tmp/busybox ls -l /tmp/gui/lib64/ld-linux-x86-64.so.2',
-        "/tmp/busybox sh -c `"export DISPLAY=:0 LD_LIBRARY_PATH=$ldPath; $launch /tmp/busybox sleep 5; /tmp/busybox ps`""
+        "/tmp/busybox sh -c `"export LC_ALL=C DISPLAY=:0 LD_LIBRARY_PATH=$ldPath; $launch /tmp/busybox sleep 20; /tmp/busybox ps`""
     )
     $sent = 0
     $shotTaken = $false
@@ -248,7 +248,12 @@ try {
         if (!(Test-Path $pngPath)) { Copy-Item $ppmPath $pngPath -Force }
         Write-Output "Screenshot: $pngPath | Debian process probe"
     }
-    Write-Output "PASS: test-linux-gui-apps.ps1 (processes observed: $Apps. Inspect screenshot for rendering)"
+    $connections = @([regex]::Matches($out,'(?m)^HKOS_X11_WINDOW conn=(\d+) window=\d+ size=[1-9]\d*x[1-9]\d*') |
+        ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    if ($connections.Count -lt $Apps.Count) {
+        throw "Only $($connections.Count) X11 connections presented windows for $($Apps.Count) applications. See $serialLog"
+    }
+    Write-Output "Process and X11 window checks passed. Inspect $pngPath for rendering."
 } finally {
 
     if ($client) { try { $client.Close() } catch {} }

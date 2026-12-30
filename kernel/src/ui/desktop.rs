@@ -802,6 +802,7 @@ impl Desktop {
                 continue;
             }
             self.open(Kind::X11 { conn_id: s.conn_id, window_id: s.window_id });
+            crate::kprintln!("HKOS_X11_WINDOW conn={} window={} size={}x{}", s.conn_id, s.window_id, s.width, s.height);
             if let Some(w) = self.windows.last_mut() {
                 w.title = title;
                 w.w = target_w;
@@ -920,8 +921,24 @@ impl Desktop {
         }
     }
     fn launch_or_prompt_store(&mut self, bins: &[&str], store_query: &str, app_name: &str) {
-        if let Some(bin) = bins.iter().copied().find(|p| crate::fs::lookup(p).is_ok()) {
-            let uid = session_uid();
+        let uid = session_uid();
+        let home = session_home(uid);
+        let mut candidates = Vec::new();
+        for path in bins {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            if uid != 0 {
+                candidates.push(format!("{}/.local/apps/{}/{}", home, name, name));
+            }
+            candidates.push(format!("/Applications/{}/{}", name, name));
+        }
+        for path in bins {
+            if let Some(relative) = path.strip_prefix("/home/user/") {
+                if uid != 0 { candidates.push(format!("{}/{}", home, relative)); }
+            } else {
+                candidates.push(String::from(*path));
+            }
+        }
+        if let Some(bin) = candidates.iter().map(|p| p.as_str()).find(|p| crate::fs::access(p, uid, uid, 5).is_ok()) {
             let args: &[u8] = if bin.contains("chromium") { b"--no-sandbox" } else { b"" };
             match crate::fs::access(bin, uid, uid, 5).map_err(|e| e.errno()).and_then(|_| crate::process::spawn(bin, args, 0)) {
                 Ok(pid) => super::widgets::notify("App started", &format!("{} is running (process {}).", app_name, pid)),
@@ -4985,7 +5002,31 @@ impl Desktop {
         let c = &mut self.canvas;
         for r in 0..CUR_H { for k in 0..CUR_W { let (px, py) = (x + k as i32, y + r as i32);
             self.cursor_under[r * CUR_W + k] = if px >= 0 && py >= 0 && (px as usize) < c.w && (py as usize) < c.h { c.buf[py as usize * c.w + px as usize] } else { 0 }; } }
-        c.reset_clip(); draw_cursor(c, x, y);
+        let owner = self.windows.iter().rev().find(|w| !w.minimized &&
+            x >= w.x && y >= w.y && x < w.x+w.w && y < w.y+w.h)
+            .and_then(|w| match &w.kind {
+                Kind::Win32 { pid, .. } if y >= w.y + TITLE_H => Some(*pid),
+                _ => None,
+            });
+        c.reset_clip();
+        match crate::win_user::pointer_shape(owner, x, y) {
+            0 => (),
+            32513 => {
+                c.fill(x,y,7,2,KG_NAVY); c.fill(x,y+14,7,2,KG_NAVY);
+                c.fill(x+2,y,3,16,KG_NAVY); c.fill(x+3,y,1,16,0xffffff);
+            }
+            32514 | 32650 => {
+                for i in 0..14 {
+                    let inset = i.min(13-i);
+                    c.fill(x+inset,y+i,14-2*inset,1,if i==0 || i==13 { KG_NAVY } else { KG_CYAN });
+                }
+            }
+            32515 => {
+                c.fill(x+6,y,3,15,KG_NAVY); c.fill(x,y+6,15,3,KG_NAVY);
+                c.fill(x+7,y,1,15,0xffffff); c.fill(x,y+7,15,1,0xffffff);
+            }
+            _ => draw_cursor(c,x,y),
+        }
     }
     /// Pointer-only frame: put back the saved background, draw the pointer at its new place,
     /// and copy only the coalesced `DamageList` cursor rectangles to the screen.

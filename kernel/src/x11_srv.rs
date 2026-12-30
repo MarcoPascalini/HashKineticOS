@@ -158,6 +158,7 @@ pub struct X11Conn {
 impl X11Conn {
     pub fn new(rx: Arc<PipeEnd>, tx: Arc<PipeEnd>) -> Arc<Self> {
         let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
+        crate::kprintln!("HKOS_X11_CONNECT id={}",conn_id);
         let conn = Arc::new(Self {
             conn_id,
             rx,
@@ -237,7 +238,9 @@ impl X11Conn {
                 g.rx_buf.extend_from_slice(&incoming);
             }
             let X11ConnInner { state, rx_buf } = &mut *g;
+            let head=rx_buf.first().copied();
             let (out, dirty) = state.process_bytes(rx_buf);
+            if head.is_some() && state.seq<128 { crate::kprintln!("HKOS_X11_PACKET id={} op={:?} seq={} reply={} pending={}",self.conn_id,head,state.seq,out.len(),rx_buf.len()); }
             let snap = if dirty {
                 let mut v = Vec::new();
                 for (&wid, win) in &state.windows {

@@ -20,13 +20,20 @@ use hkos_kernel::win32_gui::{self as g, Class, Msg, Obj};
 pub struct Shown { pub title: String, pub w: i32, pub h: i32, pub pixels: Vec<u32>, pub damage: Vec<(i32, i32, i32, i32)>, pub layered: Option<g::LayeredAttrs>, pub is_pe32: bool, fullscreen:bool, gen: u64 }
 pub(crate) static SHELL_REFRESH:core::sync::atomic::AtomicBool=core::sync::atomic::AtomicBool::new(false);
 static SHOWN: SpinLock<BTreeMap<(u64, u64), Shown>> = SpinLock::new(BTreeMap::new());
+static POINTER: AtomicU64 = AtomicU64::new(0);
+static CURSORS: SpinLock<BTreeMap<u64, u64>> = SpinLock::new(BTreeMap::new());
+pub fn pointer_shape(owner: Option<u64>, x: i32, y: i32) -> u64 {
+    POINTER.store(x as u32 as u64 | ((y as u32 as u64) << 32), Ordering::Relaxed);
+    owner.and_then(|pid| CURSORS.lock().get(&pid).copied()).unwrap_or(32512)
+}
 static INPUT: SpinLock<BTreeMap<u64, VecDeque<Msg>>> = SpinLock::new(BTreeMap::new());
 static LAST_SIZE: SpinLock<BTreeMap<(u64, u64), (i32, i32)>> = SpinLock::new(BTreeMap::new());
 /// Bumped whenever a published window changes, so the desktop knows to redraw.
 pub static GENERATION: AtomicU64 = AtomicU64::new(0);
 const RESIZE_MARK: u64 = 0xD35C_0000;
 const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400; const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410; const ERROR_CANNOT_FIND_WND_CLASS: u32 = 1407;
-const BUILTIN: [&str; 7] = ["syslistview32","button", "static", "edit","combobox","listbox","msctls_statusbar32"];
+#[path="win_common.rs"] mod common;
+const BUILTIN: [&str; 10] = ["toolbarwindow32","rebarwindow32","comboboxex32","syslistview32","button", "static", "edit","combobox","listbox","msctls_statusbar32"];
 const WM_GETTEXT: u32 = 0x000D;
 const WM_GETTEXTLENGTH: u32 = 0x000E;
 const EM_GETSEL: u32 = 0x00B0;
@@ -119,6 +126,7 @@ pub fn resize(pid: u64, hwnd: u64, cw: i32, ch: i32) {
 }
 /// The program ended: its windows leave the desktop.
 pub fn gone(pid: u64) {
+    CURSORS.lock().remove(&pid);
     PLACEMENT.lock().retain(|k,_|k.0!=pid);
     SHOWN.lock().retain(|k, _| k.0 != pid); INPUT.lock().remove(&pid); LAST_SIZE.lock().retain(|k, _| k.0 != pid);
     GENERATION.fetch_add(1, Ordering::Relaxed);
@@ -261,10 +269,11 @@ fn render_control(s: &mut w::State, hwnd: u64) {
                 }
             }
         }
-        "combobox" | "listbox" => {
+        "toolbarwindow32" => common::paint_toolbar(&mut c,&s.gui,hwnd,ww,wh),
+        "comboboxex32" | "combobox" | "listbox" => {
             use crate::ui::kit;
             c.fill(0,0,ww,wh,kit::SURFACE);
-            if cls=="combobox" {
+            if cls=="combobox" || cls=="comboboxex32" {
                 tx::draw(&mut c,5,3,&title,Face::Regular,13,kit::TEXT);
                 tx::draw(&mut c,ww-16,3,"▼",Face::Regular,12,kit::CYAN);
             } else if let Some(list)=s.gui.choices.get(&hwnd){
@@ -529,6 +538,31 @@ fn report_message(p:&Process,h:u64,msg:u32,wp:u64,lp:u64)->Result<u64,i64>{
     let insert=matches!(op,7|77);
     let column=matches!(op,27|97);
     let mut row=wp as u32 as usize;
+    // LVM_GETCOLUMNA/W. Reports store columns in display order.
+    if matches!(op, 25 | 95) {
+        if lp == 0 || lp.checked_add(40).is_none() { return Ok(0); }
+        let mask = get32(p, lp)?;
+        let Some((label, width)) = with(p, |s| s.gui.reports.get(&h)?.columns.get(row).cloned())
+            else { return Ok(0); };
+        if mask & !0x3f != 0 { return Ok(0); }
+        if mask & 4 != 0 {
+            let buffer = w::get64(p, lp + 16)?;
+            let capacity = get32(p, lp + 24)? as i32;
+            if buffer == 0 || capacity <= 0 { return Ok(0); }
+            let mut used = 0;
+            let part: String = label.chars().take_while(|c| {
+                used += if wide { c.len_utf16() } else { c.len_utf8() };
+                used < capacity as usize
+            }).collect();
+            if w::put_str(p, buffer, capacity as u64, &part, wide)?.is_err() { return Ok(0); }
+        }
+        if mask & 1 != 0 { put32(p, lp+4, 0)?; } // rendered left-aligned
+        if mask & 2 != 0 { put32(p, lp+8, width as u32)?; }
+        if mask & 8 != 0 { put32(p, lp+28, row as u32)?; }
+        if mask & 16 != 0 { put32(p, lp+32, u32::MAX)?; }
+        if mask & 32 != 0 { put32(p, lp+36, row as u32)?; }
+        return Ok(1);
+    }
     let mut col=0usize;
     let mut text=None;
     let mut data=None;
@@ -647,6 +681,23 @@ fn def_proc(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, l
         });
         if changed{publish(p);return Ok(0)}
     }
+    if msg==g::WM_SIZE { with(p,|s| common::layout(&mut s.gui,hwnd)); }
+    if (0x400..=0x4ff).contains(&msg) {
+        if let Some(result)=common::handle(p,hwnd,msg,wp,lp)? { return Ok(result); }
+    }
+    if msg==g::WM_LBUTTONUP {
+        let target=with(p,|s|{
+            let mut x=(lp as u16 as i16) as i32;
+            let mut parent=s.gui.wins.get(&hwnd)?.parent;
+            if s.gui.bands.contains_key(&parent){parent=s.gui.wins.get(&parent)?.parent;}
+            for button in s.gui.toolbars.get(&hwnd)? {
+                x-=button.width();
+                if x<0 {return (button.state&4!=0 && button.style&1==0).then_some((parent,button.command));}
+            }
+            None
+        });
+        if let Some((parent,command))=target{return send(p,f,parent,g::WM_COMMAND,command as u64,hwnd,wide);}
+    }
     if (0x1000..=0x10ff).contains(&msg) && with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|win|win.class.eq_ignore_ascii_case("syslistview32"))){
         return report_message(p,hwnd,msg,wp,lp)
     }
@@ -694,13 +745,16 @@ fn def_proc(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, l
     }
     if (0x140..=0x165).contains(&msg)||(0x180..=0x1b3).contains(&msg){
         let combo=msg<0x180;
-        if with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|x|x.class.eq_ignore_ascii_case(if combo{"combobox"}else{"listbox"}))){
+        if with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|x|x.class.eq_ignore_ascii_case(if combo{"combobox"}else{"listbox"}) || (combo && x.class.eq_ignore_ascii_case("comboboxex32")))){
             return choices(p,hwnd,msg,wp,lp,wide)
         }
     }
     match msg {
         g::WM_CLOSE => { destroy(p, f, hwnd)?; Ok(0) }
-        g::WM_PAINT => { with(p, |s| { let builtin = s.gui.wins.get(&hwnd).is_some_and(|x| x.wndproc == 0); if builtin { render_control(s, hwnd); } else { s.gui.begin_paint(hwnd); } }); publish(p); Ok(0) }
+        g::WM_PAINT => { with(p, |s| { let builtin = s.gui.wins.get(&hwnd).is_some_and(|x| x.wndproc == 0); if let Some((dc, _)) = s.gui.begin_paint(hwnd) {
+                if builtin { render_control(s, hwnd); }
+                s.gui.end_paint(hwnd, dc);
+            } }); publish(p); Ok(0) }
         g::WM_ERASEBKGND => Ok(1),
         g::WM_NCCREATE => Ok(1),
         g::WM_SETTEXT => {
@@ -812,32 +866,161 @@ fn screen_origin(gui:&g::Session,mut h:u64)->Option<(i32,i32)>{
     None
 }
 // Registered messages share a namespace for the lifetime of the desktop.
+static CLIPBOARD_FORMATS:SpinLock<BTreeMap<String,u32>>=SpinLock::new(BTreeMap::new());
 static REGISTERED_MESSAGES:SpinLock<BTreeMap<String,u32>>=SpinLock::new(BTreeMap::new());
 pub(crate) fn unsupported_user32_export(name: &str) -> bool {
     matches!(name,
         "OpenClipboard" | "CloseClipboard" | "EmptyClipboard" | "SetClipboardData"
-        | "RegisterClipboardFormatW" | "RegisterClipboardFormatA" | "CheckMenuRadioItem"
-        | "WindowFromPoint" | "ChildWindowFromPointEx" | "LoadBitmapW" | "LoadBitmapA"
+        | "CheckMenuRadioItem"
+        | "WindowFromPoint" | "ChildWindowFromPointEx"
         | "GetCaretPos" | "GetClipboardOwner" | "GetClipboardViewer" | "GetInputState"
         | "GetMessagePos" | "GetOpenClipboardWindow" | "GetProcessWindowStation"
         | "BringWindowToTop" | "FlashWindow" | "MessageBeep" | "SetActiveWindow"
-        | "SetForegroundWindow" | "GetCursorPos" | "SetCursor" | "DestroyCursor"
-        | "DestroyIcon" | "LoadCursorA" | "LoadCursorW" | "LoadIconA" | "LoadIconW"
+        | "SetForegroundWindow" | "DestroyCursor"
+        | "DestroyIcon"
         | "LoadImageA" | "LoadImageW" | "GetSysColorBrush" | "ShowCursor"
     )
 }
 pub(crate) fn unsupported_gdi_export(name: &str) -> bool {
     matches!(name, "CreateDIBSection" | "SetTextAlign" | "SetMapMode" | "SetStretchBltMode" | "SetROP2")
 }
+// RT_BITMAP stores a packed DIB without the on-disk BMP file header.
+fn bitmap_resource(dib: &[u8]) -> Option<(i32, i32, Vec<u32>)> {
+    let field = |i: usize| Some(u32::from_le_bytes(dib.get(i..i+4)?.try_into().ok()?));
+    let header = field(0)? as usize;
+    let width = field(4)? as i32;
+    let signed = field(8)? as i32;
+    let height = signed.checked_abs()?;
+    let format = field(12)?;
+    let bits = (format >> 16) as usize;
+    if header < 40 || field(16)? != 0 || format & 65535 != 1 || !matches!(bits,1|4|8|24|32)
+        || width <= 0 || height <= 0 || width.checked_mul(height)? > 8*1024*1024 { return None; }
+    let used = field(32)? as usize;
+    let colors = if bits <= 8 && used == 0 { 1usize << bits } else { used };
+    let start = header.checked_add(colors.checked_mul(4)?)?;
+    let stride = (width as usize * bits).div_ceil(32)*4;
+    let data = dib.get(start..)?.get(..stride.checked_mul(height as usize)?)?;
+    let mut pixels = Vec::new();
+    pixels.try_reserve_exact((width*height) as usize).ok()?;
+    for y in 0..height as usize {
+        let row = if signed < 0 { y } else { height as usize - 1 - y };
+        let line = &data[row*stride..(row+1)*stride];
+        for x in 0..width as usize {
+            let at = x*bits/8;
+            let color = if bits <= 8 {
+                let idx = (line[at] as usize >> (8-bits-x*bits%8)) & ((1<<bits)-1);
+                if idx >= colors { return None; }
+                field(header+4*idx)? & 0xffffff
+            } else {
+                u32::from_le_bytes([line[at], line[at+1], line[at+2], 0])
+            };
+            pixels.push(color);
+        }
+    }
+    Some((width,height,pixels))
+}
+
+fn load_shared_icon(p: &Process, module: u64, id: u64, wide: bool) -> Result<u64, i64> {
+    use hkos_kernel::icons::{self, IconId, IconPalette, RasterIcon};
+    let (base, size, lang) = with(p, |s| (s.image_base, s.image_size, s.thread_locales.get(&crate::sched::current_tid()).copied().unwrap_or(0x409)));
+    let key = if module == 0 {
+        if !(32512..=32518).contains(&id) { return fail(p, 1814, 0); }
+        id + 0x10000
+    } else {
+        if module != base { return fail(p, 126, 0); }
+        let Some(group) = w::resource_leaf(p, base, 14, id, lang, wide) else { return fail(p, 1814, 0); };
+        group
+    };
+    if with(p, |s| s.shared_icons.contains_key(&key)) { return Ok(key); }
+    let icon = if module == 0 {
+        let kind = match id {
+            32513 => IconId::StatusError, 32515 => IconId::StatusWarning,
+            32514 | 32516 => IconId::StatusInfo, 32518 => IconId::StatusLock,
+            _ => IconId::Programs,
+        };
+        icons::rasterize(kind, 32, &IconPalette::midnight())
+    } else {
+        let read = |leaf| -> Result<Vec<u8>, i64> {
+            let off = get32(p, leaf)? as u64;
+            let len = get32(p, leaf + 4)? as u64;
+            if off + len > size || len > 1024 * 1024 { return Err(-22); }
+            copy_in(p, base + off, len)
+        };
+        let Ok(group) = read(key) else { return fail(p, 13, 0); };
+        if group.len() < 6 || group[..4] != [0,0,1,0] { return fail(p, 13, 0); }
+        let count = u16::from_le_bytes([group[4], group[5]]) as usize;
+        let mut entries: Vec<_> = group[6..].chunks_exact(14).take(count).collect();
+        entries.sort_by_key(|r| (r[0] as i32 - 32).abs());
+        let mut decoded = None;
+        for r in entries {
+            let n = r[0] as usize;
+            if n == 0 || r[1] != r[0] { continue; }
+            let item = u16::from_le_bytes([r[12],r[13]]) as u64;
+            let Some(leaf) = w::resource_leaf(p, base, 3, item, lang, true) else { continue; };
+            let Ok(dib) = read(leaf) else { continue; };
+            if dib.len() < 40 + n*n*4 { continue; }
+            let field = |i: usize| u32::from_le_bytes(dib[i..i+4].try_into().unwrap()) as usize;
+            if field(0)!=40 || field(4)!=n || field(8)!=2*n || field(12)!=0x00200001 || field(16)!=0 { continue; }
+            let mut pixels = Vec::with_capacity(32*32);
+            for y in 0..32 {
+                for x in 0..32 {
+                    pixels.push(field(40+4*((n-1-y*n/32)*n+x*n/32)) as u32);
+                }
+            }
+            if pixels.iter().all(|v| v>>24 == 0) { continue; }
+            decoded = Some(RasterIcon { id: IconId::Programs, size: 32, pixels });
+            break;
+        }
+        let Some(icon) = decoded else { return fail(p, 50, 0); };
+        icon
+    };
+    with(p, |s| { s.shared_icons.insert(key, icon); });
+    Ok(key)
+}
+
 // exports:user32
 pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     let wide = name.ends_with('W');
     Some((|| -> Result<u64, i64> { match name {
-        "RegisterWindowMessageA" | "RegisterWindowMessageW" => {
+        "LoadCursorA" | "LoadCursorW" => {
+            if a[0] != 0 || !matches!(a[1], 32512..=32515 | 32650) { return fail(p, 1814, 0); }
+            Ok(a[1])
+        }
+        "GetCursorPos" => {
+            if a[0] == 0 { return fail(p, 87, 0); }
+            copy_out(p, a[0], &POINTER.load(Ordering::Relaxed).to_le_bytes())?;
+            Ok(1)
+        }
+        "SetCursor" => {
+            if !matches!(a[0], 0 | 32512..=32515 | 32650) { return fail(p, 1402, 0); }
+            let old = CURSORS.lock().insert(p.pid, a[0]).unwrap_or(32512);
+            if old != a[0] { GENERATION.fetch_add(1, Ordering::Relaxed); }
+            Ok(old)
+        }
+        "LoadBitmapA" | "LoadBitmapW" => {
+            let (base,size,lang) = with(p, |s| (s.image_base,s.image_size,s.thread_locales.get(&crate::sched::current_tid()).copied().unwrap_or(0x409)));
+            if a[0] != base { return fail(p, 1814, 0); }
+            let Some(leaf) = w::resource_leaf(p,base,2,a[1],lang,wide) else { return fail(p,1814,0); };
+            let off = get32(p,leaf)? as u64;
+            let len = get32(p,leaf+4)? as u64;
+            if off+len > size || len > 34*1024*1024 { return fail(p,13,0); }
+            let dib = copy_in(p,base+off,len)?;
+            let Some((width,height,pixels)) = bitmap_resource(&dib) else { return fail(p,13,0); };
+            Ok(with(p,|s| s.gui.bitmap(width,height,pixels)))
+        }
+        "LoadIconA" | "LoadIconW" => load_shared_icon(p, a[0], a[1], wide),
+        "DrawIcon" => Ok(with(p, |s| {
+            let Some(icon) = s.shared_icons.get(&a[3]) else { return 0; };
+            let Some(dc) = s.gui.dcs.get(&a[0]) else { return 0; };
+            let Some(win) = s.gui.wins.get_mut(&dc.hwnd).or_else(|| s.gui.bitmaps.get_mut(&dc.hwnd)) else { return 0; };
+            hkos_kernel::icons::blit_to_slice(&mut win.surface, win.w as usize, win.h as usize, icon, a[1] as i32, a[2] as i32);
+            1
+        })),
+        "RegisterWindowMessageA" | "RegisterWindowMessageW" | "RegisterClipboardFormatA" | "RegisterClipboardFormatW" => {
             let label=cstr(p,a[0],wide)?;
             if label.is_empty() || label.encode_utf16().count()>255 {return fail(p,87,0)}
             let key=label.to_lowercase();
-            let mut messages=REGISTERED_MESSAGES.lock();
+            let mut messages = if name.starts_with("RegisterClipboardFormat") { CLIPBOARD_FORMATS.lock() } else { REGISTERED_MESSAGES.lock() };
             if let Some(id)=messages.get(&key){return Ok(*id as u64)}
             if messages.len()>=0x4000 {drop(messages);return fail(p,8,0)}
             let id=0xc000+messages.len() as u32;
@@ -865,7 +1048,7 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let v: Vec<i32> = (4..8).map(|i| arg(p, f, i).map(|x| x as u32 as i32)).collect::<Result<_, _>>()?;
             let (parent, menu, param) = (arg(p, f, 8)?, arg(p, f, 9)?, arg(p, f, 11)?);
             let r = with(p, |s| { ensure_builtins(s); s.gui.create(&cls, &title, style, ex, v[0], v[1], v[2], v[3], if style & g::WS_CHILD != 0 { parent } else { 0 }, if style & g::WS_CHILD != 0 { menu } else { 0 }) });
-            let h = match r { Ok(h) => h, Err(g::GuiError::NoClass) => return fail(p, ERROR_CANNOT_FIND_WND_CLASS, 0), Err(_) => return fail(p, 8, 0) };
+            let h = match r { Ok(h) => h, Err(g::GuiError::NoClass) => { crate::kprintln!("HKOS_WIN_CLASS_MISSING class={:?}",cls); return fail(p, ERROR_CANNOT_FIND_WND_CLASS, 0) }, Err(_) => return fail(p, 8, 0) };
             if style & g::WS_CHILD == 0 && parent != 0 { with(p, |s| { let _ = s.gui.set_owner(h, parent); }); }
             if style & g::WS_CHILD == 0 && menu != 0 { with(p,|s|menu::op(&mut s.gui,"SetMenu",[h,menu,0,0])); }
             let proc_ = wndproc(p, h).unwrap_or(0);

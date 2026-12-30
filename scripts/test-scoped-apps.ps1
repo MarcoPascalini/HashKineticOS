@@ -3,11 +3,20 @@ $ErrorActionPreference='Stop'
 $name='scoped-apps'
 $dir="build/$name-esp"
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-Copy-Item build/real-app-fixtures/windows/7zip/7z.exe,build/real-app-fixtures/windows/7zip/7z.dll,build/real-app-fixtures/hello.elf $dir
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive=[IO.Compression.ZipFile]::OpenRead((Resolve-Path dvd/GAMES.ZIP).Path)
+try {
+    foreach ($file in @('7z.exe','7z.dll')) {
+        $entry=$archive.GetEntry($file)
+        if (!$entry) {throw "Missing $file in GAMES.ZIP"}
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path (Resolve-Path $dir).Path $file),$true)
+    }
+} finally { $archive.Dispose() }
+Copy-Item build/real-app-fixtures/hello.elf $dir
 Copy-Item build/real-app-fixtures/ld-linux-x86-64.so.2,build/real-app-fixtures/libc.so.6,build/real-app-fixtures/busybox $dir
 Test-HkosBoot -Name $name -Profile debug -CpuModel max -Cpus 2 -MemoryMB 1536 -TimeoutSeconds 230 -Commands @(
 'whoami',
-'hk portable /mnt/disk0p1/7z.exe /mnt/disk0p1/7z.dll',
+'hk portable /mnt/disk0p1/7z.exe',
 'which 7z',
 '7z i',
 'cp /bin/hk /tmp/localhk',
@@ -15,7 +24,7 @@ Test-HkosBoot -Name $name -Profile debug -CpuModel max -Cpus 2 -MemoryMB 1536 -T
 '/tmp/localhk install /mnt/disk0p1/busybox',
 'which busybox',
 'busybox echo LOCAL_OK',
-'hk install /mnt/disk0p1/hello.elf /mnt/disk0p1/ld-linux-x86-64.so.2 /mnt/disk0p1/libc.so.6',
+'hk install /mnt/disk0p1/hello.elf',
 'hello.elf',
 'cp /bin/hello /tmp/nativeprobe',
 'hk portable /tmp/nativeprobe /tmp/absent',
@@ -29,7 +38,7 @@ Test-HkosBoot -Name $name -Profile debug -CpuModel max -Cpus 2 -MemoryMB 1536 -T
 ) -Markers @('(?m)^INSTALL_FINISHED\s*$')
 
 $log=Get-Content -Raw build/scoped-apps.log
-foreach ($marker in @('^Formats:', '^Codecs:', '^Installed /home/user/\.local/apps/busybox/busybox', '^LOCAL_OK', '^Hello, world!', '^nativeprobe: not found','^hk portable failed: /Applications/nativeprobe already exists', "^Hello from a native HKOS program! .*args='installed'")) {
+foreach ($marker in @('^Discovered 7z.dll','^Discovered ld-linux-x86-64.so.2','^Discovered libc.so.6','^Formats:', '^Codecs:', '^Installed /home/user/\.local/apps/busybox/busybox', '^LOCAL_OK', '^Hello, world!', '^nativeprobe: not found','^hk portable failed: /Applications/nativeprobe already exists', "^Hello from a native HKOS program! .*args='installed'")) {
     if ($log -notmatch "(?m)$marker") {throw "Missing $marker"}
 }
 foreach ($app in @('7z.exe','busybox','hello.elf','nativeprobe')) {

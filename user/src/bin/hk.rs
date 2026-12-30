@@ -37,6 +37,7 @@ fn portable(files: &[String]) -> Result<(), String> {
         names.push(name.into());
         sources.push(path);
     }
+    if !sources.is_empty() { appdeps::discover(&mut sources, &mut names)?; }
     let entry = names.first().ok_or("missing executable")?;
     let root = portable_root();
     mkdir_p(&root)?;

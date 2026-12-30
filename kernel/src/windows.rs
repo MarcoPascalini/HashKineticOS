@@ -456,6 +456,9 @@ pub struct State {
     pub(crate) edit_sel: BTreeMap<u64, (usize, usize)>,
     /// Distinct Win32 heap handles (`1` = process heap) mapped to their live allocation pointers.
     heaps: BTreeMap<u64, BTreeSet<u64>>,
+    pub(crate) shared_icons: BTreeMap<u64, hkos_kernel::icons::RasterIcon>,
+    policy_handles: BTreeSet<u64>,
+    next_policy: u32,
     next_heap: u64,
     /// Winsock2 WSAStartup reference count.
     wsa_refs: u32,
@@ -1139,6 +1142,8 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         apcs: BTreeMap::new(),
         tls_callbacks, dll_tls:BTreeMap::new(),thread_dpi:BTreeMap::new(),worker_tebs:BTreeMap::new(), drop_targets:BTreeMap::new(), com_init: BTreeMap::new(),
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
+        shared_icons: BTreeMap::new(),
+        policy_handles: BTreeSet::new(), next_policy: 0x5555_0001,
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
         hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1,
         com_objects: BTreeMap::new(), com_vtables: [0; 18],
@@ -2691,7 +2696,16 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
     if slot == CALLBACK_SLOT {
         let tid = sched::current_tid();
         let Some(mut c) = with(&p, |s| s.conts.get_mut(&tid).and_then(|v| v.pop())) else { stop(p, "returned from a callback that HKOS did not start") };
-        c.last = a[0]; return run(&p, f, c);
+        c.last = a[0];
+        let saved = c.ret_rsp;
+        let resume = f.rip;
+        let result = run(&p, f, c);
+        // The callback trampoline ends at the syscall. Never resume in its INT3 padding.
+        if f.rip == resume || result.is_err() {
+            crate::kprintln!("HKOS_CALLBACK_FAIL saved={:#x} ra={:#x} rip={:#x} rsp={:#x} result={:?}",saved,get64(&p,saved).unwrap_or(0),f.rip,f.rsp,result);
+            stop(p, "invalid Windows callback continuation");
+        }
+        return result;
     }
     let Some((dll, name)) = with(&p, |s| s.imports.get(slot as usize).cloned()) else { return Err(-22) };
     if matches!(name.as_str(), "_CxxThrowException"|"_purecall"|"terminate"|"abort"|"?terminate@@YAXXZ"|"?_Xlength_error@std@@YAXPEBD@Z") {
@@ -10812,9 +10826,29 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         "GlobalSize" => ok_clear(p, with(p, |s| s.heap_live.get(&a[0]).copied().unwrap_or(0))),
         "GetFileSecurityW" | "SetFileSecurityW" => fail(p, 50, 0),
         "LsaOpenPolicy" => {
-            if a[3] != 0 { put64(p, a[3], 0x5555_0001)?; }
-            Ok(0xC000_0022u32 as u64) // STATUS_ACCESS_DENIED (benign non-admin)
+            if a[3] == 0 { return Ok(0xc000000d); }
+            put64(p, a[3], 0)?;
+            // Local, read-only policy. No remote authority or account mutations.
+            if a[0] != 0 { return Ok(0xc00000bb); }
+            let read_mask = 0x0002_0807u32;
+            if a[2] as u32 & !read_mask != 0 { return Ok(0xc0000022); }
+            let handle = with(p, |s| {
+                let h = s.next_policy as u64;
+                s.next_policy = s.next_policy.checked_add(1)?;
+                s.policy_handles.insert(h);
+                Some(h)
+            });
+            let Some(h) = handle else { return Ok(0xc000009a); };
+            if let Err(e) = put64(p, a[3], h) {
+                with(p, |s| s.policy_handles.remove(&h));
+                return Err(e);
+            }
+            Ok(0)
         }
+        "LsaClose" => Ok(if with(p, |s| s.policy_handles.remove(&a[0])) { 0 } else { 0xc0000008 }),
+        "LsaAddAccountRights" => Ok(if with(p, |s| s.policy_handles.contains(&a[0])) {
+            0xc0000022 // No policy handle grants POLICY_CREATE_ACCOUNT.
+        } else { 0xc0000008 }),
         "LookupAccountNameW" | "LookupAccountNameA" => fail(p, 1332, 0),
         "lstrcpynA" => {
             let max = a[2] as u32 as usize;
@@ -13168,7 +13202,6 @@ fn unsupported_kernel32_export(name: &str) -> bool {
         | "EnumResourceLanguagesA" | "EnumSystemLocalesA"
         | "GetProcessWorkingSetSize"
         | "GetThreadContext" | "GetThreadTimes" | "IsDBCSLeadByteEx"
-        | "LsaAddAccountRights" | "LsaClose"
         | "OpenThread" | "RevertToSelf"
         | "SetKernelObjectSecurity" | "SetNamedPipeHandleState" | "SetThreadContext" | "SetThreadToken" | "Beep"
         | "TerminateThread" | "TransactNamedPipe"
@@ -15031,9 +15064,8 @@ mod tests {
             assert!(!implemented("ws2_32", name), "unsupported ws2_32!{name} must not be advertised");
         }
         for name in [
-            "OpenClipboard", "SetClipboardData", "CheckMenuRadioItem", "LoadBitmapW",
-            "GetCursorPos", "SetCursor", "DestroyCursor", "DestroyIcon",
-            "LoadCursorA", "LoadCursorW", "LoadIconA", "LoadIconW",
+            "OpenClipboard", "SetClipboardData", "CheckMenuRadioItem",
+            "DestroyCursor", "DestroyIcon",
             "LoadImageA", "LoadImageW", "GetSysColorBrush", "ShowCursor",
         ] {
             assert!(!implemented("user32", name), "unsupported user32!{name} must not be advertised");
@@ -15047,7 +15079,7 @@ mod tests {
             "Beep", "CreateTimerQueueTimer", "DeleteTimerQueueTimer",
             "EnumResourceLanguagesA", "EnumSystemLocalesA", "GetThreadContext",
             "GetProcessWorkingSetSize", "GetThreadTimes",
-            "IsDBCSLeadByteEx", "LsaAddAccountRights", "LsaClose",
+            "IsDBCSLeadByteEx",
             "OpenThread",
             "RevertToSelf", "SetKernelObjectSecurity",
             "SetNamedPipeHandleState", "SetThreadContext", "SetThreadToken",

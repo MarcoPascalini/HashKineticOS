@@ -36,6 +36,13 @@ fn name(b:&[u8],o:usize)->Result<&str,i64>{let s=b.get(o..).ok_or(BAD)?;let n=s.
 pub fn is_pe32(b:&[u8])->bool{w(b,60).ok().is_some_and(|o|h(b,o as usize+24)==Ok(0x10b))}
 const APIS:[(&str,u16);338]=[("ExitProcess",4),("GetStdHandle",4),("WriteFile",20),("GetCurrentProcessId",0),("GetLastError",0),("SetLastError",4),("GetModuleHandleA",4),("Sleep",4),("GetCurrentThreadId",0),("GetCommandLineA",0),("VirtualAlloc",16),("VirtualFree",12),("GetProcessHeap",0),("HeapAlloc",12),("HeapFree",12),("HeapSize",12),("GetCurrentProcess",0),("GetCurrentThread",0),("TlsAlloc",0),("TlsFree",4),("TlsGetValue",4),("TlsSetValue",8),("HeapValidate",12),("GetProcessId",4),("VirtualProtect",16),("GetModuleHandleW",4),("CreateThread",24),("ExitThread",4),("WaitForSingleObject",8),("GetExitCodeThread",8),("CloseHandle",4),("GetThreadId",4),("FlsAlloc",4),("FlsFree",4),("FlsGetValue",4),("FlsSetValue",8),("DisableThreadLibraryCalls",4),("GetCommandLineW",0),("GetCurrentThreadStackLimits",8),("DuplicateHandle",28),("GetEnvironmentStringsW",0),("FreeEnvironmentStringsW",4),("GetStartupInfoW",4),("GetCurrentDirectoryW",8),("GetCurrentActCtx",4),("ActivateActCtx",8),("DeactivateActCtx",8),("CreateActCtxW",4),("AddRefActCtx",4),("ReleaseActCtx",4),("RaiseException",16),("RtlUnwind",16),("RtlGetLastNtStatus",0),("RtlSetLastWin32Error",4),("GetVersion",0),("GetVersionExW",4),("GetVersionExA",4),("IsWow64Process",8),("GetSystemInfo",4),("GetNativeSystemInfo",4),("GetModuleHandleExA",12),("GetModuleHandleExW",12),("GetFileAttributesA",4),("GetFileAttributesW",4),("GetFileAttributesExA",12),("GetFileAttributesExW",12),("GetDiskFreeSpaceExA",16),("GetDiskFreeSpaceExW",16),("GetDriveTypeA",4),("GetDriveTypeW",4),("FlushFileBuffers",4),("SetFilePointerEx",20),("GetTickCount64",0),("QueryPerformanceCounter",4),("QueryPerformanceFrequency",4),("GetEnvironmentVariableA",12),("GetEnvironmentVariableW",12),("GetTempPathA",8),("GetTempPathW",8),("CreateDirectoryA",8),("CreateDirectoryW",8),("DeleteFileA",4),("DeleteFileW",4),("MoveFileA",8),("MoveFileW",8),("InitializeCriticalSection",4),("EnterCriticalSection",4),("LeaveCriticalSection",4),("DeleteCriticalSection",4),("CreateEventA",16),("CreateEventW",16),("SetEvent",4),("ResetEvent",4),("RegOpenKeyExA",20),("RegOpenKeyExW",20),("RegQueryValueExA",24),("RegQueryValueExW",24),("RegSetValueExA",24),("RegSetValueExW",24),("RegCloseKey",4),("LoadLibraryA",4),("LoadLibraryW",4),("GetProcAddress",8),("FreeLibrary",4),("GetModuleFileNameA",12),("GetModuleFileNameW",12),("GetCurrentDirectoryA",8),("SetCurrentDirectoryA",4),("SetCurrentDirectoryW",4),("CreateMutexA",12),("CreateMutexW",12),("ReleaseMutex",4),("CreateSemaphoreA",16),("CreateSemaphoreW",16),("ReleaseSemaphore",12),("InterlockedIncrement",4),("InterlockedDecrement",4),("InterlockedExchange",8),("MessageBoxA",16),("MessageBoxW",16),("RegisterClassExA",4),("RegisterClassExW",4),("CreateWindowExA",48),("CreateWindowExW",48),("ShowWindow",8),("UpdateWindow",4),("DestroyWindow",4),("DefWindowProcA",16),("DefWindowProcW",16),("GetMessageA",16),("GetMessageW",16),("PeekMessageA",20),("PeekMessageW",20),("TranslateMessage",4),("DispatchMessageA",4),("DispatchMessageW",4),("PostQuitMessage",4),("BeginPaint",8),("EndPaint",8),("GetDC",4),("ReleaseDC",8),("FillRect",12),("TextOutA",20),("TextOutW",20),("GetSystemMetrics",4),("malloc",0),("free",0),("calloc",0),("realloc",0),("memcpy",0),("memset",0),("strlen",0),("strcmp",0),("puts",0),("exit",0),("WSAStartup",8),("WSACleanup",0),("WSAGetLastError",0),("socket",12),("closesocket",4),("connect",12),("send",16),("recv",16),("timeGetTime",0),("waveOutOpen",24),("waveOutWrite",12),("waveOutClose",4),("SHGetFolderPathA",20),("SHGetFolderPathW",20),("ShellExecuteA",24),("ShellExecuteW",24),("GetUserNameA",8),("GetUserNameW",8),("RegCreateKeyExA",36),("RegCreateKeyExW",36),("RegDeleteKeyA",8),("RegDeleteKeyW",8),("RegDeleteValueA",8),("RegDeleteValueW",8),("GetOpenFileNameA",4),("GetOpenFileNameW",4),("GetSaveFileNameA",4),("GetSaveFileNameW",4),("CoInitialize",4),("CoInitializeEx",8),("CoUninitialize",0),("CoTaskMemAlloc",4),("CoTaskMemFree",4),("CoCreateGuid",4),("BCryptGenRandom",16),("wglCreateContext",4),("wglMakeCurrent",8),("wglDeleteContext",4),("glGetString",4),("glGetError",0),("Wow64DisableWow64FsRedirection",4),("Wow64RevertWow64FsRedirection",4),("GetSystemWow64DirectoryA",8),("GetSystemWow64DirectoryW",8),("GetWindowRect",8),("GetClientRect",8),("InvalidateRect",12),("DrawTextA",20),("DrawTextW",20),("GetDlgItem",8),("SetDlgItemTextA",12),("EndDialog",8),("Wow64Transition",0),("NtQuerySystemInformation",16),("NtQueryInformationProcess",20),("NtClose",4),("NtAllocateVirtualMemory",24),("NtFreeVirtualMemory",16),("CreatePipe",16),("PeekNamedPipe",24),("InitializeSRWLock",4),("AcquireSRWLockExclusive",4),("ReleaseSRWLockExclusive",4),("OpenProcessToken",12),("GetTokenInformation",20),("AllocateAndInitializeSid",44),("FreeSid",4),("CheckTokenMembership",12),("CreateWaitableTimerW",12),("SetWaitableTimer",24),("CancelWaitableTimer",4),("CreateIoCompletionPort",16),("PostQueuedCompletionStatus",16),("GetQueuedCompletionStatus",20),("PathFileExistsA",4),("PathFileExistsW",4),("PathCombineA",12),("PathCombineW",12),("SHGetKnownFolderPath",16),("GetProcessMemoryInfo",12),("EnumProcesses",12),("GetModuleFileNameExA",16),("GetModuleFileNameExW",16),("GetAdaptersAddresses",20),("GetAdaptersInfo",8),("GetUserProfileDirectoryA",12),("GetUserProfileDirectoryW",12),("GetFileVersionInfoSizeA",8),("GetFileVersionInfoSizeW",8),("GetFileVersionInfoA",16),("GetFileVersionInfoW",16),("VerQueryValueA",16),("VerQueryValueW",16),("DwmIsCompositionEnabled",4),("DwmGetWindowAttribute",16),("DwmSetWindowAttribute",16),("DwmFlush",0),("IsThemeActive",0),("IsAppThemed",0),("OpenThemeData",8),("CloseThemeData",4),("SetWindowTheme",12),("GetUserNameExA",12),("GetUserNameExW",12),("SymInitialize",12),("SymCleanup",4),("SymSetOptions",4),("SymGetOptions",0),("SetUnhandledExceptionFilter",4),("AddVectoredExceptionHandler",8),("RemoveVectoredExceptionHandler",4),("MoveWindow",24),("SetWindowPos",28),("PostMessageA",16),("PostMessageW",16),("SendMessageA",16),("SendMessageW",16),("CreateCompatibleDC",4),("CreateCompatibleBitmap",12),("SelectObject",8),("BitBlt",36),("DeleteDC",4),("DeleteObject",4),("CreateSolidBrush",4),("SetTextColor",8),("SetBkMode",8),("AlphaBlend",44),("TransparentBlt",44),("GradientFill",24),("CallNtPowerInformation",20),("WinHttpOpen",20),("WinHttpCloseHandle",4),("InternetOpenA",20),("InternetOpenW",20),("InternetCloseHandle",4),("SetupDiGetClassDevsA",16),("SetupDiDestroyDeviceInfoList",4),("WTSFreeMemory",4),("CorExitProcess",4),("NtDelayExecution",8),("NtQueryPerformanceCounter",8),("NtYieldExecution",0),("InitCommonControls",0),("InitCommonControlsEx",4),("SysAllocString",4),("SysFreeString",4),("SysStringLen",4),("VariantInit",4),("VariantClear",4),("DragAcceptFiles",8),("CreateDXGIFactory",8),("CreateDXGIFactory1",8),("D3D11CreateDevice",40),("LoadStringW",16),("SystemParametersInfoW",16),("CharLowerW",4),("OemToCharA",8),("SetUserObjectInformationW",16),("SetThreadLocale",4),("GetWindowsDirectoryA",8),("GetLocaleInfoA",16),("LCMapStringW",24),("LookupAccountSidA",28),("FDICreate",0),("FDICopy",0),("FDIIsCabinet",0),("FDIDestroy",0),("SetLayeredWindowAttributes",16),("GetLayeredWindowAttributes",16),("SetFocus",4),("GetFocus",0),("EnableWindow",8),("IsWindow",4),("IsWindowVisible",4),("IsWindowEnabled",4),("GetParent",4),("SetWindowTextA",8),("SetWindowTextW",8),("GetWindowTextA",12),("GetWindowTextW",12),("CreateFileA",28),("CreateFileW",28),("ReadFile",20)];
 fn is_ntdll_api(api:&str)->bool{matches!(api,"RtlUnwind"|"_RtlUnwind@16"|"RtlGetLastNtStatus"|"_RtlGetLastNtStatus@0"|"RtlSetLastWin32Error"|"_RtlSetLastWin32Error@4"|"Wow64Transition"|"_Wow64Transition@0"|"NtQuerySystemInformation"|"_NtQuerySystemInformation@16"|"NtQueryInformationProcess"|"_NtQueryInformationProcess@20"|"NtClose"|"_NtClose@4"|"NtAllocateVirtualMemory"|"_NtAllocateVirtualMemory@24"|"NtFreeVirtualMemory"|"_NtFreeVirtualMemory@16"|"NtDelayExecution"|"_NtDelayExecution@8"|"NtQueryPerformanceCounter"|"_NtQueryPerformanceCounter@8"|"NtYieldExecution"|"_NtYieldExecution@0")}
+// PE32 has its own registry dispatch, independent of the PE32+ export table.
+fn supported_api32(module:&str, group:&str, api:&str)->bool {
+ if matches!(api,"RegEnumKeyW"|"RegEnumValueW") {
+  return module.eq_ignore_ascii_case("advapi32.dll") || module.eq_ignore_ascii_case("advapi32");
+ }
+ crate::windows::implemented(group,api)
+}
 fn api_slot(api:&str)->Option<usize>{
  APIS.iter().position(|a|a.0==api||alloc::format!("_{}@{}",a.0,a.1)==api)
   .or_else(||EXTRA_APIS.iter().position(|a|a.0==api||alloc::format!("_{}@{}",a.0,a.1)==api).map(|i|APIS.len()+i))
@@ -43,7 +50,7 @@ fn api_slot(api:&str)->Option<usize>{
 fn api_entry(slot:usize)->Option<(&'static str,u16)>{
  if slot<APIS.len(){APIS.get(slot).copied()}else{EXTRA_APIS.get(slot-APIS.len()).copied()}
 }
-const EXTRA_APIS:[(&str,u16);9]=[("TryEnterCriticalSection",4),("TryAcquireSRWLockExclusive",4),("TryAcquireSRWLockShared",4),("AcquireSRWLockShared",4),("ReleaseSRWLockShared",4),("SleepConditionVariableCS",12),("WakeConditionVariable",4),("WakeAllConditionVariable",4),("SleepConditionVariableSRW",16)];
+const EXTRA_APIS:[(&str,u16);11]=[("TryEnterCriticalSection",4),("TryAcquireSRWLockExclusive",4),("TryAcquireSRWLockShared",4),("AcquireSRWLockShared",4),("ReleaseSRWLockShared",4),("SleepConditionVariableCS",12),("WakeConditionVariable",4),("WakeAllConditionVariable",4),("SleepConditionVariableSRW",16),("RegEnumKeyW",16),("RegEnumValueW",32)];
 const fn api_offset(i:usize)->usize{if i<47{i*16}else{0xe000+(i-47)*16}}
 fn image(s:&mut AddressSpace,b:&[u8],path:&str, dll:bool, ctx:&mut Loader)->Result<(u32,u32),i64>{
  let p=w(b,60)? as usize; if w(b,p)?!=0x4550 || h(b,p+4)?!=0x14c || (h(b,p+22)?&0x2000!=0)!=dll{return Err(BAD)}
@@ -92,7 +99,7 @@ fn bind(s:&mut AddressSpace,path:&str,lib:&str,lookup:usize,iat:usize,mem:&mut[u
    let Some(group)=crate::windows::group(lib) else{
     crate::kprintln!("HKOS_WIN32_IMPORT_UNSUPPORTED {}!{}",lib,api);return Err(BAD)
    };
-   if !crate::windows::implemented(group,canonical_api){
+   if !supported_api32(lib,group,canonical_api){
     crate::kprintln!("HKOS_WIN32_IMPORT_UNSUPPORTED {}!{}",lib,api);return Err(BAD)
    }
    STUB+api_offset(slot) as u32
@@ -596,6 +603,8 @@ pub fn dispatch(f:&mut TrapFrame)->Result<u64,i64>{if f.cs!=crate::arch::gdt::US
 86=>enter_critical_section(&p,arg(0)?),
 87=>leave_critical_section(&p,arg(0)?),
 88=>delete_critical_section(&p,arg(0)?),
+ 347=>reg_enum_key_w(&p,arg(0)?,arg(1)?,arg(2)?,arg(3)?),
+ 348=>reg_enum_value_w(&p,arg(0)?,arg(1)?,arg(2)?,arg(3)?,arg(4)?,arg(5)?,arg(6)?,arg(7)?),
  338=>try_enter_critical_section(&p,arg(0)?),
  339=>try_acquire_srw_lock_exclusive(&p,arg(0)?),
 89|90=>create_event(&p,arg(0)?,arg(1)?,arg(2)?,arg(3)?),
@@ -1998,6 +2007,52 @@ fn reg_open_key_ex(p:&process::Process,hkey:u32,sub_ptr:u32,out:u32,wide:bool)->
  0
 }
 
+fn reg_enum_key_w(p:&process::Process, handle:u32, index:u32, out:u32, capacity:u32)->u32 {
+    if out==0 { return 87; }
+    let name = {
+        let guard=p.windows32.lock();
+        let Some(st)=guard.as_ref() else { return 6; };
+        let Some(mut prefix)=reg_base_path(st,handle) else { return 6; };
+        prefix.push('\\');
+        let mut last=None;
+        let mut remaining=index;
+        let mut selected=None;
+        for key in st.reg_keys.range(prefix.clone()..) {
+            let Some(rest)=key.0.strip_prefix(&prefix) else { break; };
+            let child=rest.split('\\').next().unwrap_or("");
+            if child.is_empty() || last==Some(child) {continue;}
+            if remaining==0 {selected=Some(String::from(child));break;}
+            last=Some(child);
+            remaining-=1;
+        }
+        let Some(name)=selected else {return 259;};
+        name
+    };
+    if name.encode_utf16().count()>=capacity as usize {return 234;}
+    write_win_str(p,out,capacity,&name,true).err().unwrap_or(0)
+}
+
+fn reg_enum_value_w(p:&process::Process, handle:u32, index:u32, out:u32, chars:u32,
+                    reserved:u32, ty:u32, data:u32, bytes:u32)->u32 {
+    if out==0 || chars==0 || reserved!=0 || (data!=0 && bytes==0) {return 87;}
+    let (name,value)={
+        let guard=p.windows32.lock();
+        let Some(st)=guard.as_ref() else {return 6;};
+        let Some(path)=reg_base_path(st,handle) else {return 6;};
+        let Some(key)=st.reg_keys.get(&path) else {return 6;};
+        let Some((n,v))=key.values.iter().nth(index as usize) else {return 259;};
+        (n.clone(),v.clone())
+    };
+    let mut buf=[0u8;4];
+    if !p.space.lock().copy_in(chars as u64,&mut buf) {return 998;}
+    let capacity=u32::from_le_bytes(buf);
+    let len=name.encode_utf16().count() as u32;
+    if capacity<=len {return 234;}
+    if let Err(e)=write_win_str(p,out,capacity,&name,true) {return e;}
+    if !p.space.lock().copy_out(chars as u64,&len.to_le_bytes()) {return 998;}
+    reg_output_value(p,value,ty,data,bytes,true)
+}
+
 fn reg_query_value_ex(p:&process::Process,hkey:u32,vname_ptr:u32,ty_out:u32,data_out:u32,len_inout:u32,wide:bool)->u32 {
  let vname=if vname_ptr!=0{let Some(s)=read_cstr(p,vname_ptr,wide) else{return 87};s.to_ascii_lowercase()}else{String::new()};
  let val={
@@ -2008,6 +2063,10 @@ fn reg_query_value_ex(p:&process::Process,hkey:u32,vname_ptr:u32,ty_out:u32,data
   key.values.get(&vname).cloned()
  };
  let Some(val)=val else{return 2};
+ reg_output_value(p,val,ty_out,data_out,len_inout,wide)
+}
+
+fn reg_output_value(p:&process::Process,val:RegValue,ty_out:u32,data_out:u32,len_inout:u32,wide:bool)->u32 {
  let mut sp=p.space.lock();
  if ty_out!=0&&!sp.copy_out(ty_out as u64,&val.ty.to_le_bytes()){return 998}
  let bytes:Vec<u8>=if !wide&&(val.ty==1||val.ty==2){
@@ -2312,7 +2371,7 @@ fn get_proc_address(p:&process::Process,hmod:u32,proc_arg:u32)->u32 {
   let Some(slot)=api_slot(&api) else{sched::set_win_last_error(127);return 0};
   let Some(group)=crate::windows::group(module) else{sched::set_win_last_error(127);return 0};
   let Some((canonical_api,_))=api_entry(slot) else{sched::set_win_last_error(127);return 0};
-  if crate::windows::implemented(group,canonical_api) {
+  if supported_api32(module,group,canonical_api) {
    sched::set_win_last_error(0);
    return STUB+api_offset(slot) as u32
   }

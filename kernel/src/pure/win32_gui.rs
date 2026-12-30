@@ -160,7 +160,19 @@ pub struct KeyTranslator {
     pending_dead: Option<char>,
 }
 
+pub struct ToolButton {
+    pub command:u32, pub label:String, pub state:u8, pub style:u8
+}
+impl ToolButton {
+    pub fn width(&self)->i32 {
+        if self.state&8!=0 {0} else if self.style&1!=0 {8}
+        else {(self.label.chars().count().min(64) as i32*8+16).max(32)}
+    }
+}
+
 pub struct Session {
+    pub toolbars:BTreeMap<u64,Vec<ToolButton>>,
+    pub bands:BTreeMap<u64,Vec<(u64,i32)>>,
     pub checks:BTreeMap<u64,u8>,
     pub reports:BTreeMap<u64,ReportList>,
     pub subclasses: BTreeMap<u64,Vec<(u64,u64,u64)>>,
@@ -195,6 +207,7 @@ impl Default for Session { fn default() -> Self { Self::new() } }
 impl Session {
     pub fn new() -> Self {
         Self {
+            toolbars:BTreeMap::new(), bands:BTreeMap::new(),
             checks: BTreeMap::new(), reports: BTreeMap::new(), subclasses: BTreeMap::new(),
             choices: BTreeMap::new(), bitmaps: BTreeMap::new(), defaults: BTreeMap::new(),
             menus: menus::Menus::default(), classes: BTreeMap::new(), wins: BTreeMap::new(),
@@ -1160,6 +1173,8 @@ impl Session {
             self.choices.remove(&h);
             self.subclasses.remove(&h);
             self.reports.remove(&h);
+            self.toolbars.remove(&h); self.bands.remove(&h);
+            for v in self.bands.values_mut(){v.retain(|(id,_)|*id!=h);}
             self.checks.remove(&h);
             self.damage.remove(&h);
             self.layered.remove(&h);

@@ -3,6 +3,7 @@
 //! hkos_rt: the native HKOS user runtime (syscalls, I/O, heap, threads, sync).
 extern crate alloc;
 pub mod tls;
+pub mod appdeps;
 pub mod nettools;
 pub mod pgp;
 pub mod hkkeys;

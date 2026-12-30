@@ -94,6 +94,7 @@ pub struct X11ClientState {
     pub windows: BTreeMap<u32, X11Window>,
     pub gcs: BTreeMap<u32, X11Gc>,
     pub atoms: BTreeMap<String, u32>,
+    properties: BTreeMap<(u32,u32),(u32,u8,Vec<u8>)>,
     next_atom: u32,
     pub focus_window: u32,
 }
@@ -117,6 +118,7 @@ impl X11ClientState {
             windows: BTreeMap::new(),
             gcs: BTreeMap::new(),
             atoms,
+            properties: BTreeMap::new(),
             next_atom: 260,
             focus_window: X11_ROOT_WINDOW,
         }
@@ -199,6 +201,48 @@ impl X11ClientState {
         out: &mut Vec<u8>,
     ) -> bool {
         match opcode {
+            // Clients synchronously probe extensions before creating their first
+            // window. This server currently exposes only the core protocol.
+            98 | 99 => {
+                let mut packet = [0u8; 32];
+                packet[2..4].copy_from_slice(&seq.to_le_bytes());
+                let valid = if opcode == 98 {
+                    req.len() >= 8 && req.len() == 8 + pad4(get_u16(req, 4) as usize)
+                } else { req.len() == 4 };
+                if valid {
+                    packet[0] = 1; // QueryExtension.present = false or ListExtensions.count = 0
+                } else {
+                    packet[1] = 16; // BadLength
+                    packet[10] = opcode;
+                }
+                out.extend_from_slice(&packet);
+                false
+            }
+            17 => {
+                let mut reply = [0u8; 32];
+                reply[2..4].copy_from_slice(&seq.to_le_bytes());
+                if req.len() != 8 {
+                    reply[1] = 16;
+                    reply[10] = opcode;
+                    out.extend_from_slice(&reply);
+                    return false;
+                }
+                let id = get_u32(req, 4);
+                if let Some((name,_)) = self.atoms.iter().find(|(_, value)| **value == id) {
+                    reply[0] = 1;
+                    reply[4..8].copy_from_slice(&((pad4(name.len())/4) as u32).to_le_bytes());
+                    reply[8..10].copy_from_slice(&(name.len() as u16).to_le_bytes());
+                    out.extend_from_slice(&reply);
+                    out.extend_from_slice(name.as_bytes());
+                    out.resize(out.len() + pad4(name.len()) - name.len(), 0);
+                } else {
+                    reply[1] = 5; // BadAtom
+                    reply[4..8].copy_from_slice(&id.to_le_bytes());
+                    reply[10] = opcode;
+                    out.extend_from_slice(&reply);
+                }
+                false
+            }
             OP_CREATE_WINDOW => {
                 if req.len() < 32 || self.windows.len() >= MAX_WINDOWS_PER_CLIENT {
                     return false;
@@ -324,6 +368,7 @@ impl X11ClientState {
                 }
                 let wid = get_u32(req, 4);
                 if self.windows.remove(&wid).is_some() {
+                    self.properties.retain(|(owner,_),_| *owner != wid);
                     if self.focus_window == wid {
                         self.focus_window = X11_ROOT_WINDOW;
                     }
@@ -375,19 +420,73 @@ impl X11ClientState {
                 out.extend_from_slice(&rep);
                 false
             }
-            OP_CHANGE_PROPERTY => {
-                if req.len() < 24 {
-                    return false;
+            OP_CHANGE_PROPERTY | 19 | 20 => {
+                let mut packet = [0u8;32];
+                packet[2..4].copy_from_slice(&seq.to_le_bytes());
+                let mut error = |code: u8, value: u32| {
+                    let mut e = [0u8;32];
+                    e[2..4].copy_from_slice(&seq.to_le_bytes());
+                    e[1] = code;
+                    e[4..8].copy_from_slice(&value.to_le_bytes());
+                    e[10] = opcode;
+                    out.extend_from_slice(&e);
+                    false
+                };
+                if req.len() < if opcode==19 {12} else {24} {return error(16,0);}
+                let wid=get_u32(req,4);
+                if wid!=X11_ROOT_WINDOW && !self.windows.contains_key(&wid) {return error(3,wid);}
+                let prop=get_u32(req,8);
+                let key=(wid,prop);
+                if prop==0 {return error(5,prop);}
+                if opcode==19 {
+                    self.properties.remove(&key);
+                } else if opcode==20 {
+                    let requested=get_u32(req,12);
+                    let mut remove=false;
+                    packet[0]=1;
+                    if let Some((kind,format,data))=self.properties.get(&key) {
+                        let matched=requested==0 || requested==*kind;
+                        let start=if matched {get_u32(req,16) as usize*4} else {0};
+                        if start>data.len(){return error(2,get_u32(req,16));}
+                        let len=if matched {(get_u32(req,20) as usize*4).min(data.len()-start)} else {0};
+                        let remaining=data.len()-start-len;
+                        packet[1]=*format;
+                        packet[4..8].copy_from_slice(&((pad4(len)/4) as u32).to_le_bytes());
+                        packet[8..12].copy_from_slice(&kind.to_le_bytes());
+                        packet[12..16].copy_from_slice(&(remaining as u32).to_le_bytes());
+                        packet[16..20].copy_from_slice(&((len/(*format as usize/8)) as u32).to_le_bytes());
+                        out.extend_from_slice(&packet);
+                        out.extend_from_slice(&data[start..start+len]);
+                        out.resize(out.len()+pad4(len)-len,0);
+                        remove=matched && remaining==0 && detail!=0;
+                    } else {out.extend_from_slice(&packet);}
+                    if !remove {return false;}
+                    self.properties.remove(&key);
+                } else {
+                    let kind=get_u32(req,12);
+                    let format=req[16];
+                    if !matches!(format,8|16|32) || detail>2 {return error(2,format as u32);}
+                    let len=get_u32(req,20) as usize*(format as usize/8);
+                    if 24+pad4(len)!=req.len() {return error(16,0);}
+                    let raw=&req[24..24+len];
+                    let total:usize=self.properties.values().map(|(_,_,d)|d.len()+64).sum();
+                    let old=self.properties.get(&key);
+                    let credit=if detail==0 {old.map_or(0,|v| v.2.len())} else {0};
+                    if total-credit+len+64>16*1024*1024 {return error(11,0);}
+                    let mut value=raw.to_vec();
+                    if detail!=0 {
+                        if let Some((ty,bits,existing))=old {
+                            if *ty!=kind || *bits!=format {return error(8,prop);}
+                            if detail==1 {value.extend_from_slice(existing);}
+                            else {value=existing.clone(); value.extend_from_slice(raw);}
+                        }
+                    }
+                    self.properties.insert(key,(kind,format,value));
                 }
-                let wid = get_u32(req, 4);
-                let prop = get_u32(req, 8);
-                let format = req[16];
-                let data_len = get_u32(req, 20) as usize;
-                if (prop == ATOM_WM_NAME || prop == ATOM_NET_WM_NAME) && format == 8 && 24 + data_len <= req.len() {
-                    let raw = &req[24..24 + data_len.min(128)];
-                    let title = String::from_utf8_lossy(raw).into_owned();
-                    if let Some(w) = self.windows.get_mut(&wid) {
-                        w.title = title;
+                if matches!(prop,ATOM_WM_NAME|ATOM_NET_WM_NAME) {
+                    if let Some(w)=self.windows.get_mut(&wid) {
+                        let title=self.properties.get(&(wid,ATOM_NET_WM_NAME)).or_else(||self.properties.get(&(wid,ATOM_WM_NAME)));
+                        w.title=title.filter(|v|v.1==8).map(|v|String::from_utf8_lossy(&v.2[..v.2.len().min(128)]).into_owned()).unwrap_or_default();
                         return w.mapped;
                     }
                 }
@@ -672,6 +771,37 @@ fn get_u32(b: &[u8], off: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn property_replies_preserve_padding_offsets_and_delete() {
+        let mut state=super::X11ClientState::new(1,640,480);
+        state.handshake_done=true;
+        let mut set=vec![18,0,8,0];
+        for field in [super::X11_ROOT_WINDOW,39,31,8,5] {set.extend_from_slice(&field.to_le_bytes());}
+        set.extend_from_slice(b"hello\0\0\0");
+        assert!(state.process_bytes(&mut set).0.is_empty());
+        let mut get=vec![20,1,6,0];
+        for field in [super::X11_ROOT_WINDOW,39,0,1,10] {get.extend_from_slice(&field.to_le_bytes());}
+        let reply=state.process_bytes(&mut get.clone()).0;
+        assert_eq!(&reply[32..],b"o\0\0\0");
+        assert_eq!(state.process_bytes(&mut get).0.len(),32);
+    }
+
+    #[test]
+    fn extension_queries_and_atom_names_preserve_sequence() {
+        let mut state = super::X11ClientState::new(1, 640, 480);
+        state.handshake_done = true;
+        let mut requests = vec![98,0,3,0,3,0,0,0,88,89,90,0, 99,0,1,0, 17,0,2,0];
+        requests.extend_from_slice(&super::ATOM_WM_NAME.to_le_bytes());
+        let (reply, dirty) = state.process_bytes(&mut requests);
+        assert!(!dirty && requests.is_empty());
+        assert_eq!(&reply[..4], &[1,0,1,0]);
+        assert_eq!(&reply[32..36], &[1,0,2,0]);
+        assert_eq!(&reply[64..68], &[1,0,3,0]);
+        assert_eq!(&reply[96..103], b"WM_NAME");
+        let (bad, _) = state.process_bytes(&mut vec![98,0,1,0]);
+        assert_eq!(&bad[..4], &[0,16,4,0]);
+    }
+
     use super::*;
 
     fn mk_req(opcode: u8, detail: u8, payload: &[u8]) -> Vec<u8> {

@@ -90,7 +90,7 @@ Terminal=false
 $gameInputs = @()
 $debGames = @(Get-ChildItem -Path (Join-Path $FixturesRoot 'debian') -Filter '*.deb' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(x11-apps|galculator|featherpad)_' })
 if ($debGames.Count -gt 0) { $gameInputs += @($debGames | ForEach-Object { $_.FullName }) }
-foreach ($tool in @('rar_ext\WinRAR.exe', 'rar_ext\UnRAR.exe', 'windows\7zip\7z.exe')) {
+foreach ($tool in @('rar_ext\WinRAR.exe', 'rar_ext\UnRAR.exe', 'windows\7zip\7z.exe', 'windows\7zip\7z.dll', 'windows\7zip\7zFM.exe', 'windows\7zip\7-zip.dll', 'windows\7zip\License.txt')) {
     $p = Join-Path $FixturesRoot $tool
     if (Test-Path -LiteralPath $p) { $gameInputs += $p }
 }

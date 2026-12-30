@@ -1314,6 +1314,7 @@ pub(crate) const IMPLEMENTED: &[(&str, &str)] = &[
     ("user32", "DispatchMessageA"),
     ("user32", "DispatchMessageW"),
     ("user32", "DrawMenuBar"),
+    ("user32", "DrawIcon"),
     ("user32", "DrawTextA"),
     ("user32", "DrawTextW"),
     ("user32", "EmptyClipboard"),
