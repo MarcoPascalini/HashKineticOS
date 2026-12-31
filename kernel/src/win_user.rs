@@ -975,7 +975,7 @@ pub(crate) fn unsupported_user32_export(name: &str) -> bool {
     )
 }
 pub(crate) fn unsupported_gdi_export(name: &str) -> bool {
-    matches!(name, "CreateDIBSection" | "SetTextAlign" | "SetMapMode" | "SetStretchBltMode" | "SetROP2")
+    matches!(name, "CreateDIBSection" | "SetTextAlign" | "SetStretchBltMode" | "SetROP2")
 }
 // RT_BITMAP stores a packed DIB without the on-disk BMP file header.
 fn bitmap_resource(dib: &[u8]) -> Option<(i32, i32, Vec<u32>)> {
@@ -1717,6 +1717,32 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
         "CreateFontIndirectA" | "CreateFontIndirectW" => { let h = get32(p, a[0])? as i32; Ok(with(p, |s| s.gui.add_object(Obj::Font { height: h }))) }
         "CreateCompatibleDC" => Ok(with(p,|s|if a[0]==0||s.gui.dcs.contains_key(&a[0]){s.gui.memory_dc()}else{0})),
         "DeleteDC" => Ok(with(p,|s|s.gui.delete_dc(a[0])) as u64),
+        "CreateBitmap" => {
+            let (w,h) = (a[0] as i32,a[1] as i32);
+            if w == 0 || h == 0 { return Ok(with(p,|s|s.gui.bitmap(1,1,Vec::new()))); }
+            let bits = a[3] as u32 as usize;
+            if w < 0 || h < 0 || w as i64 * h as i64 > 8*1024*1024 ||
+                a[2] as u32 != 1 || !matches!(bits,1|24|32) { return fail(p,87,0); }
+            let data = arg(p,f,4)?;
+            let mut pixels = Vec::new();
+            if data != 0 {
+                // Device-dependent scan lines are WORD aligned, unlike packed DIBs.
+                let stride = (w as usize * bits).div_ceil(16)*2;
+                if pixels.try_reserve_exact((w*h) as usize).is_err() { return fail(p,8,0); }
+                for y in 0..h as u64 {
+                    let Some(addr) = data.checked_add(y * stride as u64) else { return fail(p,87,0); };
+                    let Ok(line) = copy_in(p,addr,stride as u64) else { return fail(p,998,0); };
+                    for x in 0..w as usize {
+                        let at = x*bits/8;
+                        let rgb = if bits == 1 {
+                            if line[at] & (0x80 >> (x%8)) != 0 { 0xffffff } else { 0 }
+                        } else { u32::from_le_bytes([line[at],line[at+1],line[at+2],0]) };
+                        pixels.push(rgb);
+                    }
+                }
+            }
+            Ok(with(p,|s|s.gui.bitmap(w,h,pixels)))
+        }
         "CreateCompatibleBitmap" => Ok(with(p,|s|if s.gui.dcs.contains_key(&a[0]){s.gui.bitmap(a[1] as i32,a[2] as i32,Vec::new())}else{0})),
         "GetObjectW" | "GetObjectA" => {
             let Some((width,height))=with(p,|s|s.gui.bitmaps.get(&a[0]).map(|b|(b.w,b.h)))else{return Ok(0)};
@@ -1836,6 +1862,32 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
             else { Ok(if name == "SetPixel" { 0xFFFF_FFFF } else { 0 }) }
         }
         "GetPixel" => Ok(with(p, |s| s.gui.get_pixel(a[0], a[1] as u32 as i32, a[2] as u32 as i32)).map(|c| g::colorref(c) as u64).unwrap_or(0xFFFF_FFFF)),
+        "GetMapMode" | "SetMapMode" => {
+            if !with(p, |s| s.gui.dcs.contains_key(&a[0])) { return fail(p,6,0); }
+            if name == "SetMapMode" && a[1] as i32 != 1 { return fail(p,87,0); }
+            Ok(1) // MM_TEXT is the only mapping supported by the raster backend.
+        }
+        "DPtoLP" | "LPtoDP" => {
+            // HKOS DCs currently use MM_TEXT with zero origins and no world
+            // transform. Device and logical points coincide in this mode.
+            if !with(p, |s| s.gui.dcs.contains_key(&a[0])) { return Ok(0); }
+            let count = a[2] as i32;
+            if count <= 0 || a[1] == 0 { return Ok(0); }
+            let mut addr = a[1];
+            let mut remaining = count as usize * 8;
+            while remaining != 0 {
+                let n = remaining.min(4096);
+                let Ok(points) = copy_in(p, addr, n as u64) else { return Ok(0); };
+                if name == "DPtoLP" && points.chunks_exact(4).any(|b| {
+                    let coord = i32::from_le_bytes(b.try_into().unwrap());
+                    !(-(1 << 26)..(1 << 26)).contains(&coord)
+                }) { return Ok(0); }
+                if copy_out(p, addr, &points).is_err() { return Ok(0); }
+                remaining -= n;
+                addr += n as u64;
+            }
+            Ok(1)
+        }
         "GetDeviceCaps" => {
             if !with(p, |s| has_gdi_target(s, a[0])) { return fail(p, ERROR_INVALID_HANDLE, 0); }
             let (sw, sh) = crate::ui::fb::size().unwrap_or((1024, 768)); Ok(match a[1] { 8 => sw as u64, 10 => sh as u64, 12 => 32, 88 | 90 => 96, _ => 0 })

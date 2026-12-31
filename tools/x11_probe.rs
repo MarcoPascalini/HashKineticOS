@@ -123,10 +123,30 @@ pub extern "C" fn _start() -> ! {
     let wid = res_base | 1;
     let gc = res_base | 2;
     let root = 1u32;
+    let pix = (res_base | 3).to_le_bytes();
+    let mut create = [0u8; 12];
+    create[..4].copy_from_slice(&pix);
+    create[4..8].copy_from_slice(&root.to_le_bytes());
+    create[8..].copy_from_slice(&[37, 0, 19, 0]);
+    send_req(fd, 53, 24, &create);
+    send_req(fd, 14, 0, &pix);
+    let mut reply = [0u8; 32];
+    read_exact(fd, &mut reply);
+    if reply[..4] != [1,24,2,0] || reply[8..12] != root.to_le_bytes()
+        || reply[12..20] != [0,0,0,0,37,0,19,0] { exit(115); }
+    send_req(fd, 54, 0, &pix);
+    send_req(fd, 14, 0, &pix);
+    read_exact(fd, &mut reply);
+    if reply[..4] != [0,9,4,0] || reply[4..8] != pix || reply[10] != 14 { exit(116); }
+    send_req(fd, 14, 0, &[0;8]);
+    read_exact(fd, &mut reply);
+    if reply[..4] != [0,16,5,0] || reply[10] != 14 { exit(117); }
+    write_all(1, b"HKUX_X11_PIXMAP_GEOMETRY_OK\n");
+
     let visual = 0x21u32;
 
     // 3. CreateWindow (320x180)
-    let mut cw = [0u8; 28];
+    let mut cw = [0u8; 32];
     cw[0..4].copy_from_slice(&wid.to_le_bytes());
     cw[4..8].copy_from_slice(&root.to_le_bytes());
     cw[8..10].copy_from_slice(&120i16.to_le_bytes());
@@ -136,7 +156,9 @@ pub extern "C" fn _start() -> ! {
     cw[16..18].copy_from_slice(&0u16.to_le_bytes());
     cw[18..20].copy_from_slice(&1u16.to_le_bytes()); // InputOutput
     cw[20..24].copy_from_slice(&visual.to_le_bytes());
-    cw[24..28].copy_from_slice(&0u32.to_le_bytes());
+    // Select KeyPress, Exposure and StructureNotify before mapping.
+    cw[24..28].copy_from_slice(&(1u32 << 11).to_le_bytes());
+    cw[28..32].copy_from_slice(&(1u32 | (1 << 15) | (1 << 17)).to_le_bytes());
     send_req(fd, 1, 24, &cw);
 
     // 4. ChangeProperty WM_NAME = "HKOS X11 Probe"

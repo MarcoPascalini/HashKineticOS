@@ -531,6 +531,48 @@ fn prune_empty_user_tables(root: u64, start: u64, end: u64) -> Vec<u64> {
     freed
 }
 
+    /// MADV_DONTNEED keeps the private anonymous reservation and protections.
+    /// A later fault supplies a fresh zero page, including for swapped or COW data.
+    pub fn discard_anonymous(&mut self, start: u64, len: u64) -> Result<(), i64> {
+        use crate::syscall::{EINVAL, ENOMEM};
+        if start % PAGE != 0 || len % PAGE != 0 || !is_user_range(start, len) {
+            return Err(EINVAL);
+        }
+        let end = start + len;
+        if self.locked.range(start..end).next().is_some() { return Err(EINVAL); }
+        let mut at = start;
+        while at < end {
+            let v = self.find(at).ok_or(ENOMEM)?;
+            if v.file.is_some() || v.shared != 0 || v.uncommitted { return Err(EINVAL); }
+            at = v.end.min(end);
+        }
+        let mut va = start;
+        while va < end {
+            if !self.demote_for_page(va) { return Err(ENOMEM); }
+            va += PAGE;
+        }
+        // Keep frames alive until stale translations on other CPUs are gone.
+        let mut frames = [0u64; 64];
+        let mut count = 0;
+        va = start;
+        while va < end {
+            crate::mm::swap::discard(self.root, va);
+            if let Some(entry) = paging::unmap(self.root, va) {
+                frames[count] = entry & paging::ADDR;
+                count += 1;
+                self.resident -= 1;
+            }
+            va += PAGE;
+            if count == frames.len() || (va == end && count != 0) {
+                crate::arch::smp::shootdown();
+                for &pa in &frames[..count] { frame::release(pa); }
+                count = 0;
+            }
+        }
+        crate::mm::pressure::update();
+        Ok(())
+    }
+
     /// Remove mappings in [start, start+len), writing back writable file pages.
     pub fn unmap(&mut self, start: u64, len: u64) -> Result<bool, i64> {
         if start % PAGE != 0 || len == 0 || !is_user_range(start, len) { return Err(crate::syscall::EINVAL); }

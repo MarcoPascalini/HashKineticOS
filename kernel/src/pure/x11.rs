@@ -513,16 +513,25 @@ impl X11ClientState {
                 false
             }
             OP_GET_GEOMETRY => {
-                if req.len() < 8 {
-                    return false;
-                }
+                let mut error = |code: u8, value: u32| {
+                    let mut packet = [0u8; 32];
+                    packet[1] = code;
+                    packet[2..4].copy_from_slice(&seq.to_le_bytes());
+                    packet[4..8].copy_from_slice(&value.to_le_bytes());
+                    packet[10] = opcode;
+                    out.extend_from_slice(&packet);
+                    false
+                };
+                if req.len() != 8 { return error(16, 0); } // BadLength
                 let drawable = get_u32(req, 4);
                 let (depth, x, y, w, h) = if drawable == X11_ROOT_WINDOW {
                     (24, 0i16, 0i16, self.screen_w, self.screen_h)
                 } else if let Some(win) = self.windows.get(&drawable) {
                     (win.depth, win.x, win.y, win.width, win.height)
+                } else if let Some(pix) = self.pixmaps.get(&drawable) {
+                    (pix.depth, 0, 0, pix.width, pix.height)
                 } else {
-                    (24, 0, 0, 0, 0)
+                    return error(9, drawable); // BadDrawable
                 };
                 let mut rep = [0u8; 32];
                 rep[0] = 1; // Reply
@@ -1079,6 +1088,24 @@ impl X11ClientState {
                 }
                 false
             }
+            // Core GetModifierMapping. HKOS sends evdev codes offset by eight.
+            119 => {
+                let mut reply = [0u8; 32];
+                reply[2..4].copy_from_slice(&seq.to_le_bytes());
+                if req.len() != 4 {
+                    reply[1] = 16;
+                    reply[10] = opcode;
+                    out.extend_from_slice(&reply);
+                    return false;
+                }
+                reply[0] = 1;
+                reply[1] = 2;
+                reply[4..8].copy_from_slice(&4u32.to_le_bytes());
+                out.extend_from_slice(&reply);
+                // Shift, Lock, Control, Alt, NumLock, ScrollLock, Super, AltGr.
+                out.extend_from_slice(&[50,62, 66,0, 37,105, 64,0, 77,0, 78,0, 133,134, 108,0]);
+                false
+            }
             127 => false, // NoOperation
             _ => {
                 self.unhandled=Some((opcode,seq));
@@ -1449,6 +1476,20 @@ mod tests {
         packet.extend_from_slice(&[0x56,0x34,0x12,0]);
         let reply=state.process_bytes(&mut packet).0;
         assert_eq!(&reply[32..], &[0x12,0x12,0x34,0x34,0x56,0x56,0,0]);
+    }
+
+    #[test]
+    fn modifier_map_matches_evdev_and_checks_length() {
+        let mut state=super::X11ClientState::new(1,640,480);
+        let mut out=Vec::new();
+        state.handle_request(119,0,&[119,0,1,0],257,&mut out);
+        assert_eq!(&out[..8], &[1,2,1,1,4,0,0,0]);
+        assert_eq!(out.len(),48);
+        assert_eq!(&out[32..38], &[42+8,54+8,58+8,0,29+8,97+8]);
+        out.clear();
+        state.handle_request(119,0,&[119,0,2,0,0,0,0,0],2,&mut out);
+        assert_eq!(out.len(),32);
+        assert_eq!((out[0],out[1],out[10]),(0,16,119));
     }
 
     #[test]

@@ -44,6 +44,9 @@ if (Test-Path -LiteralPath (Join-Path $root 'dvd')) {
         Copy-Item -LiteralPath $_.FullName -Destination $extras
     }
 }
+# Resolve offline dependencies before ISO size checks, leaving source ZIPs intact.
+& $script:Python (Join-Path $root 'scripts/stage-dvd-dependencies.py') $extras
+if ($LASTEXITCODE -ne 0) { throw 'Failed to stage verified Debian dependencies' }
 & $script:Python (Join-Path $root 'scripts/offline-archive.py') $extras
 if ($LASTEXITCODE -ne 0) {throw 'Offline archive failed'}
 foreach ($req in @('TOOLS.ZIP', 'CHROMIUM.ZIP', 'OPENOFF.ZIP', 'GAMES.ZIP', 'MEDIAAPP.ZIP', 'WIN_APPS.ZIP')) {

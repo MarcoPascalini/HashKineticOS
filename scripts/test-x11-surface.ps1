@@ -260,6 +260,7 @@ f2_purple = count_rgb(f2, rx, ry, rw, rh, '8b2fc9')
 f2_amber = count_rgb(f2, rx, ry, rw, rh, 'f5a623')
 
 checks = [
+    {'id': 'pixmap_geometry', 'pass': 'HKUX_X11_PIXMAP_GEOMETRY_OK' in log_text},
     {'id': 'marker_handshake', 'pass': 'HKUX_X11_HANDSHAKE_OK' in log_text},
     {'id': 'marker_map_expose', 'pass': 'HKUX_X11_MAP_OK' in log_text},
     {'id': 'marker_paint', 'pass': 'HKUX_X11_PAINT_OK' in log_text},

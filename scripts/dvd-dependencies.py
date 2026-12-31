@@ -21,18 +21,26 @@ def scan(source,stream):
 
 def main():
     inventory=json.loads((root/'build/dvd-audit.json').read_text(encoding='utf8'))
-    seen=set()
-    for disc,packages in inventory.items():
-        with zipfile.ZipFile(root/'dvd'/(disc+'.ZIP')) as archive:
-            for package in packages:
-                if package.endswith('.deb'):
-                    with archive.open(package) as f:scan(disc+'/'+package,f)
-                    seen.add(package)
-    for deb in sorted((root/'build/real-app-fixtures/debian').glob('*.deb')):
-        if deb.name not in seen:
-            with deb.open('rb') as f:scan('cache/'+deb.name,f)
+    staged=Path(sys.argv[1]) if len(sys.argv)>1 else None
+    if not staged:
+        seen=set()
+        for disc,packages in inventory.items():
+            with zipfile.ZipFile(root/'dvd'/(disc+'.ZIP')) as archive:
+                for package in packages:
+                    if package.endswith('.deb'):
+                        with archive.open(package) as f:scan(disc+'/'+package,f)
+                        seen.add(package)
+        for deb in sorted((root/'build/real-app-fixtures/debian').glob('*.deb')):
+            if deb.name not in seen:
+                with deb.open('rb') as f:scan('cache/'+deb.name,f)
     rows=[]
     for disc,packages in inventory.items():
+        if staged:
+            providers.clear()
+            with zipfile.ZipFile(staged/(disc+'.ZIP')) as archive:
+                for package in archive.namelist():
+                    if package.endswith('.deb'):
+                        with archive.open(package) as f:scan(disc+'/'+package,f)
         for package,meta in packages.items():
             for app in meta['executables']:
                 row=dict(archive=disc,package=package,path=app)
@@ -59,6 +67,6 @@ def main():
                     sources.add(source)
                     work.extend(deps)
                 row.update(kind='ELF',missing=sorted(missing),providers=sorted(sources),multiple_matches=sorted(ambiguous))
-    (root/'build/dvd-dependencies.json').write_text(json.dumps(rows,indent=2),encoding='utf8')
+    (root/'build'/('dvd-staged-dependencies.json' if staged else 'dvd-dependencies.json')).write_text(json.dumps(rows,indent=2),encoding='utf8')
     print(len(rows),'targets,',sum('missing' in r for r in rows),'ELF,',sum(bool(r.get('missing')) for r in rows),'with unresolved names')
 if __name__=='__main__':main()

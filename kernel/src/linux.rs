@@ -2018,13 +2018,17 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             }
             copy_out(&p, a2, &result)?; Ok(0)
         }
-        28 => { // madvise: validate mapped ranges; only non-mutating hints are supported.
+        28 => { // madvise: hints and private anonymous MADV_DONTNEED.
             if a0 % 4096 != 0 { return Err(EINVAL); }
             if !matches!(a2, 0..=4 | 8..=23 | 25 | 100 | 101) { return Err(EINVAL); }
             if a1 == 0 { return Ok(0); }
             let len = a1.checked_add(4095).ok_or(EINVAL)? & !4095;
             let end = a0.checked_add(len).ok_or(EINVAL)?;
             if !crate::mm::is_user_range(a0, len) { return Err(ENOMEM); }
+            if a2 == 4 {
+                p.space.lock().discard_anonymous(a0, len)?;
+                return Ok(0);
+            }
             let sp = p.space.lock(); let mut at = a0;
             while at < end { let v = sp.find(at).ok_or(ENOMEM)?; at = v.end.min(end); }
             if a2 <= 3 { Ok(0) } else { Err(ENOSYS) }

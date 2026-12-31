@@ -1,0 +1,2954 @@
+{
+  "packages": {
+    "adwaita-icon-theme": {
+      "Depends": "hicolor-icon-theme, gtk-update-icon-cache",
+      "Filename": "pool/main/a/adwaita-icon-theme/adwaita-icon-theme_43-1_all.deb",
+      "SHA256": "4b67610565d16b604d3efd9908e8e4b5d71873c5d0f9347433df509020f22af7",
+      "Size": "5124100"
+    },
+    "at-spi2-common": {
+      "Filename": "pool/main/a/at-spi2-core/at-spi2-common_2.46.0-5_all.deb",
+      "SHA256": "441bc1c6cefdc01f519310abf55823deb868898480dee09a05aa44e8c83cabc2",
+      "Size": "161668"
+    },
+    "audacious": {
+      "Depends": "audacious-plugins (>= 4.2), default-dbus-session-bus | dbus-session-bus | dbus-x11, gtk2-engines-pixbuf, libaudcore5 (= 4.2-1), libc6 (>= 2.34), libgcc-s1 (>= 3.0), libglib2.0-0 (>= 2.37.3), libstdc++6 (>= 12)",
+      "Filename": "pool/main/a/audacious/audacious_4.2-1_amd64.deb",
+      "SHA256": "6058f166d1e9f53984e94d9f06c63694824e213ecbc249d2d6eeb02351c6f220",
+      "Size": "245552"
+    },
+    "audacious-plugins": {
+      "Depends": "audacious-plugins-data (>= 4.2-1), libasound2 (>= 1.0.16), libaudcore5 (>= 4.1), libaudgui5 (>= 4.0), libaudqt2 (>= 4.2), libaudtag3 (>= 3.8), libavcodec59 (>= 7:5.0), libavformat59 (>= 7:5.0), libavutil57 (>= 7:5.0), libbs2b0 (>= 3.1.0+dfsg), libc6 (>= 2.34), libcairo2 (>= 1.2.4), libcddb2 (>= 1.3.2), libcdio-cdda2 (>= 10.2+2.0.0), libcdio19 (>= 2.1.0), libcue2, libcurl3-gnutls (>= 7.16.2), libfaad2 (>= 2.7), libflac12 (>= 1.3.0), libfluidsynth3 (>= 2.0.5), libgcc-s1 (>= 3.0), libgdk-pixbuf-2.0-0 (>= 2.22.0), libgl1, libglib2.0-0 (>= 2.37.3), libgtk2.0-0 (>= 2.24.0), libjack-jackd2-0 (>= 1.9.10+20150825) | libjack-0.125, liblirc-client0, libmms0 (>= 0.4), libmodplug1 (>= 1:0.8.8.5), libmp3lame0 (>= 3.100), libmpg123-0 (>= 1.28.0), libneon27-gnutls, libnotify4 (>= 0.7.0), libogg0 (>= 1.1.0), libopenmpt0 (>= 0.3.0), libpango-1.0-0 (>= 1.22.0), libpangocairo-1.0-0 (>= 1.14.0), libpulse0 (>= 0.99.1), libqt5core5a (>= 5.15.1), libqt5gui5 (>= 5.1.0), libqt5gui5 (>= 5.14.1) | libqt5gui5-gles (>= 5.14.1), libqt5multimedia5 (>= 5.6.0~beta), libqt5widgets5 (>= 5.15.1), libsamplerate0 (>= 0.1.7), libsdl2-2.0-0 (>= 2.0.12), libsidplayfp6 (>= 2.4.2), libsndfile1 (>= 1.0.20), libsndio7.0 (>= 1.8.1), libsoxr0 (>= 0.1.0), libstdc++6 (>= 12), libvorbis0a (>= 1.2.0), libvorbisenc2 (>= 1.1.2), libvorbisfile3 (>= 1.1.2), libwavpack1 (>= 4.40.0), libx11-6, libxcomposite1 (>= 1:0.4.5), libxml2 (>= 2.7.4), libxrender1, zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/a/audacious-plugins/audacious-plugins_4.2-1+b1_amd64.deb",
+      "SHA256": "529c2104b02fbd56c8c6d1fde5ddf37194630ea776ea91d91f8deb5cc67a75ec",
+      "Size": "912936"
+    },
+    "audacious-plugins-data": {
+      "Filename": "pool/main/a/audacious-plugins/audacious-plugins-data_4.2-1_all.deb",
+      "SHA256": "175aa5f5388578234d8597f78bd7bb7b8b3328296a65b19b6bee2943ef1481c3",
+      "Size": "795904"
+    },
+    "bsdextrautils": {
+      "Depends": "libc6 (>= 2.34), libsmartcols1 (>= 2.38), libtinfo6 (>= 6)",
+      "Filename": "pool/main/u/util-linux/bsdextrautils_2.38.1-5+deb12u3_amd64.deb",
+      "SHA256": "c949c638bc238b51030bd4758ae310feab9a535c06328934e2f643b0e6e5ac82",
+      "Size": "86968"
+    },
+    "chromium": {
+      "Depends": "libasound2 (>= 1.0.17), libatk-bridge2.0-0 (>= 2.5.3), libatk1.0-0 (>= 2.32.0), libatspi2.0-0 (>= 2.9.90), libc6 (>= 2.35), libcairo2 (>= 1.6.0), libcups2 (>= 1.7.0), libdav1d6 (>= 0.1.0), libdbus-1-3 (>= 1.9.14), libdouble-conversion3 (>= 2.0.0), libexpat1 (>= 2.1~beta3), libflac12 (>= 1.3.0), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.10.1), libgbm1 (>= 21.1.0), libgcc-s1 (>= 4.2), libglib2.0-0 (>= 2.39.4), libharfbuzz-subset0 (>= 6.0.0), libharfbuzz0b (>= 5.1.0), libjpeg62-turbo (>= 1:1.5.0), liblcms2-2 (>= 2.2+git20110628), libminizip1 (>= 1.1), libnspr4 (>= 2:4.9-2~), libnss3 (>= 2:3.30), libopenh264-7 (>= 2.3.1+dfsg), libopenjp2-7 (>= 2.5.0), libopus0 (>= 1.1), libpango-1.0-0 (>= 1.14.0), libpulse0 (>= 0.99.1), libudev1 (>= 183), libx11-6, libxcb1 (>= 1.9.2), libxcomposite1 (>= 1:0.4.5), libxdamage1 (>= 1:1.1), libxext6, libxfixes3, libxkbcommon0 (>= 0.5.0), libxnvctrl0, libxrandr2, libzstd1 (>= 1.5.2), zlib1g (>= 1:1.2.11.dfsg), libgtk-3-0 | xdg-desktop-portal-backend, chromium-common (= 150.0.7871.100-1~deb12u1)",
+      "Filename": "pool/main/c/chromium/chromium_150.0.7871.100-1~deb12u1_amd64.deb",
+      "SHA256": "9eb054fb52bbcd7a8c6407484be2337298ff8b1e19af14af2e7b497fa190ce4f",
+      "Size": "76826468"
+    },
+    "chromium-common": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 4.2), libx11-6, libxcb1, libxnvctrl0, zlib1g (>= 1:1.2.11.dfsg), x11-utils, xdg-utils",
+      "Filename": "pool/main/c/chromium/chromium-common_150.0.7871.100-1~deb12u1_amd64.deb",
+      "SHA256": "31326f6b71ce20a52e7bea9792bf7135d4ff802e1cdbc250960b1b46729998d2",
+      "Size": "26635660"
+    },
+    "dbus-bin": {
+      "Depends": "libc6 (>= 2.34), libdbus-1-3 (= 1.14.10-1~deb12u1)",
+      "Filename": "pool/main/d/dbus/dbus-bin_1.14.10-1~deb12u1_amd64.deb",
+      "SHA256": "7273d6f5ddcafa6bc81e319997f60e9b511a92c4414c1d4ecb05cba9e755da57",
+      "Size": "105356"
+    },
+    "dbus-daemon": {
+      "Depends": "dbus-bin (= 1.14.10-1~deb12u1), dbus-session-bus-common (>= 1.14.10-1~deb12u1), libapparmor1 (>= 2.8.94), libaudit1 (>= 1:2.2.1), libc6 (>= 2.34), libcap-ng0 (>= 0.7.9), libdbus-1-3 (= 1.14.10-1~deb12u1), libexpat1 (>= 2.1~beta3), libselinux1 (>= 3.1~), libsystemd0",
+      "Filename": "pool/main/d/dbus/dbus-daemon_1.14.10-1~deb12u1_amd64.deb",
+      "SHA256": "d35e43de83f7df870196d292a60a56d320c47ce503bc586b30e47a192090302e",
+      "Size": "183656"
+    },
+    "dbus-session-bus-common": {
+      "Filename": "pool/main/d/dbus/dbus-session-bus-common_1.14.10-1~deb12u1_all.deb",
+      "SHA256": "b19cb8e3581d6b09ff3f46fee23de2813811353228c666c9d1ad885598062e43",
+      "Size": "78232"
+    },
+    "dbus-x11": {
+      "Depends": "dbus-bin (= 1.14.10-1~deb12u1), dbus-daemon (= 1.14.10-1~deb12u1), dbus-session-bus-common (>= 1.14.10-1~deb12u1), libc6 (>= 2.34), libdbus-1-3 (= 1.14.10-1~deb12u1), libx11-6",
+      "Filename": "pool/main/d/dbus/dbus-x11_1.14.10-1~deb12u1_amd64.deb",
+      "SHA256": "42335faa76412a5ba1f173ba26a99863428e4915751114862edc70e4a09f9b0b",
+      "Size": "91004"
+    },
+    "dconf-gsettings-backend": {
+      "Depends": "dconf-service (<< 0.40.0-4.1~), dconf-service (>= 0.40.0-4), libdconf1 (= 0.40.0-4), libc6 (>= 2.14), libglib2.0-0 (>= 2.55.2)",
+      "Filename": "pool/main/d/dconf/dconf-gsettings-backend_0.40.0-4_amd64.deb",
+      "SHA256": "790a8ad2a229b378bbda7a0f32d9d8a522c986b08c556210c0514978ad88e356",
+      "Size": "27756"
+    },
+    "dconf-service": {
+      "Depends": "default-dbus-session-bus | dbus-session-bus, libdconf1 (= 0.40.0-4), procps, libc6 (>= 2.34), libglib2.0-0 (>= 2.55.2)",
+      "Filename": "pool/main/d/dconf/dconf-service_0.40.0-4_amd64.deb",
+      "SHA256": "2650490642fb7e66da94943d381cea277cb811e3a4aadb6386fcd402a8390759",
+      "Size": "31620"
+    },
+    "debconf": {
+      "Filename": "pool/main/d/debconf/debconf_1.5.82_all.deb",
+      "SHA256": "74ab14194a3762b2fc717917dcfda42929ab98e3c59295a063344dc551cd7cc8",
+      "Size": "121212"
+    },
+    "debianutils": {
+      "Filename": "pool/main/d/debianutils/debianutils_5.7-0.5~deb12u1_amd64.deb",
+      "Pre-Depends": "libc6 (>= 2.34)",
+      "SHA256": "55f951359670eb3236c9e2ccd5fac9ccb3db734f5a22aff21589e7a30aee48c9",
+      "Size": "102588"
+    },
+    "dpkg": {
+      "Depends": "tar (>= 1.28-1)",
+      "Filename": "pool/main/d/dpkg/dpkg_1.21.23_amd64.deb",
+      "Pre-Depends": "libbz2-1.0, libc6 (>= 2.34), liblzma5 (>= 5.4.0), libmd0 (>= 0.0.0), libselinux1 (>= 3.1~), libzstd1 (>= 1.5.2), zlib1g (>= 1:1.1.4)",
+      "SHA256": "f89e9f8d1a4a50ade44be3ed59a6ec55460fce205d2f8520c5c492137c5b609b",
+      "Size": "1567804"
+    },
+    "featherpad": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 3.0), libhunspell-1.7-0, libqt5core5a (>= 5.15.1), libqt5dbus5 (>= 5.14.1), libqt5gui5 (>= 5.14.1) | libqt5gui5-gles (>= 5.14.1), libqt5printsupport5 (>= 5.0.2), libqt5svg5 (>= 5.6.0~beta), libqt5widgets5 (>= 5.11.0~rc1), libqt5x11extras5 (>= 5.6.0), libstdc++6 (>= 5.2), libx11-6",
+      "Filename": "pool/main/f/featherpad/featherpad_1.3.5-1_amd64.deb",
+      "SHA256": "3f8d648df651e3c87e2b53e495e1a6c539fe3939cd3b56ca9575e483c3c40aa7",
+      "Size": "591716"
+    },
+    "firefox-esr": {
+      "Depends": "libasound2 (>= 1.0.16), libatk1.0-0 (>= 1.12.4), libc6 (>= 2.35), libcairo-gobject2 (>= 1.10.0), libcairo2 (>= 1.10.0), libdbus-1-3 (>= 1.9.14), libevent-2.1-7 (>= 2.1.8-stable), libffi8 (>= 3.4), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.3.5), libgcc-s1 (>= 4.2), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0 (>= 2.37.0), libgtk-3-0 (>= 3.13.7), libnspr4 (>= 2:4.32~), libnss3 (>= 2:3.82), libpango-1.0-0 (>= 1.14.0), libstdc++6 (>= 12), libvpx7 (>= 1.12.0), libx11-6, libx11-xcb1 (>= 2:1.8.4), libxcb-shm0, libxcb1, libxcomposite1 (>= 1:0.4.5), libxdamage1 (>= 1:1.1), libxext6, libxfixes3, libxrandr2 (>= 2:1.4.0), zlib1g (>= 1:1.2.3.4), fontconfig, procps, debianutils (>= 1.16)",
+      "Filename": "pool/main/f/firefox-esr/firefox-esr_140.12.0esr-1~deb12u1_amd64.deb",
+      "SHA256": "ce50b83e3cb81b0908346f555fabb679646baefe24a3270913347a9b52615647",
+      "Size": "76234260"
+    },
+    "fontconfig": {
+      "Depends": "libc6 (>= 2.34), libfontconfig1 (>= 2.13.0), libfreetype6 (>= 2.2.1), fontconfig-config",
+      "Filename": "pool/main/f/fontconfig/fontconfig_2.14.1-4_amd64.deb",
+      "SHA256": "010e57c24a983eecc39aab8a84219a716c10901e03bacd1927331388656f890f",
+      "Size": "449212"
+    },
+    "fontconfig-config": {
+      "Depends": "debconf (>= 0.5) | debconf-2.0, fonts-dejavu-core | ttf-bitstream-vera | fonts-liberation | fonts-liberation2 | fonts-croscore | fonts-freefont-otf | fonts-freefont-ttf | fonts-urw-base35 | fonts-texgyre",
+      "Filename": "pool/main/f/fontconfig/fontconfig-config_2.14.1-4_amd64.deb",
+      "SHA256": "281c66e46b95f045a0282a6c7a03b33de0e9a08d016897a759aaf4a04adfddbe",
+      "Size": "314864"
+    },
+    "fonts-dejavu-core": {
+      "Filename": "pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-6_all.deb",
+      "SHA256": "8892669e51aab4dc56682c8e39d8ddb7d70fad83c369344e1e240bf3ca22bb76",
+      "Size": "1067728"
+    },
+    "fonts-urw-base35": {
+      "Depends": "xfonts-utils",
+      "Filename": "pool/main/f/fonts-urw-base35/fonts-urw-base35_20200910-7_all.deb",
+      "SHA256": "93e4997c99c4c31ea88c5d37e2259af0a0c826b9358931d5a69f794f7f0c73ac",
+      "Size": "10803036"
+    },
+    "galculator": {
+      "Depends": "libc6 (>= 2.29), libglib2.0-0 (>= 2.16.0), libgtk-3-0 (>= 3.3.16), libpango-1.0-0 (>= 1.14.0), libquadmath0 (>= 4.6)",
+      "Filename": "pool/main/g/galculator/galculator_2.1.4-1.2_amd64.deb",
+      "SHA256": "9540de97a0c1c45c0d124741f9f10947384b1f1d8a16988822c9562057967dd9",
+      "Size": "172768"
+    },
+    "gcc-12-base": {
+      "Filename": "pool/main/g/gcc-12/gcc-12-base_12.2.0-14+deb12u1_amd64.deb",
+      "SHA256": "1896a2aacf4ad681ff5eacc24a5b0ca4d5d9c9b9c9e4b6de5197bc1e116ea619",
+      "Size": "37596"
+    },
+    "gconf2-common": {
+      "Depends": "ucf",
+      "Filename": "pool/main/g/gconf/gconf2-common_3.2.6-8_all.deb",
+      "SHA256": "5218279eba249d1b0cdc673e4b51aed06b89b212e49d89d93229f7a6d58ae63d",
+      "Size": "1025412"
+    },
+    "gimp": {
+      "Depends": "libgimp2.0 (>= 2.10.34), libgimp2.0 (<= 2.10.34-z), gimp-data (>= 2.10.34), gimp-data (<= 2.10.34-z), graphviz, xdg-utils, libaa1 (>= 1.4p5), libbabl-0.1-0 (>= 1:0.1.78), libbz2-1.0, libc6 (>= 2.35), libcairo2 (>= 1.12.2), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.2.1), libgcc-s1 (>= 3.0), libgdk-pixbuf-2.0-0 (>= 2.30.8), libgegl-0.4-0 (>= 1:0.4.38), libgexiv2-2 (>= 0.10.6), libglib2.0-0 (>= 2.56.2), libgs10 (>= 9.10~dfsg), libgtk2.0-0 (>= 2.24.10), libgudev-1.0-0 (>= 167), libharfbuzz0b (>= 0.6.0), libheif1 (>= 1.8.0), libjpeg62-turbo (>= 1.3.1), libjson-glib-1.0-0 (>= 1.5.2), libjxl0.7 (>= 0.7.0), liblcms2-2 (>= 2.9), liblzma5 (>= 5.1.1alpha+20120614), libmng1 (>= 1.0.10), libmypaint-1.5-1 (>= 1.5.0), libopenexr-3-1-30 (>= 3.1.5), libopenjp2-7 (>= 2.0.0), libpango-1.0-0 (>= 1.29.4), libpangocairo-1.0-0 (>= 1.29.4), libpangoft2-1.0-0 (>= 1.29.4), libpng16-16 (>= 1.6.2-1), libpoppler-glib8 (>= 0.44.0), librsvg2-2 (>= 2.32.0), libstdc++6 (>= 5.2), libtiff6 (>= 4.0.3), libwebp7 (>= 1.2.4), libwebpdemux2 (>= 1.2.4), libwebpmux3 (>= 1.2.4), libwmf-0.2-7 (>= 0.2.12), libwmflite-0.2-7 (>= 0.2.12), libx11-6, libxcursor1 (>> 1.1.2), libxext6, libxfixes3, libxmu6 (>= 2:1.1.3), libxpm4, zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/g/gimp/gimp_2.10.34-1+deb12u10_amd64.deb",
+      "SHA256": "6da68e85b0a22475a62ffbb7fd22265d3cf68ca5dd7d3907b347ff3f0f4ea3e3",
+      "Size": "4476480"
+    },
+    "gimp-data": {
+      "Filename": "pool/main/g/gimp/gimp-data_2.10.34-1+deb12u10_all.deb",
+      "SHA256": "89007a69d4ef2b0440e5419e75d4112cfd1c49e97db38220d210b9f86322be7c",
+      "Size": "14214540"
+    },
+    "gnome-mines": {
+      "Depends": "libc6 (>= 2.4), libglib2.0-0 (>= 2.40.0), libgnome-games-support-1-3 (>= 1.8.0), libgtk-3-0 (>= 3.24), libhandy-1-0 (>= 1.5.90), dconf-gsettings-backend | gsettings-backend",
+      "Filename": "pool/main/g/gnome-mines/gnome-mines_40.1-1_amd64.deb",
+      "SHA256": "c501aaf2c77147a8b2749eb3d0defadbc6556f089a6fbb4fe0da44e4e4e472e4",
+      "Size": "242080"
+    },
+    "graphviz": {
+      "Depends": "libann0 (>= 1.1.2+doc), libc6 (>= 2.34), libcdt5, libcgraph6, libexpat1 (>= 2.0.1), libgcc-s1 (>= 3.0), libgd3 (>= 2.1.0~alpha~), libglib2.0-0 (>= 2.16.0), libgts-0.7-5 (>= 0.7.6), libgvc6 (>= 2.42.1), libgvpr2, liblab-gamut1, libstdc++6 (>= 5), libx11-6, libxaw7 (>= 2:1.0.14), libxmu6 (>= 2:1.1.3), libxt6",
+      "Filename": "pool/main/g/graphviz/graphviz_2.42.2-7+deb12u1_amd64.deb",
+      "SHA256": "b1bb825313d4d0ee494806438e2a875ad22fcf0450d42358f90a0d911483dc1c",
+      "Size": "610532"
+    },
+    "groff-base": {
+      "Depends": "libc6 (>= 2.35), libgcc-s1 (>= 4.0), libstdc++6 (>= 4.1.1), libuchardet0 (>= 0.0.1)",
+      "Filename": "pool/main/g/groff/groff-base_1.22.4-10_amd64.deb",
+      "SHA256": "3de38b55bcccbdaf56c030d5011c6afc76bf6fdc8986ae4f1b2087eef0ddcad0",
+      "Size": "915864"
+    },
+    "gtk-update-icon-cache": {
+      "Depends": "libc6 (>= 2.34), libgdk-pixbuf-2.0-0 (>= 2.40.0), libglib2.0-0 (>= 2.57.2)",
+      "Filename": "pool/main/g/gtk+3.0/gtk-update-icon-cache_3.24.38-2~deb12u3_amd64.deb",
+      "SHA256": "6df214515e719d9099f6df89f4581abe34b63ea9237b76e93843e83226b2e9cb",
+      "Size": "44204"
+    },
+    "gtk2-engines-pixbuf": {
+      "Depends": "libc6 (>= 2.14), libcairo2 (>= 1.6.4-6.1), libgdk-pixbuf-2.0-0 (>= 2.22.1), libglib2.0-0 (>= 2.27.3)",
+      "Filename": "pool/main/g/gtk+2.0/gtk2-engines-pixbuf_2.24.33-2+deb12u1_amd64.deb",
+      "SHA256": "16cc8481c37daf58f9d7df427ed66b78a408abd843f8feb09eb08560829444af",
+      "Size": "22816"
+    },
+    "hexchat": {
+      "Depends": "hexchat-common (= 2.16.1-1), libc6 (>= 2.34), libcanberra0 (>= 0.2), libdbus-glib-1-2 (>= 0.88), libgdk-pixbuf-2.0-0 (>= 2.25.2), libglib2.0-0 (>= 2.51.0), libgtk2.0-0 (>= 2.24.0), libpango-1.0-0 (>= 1.44.3), libssl3 (>= 3.0.0), libx11-6",
+      "Filename": "pool/main/h/hexchat/hexchat_2.16.1-1+b3_amd64.deb",
+      "SHA256": "66bc99a54d5a21e9f35c0f9e6064ebc79241d9c433fb91e8d5017546105e22d3",
+      "Size": "339848"
+    },
+    "hexchat-common": {
+      "Filename": "pool/main/h/hexchat/hexchat-common_2.16.1-1_all.deb",
+      "SHA256": "34fba7e9c26393d62d7a6ea8e5bf8482270dadcacf30377022b9f558f9e9f2cf",
+      "Size": "748804"
+    },
+    "hicolor-icon-theme": {
+      "Filename": "pool/main/h/hicolor-icon-theme/hicolor-icon-theme_0.17-2_all.deb",
+      "SHA256": "20304d34b85a734ec1e4830badf3a3a70a5dc5f9c1afc0b2230ecd760c81b5e0",
+      "Size": "11396"
+    },
+    "init-system-helpers": {
+      "Depends": "usrmerge | usr-is-merged",
+      "Filename": "pool/main/i/init-system-helpers/init-system-helpers_1.65.2+deb12u1_all.deb",
+      "SHA256": "afab482524c64e4e256eb5cab43c1a96dc493ec476d94f19f1a5ec3de5fa0fef",
+      "Size": "39020"
+    },
+    "liba52-0.7.4": {
+      "Depends": "libc6 (>= 2.4)",
+      "Filename": "pool/main/a/a52dec/liba52-0.7.4_0.7.4-20_amd64.deb",
+      "SHA256": "da214eaeeeca241ae0bf22e7ad180d8e47603c227583a3e136471df40218bff3",
+      "Size": "31376"
+    },
+    "libaa1": {
+      "Depends": "libc6 (>= 2.29), libgpm2 (>= 1.20.7), libncurses6 (>= 6), libslang2 (>= 2.2.4), libtinfo6 (>= 6), libx11-6",
+      "Filename": "pool/main/a/aalib/libaa1_1.4p5-50_amd64.deb",
+      "SHA256": "632714d078961dc910cd6c6e682cf4eb0f0541beaca8661503c48c108f49cde3",
+      "Size": "55676"
+    },
+    "libabsl20220623": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 3.0), libstdc++6 (>= 11)",
+      "Filename": "pool/main/a/abseil/libabsl20220623_20220623.1-1+deb12u2_amd64.deb",
+      "SHA256": "3fb1a98ff3a1b7b27cd3b2544e033af3bc3419d82f33bbe3f3d5faa07b400eb5",
+      "Size": "390704"
+    },
+    "libacl1": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/a/acl/libacl1_2.3.1-3_amd64.deb",
+      "SHA256": "8be9df5795114bfe90e2be3d208ef47a5edd3fc7b3e20d387a597486d444e5e2",
+      "Size": "31488"
+    },
+    "libamd2": {
+      "Depends": "libc6 (>= 2.2.5), libsuitesparseconfig5 (>= 1:5.0.0)",
+      "Filename": "pool/main/s/suitesparse/libamd2_5.12.0+dfsg-2_amd64.deb",
+      "SHA256": "d36ec629f9aa2b90ca076cd5d78b01d4bef4dc3969f22a85b20fa7f448d97cd5",
+      "Size": "36248"
+    },
+    "libann0": {
+      "Depends": "libc6 (>= 2.14), libgcc-s1 (>= 3.0), libstdc++6 (>= 11)",
+      "Filename": "pool/main/a/ann/libann0_1.1.2+doc-9+b1_amd64.deb",
+      "SHA256": "13c419c0daec7733adaa92efeb24b6cf52c9e7722e2cfe81f2b1a9464e4fc94c",
+      "Size": "25092"
+    },
+    "libaom3": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/a/aom/libaom3_3.6.0-1+deb12u2_amd64.deb",
+      "SHA256": "33fd9b3af7c1bf65fd7e603d60f5034ac3bc0b4eefdabd8c33de8daff0e87205",
+      "Size": "1850372"
+    },
+    "libapparmor1": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/a/apparmor/libapparmor1_3.0.8-3_amd64.deb",
+      "SHA256": "4b79f49eafc2017374da9ec206b5495433eadd2b1ea078c3895c99e72825e9d3",
+      "Size": "41192"
+    },
+    "libarchive13": {
+      "Depends": "libacl1 (>= 2.2.23), libbz2-1.0, libc6 (>= 2.36), liblz4-1 (>= 0.0~r130), liblzma5 (>= 5.2.2), libnettle8, libxml2 (>= 2.7.4), libzstd1 (>= 1.5.2), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/liba/libarchive/libarchive13_3.6.2-1+deb12u4_amd64.deb",
+      "SHA256": "ceacf45baae5fdf1ff9b80d9871c17a029c864c928af7620e456454d90c987f3",
+      "Size": "344764"
+    },
+    "libaribb24-0": {
+      "Depends": "libc6 (>= 2.14), libpng16-16 (>= 1.6.2-1), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/a/aribb24/libaribb24-0_1.0.3-2_amd64.deb",
+      "SHA256": "95ffacd82674152e2255ed45118458fbd86712751de271f3e215ef449b58f4fc",
+      "Size": "26892"
+    },
+    "libasound2": {
+      "Depends": "libasound2-data (>= 1.2.8-1), libc6 (>= 2.34)",
+      "Filename": "pool/main/a/alsa-lib/libasound2_1.2.8-1+b1_amd64.deb",
+      "SHA256": "44c77b076a7b11ae99712439022d822245b1994c435da564ebd320bb676faf4c",
+      "Size": "361788"
+    },
+    "libasound2-data": {
+      "Filename": "pool/main/a/alsa-lib/libasound2-data_1.2.8-1_all.deb",
+      "SHA256": "fe0780d2d3674b2977e0acb0d48b448ad72ba1642564b7dc537f55e839984c2d",
+      "Size": "20488"
+    },
+    "libass9": {
+      "Depends": "libc6 (>= 2.29), libfontconfig1 (>= 2.13.0), libfreetype6 (>= 2.3.5), libfribidi0 (>= 1.0.0), libharfbuzz0b (>= 1.2.6)",
+      "Filename": "pool/main/liba/libass/libass9_0.17.1-1_amd64.deb",
+      "SHA256": "c179e03d92eef394054f44ca1d218f0c7e4798d65d9263f5fbd4ec25231436e1",
+      "Size": "107060"
+    },
+    "libasyncns0": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/liba/libasyncns/libasyncns0_0.8-6+b3_amd64.deb",
+      "SHA256": "cadaff99f4178b1f580331045621b363abaaefc994e78eecba1857774a3cead2",
+      "Size": "12920"
+    },
+    "libatk-bridge2.0-0": {
+      "Depends": "libatk1.0-0 (>= 2.33.1), libatspi2.0-0 (>= 2.9.90), libc6 (>= 2.7), libdbus-1-3 (>= 1.9.14), libglib2.0-0 (>= 2.62)",
+      "Filename": "pool/main/a/at-spi2-core/libatk-bridge2.0-0_2.46.0-5_amd64.deb",
+      "SHA256": "fbb07714fdd3fdee7b63fd8595053f4fa8021d8e350a5de6281c6ce7cd4f158f",
+      "Size": "64592"
+    },
+    "libatk1.0-0": {
+      "Depends": "libc6 (>= 2.4), libglib2.0-0 (>= 2.62), at-spi2-common",
+      "Filename": "pool/main/a/at-spi2-core/libatk1.0-0_2.46.0-5_amd64.deb",
+      "SHA256": "909dd661e03760a9ba1529bfc772f259cec8431999ee38b7c5521186237cdd98",
+      "Size": "49628"
+    },
+    "libatspi2.0-0": {
+      "Depends": "libc6 (>= 2.7), libdbus-1-3 (>= 1.9.14), libglib2.0-0 (>= 2.62), libx11-6 (>= 2:1.2.99.901), libxi6 (>= 2:1.2.99.4)",
+      "Filename": "pool/main/a/at-spi2-core/libatspi2.0-0_2.46.0-5_amd64.deb",
+      "SHA256": "1c0332f3b712a8e5ee56800bbcab83a8f92098874094f2b0bdfd6b7fd45e8b83",
+      "Size": "75404"
+    },
+    "libaudcore5": {
+      "Depends": "libarchive13 (>= 3.0.4), libc6 (>= 2.34), libgcc-s1 (>= 3.0), libglib2.0-0 (>= 2.35.9), libqt5core5a (>= 5.15.1), libstdc++6 (>= 12)",
+      "Filename": "pool/main/a/audacious/libaudcore5_4.2-1_amd64.deb",
+      "SHA256": "b849fb8557cce38ac4b46df8e657e21fb204dd9767d6129b87bb2bfdb9ef5383",
+      "Size": "150768"
+    },
+    "libaudgui5": {
+      "Depends": "libaudcore5 (>= 4.1), libc6 (>= 2.7), libcairo2 (>= 1.2.4), libgcc-s1 (>= 3.0), libgdk-pixbuf-2.0-0 (>= 2.25.2), libglib2.0-0 (>= 2.31.18), libgtk2.0-0 (>= 2.24.0), libpango-1.0-0 (>= 1.14.0), libstdc++6 (>= 5)",
+      "Filename": "pool/main/a/audacious/libaudgui5_4.2-1_amd64.deb",
+      "SHA256": "ea9d0947e30bf099dabf35d94df652052d3f46285b880957dd76220079fd0f85",
+      "Size": "82452"
+    },
+    "libaudit-common": {
+      "Filename": "pool/main/a/audit/libaudit-common_3.0.9-1_all.deb",
+      "SHA256": "17d0341ca6ce604ce59c296780ac2c2a24141a769823c50669af942c025e6591",
+      "Size": "10448"
+    },
+    "libaudit1": {
+      "Depends": "libaudit-common (>= 1:3.0.9-1), libc6 (>= 2.33), libcap-ng0 (>= 0.7.9)",
+      "Filename": "pool/main/a/audit/libaudit1_3.0.9-1_amd64.deb",
+      "SHA256": "30954df4b5a7c505661ba8ae5e6ea94f5805e408899fb400783bb166eb5ff306",
+      "Size": "46764"
+    },
+    "libaudqt2": {
+      "Depends": "libaudcore5 (>= 4.1), libc6 (>= 2.14), libgcc-s1 (>= 3.0), libqt5core5a (>= 5.15.1), libqt5gui5 (>= 5.14.1) | libqt5gui5-gles (>= 5.14.1), libqt5widgets5 (>= 5.15.1), libstdc++6 (>= 5)",
+      "Filename": "pool/main/a/audacious/libaudqt2_4.2-1_amd64.deb",
+      "SHA256": "0003dd9ea93fdd7db2e1700bb6f01c52a4997023a8b534d7f5684037e94934d0",
+      "Size": "130644"
+    },
+    "libaudtag3": {
+      "Depends": "libaudcore5 (>= 3.8), libc6 (>= 2.14), libgcc-s1 (>= 3.0), libglib2.0-0 (>= 2.12.0), libstdc++6 (>= 5)",
+      "Filename": "pool/main/a/audacious/libaudtag3_4.2-1_amd64.deb",
+      "SHA256": "d1b8320ee6e3eafad4db61785ddba58656e6cdc30556f402f2ab9d5fca97cfd8",
+      "Size": "24128"
+    },
+    "libavahi-client3": {
+      "Depends": "libavahi-common3 (= 0.8-10+deb12u1), libc6 (>= 2.34), libdbus-1-3 (>= 1.9.14)",
+      "Filename": "pool/main/a/avahi/libavahi-client3_0.8-10+deb12u1_amd64.deb",
+      "SHA256": "a99d635f07a49cfbd24de151155c4f815a5adf867855e7ba13ecc3b25ffa52b9",
+      "Size": "45756"
+    },
+    "libavahi-common-data": {
+      "Filename": "pool/main/a/avahi/libavahi-common-data_0.8-10+deb12u1_amd64.deb",
+      "SHA256": "b21e33c3797c834e9a9ce0f1085e6d3f721db496d550505ab2f364d52097fe6f",
+      "Size": "107164"
+    },
+    "libavahi-common3": {
+      "Depends": "libc6 (>= 2.34), libavahi-common-data (= 0.8-10+deb12u1)",
+      "Filename": "pool/main/a/avahi/libavahi-common3_0.8-10+deb12u1_amd64.deb",
+      "SHA256": "0c12791afe1be09d8362161244d7a51e82a67a55f3909f4c29ee3dd424c3a5f1",
+      "Size": "42112"
+    },
+    "libavc1394-0": {
+      "Depends": "libc6 (>= 2.14), libraw1394-11",
+      "Filename": "pool/main/liba/libavc1394/libavc1394-0_0.5.4-5_amd64.deb",
+      "SHA256": "f96e824b1a7e8d9ae1254c51dfaea40cdde45072be68e2025eb109faba10f3dc",
+      "Size": "19928"
+    },
+    "libavcodec59": {
+      "Depends": "libaom3 (>= 3.2.0), libavutil57 (= 7:5.1.9-0+deb12u1), libc6 (>= 2.35), libcairo2 (>= 1.2.4), libcodec2-1.0 (>= 1.0.5), libdav1d6 (>= 0.9.0), libglib2.0-0 (>= 2.12.0), libgsm1 (>= 1.0.18), libjxl0.7 (>= 0.7.0), liblzma5 (>= 5.1.1alpha+20120614), libmfx1 (>= 18.4.0), libmp3lame0 (>= 3.100), libopenjp2-7 (>= 2.0.0), libopus0 (>= 1.1), librav1e0 (>= 0.5.1), librsvg2-2 (>= 2.14.4), libshine3 (>= 3.1.0), libsnappy1v5 (>= 1.1.9), libspeex1 (>= 1.2~), libsvtav1enc1 (>= 1.4.1+dfsg), libswresample4 (>= 7:5.0), libtheora0 (>= 1.0), libtwolame0 (>= 0.3.10), libva2 (>= 2.9.0), libvorbis0a (>= 1.1.2), libvorbisenc2 (>= 1.1.2), libvpx7 (>= 1.12.0), libwebp7 (>= 1.2.4), libwebpmux3 (>= 1.2.4), libx264-164 (>= 2:0.164.3095+gitbaee400), libx265-199 (>= 3.5), libxvidcore4 (>= 1.2.2), libzvbi0 (>= 0.2.35), zlib1g (>= 1:1.2.0)",
+      "Filename": "pool/main/f/ffmpeg/libavcodec59_5.1.9-0+deb12u1_amd64.deb",
+      "SHA256": "a1c6cfeefe7437ad3ff999d3dad39edb9cfd4d2068a944243fa4f313470b59b1",
+      "Size": "5229272"
+    },
+    "libavformat59": {
+      "Depends": "libavcodec59 (= 7:5.1.9-0+deb12u1), libavutil57 (= 7:5.1.9-0+deb12u1), libbluray2 (>= 1:0.2.2), libbz2-1.0, libc6 (>= 2.35), libchromaprint1 (>= 1.3.2), libgme0 (>= 0.5.5), libgnutls30 (>= 3.7.5), libopenmpt0 (>= 0.3.0), librabbitmq4 (>= 0.6.0), librist4 (>= 0.2.6+dfsg), libsrt1.5-gnutls (>= 1.5.1), libssh-gcrypt-4 (>= 0.8.0), libxml2 (>= 2.7.4), libzmq5 (>= 4.0.1+dfsg), zlib1g (>= 1:1.2.0.2)",
+      "Filename": "pool/main/f/ffmpeg/libavformat59_5.1.9-0+deb12u1_amd64.deb",
+      "SHA256": "35216a7786f2bde3c9c00ffa0574ed27c63cb231726aa03ae3664a36946ef01c",
+      "Size": "1113960"
+    },
+    "libavif15": {
+      "Depends": "libaom3 (>= 3.2.0), libc6 (>= 2.14), libdav1d6 (>= 0.1.0), libgav1-1 (>= 0.18.0), librav1e0 (>= 0.5.1), libsvtav1enc1 (>= 1.4.1+dfsg), libyuv0 (>= 0.0~git20221206)",
+      "Filename": "pool/main/liba/libavif/libavif15_0.11.1-1+deb12u1_amd64.deb",
+      "SHA256": "c79d57f0f62d67d2353765592fb4f519119392befa53d27a34c9d0348cd580a3",
+      "Size": "94396"
+    },
+    "libavutil57": {
+      "Depends": "libc6 (>= 2.35), libdrm2 (>= 2.4.66), libmfx1 (>= 18.4.0), libva-drm2 (>= 1.3), libva-x11-2 (>= 1.3), libva2 (>= 2.1.0), libvdpau1 (>= 0.2), libx11-6, ocl-icd-libopencl1 | libopencl1, ocl-icd-libopencl1 (>= 1.0) | libopencl-1.2-1",
+      "Filename": "pool/main/f/ffmpeg/libavutil57_5.1.9-0+deb12u1_amd64.deb",
+      "SHA256": "3e2c42d9e7235c96cb0329dbe3c13377faaa5aba81ac2d6f3cf54fcd978c9a5f",
+      "Size": "372712"
+    },
+    "libbabl-0.1-0": {
+      "Depends": "libc6 (>= 2.34), liblcms2-2 (>= 2.8)",
+      "Filename": "pool/main/b/babl/libbabl-0.1-0_0.1.98-1+b1_amd64.deb",
+      "SHA256": "9ba4c943abb153f769e52c01a34de5a12eb163605486d91cae15521dcfb8804e",
+      "Size": "413540"
+    },
+    "libblas3": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/l/lapack/libblas3_3.11.0-2_amd64.deb",
+      "SHA256": "9aae8058b8d02b800bdafc5b340614df1442a2d2abbc2d351947c0fdd67aa08a",
+      "Size": "148592"
+    },
+    "libblkid1": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/u/util-linux/libblkid1_2.38.1-5+deb12u3_amd64.deb",
+      "SHA256": "5a083377f29191cafcdf0f91ec124349b4a7895b531556633a136e43c6d53943",
+      "Size": "147380"
+    },
+    "libbluray2": {
+      "Depends": "libc6 (>= 2.34), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.2.1), libudfread0 (>= 1.1.1), libxml2 (>= 2.7.4)",
+      "Filename": "pool/main/libb/libbluray/libbluray2_1.3.4-1_amd64.deb",
+      "SHA256": "41781aa7af257a7c5083b2b9c4564e02a760361ce332dbc1313ffcf6a0958993",
+      "Size": "137684"
+    },
+    "libbrotli1": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/b/brotli/libbrotli1_1.0.9-2+b6_amd64.deb",
+      "SHA256": "563b4caec1aa5e876bd3355b36e7a38e1484baf5a293b48d1e8bd22db786e4d7",
+      "Size": "275248"
+    },
+    "libbs2b0": {
+      "Depends": "libc6 (>= 2.29), libstdc++6 (>= 4.1.1)",
+      "Filename": "pool/main/libb/libbs2b/libbs2b0_3.1.0+dfsg-7_amd64.deb",
+      "SHA256": "f8629228d3aab164423b2e4304ac82787157a240ec2f3b33eebd31236322dcca",
+      "Size": "11512"
+    },
+    "libbsd0": {
+      "Depends": "libc6 (>= 2.34), libmd0 (>= 1.0.3-2)",
+      "Filename": "pool/main/libb/libbsd/libbsd0_0.11.7-2_amd64.deb",
+      "SHA256": "bb31cc8b40f962a85b2cec970f7f79cc704a1ae4bad24257a822055404b2c60b",
+      "Size": "117416"
+    },
+    "libbz2-1.0": {
+      "Depends": "libc6 (>= 2.4)",
+      "Filename": "pool/main/b/bzip2/libbz2-1.0_1.0.8-5+b1_amd64.deb",
+      "SHA256": "54149da3f44b22d523b26b692033b84503d822cc5122fed606ea69cc83ca5aeb",
+      "Size": "47348"
+    },
+    "libc6": {
+      "Depends": "libgcc-s1",
+      "Filename": "pool/main/g/glibc/libc6_2.36-9+deb12u14_amd64.deb",
+      "SHA256": "ba4f88f73dbc3ae9055f3c20f4523bfdbaf1ad13ff95e258924f77d20b4fbedf",
+      "Size": "2759320"
+    },
+    "libcaca0": {
+      "Depends": "libc6 (>= 2.34), libncursesw6 (>= 6), libslang2 (>= 2.2.4), libstdc++6 (>= 4.1.1), libtinfo6 (>= 6), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/libc/libcaca/libcaca0_0.99.beta20-3+deb12u1_amd64.deb",
+      "SHA256": "27ea6ccb669d30aef5da73e6f8e1e722752d8c9e20fbf603978ff48992b5e02a",
+      "Size": "200964"
+    },
+    "libcairo-gobject2": {
+      "Depends": "libcairo2 (= 1.16.0-7), libglib2.0-0 (>= 2.14.0)",
+      "Filename": "pool/main/c/cairo/libcairo-gobject2_1.16.0-7_amd64.deb",
+      "SHA256": "5898b4c1093ff40bade7acb92affc4a5b5b76a1737cd41cfa2a09cdc2d864d4c",
+      "Size": "111752"
+    },
+    "libcairo2": {
+      "Depends": "libc6 (>= 2.35), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.9.1), libpixman-1-0 (>= 0.30.0), libpng16-16 (>= 1.6.2-1), libx11-6, libxcb-render0, libxcb-shm0, libxcb1 (>= 1.6), libxext6, libxrender1, zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/c/cairo/libcairo2_1.16.0-7_amd64.deb",
+      "SHA256": "927fa059f8b5791d0cd744d4e3a8c57fa872ef849ce14434dc2222ac8a076a69",
+      "Size": "574676"
+    },
+    "libcamd2": {
+      "Depends": "libc6 (>= 2.2.5), libsuitesparseconfig5 (>= 1:5.0.0)",
+      "Filename": "pool/main/s/suitesparse/libcamd2_5.12.0+dfsg-2_amd64.deb",
+      "SHA256": "dbf820f0f32ab43ec727c385e3c4b6a84c5a1a6ae5de8a33611e39bdb23b4229",
+      "Size": "37808"
+    },
+    "libcanberra0": {
+      "Depends": "libasound2 (>= 1.0.16), libc6 (>= 2.33), libltdl7 (>= 2.4.7), libtdb1 (>= 1.2.7+git20101214), libvorbisfile3 (>= 1.1.2), sound-theme-freedesktop",
+      "Filename": "pool/main/libc/libcanberra/libcanberra0_0.30-10_amd64.deb",
+      "SHA256": "90a3882098cd1c8399e26805f9a3f64b42e2c76952e07430b4197e2f62b3e0b2",
+      "Size": "41268"
+    },
+    "libcap-ng0": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/libc/libcap-ng/libcap-ng0_0.8.3-1+b3_amd64.deb",
+      "SHA256": "b4b54769c77e4a71c8b33aee4d600ba28a9994a1c6f60d55d4ebe7fc44882e07",
+      "Size": "17068"
+    },
+    "libcap2": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libc/libcap2/libcap2_2.66-4+deb12u3+b1_amd64.deb",
+      "SHA256": "8d684c673e7483802a5c447834b0df6fce006eb3a7109e1be412f5ad425bb24f",
+      "Size": "27708"
+    },
+    "libccolamd2": {
+      "Depends": "libc6 (>= 2.4), libsuitesparseconfig5 (>= 1:5.0.0)",
+      "Filename": "pool/main/s/suitesparse/libccolamd2_5.12.0+dfsg-2_amd64.deb",
+      "SHA256": "56726527d9b144019654d79f9ca2fada0cd388752df3ff6aad0c926f4a6bff11",
+      "Size": "39736"
+    },
+    "libcddb2": {
+      "Depends": "libc6 (>= 2.15)",
+      "Filename": "pool/main/libc/libcddb/libcddb2_1.3.2-7_amd64.deb",
+      "SHA256": "051f1b11b8dc0a1e58635ad3f8bb9e8727b25c8e7e29e0c27e5dff616e298564",
+      "Size": "49084"
+    },
+    "libcdio-cdda2": {
+      "Depends": "libc6 (>= 2.33), libcdio19 (>= 2.1.0)",
+      "Filename": "pool/main/libc/libcdio-paranoia/libcdio-cdda2_10.2+2.0.1-1_amd64.deb",
+      "SHA256": "eac7c87ae7118d29d55d497c8a3873dd1c0c062dd3df06ca74a4710ddcb950d9",
+      "Size": "20884"
+    },
+    "libcdio19": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/libc/libcdio/libcdio19_2.1.0-4_amd64.deb",
+      "SHA256": "c54f3910d77d933366cc8fde4a4a30681152d80a9e6df0231594dd8b2f5a048d",
+      "Size": "203440"
+    },
+    "libcdt5": {
+      "Depends": "libc6 (>= 2.4)",
+      "Filename": "pool/main/g/graphviz/libcdt5_2.42.2-7+deb12u1_amd64.deb",
+      "SHA256": "583e8a3c317256dc3accb8067c4552b08836a6329db06647b5e622c783434410",
+      "Size": "39624"
+    },
+    "libcgraph6": {
+      "Depends": "libc6 (>= 2.14), libcdt5",
+      "Filename": "pool/main/g/graphviz/libcgraph6_2.42.2-7+deb12u1_amd64.deb",
+      "SHA256": "a1a16da63140cedd64181411326276e4a37ed69ee6890d010655db065df793b9",
+      "Size": "63000"
+    },
+    "libcholmod3": {
+      "Depends": "libamd2 (>= 1:4.5.2), libblas3 | libblas.so.3, libc6 (>= 2.7), libcamd2 (>= 1:4.5.2), libccolamd2 (>= 1:4.5.2), libcolamd2 (>= 1:4.5.2), libgomp1 (>= 4.9), liblapack3 | liblapack.so.3, libmetis5 (>= 5.1.0.dfsg), libsuitesparseconfig5 (>= 1:5.0.0)",
+      "Filename": "pool/main/s/suitesparse/libcholmod3_5.12.0+dfsg-2_amd64.deb",
+      "SHA256": "1059cc10eba66ec6437e0be640686bf9fd0c28e6b124ddddca6fabcb302991af",
+      "Size": "334664"
+    },
+    "libchromaprint1": {
+      "Depends": "libavcodec59 (>= 7:5.0), libavutil57 (>= 7:5.0), libc6 (>= 2.29), libgcc-s1 (>= 3.4), libstdc++6 (>= 11)",
+      "Filename": "pool/main/c/chromaprint/libchromaprint1_1.5.1-2+b1_amd64.deb",
+      "SHA256": "2008659c3790890782feaa531134c5b20d96f9ad4a71d519b9de4450ff704fa7",
+      "Size": "40960"
+    },
+    "libcjson1": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/c/cjson/libcjson1_1.7.15-1+deb12u4_amd64.deb",
+      "SHA256": "ae043c62e2740072f3c5cc0324ec36659331208f2155de74c89a24801627338c",
+      "Size": "23180"
+    },
+    "libcodec2-1.0": {
+      "Depends": "libc6 (>= 2.32)",
+      "Filename": "pool/main/c/codec2/libcodec2-1.0_1.0.5-1_amd64.deb",
+      "SHA256": "5f91673bc70e10496389d061a7f01f27f7f0d9090de56cce7ba21b9c461163d9",
+      "Size": "8170904"
+    },
+    "libcolamd2": {
+      "Depends": "libc6 (>= 2.4), libsuitesparseconfig5 (>= 1:5.0.0)",
+      "Filename": "pool/main/s/suitesparse/libcolamd2_5.12.0+dfsg-2_amd64.deb",
+      "SHA256": "d7f6517f4e19438f7725b6efe405f5850e3e71534f45c260372919feda2c234e",
+      "Size": "32940"
+    },
+    "libcolord2": {
+      "Depends": "libc6 (>= 2.29), libglib2.0-0 (>= 2.58), liblcms2-2 (>= 2.6), libudev1 (>= 196)",
+      "Filename": "pool/main/c/colord/libcolord2_1.4.6-2.2_amd64.deb",
+      "SHA256": "6e5a48b72ae316301103d642c8881cc06205cb4b5f54c25c467b2847048d268f",
+      "Size": "136572"
+    },
+    "libcom-err2": {
+      "Depends": "libc6 (>= 2.17)",
+      "Filename": "pool/main/e/e2fsprogs/libcom-err2_1.47.0-2+b2_amd64.deb",
+      "SHA256": "a2bac7015e78fbc0c504df3e441f3a22292f1d2d77f9ccda760057f3690e22f2",
+      "Size": "20044"
+    },
+    "libcrypt1": {
+      "Depends": "libc6 (>= 2.36)",
+      "Filename": "pool/main/libx/libxcrypt/libcrypt1_4.4.33-2_amd64.deb",
+      "SHA256": "f5f60a5cdfd4e4eaa9438ade5078a57741a7a78d659fcb0c701204f523e8bd29",
+      "Size": "89464"
+    },
+    "libcue2": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libc/libcue/libcue2_2.2.1-4+deb12u1_amd64.deb",
+      "SHA256": "4c9032446a7088b0709e4171a35be61696fd67ea911eb31c46a487aed88e5c1d",
+      "Size": "22592"
+    },
+    "libcups2": {
+      "Depends": "libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libc6 (>= 2.36), libgnutls30 (>= 3.7.5), libgssapi-krb5-2 (>= 1.17), zlib1g (>= 1:1.2.0)",
+      "Filename": "pool/main/c/cups/libcups2_2.4.2-3+deb12u9_amd64.deb",
+      "SHA256": "8dbfd3b7cd81166a2d79bb7e3898b0203fec05c7e927f60e207122a1e36b95c8",
+      "Size": "245180"
+    },
+    "libcurl3-gnutls": {
+      "Depends": "libbrotli1 (>= 0.6.0), libc6 (>= 2.34), libgnutls30 (>= 3.7.5), libgssapi-krb5-2 (>= 1.17), libidn2-0 (>= 0.6), libldap-2.5-0 (>= 2.5.4), libnettle8, libnghttp2-14 (>= 1.50.0), libpsl5 (>= 0.16.0), librtmp1 (>= 2.3), libssh2-1 (>= 1.7.0), libzstd1 (>= 1.5.2), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/c/curl/libcurl3-gnutls_7.88.1-10+deb12u15_amd64.deb",
+      "SHA256": "bf430ecf80f7808704e0187cddc582fd57fc98789ea356d4797651edad387ef3",
+      "Size": "386008"
+    },
+    "libdatrie1": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libd/libdatrie/libdatrie1_0.2.13-2+b1_amd64.deb",
+      "SHA256": "f021f193384929989b2dfd19f606a8cebe54b5f209fe387fc40683e810e01ebe",
+      "Size": "43320"
+    },
+    "libdav1d6": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/d/dav1d/libdav1d6_1.0.0-2+deb12u1_amd64.deb",
+      "SHA256": "197f08108242177aeae4c04aac11825c39b7d18598191ab769f910687ccb387f",
+      "Size": "513432"
+    },
+    "libdb5.3": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/d/db5.3/libdb5.3_5.3.28+dfsg2-1_amd64.deb",
+      "SHA256": "7dc5127b8dd0da80e992ba594954c005ae4359d839a24eb65d0d8129b5235c84",
+      "Size": "697412"
+    },
+    "libdbus-1-3": {
+      "Depends": "libc6 (>= 2.34), libsystemd0",
+      "Filename": "pool/main/d/dbus/libdbus-1-3_1.14.10-1~deb12u1_amd64.deb",
+      "SHA256": "18ee0ce5fab9f7b671e87da1e9fa18660e36e04a3402f24bdb8635e0ba1d35f6",
+      "Size": "201240"
+    },
+    "libdbus-glib-1-2": {
+      "Depends": "libc6 (>= 2.14), libdbus-1-3 (>= 1.9.14), libglib2.0-0 (>= 2.31.8)",
+      "Filename": "pool/main/d/dbus-glib/libdbus-glib-1-2_0.112-3_amd64.deb",
+      "SHA256": "1cddce2ec5231fcfc12eb9daaa5a99bcdbe69373bff5362d9e38e54153d552fd",
+      "Size": "58816"
+    },
+    "libdc1394-25": {
+      "Depends": "libc6 (>= 2.29), libraw1394-11 (>= 2.1.2), libusb-1.0-0 (>= 2:1.0.9)",
+      "Filename": "pool/main/libd/libdc1394/libdc1394-25_2.2.6-4_amd64.deb",
+      "SHA256": "5476bc64555a11b4fd60a97c1e5cf0516f94ae3de4570ecad2da2379794378c2",
+      "Size": "109364"
+    },
+    "libdca0": {
+      "Depends": "libc6 (>= 2.4)",
+      "Filename": "pool/main/libd/libdca/libdca0_0.0.7-2_amd64.deb",
+      "SHA256": "3d3258fc5e8d94c4dbf078b0e4fc4194cf9c7cb069a3a4bb237e894cd6c0afd8",
+      "Size": "89836"
+    },
+    "libdconf1": {
+      "Depends": "libc6 (>= 2.14), libglib2.0-0 (>= 2.55.2)",
+      "Filename": "pool/main/d/dconf/libdconf1_0.40.0-4_amd64.deb",
+      "SHA256": "d438bb2e3b5afaee2a90bb3fb541dcd2e47eefbc43994b5d0461c18648741e36",
+      "Size": "40908"
+    },
+    "libde265-0": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 3.0), libstdc++6 (>= 11)",
+      "Filename": "pool/main/libd/libde265/libde265-0_1.0.11-1+deb12u2_amd64.deb",
+      "SHA256": "cef2a550eb3aa0f7d01799a3ab5d5c10b48d0184c41d23ebdefd2e43f0800f42",
+      "Size": "185140"
+    },
+    "libdecor-0-0": {
+      "Depends": "libc6 (>= 2.34), libwayland-client0 (>= 1.20.0)",
+      "Filename": "pool/main/libd/libdecor-0/libdecor-0-0_0.1.1-2_amd64.deb",
+      "SHA256": "e58d66cbd2e27703c80f4e89c25fe7619db0ca0175d1077850b838023e115904",
+      "Size": "14564"
+    },
+    "libdeflate0": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libd/libdeflate/libdeflate0_1.14-1_amd64.deb",
+      "SHA256": "3d4b39f94317b64a860db8a7a8b581b555124cd461fe07ec0d347edbdb9f6683",
+      "Size": "61416"
+    },
+    "libdouble-conversion3": {
+      "Depends": "libc6 (>= 2.4), libgcc-s1 (>= 3.0), libstdc++6 (>= 4.1.1)",
+      "Filename": "pool/main/d/double-conversion/libdouble-conversion3_3.2.1-1_amd64.deb",
+      "SHA256": "802b880ed900e4a8d54bab77b7551a7f3408b04891c3e5650fdc2368cc1fbc0a",
+      "Size": "41460"
+    },
+    "libdrm-amdgpu1": {
+      "Depends": "libc6 (>= 2.34), libdrm2 (>= 2.4.108)",
+      "Filename": "pool/main/libd/libdrm/libdrm-amdgpu1_2.4.114-1+b1_amd64.deb",
+      "SHA256": "b75a71e96f1faac0f131ac657e09efcbe8968eef62cc34b8abfcff2ff9f0cccd",
+      "Size": "20864"
+    },
+    "libdrm-common": {
+      "Filename": "pool/main/libd/libdrm/libdrm-common_2.4.114-1_all.deb",
+      "SHA256": "32f9664138b38b224383c6986457d5ad2ec8efd559b1a0ce7749405f7a451aad",
+      "Size": "7112"
+    },
+    "libdrm-intel1": {
+      "Depends": "libc6 (>= 2.34), libdrm2 (>= 2.4.108), libpciaccess0",
+      "Filename": "pool/main/libd/libdrm/libdrm-intel1_2.4.114-1+b1_amd64.deb",
+      "SHA256": "b0e39318d14c07f4d85668b6da7f66a1341addf87a47d785c34d5a8b393f544c",
+      "Size": "64032"
+    },
+    "libdrm-nouveau2": {
+      "Depends": "libc6 (>= 2.14), libdrm2 (>= 2.4.108)",
+      "Filename": "pool/main/libd/libdrm/libdrm-nouveau2_2.4.114-1+b1_amd64.deb",
+      "SHA256": "ba59bb9ec6e1baf59fc4d4eb095a524e40d045af2413dad9d28df517005388b6",
+      "Size": "19064"
+    },
+    "libdrm-radeon1": {
+      "Depends": "libc6 (>= 2.4), libdrm2 (>= 2.4.108)",
+      "Filename": "pool/main/libd/libdrm/libdrm-radeon1_2.4.114-1+b1_amd64.deb",
+      "SHA256": "2da3a9233187f995ad5a3e6db3d37252ea7209f0ca9605484d03478ebcc15feb",
+      "Size": "21848"
+    },
+    "libdrm2": {
+      "Depends": "libdrm-common (>= 2.4.114-1), libc6 (>= 2.33)",
+      "Filename": "pool/main/libd/libdrm/libdrm2_2.4.114-1+b1_amd64.deb",
+      "SHA256": "be18fb670797ba32da9628cf3e8acd83160d8db8c8dd842501dd8e401c3b5371",
+      "Size": "37472"
+    },
+    "libdvbpsi10": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libd/libdvbpsi/libdvbpsi10_1.3.3-1_amd64.deb",
+      "SHA256": "1dc81bf24591812d55343c477ff91da4f9eb59f94b5ca4ff7d8d09cafd488b9c",
+      "Size": "55060"
+    },
+    "libdvdnav4": {
+      "Depends": "libc6 (>= 2.4), libdvdread8 (>= 6.1.0)",
+      "Filename": "pool/main/libd/libdvdnav/libdvdnav4_6.1.1-1_amd64.deb",
+      "SHA256": "d5fe4349b7701f4ce45aacfe77e8d3f2a097d8f6e99bd991d7603a1dce79c24b",
+      "Size": "47520"
+    },
+    "libdvdread8": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/libd/libdvdread/libdvdread8_6.1.3-1_amd64.deb",
+      "SHA256": "7d06effc2a930cc8d737adcb56486cc8315ac216f917f5550360bcb2396aa738",
+      "Size": "91912"
+    },
+    "libebml5": {
+      "Depends": "libc6 (>= 2.14), libgcc-s1 (>= 3.0), libstdc++6 (>= 9)",
+      "Filename": "pool/main/libe/libebml/libebml5_1.4.4-1+deb12u1_amd64.deb",
+      "SHA256": "3124397c803bc6e1127e19a871e13a7f490f4515da72ac744b2a3106d66fd8cd",
+      "Size": "47140"
+    },
+    "libedit2": {
+      "Depends": "libbsd0 (>= 0.1.3), libc6 (>= 2.33), libtinfo6 (>= 6)",
+      "Filename": "pool/main/libe/libedit/libedit2_3.1-20221030-2_amd64.deb",
+      "SHA256": "1cf14abf2716d3279db12d0657a5737cf70074a1e71d3bdf73206625e3c89ce6",
+      "Size": "92992"
+    },
+    "libegl-mesa0": {
+      "Depends": "libc6 (>= 2.34), libdrm2 (>= 2.4.109), libexpat1 (>= 2.0.1), libgbm1 (= 22.3.6-1+deb12u2), libgcc-s1 (>= 3.4), libglapi-mesa (= 22.3.6-1+deb12u2), libwayland-client0 (>= 1.20.0), libwayland-server0 (>= 1.15.0), libx11-xcb1 (>= 2:1.8.4), libxcb-dri2-0 (>= 1.8), libxcb-dri3-0 (>= 1.13), libxcb-present0, libxcb-randr0 (>= 1.3), libxcb-sync1, libxcb-xfixes0, libxcb1 (>= 1.9.2), libxshmfence1",
+      "Filename": "pool/main/m/mesa/libegl-mesa0_22.3.6-1+deb12u2_amd64.deb",
+      "SHA256": "731a406af777d0606dc932da21c2214f189069caa437b8bb4063c328bab840ca",
+      "Size": "114116"
+    },
+    "libegl1": {
+      "Depends": "libc6 (>= 2.34), libglvnd0 (= 1.6.0-1), libegl-mesa0",
+      "Filename": "pool/main/libg/libglvnd/libegl1_1.6.0-1_amd64.deb",
+      "SHA256": "fe4d8b39f6e6fe1a32ab1efd85893553eaa9cf3866aa668ccf355f585b37d523",
+      "Size": "33652"
+    },
+    "libelf1": {
+      "Depends": "libc6 (>= 2.34), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/e/elfutils/libelf1_0.188-2.1_amd64.deb",
+      "SHA256": "619add379c606b3ac6c1a175853b918e6939598a83d8ebadf3bdfd50d10b3c8c",
+      "Size": "173796"
+    },
+    "libepoxy0": {
+      "Depends": "libc6 (>= 2.7)",
+      "Filename": "pool/main/libe/libepoxy/libepoxy0_1.5.10-1_amd64.deb",
+      "SHA256": "050cbedc9c2a5cce976151c720a3817f2103a01e6ac255bdd6f2c6a7509b04c3",
+      "Size": "189092"
+    },
+    "libevdev2": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/libe/libevdev/libevdev2_1.13.0+dfsg-1_amd64.deb",
+      "SHA256": "418b3a0eccd3efbab2be4f3e8e97e3a2523af420241ac5ce0ba8519c8c2424c2",
+      "Size": "33968"
+    },
+    "libevent-2.1-7": {
+      "Depends": "libc6 (>= 2.36)",
+      "Filename": "pool/main/libe/libevent/libevent-2.1-7_2.1.12-stable-8_amd64.deb",
+      "SHA256": "ca8858a7095ade7776c9f73437812423a45ccd90de2079e8c34830d291df290f",
+      "Size": "180376"
+    },
+    "libexiv2-27": {
+      "Depends": "libc6 (>= 2.34), libexpat1 (>= 2.0.1), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 12), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/e/exiv2/libexiv2-27_0.27.6-1_amd64.deb",
+      "SHA256": "cfceb0d3b62876eda996e1082726f1d0441f55174ad89b802669edb381683164",
+      "Size": "1538700"
+    },
+    "libexpat1": {
+      "Depends": "libc6 (>= 2.36)",
+      "Filename": "pool/main/e/expat/libexpat1_2.5.0-1+deb12u2_amd64.deb",
+      "SHA256": "2255e62fc22a86d2c544b8a3f516da9aee19383ad5742722ab4ce7f66a30dbc8",
+      "Size": "99888"
+    },
+    "libfaad2": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/f/faad2/libfaad2_2.10.1-1_amd64.deb",
+      "SHA256": "5d77bfaecf0f7f67ada009ee8456f6a7a76b977b59e4c72479118d8a73df19e1",
+      "Size": "160340"
+    },
+    "libffi8": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libf/libffi/libffi8_3.4.4-1_amd64.deb",
+      "SHA256": "6d9f6c25c30efccce6d4bceaa48ea86c329a3432abb360a141f76ac223a4c34a",
+      "Size": "22856"
+    },
+    "libfile-find-rule-perl": {
+      "Depends": "perl:any, libnumber-compare-perl, libtext-glob-perl",
+      "Filename": "pool/main/libf/libfile-find-rule-perl/libfile-find-rule-perl_0.34-4~deb12u1_all.deb",
+      "SHA256": "d941143c65e47eff192195ed1b8367d3d74e5a0de668fc5ae9d787383ec48c23",
+      "Size": "26736"
+    },
+    "libflac12": {
+      "Depends": "libc6 (>= 2.33), libogg0 (>= 1.0rc3)",
+      "Filename": "pool/main/f/flac/libflac12_1.4.2+ds-2_amd64.deb",
+      "SHA256": "4d8431c274eef13ec9ee2c0bf988c34b4342367dec053b7f69a432525be5b1fe",
+      "Size": "198124"
+    },
+    "libfluidsynth3": {
+      "Depends": "libasound2 (>= 1.0.16), libc6 (>= 2.33), libdbus-1-3 (>= 1.9.14), libgcc-s1 (>= 3.0), libglib2.0-0 (>= 2.31.8), libgomp1 (>= 4.9), libinstpatch-1.0-2 (>= 1.1.2), libjack-jackd2-0 (>= 1.9.10+20150825) | libjack-0.125, libpulse0 (>= 0.99.1), libreadline8 (>= 6.0), libsdl2-2.0-0 (>= 2.0.12), libsndfile1 (>= 1.0.20), libstdc++6 (>= 11), timgm6mb-soundfont (>= 1.3-3~) | sf3-soundfont-gm",
+      "Filename": "pool/main/f/fluidsynth/libfluidsynth3_2.3.1-2_amd64.deb",
+      "SHA256": "e6fd48a7b2d61c0f9ceb8964f1d4039def209ae9c24b4f27bcc4f6a6f33885ed",
+      "Size": "241444"
+    },
+    "libfontconfig1": {
+      "Depends": "libc6 (>= 2.33), libexpat1 (>= 2.0.1), libfreetype6 (>= 2.9.1), fontconfig-config (>= 2.14.1-4)",
+      "Filename": "pool/main/f/fontconfig/libfontconfig1_2.14.1-4_amd64.deb",
+      "SHA256": "16ee38d374e064f534116dc442b086ef26f9831f1c0af7e5fb4fe4512e700649",
+      "Size": "385664"
+    },
+    "libfontenc1": {
+      "Depends": "libc6 (>= 2.14), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/libf/libfontenc/libfontenc1_1.1.4-1_amd64.deb",
+      "SHA256": "1d0aa6ea16a34a8de1ea170360c4cb699f3239aeddb292df2d2c4eb6e835de4b",
+      "Size": "24328"
+    },
+    "libfreetype6": {
+      "Depends": "libbrotli1 (>= 0.6.0), libc6 (>= 2.33), libpng16-16 (>= 1.6.2-1), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/f/freetype/libfreetype6_2.12.1+dfsg-5+deb12u4_amd64.deb",
+      "SHA256": "8043e479f73f29992d652e3f9dfe8b17f9780c7ea6330afe379ec5f9f188ac44",
+      "Size": "397736"
+    },
+    "libfribidi0": {
+      "Depends": "libc6 (>= 2.3.4)",
+      "Filename": "pool/main/f/fribidi/libfribidi0_1.0.8-2.1_amd64.deb",
+      "SHA256": "87fce56627aab7b2968501d370aa3ed6d1c792119efa765e71a690bdfe570e62",
+      "Size": "64952"
+    },
+    "libgav1-1": {
+      "Depends": "libabsl20220623 (>= 0~20220623.0-1), libc6 (>= 2.34), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 12)",
+      "Filename": "pool/main/libg/libgav1/libgav1-1_0.18.0-1+b1_amd64.deb",
+      "SHA256": "4cf64c4e1168f3c7e858bb4a71f2c5bea9a36dd448cdcc2154a551ac146e293b",
+      "Size": "331664"
+    },
+    "libgbm1": {
+      "Depends": "libc6 (>= 2.34), libdrm2 (>= 2.4.75), libexpat1 (>= 2.0.1), libwayland-server0 (>= 1.15.0)",
+      "Filename": "pool/main/m/mesa/libgbm1_22.3.6-1+deb12u2_amd64.deb",
+      "SHA256": "4323840f2b7b3e108990848529125d99c0956ae5a854c1e0568ed08c8faeaa2e",
+      "Size": "38132"
+    },
+    "libgcc-s1": {
+      "Depends": "gcc-12-base (= 12.2.0-14+deb12u1), libc6 (>= 2.35)",
+      "Filename": "pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_amd64.deb",
+      "SHA256": "3016e62cb4b7cd8038822870601f5ed131befe942774d0f745622cc77d8a88f7",
+      "Size": "49856"
+    },
+    "libgconf-2-4": {
+      "Depends": "libc6 (>= 2.4), libdbus-1-3 (>= 1.9.14), libdbus-glib-1-2 (>= 0.78), libglib2.0-0 (>= 2.35.9), gconf2-common (= 3.2.6-8)",
+      "Filename": "pool/main/g/gconf/libgconf-2-4_3.2.6-8_amd64.deb",
+      "SHA256": "0fad57869b4074899625e2747afefbf32318224ede8e17c59d0ed2a703d0f095",
+      "Size": "412940"
+    },
+    "libgcrypt20": {
+      "Depends": "libc6 (>= 2.34), libgpg-error0 (>= 1.27)",
+      "Filename": "pool/main/libg/libgcrypt20/libgcrypt20_1.10.1-3+deb12u1_amd64.deb",
+      "SHA256": "e7a56552139c693904a6f9712234c05fe918353273a7cbdb5e62f423ad71bb97",
+      "Size": "696204"
+    },
+    "libgd3": {
+      "Depends": "libavif15 (>= 0.11.1), libc6 (>= 2.29), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.2.1), libheif1 (>= 1.3.2), libjpeg62-turbo (>= 1.3.1), libpng16-16 (>= 1.6.2-1), libtiff6 (>= 4.0.3), libwebp7 (>= 1.2.4), libxpm4",
+      "Filename": "pool/main/libg/libgd2/libgd3_2.3.3-9_amd64.deb",
+      "SHA256": "d3564267cef9f0162ad21b73d34b6a4302ee3a84426188168d74be737b079647",
+      "Size": "123628"
+    },
+    "libgdbm-compat4": {
+      "Depends": "libc6 (>= 2.33), libgdbm6 (>= 1.16)",
+      "Filename": "pool/main/g/gdbm/libgdbm-compat4_1.23-3_amd64.deb",
+      "SHA256": "4af36a590b68d415a78d9238b932b6a4579f515ec8a8016597498acff5b515a4",
+      "Size": "48156"
+    },
+    "libgdbm6": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/g/gdbm/libgdbm6_1.23-3_amd64.deb",
+      "SHA256": "95fe4a1336532450e67bd067892f46eaa484139919ea8d067a9ffcbf5a4bf883",
+      "Size": "72248"
+    },
+    "libgdk-pixbuf-2.0-0": {
+      "Depends": "libgdk-pixbuf2.0-common (>= 2.42.10+dfsg-1+deb12u4), shared-mime-info, libc6 (>= 2.34), libglib2.0-0 (>= 2.59.0), libjpeg62-turbo (>= 1.3.1), libpng16-16 (>= 1.6.2-1), libtiff6 (>= 4.0.3)",
+      "Filename": "pool/main/g/gdk-pixbuf/libgdk-pixbuf-2.0-0_2.42.10+dfsg-1+deb12u4_amd64.deb",
+      "SHA256": "19673127f2530deb7cf637c688a4e16384e6887627296e16b8169038928cadc3",
+      "Size": "138972"
+    },
+    "libgdk-pixbuf-xlib-2.0-0": {
+      "Depends": "shared-mime-info, libc6 (>= 2.14), libgdk-pixbuf-2.0-0 (>= 2.40.0), libglib2.0-0 (>= 2.48.0), libx11-6",
+      "Filename": "pool/main/g/gdk-pixbuf-xlib/libgdk-pixbuf-xlib-2.0-0_2.40.2-2_amd64.deb",
+      "SHA256": "c11e9c92534e1e8036ad33a7ee1962b120834a02c41594cdf90ce01855ba84a4",
+      "Size": "47924"
+    },
+    "libgdk-pixbuf2.0-common": {
+      "Filename": "pool/main/g/gdk-pixbuf/libgdk-pixbuf2.0-common_2.42.10+dfsg-1+deb12u4_all.deb",
+      "SHA256": "0f3df073ca7eed5564ea3faceff819d94932d924c56474f1e42799a8017a2d30",
+      "Size": "306756"
+    },
+    "libgee-0.8-2": {
+      "Depends": "libc6 (>= 2.14), libglib2.0-0 (>= 2.43.92)",
+      "Filename": "pool/main/libg/libgee-0.8/libgee-0.8-2_0.20.6-1_amd64.deb",
+      "SHA256": "1fcdfc949d07beb8951e3a2ba495876665a99494f025278e77eaba9fd9efa8d2",
+      "Size": "236132"
+    },
+    "libgegl-0.4-0": {
+      "Depends": "libavcodec59 (>= 7:5.0), libavformat59 (>= 7:5.0), libavutil57 (>= 7:5.0), libbabl-0.1-0 (>= 1:0.1.98), libc6 (>= 2.35), libcairo2 (>= 1.2.4), libgcc-s1 (>= 3.0), libgdk-pixbuf-2.0-0 (>= 2.31.1), libglib2.0-0 (>= 2.61.2), libgomp1 (>= 4.9), libjpeg62-turbo (>= 1.3.1), libjson-glib-1.0-0 (>= 1.5.2), liblcms2-2 (>= 2.2+git20110628), libopenexr-3-1-30 (>= 3.1.5), libpango-1.0-0 (>= 1.37.5), libpangocairo-1.0-0 (>= 1.14.0), libpng16-16 (>= 1.6.2-1), libpoppler-glib8 (>= 0.71.0), libraw20 (>= 0.16.0), librsvg2-2 (>= 2.40.6), libstdc++6 (>= 5.2), libswscale6 (>= 7:5.0), libtiff6 (>= 4.0.3), libumfpack5 (>= 1:4.5.2), libwebp7 (>= 1.2.4), libgegl-common (>= 1:0.4.42-2+deb12u2)",
+      "Filename": "pool/main/g/gegl/libgegl-0.4-0_0.4.42-2+deb12u2_amd64.deb",
+      "SHA256": "e704db56d1989a8bd65434b6422e0e1524c49ba84b28ac32bd8ffe932e01e514",
+      "Size": "2190316"
+    },
+    "libgegl-common": {
+      "Filename": "pool/main/g/gegl/libgegl-common_0.4.42-2+deb12u2_all.deb",
+      "SHA256": "011c361e1218f9f11641370aa258f201c9133d301daf97efdc20a8cedf5b48ea",
+      "Size": "743700"
+    },
+    "libgexiv2-2": {
+      "Depends": "libc6 (>= 2.29), libexiv2-27 (>= 0.27.5), libgcc-s1 (>= 3.0), libglib2.0-0 (>= 2.37.3), libstdc++6 (>= 11)",
+      "Filename": "pool/main/g/gexiv2/libgexiv2-2_0.14.0-1+b1_amd64.deb",
+      "SHA256": "4a910e574894a0cae745117f003eee65f037c8810bc7b988978896326d0b7793",
+      "Size": "76864"
+    },
+    "libgfortran5": {
+      "Depends": "gcc-12-base (= 12.2.0-14+deb12u1), libc6 (>= 2.34), libgcc-s1 (>= 4.3), libquadmath0 (>= 4.6)",
+      "Filename": "pool/main/g/gcc-12/libgfortran5_12.2.0-14+deb12u1_amd64.deb",
+      "SHA256": "63d38775d20c425c1f00914b52167ae0e3b4639facdb0aa734877279fb716fbb",
+      "Size": "792696"
+    },
+    "libgimp2.0": {
+      "Depends": "libbabl-0.1-0 (>= 1:0.1.78), libc6 (>= 2.33), libcairo2 (>= 1.12.2), libgdk-pixbuf-2.0-0 (>= 2.30.8), libgegl-0.4-0 (>= 1:0.4.38), libgexiv2-2 (>= 0.12.2), libglib2.0-0 (>= 2.56.2), libgtk2.0-0 (>= 2.24.10), liblcms2-2 (>= 2.9), libpango-1.0-0 (>= 1.29.4), libpangocairo-1.0-0 (>= 1.29.4)",
+      "Filename": "pool/main/g/gimp/libgimp2.0_2.10.34-1+deb12u10_amd64.deb",
+      "SHA256": "aee4dbb6f8d911f87377ea54d64f76f16f868642e7f3d4ad3f5b1a038ddc838e",
+      "Size": "817936"
+    },
+    "libgl1": {
+      "Depends": "libc6 (>= 2.34), libglvnd0 (= 1.6.0-1), libglx0 (= 1.6.0-1)",
+      "Filename": "pool/main/libg/libglvnd/libgl1_1.6.0-1_amd64.deb",
+      "SHA256": "6f89b1702c48e9a2437bb3c1ffac8e1ab2d828fc28b3d14b2eecd4cc19b2c790",
+      "Size": "88448"
+    },
+    "libgl1-mesa-dri": {
+      "Depends": "libc6 (>= 2.34), libdrm-amdgpu1 (>= 2.4.110), libdrm-intel1 (>= 2.4.38), libdrm-nouveau2 (>= 2.4.66), libdrm-radeon1 (>= 2.4.31), libdrm2 (>= 2.4.75), libelf1 (>= 0.142), libexpat1 (>= 2.0.1), libgcc-s1 (>= 3.4), libglapi-mesa (= 22.3.6-1+deb12u2), libllvm15, libsensors5 (>= 1:3.5.0), libstdc++6 (>= 11), libxcb-dri3-0 (>= 1.13), libzstd1 (>= 1.5.2), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/m/mesa/libgl1-mesa-dri_22.3.6-1+deb12u2_amd64.deb",
+      "SHA256": "350e4263aaacd521f6f757951262b57c003930edaf0419508f2c5675317577fe",
+      "Size": "7239704"
+    },
+    "libglapi-mesa": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/m/mesa/libglapi-mesa_22.3.6-1+deb12u2_amd64.deb",
+      "SHA256": "2db5b13a6b7f4042f9a417ad7fa4338b6c47528dc64d7f89cfd5e53d07d76bc4",
+      "Size": "35900"
+    },
+    "libgles2": {
+      "Depends": "libc6 (>= 2.34), libglvnd0 (= 1.6.0-1)",
+      "Filename": "pool/main/libg/libglvnd/libgles2_1.6.0-1_amd64.deb",
+      "SHA256": "07b2f51b8aa3c8d6d928133cd46087bd8793d0d67c203f09fc289d45a2cf5f47",
+      "Size": "16828"
+    },
+    "libglib2.0-0": {
+      "Depends": "libc6 (>= 2.34), libffi8 (>= 3.4), libmount1 (>= 2.35.2-7~), libpcre2-8-0 (>= 10.22), libselinux1 (>= 3.1~), zlib1g (>= 1:1.2.2)",
+      "Filename": "pool/main/g/glib2.0/libglib2.0-0_2.74.6-2+deb12u9_amd64.deb",
+      "SHA256": "7ff85197685d89e150e342b29a59aab1beee400050ba7da73de81cd999ffee5a",
+      "Size": "1403216"
+    },
+    "libglu1-mesa": {
+      "Depends": "libc6 (>= 2.14), libgcc-s1 (>= 3.0), libopengl0, libstdc++6 (>= 5)",
+      "Filename": "pool/main/libg/libglu/libglu1-mesa_9.0.2-1.1_amd64.deb",
+      "SHA256": "8f81a5fd51c1c35719757f05968b205b0c93ecc80c091781d8bfb5326eb95142",
+      "Size": "178084"
+    },
+    "libglvnd0": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libg/libglvnd/libglvnd0_1.6.0-1_amd64.deb",
+      "SHA256": "b6da5b153dd62d8b5e5fbe25242db1fc05c068707c365db49abda8c2427c75f8",
+      "Size": "51820"
+    },
+    "libglx-mesa0": {
+      "Depends": "libc6 (>= 2.34), libdrm2 (>= 2.4.75), libexpat1 (>= 2.0.1), libglapi-mesa (= 22.3.6-1+deb12u2), libx11-6 (>= 2:1.4.99.1), libx11-xcb1 (>= 2:1.8.4), libxcb-dri2-0 (>= 1.8), libxcb-dri3-0 (>= 1.13), libxcb-glx0 (>= 1.8), libxcb-present0, libxcb-randr0, libxcb-shm0, libxcb-sync1, libxcb-xfixes0, libxcb1 (>= 1.9.2), libxext6, libxfixes3, libxshmfence1, libxxf86vm1, libgl1-mesa-dri",
+      "Filename": "pool/main/m/mesa/libglx-mesa0_22.3.6-1+deb12u2_amd64.deb",
+      "SHA256": "88e7ffa61f1a0a86c30736ad7657ab4774c9b711bbaff76cef0bd32ffb85ec90",
+      "Size": "147676"
+    },
+    "libglx0": {
+      "Depends": "libc6 (>= 2.34), libglvnd0 (= 1.6.0-1), libx11-6 (>= 2:1.4.99.1), libglx-mesa0",
+      "Filename": "pool/main/libg/libglvnd/libglx0_1.6.0-1_amd64.deb",
+      "SHA256": "95f568df73dedf43ae66834a75502112e0d4f3ad7124f3dbfa790b739383b896",
+      "Size": "34384"
+    },
+    "libgme0": {
+      "Depends": "libc6 (>= 2.29), libgcc-s1 (>= 3.0), libstdc++6 (>= 11), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/g/game-music-emu/libgme0_0.6.3-6_amd64.deb",
+      "SHA256": "3c6fc5488f702cc728ff25420cabd33688861de435e8a188aee6b75d8ed423bd",
+      "Size": "129956"
+    },
+    "libgmp10": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/g/gmp/libgmp10_6.2.1+dfsg1-1.1_amd64.deb",
+      "SHA256": "187aedef2ed763f425c1e523753b9719677633c7eede660401739e9c893482bd",
+      "Size": "562588"
+    },
+    "libgnome-games-support-1-3": {
+      "Depends": "libgnome-games-support-common, libc6 (>= 2.4), libgee-0.8-2 (>= 0.8.3), libglib2.0-0 (>= 2.43.92), libgtk-3-0 (>= 3.19.12)",
+      "Filename": "pool/main/libg/libgnome-games-support/libgnome-games-support-1-3_1.8.2-1+b1_amd64.deb",
+      "SHA256": "0d889062e487ba60961f66172bf137ee86327fa6c9c7c336e385fec88aaed4db",
+      "Size": "30188"
+    },
+    "libgnome-games-support-common": {
+      "Filename": "pool/main/libg/libgnome-games-support/libgnome-games-support-common_1.8.2-1_all.deb",
+      "SHA256": "ac455d1b931558e9d0ac9a5637672cd5c8258b68bce79693b5193005ca1ed1e8",
+      "Size": "19656"
+    },
+    "libgnutls30": {
+      "Depends": "libc6 (>= 2.34), libgmp10 (>= 2:6.2.1+dfsg1), libhogweed6 (>= 3.6), libidn2-0 (>= 2.0.0), libnettle8 (>= 3.7~), libp11-kit0 (>= 0.23.18.1), libtasn1-6 (>= 4.14), libunistring2 (>= 0.9.7)",
+      "Filename": "pool/main/g/gnutls28/libgnutls30_3.7.9-2+deb12u7_amd64.deb",
+      "SHA256": "30abec8c824feb1d2d7e9000a34083cccd19d139625e1b21547e3ac53b922f8e",
+      "Size": "1409084"
+    },
+    "libgomp1": {
+      "Depends": "gcc-12-base (= 12.2.0-14+deb12u1), libc6 (>= 2.34)",
+      "Filename": "pool/main/g/gcc-12/libgomp1_12.2.0-14+deb12u1_amd64.deb",
+      "SHA256": "48fec46bda7f5b1638b9e959889bfbc20491247d402d120bb152687eb48143d7",
+      "Size": "115772"
+    },
+    "libgpg-error0": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libg/libgpg-error/libgpg-error0_1.46-1_amd64.deb",
+      "SHA256": "89944ee11d7370ce6ef46fc52f094c4a6512eff8943ec4c6ebefeae6360ceada",
+      "Size": "76888"
+    },
+    "libgpm2": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/g/gpm/libgpm2_1.20.7-10+b1_amd64.deb",
+      "SHA256": "2ac1236547360284e9e154ad11a14564db65175bd4da393ec652ac1b2dc43571",
+      "Size": "14216"
+    },
+    "libgraphite2-3": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/g/graphite2/libgraphite2-3_1.3.14-1+deb12u1_amd64.deb",
+      "SHA256": "c19a7f6ba9298db7eef041ae27b08985f2c02009e418063f8bccdb5bc5e858dc",
+      "Size": "74564"
+    },
+    "libgs-common": {
+      "Filename": "pool/main/g/ghostscript/libgs-common_10.0.0~dfsg-11+deb12u8_all.deb",
+      "SHA256": "83153b66f36858644a9583342967e83e6c35555cafd4e38b94e8e13551392271",
+      "Size": "149328"
+    },
+    "libgs10": {
+      "Depends": "libgs10-common (= 10.0.0~dfsg-11+deb12u8), poppler-data, libc6 (>= 2.34), libcups2 (>= 2.3~b6), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.10.1), libidn12 (>= 1.13), libijs-0.35 (>= 0.35), libjbig2dec0 (>= 0.16+20190905), libjpeg62-turbo (>= 1.3.1), liblcms2-2 (>= 2.6), libopenjp2-7 (>= 2.0.0), libpaper1, libpng16-16 (>= 1.6.2-1), libtiff6 (>= 4.0.3), libx11-6, libxt6, zlib1g (>= 1:1.2.0)",
+      "Filename": "pool/main/g/ghostscript/libgs10_10.0.0~dfsg-11+deb12u8_amd64.deb",
+      "SHA256": "13e8badaeb678cffd7c6a203e4a4ab6d275cb78b2c2a582021b722386d09069b",
+      "Size": "2466676"
+    },
+    "libgs10-common": {
+      "Depends": "fonts-urw-base35 (>= 20200910), libgs-common",
+      "Filename": "pool/main/g/ghostscript/libgs10-common_10.0.0~dfsg-11+deb12u8_all.deb",
+      "SHA256": "9117502e04a1e028f7cedc238e8cb2a7e1787a3436faa9a77054ee9e30b9b100",
+      "Size": "586708"
+    },
+    "libgsm1": {
+      "Depends": "libc6 (>= 2.4)",
+      "Filename": "pool/main/libg/libgsm/libgsm1_1.0.22-1_amd64.deb",
+      "SHA256": "1116dc3dbd0f5e7f6becebd5d5a9a9cbd40fc268f7a3e3f6863dd4a26627627a",
+      "Size": "30940"
+    },
+    "libgssapi-krb5-2": {
+      "Depends": "libc6 (>= 2.33), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkrb5-3 (= 1.20.1-2+deb12u5), libkrb5support0 (>= 1.15~beta1)",
+      "Filename": "pool/main/k/krb5/libgssapi-krb5-2_1.20.1-2+deb12u5_amd64.deb",
+      "SHA256": "d8b87aea91b956b416c01a28c44ff6228315ae3b73de40acddac3dc5043607d2",
+      "Size": "135168"
+    },
+    "libgtk-3-0": {
+      "Depends": "adwaita-icon-theme, hicolor-icon-theme, shared-mime-info, libatk-bridge2.0-0 (>= 2.15.1), libatk1.0-0 (>= 2.35.1), libc6 (>= 2.34), libcairo-gobject2 (>= 1.14.0), libcairo2 (>= 1.14.0), libcolord2 (>= 0.1.10), libcups2 (>= 1.7.0), libepoxy0 (>= 1.4.3), libfontconfig1 (>= 2.12.6), libfribidi0 (>= 0.19.7), libgdk-pixbuf-2.0-0 (>= 2.40.0), libglib2.0-0 (>= 2.59.0), libharfbuzz0b (>= 2.2.0), libpango-1.0-0 (>= 1.45.5), libpangocairo-1.0-0 (>= 1.44.0), libpangoft2-1.0-0 (>= 1.44.0), libwayland-client0 (>= 1.20.0), libwayland-cursor0 (>= 1.14.91), libwayland-egl1 (>= 1.15.0), libx11-6 (>= 2:1.4.99.1), libxcomposite1 (>= 1:0.4.5), libxcursor1 (>> 1.1.2), libxdamage1 (>= 1:1.1), libxext6, libxfixes3, libxi6 (>= 2:1.2.99.4), libxinerama1 (>= 2:1.1.4), libxkbcommon0 (>= 0.5.0), libxrandr2 (>= 2:1.5.0), libgtk-3-common (>= 3.24.38-2~deb12u3)",
+      "Filename": "pool/main/g/gtk+3.0/libgtk-3-0_3.24.38-2~deb12u3_amd64.deb",
+      "SHA256": "0ff7375c98b5a8d6aafc6096b21d9f7bae4ecb581d31fce5d37be18f55b489a2",
+      "Size": "2846524"
+    },
+    "libgtk-3-common": {
+      "Depends": "dconf-gsettings-backend | gsettings-backend",
+      "Filename": "pool/main/g/gtk+3.0/libgtk-3-common_3.24.38-2~deb12u3_all.deb",
+      "SHA256": "f2642d127d85440acbfc2ed404d3932d8b2fbe8a576ead7f93f35ac1fa999c92",
+      "Size": "3895056"
+    },
+    "libgtk2.0-0": {
+      "Depends": "libgtk2.0-common, libatk1.0-0 (>= 1.32.0), libc6 (>= 2.34), libcairo2 (>= 1.6.4-6.1), libcups2 (>= 1.6.0), libfontconfig1 (>= 2.12.6), libgdk-pixbuf-2.0-0 (>= 2.22.1), libglib2.0-0 (>= 2.41.1), libpango-1.0-0 (>= 1.28.3), libpangocairo-1.0-0 (>= 1.28.3), libpangoft2-1.0-0 (>= 1.28.3), libx11-6 (>= 2:1.4.99.1), libxcomposite1 (>= 1:0.4.5), libxcursor1 (>> 1.1.2), libxdamage1 (>= 1:1.1), libxext6, libxfixes3, libxi6, libxinerama1 (>= 2:1.1.4), libxrandr2 (>= 2:1.5.0), libxrender1, adwaita-icon-theme | gnome-icon-theme, hicolor-icon-theme, shared-mime-info",
+      "Filename": "pool/main/g/gtk+2.0/libgtk2.0-0_2.24.33-2+deb12u1_amd64.deb",
+      "SHA256": "d1e9a26a5961748f220c5989c89516fead2a5054b80914f94c71c3fee6fdebe3",
+      "Size": "1810632"
+    },
+    "libgtk2.0-common": {
+      "Filename": "pool/main/g/gtk+2.0/libgtk2.0-common_2.24.33-2+deb12u1_all.deb",
+      "SHA256": "f55a9800d3721b1de246e4bfaf94a63ca50efdfa49eb5fa2362ed4fa79258299",
+      "Size": "2659900"
+    },
+    "libgts-0.7-5": {
+      "Depends": "libc6 (>= 2.29), libglib2.0-0 (>= 2.16.0)",
+      "Filename": "pool/main/g/gts/libgts-0.7-5_0.7.6+darcs121130-5+b1_amd64.deb",
+      "SHA256": "8ceb42f8fc640984ff4c21b72045c7ee545daf1688e45f80476c0d3ca8cf0a92",
+      "Size": "160224"
+    },
+    "libgudev-1.0-0": {
+      "Depends": "libc6 (>= 2.4), libglib2.0-0 (>= 2.38.0), libudev1 (>= 199)",
+      "Filename": "pool/main/libg/libgudev/libgudev-1.0-0_237-2_amd64.deb",
+      "SHA256": "9fc37e3420d2704119bd1989d2f93d84321f1f678a3634e86bc857becd55983a",
+      "Size": "15064"
+    },
+    "libgvc6": {
+      "Depends": "libc6 (>= 2.35), libcairo2 (>= 1.15.8), libcdt5, libcgraph6, libexpat1 (>= 2.0.1), libgcc-s1 (>= 3.0), libgd3 (>= 2.1.0~alpha~), libglib2.0-0 (>= 2.16.0), libgts-0.7-5 (>= 0.7.6), libltdl7 (>= 2.4.7), libpango-1.0-0 (>= 1.22.0), libpangocairo-1.0-0 (>= 1.14.0), libpangoft2-1.0-0 (>= 1.14.0), libpathplan4, libstdc++6 (>= 5.2), libwebp7 (>= 1.2.4), libx11-6, zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/g/graphviz/libgvc6_2.42.2-7+deb12u1_amd64.deb",
+      "SHA256": "fd10c9da5646dbc2e3216fc2b565fd482c199d08e1b1e78b63f921453f943c01",
+      "Size": "678788"
+    },
+    "libgvpr2": {
+      "Depends": "libc6 (>= 2.33), libcdt5, libcgraph6",
+      "Filename": "pool/main/g/graphviz/libgvpr2_2.42.2-7+deb12u1_amd64.deb",
+      "SHA256": "381ca5bcced8fc17b85b02895f3e580dae7f2d8893f1a3c178e2f571c3da659a",
+      "Size": "189020"
+    },
+    "libhandy-1-0": {
+      "Depends": "libatk1.0-0 (>= 1.12.4), libc6 (>= 2.29), libcairo2 (>= 1.14.0), libfribidi0 (>= 0.19.2), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0 (>= 2.59.0), libgtk-3-0 (>= 3.23.1), libpango-1.0-0 (>= 1.14.0)",
+      "Filename": "pool/main/libh/libhandy-1/libhandy-1-0_1.8.1-1_amd64.deb",
+      "SHA256": "821c7375af6b5319fc272a156706e0c457ff557e9169d867c197bb7e1a33ae35",
+      "Size": "321324"
+    },
+    "libharfbuzz-subset0": {
+      "Depends": "libc6 (>= 2.14), libharfbuzz0b (>= 5.1.0)",
+      "Filename": "pool/main/h/harfbuzz/libharfbuzz-subset0_6.0.0+dfsg-3_amd64.deb",
+      "SHA256": "020de1eeba5fb56052a6ca71b259f8cbe3f6fce5038f4caca751c7e4867ca33f",
+      "Size": "1931236"
+    },
+    "libharfbuzz0b": {
+      "Depends": "libc6 (>= 2.34), libfreetype6 (>= 2.11.0), libglib2.0-0 (>= 2.31.8), libgraphite2-3 (>= 1.2.2)",
+      "Filename": "pool/main/h/harfbuzz/libharfbuzz0b_6.0.0+dfsg-3_amd64.deb",
+      "SHA256": "bfce132b7ee67b9c2d2166075b1936a25c8cc6866b6a049f99b8e94baa916e71",
+      "Size": "1945396"
+    },
+    "libheif1": {
+      "Depends": "libaom3 (>= 3.2.0), libc6 (>= 2.34), libdav1d6 (>= 0.1.0), libde265-0 (>= 1.0.7), libgcc-s1 (>= 3.0), libstdc++6 (>= 11), libx265-199 (>= 3.5), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/libh/libheif/libheif1_1.15.1-1+deb12u1_amd64.deb",
+      "SHA256": "13a0a3a6e22ddf5eb891b7c7873ace79f13f2c96473576e5f7da2ae3228a2113",
+      "Size": "215348"
+    },
+    "libhogweed6": {
+      "Depends": "libc6 (>= 2.14), libgmp10 (>= 2:6.2.1+dfsg1), libnettle8",
+      "Filename": "pool/main/n/nettle/libhogweed6_3.8.1-2_amd64.deb",
+      "SHA256": "ed8185c28b2cb519744a5a462dcd720d3b332c9b88a1d0002eac06dc8550cb94",
+      "Size": "327524"
+    },
+    "libhunspell-1.7-0": {
+      "Depends": "libc6 (>= 2.14), libgcc-s1 (>= 3.0), libstdc++6 (>= 11)",
+      "Filename": "pool/main/h/hunspell/libhunspell-1.7-0_1.7.1-1_amd64.deb",
+      "SHA256": "3c858f6fb27a1c73920115dfb05e06d88093c3ee889d33800fd93d111228094b",
+      "Size": "192908"
+    },
+    "libhwy1": {
+      "Depends": "libc6 (>= 2.25), libgcc-s1 (>= 3.4), libstdc++6 (>= 5.2)",
+      "Filename": "pool/main/h/highway/libhwy1_1.0.3-3+deb12u1_amd64.deb",
+      "SHA256": "58db3098074f192d32784cf2d070f82d4e26b10d54bc723830a6b9a43be5013b",
+      "Size": "347628"
+    },
+    "libice6": {
+      "Depends": "libbsd0 (>= 0.2.0), libc6 (>= 2.14), x11-common",
+      "Filename": "pool/main/libi/libice/libice6_1.0.10-1_amd64.deb",
+      "SHA256": "452796e565c9d42386bd59990000ae9c37d85e142e00ee2b14df0787e2bbf970",
+      "Size": "58540"
+    },
+    "libicu72": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 3.0), libstdc++6 (>= 12)",
+      "Filename": "pool/main/i/icu/libicu72_72.1-3+deb12u1_amd64.deb",
+      "SHA256": "f7f6f99c6d7b025914df2447fc93e11d22c44c0c8bdd8b6f36691c9e7ddcef88",
+      "Size": "9376124"
+    },
+    "libidn12": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libi/libidn/libidn12_1.41-1_amd64.deb",
+      "SHA256": "42b89a25fadc6ba31cbb70d6e60fbda0adf1494025f8a434209fe9929e2d7df8",
+      "Size": "83832"
+    },
+    "libidn2-0": {
+      "Depends": "libc6 (>= 2.14), libunistring2 (>= 0.9.7)",
+      "Filename": "pool/main/libi/libidn2/libidn2-0_2.3.3-1+b1_amd64.deb",
+      "SHA256": "d50716d5824083d667427817d506b45d3f59dc77e1ca52de000f3f62d4918afa",
+      "Size": "123636"
+    },
+    "libijs-0.35": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/i/ijs/libijs-0.35_0.35-15_amd64.deb",
+      "SHA256": "00730820dbaee9945772231898f53a555204f7c34855b65dac7e6e6b5f37bb1f",
+      "Size": "16372"
+    },
+    "libimath-3-1-29": {
+      "Depends": "libc6 (>= 2.4), libstdc++6 (>= 4.2.1)",
+      "Filename": "pool/main/i/imath/libimath-3-1-29_3.1.6-1_amd64.deb",
+      "SHA256": "dbcaaa0ecb420294bbff8017aa9c3dae9c631902205191e698a4b7f5038749ff",
+      "Size": "47376"
+    },
+    "libinput-bin": {
+      "Depends": "libc6 (>= 2.34), libevdev2 (>= 1.10.0), libudev1 (>= 183), libwacom9 (>= 2.0.0)",
+      "Filename": "pool/main/libi/libinput/libinput-bin_1.22.1-1+deb12u1_amd64.deb",
+      "SHA256": "b45d9aff353f2043757115aab8285a88608954946f0c91a185bd4c391b2999aa",
+      "Size": "23564"
+    },
+    "libinput10": {
+      "Depends": "libc6 (>= 2.35), libevdev2 (>= 1.10.0), libmtdev1 (>= 1.1.0), libudev1 (>= 183), libwacom9 (>= 2.0.0), libinput-bin (>= 1.22.1-1+deb12u1)",
+      "Filename": "pool/main/libi/libinput/libinput10_1.22.1-1+deb12u1_amd64.deb",
+      "SHA256": "7fa8af55ae83adfc115d080594dcc8b6de14c19c5d69b8d54f983047a201c698",
+      "Size": "125120"
+    },
+    "libinstpatch-1.0-2": {
+      "Depends": "libc6 (>= 2.29), libglib2.0-0 (>= 2.41.1), libsndfile1 (>= 1.0.20)",
+      "Filename": "pool/main/libi/libinstpatch/libinstpatch-1.0-2_1.1.6-1_amd64.deb",
+      "SHA256": "47741d5f3efd902515dcf2adfb006c74698d14a91691e16527632299e810208a",
+      "Size": "258876"
+    },
+    "libixml10": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/p/pupnp-1.8/libixml10_1.8.4-2_amd64.deb",
+      "SHA256": "383bfad22b9849d44d03dd97cad22456e42ef182a515a52ad464b8e25cd9c5e6",
+      "Size": "78044"
+    },
+    "libjack-jackd2-0": {
+      "Depends": "libc6 (>= 2.34), libdb5.3, libgcc-s1 (>= 3.0), libopus0 (>= 1.3.1-2~), libsamplerate0 (>= 0.1.7), libstdc++6 (>= 11)",
+      "Filename": "pool/main/j/jackd2/libjack-jackd2-0_1.9.21~dfsg-3_amd64.deb",
+      "SHA256": "1502e202d207aeb52a36ca8bc098d4bae3b8724c78db7de52d3d905f5959b997",
+      "Size": "281492"
+    },
+    "libjbig0": {
+      "Depends": "libc6 (>= 2.4)",
+      "Filename": "pool/main/j/jbigkit/libjbig0_2.1-6.1_amd64.deb",
+      "SHA256": "6b07c77b700a615642888a82ba92a7e7c429d04b9c8669c62b2263f15c4c4059",
+      "Size": "31704"
+    },
+    "libjbig2dec0": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/j/jbig2dec/libjbig2dec0_0.19-3_amd64.deb",
+      "SHA256": "59f548f8d9939bd0209cc277986e89513be8ff7bc7523a15d06f0be350b8a742",
+      "Size": "67172"
+    },
+    "libjpeg62-turbo": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-2_amd64.deb",
+      "SHA256": "95ec30140789a342add8f8371ed018924de51b539056522b66f207b25cba9cad",
+      "Size": "166332"
+    },
+    "libjson-c5": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/j/json-c/libjson-c5_0.16-2_amd64.deb",
+      "SHA256": "d0e1ed8637d1c26b9720f6057d6355f18378bba5cc2553e459d1632783c00d70",
+      "Size": "44120"
+    },
+    "libjson-glib-1.0-0": {
+      "Depends": "libjson-glib-1.0-common (>= 1.6.6-1), libc6 (>= 2.4), libglib2.0-0 (>= 2.55.2)",
+      "Filename": "pool/main/j/json-glib/libjson-glib-1.0-0_1.6.6-1_amd64.deb",
+      "SHA256": "b8d407ece57b0dc2e6d2895625a2485b1eb49294b8db0fdb780fb8211fe9e635",
+      "Size": "65592"
+    },
+    "libjson-glib-1.0-common": {
+      "Filename": "pool/main/j/json-glib/libjson-glib-1.0-common_1.6.6-1_all.deb",
+      "SHA256": "f2292fba9188b69b2684edf563a84833aa129f3f476b5e54aa8ebd2b26a222f7",
+      "Size": "57140"
+    },
+    "libjxl0.7": {
+      "Depends": "libbrotli1 (>= 0.6.0), libc6 (>= 2.35), libgcc-s1 (>= 3.4), libhwy1 (>= 0.16.0), liblcms2-2 (>= 2.13), libstdc++6 (>= 12)",
+      "Filename": "pool/main/j/jpeg-xl/libjxl0.7_0.7.0-10+deb12u1_amd64.deb",
+      "SHA256": "19e747c8b509af924d5d2b1602e9eb68ff60a93576e07e0dfd55ca1f857fdf65",
+      "Size": "1045736"
+    },
+    "libk5crypto3": {
+      "Depends": "libc6 (>= 2.33), libkrb5support0 (>= 1.20)",
+      "Filename": "pool/main/k/krb5/libk5crypto3_1.20.1-2+deb12u5_amd64.deb",
+      "SHA256": "7b6e47d15c5c9cdcd456137533d8308aeba608a54cec73b28bd59bfc4b54cf06",
+      "Size": "79712"
+    },
+    "libkate1": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libk/libkate/libkate1_0.4.1-11_amd64.deb",
+      "SHA256": "b23460940c4a88cd4a7430eee889a3f512b5ec89ae253361438e6f2c3569d90c",
+      "Size": "44312"
+    },
+    "libkeyutils1": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/k/keyutils/libkeyutils1_1.6.3-2_amd64.deb",
+      "SHA256": "cfac89e6a7a54ff3c6a4f843310e25efeddaa771baeae470bd98bd588c373563",
+      "Size": "8808"
+    },
+    "libkrb5-3": {
+      "Depends": "libc6 (>= 2.34), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkeyutils1 (>= 1.5.9), libkrb5support0 (= 1.20.1-2+deb12u5), libssl3 (>= 3.0.0)",
+      "Filename": "pool/main/k/krb5/libkrb5-3_1.20.1-2+deb12u5_amd64.deb",
+      "SHA256": "c90801be09701af221b54dd502a59cb378b7284ff31e480738baca317d2f7653",
+      "Size": "332280"
+    },
+    "libkrb5support0": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/k/krb5/libkrb5support0_1.20.1-2+deb12u5_amd64.deb",
+      "SHA256": "8b9c05f2d8d461a10d657b118f572af5bf8fd6c8f93dcef81e852c5ab0f428ab",
+      "Size": "33212"
+    },
+    "liblab-gamut1": {
+      "Filename": "pool/main/g/graphviz/liblab-gamut1_2.42.2-7+deb12u1_amd64.deb",
+      "SHA256": "500c00b80667120e9333f70d47124c2f0b526497d5d27cc52370e7ad69d83a3e",
+      "Size": "197304"
+    },
+    "liblapack3": {
+      "Depends": "libblas3 | libblas.so.3, libc6 (>= 2.29), libgcc-s1 (>= 4.0), libgfortran5 (>= 8)",
+      "Filename": "pool/main/l/lapack/liblapack3_3.11.0-2_amd64.deb",
+      "SHA256": "4cb4ba9c36ee0242d91c8bcd69286db59a6a0c86f8c522b72f5eb0053e127d7d",
+      "Size": "2322744"
+    },
+    "liblcms2-2": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/l/lcms2/liblcms2-2_2.14-2+deb12u1_amd64.deb",
+      "SHA256": "333efe13d165b8a98194d95e72fd10b502ebbee4dc2eb43fc2ab83e2b53e5f17",
+      "Size": "153540"
+    },
+    "libldap-2.5-0": {
+      "Depends": "libc6 (>= 2.34), libgnutls30 (>= 3.7.5), libsasl2-2 (>= 2.1.28+dfsg)",
+      "Filename": "pool/main/o/openldap/libldap-2.5-0_2.5.13+dfsg-5_amd64.deb",
+      "SHA256": "4b6c30f6554149c594628d945edc6003f0eea8d0cc1341638c0e71375db147ed",
+      "Size": "183248"
+    },
+    "liblerc4": {
+      "Depends": "libc6 (>= 2.29), libgcc-s1 (>= 3.0), libstdc++6 (>= 11)",
+      "Filename": "pool/main/l/lerc/liblerc4_4.0.0+ds-2_amd64.deb",
+      "SHA256": "771f5c47ca69f24ca61e4be0c98c5912b182ce442f921697d17a472f3ded5c9c",
+      "Size": "170368"
+    },
+    "liblirc-client0": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/l/lirc/liblirc-client0_0.10.1-7.2_amd64.deb",
+      "SHA256": "4b90599289e70ece46fcd178ba94ae1e8906e239a495fe37aa7df5d958d95c95",
+      "Size": "47000"
+    },
+    "libllvm15": {
+      "Depends": "libc6 (>= 2.36), libedit2 (>= 2.11-20080614-0), libffi8 (>= 3.4), libgcc-s1 (>= 3.3), libstdc++6 (>= 12), libtinfo6 (>= 6), libxml2 (>= 2.7.4), libz3-4 (>= 4.8.12), zlib1g (>= 1:1.2.0)",
+      "Filename": "pool/main/l/llvm-toolchain-15/libllvm15_15.0.6-4+b1_amd64.deb",
+      "SHA256": "9f0751109ba89e65b1313a4f3e34a29977a0db6fa30ed475e2c6bd555fa9e866",
+      "Size": "23115156"
+    },
+    "libltdl7": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libt/libtool/libltdl7_2.4.7-7~deb12u1_amd64.deb",
+      "SHA256": "8070b550321d4bd1c298f52f75374898d39112b709026d2ea5362ef1277b775a",
+      "Size": "393000"
+    },
+    "liblua5.2-0": {
+      "Depends": "libc6 (>= 2.34), libstdc++6 (>= 4.1.1)",
+      "Filename": "pool/main/l/lua5.2/liblua5.2-0_5.2.4-3_amd64.deb",
+      "SHA256": "c5e1e8410ab9dbbe9ddc30f306c3e50c5ed17acfe4bcfb681078d4b85070c9eb",
+      "Size": "111120"
+    },
+    "liblz4-1": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/l/lz4/liblz4-1_1.9.4-1_amd64.deb",
+      "SHA256": "64cde86cef1deaf828bd60297839b59710b5cd8dc50efd4f12643caaee9389d3",
+      "Size": "62884"
+    },
+    "liblzma5": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/x/xz-utils/liblzma5_5.4.1-1+deb12u1_amd64.deb",
+      "SHA256": "f96d8876b53ec89d76a992bc199679b818cf518225a768954d9451fb556a4eb7",
+      "Size": "205732"
+    },
+    "libmad0": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libm/libmad/libmad0_0.15.1b-10.1+b1_amd64.deb",
+      "SHA256": "272213f0d319cf1677d6a0bb6985f6e8f2d8232774d39177ed276a3d9200af6d",
+      "Size": "69120"
+    },
+    "libmatroska7": {
+      "Depends": "libc6 (>= 2.14), libebml5 (>= 1.4.4), libgcc-s1 (>= 3.0), libstdc++6 (>= 5.2)",
+      "Filename": "pool/main/libm/libmatroska/libmatroska7_1.7.1-1_amd64.deb",
+      "SHA256": "d1e3e143bcc27c2d9154672413f4c984871b2c5049ee9dd2b603dc8bcedc47d5",
+      "Size": "108108"
+    },
+    "libmbedcrypto7": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/m/mbedtls/libmbedcrypto7_2.28.3-1_amd64.deb",
+      "SHA256": "af3295f80abf7e6ba2cba419134e29bde04192bf3614622ee53ce49de8d02abe",
+      "Size": "277112"
+    },
+    "libmd0": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/libm/libmd/libmd0_1.0.4-2_amd64.deb",
+      "SHA256": "03539fd30c509e27101d13a56e52eda9062bdf1aefe337c07ab56def25a13eab",
+      "Size": "29456"
+    },
+    "libmd4c0": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/m/md4c/libmd4c0_0.4.8-1_amd64.deb",
+      "SHA256": "ac234f1f12bec2ce96df7cc9bbd25f84426cb0c6b76cdf04afe165e9f820b4f4",
+      "Size": "44248"
+    },
+    "libmetis5": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/m/metis/libmetis5_5.1.0.dfsg-7_amd64.deb",
+      "SHA256": "6b6fa5da967d00d366df6853a8969ed1597d73ffbd18276f7afad0a4b13fead6",
+      "Size": "171052"
+    },
+    "libmfx1": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 3.0), libstdc++6 (>= 12), libva2 (>= 2.9.0)",
+      "Filename": "pool/main/i/intel-mediasdk/libmfx1_22.5.4-1_amd64.deb",
+      "SHA256": "19754c2ad5cf13015ebe8e1bd7fbc412ca410d810c036b167ba2b0d9bee36926",
+      "Size": "3219328"
+    },
+    "libminizip1": {
+      "Depends": "libc6 (>= 2.14), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/m/minizip/libminizip1_1.1-8+deb12u1_amd64.deb",
+      "SHA256": "b2999b980cbb9e6dcaa2d5154c9d1f1b9d55f5a0ca8166699de7ab47afaf4a36",
+      "Size": "20136"
+    },
+    "libmms0": {
+      "Depends": "libc6 (>= 2.15)",
+      "Filename": "pool/main/libm/libmms/libmms0_0.6.4-3_amd64.deb",
+      "SHA256": "895eae8be6acb72f944b785c9474f752139764ad44b9b1f6ed65b861db577de0",
+      "Size": "34572"
+    },
+    "libmng1": {
+      "Depends": "libc6 (>= 2.14), libjpeg62-turbo (>= 1.3.1), liblcms2-2 (>= 2.2+git20110628), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/libm/libmng/libmng1_1.0.10+dfsg-3.1+b5_amd64.deb",
+      "SHA256": "05a5f45fe487d9eb673370b2113aec0ccf54b20cd56910306f3d9c874ffedbfc",
+      "Size": "210638"
+    },
+    "libmodplug1": {
+      "Depends": "libc6 (>= 2.29), libstdc++6 (>= 5)",
+      "Filename": "pool/main/libm/libmodplug/libmodplug1_0.8.9.0-3_amd64.deb",
+      "SHA256": "d91bf3bd1c8fa00ad5f38b4095ff500437de40ce53af8c808c69e931b814c3f2",
+      "Size": "163688"
+    },
+    "libmount1": {
+      "Depends": "libblkid1 (>= 2.17.2), libc6 (>= 2.34), libselinux1 (>= 3.1~)",
+      "Filename": "pool/main/u/util-linux/libmount1_2.38.1-5+deb12u3_amd64.deb",
+      "SHA256": "f46e2d6b006951825adde9757790b6609d7c66c7700f9b68f3db913eaac323c3",
+      "Size": "165732"
+    },
+    "libmp3lame0": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/l/lame/libmp3lame0_3.100-6_amd64.deb",
+      "SHA256": "b1292c749172e7623547ecf684da57d3ec6ca22109f08b11bbb9e6be6e6beb95",
+      "Size": "364932"
+    },
+    "libmpcdec6": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/libm/libmpc/libmpcdec6_0.1~r495-2_amd64.deb",
+      "SHA256": "21a2e6f591a38df89b148c1584d2ce77dd50303f5b54a9fce0182d6df3510269",
+      "Size": "32928"
+    },
+    "libmpeg2-4": {
+      "Depends": "libc6 (>= 2.4)",
+      "Filename": "pool/main/m/mpeg2dec/libmpeg2-4_0.5.1-9_amd64.deb",
+      "SHA256": "a8e18dd007804321557611d5e73d55c1502c45c63b63df81d1f64346004f9e16",
+      "Size": "55720"
+    },
+    "libmpg123-0": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/m/mpg123/libmpg123-0_1.31.2-1+deb12u1_amd64.deb",
+      "SHA256": "a10ad0d59995b859797a5f20d2833672051d0b2c7dab4c71f2e79258b2e3f631",
+      "Size": "146980"
+    },
+    "libmtdev1": {
+      "Depends": "libc6 (>= 2.4)",
+      "Filename": "pool/main/m/mtdev/libmtdev1_1.1.6-1_amd64.deb",
+      "SHA256": "176590c0ce393dd492ecb5e21ed338f629e5f38074341860086dbf3315af514d",
+      "Size": "22976"
+    },
+    "libmtp-common": {
+      "Filename": "pool/main/libm/libmtp/libmtp-common_1.1.20-1_all.deb",
+      "SHA256": "26fac530d8ac3994c17f268c9c0a8576dda61714c4b1d3446101048b07c613d7",
+      "Size": "58616"
+    },
+    "libmtp9": {
+      "Depends": "libmtp-common, libc6 (>= 2.14), libgcrypt20 (>= 1.10.0), libusb-1.0-0 (>= 2:1.0.22)",
+      "Filename": "pool/main/libm/libmtp/libmtp9_1.1.20-1_amd64.deb",
+      "SHA256": "f9931de1fd55afaa5f3d5c97e622c1578a4ab867ffad19e01a31434ea3e71fff",
+      "Size": "213832"
+    },
+    "libmypaint-1.5-1": {
+      "Depends": "libc6 (>= 2.29), libglib2.0-0 (>= 2.12.0), libgomp1 (>= 4.9), libjson-c5 (>= 0.15), libmypaint-common (>= 1.6.0-2)",
+      "Filename": "pool/main/libm/libmypaint/libmypaint-1.5-1_1.6.0-2_amd64.deb",
+      "SHA256": "7184d1a33abb4c1e89231b1a31baf4649f6d02a3017297ad2ee61e413a467359",
+      "Size": "49480"
+    },
+    "libmypaint-common": {
+      "Filename": "pool/main/libm/libmypaint/libmypaint-common_1.6.0-2_all.deb",
+      "SHA256": "26a3ac1523d4b9b9e37d4542ded8e32231933334d5fcf4efc48f8c63a5aa2c38",
+      "Size": "140436"
+    },
+    "libmysofa1": {
+      "Depends": "libc6 (>= 2.29), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/libm/libmysofa/libmysofa1_1.3.1~dfsg0-1_amd64.deb",
+      "SHA256": "c4bd2b6d4352be2c0595974e4f62c2d16cfcde83b722be8fc96c0aee3e49c904",
+      "Size": "1157800"
+    },
+    "libncurses6": {
+      "Depends": "libtinfo6 (= 6.4-4), libc6 (>= 2.34)",
+      "Filename": "pool/main/n/ncurses/libncurses6_6.4-4_amd64.deb",
+      "SHA256": "72300f09f02669c06c99b641ea795d52300ec7eb65eaccddf7bc3b72934f0ef5",
+      "Size": "103136"
+    },
+    "libncursesw6": {
+      "Depends": "libtinfo6 (= 6.4-4), libc6 (>= 2.34)",
+      "Filename": "pool/main/n/ncurses/libncursesw6_6.4-4_amd64.deb",
+      "SHA256": "98fa7a53dc565a38b65fb70422ad08001bf5361d8fbc74255280c329996a6bec",
+      "Size": "133824"
+    },
+    "libneon27-gnutls": {
+      "Depends": "libc6 (>= 2.33), libgnutls30 (>= 3.7.5), libgssapi-krb5-2 (>= 1.17), libxml2 (>= 2.7.4), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/n/neon27/libneon27-gnutls_0.32.5-1_amd64.deb",
+      "SHA256": "7c94a56a856202721759470da4b9989b809b418480307fc29d1eb6f206a61f68",
+      "Size": "69940"
+    },
+    "libnettle8": {
+      "Depends": "libc6 (>= 2.17)",
+      "Filename": "pool/main/n/nettle/libnettle8_3.8.1-2_amd64.deb",
+      "SHA256": "45922e6e289ffd92f0f92d2bb9159e84236ff202d552a461bf10e5335b3f0261",
+      "Size": "287764"
+    },
+    "libnfs13": {
+      "Depends": "libc6 (>= 2.17)",
+      "Filename": "pool/main/libn/libnfs/libnfs13_4.0.0-1_amd64.deb",
+      "SHA256": "9332a578879dec1e4aa5c58c77ad2e8ea7ac3cc38a295ba1113be25f5568eba0",
+      "Size": "100480"
+    },
+    "libnghttp2-14": {
+      "Depends": "libc6 (>= 2.17)",
+      "Filename": "pool/main/n/nghttp2/libnghttp2-14_1.52.0-1+deb12u3_amd64.deb",
+      "SHA256": "5a5736cee57e51c1baed869979e6ecdbc6495e939e33203d6cfe3b6e5a149e3f",
+      "Size": "72404"
+    },
+    "libnorm1": {
+      "Depends": "libc6 (>= 2.29), libgcc-s1 (>= 3.0), libstdc++6 (>= 5)",
+      "Filename": "pool/main/n/norm/libnorm1_1.5.9+dfsg-2_amd64.deb",
+      "SHA256": "a6388c8d460e86c7b76b08e82ecb09894d1d9c53b488850fb39702af85b6d159",
+      "Size": "220860"
+    },
+    "libnotify4": {
+      "Depends": "libc6 (>= 2.7), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0 (>= 2.67.3)",
+      "Filename": "pool/main/libn/libnotify/libnotify4_0.8.1-1_amd64.deb",
+      "SHA256": "00faff691fcfc7df906fea00733493ef85197a0a478412dd355af269bc6e4b5e",
+      "Size": "30144"
+    },
+    "libnspr4": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/n/nspr/libnspr4_4.35-1_amd64.deb",
+      "SHA256": "6cca09767e94e4b5d2888ef31ad797bd3e7cec27fbbe98b49b10d4884746ce77",
+      "Size": "113108"
+    },
+    "libnss3": {
+      "Depends": "libc6 (>= 2.34), libnspr4 (>= 2:4.34), libsqlite3-0 (>= 3.5.9)",
+      "Filename": "pool/main/n/nss/libnss3_3.87.1-1+deb12u2_amd64.deb",
+      "SHA256": "bb4339de2e76be9862225447c6c24b9d759baba5ee861d86dfb558ebf4474d14",
+      "Size": "1332396"
+    },
+    "libnuma1": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/n/numactl/libnuma1_2.0.16-1_amd64.deb",
+      "SHA256": "639e1ab6bd66ead40db8a22c332d7199679fa22db261cac34444eb8eb4c17dda",
+      "Size": "20964"
+    },
+    "libnumber-compare-perl": {
+      "Filename": "pool/main/libn/libnumber-compare-perl/libnumber-compare-perl_0.03-3_all.deb",
+      "SHA256": "cf95662e27037d92c582647400bb1ca7a6dfd2eb26eee5b968b23263cd4976dc",
+      "Size": "6332"
+    },
+    "libogg0": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libo/libogg/libogg0_1.3.5-3_amd64.deb",
+      "SHA256": "f67acb0477aed0354f411172e37af338f3ac6bd4f3766134a2cf5539884b5a28",
+      "Size": "23412"
+    },
+    "libopenexr-3-1-30": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 3.0), libimath-3-1-29 (>= 3.1.6), libstdc++6 (>= 11), zlib1g (>= 1:1.2.0)",
+      "Filename": "pool/main/o/openexr/libopenexr-3-1-30_3.1.5-5_amd64.deb",
+      "SHA256": "99c982879790db75b9de37852a9a91e0751072a27ecd87df8239b291e8e15f01",
+      "Size": "922716"
+    },
+    "libopengl0": {
+      "Depends": "libc6 (>= 2.34), libglvnd0 (= 1.6.0-1)",
+      "Filename": "pool/main/libg/libglvnd/libopengl0_1.6.0-1_amd64.deb",
+      "SHA256": "dc71cb5aaddeb8b09b3d63b8426fd651d8c79ad55b23dbe640c1abbc94c85013",
+      "Size": "30644"
+    },
+    "libopenh264-7": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 3.0), libstdc++6 (>= 5)",
+      "Filename": "pool/main/o/openh264/libopenh264-7_2.3.1+dfsg-3+deb12u2_amd64.deb",
+      "SHA256": "d453c4d81b7b3ff14663da75471250a4894543ae5ab5e902e225aca56aec56e8",
+      "Size": "393072"
+    },
+    "libopenjp2-7": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/o/openjpeg2/libopenjp2-7_2.5.0-2+deb12u3_amd64.deb",
+      "SHA256": "a127e2f1741d66bdddb6393a718e3cbec327d53f88c89b859b1f8d73f64cf635",
+      "Size": "189312"
+    },
+    "libopenmpt-modplug1": {
+      "Depends": "libc6 (>= 2.29), libgcc-s1 (>= 3.0), libopenmpt0 (>= 0.3.0), libstdc++6 (>= 5.2)",
+      "Filename": "pool/main/libo/libopenmpt-modplug/libopenmpt-modplug1_0.8.9.0-openmpt1-2+b1_amd64.deb",
+      "SHA256": "cf0d437501ff8f76a7501698014aa5e65ef73736588206547cd586c927d61a78",
+      "Size": "23056"
+    },
+    "libopenmpt0": {
+      "Depends": "libc6 (>= 2.32), libgcc-s1 (>= 4.0), libmpg123-0 (>= 1.28.0), libstdc++6 (>= 11), libvorbis0a (>= 1.1.2), libvorbisfile3 (>= 1.1.2), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/libo/libopenmpt/libopenmpt0_0.6.9-1_amd64.deb",
+      "SHA256": "69c1de4890044359551e4874b230f7ff8b0568687988582ba996d41af602d711",
+      "Size": "693200"
+    },
+    "libopus0": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/o/opus/libopus0_1.3.1-3_amd64.deb",
+      "SHA256": "c172e212f9039e741916aa8e12f3670d1e049dc0c16685325641288c2d83faa7",
+      "Size": "195192"
+    },
+    "libotr5": {
+      "Depends": "libc6 (>= 2.33), libgcrypt20 (>= 1.10.0)",
+      "Filename": "pool/main/libo/libotr/libotr5_4.1.1-5_amd64.deb",
+      "SHA256": "3497cf0f310573c7f7ff878477eb99807c600fa1e92e79c06591cbc165da4890",
+      "Size": "86660"
+    },
+    "libp11-kit0": {
+      "Depends": "libc6 (>= 2.34), libffi8 (>= 3.4)",
+      "Filename": "pool/main/p/p11-kit/libp11-kit0_0.24.1-2_amd64.deb",
+      "SHA256": "251330faddbf013f060fcdb41f4b0c037c8a6e89ba7c09b04bfcc4e3f0807b22",
+      "Size": "345080"
+    },
+    "libpango-1.0-0": {
+      "Depends": "fontconfig (>= 2.13.0), libc6 (>= 2.14), libfribidi0 (>= 1.0.6), libglib2.0-0 (>= 2.67.3), libharfbuzz0b (>= 5.1.0), libthai0 (>= 0.1.25)",
+      "Filename": "pool/main/p/pango1.0/libpango-1.0-0_1.50.12+ds-1_amd64.deb",
+      "SHA256": "851720de07441ae6bb6a7f51fc0f2edb4db7aa6f25b5bf1bf7b72dcab8947b7f",
+      "Size": "211788"
+    },
+    "libpangocairo-1.0-0": {
+      "Depends": "libc6 (>= 2.4), libcairo2 (>= 1.12.10), libfontconfig1 (>= 2.13.0), libglib2.0-0 (>= 2.62.0), libharfbuzz0b (>= 2.6.0), libpango-1.0-0 (= 1.50.12+ds-1), libpangoft2-1.0-0 (= 1.50.12+ds-1)",
+      "Filename": "pool/main/p/pango1.0/libpangocairo-1.0-0_1.50.12+ds-1_amd64.deb",
+      "SHA256": "96695f9cdd3bf346e3555cf0aa158e23a36114d6dec203b00ab4e93f1b77aab9",
+      "Size": "34184"
+    },
+    "libpangoft2-1.0-0": {
+      "Depends": "libc6 (>= 2.14), libfontconfig1 (>= 2.13.0), libfreetype6 (>= 2.2.1), libglib2.0-0 (>= 2.67.3), libharfbuzz0b (>= 5.1.0), libpango-1.0-0 (= 1.50.12+ds-1)",
+      "Filename": "pool/main/p/pango1.0/libpangoft2-1.0-0_1.50.12+ds-1_amd64.deb",
+      "SHA256": "78da3f494109f6e7a39c4626aaae7571c600c5854cecda0bc0c902224986a63b",
+      "Size": "47384"
+    },
+    "libpaper1": {
+      "Depends": "libc6 (>= 2.33), debconf (>= 0.5) | debconf-2.0, ucf (>= 0.28), dpkg (>= 1.17.2)",
+      "Filename": "pool/main/libp/libpaper/libpaper1_1.1.29_amd64.deb",
+      "SHA256": "4735ccb9e891f6ac7d91254e929213786ed0835536a930a8ff36a50c6a291a1d",
+      "Size": "12536"
+    },
+    "libpathplan4": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/g/graphviz/libpathplan4_2.42.2-7+deb12u1_amd64.deb",
+      "SHA256": "b4a0edf4aff59f32db618609f0a58eb4129425f2c895d2667820ba3224d76921",
+      "Size": "41932"
+    },
+    "libpciaccess0": {
+      "Depends": "libc6 (>= 2.33), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/libp/libpciaccess/libpciaccess0_0.17-2_amd64.deb",
+      "SHA256": "4025f3608cf431c163efb94fdc553e7b93e16b8f0d741ea87762e19025ffc80e",
+      "Size": "51384"
+    },
+    "libpcre2-16-0": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/p/pcre2/libpcre2-16-0_10.42-1_amd64.deb",
+      "SHA256": "53892097cf102ecd8f133ccd3f1f6be6f288c6ffeeeacf6ce081dfee15292675",
+      "Size": "245032"
+    },
+    "libpcre2-8-0": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/p/pcre2/libpcre2-8-0_10.42-1_amd64.deb",
+      "SHA256": "030db54f4d76cdfe2bf0e8eb5f9efea0233ab3c7aa942d672c7b63b52dbaf935",
+      "Size": "260776"
+    },
+    "libperl5.36": {
+      "Depends": "libbz2-1.0, libc6 (>= 2.35), libcrypt1 (>= 1:4.1.0), libdb5.3, libgdbm-compat4 (>= 1.18-3), libgdbm6 (>= 1.21), zlib1g (>= 1:1.2.2.3), perl-modules-5.36 (>= 5.36.0-7+deb12u3)",
+      "Filename": "pool/main/p/perl/libperl5.36_5.36.0-7+deb12u3_amd64.deb",
+      "SHA256": "591903643119c7e1735011369287976eccab1d79b1d2f210760e2138d0a3aa46",
+      "Size": "4195924"
+    },
+    "libpgm-5.3-0": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/libp/libpgm/libpgm-5.3-0_5.3.128~dfsg-2_amd64.deb",
+      "SHA256": "3f124acd98fb6d9d78dff583061736bcb738d102f3bd1e0afca4c0f0435534af",
+      "Size": "160892"
+    },
+    "libpipeline1": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libp/libpipeline/libpipeline1_1.5.7-1_amd64.deb",
+      "SHA256": "e09c46ef83dddc7906ee2bcbd526f3a0af92622dca724ec433409b131c3ed41c",
+      "Size": "38540"
+    },
+    "libpixman-1-0": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/p/pixman/libpixman-1-0_0.42.2-1_amd64.deb",
+      "SHA256": "9ed75ef81b6b1eba9e1357f8b0ce01d31112b0e07b2b685bee2cf627a8932892",
+      "Size": "545588"
+    },
+    "libplacebo208": {
+      "Depends": "libc6 (>= 2.34), libepoxy0 (>= 1.4.3), libgcc-s1 (>= 3.4), liblcms2-2 (>= 2.6), libstdc++6 (>= 11), libvulkan1 (>= 1.2.131.2)",
+      "Filename": "pool/main/libp/libplacebo/libplacebo208_4.208.0-3_amd64.deb",
+      "SHA256": "f6ecc008ec62532ae51510fba32d388eb8d8bdef56ae6f11eb2511d58edcabd5",
+      "Size": "2238596"
+    },
+    "libpng16-16": {
+      "Depends": "libc6 (>= 2.29), zlib1g (>= 1:1.2.11.dfsg)",
+      "Filename": "pool/main/libp/libpng1.6/libpng16-16_1.6.39-2+deb12u5_amd64.deb",
+      "SHA256": "a56d64bfaa9da12aafb83347909e62e6fd5fd251e6b34c194065911a30359978",
+      "Size": "276660"
+    },
+    "libpoppler-glib8": {
+      "Depends": "libpoppler126 (= 22.12.0-2+deb12u2), libc6 (>= 2.34), libcairo2 (>= 1.12.0), libfreetype6 (>= 2.2.1), libglib2.0-0 (>= 2.67.1), libstdc++6 (>= 11)",
+      "Filename": "pool/main/p/poppler/libpoppler-glib8_22.12.0-2+deb12u2_amd64.deb",
+      "SHA256": "8d01bfeabd0f4b862d3a9ad74e0c184f9a945a47840abee159d1ebfc27ccacb2",
+      "Size": "132924"
+    },
+    "libpoppler126": {
+      "Depends": "libc6 (>= 2.35), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.2.1), libjpeg62-turbo (>= 1.3.1), liblcms2-2 (>= 2.7), libnspr4 (>= 2:4.9-2~), libnss3 (>= 2:3.16), libopenjp2-7 (>= 2.0.0), libpng16-16 (>= 1.6.2-1), libstdc++6 (>= 11), libtiff6 (>= 4.0.3), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/p/poppler/libpoppler126_22.12.0-2+deb12u2_amd64.deb",
+      "SHA256": "2d0b5fab03d5e074c3c6e4aeede1235652ddc3a093f51575f319c0ccf693d117",
+      "Size": "1854444"
+    },
+    "libpostproc56": {
+      "Depends": "libavutil57 (>= 7:5.0), libc6 (>= 2.14)",
+      "Filename": "pool/main/f/ffmpeg/libpostproc56_5.1.9-0+deb12u1_amd64.deb",
+      "SHA256": "c6ea1be8d11ee56ae2c9ae749edc2f38a3baaa949f882affdb859e1f69e6a168",
+      "Size": "103396"
+    },
+    "libproc2-0": {
+      "Depends": "libc6 (>= 2.34), libsystemd0 (>= 209)",
+      "Filename": "pool/main/p/procps/libproc2-0_4.0.2-3_amd64.deb",
+      "SHA256": "e82ba5d01929eafb8b9954606a3c38b0332a987c2b3432388b4ee7365e54deae",
+      "Size": "62804"
+    },
+    "libprotobuf-lite32": {
+      "Depends": "libc6 (>= 2.14), libgcc-s1 (>= 3.0), libstdc++6 (>= 11)",
+      "Filename": "pool/main/p/protobuf/libprotobuf-lite32_3.21.12-3+deb12u1_amd64.deb",
+      "SHA256": "441812aa574e1baa4435a9b62c34a39e0fc4177994ccfb35fab5a03ef6ef1e8d",
+      "Size": "261772"
+    },
+    "libpsl5": {
+      "Depends": "libidn2-0 (>= 0.16), libc6 (>= 2.33), libunistring2 (>= 0.9.7)",
+      "Filename": "pool/main/libp/libpsl/libpsl5_0.21.2-1_amd64.deb",
+      "SHA256": "4f0d35610204e4e754b057748719744114621f2f6f4202d846c314860a981afb",
+      "Size": "58684"
+    },
+    "libpulse0": {
+      "Depends": "libasyncns0 (>= 0.3), libc6 (>= 2.34), libdbus-1-3 (>= 1.9.14), libsndfile1 (>= 1.0.20), libsystemd0, libx11-6, libx11-xcb1 (>= 2:1.8.1), libxcb1",
+      "Filename": "pool/main/p/pulseaudio/libpulse0_16.1+dfsg1-2+b1_amd64.deb",
+      "SHA256": "7b2c5403cb726312219aad678becc6d6adcee1d8694fdffce0b6ec15ae010831",
+      "Size": "273952"
+    },
+    "libqt5core5a": {
+      "Depends": "shared-mime-info, libc6 (>= 2.35), libdouble-conversion3 (>= 2.0.0), libgcc-s1 (>= 3.4), libglib2.0-0 (>= 2.22.0), libicu72 (>= 72.1~rc-1~), libpcre2-16-0 (>= 10.22), libstdc++6 (>= 11), libzstd1 (>= 1.5.2), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/q/qtbase-opensource-src/libqt5core5a_5.15.8+dfsg-11+deb12u3_amd64.deb",
+      "SHA256": "47e82f69aa0724f33d0873294d66664ef13fe09c0bffb0a1d84f2ad3e2dab58e",
+      "Size": "1809748"
+    },
+    "libqt5dbus5": {
+      "Depends": "libc6 (>= 2.14), libdbus-1-3 (>= 1.9.14), libqt5core5a (>= 5.15.1), libstdc++6 (>= 5), qtbase-abi-5-15-8",
+      "Filename": "pool/main/q/qtbase-opensource-src/libqt5dbus5_5.15.8+dfsg-11+deb12u3_amd64.deb",
+      "SHA256": "1e3499746c85ed916c3374e273a2bc71274d42406360f865cbf92cfd714314f6",
+      "Size": "211844"
+    },
+    "libqt5gui5": {
+      "Depends": "fontconfig, libc6 (>= 2.34), libdrm2 (>= 2.4.62), libegl1, libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.6), libgbm1 (>= 8.1~0), libgcc-s1 (>= 3.4), libgl1, libglib2.0-0 (>= 2.12.0), libharfbuzz0b (>= 1.6.0), libice6 (>= 1:1.0.0), libinput10 (>= 0.15.0), libjpeg62-turbo (>= 1.3.1), libmd4c0 (>= 0.2.7), libmtdev1 (>= 1.0.8), libpng16-16 (>= 1.6.2-1), libqt5core5a (>= 5.15.1), libqt5dbus5 (>= 5.14.1), libqt5network5 (>= 5.0.2), libsm6, libstdc++6 (>= 11), libudev1 (>= 183), libx11-6, libx11-xcb1 (>= 2:1.8.4), libxcb-glx0, libxcb-icccm4 (>= 0.4.1), libxcb-image0 (>= 0.2.1), libxcb-keysyms1 (>= 0.4.0), libxcb-randr0 (>= 1.3), libxcb-render-util0, libxcb-render0, libxcb-shape0, libxcb-shm0 (>= 1.10), libxcb-sync1, libxcb-xfixes0, libxcb-xinerama0, libxcb-xinput0 (>= 1.15), libxcb-xkb1, libxcb1 (>= 1.8), libxkbcommon-x11-0 (>= 0.5.0), libxkbcommon0 (>= 0.5.0), libxrender1, qtbase-abi-5-15-8, zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/q/qtbase-opensource-src/libqt5gui5_5.15.8+dfsg-11+deb12u3_amd64.deb",
+      "SHA256": "b67011ee1822232564543d94f221584895fc03f536c4394d830ce7c8e0345f0c",
+      "Size": "3407892"
+    },
+    "libqt5multimedia5": {
+      "Depends": "libc6 (>= 2.29), libpulse0 (>= 0.99.1), libqt5core5a (>= 5.15.8+dfsg~), libqt5gui5 (>= 5.15.8+dfsg~) | libqt5gui5-gles (>= 5.15.8+dfsg~), libqt5network5 (>= 5.15.8+dfsg~), libstdc++6 (>= 5), qtbase-abi-5-15-8",
+      "Filename": "pool/main/q/qtmultimedia-opensource-src/libqt5multimedia5_5.15.8-2_amd64.deb",
+      "SHA256": "b535a5fcbcd0e37ba1985a85f2614fe2c56b3b16cf466b800c03764b64456a82",
+      "Size": "283428"
+    },
+    "libqt5network5": {
+      "Depends": "libssl3, libc6 (>= 2.34), libgssapi-krb5-2 (>= 1.17), libqt5core5a (>= 5.15.1), libqt5dbus5 (>= 5.14.1), libstdc++6 (>= 11), qtbase-abi-5-15-8, zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/q/qtbase-opensource-src/libqt5network5_5.15.8+dfsg-11+deb12u3_amd64.deb",
+      "SHA256": "6a27a617c0aca0bd9f49237594a7939910e78aaa223611ffd8e25fdc56a319a8",
+      "Size": "675044"
+    },
+    "libqt5printsupport5": {
+      "Depends": "libc6 (>= 2.14), libcups2 (>= 1.4.0), libqt5core5a (>= 5.15.1), libqt5gui5 (>= 5.14.1) | libqt5gui5-gles (>= 5.14.1), libqt5widgets5 (>= 5.2.0), libstdc++6 (>= 5), qtbase-abi-5-15-8",
+      "Filename": "pool/main/q/qtbase-opensource-src/libqt5printsupport5_5.15.8+dfsg-11+deb12u3_amd64.deb",
+      "SHA256": "65e1fcdc0586775f13c0117f6b20a9090c2078eef0497d54b5f0f181fea7706b",
+      "Size": "202100"
+    },
+    "libqt5svg5": {
+      "Depends": "libc6 (>= 2.14), libqt5core5a (>= 5.15.8+dfsg~), libqt5gui5 (>= 5.15.8+dfsg~) | libqt5gui5-gles (>= 5.15.8+dfsg~), libqt5widgets5 (>= 5.15.8+dfsg~), libstdc++6 (>= 5), qtbase-abi-5-15-8, zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/q/qtsvg-opensource-src/libqt5svg5_5.15.8-3_amd64.deb",
+      "SHA256": "7898f7b95314134aa96183bdd7aa89bb5c5367b913f42ac5162c2398db42a0c5",
+      "Size": "134344"
+    },
+    "libqt5widgets5": {
+      "Depends": "libc6 (>= 2.29), libgcc-s1 (>= 3.4), libqt5core5a (>= 5.15.1), libqt5gui5 (>= 5.15.1) | libqt5gui5-gles (>= 5.15.1), libstdc++6 (>= 11), qtbase-abi-5-15-8",
+      "Filename": "pool/main/q/qtbase-opensource-src/libqt5widgets5_5.15.8+dfsg-11+deb12u3_amd64.deb",
+      "SHA256": "ea5d73c2935d0bd27d4da43572dabc95af9ffa0538bababd5eeb8f679e9eb335",
+      "Size": "2379376"
+    },
+    "libqt5x11extras5": {
+      "Depends": "libc6 (>= 2.4), libqt5core5a (>= 5.15.8+dfsg~), libqt5gui5 (>= 5.15.8+dfsg~) | libqt5gui5-gles (>= 5.15.8+dfsg~)",
+      "Filename": "pool/main/q/qtx11extras-opensource-src/libqt5x11extras5_5.15.8-2_amd64.deb",
+      "SHA256": "a3c835925e23702b6104d8c22493231e5c8657af9b12bfe819e685c59d1020bc",
+      "Size": "10328"
+    },
+    "libquadmath0": {
+      "Depends": "gcc-12-base (= 12.2.0-14+deb12u1), libc6 (>= 2.23)",
+      "Filename": "pool/main/g/gcc-12/libquadmath0_12.2.0-14+deb12u1_amd64.deb",
+      "SHA256": "3f0c9a4c730da2fdab001cae596625438598fd2996d29d888feeb4c1cdc9011f",
+      "Size": "144616"
+    },
+    "librabbitmq4": {
+      "Depends": "libc6 (>= 2.17), libssl3 (>= 3.0.0)",
+      "Filename": "pool/main/libr/librabbitmq/librabbitmq4_0.11.0-1+deb12u2_amd64.deb",
+      "SHA256": "7f76923e6e9eac01c69243d46d9e7a311e26a8e4c4e116ae50c0ec430077547b",
+      "Size": "41508"
+    },
+    "librav1e0": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 4.2)",
+      "Filename": "pool/main/r/rust-rav1e/librav1e0_0.5.1-6_amd64.deb",
+      "SHA256": "c266adb3545b0b8ff6450dbd09f85f19361bf5bc9290ddf2e869f040cb9725b7",
+      "Size": "763348"
+    },
+    "libraw1394-11": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libr/libraw1394/libraw1394-11_2.1.2-2_amd64.deb",
+      "SHA256": "d8cb92f085d3b32ca23e31b2bf45f66d678f585fef8f8b85510bd41b8ff966ee",
+      "Size": "41064"
+    },
+    "libraw20": {
+      "Depends": "libc6 (>= 2.33), libgcc-s1 (>= 3.0), libgomp1 (>= 6), libjpeg62-turbo (>= 1.3.1), liblcms2-2 (>= 2.2+git20110628), libstdc++6 (>= 5.2)",
+      "Filename": "pool/main/libr/libraw/libraw20_0.20.2-2.1+deb12u1_amd64.deb",
+      "SHA256": "6205ddebdec676279c6607e8287482a363ad812453b88efc58aab6d7af469d2b",
+      "Size": "352032"
+    },
+    "libreadline8": {
+      "Depends": "readline-common, libc6 (>= 2.33), libtinfo6 (>= 6)",
+      "Filename": "pool/main/r/readline/libreadline8_8.2-1.3_amd64.deb",
+      "SHA256": "e02ebbd3701cf468dbf98d6d917fbe0325e881f07fe8b316150c8d2a64486e66",
+      "Size": "165760"
+    },
+    "libresid-builder0c2a": {
+      "Depends": "libc6 (>= 2.14), libgcc1 (>= 1:3.0), libstdc++6 (>= 5)",
+      "Filename": "pool/main/s/sidplay-libs/libresid-builder0c2a_2.1.1-15+b1_amd64.deb",
+      "SHA256": "3fceef3a34df11100d856ae518897953ed926d26acf64eee24b6b4f14e7eaffe",
+      "Size": "31892"
+    },
+    "librist4": {
+      "Depends": "libc6 (>= 2.28), libcjson1 (>= 1.7.5), libmbedcrypto7 (>= 2.28.0)",
+      "Filename": "pool/main/libr/librist/librist4_0.2.7+dfsg-1_amd64.deb",
+      "SHA256": "dddb27f19810bc0bfe8e0d252e3a5c0dbf43bd7f2996756f42e2833bed6dbe5e",
+      "Size": "73880"
+    },
+    "librsvg2-2": {
+      "Depends": "libc6 (>= 2.34), libcairo-gobject2 (>= 1.12.16), libcairo2 (>= 1.15.12), libgcc-s1 (>= 4.2), libgdk-pixbuf-2.0-0 (>= 2.31.1), libglib2.0-0 (>= 2.50.0), libpango-1.0-0 (>= 1.48.11), libpangocairo-1.0-0 (>= 1.48.11), libxml2 (>= 2.9.0)",
+      "Filename": "pool/main/libr/librsvg/librsvg2-2_2.54.7+dfsg-1~deb12u1_amd64.deb",
+      "SHA256": "090f2ffbedb57727ee9b264e6ea6e66fe09773629739dd406931264b1bf14dc8",
+      "Size": "2620240"
+    },
+    "librtmp1": {
+      "Depends": "libc6 (>= 2.14), libgmp10, libgnutls30 (>= 3.6.14), libhogweed6, libnettle8, zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b2_amd64.deb",
+      "SHA256": "e1f69020dc2c466e421ec6a58406b643be8b5c382abf0f8989011c1d3df91c87",
+      "Size": "60824"
+    },
+    "libsamplerate0": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libs/libsamplerate/libsamplerate0_0.2.2-3_amd64.deb",
+      "SHA256": "72fe6d068ea3107115576d678a8b4f064ff736f1659777666ff056609c310fa2",
+      "Size": "952104"
+    },
+    "libsasl2-2": {
+      "Depends": "libsasl2-modules-db (>= 2.1.28+dfsg-10), libc6 (>= 2.34)",
+      "Filename": "pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg-10_amd64.deb",
+      "SHA256": "11ee190ad39f8d7af441d2c8347388b9449434c73acc67b4b372445ac4152efa",
+      "Size": "59712"
+    },
+    "libsasl2-modules-db": {
+      "Depends": "libc6 (>= 2.14), libdb5.3",
+      "Filename": "pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28+dfsg-10_amd64.deb",
+      "SHA256": "3ac4fd6cbe3b3b06e68d24b931bf3eb9385b42f15604a37ed25310e948ca0ee6",
+      "Size": "20336"
+    },
+    "libsdl-image1.2": {
+      "Depends": "libc6 (>= 2.14), libjpeg62-turbo (>= 1.3.1), libpng16-16 (>= 1.6.2-1), libsdl1.2debian (>= 1.2.15), libtiff6 (>= 4.0.3), libwebp7",
+      "Filename": "pool/main/s/sdl-image1.2/libsdl-image1.2_1.2.12-13+b2_amd64.deb",
+      "SHA256": "209799e406a8e97100c12f57f71e9c6e31e58d3135dd57c2d418c34c3b110f6c",
+      "Size": "32828"
+    },
+    "libsdl1.2debian": {
+      "Depends": "libasound2 (>= 1.0.16), libc6 (>= 2.33), libcaca0 (>= 0.99.beta20), libpulse0 (>= 0.99.1), libx11-6 (>= 2:1.4.99.1), libxext6",
+      "Filename": "pool/main/libs/libsdl1.2/libsdl1.2debian_1.2.15+dfsg2-8_amd64.deb",
+      "SHA256": "3961223ed968d7160b40c4949a689054d0e608c8729ea8961a90ae8e49f69f4d",
+      "Size": "198564"
+    },
+    "libsdl2-2.0-0": {
+      "Depends": "libasound2 (>= 1.0.27), libc6 (>= 2.34), libdecor-0-0 (>= 0.1.0), libdrm2 (>= 2.4.47), libgbm1 (>= 8.1~0), libpulse0 (>= 0.99.1), libsamplerate0 (>= 0.1.7), libwayland-client0 (>= 1.20.0), libwayland-cursor0 (>= 1.18), libwayland-egl1 (>= 1.18), libx11-6 (>= 2:1.2.99.901), libxcursor1 (>> 1.1.2), libxext6, libxfixes3 (>= 1:5.0), libxi6 (>= 2:1.6.99.1), libxkbcommon0 (>= 0.5.0), libxrandr2 (>= 2:1.2.99.3), libxss1",
+      "Filename": "pool/main/libs/libsdl2/libsdl2-2.0-0_2.26.5+dfsg-1_amd64.deb",
+      "SHA256": "9f97f2ccf78573d5327ba34c9553952520f9d4da5af2b390d919eabdac69c546",
+      "Size": "629460"
+    },
+    "libseccomp2": {
+      "Depends": "libc6 (>= 2.4)",
+      "Filename": "pool/main/libs/libseccomp/libseccomp2_2.5.4-1+deb12u1_amd64.deb",
+      "SHA256": "108fe67957ca7cf9ba51d801118a1b37d404bea7b6e365025cd00779e9eca38d",
+      "Size": "46808"
+    },
+    "libsecret-1-0": {
+      "Depends": "libc6 (>= 2.14), libgcrypt20 (>= 1.10.0), libglib2.0-0 (>= 2.59.0), libsecret-common",
+      "Filename": "pool/main/libs/libsecret/libsecret-1-0_0.20.5-3_amd64.deb",
+      "SHA256": "492ec837a8eb5ed2a0205041bc02ba3fb0dc253bfd89aad09a2794c8ce26f778",
+      "Size": "115364"
+    },
+    "libsecret-common": {
+      "Filename": "pool/main/libs/libsecret/libsecret-common_0.20.5-3_all.deb",
+      "SHA256": "dd3660e33219884aa53295b04bf9e48ba4883614c9d705244e45f8c15b491438",
+      "Size": "28460"
+    },
+    "libselinux1": {
+      "Depends": "libc6 (>= 2.34), libpcre2-8-0 (>= 10.22)",
+      "Filename": "pool/main/libs/libselinux/libselinux1_3.4-1+b6_amd64.deb",
+      "SHA256": "2b07f5287b9105f40158b56e4d70cc1652dac56a408f3507b4ab3d061eed425f",
+      "Size": "73720"
+    },
+    "libsensors-config": {
+      "Filename": "pool/main/l/lm-sensors/libsensors-config_3.6.0-7.1_all.deb",
+      "SHA256": "7f3c9fbd822858a9e30335e4a7f66c9468962eb26cd375b93bc8b789660bf02f",
+      "Size": "14252"
+    },
+    "libsensors5": {
+      "Depends": "libsensors-config, libc6 (>= 2.33)",
+      "Filename": "pool/main/l/lm-sensors/libsensors5_3.6.0-7.1_amd64.deb",
+      "SHA256": "b7eb91dce728fbb9203aec8b22637303b29821c3384e5f78a8ff348b4e44efe3",
+      "Size": "34160"
+    },
+    "libshine3": {
+      "Depends": "libc6 (>= 2.4)",
+      "Filename": "pool/main/s/shine/libshine3_3.1.1-2_amd64.deb",
+      "SHA256": "6b09f0d577f515feffc071048218a26cdde5346d6e2661f861009897db0204d2",
+      "Size": "23636"
+    },
+    "libshout3": {
+      "Depends": "libc6 (>= 2.32), libogg0 (>= 1.0rc3), libspeex1 (>= 1.2~), libssl3 (>= 3.0.0), libtheora0 (>= 0.0.0.alpha7.dfsg), libvorbis0a (>= 1.1.2)",
+      "Filename": "pool/main/libs/libshout/libshout3_2.4.6-1+b1_amd64.deb",
+      "SHA256": "2a98c42959ab7af635500cb29f06b75e5f1c2a6e6662e571d0d79a70b19b9681",
+      "Size": "56428"
+    },
+    "libsidplay2": {
+      "Depends": "libc6 (>= 2.14), libgcc1 (>= 1:3.0), libstdc++6 (>= 5.2)",
+      "Filename": "pool/main/s/sidplay-libs/libsidplay2_2.1.1-15+b1_amd64.deb",
+      "SHA256": "ae89063705803837823e72c247d5395411b0ef2b7bb2fa785d56c0f51123ec94",
+      "Size": "97048"
+    },
+    "libsidplayfp6": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 3.0), libgcrypt20 (>= 1.10.0), libstdc++6 (>= 5.2)",
+      "Filename": "pool/main/libs/libsidplayfp/libsidplayfp6_2.4.2-1_amd64.deb",
+      "SHA256": "f8ac45db09226adf4231e41deea76c4bd7ee9464abb4a939512b7b9bac058f29",
+      "Size": "110344"
+    },
+    "libslang2": {
+      "Depends": "libc6 (>= 2.35)",
+      "Filename": "pool/main/s/slang2/libslang2_2.3.3-3_amd64.deb",
+      "SHA256": "5b3cecc829ef229125b340ccd2ca45ced75d24e9aa191912105016b1af94413f",
+      "Size": "554316"
+    },
+    "libsm6": {
+      "Depends": "libc6 (>= 2.14), libice6 (>= 1:1.0.0), libuuid1 (>= 2.16)",
+      "Filename": "pool/main/libs/libsm/libsm6_1.2.3-1_amd64.deb",
+      "SHA256": "22a420890489023346f30fecef14ea900a0788e7bf959ef826aabb83944fccfb",
+      "Size": "35108"
+    },
+    "libsmartcols1": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/u/util-linux/libsmartcols1_2.38.1-5+deb12u3_amd64.deb",
+      "SHA256": "84088c6895fc07538fc51624899f3f71835188e0d38ebc3812097ac13da523b0",
+      "Size": "106776"
+    },
+    "libsnappy1v5": {
+      "Depends": "libc6 (>= 2.14), libstdc++6 (>= 5.2)",
+      "Filename": "pool/main/s/snappy/libsnappy1v5_1.1.9-3_amd64.deb",
+      "SHA256": "a2ec50d0f92864e7524c96352bc2c62221126ee1ef58f77af7bf369c60b6e98f",
+      "Size": "25964"
+    },
+    "libsndfile1": {
+      "Depends": "libc6 (>= 2.33), libflac12 (>= 1.3.0), libmp3lame0 (>= 3.100), libmpg123-0 (>= 1.28.0), libogg0 (>= 1.3.0), libopus0 (>= 1.1), libvorbis0a (>= 1.2.3), libvorbisenc2 (>= 1.1.2)",
+      "Filename": "pool/main/libs/libsndfile/libsndfile1_1.2.0-1+deb12u1_amd64.deb",
+      "SHA256": "02dc3f08fe8476e82e005f412e3b7289ff641180f33a9be8073f4bde61c85e8e",
+      "Size": "196540"
+    },
+    "libsndio7.0": {
+      "Depends": "libasound2 (>= 1.0.17), libbsd0 (>= 0.0), libc6 (>= 2.33)",
+      "Filename": "pool/main/s/sndio/libsndio7.0_1.9.0-0.3+b2_amd64.deb",
+      "SHA256": "c4cc979126cc558549db25d42e2849a9d5dcdf7928e0ece69c38c374021a078b",
+      "Size": "27312"
+    },
+    "libsodium23": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libs/libsodium/libsodium23_1.0.18-1+deb12u1_amd64.deb",
+      "SHA256": "bceae6943d6e11fb53ec3f81d9630ec9ed03e51f89364902b05ebe402ae946ec",
+      "Size": "162044"
+    },
+    "libsoxr0": {
+      "Depends": "libc6 (>= 2.29), libgomp1 (>= 4.9)",
+      "Filename": "pool/main/libs/libsoxr/libsoxr0_0.1.3-4_amd64.deb",
+      "SHA256": "73a9f1a290da86562333430517c3f44282f17fcbeefcc2ba7f8abbc2e686f6f3",
+      "Size": "77812"
+    },
+    "libspatialaudio0": {
+      "Depends": "libc6 (>= 2.27), libgcc-s1 (>= 3.0), libmysofa1 (>= 0.6~), libstdc++6 (>= 5.2)",
+      "Filename": "pool/main/libs/libspatialaudio/libspatialaudio0_0.3.0+git20180730+dfsg1-2+b1_amd64.deb",
+      "SHA256": "f58f355ff5a3ef7ce9d12dd7c2cffacb9187fead8d6d81a2488d5b516fa399a7",
+      "Size": "32820"
+    },
+    "libspeex1": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/s/speex/libspeex1_1.2.1-2_amd64.deb",
+      "SHA256": "0b6f64c60624c87dcd12e58fae56882355908822d077a718022aad888ade0e1e",
+      "Size": "54564"
+    },
+    "libspeexdsp1": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/s/speexdsp/libspeexdsp1_1.2.1-1_amd64.deb",
+      "SHA256": "a418ba872a3c006502d5e70d855262507ee81b94227efef52512b5973f067e9d",
+      "Size": "40920"
+    },
+    "libsqlite3-0": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/s/sqlite3/libsqlite3-0_3.40.1-2+deb12u2_amd64.deb",
+      "SHA256": "a8d78b40e9b4e422224aeebfe0e4dfc243f6acf3532490b0c05480d4283d41e2",
+      "Size": "838808"
+    },
+    "libsrt1.5-gnutls": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 3.0), libgnutls30 (>= 3.7.0), libnettle8, libstdc++6 (>= 11)",
+      "Filename": "pool/main/s/srt/libsrt1.5-gnutls_1.5.1-1+deb12u1_amd64.deb",
+      "SHA256": "7a785222cd985b93b675252c0a3510cfcd920f0d531ab674fd4b4878d6646581",
+      "Size": "313060"
+    },
+    "libssh-gcrypt-4": {
+      "Depends": "libc6 (>= 2.33), libgcrypt20 (>= 1.10.0), libgpg-error0 (>= 1.14), libgssapi-krb5-2 (>= 1.17), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/libs/libssh/libssh-gcrypt-4_0.10.6-0+deb12u2_amd64.deb",
+      "SHA256": "f2af148e039fed6620c8ba24328a434f9ecb1adb5b735c04d2d41a432ca3553d",
+      "Size": "219948"
+    },
+    "libssh2-1": {
+      "Depends": "libc6 (>= 2.14), libssl3 (>= 3.0.0), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/libs/libssh2/libssh2-1_1.10.0-3+b1_amd64.deb",
+      "SHA256": "d20a3ee34fa84ad8bd381e8be6e9c2c2ea32347cff5e1169c10e978d43f54f24",
+      "Size": "178704"
+    },
+    "libssl3": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/o/openssl/libssl3_3.0.20-1~deb12u2_amd64.deb",
+      "SHA256": "89be24b41bff568ee6e7caf5680a3d808e80315ed92e407056ce0fa7a5bda025",
+      "Size": "2036016"
+    },
+    "libstdc++6": {
+      "Depends": "gcc-12-base (= 12.2.0-14+deb12u1), libc6 (>= 2.36), libgcc-s1 (>= 4.2)",
+      "Filename": "pool/main/g/gcc-12/libstdc++6_12.2.0-14+deb12u1_amd64.deb",
+      "SHA256": "5cd3171216d4ab0fc911cfe9c35509bf2dd8f47761c43b7f6a4296701551a24d",
+      "Size": "612604"
+    },
+    "libsuitesparseconfig5": {
+      "Depends": "libc6 (>= 2.17)",
+      "Filename": "pool/main/s/suitesparse/libsuitesparseconfig5_5.12.0+dfsg-2_amd64.deb",
+      "SHA256": "b371af0bf1c3aaa3b5e80abca522ecc3ae34a376255813ef15523b0d39b9e710",
+      "Size": "23892"
+    },
+    "libsvtav1enc1": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/s/svt-av1/libsvtav1enc1_1.4.1+dfsg-1_amd64.deb",
+      "SHA256": "e0f6e357f327e80f26438dcda9c9304c43e2f3343359c6a5075d0b10ddfdb05d",
+      "Size": "2121284"
+    },
+    "libswresample4": {
+      "Depends": "libavutil57 (>= 7:5.1), libc6 (>= 2.29), libsoxr0 (>= 0.1.0)",
+      "Filename": "pool/main/f/ffmpeg/libswresample4_5.1.9-0+deb12u1_amd64.deb",
+      "SHA256": "255406cbb7589751bc5b67efdbc21be01130b9551f5eff2dfe6db2f3e4888a6d",
+      "Size": "106844"
+    },
+    "libswscale6": {
+      "Depends": "libavutil57 (= 7:5.1.9-0+deb12u1), libc6 (>= 2.34)",
+      "Filename": "pool/main/f/ffmpeg/libswscale6_5.1.9-0+deb12u1_amd64.deb",
+      "SHA256": "9ed5ebab74fc46bfb72f1e4d4cd7769cc98ac67a3320551958f8a507747df450",
+      "Size": "224696"
+    },
+    "libsystemd0": {
+      "Depends": "libc6 (>= 2.34), libcap2 (>= 1:2.10), libgcrypt20 (>= 1.10.0), liblz4-1 (>= 0.0~r122), liblzma5 (>= 5.1.1alpha+20120614), libzstd1 (>= 1.5.2)",
+      "Filename": "pool/main/s/systemd/libsystemd0_252.39-1~deb12u2_amd64.deb",
+      "SHA256": "013c07514a9e4933b2d5c098018695a6aa42d085dbc483ce2c094a954c8a1b0a",
+      "Size": "332372"
+    },
+    "libtag1v5": {
+      "Depends": "libtag1v5-vanilla (= 1.13-2+deb12u1)",
+      "Filename": "pool/main/t/taglib/libtag1v5_1.13-2+deb12u1_amd64.deb",
+      "SHA256": "98e8c70440444772f654e5176a8395cf9d5f2a04fe321cc8cd26ab9b17b88ae1",
+      "Size": "18800"
+    },
+    "libtag1v5-vanilla": {
+      "Depends": "libc6 (>= 2.14), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 5.2), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/t/taglib/libtag1v5-vanilla_1.13-2+deb12u1_amd64.deb",
+      "SHA256": "d3904427b1875c7c4310a360797cfe59ee7ddfdf991fd300026a1c94c62c5069",
+      "Size": "298364"
+    },
+    "libtasn1-6": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libt/libtasn1-6/libtasn1-6_4.19.0-2+deb12u1_amd64.deb",
+      "SHA256": "2c27c613b69be248d09432839ea3d3382f6ee27fabaa65987aa2d884cd00afda",
+      "Size": "48596"
+    },
+    "libtdb1": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/t/tdb/libtdb1_1.4.8-2_amd64.deb",
+      "SHA256": "8732969f56ad8f3bdc4e789602682f7c067f9ccd03dfd622118df817c52437d0",
+      "Size": "44528"
+    },
+    "libtext-glob-perl": {
+      "Filename": "pool/main/libt/libtext-glob-perl/libtext-glob-perl_0.11-3_all.deb",
+      "SHA256": "b0f1a40c5b26f4e4c83a4f8e1768fcf50ae9aac84b7f807ccb38123b50396f64",
+      "Size": "7676"
+    },
+    "libthai-data": {
+      "Filename": "pool/main/libt/libthai/libthai-data_0.1.29-1_all.deb",
+      "SHA256": "eed65a75269411e47d7b393d82bc30471da5c499e9f311abbfd8c54ca1a42d9e",
+      "Size": "176200"
+    },
+    "libthai0": {
+      "Depends": "libthai-data (>= 0.1.10), libc6 (>= 2.14), libdatrie1 (>= 0.2.0)",
+      "Filename": "pool/main/libt/libthai/libthai0_0.1.29-1_amd64.deb",
+      "SHA256": "37cd66bef851ea0e4af807797ba3ad14d43226f7c4954c1d0a19478e11815bae",
+      "Size": "57468"
+    },
+    "libtheora0": {
+      "Depends": "libc6 (>= 2.14), libcairo2 (>= 1.2.4), libogg0 (>= 1.1.0)",
+      "Filename": "pool/main/libt/libtheora/libtheora0_1.1.1+dfsg.1-16.1+deb12u1_amd64.deb",
+      "SHA256": "72739e29f804cbe10a207f546dfec44a340d31bb03f6a503ab6df0cdaf8a148e",
+      "Size": "153548"
+    },
+    "libtiff6": {
+      "Depends": "libc6 (>= 2.33), libdeflate0 (>= 1.0), libjbig0 (>= 2.0), libjpeg62-turbo (>= 1.3.1), liblerc4 (>= 3.0), liblzma5 (>= 5.1.1alpha+20120614), libwebp7 (>= 1.2.4), libzstd1 (>= 1.5.2), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/t/tiff/libtiff6_4.5.0-6+deb12u4_amd64.deb",
+      "SHA256": "255cd1d9f204355c366638ee21756234a8d43c03a3de18a5af6cdd94765b5053",
+      "Size": "316172"
+    },
+    "libtinfo6": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/n/ncurses/libtinfo6_6.4-4_amd64.deb",
+      "SHA256": "072d908f38f51090ca28ca5afa3b46b2957dc61fe35094c0b851426859a49a51",
+      "Size": "331352"
+    },
+    "libtwolame0": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/t/twolame/libtwolame0_0.4.0-2_amd64.deb",
+      "SHA256": "279802de79d682a671cdb11295abb5cd2d21da5bee6ceefa44324c70a29365b1",
+      "Size": "51080"
+    },
+    "libuchardet0": {
+      "Depends": "libc6 (>= 2.4), libgcc-s1 (>= 3.0), libstdc++6 (>= 4.1.1)",
+      "Filename": "pool/main/u/uchardet/libuchardet0_0.0.7-1_amd64.deb",
+      "SHA256": "591583ce7cf452ff81b05a9b94e663cca390a02376f6fc2a072a4e9524c35a8c",
+      "Size": "67816"
+    },
+    "libudev1": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/s/systemd/libudev1_252.39-1~deb12u2_amd64.deb",
+      "SHA256": "6f7e08f11c4809d2e5998c775f7b423ab5ec2ce0309494b4a2615037052245e2",
+      "Size": "108880"
+    },
+    "libudfread0": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libu/libudfread/libudfread0_1.1.2-1_amd64.deb",
+      "SHA256": "93169ca95de3825c5ebda01db79f800fa1c5c4820ac5c760e1234e590d7b4c7b",
+      "Size": "16476"
+    },
+    "libumfpack5": {
+      "Depends": "libamd2 (>= 1:4.5.2), libblas3 | libblas.so.3, libc6 (>= 2.29), libcholmod3 (>= 1:4.5.2), libsuitesparseconfig5 (>= 1:5.0.0)",
+      "Filename": "pool/main/s/suitesparse/libumfpack5_5.12.0+dfsg-2_amd64.deb",
+      "SHA256": "a90c00c1c6271e67027614d799214176157863d0992b4409af703135e15c04b3",
+      "Size": "244748"
+    },
+    "libunistring2": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libu/libunistring/libunistring2_1.0-2_amd64.deb",
+      "SHA256": "d466bbfe011d764d793c1d9d777cad9c7cf65b938e11598f27408171ad95a951",
+      "Size": "436708"
+    },
+    "libupnp13": {
+      "Depends": "libc6 (>= 2.15), libixml10 (>= 1:1.8.0)",
+      "Filename": "pool/main/p/pupnp-1.8/libupnp13_1.8.4-2_amd64.deb",
+      "SHA256": "fd66f4793358df7c1f2038a636ea799122bee2b85328fbfd89d0ff80a16f4d9b",
+      "Size": "145284"
+    },
+    "libusb-1.0-0": {
+      "Depends": "libc6 (>= 2.17), libudev1 (>= 183)",
+      "Filename": "pool/main/libu/libusb-1.0/libusb-1.0-0_1.0.26-1_amd64.deb",
+      "SHA256": "0a8a6c4a7d944538f2820cbde2a313f2fe6f94c21ffece9e6f372fc2ab8072e1",
+      "Size": "62592"
+    },
+    "libuuid1": {
+      "Depends": "libc6 (>= 2.25)",
+      "Filename": "pool/main/u/util-linux/libuuid1_2.38.1-5+deb12u3_amd64.deb",
+      "SHA256": "5fff398321da62d28a842bcbabd193d72ae21724962c029dc32b1dc6b2deaeaf",
+      "Size": "28784"
+    },
+    "libva-drm2": {
+      "Depends": "libc6 (>= 2.34), libdrm2 (>= 2.4.60), libva2 (>= 2.17.0), libva2 (<< 2.17.0.1)",
+      "Filename": "pool/main/libv/libva/libva-drm2_2.17.0-1_amd64.deb",
+      "SHA256": "dc0a0cadbdc001df3d89855d8054aacb332a731f98c7741ce580492b0e01e605",
+      "Size": "16352"
+    },
+    "libva-wayland2": {
+      "Depends": "libc6 (>= 2.33), libdrm2 (>= 2.4.60), libva2 (>= 2.17.0), libva2 (<< 2.17.0.1), libwayland-client0 (>= 1.20.0)",
+      "Filename": "pool/main/libv/libva/libva-wayland2_2.17.0-1_amd64.deb",
+      "SHA256": "d3334ddbfac5ac006bc7d8fd4f77a3b80a73181895205433b93b537e704d2ff1",
+      "Size": "17960"
+    },
+    "libva-x11-2": {
+      "Depends": "libc6 (>= 2.33), libdrm2 (>= 2.4.60), libva2 (>= 2.17.0), libva2 (<< 2.17.0.1), libx11-6 (>= 2:1.4.99.1), libx11-xcb1 (>= 2:1.8.3), libxcb-dri3-0, libxcb1, libxext6, libxfixes3",
+      "Filename": "pool/main/libv/libva/libva-x11-2_2.17.0-1_amd64.deb",
+      "SHA256": "95db1ecd8c2d1c3f99a750f1b2d9ba1959b7cd9cbd7eabfc1b8a86a095b379a6",
+      "Size": "21036"
+    },
+    "libva2": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libv/libva/libva2_2.17.0-1_amd64.deb",
+      "SHA256": "e6acf0c4071c01df7c35d18a97768047294dc43d252caae9ccddc1e507456695",
+      "Size": "69192"
+    },
+    "libvdpau1": {
+      "Depends": "libc6 (>= 2.34), libx11-6 (>= 2:1.4.99.1), libxext6",
+      "Filename": "pool/main/libv/libvdpau/libvdpau1_1.5-2_amd64.deb",
+      "SHA256": "517039c1bfbfc453c4b952a068a1b02b77bf46bbf7af882ad877a581bf2c0e21",
+      "Size": "26144"
+    },
+    "libvlc-bin": {
+      "Depends": "libc6 (>= 2.34), libvlc5 (>= 3.0.23)",
+      "Filename": "pool/main/v/vlc/libvlc-bin_3.0.23-0+deb12u1_amd64.deb",
+      "SHA256": "677bea0d195655ff6968940ab5545375aedbc68e1d3eff350e38dafef7a6cfe6",
+      "Size": "93284"
+    },
+    "libvlc5": {
+      "Depends": "libc6 (>= 2.34), libvlccore9 (>= 3.0.23)",
+      "Filename": "pool/main/v/vlc/libvlc5_3.0.23-0+deb12u1_amd64.deb",
+      "SHA256": "07ad5c61dc41acf29c485224accf457b7632e68a910eee21badf30213e6ab359",
+      "Size": "140916"
+    },
+    "libvlccore9": {
+      "Depends": "libc6 (>= 2.34), libdbus-1-3 (>= 1.9.14), libidn12 (>= 1.13)",
+      "Filename": "pool/main/v/vlc/libvlccore9_3.0.23-0+deb12u1_amd64.deb",
+      "SHA256": "a3114b86450777e4cbbd4620419b74d189367e5f5026286cc74c39c9e759bfa7",
+      "Size": "506488"
+    },
+    "libvorbis0a": {
+      "Depends": "libc6 (>= 2.29), libogg0 (>= 1.1.0)",
+      "Filename": "pool/main/libv/libvorbis/libvorbis0a_1.3.7-1_amd64.deb",
+      "SHA256": "01c14f9d1109650077a4c5c337c285476a6932d4d448f5a190c2b845724dbf21",
+      "Size": "93028"
+    },
+    "libvorbisenc2": {
+      "Depends": "libc6 (>= 2.4), libvorbis0a (= 1.3.7-1)",
+      "Filename": "pool/main/libv/libvorbis/libvorbisenc2_1.3.7-1_amd64.deb",
+      "SHA256": "75dd4d6f904c7db82f5112e60d8efea9e81dfedf94e970c5da7af2b3d81643c0",
+      "Size": "80568"
+    },
+    "libvorbisfile3": {
+      "Depends": "libc6 (>= 2.14), libogg0 (>= 1.1.0), libvorbis0a (= 1.3.7-1)",
+      "Filename": "pool/main/libv/libvorbis/libvorbisfile3_1.3.7-1_amd64.deb",
+      "SHA256": "68f84034ae1c9fa0ab6a45f5b6c406a50faae4421f0d78874260aefa2df68efc",
+      "Size": "26084"
+    },
+    "libvpx7": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libv/libvpx/libvpx7_1.12.0-1+deb12u5_amd64.deb",
+      "SHA256": "7d8fada67fc9e11a08304499fe5beb7f809194d284202b9c9f1a0b8e54b90db4",
+      "Size": "1003444"
+    },
+    "libvulkan1": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/v/vulkan-loader/libvulkan1_1.3.239.0-1_amd64.deb",
+      "SHA256": "622f28b807ba55a1f5ad1622ff83aa2c5b11fedbec074850e04c10a8f28b43d3",
+      "Size": "116232"
+    },
+    "libwacom-common": {
+      "Filename": "pool/main/libw/libwacom/libwacom-common_2.6.0-1_all.deb",
+      "SHA256": "f8f59c10cdcf775bbe9a3fb96eb373822139f8e91660d8ee2deb432c5ae2337c",
+      "Size": "58372"
+    },
+    "libwacom9": {
+      "Depends": "libc6 (>= 2.8), libglib2.0-0 (>= 2.67.3), libgudev-1.0-0 (>= 146), libwacom-common (= 2.6.0-1)",
+      "Filename": "pool/main/libw/libwacom/libwacom9_2.6.0-1_amd64.deb",
+      "SHA256": "397cd75859da00f367db1fbb2f3d62746d852a1f8dd626ede49dea5e2ee4d916",
+      "Size": "21492"
+    },
+    "libwavpack1": {
+      "Depends": "libc6 (>= 2.33)",
+      "Filename": "pool/main/w/wavpack/libwavpack1_5.6.0-1_amd64.deb",
+      "SHA256": "be9730c554786476b6a1a0f0c888c25f15d6cf8dd88954885494111b0e44482c",
+      "Size": "85720"
+    },
+    "libwayland-client0": {
+      "Depends": "libc6 (>= 2.28), libffi8 (>= 3.4)",
+      "Filename": "pool/main/w/wayland/libwayland-client0_1.21.0-1_amd64.deb",
+      "SHA256": "1f002d028b8b79eec9847c636d8886d10dfe8c884cc2bebe18086b1391c5a28d",
+      "Size": "28320"
+    },
+    "libwayland-cursor0": {
+      "Depends": "libc6 (>= 2.28), libwayland-client0 (>= 1.20.0)",
+      "Filename": "pool/main/w/wayland/libwayland-cursor0_1.21.0-1_amd64.deb",
+      "SHA256": "0b684467ec795024fcaae99ea4384959cc4052b2da5adec38c9b76dfed9bcf41",
+      "Size": "14376"
+    },
+    "libwayland-egl1": {
+      "Depends": "libc6 (>= 2.2.5)",
+      "Filename": "pool/main/w/wayland/libwayland-egl1_1.21.0-1_amd64.deb",
+      "SHA256": "cb4225f0e15e00a3570d4cbc288c87ff477d73e741c3f1c5a6d47cf350d45378",
+      "Size": "8640"
+    },
+    "libwayland-server0": {
+      "Depends": "libc6 (>= 2.33), libffi8 (>= 3.4)",
+      "Filename": "pool/main/w/wayland/libwayland-server0_1.21.0-1_amd64.deb",
+      "SHA256": "df0396221d7b794496a687ec61fae82b6465648bc0ab6501ba0a5ed7f56eb8d6",
+      "Size": "35876"
+    },
+    "libwebp7": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libw/libwebp/libwebp7_1.2.4-0.2+deb12u1_amd64.deb",
+      "SHA256": "7259b7ce46444694ce536360ad53acb68eb3b47a7ff81d7b1b8a3939b2ac9918",
+      "Size": "285512"
+    },
+    "libwebpdemux2": {
+      "Depends": "libc6 (>= 2.14), libwebp7 (>= 1.2.4)",
+      "Filename": "pool/main/libw/libwebp/libwebpdemux2_1.2.4-0.2+deb12u1_amd64.deb",
+      "SHA256": "7d622d3cd1413fe55a2d3baaa32e0dfeba88bc511b1058dbe64562e2a9d7c176",
+      "Size": "99408"
+    },
+    "libwebpmux3": {
+      "Depends": "libc6 (>= 2.29), libwebp7 (>= 1.2.4)",
+      "Filename": "pool/main/libw/libwebp/libwebpmux3_1.2.4-0.2+deb12u1_amd64.deb",
+      "SHA256": "cc7d04d56ff8112ef5ed94050b0a440a9b4cea9d1d6f97e2a4016c8cc042c2f1",
+      "Size": "109492"
+    },
+    "libwmf-0.2-7": {
+      "Depends": "libc6 (>= 2.33), libexpat1 (>= 2.0.1), libfreetype6 (>= 2.2.1), libjpeg62-turbo (>= 1.3.1), libpng16-16 (>= 1.6.2-1), libwmflite-0.2-7 (>= 0.2.12), libx11-6, zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/libw/libwmf/libwmf-0.2-7_0.2.12-5.1_amd64.deb",
+      "SHA256": "8e6768959d124c97be47cb0e04d402589c6c0d42cf7104a417f836f9a693c649",
+      "Size": "116636"
+    },
+    "libwmflite-0.2-7": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/libw/libwmf/libwmflite-0.2-7_0.2.12-5.1_amd64.deb",
+      "SHA256": "d8088e0c0865de02fa139111bb6b4cdaf07e5a5c440bcb18158517d449e19b61",
+      "Size": "75164"
+    },
+    "libx11-6": {
+      "Depends": "libc6 (>= 2.34), libxcb1 (>= 1.11.1), libx11-data",
+      "Filename": "pool/main/libx/libx11/libx11-6_1.8.4-2+deb12u2_amd64.deb",
+      "SHA256": "d88c973e79fd9b65838d77624142952757e47a6eb1a58602acf0911cf35989f4",
+      "Size": "759544"
+    },
+    "libx11-data": {
+      "Filename": "pool/main/libx/libx11/libx11-data_1.8.4-2+deb12u2_all.deb",
+      "SHA256": "987a848aeb1c358e4186368871b0526f10bb14c6b53214ab3bf8b69abb830191",
+      "Size": "291884"
+    },
+    "libx11-xcb1": {
+      "Depends": "libx11-6 (= 2:1.8.4-2+deb12u2)",
+      "Filename": "pool/main/libx/libx11/libx11-xcb1_1.8.4-2+deb12u2_amd64.deb",
+      "SHA256": "f5da45e1d881a793250a96613f28c471a248877f1a0f18a5c90e2a620a76c898",
+      "Size": "192356"
+    },
+    "libx264-164": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/x/x264/libx264-164_0.164.3095+gitbaee400-3_amd64.deb",
+      "SHA256": "2b9f0d79ab1dccc10c24963c1debaf5a37d839bdba369ac358deefd1a7d56a12",
+      "Size": "547148"
+    },
+    "libx265-199": {
+      "Depends": "libc6 (>= 2.34), libnuma1 (>= 2.0.11), libstdc++6 (>= 4.1.1)",
+      "Filename": "pool/main/x/x265/libx265-199_3.5-2+b1_amd64.deb",
+      "SHA256": "9cd87d1b0c56f34f51bcbe8bdb55ebb45dd08ce6c0c6ff2dc77378bac3f64cc0",
+      "Size": "1150056"
+    },
+    "libxau6": {
+      "Depends": "libc6 (>= 2.4)",
+      "Filename": "pool/main/libx/libxau/libxau6_1.0.9-1_amd64.deb",
+      "SHA256": "679db1c4579ec7c61079adeaae8528adeb2e4bf5465baa6c56233b995d714750",
+      "Size": "19720"
+    },
+    "libxaw7": {
+      "Depends": "libc6 (>= 2.15), libx11-6, libxext6, libxmu6 (>= 2:1.1.3), libxpm4, libxt6",
+      "Filename": "pool/main/libx/libxaw/libxaw7_1.0.14-1_amd64.deb",
+      "SHA256": "b208ae00c4ce66f0ef59a23ddaf9f9a84127c412e9f10a3817e34a095be6b72a",
+      "Size": "201436"
+    },
+    "libxcb-damage0": {
+      "Depends": "libc6 (>= 2.4), libxcb1",
+      "Filename": "pool/main/libx/libxcb/libxcb-damage0_1.15-1_amd64.deb",
+      "SHA256": "7ae68150039fa8f9eb3f01de27d7ec12b6e06d4429c3c3d50eb74512026927a3",
+      "Size": "104704"
+    },
+    "libxcb-dri2-0": {
+      "Depends": "libc6 (>= 2.4), libxcb1",
+      "Filename": "pool/main/libx/libxcb/libxcb-dri2-0_1.15-1_amd64.deb",
+      "SHA256": "ef4959aa9e09a0d38d1de432e747585129d5d2dc1d84c8b6b3d2ffc3708b5805",
+      "Size": "106792"
+    },
+    "libxcb-dri3-0": {
+      "Depends": "libc6 (>= 2.4), libxcb1 (>= 1.12)",
+      "Filename": "pool/main/libx/libxcb/libxcb-dri3-0_1.15-1_amd64.deb",
+      "SHA256": "02699b144b9467de8636d27a76984b8f4e7b66e2d25d96df2b9677be86ee9a29",
+      "Size": "106676"
+    },
+    "libxcb-glx0": {
+      "Depends": "libc6 (>= 2.4), libxcb1",
+      "Filename": "pool/main/libx/libxcb/libxcb-glx0_1.15-1_amd64.deb",
+      "SHA256": "1bce55fc292d93fa5f7fa50f84cef99ec29be70d0ffe98e86b8008e59f4a34fa",
+      "Size": "122392"
+    },
+    "libxcb-icccm4": {
+      "Depends": "libc6 (>= 2.2.5), libxcb1",
+      "Filename": "pool/main/x/xcb-util-wm/libxcb-icccm4_0.4.1-1.1_amd64.deb",
+      "SHA256": "f323194cb04cd4e5ae064fafec39db6dcf8a431cbd65a0bc53fa6c359862d8ff",
+      "Size": "27436"
+    },
+    "libxcb-image0": {
+      "Depends": "libc6 (>= 2.14), libxcb-shm0, libxcb-util1 (>= 0.4.0), libxcb1",
+      "Filename": "pool/main/x/xcb-util-image/libxcb-image0_0.4.0-2_amd64.deb",
+      "SHA256": "a475522faef7672ca065fdcd2594bc755bfcc4d819909f9d944e8c002b4460d1",
+      "Size": "22944"
+    },
+    "libxcb-keysyms1": {
+      "Depends": "libc6 (>= 2.2.5), libxcb1",
+      "Filename": "pool/main/x/xcb-util-keysyms/libxcb-keysyms1_0.4.0-1+b2_amd64.deb",
+      "SHA256": "aed1436db9a3e63b10d00c4ed16248b5c82b5dd2963a83a761f406af65eb4b49",
+      "Size": "16416"
+    },
+    "libxcb-present0": {
+      "Depends": "libc6 (>= 2.4), libxcb1",
+      "Filename": "pool/main/libx/libxcb/libxcb-present0_1.15-1_amd64.deb",
+      "SHA256": "89383e627a4d17b9390d609b2459481bfd2029566367b43068586769e418b6e5",
+      "Size": "105420"
+    },
+    "libxcb-randr0": {
+      "Depends": "libc6 (>= 2.4), libxcb1 (>= 1.9.2)",
+      "Filename": "pool/main/libx/libxcb/libxcb-randr0_1.15-1_amd64.deb",
+      "SHA256": "f86e3d8ff8622871008833e9d064919b7a6237399c903c59fc330ff00f199ff5",
+      "Size": "116680"
+    },
+    "libxcb-render-util0": {
+      "Depends": "libc6 (>= 2.4), libxcb-render0, libxcb1",
+      "Filename": "pool/main/x/xcb-util-renderutil/libxcb-render-util0_0.3.9-1+b1_amd64.deb",
+      "SHA256": "be4b38a63e65c84e2f1322f044d05a9baa677e0f3dc68b742a0a109a3ff40ae9",
+      "Size": "18252"
+    },
+    "libxcb-render0": {
+      "Depends": "libc6 (>= 2.14), libxcb1 (>= 1.8)",
+      "Filename": "pool/main/libx/libxcb/libxcb-render0_1.15-1_amd64.deb",
+      "SHA256": "29c32cc76be9393f409378be79a0f534b9f07dea06ae52fa80a7f27e298de239",
+      "Size": "115012"
+    },
+    "libxcb-shape0": {
+      "Depends": "libc6 (>= 2.4), libxcb1",
+      "Filename": "pool/main/libx/libxcb/libxcb-shape0_1.15-1_amd64.deb",
+      "SHA256": "e0d0e31db4d72e2f7246d40edc6bd75e0249ae3138839e60a268db7da40a6ae2",
+      "Size": "105768"
+    },
+    "libxcb-shm0": {
+      "Depends": "libc6 (>= 2.4), libxcb1 (>= 1.12)",
+      "Filename": "pool/main/libx/libxcb/libxcb-shm0_1.15-1_amd64.deb",
+      "SHA256": "c1afcef29dc78b95c475159b181b28b1dedaf1d5aa06efd2fa6d90c73bfbe0e5",
+      "Size": "105472"
+    },
+    "libxcb-sync1": {
+      "Depends": "libc6 (>= 2.14), libxcb1",
+      "Filename": "pool/main/libx/libxcb/libxcb-sync1_1.15-1_amd64.deb",
+      "SHA256": "3366ce715220d38dd0148b78a8e738137bade25ef7eec0698850c6f66800844f",
+      "Size": "108692"
+    },
+    "libxcb-util1": {
+      "Depends": "libc6 (>= 2.8), libxcb1",
+      "Filename": "pool/main/x/xcb-util/libxcb-util1_0.4.0-1+b1_amd64.deb",
+      "SHA256": "4c48af51fb2ac1be0490067e7450aeda27bf6c6c395165de02199eee4835336f",
+      "Size": "23248"
+    },
+    "libxcb-xfixes0": {
+      "Depends": "libc6 (>= 2.4), libxcb1",
+      "Filename": "pool/main/libx/libxcb/libxcb-xfixes0_1.15-1_amd64.deb",
+      "SHA256": "d744a7ebad2cbcf301c96cd6a1ab3ee856e436fc7be5cff5b7c28ac2ac181a64",
+      "Size": "109368"
+    },
+    "libxcb-xinerama0": {
+      "Depends": "libc6 (>= 2.4), libxcb1",
+      "Filename": "pool/main/libx/libxcb/libxcb-xinerama0_1.15-1_amd64.deb",
+      "SHA256": "2932300acae42ebc22e026e1abf0c8926621dae5a6b7a3eb400aace88b4ec22c",
+      "Size": "105100"
+    },
+    "libxcb-xinput0": {
+      "Depends": "libc6 (>= 2.14), libxcb1 (>= 1.8)",
+      "Filename": "pool/main/libx/libxcb/libxcb-xinput0_1.15-1_amd64.deb",
+      "SHA256": "d11dc7b5f9d2addadea1e76d60551d95cc4c73a7eac7cbc0d62360e4e188c0ea",
+      "Size": "130228"
+    },
+    "libxcb-xkb1": {
+      "Depends": "libc6 (>= 2.14), libxcb1",
+      "Filename": "pool/main/libx/libxcb/libxcb-xkb1_1.15-1_amd64.deb",
+      "SHA256": "1dc2f0de8576b1855b451a7e2a7163ecb5be08f8384f49655414714b48f6fa1b",
+      "Size": "128928"
+    },
+    "libxcb-xv0": {
+      "Depends": "libc6 (>= 2.4), libxcb1",
+      "Filename": "pool/main/libx/libxcb/libxcb-xv0_1.15-1_amd64.deb",
+      "SHA256": "76b51880c4ce885613d95cf3363d9db965c5c94b6639d7e968ada24a51145f08",
+      "Size": "109272"
+    },
+    "libxcb1": {
+      "Depends": "libc6 (>= 2.14), libxau6 (>= 1:1.0.9), libxdmcp6",
+      "Filename": "pool/main/libx/libxcb/libxcb1_1.15-1_amd64.deb",
+      "SHA256": "fdc61332a3892168f3cc9cfa1fe9cf11a91dc3e0acacbc47cbc50ebaa234cc71",
+      "Size": "144052"
+    },
+    "libxcomposite1": {
+      "Depends": "libc6 (>= 2.4), libx11-6 (>= 2:1.4.99.1)",
+      "Filename": "pool/main/libx/libxcomposite/libxcomposite1_0.4.5-1_amd64.deb",
+      "SHA256": "4c26ebf519d2ebc22fc1416dee45e12c4c4ef68aa9b2ed890356830df42b652a",
+      "Size": "16608"
+    },
+    "libxcursor1": {
+      "Depends": "libc6 (>= 2.4), libx11-6 (>= 2:1.4.99.1), libxfixes3, libxrender1",
+      "Filename": "pool/main/libx/libxcursor/libxcursor1_1.2.1-1_amd64.deb",
+      "SHA256": "49e167048661be4c614fff81429e9eaef38e54ef1d2150a5d2a8c53919217529",
+      "Size": "40904"
+    },
+    "libxdamage1": {
+      "Depends": "libc6 (>= 2.4), libx11-6 (>= 2:1.4.99.1)",
+      "Filename": "pool/main/libx/libxdamage/libxdamage1_1.1.6-1_amd64.deb",
+      "SHA256": "fcdf7e4c29b307ba8711c864e1e646d76315a8f55121198143653e56592fa8a7",
+      "Size": "15144"
+    },
+    "libxdmcp6": {
+      "Depends": "libbsd0 (>= 0.2.0), libc6 (>= 2.4)",
+      "Filename": "pool/main/libx/libxdmcp/libxdmcp6_1.1.2-3_amd64.deb",
+      "SHA256": "ecb8536f5fb34543b55bb9dc5f5b14c9dbb4150a7bddb3f2287b7cab6e9d25ef",
+      "Size": "26344"
+    },
+    "libxext6": {
+      "Depends": "libc6 (>= 2.14), libx11-6 (>= 2:1.6.0)",
+      "Filename": "pool/main/libx/libxext/libxext6_1.3.4-1+b1_amd64.deb",
+      "SHA256": "504b7be9d7df4f6f4519e8dd4d6f9d03a9fb911a78530fa23a692fba3058cba6",
+      "Size": "52932"
+    },
+    "libxfixes3": {
+      "Depends": "libc6 (>= 2.14), libx11-6 (>= 2:1.6.0)",
+      "Filename": "pool/main/libx/libxfixes/libxfixes3_6.0.0-2_amd64.deb",
+      "SHA256": "1cd616396ff2ecae77e6e8b5b7695d414f0146de2d147837a2a02165f99e1a2c",
+      "Size": "22684"
+    },
+    "libxft2": {
+      "Depends": "libc6 (>= 2.14), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.3.5), libx11-6, libxrender1",
+      "Filename": "pool/main/x/xft/libxft2_2.3.6-1_amd64.deb",
+      "SHA256": "cedaedf108a8c18e9d9ae8d773801db7c7f9a70b50ecd7723c607d549dacccee",
+      "Size": "61784"
+    },
+    "libxi6": {
+      "Depends": "libc6 (>= 2.14), libx11-6 (>= 2:1.6.0), libxext6",
+      "Filename": "pool/main/libx/libxi/libxi6_1.8-1+b1_amd64.deb",
+      "SHA256": "6c2fb5f241b311788990122c6e693915867cd8ed9d6da2e3524aec7ed3cdb4c0",
+      "Size": "84208"
+    },
+    "libxinerama1": {
+      "Depends": "libc6 (>= 2.4), libx11-6 (>= 2:1.6.0), libxext6",
+      "Filename": "pool/main/libx/libxinerama/libxinerama1_1.1.4-3_amd64.deb",
+      "SHA256": "8dde8f74d2fc001f306fb1295a86850145e93191d35c983c7f52eb21b0a7f8cb",
+      "Size": "17820"
+    },
+    "libxkbcommon-x11-0": {
+      "Depends": "libxkbcommon0 (= 1.5.0-1), libc6 (>= 2.17), libxcb-xkb1, libxcb1 (>= 1.6)",
+      "Filename": "pool/main/libx/libxkbcommon/libxkbcommon-x11-0_1.5.0-1_amd64.deb",
+      "SHA256": "9b34d760f0ca0f125419a6becc6492c489f0371953ef42caad3401199a497ff5",
+      "Size": "15576"
+    },
+    "libxkbcommon0": {
+      "Depends": "xkb-data, libc6 (>= 2.33)",
+      "Filename": "pool/main/libx/libxkbcommon/libxkbcommon0_1.5.0-1_amd64.deb",
+      "SHA256": "e3fe045b9a33a101de1c5a912a4a10928db055c3f68930f47eccbb44d7c7d54e",
+      "Size": "106108"
+    },
+    "libxkbfile1": {
+      "Depends": "libc6 (>= 2.14), libx11-6",
+      "Filename": "pool/main/libx/libxkbfile/libxkbfile1_1.1.0-1_amd64.deb",
+      "SHA256": "7c58d9986f918b71568ad83dbb6f4ab22c185f243461d41acee920cc5e13d347",
+      "Size": "75176"
+    },
+    "libxml2": {
+      "Depends": "libc6 (>= 2.34), libicu72 (>= 72.1~rc-1~), liblzma5 (>= 5.1.1alpha+20120614), zlib1g (>= 1:1.2.3.3)",
+      "Filename": "pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3~deb12u6_amd64.deb",
+      "SHA256": "4460e39dda10a815881374217cde08474747cfa018358cd8612c14b390eff53b",
+      "Size": "688760"
+    },
+    "libxmu6": {
+      "Depends": "libc6 (>= 2.14), libx11-6, libxext6, libxt6",
+      "Filename": "pool/main/libx/libxmu/libxmu6_1.1.3-3_amd64.deb",
+      "SHA256": "821e1cdd50bb64cf7429802f709f5d063c71ba745f12b4c7fcbcf022403fb0b0",
+      "Size": "60080"
+    },
+    "libxmuu1": {
+      "Depends": "libc6 (>= 2.4), libx11-6",
+      "Filename": "pool/main/libx/libxmu/libxmuu1_1.1.3-3_amd64.deb",
+      "SHA256": "983ca41d506fa159536cd584118855748763f5f5a3b5949206bee4a62ec0cbf9",
+      "Size": "23928"
+    },
+    "libxnvctrl0": {
+      "Depends": "libc6 (>= 2.14), libx11-6 (>= 2:1.4.99.1), libxext6",
+      "Filename": "pool/main/libx/libxnvctrl/libxnvctrl0_525.85.05-3~deb12u1_amd64.deb",
+      "SHA256": "6fc26e4b6069f4648692e0c225f580161e3b0c04e4bac1c616c8a418a9a9817d",
+      "Size": "13460"
+    },
+    "libxpm4": {
+      "Depends": "libc6 (>= 2.34), libx11-6",
+      "Filename": "pool/main/libx/libxpm/libxpm4_3.5.12-1.1+deb12u1_amd64.deb",
+      "SHA256": "505400598dcda712380f2e4a73b09b015a3fedf78bd874f6429622c448e249f9",
+      "Size": "48608"
+    },
+    "libxrandr2": {
+      "Depends": "libc6 (>= 2.14), libx11-6 (>= 2:1.6.0), libxext6, libxrender1",
+      "Filename": "pool/main/libx/libxrandr/libxrandr2_1.5.2-2+b1_amd64.deb",
+      "SHA256": "e2e10b672085ddf1d294cd689ed21bde5899325fd13626c2614b7d7b2d49a808",
+      "Size": "39240"
+    },
+    "libxrender1": {
+      "Depends": "libc6 (>= 2.14), libx11-6 (>= 2:1.6.0)",
+      "Filename": "pool/main/libx/libxrender/libxrender1_0.9.10-1.1_amd64.deb",
+      "SHA256": "b2a6d160578f359220101947c8d67059b44704a251e688de1d0b744fefedfd1a",
+      "Size": "33228"
+    },
+    "libxshmfence1": {
+      "Depends": "libc6 (>= 2.27)",
+      "Filename": "pool/main/libx/libxshmfence/libxshmfence1_1.3-1_amd64.deb",
+      "SHA256": "1a38142e40e3d32dc4f9a326bf5617363b7d9b4bb762fdcdd262f2192092024d",
+      "Size": "8820"
+    },
+    "libxss1": {
+      "Depends": "libc6 (>= 2.4), libx11-6 (>= 2:1.4.99.1), libxext6, x11-common",
+      "Filename": "pool/main/libx/libxss/libxss1_1.2.3-1_amd64.deb",
+      "SHA256": "85cce16368f08a878fa892fbc54520fc654d00769cde6d300b8b802734a993c0",
+      "Size": "17812"
+    },
+    "libxt6": {
+      "Depends": "libc6 (>= 2.33), libice6 (>= 1:1.0.0), libsm6, libx11-6",
+      "Filename": "pool/main/libx/libxt/libxt6_1.2.1-1.1_amd64.deb",
+      "SHA256": "f736fe003286af34935460662f52d32267703d6a1931580ca01641aedf00e8dd",
+      "Size": "186140"
+    },
+    "libxtst6": {
+      "Depends": "libc6 (>= 2.4), libx11-6 (>= 2:1.6.0), libxext6, x11-common",
+      "Filename": "pool/main/libx/libxtst/libxtst6_1.2.3-1.1_amd64.deb",
+      "SHA256": "be67f1efe7cd3dbe9dc0d717e0a8c0959cc663950aa15a42636ab90b134f9cb5",
+      "Size": "27984"
+    },
+    "libxv1": {
+      "Depends": "libc6 (>= 2.14), libx11-6 (>= 2:1.6.0), libxext6",
+      "Filename": "pool/main/libx/libxv/libxv1_1.0.11-1.1_amd64.deb",
+      "SHA256": "9ea0a9dc1ec12fff84e744ee4cd3e8eee7dc3d1e5141f61b09276a25cf1d6f00",
+      "Size": "24760"
+    },
+    "libxvidcore4": {
+      "Depends": "libc6 (>= 2.29)",
+      "Filename": "pool/main/x/xvidcore/libxvidcore4_1.3.7-1_amd64.deb",
+      "SHA256": "048e4d456992c7f593564e8ad1cecfc4be0464bfb1fc7a8908a643d59d9fbe81",
+      "Size": "242136"
+    },
+    "libxxf86dga1": {
+      "Depends": "libc6 (>= 2.34), libx11-6 (>= 2:1.6.0), libxext6",
+      "Filename": "pool/main/libx/libxxf86dga/libxxf86dga1_1.1.5-1_amd64.deb",
+      "SHA256": "412be654541861d03f4107312ba12ae4f6d5badea3b68e4097dc8930eeb9ae19",
+      "Size": "22132"
+    },
+    "libxxf86vm1": {
+      "Depends": "libc6 (>= 2.4), libx11-6 (>= 2:1.6.0), libxext6",
+      "Filename": "pool/main/libx/libxxf86vm/libxxf86vm1_1.1.4-1+b2_amd64.deb",
+      "SHA256": "6f4ca916aaec26d7000fa7f58de3f71119309ab7590ce1f517abfe1825a676c7",
+      "Size": "20820"
+    },
+    "libyuv0": {
+      "Depends": "libc6 (>= 2.14), libgcc-s1 (>= 3.0), libjpeg62-turbo (>= 1.3.1), libstdc++6 (>= 5)",
+      "Filename": "pool/main/liby/libyuv/libyuv0_0.0~git20230123.b2528b0-1_amd64.deb",
+      "SHA256": "48225793c486310600459d08a417dca0c28cbaf184047c09c82aff19107aa6f2",
+      "Size": "168120"
+    },
+    "libz3-4": {
+      "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 3.4), libstdc++6 (>= 12)",
+      "Filename": "pool/main/z/z3/libz3-4_4.8.12-3.1_amd64.deb",
+      "SHA256": "6221ca25ad5abcfbe1965801029d85a88b4775320384b4b716de8fab7a4d2f7a",
+      "Size": "7216172"
+    },
+    "libzmq5": {
+      "Depends": "libbsd0 (>= 0.0), libc6 (>= 2.34), libgcc-s1 (>= 3.0), libgssapi-krb5-2 (>= 1.17), libnorm1 (>= 1.5r6), libpgm-5.3-0 (>= 5.1.116~dfsg), libsodium23 (>= 1.0.3), libstdc++6 (>= 12)",
+      "Filename": "pool/main/z/zeromq3/libzmq5_4.3.4-6_amd64.deb",
+      "SHA256": "45eaea8e29e6ff981943bc88906b1c6e29643b4a781eed9bc139f5af633c97c6",
+      "Size": "273448"
+    },
+    "libzstd1": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/libz/libzstd/libzstd1_1.5.4+dfsg2-5_amd64.deb",
+      "SHA256": "6315b5ac38b724a710fb96bf1042019398cb656718b1522279a5185ed39318fa",
+      "Size": "290036"
+    },
+    "libzvbi-common": {
+      "Filename": "pool/main/z/zvbi/libzvbi-common_0.2.41-1+deb12u1_all.deb",
+      "SHA256": "2115a125736144bc46bec2c185a24e4fd67b392f1b069950f4f45f11633de0e1",
+      "Size": "69944"
+    },
+    "libzvbi0": {
+      "Depends": "libc6 (>= 2.34), libpng16-16 (>= 1.6.2-1), libzvbi-common (= 0.2.41-1+deb12u1)",
+      "Filename": "pool/main/z/zvbi/libzvbi0_0.2.41-1+deb12u1_amd64.deb",
+      "SHA256": "b16e63009c643c71136fefa227c77e6d88609a2ac273091b43ce363d1dedf492",
+      "Size": "274608"
+    },
+    "lsb-base": {
+      "Depends": "sysvinit-utils (>= 3.05-4~)",
+      "Filename": "pool/main/l/lsb/lsb-base_11.6_all.deb",
+      "SHA256": "f8bedd167280e76636df3a1bc023cd2906d458916c1af4c1d7912c5b971fc642",
+      "Size": "4584"
+    },
+    "man-db": {
+      "Depends": "bsdextrautils | bsdmainutils (<< 12.1.1~), groff-base, debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.34), libgdbm6 (>= 1.16), libpipeline1 (>= 1.5.0), libseccomp2 (>= 2.1.0), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/m/man-db/man-db_2.11.2-2_amd64.deb",
+      "SHA256": "4134d16ea0233ebe78b2d1d271194fcf49a69eb2850421b0f3d76055e221fcea",
+      "Size": "1385848"
+    },
+    "ocl-icd-libopencl1": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/o/ocl-icd/ocl-icd-libopencl1_2.3.1-1_amd64.deb",
+      "SHA256": "ddd8509c0430545173752bed272c7f44f8b5f7d125265b20456207aaefbb52c8",
+      "Size": "43016"
+    },
+    "perl": {
+      "Depends": "perl-base (= 5.36.0-7+deb12u3), perl-modules-5.36 (>= 5.36.0-7+deb12u3), libperl5.36 (= 5.36.0-7+deb12u3)",
+      "Filename": "pool/main/p/perl/perl_5.36.0-7+deb12u3_amd64.deb",
+      "Pre-Depends": "dpkg (>= 1.17.17)",
+      "SHA256": "afa50ec7d9b1a407cd0187dae033644ef13578d4f3792435e0c41b962ffec0c4",
+      "Size": "238900"
+    },
+    "perl-base": {
+      "Filename": "pool/main/p/perl/perl-base_5.36.0-7+deb12u3_amd64.deb",
+      "Pre-Depends": "libc6 (>= 2.35), libcrypt1 (>= 1:4.1.0), dpkg (>= 1.17.17)",
+      "SHA256": "8ec874926e211807cde71e1b0a2311d2534ab3539dffcb2c8553633f542efc1a",
+      "Size": "1607712"
+    },
+    "perl-modules-5.36": {
+      "Depends": "perl-base (>= 5.36.0-1)",
+      "Filename": "pool/main/p/perl/perl-modules-5.36_5.36.0-7+deb12u3_all.deb",
+      "Pre-Depends": "dpkg (>= 1.17.17)",
+      "SHA256": "3d237ccb1ea32727b6573d43c67d78337aa928a81148d36cef54b369a07c240a",
+      "Size": "2815332"
+    },
+    "poppler-data": {
+      "Filename": "pool/main/p/poppler-data/poppler-data_0.4.12-1_all.deb",
+      "Pre-Depends": "dpkg (>= 1.15.6~)",
+      "SHA256": "7951512a24fc4ea05c246a0f9891dd1ec9844a886de6550ebd8c50e57db5441d",
+      "Size": "1601364"
+    },
+    "procps": {
+      "Depends": "libc6 (>= 2.34), libncursesw6 (>= 6), libproc2-0 (>= 2:4.0.2), libtinfo6 (>= 6), init-system-helpers (>= 1.29~)",
+      "Filename": "pool/main/p/procps/procps_4.0.2-3_amd64.deb",
+      "SHA256": "d9d0e75779cb79af869181f17b93c5c263a2b89cac6a0193c436160a4483ddc1",
+      "Size": "708712"
+    },
+    "psmisc": {
+      "Depends": "libc6 (>= 2.34), libtinfo6 (>= 6)",
+      "Filename": "pool/main/p/psmisc/psmisc_23.6-1_amd64.deb",
+      "SHA256": "9d02f654bdf280a6622a9b1371f7a1fa44546702d11991e438558bc259df7b69",
+      "Size": "258696"
+    },
+    "readline-common": {
+      "Depends": "dpkg (>= 1.15.4) | install-info",
+      "Filename": "pool/main/r/readline/readline-common_8.2-1.3_all.deb",
+      "SHA256": "69317523fe56429aa361545416ad339d138c1500e5a604856a80dd9074b4e35c",
+      "Size": "68988"
+    },
+    "sensible-utils": {
+      "Filename": "pool/main/s/sensible-utils/sensible-utils_0.0.17+nmu1_all.deb",
+      "SHA256": "e0e66f783996ec4670ed5041c446160ec671c723d4be47d3bc27af93c2958a76",
+      "Size": "19020"
+    },
+    "shared-mime-info": {
+      "Depends": "libc6 (>= 2.33), libglib2.0-0 (>= 2.35.9), libxml2 (>= 2.7.4)",
+      "Filename": "pool/main/s/shared-mime-info/shared-mime-info_2.2-1_amd64.deb",
+      "SHA256": "dd026add873483566faefebbd8779a1e5e14ab2e44682ebfe238c3828a2b936b",
+      "Size": "728896"
+    },
+    "sound-theme-freedesktop": {
+      "Filename": "pool/main/s/sound-theme-freedesktop/sound-theme-freedesktop_0.8-2_all.deb",
+      "SHA256": "135cc4893ba590d428577bc3bf42df756a165c05a2a43f84311ad7db779a70ea",
+      "Size": "383752"
+    },
+    "sysvinit-utils": {
+      "Depends": "libc6 (>= 2.34)",
+      "Filename": "pool/main/s/sysvinit/sysvinit-utils_3.06-4_amd64.deb",
+      "SHA256": "11790842108768ec52432ea22e7b4f057232813b7c27ef6dfe1aba776a5cb90e",
+      "Size": "30996"
+    },
+    "tar": {
+      "Filename": "pool/main/t/tar/tar_1.34+dfsg-1.2+deb12u1_amd64.deb",
+      "Pre-Depends": "libacl1 (>= 2.2.23), libc6 (>= 2.34), libselinux1 (>= 3.1~)",
+      "SHA256": "24fb92e98c2969171f81a8b589263d705f6b1670f95d121cd74c810d4605acc3",
+      "Size": "836288"
+    },
+    "thunderbird": {
+      "Depends": "debianutils (>= 1.16), fontconfig, libotr5, psmisc, x11-utils | kdialog | zenity, libasound2 (>= 1.0.16), libatk1.0-0 (>= 1.12.4), libc6 (>= 2.36), libcairo-gobject2 (>= 1.10.2-1.1~), libcairo2 (>= 1.10.2-1.1~), libdbus-1-3 (>= 1.9.14), libevent-2.1-7 (>= 2.1.8-stable), libffi8 (>= 3.4), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.3.5), libgcc-s1 (>= 4.2), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0 (>= 2.37.0), libgtk-3-0 (>= 3.13.7), libnspr4 (>= 2:4.32~), libpango-1.0-0 (>= 1.14.0), libstdc++6 (>= 12), libvpx7 (>= 1.12.0), libx11-6, libx11-xcb1 (>= 2:1.8.4), libxcb-shm0, libxcb1, libxext6, libxrandr2 (>= 2:1.4.0), zlib1g (>= 1:1.2.3.4)",
+      "Filename": "pool/main/t/thunderbird/thunderbird_140.12.0esr-1~deb12u1_amd64.deb",
+      "SHA256": "563b86009cce39ff592a35b00afb35c0126c3a46f9a127feecb2e3b471b0d298",
+      "Size": "71830928"
+    },
+    "timgm6mb-soundfont": {
+      "Filename": "pool/main/t/timgm6mb-soundfont/timgm6mb-soundfont_1.3-5_all.deb",
+      "SHA256": "034abdfb296d9353433513dad5dbdcab46425ee6008fc02fe7039b46e75edc54",
+      "Size": "5426644"
+    },
+    "ucf": {
+      "Depends": "debconf (>= 0.5) | debconf-2.0, sensible-utils",
+      "Filename": "pool/main/u/ucf/ucf_3.0043+nmu1+deb12u1_all.deb",
+      "SHA256": "928f2d5d327ef0f8d1b9c03a506134f56564cd2acf3e9f041df3dbdc68b00525",
+      "Size": "55312"
+    },
+    "usrmerge": {
+      "Depends": "perl:any, libfile-find-rule-perl",
+      "Filename": "pool/main/u/usrmerge/usrmerge_37~deb12u1_all.deb",
+      "SHA256": "8a25318213244f075b56363408c87a519ed8cef24b270c3d045ef35d695de13a",
+      "Size": "13336"
+    },
+    "vlc": {
+      "Depends": "vlc-bin (= 3.0.23-0+deb12u1), vlc-plugin-base (= 3.0.23-0+deb12u1), vlc-plugin-qt (= 3.0.23-0+deb12u1), vlc-plugin-video-output (= 3.0.23-0+deb12u1)",
+      "Filename": "pool/main/v/vlc/vlc_3.0.23-0+deb12u1_amd64.deb",
+      "SHA256": "79fa8792133f92769456fbf0caac3f054d26775f67507803e507cf7a2d79e4b0",
+      "Size": "111480"
+    },
+    "vlc-bin": {
+      "Depends": "libvlc-bin (= 3.0.23-0+deb12u1), libc6 (>= 2.34), libvlc5 (>= 3.0.23)",
+      "Filename": "pool/main/v/vlc/vlc-bin_3.0.23-0+deb12u1_amd64.deb",
+      "SHA256": "161b175e7171caf137d86c80ed6c4ca9425fbccaa8a6b755fe74599e00096f7a",
+      "Size": "129760"
+    },
+    "vlc-data": {
+      "Filename": "pool/main/v/vlc/vlc-data_3.0.23-0+deb12u1_all.deb",
+      "SHA256": "c6401cab7d8cc870b1743f24f06064b80a712f93b8eb236c3e830ac7c3d30862",
+      "Size": "422472"
+    },
+    "vlc-plugin-base": {
+      "Depends": "vlc-data (= 3.0.23-0+deb12u1), liba52-0.7.4 (>= 0.7.4), libarchive13 (>= 3.1.2), libaribb24-0 (>= 1.0.3), libasound2 (>= 1.0.27), libass9 (>= 1:0.13.6), libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libavc1394-0 (>= 0.5.3), libavcodec59 (>= 7:5.0), libavformat59 (>= 7:5.0), libavutil57 (>= 7:5.1), libbluray2 (>= 1:1.0.0), libc6 (>= 2.34), libcairo2 (>= 1.13.1), libcddb2 (>= 1.3.2), libchromaprint1 (>= 1.3.2), libdav1d6 (>= 0.1.0), libdbus-1-3 (>= 1.9.14), libdc1394-25 (>= 2.2.6), libdca0 (>= 0.0.5), libdvbpsi10 (>= 1.3.0), libdvdnav4 (>= 6.1.0), libdvdread8 (>= 6.1.0), libebml5 (>= 1.4.4), libfaad2 (>= 2.7), libflac12 (>= 1.3.0), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.2.1), libfribidi0 (>= 1.0.0), libgcc-s1 (>= 3.4), libgcrypt20 (>= 1.10.0), libglib2.0-0 (>= 2.28.0), libgnutls30 (>= 3.7.5), libgpg-error0 (>= 1.14), libharfbuzz0b (>= 0.9.4), libixml10 (>= 1:1.8.0), libjpeg62-turbo (>= 1.3.1), libkate1 (>= 0.3.0), liblirc-client0, liblua5.2-0 (>= 5.2.4), libmad0 (>= 0.15.1b-3), libmatroska7 (>= 1.7.1), libmpcdec6 (>= 1:0.1~r435), libmpeg2-4 (>= 0.5.1), libmpg123-0 (>= 1.28.0), libmtp9 (>= 1.1.0), libncursesw6 (>= 6), libnfs13 (>= 1.9.7), libogg0 (>= 1.1.0), libopenmpt-modplug1 (>= 0.8.9), libopus0 (>= 1.3~beta+20180516), libpng16-16 (>= 1.6.2-1), libpostproc56 (>= 7:5.0), libprotobuf-lite32 (>= 3.21.12), libpulse0 (>= 1.0), libraw1394-11 (>= 2.1.2), libresid-builder0c2a, librsvg2-2 (>= 2.14.4), libsamplerate0 (>= 0.1.7), libsdl-image1.2 (>= 1.2.10), libsdl1.2debian (>= 1.2.15), libsecret-1-0 (>= 0.7), libshine3 (>= 3.1.0), libshout3 (>= 2.2.2), libsidplay2, libsoxr0 (>= 0.1.2), libspatialaudio0 (>= 0.3.0+git20180730+dfsg1), libspeex1 (>= 1.2~), libspeexdsp1 (>= 1.2.1), libssh2-1 (>= 1.2.3), libstdc++6 (>= 11), libswscale6 (>= 7:5.0), libsystemd0, libtag1v5 (>= 1.11), libtheora0 (>= 1.0), libtinfo6 (>= 6), libtwolame0 (>= 0.3.6), libudev1 (>= 183), libupnp13 (>= 1:1.8.3), libva-drm2 (>= 1.1.0), libva2 (>= 2.2.0), libvlccore9 (>= 3.0.23), libvorbis0a (>= 1.1.2), libvorbisenc2 (>= 1.1.2), libx264-164 (>= 2:0.164.3095+gitbaee400), libx265-199 (>= 3.5), libxcb-keysyms1 (>= 0.4.0), libxcb1, libxml2 (>= 2.7.4), libzvbi0 (>= 0.2.35), zlib1g (>= 1:1.1.4), vlc-plugin-abi-3-0-0f",
+      "Filename": "pool/main/v/vlc/vlc-plugin-base_3.0.23-0+deb12u1_amd64.deb",
+      "SHA256": "38b953a2a6355c5ba75e3e5d2015100d793fbf5a00211aaa78b2d705a9547cb1",
+      "Size": "3032552"
+    },
+    "vlc-plugin-qt": {
+      "Depends": "libc6 (>= 2.29), libgcc-s1 (>= 3.0), libqt5core5a (>= 5.15.1), libqt5gui5 (>= 5.14.1) | libqt5gui5-gles (>= 5.14.1), libqt5svg5 (>= 5.6.0~beta), libqt5widgets5 (>= 5.15.1), libqt5x11extras5 (>= 5.6.0), libstdc++6 (>= 5), libvlccore9 (>= 3.0.23), libwayland-client0 (>= 1.0.2), libx11-6, vlc-plugin-abi-3-0-0f",
+      "Filename": "pool/main/v/vlc/vlc-plugin-qt_3.0.23-0+deb12u1_amd64.deb",
+      "SHA256": "e88c092f585464f07ff14557866ebd290d6230ed906e9f2bd33ffd3567a5c3af",
+      "Size": "1145036"
+    },
+    "vlc-plugin-video-output": {
+      "Depends": "libaa1 (>= 1.4p5), libavcodec59 (>= 7:5.0), libavutil57 (>= 7:5.0), libc6 (>= 2.34), libcaca0 (>= 0.99.beta20), libegl1, libgl1, libgles2, libplacebo208 (>= 4.208.0), libva-drm2 (>= 1.1.0), libva-wayland2 (>= 1.3.0), libva-x11-2 (>= 1.0.3), libva2 (>= 2.2.0), libvlccore9 (>= 3.0.23), libwayland-client0 (>= 1.20.0), libwayland-egl1 (>= 1.15.0), libx11-6, libxcb-keysyms1 (>= 0.4.0), libxcb-shm0, libxcb-xv0 (>= 1.2), libxcb1, vlc-plugin-abi-3-0-0f",
+      "Filename": "pool/main/v/vlc/vlc-plugin-video-output_3.0.23-0+deb12u1_amd64.deb",
+      "SHA256": "de1d62487161efc62305b6e84cd364e71f109125d601401ee824d3291813e6e2",
+      "Size": "239540"
+    },
+    "x11-apps": {
+      "Depends": "libc6 (>= 2.33), libpng16-16 (>= 1.6.2-1), libsm6, libx11-6, libx11-xcb1 (>= 2:1.7.5), libxaw7 (>= 2:1.0.14), libxcb-damage0, libxcb-present0, libxcb-xfixes0, libxcb1, libxcursor1 (>> 1.1.2), libxext6, libxft2 (>> 2.1.1), libxi6 (>= 2:1.2.99.4), libxkbfile1 (>= 1:1.1.0), libxmu6 (>= 2:1.1.3), libxmuu1 (>= 2:1.1.3), libxrender1, libxt6 (>= 1:1.1.0), man-db",
+      "Filename": "pool/main/x/x11-apps/x11-apps_7.7+9_amd64.deb",
+      "SHA256": "6a417523c5321d2ab810159d012e3e656e8f2a5e88638071720d60e612b48921",
+      "Size": "665972"
+    },
+    "x11-common": {
+      "Depends": "lsb-base (>= 1.3-9ubuntu2)",
+      "Filename": "pool/main/x/xorg/x11-common_7.7+23_all.deb",
+      "SHA256": "fc97c2f4495eb33a77501c7960928c0d2001e5c4b2aa438f1713e2082c23bacd",
+      "Size": "252272"
+    },
+    "x11-utils": {
+      "Depends": "libc6 (>= 2.15), libfontconfig1 (>= 2.12.6), libfontenc1, libgl1, libx11-6, libx11-xcb1 (>= 2:1.6.9), libxaw7, libxcb-shape0, libxcb1 (>= 1.6), libxcomposite1 (>= 1:0.3-1), libxext6, libxft2 (>> 2.1.1), libxi6, libxinerama1, libxkbfile1, libxmu6, libxmuu1, libxrandr2 (>= 2:1.2.0), libxrender1, libxt6 (>= 1:1.1.0), libxtst6, libxv1, libxxf86dga1, libxxf86vm1",
+      "Filename": "pool/main/x/x11-utils/x11-utils_7.7+5_amd64.deb",
+      "SHA256": "64f2b157e6f00590c4d8633333bfdc890b66fc26ad61ce5e6f1fddcd0527ed1d",
+      "Size": "202012"
+    },
+    "xdg-utils": {
+      "Filename": "pool/main/x/xdg-utils/xdg-utils_1.1.3-4.1_all.deb",
+      "SHA256": "0e31caa8c34643f7eedb4d373ee61943c09061275b5fa727524fc568d0a9e332",
+      "Size": "75496"
+    },
+    "xfonts-encodings": {
+      "Depends": "x11-common",
+      "Filename": "pool/main/x/xfonts-encodings/xfonts-encodings_1.0.4-2.2_all.deb",
+      "SHA256": "56143f317d241b6dee0275aa1066df936a776810d3bb83fe58563965d9bbe3d3",
+      "Size": "577104"
+    },
+    "xfonts-utils": {
+      "Depends": "libc6 (>= 2.14), libfontenc1, libfreetype6 (>= 2.2.1), zlib1g (>= 1:1.1.4), x11-common, xfonts-encodings",
+      "Filename": "pool/main/x/xfonts-utils/xfonts-utils_7.7+6_amd64.deb",
+      "SHA256": "20b290277caff5bae41298c4e171fb81c29560294f60f5eeb47ef50863efc0d7",
+      "Size": "92960"
+    },
+    "xkb-data": {
+      "Filename": "pool/main/x/xkeyboard-config/xkb-data_2.35.1-1_all.deb",
+      "SHA256": "28a79c61b785f403da93af58c39aed13c022032935e3e54362c6707169cfe982",
+      "Size": "763516"
+    },
+    "zlib1g": {
+      "Depends": "libc6 (>= 2.14)",
+      "Filename": "pool/main/z/zlib/zlib1g_1.2.13.dfsg-1_amd64.deb",
+      "SHA256": "d7dd1d1411fedf27f5e27650a6eff20ef294077b568f4c8c5e51466dc7c08ce4",
+      "Size": "86684"
+    }
+  },
+  "roots": {
+    "CHROMIUM": [
+      "chromium",
+      "chromium-common"
+    ],
+    "GAMES": [
+      "featherpad",
+      "galculator",
+      "x11-apps"
+    ],
+    "MEDIAAPP": [
+      "audacious",
+      "firefox-esr",
+      "gimp",
+      "gnome-mines",
+      "hexchat",
+      "thunderbird",
+      "vlc",
+      "vlc-bin",
+      "vlc-plugin-base",
+      "vlc-plugin-qt",
+      "vlc-plugin-video-output"
+    ],
+    "OPENOFF": [
+      "libcrypt1",
+      "libfreetype6",
+      "libstdc++6",
+      "libx11-6",
+      "libxext6",
+      "libsm6",
+      "libice6",
+      "libxrandr2",
+      "libxinerama1",
+      "libxrender1",
+      "libfontconfig1",
+      "libgtk2.0-0",
+      "libdbus-glib-1-2",
+      "libgdk-pixbuf-xlib-2.0-0",
+      "libglu1-mesa",
+      "libgl1",
+      "libgconf-2-4"
+    ]
+  }
+}

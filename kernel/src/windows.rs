@@ -246,7 +246,7 @@ struct PipeHandleEntry { instance_id: u64, role: PipeRole }
 enum ComVtableKind {
     Unknown = 0, ClassFactory = 1, Dispatch = 2, Stream = 3, PersistFile = 4,
     DxgiFactory = 5, DxgiAdapter = 6, D3d11Device = 7, D3d11DeviceContext = 8, DxgiSwapChain = 9,
-    Malloc = 10, Texture2D = 11, RenderView = 12, DxgiOutput = 13, VertexBuffer = 14, InputLayout = 15, VertexShader = 16, PixelShader = 17,
+    Malloc = 10, Texture2D = 11, RenderView = 12, DxgiOutput = 13, VertexBuffer = 14, InputLayout = 15, VertexShader = 16, PixelShader = 17, DesktopFolder = 18,
 }
 // A bound buffer keeps its storage alive independently of the caller's COM handle.
 // Draw snapshots share the allocation until a write requires a separate version.
@@ -275,6 +275,7 @@ enum ComObjectKind {
     Dispatch { clsid: [u8; 16], dispids: BTreeMap<String, i32> },
     Stream { data: Vec<u8>, pos: usize, hglobal: u64, delete_on_release: bool },
     PersistFile { clsid: [u8; 16], cur_file: Option<String>, dirty: bool },
+    DesktopFolder,
     DxgiFactory,
     DxgiAdapter,
     DxgiOutput,
@@ -472,7 +473,7 @@ pub struct State {
     next_com_cookie: u32,
     /// Concrete kernel-backed COM objects (guest object ptr -> ComObject) and cached vtable pointers.
     com_objects: BTreeMap<u64, ComObject>,
-    com_vtables: [u64; 18],
+    com_vtables: [u64; 19],
     /// Open winmm waveOut handles.
     wave_outs: BTreeMap<u64, WaveOutStream>,
     next_wave_out: u64,
@@ -1148,7 +1149,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         policy_handles: BTreeSet::new(), next_policy: 0x5555_0001,
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
         hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1,
-        com_objects: BTreeMap::new(), com_vtables: [0; 18],
+        com_objects: BTreeMap::new(), com_vtables: [0; 19],
         wave_outs: BTreeMap::new(), next_wave_out: 0x6000_0000,
         gl_contexts: BTreeMap::new(), gl_current: BTreeMap::new(), next_gl_ctx: 0x7000_0000, gl_strings: BTreeMap::new(),
         iocps: BTreeMap::new(), iocp_assoc: BTreeMap::new(), next_iocp: 0x3000_0000,
@@ -4601,6 +4602,7 @@ fn com_supports_iid(kind: ComVtableKind, iid: &[u8; 16]) -> bool {
         ComVtableKind::Dispatch => *iid == IID_IDISPATCH,
         ComVtableKind::Stream => *iid == IID_ISTREAM || *iid == IID_ISEQUENTIALSTREAM,
         ComVtableKind::PersistFile => *iid == IID_IPERSISTFILE || *iid == IID_IPERSIST,
+        ComVtableKind::DesktopFolder => *iid == [0xe6,0x14,0x02,0,0,0,0,0,0xc0,0,0,0,0,0,0,0x46],
         ComVtableKind::DxgiFactory => *iid == IID_IDXGIFACTORY || *iid == IID_IDXGIFACTORY1,
         ComVtableKind::VertexShader => *iid==[0x64,0x1d,0x30,0x3b,0x78,0xd6,0x89,0x42,0x88,0x97,0x22,0xf8,0x92,0x8b,0x72,0xf3],
         ComVtableKind::PixelShader => *iid==[0x0d,0xe4,0x82,0xea,0xdc,0x51,0x33,0x4f,0x93,0xd4,0xdb,0x7c,0x91,0x25,0xae,0x8c],
@@ -4679,6 +4681,13 @@ fn ensure_com_vtable(p: &Process, kind: ComVtableKind) -> Result<u64, i64> {
             "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
             "IPersist_GetClassID", "IPersistFile_IsDirty", "IPersistFile_Load",
             "IPersistFile_Save", "IPersistFile_SaveCompleted", "IPersistFile_GetCurFile",
+        ],
+        ComVtableKind::DesktopFolder => &[
+            "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
+            "IShellFolder_ParseDisplayName", "IShellFolder_EnumObjects", "IShellFolder_BindToObject",
+            "IShellFolder_BindToStorage", "IShellFolder_CompareIDs", "IShellFolder_CreateViewObject",
+            "IShellFolder_GetAttributesOf", "IShellFolder_GetUIObjectOf", "IShellFolder_GetDisplayNameOf",
+            "IShellFolder_SetNameOf",
         ],
         ComVtableKind::DxgiFactory => &[
             "IUnknown_QueryInterface", "IUnknown_AddRef", "IUnknown_Release",
@@ -4803,6 +4812,7 @@ fn alloc_com_object(p: &Process, kind: ComObjectKind) -> Result<u64, i64> {
         ComObjectKind::Dispatch { .. } => ComVtableKind::Dispatch,
         ComObjectKind::Stream { .. } => ComVtableKind::Stream,
         ComObjectKind::PersistFile { .. } => ComVtableKind::PersistFile,
+        ComObjectKind::DesktopFolder => ComVtableKind::DesktopFolder,
         ComObjectKind::DxgiFactory => ComVtableKind::DxgiFactory,
         ComObjectKind::DxgiAdapter => ComVtableKind::DxgiAdapter,
         ComObjectKind::DxgiOutput => ComVtableKind::DxgiOutput,
@@ -4834,6 +4844,37 @@ pub(crate) fn dxgi_fullscreen(s:&State, window:u64)->bool {
 fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4]) -> Result<u64, i64> {
     let this = a[0];
     match name {
+        method if method.starts_with("IShellFolder_") => {
+            if !with(p, |s| matches!(s.com_objects.get(&this).map(|o| &o.kind), Some(ComObjectKind::DesktopFolder))) {
+                return Ok(E_POINTER as u64);
+            }
+            let folder = |ptr| -> Option<u32> {
+                let item = copy_in(p, ptr, 8).ok()?;
+                let id = item[4] as u32;
+                (item[..4] == [6,0,b'H',b'K'] && item[5..] == [0,0,0] && shell_folder_supported(id)).then_some(id)
+            };
+            match method {
+                "IShellFolder_GetDisplayNameOf" => {
+                    if a[3] == 0 { return Ok(E_POINTER as u64); }
+                    let Some(id) = folder(a[1]) else { return Ok(E_INVALIDARG as u64); };
+                    let path = shell_folder_path(id);
+                    let text = if a[2] & 0x8001 == 0x8000 { path } else { path.rsplit('\\').next().unwrap_or(path) };
+                    let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+                    let ptr = heap_bytes(p, &bytes)?;
+                    if ptr == 0 { return Ok(0x8007000e); }
+                    // STRRET_WSTR, with the pointer aligned to 8 bytes on Win64.
+                    let mut result = [0u8;16];
+                    result[8..].copy_from_slice(&ptr.to_le_bytes());
+                    if let Err(e) = copy_out(p,a[3],&result) { heap_free(p,ptr); return Err(e); }
+                    Ok(0)
+                }
+                "IShellFolder_CompareIDs" if a[1] == 0 => {
+                    let (Some(left), Some(right)) = (folder(a[2]),folder(a[3])) else { return Ok(E_INVALIDARG as u64); };
+                    Ok(shell_folder_path(left).cmp(shell_folder_path(right)) as i16 as u16 as u64)
+                }
+                _ => Ok(E_NOTIMPL as u64),
+            }
+        }
         "IUnknown_QueryInterface" => {
             if a[2] == 0 { return Ok(E_POINTER as u64); }
             put64(p, a[2], 0)?;
@@ -4848,6 +4889,7 @@ fn com_vtable_dispatch(p: &Arc<Process>, f: &TrapFrame, name: &str, a: [u64; 4])
                     ComObjectKind::Dispatch { .. } => ComVtableKind::Dispatch,
                     ComObjectKind::Stream { .. } => ComVtableKind::Stream,
                     ComObjectKind::PersistFile { .. } => ComVtableKind::PersistFile,
+        ComObjectKind::DesktopFolder => ComVtableKind::DesktopFolder,
         ComObjectKind::DxgiFactory => ComVtableKind::DxgiFactory,
         ComObjectKind::DxgiAdapter => ComVtableKind::DxgiAdapter,
         ComObjectKind::DxgiOutput => ComVtableKind::DxgiOutput,
@@ -14187,6 +14229,13 @@ fn shell32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opti
             Ok(0)
         }
         "DragAcceptFiles" => Ok(0),
+        "SHGetDesktopFolder" => {
+            if a[0] == 0 { return Ok(E_POINTER as u64); }
+            put64(p,a[0],0)?;
+            let desktop = alloc_com_object(p,ComObjectKind::DesktopFolder)?;
+            put64(p,a[0],desktop)?;
+            Ok(0)
+        }
         "SHGetFolderLocation" | "SHGetSpecialFolderLocation" => {
             let extended = name == "SHGetFolderLocation";
             let out = if extended { arg(p, f, 4)? } else { a[2] };
@@ -15268,10 +15317,12 @@ mod tests {
         ] {
             assert!(!implemented("user32", name), "unsupported user32!{name} must not be advertised");
         }
-        for name in ["CreateDIBSection", "SetTextAlign", "SetMapMode", "SetStretchBltMode", "SetROP2"] {
+        for name in ["CreateDIBSection", "SetTextAlign", "SetStretchBltMode", "SetROP2"] {
             assert!(!implemented("gdi32", name), "unsupported gdi32!{name} must not be advertised");
         }
-        assert!(implemented("gdi32", "GdiFlush"));
+        for name in ["GdiFlush","GetMapMode","SetMapMode","CreateBitmap","DPtoLP","LPtoDP"] {
+            assert!(implemented("gdi32", name));
+        }
         for api in ["CryptAcquireContextA","CryptAcquireContextW","CryptGenRandom","CryptReleaseContext"] {
             assert!(implemented("kernel32",api));
         }
