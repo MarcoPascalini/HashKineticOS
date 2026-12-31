@@ -119,6 +119,7 @@ pub struct ConfirmationPrompt {
     pub decided_at_ms: Option<u64>,
 }
 
+pub const GITHUB_SPONSORS: &str = "https://github.com/sponsors/MarcoPascalini";
 pub const PAYPAL_DONATE: &str = "marco@pascalini.com";
 pub const BTC_DONATE: &str = "bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5";
 
@@ -520,7 +521,7 @@ pub struct DonationMethod {
 pub struct SupportUsPage {
     pub title: &'static str,
     pub story: &'static str,
-    pub methods: [DonationMethod; 2],
+    pub methods: [DonationMethod; 3],
 }
 
 pub fn support_us_page() -> SupportUsPage {
@@ -528,6 +529,7 @@ pub fn support_us_page() -> SupportUsPage {
         title: "Support HashKineticOS",
         story: "HashKineticOS was created by Marco PASCALINI as a sole developer during his spare time while undergoing daily dialysis. Every donation helps keep development moving forward.",
         methods: [
+            DonationMethod { label: "GitHub Sponsors", address: GITHUB_SPONSORS },
             DonationMethod {
                 label: "PayPal",
                 address: PAYPAL_DONATE,
@@ -596,8 +598,9 @@ mod tests {
         assert!(page.story.contains("Marco PASCALINI"));
         assert!(page.story.contains("sole developer"));
         assert!(page.story.contains("daily dialysis"));
-        assert_eq!(page.methods[0].address, PAYPAL_DONATE);
-        assert_eq!(page.methods[1].address, BTC_DONATE);
+        assert_eq!(page.methods[0].address, "https://github.com/sponsors/MarcoPascalini");
+        assert_eq!(page.methods[1].address, PAYPAL_DONATE);
+        assert_eq!(page.methods[2].address, BTC_DONATE);
         assert_eq!(PAYPAL_DONATE, "marco@pascalini.com");
         assert_eq!(BTC_DONATE, "bc1qervn7xvnqsjrspy4m06jlad4626vckd4n3wcl5");
     }

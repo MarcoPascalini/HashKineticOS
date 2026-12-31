@@ -5,7 +5,9 @@
 
 HashKineticOS is a free, open-source x86-64 operating system built in Rust. It boots its own kernel and runs native HKOS applications alongside selected Windows and Linux programs.
 
-**Preview 0.1.40** · [Try it in a VM](#try-it-in-a-virtual-machine) · [Supported features](#what-hkos-already-supports) · [Work in progress](#what-were-working-on) · [See the desktop](#desktop-tour) · [Check compatibility](#compatibility) · [Support development](#become-a-founding-supporter)
+[![Sponsor Marco Pascalini on GitHub](https://img.shields.io/badge/Sponsor-MarcoPascalini-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/MarcoPascalini)
+
+**Local preview 0.1.63** · [Try it in a VM](#try-it-in-a-virtual-machine) · [Supported features](#what-hkos-already-supports) · [Work in progress](#what-were-working-on) · [See the desktop](#desktop-tour) · [Check compatibility](#compatibility) · [Support development](#become-a-founding-supporter)
 
 [![HKOS desktop with the Start menu open, a centered dock and quick controls on the right](docs/hkos-ui/reports/ui/wave2/hkux/screenshots/menu.png)](docs/hkos-ui/reports/ui/wave2/hkux/screenshots/menu.png)
 
@@ -13,13 +15,39 @@ HashKineticOS is a free, open-source x86-64 operating system built in Rust. It b
 
 > Physical hardware support is experimental. Keep important disks disconnected while testing.
 
+## Recent development builds
+
+These screenshots come from HKOS running in QEMU. The tests use separate application packages and a newer kernel than the local 0.1.63 ISO.
+
+### Extract one file with Windows 7-Zip
+
+Open a ZIP, select a file and choose **Extract**. In the test, HKOS wrote the selected file byte for byte and left the other entry untouched. Some toolbar icons are still missing.
+
+| Browse the archive | Choose the extraction destination |
+| --- | --- |
+| [![7-Zip File Manager listing a Documents folder and a text file on the HKOS desktop](docs/images/hkos/7zip-files.png)](docs/images/hkos/7zip-files.png) | [![7-Zip extraction dialog inside HKOS](docs/images/hkos/7zip-extract.png)](docs/images/hkos/7zip-extract.png) |
+
+### Run Linux desktop tools
+
+| Xcalc | Xclock |
+| --- | --- |
+| [![Linux Xcalc calculator rendered on the HKOS desktop](docs/images/hkos/xcalc.png)](docs/images/hkos/xcalc.png) | [![Linux Xclock rendered on the HKOS desktop](docs/images/hkos/xclock.png)](docs/images/hkos/xclock.png) |
+
+Both X11 applications passed rendering checks. A separate Linux test painted a window, resized it, received Escape and closed without leaving pixels behind.
+
+### What changed under the hood
+
+- **Windows graphics.** A Windows executable drew a pixel with different horizontal and vertical scales and a reversed Y axis. After switching back to ordinary screen coordinates, it read the same color at the expected location.
+- **Offline dependencies.** The [DVD packaging tool](scripts/stage-dvd-dependencies.py) stages SHA-256-checked Debian packages. Across five archives, the scan found providers for every declared shared-library name in 185 original ELF targets. The full inventory covers 224 programs, helpers and scripts. In a separate guest test, HKOS installed four packages in dependency order from a local ZIP.
+- **Application limits.** Chromium now exits cleanly after printing its version. Browser interaction remains unverified. WinRAR creates windows but stalls before displaying a frame, and OpenOffice still faults during startup.
+
 ## What HKOS already supports
 
 These examples come from HKOS development builds tested in QEMU. The [compatibility table](#compatibility) gives the details for each platform.
 
 - **A familiar desktop.** Launch apps from Start, switch windows with Alt+Tab, snap them with the Windows key and arrow keys, and inspect file properties in Explorer.
 - **Accessibility and older computers.** Choose high contrast, open the on-screen keyboard or use software rendering. HKOS reached the desktop in a VM with 512 MiB of RAM.
-- **Windows and Linux apps on one screen.** A 32-bit Windows program and a 64-bit Linux Wayland client ran side by side. Separate tests covered WinRAR extraction, BusyBox and a dynamically linked Linux program.
+- **Windows and Linux apps on one screen.** A 32-bit Windows program and a 64-bit Linux Wayland client ran side by side. Separate tests covered 7-Zip extraction, BusyBox and a dynamically linked Linux program.
 - **Offline tools and storage.** Use the [calendar, calculator and text utilities](#offline-tools) without internet access. HKFS2 keeps files across reboots on a persistent volume.
 - **USB and networking.** HKOS detects USB keyboards, mice and storage. In one test, a mouse reconnected 100 times through a hub while a second identical mouse stayed registered. A virtual Ethernet adapter obtained an address automatically and reached the gateway.
 - **Signed driver packages.** With a trusted local catalog configured, HKOS can find a package for an unclaimed device, verify it and save it for later use. Package upgrades and rollback survive reboot. Running the external driver is still in development.
@@ -441,9 +469,11 @@ I’m also undergoing daily dialysis, waiting for a kidney transplant, facing mu
 
 **HKOS will always remain free and open source.** Everyone gets the same access to drivers, application compatibility, security updates, performance improvements and accessibility features.
 
-[❤️ Support HKOS on Stripe](https://buy.stripe.com/8x214o2ojeJMfAj07X38400) · [Other ways to contribute](#ways-to-support-hkos)
+[Sponsor me on GitHub](https://github.com/sponsors/MarcoPascalini) · [❤️ Support HKOS on Stripe](https://buy.stripe.com/8x214o2ojeJMfAj07X38400) · [Other ways to contribute](#ways-to-support-hkos)
 
 ### Donation tiers
+
+[GitHub Sponsors is live](https://github.com/sponsors/MarcoPascalini). Choose a tier on GitHub to support my work. The recognition plans below are separate from the benefits listed on GitHub.
 
 I’m planning a Founders Hall inside HKOS, where supporters can choose to appear by name or alias. You can also stay anonymous. Donation amounts will be private by default.
 
@@ -479,14 +509,14 @@ Thank you for supporting the future of independent computing!
 ## Try it in a virtual machine
 
 1. Check [GitHub Releases](https://github.com/MarcoPascalini/HashKineticOS/releases) for the live ISO. If no binary is available, follow the build instructions below. Extract the ISO if it came in a ZIP.
-2. Create an x86-64 VM with two virtual CPUs and 1 GiB RAM. Leave its hard disk disconnected. Attach `HashKineticOS-0.1.40-live.iso` as a virtual DVD.
+2. Create an x86-64 VM with two virtual CPUs and 1 GiB RAM. Leave its hard disk disconnected. Attach the ISO you downloaded as a virtual DVD. The local build shown here is `HashKineticOS-0.1.63-live.iso`.
 3. Choose legacy BIOS or UEFI with Secure Boot disabled in the VM. Boot from the DVD.
 4. Open Terminal and type `help`. Try the offline commands below. Treat the live session as temporary.
 
-The local 0.1.40 preview ISO is 211,900,416 bytes. Its SHA-256 is `7b10cdbaa873f421076fecd5e69f1fbcce8f984e7cd9b2ca50115370b8a72296`. Check the sidecar checksum for the specific image you download. Local rebuilds can differ.
+The local 0.1.63 preview ISO is 602,486,784 bytes. Its SHA-256 is `8ff2c7e87c3566aa0c016cf97265553e6876ccc151b9b9478d43fd20fd3e19dc`. Check the sidecar checksum for the specific image you download. Local rebuilds can differ.
 
 ```powershell
-Get-FileHash .\HashKineticOS-0.1.40-live.iso -Algorithm SHA256
+Get-FileHash .\HashKineticOS-0.1.63-live.iso -Algorithm SHA256
 ```
 
 The full Windows preview folder also contains `Start-HKOS.cmd` for QEMU and a separate UEFI USB image. The ISO download alone does not include that launcher. Writing a raw image erases the destination USB drive.
@@ -509,12 +539,12 @@ The DVD also carries `TOOLS.ZIP` with the executable, source and license notices
 
 ## Compatibility
 
-This table separates tested examples from broader compatibility goals. The application tests use separate fixtures. Third-party applications such as WinRAR are not bundled with the live ISO.
+This table separates tested examples from broader compatibility goals. The application tests use separate fixtures. DVD contents vary by build. Files on the DVD are not automatically installed.
 
 | Area | Working examples and current limits |
 | --- | --- |
 | Desktop | Start menu, taskbar, file browser, terminal, multiple windows and desktop icons. Try Ctrl+Esc, Alt+Tab, Alt+F4 and Windows key + arrow keys. |
-| Windows | Selected x64 PE programs and Win32 menus. Guest tests exercised RAR archive creation, UnRAR extraction, WinRAR extraction and installer launch and cancellation. Arbitrary installers and applications remain unverified. |
+| Windows | Selected x64 PE programs and Win32 menus. Guest tests exercised RAR archive creation, UnRAR extraction, 7-Zip graphical extraction and installer launch and cancellation. The current WinRAR GUI test times out. Arbitrary installers and applications remain unverified. |
 | Linux | Static BusyBox and a dynamically linked ELF hello program ran in the guest. Tests exercised file copies, checksums, path normalization and basic utilities. General Debian package compatibility remains incomplete. |
 | .NET | HKOS interprets a subset of CIL. x64 probes built with .NET Framework and .NET 8 exercised file I/O, type inspection, selected static method invocation, cooperative threads, task waits and nested non-generic async methods. Full CoreCLR, general exception handling, parallel managed execution and arbitrary dependencies remain open. |
 | WinForms and WPF | Message boxes and a single text box passed keyboard round trips. Designer forms, general control trees, XAML and data binding remain incomplete. |
@@ -537,7 +567,7 @@ rustup target add x86_64-unknown-none x86_64-unknown-uefi
 .\scripts\package.ps1
 ```
 
-The package script builds user programs, the kernel and bootloaders, then stages and checks the preview under `dist/preview-0.1.40/`. The directory name follows [VERSION](VERSION). It contains the optical ISO, SHA-256 sidecar, raw BIOS and UEFI USB images, boot files, launcher, build identity and checksum manifest. Generated images belong in release assets.
+The package script builds user programs, the kernel and bootloaders, then stages and checks the preview under `dist/preview-0.1.63/`. The directory name follows [VERSION](VERSION). It contains the optical ISO, SHA-256 sidecar, raw BIOS and UEFI USB images, boot files, launcher, build identity and checksum manifest. Generated images belong in release assets.
 
 For a development boot, use `.\run-hkos.ps1` or `.\run-hkos.ps1 -Bios`. Set `HKOS_QEMU` and `HKOS_FIRMWARE` if QEMU and firmware are outside the default installation directory.
 
@@ -569,4 +599,4 @@ See [LICENSE](LICENSE) for the repository license, [third-party notices](LICENSE
 
 ## Support HKOS development
 
-If you’d like to help me keep building HKOS, [make a donation](https://buy.stripe.com/8x214o2ojeJMfAj07X38400) or [explore the planned supporter tiers](#donation-tiers). Thank you for being part of this project.
+If you’d like to help me keep building HKOS, [sponsor me on GitHub](https://github.com/sponsors/MarcoPascalini), [make a donation](https://buy.stripe.com/8x214o2ojeJMfAj07X38400) or [explore the planned supporter tiers](#donation-tiers). Thank you for being part of this project.

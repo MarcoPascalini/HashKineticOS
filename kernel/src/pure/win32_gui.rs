@@ -90,8 +90,63 @@ pub fn create_pen(style: u32, width: i32, color: u32) -> Option<Obj> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mapping {
+    pub mode: i32,
+    pub window: (i32,i32),
+    pub viewport: (i32,i32),
+    pub logical: (i32,i32),
+    pub device: (i32,i32),
+}
+impl Default for Mapping {
+    fn default() -> Self {
+        Self { mode:1, window:(0,0), viewport:(0,0), logical:(1,1), device:(1,1) }
+    }
+}
+impl Mapping {
+    pub fn select(&mut self, mode:i32) -> bool {
+        // Logical units per inch at the same 96 DPI reported by GetDeviceCaps.
+        let units = match mode {
+            1 => 1, 2|7 => 254, 3 => 2540, 4 => 100, 5 => 1000, 6 => 1440,
+            8 => { self.mode=8; return true; }, _ => return false,
+        };
+        self.mode=mode;
+        self.logical=(units,units);
+        self.device=if mode==1 {(1,1)} else {(96,-96)};
+        true
+    }
+    pub fn adjust(&mut self) {
+        if self.mode != 7 { return; }
+        let (x,y)=(self.logical.0.unsigned_abs() as i64,self.logical.1.unsigned_abs() as i64);
+        let (w,h)=(self.device.0.unsigned_abs() as i64,self.device.1.unsigned_abs() as i64);
+        if w*y > h*x {
+            self.device.0 = (((h*x+y/2)/y).max(1)*self.device.0.signum() as i64) as i32;
+        } else {
+            self.device.1 = (((w*y+x/2)/x).max(1)*self.device.1.signum() as i64) as i32;
+        }
+    }
+    pub fn point(&self, x:i32,y:i32,inverse:bool) -> Option<(i32,i32)> {
+        let (a,b,m,n)=if inverse {(self.viewport,self.window,self.device,self.logical)}
+            else {(self.window,self.viewport,self.logical,self.device)};
+        let axis=|v:i32,src:i32,dst:i32,den:i32,num:i32| {
+            if den==0 {return None;}
+            let product=(v as i128-src as i128)*num as i128;
+            let d=den as i128;
+            let result=dst as i128+(product.abs()+d.abs()/2)/d.abs()*product.signum()*d.signum();
+            let value=i32::try_from(result).ok()?;
+            (inverse || (-(1<<26)..(1<<26)).contains(&value)).then_some(value)
+        };
+        Some((axis(x,a.0,b.0,m.0,n.0)?,axis(y,a.1,b.1,m.1,n.1)?))
+    }
+    pub fn bounds(&self,r:(i32,i32,i32,i32))->Option<(i32,i32,i32,i32)> {
+        let (x,y)=self.point(r.0,r.1,false)?;
+        let (u,v)=self.point(r.2,r.3,false)?;
+        Some((x.min(u),y.min(v),x.max(u),y.max(v)))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Dc { pub hwnd: u64, pub text: u32, pub bk: u32, pub opaque: bool, pub brush: u64, pub pen: u64, pub font: u64, pub pos: (i32, i32) }
+pub struct Dc { pub map: Mapping, pub hwnd: u64, pub text: u32, pub bk: u32, pub opaque: bool, pub brush: u64, pub pen: u64, pub font: u64, pub pos: (i32, i32) }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Win {
@@ -346,7 +401,7 @@ impl Session {
     pub fn get_dc(&mut self, hwnd: u64) -> Option<u64> {
         if !self.wins.contains_key(&hwnd) { return None; }
         let hdc = hwnd | 0x4000_0000;
-        self.dcs.entry(hdc).or_insert(Dc { hwnd, text: 0, bk: 0xFFFFFF, opaque: true, brush: STOCK_BASE, pen: STOCK_BASE | 7, font: STOCK_BASE | 13, pos: (0, 0) });
+        self.dcs.entry(hdc).or_insert(Dc { map: Mapping::default(), hwnd, text: 0, bk: 0xFFFFFF, opaque: true, brush: STOCK_BASE, pen: STOCK_BASE | 7, font: STOCK_BASE | 13, pos: (0, 0) });
         Some(hdc)
     }
     pub fn acquire_dc(&mut self, hwnd: u64) -> Option<u64> {
@@ -399,6 +454,8 @@ impl Session {
     }
     fn target(&mut self, hdc: u64) -> Option<(Dc, &mut Win)> { let dc = self.dcs.get(&hdc)?.clone(); let w = self.wins.get_mut(&dc.hwnd).or_else(||self.bitmaps.get_mut(&dc.hwnd))?; w.generation += 1; Some((dc, w)) }
     pub fn fill_rect(&mut self, hdc: u64, r: (i32, i32, i32, i32), brush: u64) -> bool {
+        let Some(r)=self.dcs.get(&hdc).and_then(|dc|dc.map.bounds(r)) else {return false};
+
         let Some(c) = self.brush_color(brush) else { return false };
         let Some((dc, w)) = self.target(hdc) else { return false };
         let (ww, hh) = (w.w, w.h);
@@ -408,6 +465,8 @@ impl Session {
     }
     /// Rectangle/Ellipse-free subset: Rectangle fills with the selected brush and outlines with the selected pen.
     pub fn rectangle(&mut self, hdc: u64, r: (i32, i32, i32, i32)) -> bool {
+        let Some(r)=self.dcs.get(&hdc).and_then(|dc|dc.map.bounds(r)) else {return false};
+
         let Some(dc) = self.dcs.get(&hdc).cloned() else { return false };
         let brush = match self.object(dc.brush) { Some(Obj::Brush(c)) => Some(c), _ => None };
         let pen = match self.object(dc.pen) { Some(Obj::Pen { color, width, null: false }) => Some((color, width.max(1))), _ => None };
@@ -419,6 +478,8 @@ impl Session {
         true
     }
     pub fn set_pixel(&mut self, hdc: u64, x: i32, y: i32, c: u32) -> bool {
+        let Some((x,y))=self.dcs.get(&hdc).and_then(|dc|dc.map.point(x,y,false)) else {return false};
+
         let Some(dc) = self.dcs.get(&hdc) else { return false };
         let Some(target) = self.wins.get(&dc.hwnd).or_else(|| self.bitmaps.get(&dc.hwnd)) else { return false };
         if x < 0 || y < 0 || x >= target.w || y >= target.h { return false; }
@@ -434,18 +495,22 @@ impl Session {
         dc.opaque = mode == 2;
         Some(previous)
     }
-    pub fn get_pixel(&self, hdc: u64, x: i32, y: i32) -> Option<u32> { let key=self.dcs.get(&hdc)?.hwnd;let w=self.wins.get(&key).or_else(||self.bitmaps.get(&key))?; if x >= 0 && y >= 0 && x < w.w && y < w.h { Some(w.surface[(y * w.w + x) as usize]) } else { None } }
+    pub fn get_pixel(&self, hdc: u64, x: i32, y: i32) -> Option<u32> {
+        let (x,y)=self.dcs.get(&hdc)?.map.point(x,y,false)?;
+         let key=self.dcs.get(&hdc)?.hwnd;let w=self.wins.get(&key).or_else(||self.bitmaps.get(&key))?; if x >= 0 && y >= 0 && x < w.w && y < w.h { Some(w.surface[(y * w.w + x) as usize]) } else { None } }
     pub fn move_to(&mut self, hdc: u64, x: i32, y: i32) -> Option<(i32, i32)> { let d = self.dcs.get_mut(&hdc)?; Some(core::mem::replace(&mut d.pos, (x, y))) }
     /// LineTo with the selected pen (Bresenham, end point excluded as in GDI).
     pub fn line_to(&mut self, hdc: u64, x1: i32, y1: i32) -> bool {
         let Some(dc) = self.dcs.get(&hdc).cloned() else { return false };
         let pen = match self.object(dc.pen) { Some(Obj::Pen { color, width, null }) => if null { None } else { Some((color, width.max(1))) }, _ => Some((0, 1)) };
         if let Some(d) = self.dcs.get_mut(&hdc) { d.pos = (x1, y1); }
+        let Some(start)=dc.map.point(dc.pos.0,dc.pos.1,false) else {return false};
+        let Some((x1,y1))=dc.map.point(x1,y1,false) else {return false};
         let Some((c, t)) = pen else { return true }; let Some((_, w)) = self.target(hdc) else { return false };
-        let (mut x, mut y) = dc.pos; let (dx, dy) = ((x1 - x).abs(), -(y1 - y).abs()); let (sx, sy) = (if x < x1 { 1 } else { -1 }, if y < y1 { 1 } else { -1 });
+        let (mut x, mut y) = start; let (dx, dy) = ((x1 - x).abs(), -(y1 - y).abs()); let (sx, sy) = (if x < x1 { 1 } else { -1 }, if y < y1 { 1 } else { -1 });
         let mut err = dx + dy; let (ww, hh) = (w.w, w.h); let mut n = 0;
-        let (x0, y0) = (dc.pos.0.min(x1).saturating_sub(t), dc.pos.1.min(y1).saturating_sub(t));
-        let (bx1, by1) = (dc.pos.0.max(x1).saturating_add(t), dc.pos.1.max(y1).saturating_add(t));
+        let (x0, y0) = (start.0.min(x1).saturating_sub(t), start.1.min(y1).saturating_sub(t));
+        let (bx1, by1) = (start.0.max(x1).saturating_add(t), start.1.max(y1).saturating_add(t));
         while (x, y) != (x1, y1) && n < 20000 { fill(&mut w.surface, ww, hh, x - (t - 1) / 2, y - (t - 1) / 2, t, t, c); let e2 = 2 * err; if e2 >= dy { err += dy; x += sx; } if e2 <= dx { err += dx; y += sy; } n += 1; }
         self.record_damage(dc.hwnd, (x0, y0, bx1.saturating_sub(x0), by1.saturating_sub(y0)));
         true

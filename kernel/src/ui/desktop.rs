@@ -1524,6 +1524,17 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
             }
             if matches!(w.kind, Kind::Programs) { super::programs::click(rx - 2, ry - TITLE_H, w.w - 4, w.h - TITLE_H - 2); return; }
         if matches!(w.kind, Kind::Devices) { super::devices::click(rx - 2, ry - TITLE_H, w.w - 4, w.h - TITLE_H - 2); return; }
+            if matches!(w.kind, Kind::SupportUs) {
+                let row = ry - TITLE_H - 162;
+                if rx >= 20 && rx < w.w - 20 && row >= 0 && row % 72 < 64 {
+                    if let Some(method) = hkos_kernel::notifications::support_us_page().methods.get((row / 72) as usize) {
+                        let _ = self.wm.copy_text(w.id, method.address, crate::time::uptime_ms());
+                        *TERM_CLIPBOARD.lock() = method.address.as_bytes().to_vec();
+                        super::widgets::notify(method.label, "Copied to clipboard");
+                    }
+                }
+                return;
+            }
             if matches!(w.kind, Kind::SoftwareHome) {
                 let items = self.software_store.browse(None, false, &self.store_query);
                 let total_h = items.len() as i32 * 72 + 12;
@@ -2757,6 +2768,13 @@ Imported read-only snapshot, not a live filesystem. Some files may be omitted by
         }
         if matches!(self.windows[top].kind, Kind::Programs) { super::programs::key(ev, self.windows[top].h - TITLE_H - 2); return; }
         if matches!(self.windows[top].kind, Kind::Devices) { super::devices::key(ev, self.windows[top].h - TITLE_H - 2); return; }
+        if matches!(self.windows[top].kind, Kind::SupportUs) && ev.key == Key::Enter {
+            let url = hkos_kernel::notifications::GITHUB_SPONSORS;
+            let _ = self.wm.copy_text(self.windows[top].id, url, crate::time::uptime_ms());
+            *TERM_CLIPBOARD.lock() = url.as_bytes().to_vec();
+            super::widgets::notify("GitHub Sponsors", "Copied to clipboard");
+            return;
+        }
         if matches!(self.windows[top].kind, Kind::SoftwareHome) {
             match ev.key {
                 Key::Enter => {
@@ -4025,8 +4043,9 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
             let page = hkos_kernel::notifications::support_us_page();
             tx::draw_fit(c, ix + 18, iy + 14, page.title, Face::Semibold, 20, pal.accent, iw - 36);
             text_block(c, ix + 18, iy + 48, iw - 36, page.story, pal.text);
+            tx::draw_fit(c, ix + 18, iy + 133, "Click an address to copy. Enter copies the GitHub Sponsors link.", Face::Regular, 13, pal.text, iw - 36);
             for (i, m) in page.methods.iter().enumerate() {
-                let my = iy + 170 + i as i32 * 76;
+                let my = iy + 162 + i as i32 * 72;
                 c.fill_rounded(ix + 18, my, iw - 36, 64, [12; 4], pal.control_bg(), inner_a);
                 c.stroke_rounded(ix + 18, my, iw - 36, 64, 12, 1, pal.border(false), 220);
                 tx::draw_fit(c, ix + 30, my + 10, m.label, Face::Semibold, 14, pal.accent, iw - 60);

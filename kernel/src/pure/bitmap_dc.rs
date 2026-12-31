@@ -64,6 +64,7 @@ impl Session {
         self.dcs.insert(
             h,
             Dc {
+                map: Default::default(),
                 hwnd: b,
                 text: 0,
                 bk: 0xffffff,
@@ -85,8 +86,14 @@ impl Session {
         true
     }
     pub fn blit(&mut self, dst: u64, d: [i32; 4], src: u64, s: [i32; 4]) -> bool {
-        let [x, y, w, h] = d;
-        let [sx, sy, sw, sh] = s;
+        let mapped = |id, [x,y,w,h]:[i32;4]| {
+            let map=self.dcs.get(&id)?.map;
+            let (a,b)=map.point(x,y,false)?;
+            let (u,v)=map.point(x.checked_add(w)?,y.checked_add(h)?,false)?;
+            Some((a.min(u),b.min(v),(u-a).abs(),(v-b).abs(),u<a,v<b))
+        };
+        let Some((x,y,w,h,dx,dy))=mapped(dst,d) else {return false};
+        let Some((sx,sy,sw,sh,rx,ry))=mapped(src,s) else {return false};
         if [w, h, sw, sh].iter().any(|&v| !(1..=4096).contains(&v)) {
             return false;
         }
@@ -122,13 +129,15 @@ impl Session {
             return false;
         }
         for j in y0..y1 {
-            let row = (sy + (j - y) * sh / h) * from.w + sx;
-            if sw == w {
+            let offset=(j-y)*sh/h;
+            let row=(sy+if dy!=ry {sh-1-offset} else {offset})*from.w+sx;
+            if sw == w && dx == rx {
                 let start = (row + x0 - x) as usize;
                 tmp.extend_from_slice(&from.surface[start..start + stride]);
             } else {
                 for i in x0..x1 {
-                    tmp.push(from.surface[(row + (i - x) * sw / w) as usize])
+                    let col=(i-x)*sw/w;
+                    tmp.push(from.surface[(row+if dx!=rx {sw-1-col} else {col}) as usize])
                 }
             }
         }
@@ -145,6 +154,35 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mapping_round_trip_and_mirrored_surface() {
+        let mut g=Session::new();
+        let a=g.memory_dc();
+        let b=g.memory_dc();
+        let src=g.bitmap(2,1,vec![11,22]);
+        let dst=g.bitmap(4,2,vec![]);
+        g.select(a,src);
+        g.select(b,dst);
+        let map=&mut g.dcs.get_mut(&b).unwrap().map;
+        for (mode,units) in [(2,254),(3,2540),(4,100),(5,1000),(6,1440)] {
+            assert!(map.select(mode));
+            assert_eq!(map.point(units,units,false),Some((96,-96)));
+            assert_eq!(map.point(96,-96,true),Some((units,units)));
+        }
+        assert!(map.select(7));
+        map.logical=(2,2);
+        map.device=(-4,6);
+        map.adjust();
+        assert_eq!(map.device,(-4,4));
+        assert!(map.select(8));
+        map.viewport=(4,0);
+        map.window=(1,0);
+        assert!(g.blit(b,[1,0,2,1],a,[0,0,2,1]));
+        assert_eq!(g.bitmaps[&dst].surface,vec![22,22,11,11,22,22,11,11]);
+        assert_eq!(g.get_pixel(b,2,0),Some(11));
+        assert_eq!(g.get_pixel(a,1,0),Some(22));
+    }
+
     #[test]
     fn bitmap_lifetime_and_clipped_stretch() {
         let mut g = Session::new();

@@ -33,3 +33,7 @@ Problems: see `TROUBLESHOOTING.md`.
 Boot the live ISO as an optical disc under x86-64 UEFI or BIOS. Use the separate raw USB image for a USB drive. In the terminal run /bin/offline help to find the calculator, calendar, file reader, counter and Base64 converter. The toolkit is a standalone Linux ELF. TOOLS.ZIP on the optical disc contains the executable, source and notices. Additional DVD archives are ordinary ISO files for external access. They are not auto-installed.
 
 Build releases with ./scripts/package.ps1. Optional ZIP archives in the project dvd directory use unique eight-character or shorter ASCII names (letters, digits and underscore). TOOLS.ZIP is reserved. The DVD limit is 4,700,000,000 bytes including boot images and padding. Use multiple ZIPs for data above the single-extent size limit. Boot-critical files must fit the separate 32 MiB initramfs buffer.
+
+## Support HKOS
+
+[Sponsor Marco Pascalini on GitHub](https://github.com/sponsors/MarcoPascalini) to help fund development and hardware testing. HKOS is free to use.

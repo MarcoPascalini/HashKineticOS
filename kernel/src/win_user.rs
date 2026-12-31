@@ -188,6 +188,7 @@ fn measure(text: &str, size: i32) -> (i32, i32) { (tx::measure(text, Face::Regul
 /// Draws text into the window or bitmap behind `hdc` (top-left at x,y).
 fn text_out(s: &mut w::State, hdc: u64, x: i32, y: i32, text: &str) -> Option<(i32, i32)> {
     let dc = s.gui.dcs.get(&hdc)?.clone();
+    let (x,y)=dc.map.point(x,y,false)?;
     let size = font_px(s, hdc); let ext = measure(text, size);
     let win = s.gui.wins.get_mut(&dc.hwnd).or_else(|| s.gui.bitmaps.get_mut(&dc.hwnd))?;
     let mut c = Canvas::new(0, 0); c.buf = core::mem::take(&mut win.surface); c.w = win.w as usize; c.h = win.h as usize; c.reset_clip();
@@ -1863,28 +1864,67 @@ pub(crate) fn gdi32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]
         }
         "GetPixel" => Ok(with(p, |s| s.gui.get_pixel(a[0], a[1] as u32 as i32, a[2] as u32 as i32)).map(|c| g::colorref(c) as u64).unwrap_or(0xFFFF_FFFF)),
         "GetMapMode" | "SetMapMode" => {
-            if !with(p, |s| s.gui.dcs.contains_key(&a[0])) { return fail(p,6,0); }
-            if name == "SetMapMode" && a[1] as i32 != 1 { return fail(p,87,0); }
-            Ok(1) // MM_TEXT is the only mapping supported by the raster backend.
+            let Some(old)=with(p,|s| {
+                let map=&mut s.gui.dcs.get_mut(&a[0])?.map;
+                let old=map.mode;
+                Some(if name=="SetMapMode" && !map.select(a[1] as i32) {0} else {old})
+            }) else {return fail(p,6,0)};
+            if old==0 {return fail(p,87,0);}
+            Ok(old as u64)
+        }
+        "GetWindowOrgEx" | "GetViewportOrgEx" | "GetWindowExtEx" | "GetViewportExtEx" |
+        "SetWindowOrgEx" | "SetViewportOrgEx" | "SetWindowExtEx" | "SetViewportExtEx" |
+        "OffsetWindowOrgEx" | "OffsetViewportOrgEx" | "ScaleWindowExtEx" | "ScaleViewportExtEx" => {
+            let Some(mut map)=with(p,|s|s.gui.dcs.get(&a[0]).map(|d|d.map)) else {return fail(p,6,0)};
+            let get=name.starts_with("Get");
+            let scale=name.starts_with("Scale");
+            let extent=name.ends_with("ExtEx");
+            let window=name.contains("Window");
+            let out=if get {a[1]} else if scale {arg(p,f,5)?} else {a[3]};
+            let slot=match (extent,window) {
+                (true,true)=>&mut map.logical,(true,false)=>&mut map.device,
+                (false,true)=>&mut map.window,(false,false)=>&mut map.viewport,
+            };
+            let old=*slot;
+            if !get && (!extent || map.mode>=7) {
+                let (x,y)=(a[1] as i32,a[2] as i32);
+                let next=if scale {
+                    let mul=|v:i32,n:i32,d:i32| (v as i64*n as i64).checked_div(d as i64).and_then(|v|i32::try_from(v).ok());
+                    mul(old.0,x,y).zip(mul(old.1,a[3] as i32,arg(p,f,4)? as i32))
+                } else if name.starts_with("Offset") {
+                    old.0.checked_add(x).zip(old.1.checked_add(y))
+                } else {Some((x,y))};
+                let Some(pair)=next else {return fail(p,87,0)};
+                if extent && (pair.0==0 || pair.1==0) {return fail(p,87,0);}
+                *slot=pair;
+                if extent {map.adjust();}
+            }
+            if out!=0 {w::put64(p,out,old.0 as u32 as u64 | ((old.1 as u32 as u64)<<32))?;}
+            else if get {return fail(p,87,0);}
+            if !get && !with(p,|s|s.gui.dcs.get_mut(&a[0]).map(|d|d.map=map).is_some()) {return fail(p,6,0);}
+            Ok(1)
         }
         "DPtoLP" | "LPtoDP" => {
-            // HKOS DCs currently use MM_TEXT with zero origins and no world
-            // transform. Device and logical points coincide in this mode.
-            if !with(p, |s| s.gui.dcs.contains_key(&a[0])) { return Ok(0); }
-            let count = a[2] as i32;
-            if count <= 0 || a[1] == 0 { return Ok(0); }
-            let mut addr = a[1];
-            let mut remaining = count as usize * 8;
-            while remaining != 0 {
-                let n = remaining.min(4096);
-                let Ok(points) = copy_in(p, addr, n as u64) else { return Ok(0); };
-                if name == "DPtoLP" && points.chunks_exact(4).any(|b| {
-                    let coord = i32::from_le_bytes(b.try_into().unwrap());
-                    !(-(1 << 26)..(1 << 26)).contains(&coord)
-                }) { return Ok(0); }
-                if copy_out(p, addr, &points).is_err() { return Ok(0); }
-                remaining -= n;
-                addr += n as u64;
+            let Some(map)=with(p,|s|s.gui.dcs.get(&a[0]).map(|d|d.map)) else {return fail(p,6,0)};
+            let count=a[2] as i32;
+            if count<=0 || a[1]==0 {return fail(p,87,0);}
+            let inverse=name=="DPtoLP";
+            let mut addr=a[1];
+            let mut left=count as u64*8;
+            while left!=0 {
+                let n=left.min(4096);
+                let Ok(mut points)=copy_in(p,addr,n) else {return Ok(0)};
+                for pair in points.chunks_exact_mut(8) {
+                    let x=i32::from_le_bytes(pair[..4].try_into().unwrap());
+                    let y=i32::from_le_bytes(pair[4..].try_into().unwrap());
+                    if inverse && [x,y].iter().any(|v|!(-(1<<26)..(1<<26)).contains(v)) {return Ok(0);}
+                    let Some((u,v))=map.point(x,y,inverse) else {return Ok(0)};
+                    pair[..4].copy_from_slice(&u.to_le_bytes());
+                    pair[4..].copy_from_slice(&v.to_le_bytes());
+                }
+                if copy_out(p,addr,&points).is_err(){return Ok(0);}
+                addr+=n;
+                left-=n;
             }
             Ok(1)
         }
