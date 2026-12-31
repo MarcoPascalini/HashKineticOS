@@ -22,7 +22,17 @@ cache = root / 'build/real-app-fixtures/debian'
 lock = json.loads(Path(__file__).with_name('bookworm-dvd.json').read_text(encoding='utf8'))
 index = lock['packages']
 
+def provider_index(packages):
+    providers={}
+    for pkg, row in packages.items():
+        for alias in row.get('Provides','').split(','):
+            if not alias.strip():continue
+            name=alias.strip().split()[0].split(':')[0]
+            providers.setdefault(name,[]).append((pkg,'=' in alias))
+    return providers
+
 def resolve(names):
+    providers=provider_index(index)
     result=set()
     todo=list(names)
     while todo:
@@ -32,11 +42,19 @@ def resolve(names):
         result.add(pkg)
         for key in ('Pre-Depends','Depends'):
             for clause in row.get(key,'').split(','):
-                for alt in clause.split('|'):
-                    name=alt.strip().split(' ')[0].split(':')[0]
-                    if name in index:
-                        todo.append(name)
-                        break
+                if not clause.strip():continue
+                alternatives=[a.strip() for a in clause.split('|')]
+                # Prefer real packages. A versioned dependency needs a versioned
+                # provider. The guest checks the actual relation before unpacking.
+                direct=[a.split()[0].split(':')[0] for a in alternatives]
+                chosen=next((n for n in direct if n in index),None)
+                if chosen is None:
+                    chosen=next((p for n,a in zip(direct,alternatives)
+                                 for p,versioned in providers.get(n,[])
+                                 if versioned or '(' not in a),None)
+                if chosen is None:
+                    raise ValueError(f'{pkg}: no locked provider for {clause.strip()}')
+                todo.append(chosen)
     return sorted(result)
 def fetch(pkg):
     row=index[pkg]

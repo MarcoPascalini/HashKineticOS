@@ -53,6 +53,15 @@ import sys
 from PIL import Image
 archive=sys.argv[1] in ('zipopen','fmcopy')
 with Image.open('build/'+sys.argv[1]+'-active.ppm') as im:
+    # The DVD's 7zFM toolbar uses seven distinct palette colors. Text-only
+    # fallback and stale image handles must not pass the extraction test.
+    if sys.argv[1]=='fmcopy':
+        for label,x,color in [('Add',23,(0,255,0)),('Extract',78,(0,0,255)),
+                ('Test',138,(0,255,255)),('Copy',186,(0,128,128)),
+                ('Move',234,(0,0,128)),('Delete',290,(255,0,0)),('Info',346,(255,255,0))]:
+            pixels=im.crop((x-8,38,x+8,54)).getcolors(256)
+            if sum(n for n,rgb in pixels if rgb==color)<12:
+                raise SystemExit('Missing toolbar resource: '+label)
     if archive:
         # The second row contains the test file. Its name extends past
         # the width of the root list labels and its size is nonempty.

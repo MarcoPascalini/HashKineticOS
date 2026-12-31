@@ -1,3 +1,5 @@
+param([ValidateSet('xcalc','xclock','xlogo','xcutsel','xedit')]
+      [string[]]$Applications = @('xcalc','xclock','xlogo','xcutsel'))
 $ErrorActionPreference='Stop'
 . ./scripts/hkos.ps1
 @'
@@ -29,10 +31,14 @@ for path,(_,data) in gui_deps.resolve(src/'debian',apps).items():
     (dest/key).write_bytes(data)
 '@ | python -
 if ($LASTEXITCODE) {throw 'Failed to stage X11 apps'}
-foreach ($app in 'xcalc','xclock') {
+foreach ($app in $Applications) {
     $started=Get-Date
     Test-HkosBoot -Name x11-batch -Profile debug -CpuModel max -Cpus 2 -MemoryMB 1536 -TimeoutSeconds 200 -CaptureOnMarker 'HKOS_X11_WINDOW' -Commands @(('/mnt/disk0p1/busybox sh -c "cd /mnt/disk0p1; export XFILESEARCHPATH=/mnt/disk0p1/defaults/%N DISPLAY=:0 LC_ALL=C LD_LIBRARY_PATH=/mnt/disk0p1; ./ld-linux-x86-64.so.2 ./{0} & ./busybox sleep 15; ./busybox ps"' -f $app),'echo CHECK_DONE') -Markers @('(?m)^CHECK_DONE\s*$')
     $log=Get-Content -Raw build/x11-batch.log
+    Copy-Item build/x11-batch.log "build/$app-dvd.log"
+    if ($log -match 'HKOS_X11_UNHANDLED op=(69|101)\b') {
+        throw "$app issued an unhandled X11 polygon or keyboard mapping request"
+    }
     if ($log -match 'HKOS_USER_FAULT|HKOS_KERNEL_FAULT|HKOS_PROCESS_EXIT .*code=(?!0\b)' -or
         $log -notmatch ('(?m)^\s*\d+ root .*ld-linux-x86-64.so.2 \./'+$app+'\s*$') -or
         $log -notmatch 'HKOS_X11_WINDOW' -or (Get-Item build/x11-batch-active.ppm).LastWriteTime -lt $started) {
@@ -46,14 +52,22 @@ from PIL import Image
 app=sys.argv[1]
 with Image.open('build/x11-batch-active.ppm') as im:
     if im.size!=(1280,800):raise SystemExit('Unexpected test resolution')
-    boxes=([(570,310,710,365),(570,399,710,449)] if app=='xclock' else
+    im.save('build/'+app+'-dvd.png')
+    if app=='xlogo':
+        boxes=[(594,334,684,377),(594,378,684,421)]
+    elif app=='xcutsel':
+        boxes=[(566,y,711,y+20) for y in (340,366,392)]
+    elif app=='xedit':
+        # Capture for manual review until the layout is verified.
+        print("xedit window captured; content and editing require manual verification")
+        sys.exit(0)
+    else:
+        boxes=([(570,310,710,365),(570,399,710,449)] if app=='xclock' else
            [(540,245,740,369),(540,425,740,550)])
     for box in boxes:
         colors=im.crop(box).convert('L').histogram()
-        if sum(colors[:40])<35 or sum(colors[220:])<2000:
+        if sum(colors[:40])<35 or sum(colors[220:])<(900 if app in ("xcutsel","xlogo") else 2000):
             raise SystemExit('Missing X11 client drawing: '+app)
-    im.save('build/'+app+'-dvd.png')
 '@ | python - $app
     if ($LASTEXITCODE) {throw "$app pixel check failed"}
-    Copy-Item build/x11-batch.log "build/$app-dvd.log"
 }

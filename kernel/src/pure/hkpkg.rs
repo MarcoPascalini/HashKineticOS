@@ -243,7 +243,7 @@ fn facts(s: &Stanza) -> Result<(Vec<(String, String, Option<String>)>, Vec<debpk
 }
 
 #[derive(Clone)]
-struct St { chosen: BTreeMap<String, String>, order: Vec<(String, String)>, provides: Vec<(String, String, Option<String>)>, decls: Vec<(String, Vec<debpkg::Dep>)>, visiting: BTreeSet<String>, budget: u32 }
+struct St { chosen: BTreeMap<String, String>, order: Vec<(String, String)>, provides: Vec<(String, String, Option<String>)>, decls: Vec<(String, Vec<debpkg::Dep>)>, budget: u32 }
 
 const BUDGET: u32 = 100_000;
 
@@ -269,23 +269,25 @@ fn visit(idx: &Index, s: &Stanza, inst: &Installed, st: &mut St) -> Result<(), R
     let ver = String::from(s.get("Version").unwrap());
     if let Some(v) = st.chosen.get(&name) { return if *v == ver { Ok(()) } else { Err(ResolveError::Conflict(name, ver)) }; }
     if inst.versions.get(&name) == Some(&ver) { return Ok(()); }
-    if !st.visiting.insert(name.clone()) { return Ok(()); } // dependency cycle: dpkg tolerates it; order arbitrarily
     let (prov, decls) = facts(s)?;
     // Conflicts/Breaks in both directions, against everything that will be present.
     for d in &decls { if let Some(p) = matches(st, inst, d, &name) { return Err(ResolveError::Conflict(name, p)); } }
-    let mut me = St { provides: prov.clone(), decls: Vec::new(), chosen: BTreeMap::new(), order: Vec::new(), visiting: BTreeSet::new(), budget: 0 };
+    let mut me = St { provides: prov.clone(), decls: Vec::new(), chosen: BTreeMap::new(), order: Vec::new(), budget: 0 };
     me.chosen.insert(name.clone(), ver.clone());
     let others = st.decls.iter().chain(inst.decls.iter().filter(|(p, _)| !st.chosen.contains_key(p)));
     for (owner, ds) in others { if *owner == name { continue; } for d in ds {
         if matches(&me, &Installed::default(), d, owner).is_some() { return Err(ResolveError::Conflict(owner.clone(), name)); }
     } }
-    // Mark as being installed so dependency cycles see our own provides.
+    // Reserve the exact version before descending. Cycles must satisfy the
+    // same version and conflict checks as completed packages. Candidate
+    // snapshots roll back this reservation when a dependency fails.
+    st.chosen.insert(name.clone(), ver.clone());
     st.provides.extend(prov); st.decls.push((name.clone(), decls));
     for field in ["Pre-Depends", "Depends"] {
         let Some(f) = s.get(field) else { continue };
         let groups = debpkg::parse_depends(f).ok_or_else(|| ResolveError::Malformed(name.clone()))?;
         'g: for g in groups {
-            if g.iter().any(|d| matches(st, inst, d, "").is_some() || st.visiting.contains(&d.name)) { continue; }
+            if g.iter().any(|d| matches(st, inst, d, "").is_some()) { continue; }
             let mut err = ResolveError::Unsatisfiable(alloc::format!("{} needs {}", name, g[0].name));
             for d in &g { for c in idx.candidates(d) {
                 let snap = st.clone();
@@ -298,8 +300,6 @@ fn visit(idx: &Index, s: &Stanza, inst: &Installed, st: &mut St) -> Result<(), R
             return Err(err);
         }
     }
-    st.visiting.remove(&name);
-    st.chosen.insert(name.clone(), ver.clone());
     st.order.push((name, ver));
     Ok(())
 }
@@ -307,7 +307,7 @@ fn visit(idx: &Index, s: &Stanza, inst: &Installed, st: &mut St) -> Result<(), R
 /// Resolve `wanted` plus Pre-Depends/Depends into an install order (dependencies first), trying later
 /// alternatives and older versions when one fails, and refusing Conflicts/Breaks in either direction.
 pub fn resolve_with(idx: &Index, wanted: &[&str], inst: &Installed) -> Result<Vec<(String, String)>, ResolveError> {
-    let mut st = St { chosen: BTreeMap::new(), order: Vec::new(), provides: Vec::new(), decls: Vec::new(), visiting: BTreeSet::new(), budget: BUDGET };
+    let mut st = St { chosen: BTreeMap::new(), order: Vec::new(), provides: Vec::new(), decls: Vec::new(), budget: BUDGET };
     for w in wanted {
         let d = debpkg::Dep { name: String::from(*w), constraint: None };
         let cs = idx.candidates(&d);
@@ -1133,6 +1133,22 @@ Package: old\nVersion: 1\nDepends: libc6 (>= 9.0)\n";
     }
     fn idx() -> Index { Index::new(debpkg::parse_stanzas(PKGS).unwrap()) }
     fn names(v: &[(String, String)]) -> Vec<&str> { v.iter().map(|(n, _)| n.as_str()).collect() }
+    #[test]
+    fn cycles_check_reserved_versions_and_retry_alternatives() {
+        for (requirement, expected) in [
+            ("alpha (>= 1)", Some(vec!["beta", "alpha"])),
+            ("alpha (>= 2)", None),
+            ("alpha (>= 2) | gamma", Some(vec!["gamma", "beta", "alpha"])),
+        ] {
+            let text = alloc::format!("Package: alpha\nVersion: 1\nDepends: beta\n\nPackage: beta\nVersion: 1\nDepends: {}\n\nPackage: gamma\nVersion: 1\n", requirement);
+            let index = Index::new(debpkg::parse_stanzas(&text).unwrap());
+            let result = resolve(&index, &["alpha"], &BTreeMap::new());
+            match expected {
+                Some(order) => assert_eq!(names(&result.unwrap()), order),
+                None => assert!(matches!(result, Err(ResolveError::Unsatisfiable(_)))),
+            }
+        }
+    }
     #[test] fn dependencies_install_first_and_newest_version_wins() {
         let r = resolve(&idx(), &["curl"], &BTreeMap::new()).unwrap();
         assert_eq!(names(&r), vec!["libc6", "zlib-ng-compat", "libcurl4", "curl"]);

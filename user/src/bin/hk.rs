@@ -593,7 +593,7 @@ fn extract_zip_to_dir(zip_path: &str, out_dir: &str) -> Result<Vec<String>, Stri
 
 fn install_raw_debs(debs: &[String], filter: &[&str]) -> Result<(), String> {
     // Raw media is not a signed repository. Resolve only packages from this
-    // archive and report external requirements separately from unpack success.
+    // archive or installed database, before writing any package payload.
     let versions=load_db()?.versions();
     let mut media=Vec::new();
     let mut wanted=Vec::<String>::new();
@@ -611,37 +611,15 @@ fn install_raw_debs(debs: &[String], filter: &[&str]) -> Result<(), String> {
         media.push((name,version,path,sha256(&bytes),control));
     }
     if wanted.is_empty() {return Err("no matching .deb packages found".into());}
-    let mut stanzas=Vec::new();
-    let mut external=Vec::new();
-    for (name,version,_,_,control) in &media {
-        let mut st=control.clone();
-        for (field,value) in &mut st.fields {
-            if !field.eq_ignore_ascii_case("Depends") && !field.eq_ignore_ascii_case("Pre-Depends") {continue;}
-            let mut local=Vec::new();
-            for clause in value.split(',') {
-                let deps=debpkg::parse_depends(clause).ok_or("invalid dependency clause")?;
-                if deps.iter().flatten().any(|d|media.iter().any(|m|m.0==d.name) || versions.contains_key(&d.name)) {
-                    local.push(clause);
-                } else {
-                    external.push((name,version,clause.trim().to_string()));
-                }
-            }
-            *value=local.join(",");
-        }
-        st.fields.retain(|(k,v)|!v.is_empty() || !(k.eq_ignore_ascii_case("Depends") || k.eq_ignore_ascii_case("Pre-Depends")));
-        stanzas.push(st);
-    }
+    // Keep virtual, versioned and alternative requirements intact for the
+    // Debian solver. Filtering by concrete names drops Provides dependencies.
+    let stanzas=media.iter().map(|m|m.4.clone()).collect();
     let names=wanted.iter().map(String::as_str).collect::<Vec<_>>();
     let plan=hkpkg::resolve(&hkpkg::Index::for_arch(stanzas,ARCH),&names,&versions)
         .map_err(|e|format!("offline package plan: {:?}",e))?;
     let mut installed = 0usize;
-    let mut incomplete=false;
     for (name,version) in plan {
         let (_,_,path,digest,_)=media.iter().find(|m|m.0==name && m.1==version).ok_or("missing planned archive")?;
-        for (_,_,clause) in external.iter().filter(|(n,v,_)|**n==name && **v==version) {
-            println!("Unresolved external dependency of {}: {}",name,clause);
-            incomplete=true;
-        }
         let base=path.rsplit('/').next().unwrap_or(path);
         let bytes=read_bounded(path,MAX_DEB).map_err(|e|format!("{}: {}",path,e))?;
         if sha256(&bytes)!=*digest {return Err(format!("{} changed during installation",base));}
@@ -667,7 +645,6 @@ fn install_raw_debs(debs: &[String], filter: &[&str]) -> Result<(), String> {
         installed += 1;
         println!("Unpacked {} from {}", base, path);
     }
-    if incomplete {return Err("unpacked local files with unresolved dependencies".into());}
     if installed == 0 { return Err("no matching .deb packages found".into()); }
     Ok(())
 }

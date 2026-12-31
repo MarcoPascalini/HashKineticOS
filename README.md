@@ -21,7 +21,7 @@ These screenshots come from HKOS running in QEMU. The tests use separate applica
 
 ### Extract one file with Windows 7-Zip
 
-Open a ZIP, select a file and choose **Extract**. In the test, HKOS wrote the selected file byte for byte and left the other entry untouched. Some toolbar icons are still missing.
+Open a ZIP, select a file and choose **Extract**. In the test, HKOS wrote the selected file byte for byte and left the other entry untouched. The toolbar displays all seven icons from the application resources.
 
 | Browse the archive | Choose the extraction destination |
 | --- | --- |

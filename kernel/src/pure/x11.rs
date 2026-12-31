@@ -883,7 +883,7 @@ impl X11ClientState {
                 let count=width as usize*height as usize;
                 let used:usize=self.pixmaps.values().map(|p|p.pixels.len()).sum();
                 if id==0 || id==X11_ROOT_WINDOW || self.windows.contains_key(&id) || self.pixmaps.contains_key(&id)
-                    || !matches!(detail,24|32) || count==0 || width>MAX_WINDOW_DIM || height>MAX_WINDOW_DIM ||
+                    || !matches!(detail,1|24|32) || count==0 || width>MAX_WINDOW_DIM || height>MAX_WINDOW_DIM ||
                     self.pixmaps.len()>=MAX_WINDOWS_PER_CLIENT || used+count>(MAX_WINDOW_DIM as usize).pow(2) {
                     self.unhandled=Some((opcode,seq));
                     return false;
@@ -896,14 +896,14 @@ impl X11ClientState {
                 false
             }
             54 if req.len()==8 => {self.pixmaps.remove(&get_u32(req,4));false}
-            62 | 73 if req.len()==if opcode==62 {28}else{20} => {
+            62 | 63 | 73 if req.len()==match opcode {62=>28,63=>32,_=>20} => {
                 let id=get_u32(req,4);
                 let src=self.windows.get(&id).or_else(||self.pixmaps.get(&id));
-                let offset=if opcode==62 {16}else{8};
+                let offset=if opcode==73 {8}else{16};
                 let x=get_i16(req,offset) as i32;
                 let y=get_i16(req,offset+2) as i32;
-                let w=get_u16(req,req.len()-if opcode==62 {4}else{8}) as i32;
-                let h=get_u16(req,req.len()-if opcode==62 {2}else{6}) as i32;
+                let w=get_u16(req,offset+if opcode==73 {4}else{8}) as i32;
+                let h=get_u16(req,offset+if opcode==73 {6}else{10}) as i32;
                 if opcode==73 {
                     let mut reply=[0u8;32];
                     reply[2..4].copy_from_slice(&seq.to_le_bytes());
@@ -911,11 +911,23 @@ impl X11ClientState {
                         w>0 && h>0 && x+w<=d.width as i32 && y+h<=d.height as i32) {
                         reply[0]=1;
                         reply[1]=draw.depth;
-                        reply[4..8].copy_from_slice(&(w*h).to_le_bytes());
+                        let words = if draw.depth == 1 { (w + 31) / 32 } else { w };
+                        reply[4..8].copy_from_slice(&(words*h).to_le_bytes());
                         if self.windows.contains_key(&id){reply[8..12].copy_from_slice(&X11_ROOT_VISUAL.to_le_bytes());}
                         out.extend_from_slice(&reply);
                         let mask=get_u32(req,16) & if draw.depth==24 {0xffffff}else{u32::MAX};
                         for row in y..y+h {
+                            if draw.depth == 1 {
+                                let start = (row * draw.width as i32 + x) as usize;
+                                for chunk in draw.pixels[start..start+w as usize].chunks(32) {
+                                    let mut bits = 0u32;
+                                    for (i, px) in chunk.iter().enumerate() {
+                                        bits |= (px & mask & 1) << i;
+                                    }
+                                    out.extend_from_slice(&bits.to_le_bytes());
+                                }
+                                continue;
+                            }
                             let start=(row*draw.width as i32+x) as usize;
                             for px in &draw.pixels[start..start+w as usize] {out.extend_from_slice(&(px&mask).to_le_bytes());}
                         }
@@ -930,6 +942,15 @@ impl X11ClientState {
                 let Some(src)=src else{return false;};
                 let dst=get_u32(req,8);
                 let Some(dest)=self.windows.get(&dst).or_else(||self.pixmaps.get(&dst)) else{return false;};
+                let plane = if opcode == 63 {
+                    let bit = get_u32(req, 28);
+                    if !bit.is_power_of_two() || bit.trailing_zeros() >= src.depth as u32 { return false; }
+                    let Some(gc) = self.gcs.get(&get_u32(req,12)) else { return false };
+                    Some((bit, gc.fg, gc.bg))
+                } else {
+                    if src.depth != dest.depth { return false; }
+                    None
+                };
                 let dx=get_i16(req,20) as i32;
                 let dy=get_i16(req,22) as i32;
                 let left=0.max(-x).max(-dx);
@@ -947,7 +968,13 @@ impl X11ClientState {
                 let Some(dest)=self.windows.get_mut(&dst).or_else(||self.pixmaps.get_mut(&dst)) else{return false;};
                 for (row,line) in (top..bottom).zip(data.chunks_exact(n)) {
                     let start=((row+dy)*dest.width as i32+dx+left) as usize;
-                    dest.pixels[start..start+n].copy_from_slice(line);
+                    if let Some((bit, fg, bg)) = plane {
+                        for (pixel, source) in dest.pixels[start..start+n].iter_mut().zip(line) {
+                            *pixel = 0xff000000 | if source & bit != 0 { fg } else { bg };
+                        }
+                    } else {
+                        dest.pixels[start..start+n].copy_from_slice(line);
+                    }
                 }
                 dest.mapped
             }
@@ -1015,6 +1042,14 @@ impl X11ClientState {
                 }
                 w.mapped
             }
+            69 if req.len() >= 28 && req[12] <= 2 && req[13] <= 1 => {
+                let Some(gc) = self.gcs.get(&get_u32(req, 8)) else { return false };
+                let id = get_u32(req, 4);
+                let Some(w) = self.windows.get_mut(&id).or_else(|| self.pixmaps.get_mut(&id))
+                    else { return false };
+                fill_polygon(w, &req[16..], req[13] == 1, gc.fg | 0xff000000);
+                w.mapped
+            }
             70 | 71 if req.len()>=12 => {
                 let Some(gc)=self.gcs.get(&get_u32(req,8)) else{return false;};
                 let Some(win)=self.windows.get_mut(&get_u32(req,4)).or_else(||self.pixmaps.get_mut(&get_u32(req,4))) else{return false;};
@@ -1045,6 +1080,33 @@ impl X11ClientState {
                     self.gcs.remove(&cid);
                 }
                 false
+            }
+            OP_PUT_IMAGE if req.len() >= 24 && req[21] == 1 && detail <= 2 => {
+                let id = get_u32(req, 4);
+                let Some(gc) = self.gcs.get(&get_u32(req, 8)) else { return false };
+                let Some(dst) = self.windows.get_mut(&id).or_else(|| self.pixmaps.get_mut(&id))
+                    else { return false };
+                let pad = req[20] as usize;
+                if pad >= 32 || (detail == 2 && pad != 0) || (detail != 0 && dst.depth != 1) {
+                    return false;
+                }
+                let width = get_u16(req, 12) as usize;
+                let height = get_u16(req, 14) as usize;
+                let stride = (pad + width).div_ceil(32) * 4;
+                if width == 0 || height == 0 || req.len() != 24 + stride * height { return false; }
+                let x = get_i16(req, 16) as i32;
+                let y = get_i16(req, 18) as i32;
+                for row in y.max(0)..(y + height as i32).min(dst.height as i32) {
+                    let base = 24 + (row - y) as usize * stride;
+                    for col in x.max(0)..(x + width as i32).min(dst.width as i32) {
+                        let bit = pad + (col - x) as usize;
+                        let value = (req[base + bit / 8] >> (bit % 8)) & 1;
+                        let color = if detail != 0 { value as u32 }
+                            else if value != 0 { gc.fg } else { gc.bg };
+                        dst.pixels[row as usize * dst.width as usize + col as usize] = 0xff000000 | color;
+                    }
+                }
+                dst.mapped
             }
             OP_PUT_IMAGE => {
                 if req.len() < 24 || detail != IMAGE_FORMAT_ZPIXMAP {
@@ -1089,6 +1151,29 @@ impl X11ClientState {
                 false
             }
             // Core GetModifierMapping. HKOS sends evdev codes offset by eight.
+            101 => { // GetKeyboardMapping
+                let mut reply = [0u8; 32];
+                reply[2..4].copy_from_slice(&seq.to_le_bytes());
+                if req.len() != 8 || req[4] < 8 || req[5] == 0 || req[4] as u16 + req[5] as u16 > 256 {
+                    reply[1] = if req.len() != 8 { 16 } else { 2 };
+                    reply[10] = opcode;
+                    if req.len() == 8 {
+                        reply[4] = if req[4] < 8 { req[4] } else { req[5] };
+                    }
+                    out.extend_from_slice(&reply);
+                    return false;
+                }
+                reply[0] = 1;
+                reply[1] = 2;
+                reply[4..8].copy_from_slice(&(req[5] as u32 * 2).to_le_bytes());
+                out.extend_from_slice(&reply);
+                for offset in 0..req[5] {
+                    for symbol in keyboard_symbols(req[4] + offset) {
+                        out.extend_from_slice(&symbol.to_le_bytes());
+                    }
+                }
+                false
+            }
             119 => {
                 let mut reply = [0u8; 32];
                 reply[2..4].copy_from_slice(&seq.to_le_bytes());
@@ -1162,7 +1247,7 @@ pub fn encode_setup_success(resource_id_base: u32, screen_w: u16, screen_h: u16)
     body.extend_from_slice(&(vendor.len() as u16).to_le_bytes());
     body.extend_from_slice(&65535u16.to_le_bytes()); // maximum-request-length
     body.push(1); // number of screens
-    body.push(1); // number of pixmap formats
+    body.push(2); // number of pixmap formats
     body.push(0); // image-byte-order LSBFirst
     body.push(0); // bitmap-format-bit-order LeastSignificant
     body.push(32); // bitmap-format-scanline-unit
@@ -1172,7 +1257,8 @@ pub fn encode_setup_success(resource_id_base: u32, screen_w: u16, screen_h: u16)
     body.extend_from_slice(&[0u8; 4]); // unused
     body.extend_from_slice(vendor);
     body.resize(body.len() + (vendor_pad - vendor.len()), 0);
-    // 1 FORMAT (8 bytes): depth=24, bpp=32, scanline-pad=32
+    // Depth-one bitmaps use the advertised LSB-first, 32-bit padded rows.
+    body.extend_from_slice(&[1, 1, 32, 0, 0, 0, 0, 0]);
     body.extend_from_slice(&[24, 32, 32, 0, 0, 0, 0, 0]);
     // 1 SCREEN (40 bytes header + 1 DEPTH (8 bytes) + 1 VISUALTYPE (24 bytes))
     body.extend_from_slice(&X11_ROOT_WINDOW.to_le_bytes());
@@ -1190,7 +1276,7 @@ pub fn encode_setup_success(resource_id_base: u32, screen_w: u16, screen_h: u16)
     body.push(0); // backing-stores
     body.push(0); // save-unders
     body.push(24); // root-depth
-    body.push(1); // allowed-depths-len
+    body.push(2); // allowed-depths-len
     // DEPTH (8 bytes): depth=24, visuals-len=1
     body.extend_from_slice(&[24, 0, 1, 0, 0, 0, 0, 0]);
     // VISUALTYPE (24 bytes): TrueColor (4)
@@ -1203,6 +1289,7 @@ pub fn encode_setup_success(resource_id_base: u32, screen_w: u16, screen_h: u16)
     body.extend_from_slice(&0x0000_00FFu32.to_le_bytes()); // blue-mask
     body.extend_from_slice(&[0u8; 4]);
 
+    body.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 0]); // pixmaps only
     let mut out = Vec::with_capacity(8 + body.len());
     out.push(1); // Success
     out.push(0);
@@ -1227,6 +1314,72 @@ pub fn encode_expose(seq: u16, window: u32, x: u16, y: u16, w: u16, h: u16) -> [
 
 // Iterate the visible portion of the major axis only, even when both
 // endpoints are far outside a small child window.
+// The input bridge sends evdev + 8. Return base and Shift for the US layout.
+// NoSymbol in the second column lets Xlib repeat an unshifted special key.
+fn keyboard_symbols(key: u8) -> [u32; 2] {
+    for (first, plain, shifted) in [
+        (10, &b"1234567890-="[..], &b"!@#$%^&*()_+"[..]),
+        (24, b"qwertyuiop[]", b"QWERTYUIOP{}"),
+        (38, b"asdfghjkl;'\x60", b"ASDFGHJKL:\x22~"),
+        (52, b"zxcvbnm,./", b"ZXCVBNM<>?"),
+    ] {
+        if let Some(i) = key.checked_sub(first).map(usize::from).filter(|&i| i < plain.len()) {
+            return [plain[i] as u32, shifted[i] as u32];
+        }
+    }
+    let symbol = match key {
+        9 => 0xff1b, 22 => 0xff08, 23 => 0xff09, 36 => 0xff0d, 37 => 0xffe3,
+        50 => 0xffe1, 51 => return [92, 124], 62 => 0xffe2, 63 => 0xffaa,
+        64 => 0xffe9, 65 => 32, 66 => 0xffe5, 67..=76 => 0xffbe + (key - 67) as u32,
+        77 => 0xff7f, 78 => 0xff14,
+        79..=91 => return [
+            [0xff95,0xff97,0xff9a,0xffad,0xff96,0xff9d,0xff98,0xffab,0xff9c,0xff99,0xff9b,0xff9e,0xff9f][(key-79) as usize],
+            [0xffb7,0xffb8,0xffb9,0xffad,0xffb4,0xffb5,0xffb6,0xffab,0xffb1,0xffb2,0xffb3,0xffb0,0xffae][(key-79) as usize],
+        ],
+        95 => 0xffc8, 96 => 0xffc9, 104 => 0xff8d, 105 => 0xffe4, 106 => 0xffaf,
+        107 => 0xff61, 108 => 0xfe03, 110 => 0xff50, 111 => 0xff52, 112 => 0xff55,
+        113 => 0xff51, 114 => 0xff53, 115 => 0xff57, 116 => 0xff54, 117 => 0xff56,
+        118 => 0xff63, 119 => 0xffff, 127 => 0xff13, 133 => 0xffeb, 134 => 0xffec,
+        135 => 0xff67, _ => 0,
+    };
+    [symbol, 0]
+}
+
+// X11 even-odd fill. Include upper/left edges and exclude lower/right edges.
+// Clip before walking scanlines so offscreen vertices never extend the raster.
+fn fill_polygon(w: &mut X11Window, data: &[u8], relative: bool, color: u32) {
+    let mut points = Vec::with_capacity(data.len() / 4);
+    let (mut x, mut y) = (0i64, 0i64);
+    for pair in data.chunks_exact(4) {
+        if !relative { x = 0; y = 0; }
+        x += get_i16(pair, 0) as i64;
+        y += get_i16(pair, 2) as i64;
+        points.push((x, y));
+    }
+    let top = points.iter().map(|p| p.1).min().unwrap_or(0).max(0);
+    let bottom = points.iter().map(|p| p.1).max().unwrap_or(0).min(w.height as i64);
+    let mut cuts = Vec::new();
+    for row in top..bottom {
+        cuts.clear();
+        let mut previous = points[points.len() - 1];
+        for &point in &points {
+            let ((ax, ay), (bx, by)) = if previous.1 < point.1 {
+                (previous, point)
+            } else { (point, previous) };
+            previous = point;
+            if ay <= row && row < by {
+                let edge = ax - ((row - ay) * (ax - bx)).div_euclid(by - ay);
+                cuts.push(edge.clamp(0, w.width as i64) as usize);
+            }
+        }
+        cuts.sort_unstable();
+        let base = row as usize * w.width as usize;
+        for span in cuts.chunks_exact(2) {
+            w.pixels[base + span[0]..base + span[1]].fill(color);
+        }
+    }
+}
+
 fn draw_segment(w:&mut X11Window,a:(i32,i32),b:(i32,i32),color:u32) {
     let steep=(b.1 as i64-a.1 as i64).abs()>(b.0 as i64-a.0 as i64).abs();
     let axes=|(x,y)|if steep {(y,x)}else{(x,y)};
@@ -1373,6 +1526,18 @@ mod tests {
     }
 
     #[test]
+    fn polygon_relative_clips_and_closes() {
+        let mut state = super::X11ClientState::new(1,640,480);
+        state.windows.insert(12,super::X11Window{id:12,parent:super::X11_ROOT_WINDOW,x:0,y:0,width:3,height:2,depth:24,mapped:true,
+            event_mask:0,bg_pixel:2,title:String::new(),pixels:vec![0;6]});
+        state.gcs.insert(5,super::X11Gc{id:5,drawable:12,fg:1,bg:2});
+        let req = [69,0,8,0,12,0,0,0,5,0,0,0,2,1,0,0,
+                   255,255,255,255,3,0,0,0,0,0,2,0,253,255,0,0];
+        assert!(state.handle_request(69,0,&req,1,&mut Vec::new()));
+        assert_eq!(state.windows[&12].pixels,vec![0xff000001,0xff000001,0,0,0,0]);
+    }
+
+    #[test]
     fn segments_clip_and_clear_restores_background() {
         let mut state=super::X11ClientState::new(1,640,480);
         let mut out=Vec::new();
@@ -1415,6 +1580,25 @@ mod tests {
         state.handle_request(8,0,&[8,0,2,0,12,0,0,0],2,&mut out);
         assert_eq!(out.len(),96);
         assert_eq!(out[64],12);
+    }
+
+    #[test]
+    fn bitmap_padding_readback_and_plane_expansion() {
+        let mut state = super::X11ClientState::new(1,640,480);
+        let mut out = Vec::new();
+        for (id, depth) in [(9,1),(10,24)] {
+            state.handle_request(53,depth,&[53,depth,4,0,id,0,0,0,1,0,0,0,3,0,2,0],1,&mut out);
+        }
+        state.gcs.insert(5,super::X11Gc{id:5,drawable:9,fg:1,bg:0});
+        state.handle_request(72,0,&[72,0,8,0,9,0,0,0,5,0,0,0,3,0,2,0,0,0,0,0,2,1,0,0,
+                                    20,0,0,0,8,0,0,0],2,&mut out);
+        state.handle_request(73,2,&[73,2,5,0,9,0,0,0,0,0,0,0,3,0,2,0,1,0,0,0],3,&mut out);
+        assert_eq!(&out[32..], &[5,0,0,0,2,0,0,0]);
+        state.gcs.insert(6,super::X11Gc{id:6,drawable:10,fg:7,bg:3});
+        state.handle_request(63,0,&[63,0,8,0,9,0,0,0,10,0,0,0,6,0,0,0,
+                                    0,0,0,0,0,0,0,0,3,0,2,0,1,0,0,0],4,&mut out);
+        let (a,b) = (0xff000007,0xff000003);
+        assert_eq!(state.pixmaps[&10].pixels,vec![a,b,a,b,a,b]);
     }
 
     #[test]
@@ -1476,6 +1660,20 @@ mod tests {
         packet.extend_from_slice(&[0x56,0x34,0x12,0]);
         let reply=state.process_bytes(&mut packet).0;
         assert_eq!(&reply[32..], &[0x12,0x12,0x34,0x34,0x56,0x56,0,0]);
+    }
+
+    #[test]
+    fn keyboard_map_includes_shift_and_rejects_overflow() {
+        let mut state = super::X11ClientState::new(1,640,480);
+        let mut out = Vec::new();
+        state.handle_request(101,0,&[101,0,2,0,8,248,0,0],7,&mut out);
+        assert_eq!(out.len(),32 + 248*8);
+        assert_eq!(&out[..8], &[1,2,7,0,240,1,0,0]);
+        let at = 32 + (38-8)*8;
+        assert_eq!(&out[at..at+8], &[97,0,0,0,65,0,0,0]);
+        out.clear();
+        state.handle_request(101,0,&[101,0,2,0,255,2,0,0],8,&mut out);
+        assert_eq!(&out[..4], &[0,2,8,0]);
     }
 
     #[test]

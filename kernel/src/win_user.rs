@@ -33,7 +33,8 @@ pub static GENERATION: AtomicU64 = AtomicU64::new(0);
 const RESIZE_MARK: u64 = 0xD35C_0000;
 const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400; const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410; const ERROR_CANNOT_FIND_WND_CLASS: u32 = 1407;
 #[path="win_common.rs"] mod common;
-const BUILTIN: [&str; 10] = ["toolbarwindow32","rebarwindow32","comboboxex32","syslistview32","button", "static", "edit","combobox","listbox","msctls_statusbar32"];
+#[path="win_tree.rs"] mod tree;
+const BUILTIN: [&str; 11] = ["systreeview32","toolbarwindow32","rebarwindow32","comboboxex32","syslistview32","button", "static", "edit","combobox","listbox","msctls_statusbar32"];
 const WM_GETTEXT: u32 = 0x000D;
 const WM_GETTEXTLENGTH: u32 = 0x000E;
 const EM_GETSEL: u32 = 0x00B0;
@@ -270,7 +271,8 @@ fn render_control(s: &mut w::State, hwnd: u64) {
                 }
             }
         }
-        "toolbarwindow32" => common::paint_toolbar(&mut c,&s.gui,hwnd,ww,wh),
+        "systreeview32" => tree::paint(&mut c,&mut s.gui,hwnd,ww,wh),
+        "toolbarwindow32" => common::paint_toolbar(&mut c,s,hwnd,ww,wh),
         "comboboxex32" | "combobox" | "listbox" => {
             use crate::ui::kit;
             c.fill(0,0,ww,wh,kit::SURFACE);
@@ -722,6 +724,10 @@ fn list_text(p:&Arc<Process>, f:&mut TrapFrame,h:u64,row:usize,col:usize,wide:bo
         Finish::ListText{hwnd:h,row,col,buffer,wide,result}))
 }
 fn def_proc(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, lp: u64, wide: bool) -> Result<u64, i64> {
+    if ((0x1100..=0x11ff).contains(&msg) || matches!(msg,g::WM_LBUTTONDOWN|g::WM_KEYDOWN))
+        && with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|win|win.class.eq_ignore_ascii_case("systreeview32"))) {
+        return tree::message(p,hwnd,msg,wp,lp);
+    }
     if matches!(msg,0xf0|0xf1|0xf2|0xf5) && with(p,|s|s.gui.wins.get(&hwnd).is_some_and(|v|v.class.eq_ignore_ascii_case("button"))){
         if msg==0xf5{
             let command=with(p,|s|{
@@ -853,16 +859,7 @@ fn def_proc(p: &Arc<Process>, f: &mut TrapFrame, hwnd: u64, msg: u32, wp: u64, l
         g::WM_NCCREATE => Ok(1),
         g::WM_SETTEXT => {
             let t = if lp == 0 { String::new() } else { cstr(p, lp, wide)? };
-            let end = t.chars().count();
-            with(p, |s| {
-                if let Some(x) = s.gui.wins.get_mut(&hwnd) {
-                    let (is_edit, parent, id, builtin) = (x.class.eq_ignore_ascii_case("edit"), x.parent, x.id, x.wndproc == 0);
-                    x.title = t; x.generation += 1;
-                    if is_edit { s.edit_sel.insert(hwnd, (end, end)); edit_notify_change(s, hwnd, parent, id); }
-                    if builtin { render_control(s, hwnd); }
-                }
-            });
-            publish(p); Ok(1)
+            set_control_text(p,hwnd,t)
         }
         WM_GETTEXT => {
             let cap = wp as u32 as u64;
@@ -971,8 +968,7 @@ pub(crate) fn unsupported_user32_export(name: &str) -> bool {
         | "GetMessagePos" | "GetOpenClipboardWindow" | "GetProcessWindowStation"
         | "BringWindowToTop" | "FlashWindow" | "MessageBeep" | "SetActiveWindow"
         | "SetForegroundWindow" | "DestroyCursor"
-        | "DestroyIcon"
-        | "LoadImageA" | "LoadImageW" | "GetSysColorBrush" | "ShowCursor"
+        | "GetSysColorBrush" | "ShowCursor"
     )
 }
 pub(crate) fn unsupported_gdi_export(name: &str) -> bool {
@@ -1072,6 +1068,21 @@ fn load_shared_icon(p: &Process, module: u64, id: u64, wide: bool) -> Result<u64
     Ok(key)
 }
 
+fn set_control_text(p:&Process, hwnd:u64, t:String)->Result<u64,i64> {
+            let end = t.chars().count();
+            let changed=with(p, |s| {
+                if let Some(x) = s.gui.wins.get_mut(&hwnd) {
+                    let (is_edit, parent, id, builtin) = (x.class.eq_ignore_ascii_case("edit"), x.parent, x.id, x.wndproc == 0);
+                    x.title = t; x.generation += 1;
+                    if is_edit { s.edit_sel.insert(hwnd, (end, end)); edit_notify_change(s, hwnd, parent, id); }
+                    if builtin { render_control(s, hwnd); }
+                    true
+                } else {false}
+            });
+            if changed {publish(p);}
+            Ok(changed as u64)
+}
+
 // exports:user32
 pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Option<Result<u64, i64>> {
     let wide = name.ends_with('W');
@@ -1090,6 +1101,53 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             let old = CURSORS.lock().insert(p.pid, a[0]).unwrap_or(32512);
             if old != a[0] { GENERATION.fetch_add(1, Ordering::Relaxed); }
             Ok(old)
+        }
+        "DestroyIcon" => {
+            let removed=with(p,|s|{
+                if !s.private_icons.remove(&a[0]) {return false;}
+                s.shared_icons.remove(&a[0]);
+                true
+            });
+            if removed {w::heap_free(p,a[0]);}
+            Ok(removed as u64)
+        }
+        "LoadImageA" | "LoadImageW" => {
+            let width=a[3] as i32;
+            let height=arg(p,f,4)? as i32;
+            let flags=arg(p,f,5)? as u32;
+            if flags & !(0x8000|0x40)!=0 {return fail(p,50,0);}
+            let kind=a[2] as u32;
+            if kind==2 && flags&0x8000!=0 && matches!(width,0|32) && matches!(height,0|32) {
+                return user32(p,f,if wide {"LoadCursorW"} else {"LoadCursorA"},a).unwrap();
+            }
+            if kind==0 && width==0 && height==0 && flags==0 {
+                return user32(p,f,if wide {"LoadBitmapW"} else {"LoadBitmapA"},a).unwrap();
+            }
+            if kind!=1 {return fail(p,50,0);}
+            let size=if width==0 {32} else {width};
+            if !(1..=512).contains(&size) || (height!=0 && height!=size) {return fail(p,87,0);}
+            let shared=load_shared_icon(p,a[0],a[1],wide)?;
+            if shared==0 || (flags&0x8000!=0 && size==32) {return Ok(shared);}
+            if flags&0x8000!=0 {
+                if let Some(cached)=with(p,|s|s.scaled_icons.get(&(shared,size)).copied()) {return Ok(cached);}
+            }
+            let Some(mut icon)=with(p,|s|s.shared_icons.get(&shared).cloned()) else {return fail(p,6,0)};
+            let n=size as usize;
+            if n!=icon.size as usize {
+                let old=icon.size as usize;
+                let mut pixels=Vec::with_capacity(n*n);
+                for y in 0..n {for x in 0..n {pixels.push(icon.pixels[(y*old/n)*old+x*old/n]);}}
+                icon.pixels=pixels;
+                icon.size=n as u16;
+            }
+            let handle=w::heap_alloc(p,16,true)?;
+            if handle==0 {return fail(p,8,0);}
+            with(p,|s|{
+                if flags&0x8000!=0 {s.scaled_icons.insert((shared,size),handle);}
+                else {s.private_icons.insert(handle);}
+                s.shared_icons.insert(handle,icon);
+            });
+            Ok(handle)
         }
         "LoadBitmapA" | "LoadBitmapW" => {
             let (base,size,lang) = with(p, |s| (s.image_base,s.image_size,s.thread_locales.get(&crate::sched::current_tid()).copied().unwrap_or(0x409)));
@@ -1380,6 +1438,24 @@ pub(crate) fn user32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4
             write_rect(p,ptr+20,(edge,0,width,height))?;
             put32(p,ptr+36,0)?;
             w::put64(p,ptr+40,a[0])?;w::put64(p,ptr+48,edit)?;w::put64(p,ptr+56,list)?;Ok(1)
+        }
+        "SetDlgItemInt" | "GetDlgItemInt" => {
+            let get=name=="GetDlgItemInt";
+            let signed=a[3] as u32!=0;
+            if get {put32(p,a[2],0)?;}
+            let Some(h)=with(p,|s|s.gui.wins.values().find(|x|x.parent==a[0] && x.id as u32==a[1] as u32).map(|x|x.hwnd))
+                else {return fail(p,ERROR_INVALID_WINDOW_HANDLE,0)};
+            if !get {
+                let t=if signed {format!("{}",a[2] as i32)} else {format!("{}",a[2] as u32)};
+                return set_control_text(p,h,t);
+            }
+            let Some(t)=with(p,|s|s.gui.wins.get(&h).map(|x|x.title.clone())) else {return Ok(0)};
+            let t=t.trim_start();
+            let sign=usize::from(t.starts_with('-') || t.starts_with('+'));
+            let end=sign+t.as_bytes()[sign..].iter().take_while(|c|c.is_ascii_digit()).count();
+            let value=if signed {t[..end].parse::<i32>().ok().map(|n|n as u32)}
+                else {t[..end].parse::<u32>().ok()};
+            if let Some(value)=value {put32(p,a[2],1)?;Ok(value as u64)} else {Ok(0)}
         }
         "GetDlgItem" => Ok(with(p, |s| s.gui.wins.values().find(|x| x.parent == a[0] && x.id == a[1] & 0xFFFF).map(|x| x.hwnd)).unwrap_or(0)),
         "SetDlgItemTextA" | "SetDlgItemTextW" => { let h = with(p, |s| s.gui.wins.values().find(|x| x.parent == a[0] && x.id == a[1] & 0xFFFF).map(|x| x.hwnd)); match h { Some(h) => send(p, f, h, g::WM_SETTEXT, 0, a[2], wide), None => fail(p, ERROR_INVALID_WINDOW_HANDLE, 0) } }

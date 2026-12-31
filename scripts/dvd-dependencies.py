@@ -20,8 +20,16 @@ def scan(source,stream):
                 providers[name].append((source,member.name,needed))
 
 def main():
-    inventory=json.loads((root/'build/dvd-audit.json').read_text(encoding='utf8'))
     staged=Path(sys.argv[1]) if len(sys.argv)>1 else None
+    full=len(sys.argv)>2 and sys.argv[2]=='--all-staged'
+    if full:
+        inventory={}
+        for disc in ['GAMES','WIN_APPS','CHROMIUM','MEDIAAPP','OPENOFF']:
+            inventory[disc]=audit['inventory'](staged/(disc+'.ZIP'))
+            print(disc,len(inventory[disc]),'entries',flush=True)
+        (root/'build/dvd-full-inventory.json').write_text(json.dumps(inventory,indent=2),encoding='utf8')
+    else:
+        inventory=json.loads((root/'build/dvd-audit.json').read_text(encoding='utf8'))
     if not staged:
         seen=set()
         for disc,packages in inventory.items():
@@ -67,6 +75,6 @@ def main():
                     sources.add(source)
                     work.extend(deps)
                 row.update(kind='ELF',missing=sorted(missing),providers=sorted(sources),multiple_matches=sorted(ambiguous))
-    (root/'build'/('dvd-staged-dependencies.json' if staged else 'dvd-dependencies.json')).write_text(json.dumps(rows,indent=2),encoding='utf8')
+    (root/'build'/('dvd-full-dependencies.json' if full else 'dvd-staged-dependencies.json' if staged else 'dvd-dependencies.json')).write_text(json.dumps(rows,indent=2),encoding='utf8')
     print(len(rows),'targets,',sum('missing' in r for r in rows),'ELF,',sum(bool(r.get('missing')) for r in rows),'with unresolved names')
 if __name__=='__main__':main()

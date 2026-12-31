@@ -67,8 +67,14 @@ pub fn dispatch_frame(f: &mut TrapFrame) {
     let cur = process::current();
     let linux = cur.as_ref().is_some_and(|p| p.linux.lock().is_some());
     let windows32 = cur.as_ref().is_some_and(|p| p.windows32.lock().is_some());
-    let windows = cur.as_ref().is_some_and(|p| p.windows.lock().is_some()); drop(cur);
-    let r = match if windows32 { crate::windows32::dispatch(f) } else if windows { crate::windows::dispatch(f) } else if linux { crate::linux::dispatch(f) } else { dispatch(f) } { Ok(v) => v as i64, Err(e) => e };
+    // Dispatch against the same process whose personality was checked.
+    // Other ABIs still acquire their own reference and can exit without returning.
+    let result = if let Some(p) = cur.filter(|p| !windows32 && p.windows.lock().is_some()) {
+        crate::windows::dispatch(f,p)
+    } else if windows32 { crate::windows32::dispatch(f) }
+    else if linux { crate::linux::dispatch(f) }
+    else { dispatch(f) };
+    let r = match result { Ok(v) => v as i64, Err(e) => e };
     f.rax = r as u64;
     crate::arch::cpu::disable_interrupts();
 }

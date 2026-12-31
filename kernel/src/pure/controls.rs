@@ -1158,20 +1158,25 @@ impl TreeViewState {
 
     /// Flattened `(node_id, depth)` list of currently visible nodes respecting expand/collapse.
     pub fn visible_nodes(&self) -> Vec<(u32, usize)> {
+        // A guest can construct a deep hierarchy. Avoid recursion on the kernel stack.
+        let mut children = alloc::collections::BTreeMap::new();
+        for n in self.nodes.iter().rev() {
+            children.entry(n.parent).or_insert_with(Vec::new).push(n);
+        }
+        let mut pending = Vec::new();
         let mut out = Vec::new();
-        self.collect_visible(None, 0, &mut out);
-        out
-    }
-
-    fn collect_visible(&self, parent: Option<u32>, depth: usize, out: &mut Vec<(u32, usize)>) {
-        for n in &self.nodes {
-            if n.parent == parent {
-                out.push((n.id, depth));
-                if n.expanded && n.has_children {
-                    self.collect_visible(Some(n.id), depth + 1, out);
+        if let Some(roots) = children.remove(&None) {
+            pending.extend(roots.into_iter().map(|n| (n, 0usize)));
+        }
+        while let Some((n, depth)) = pending.pop() {
+            out.push((n.id, depth));
+            if n.expanded && n.has_children {
+                if let Some(group) = children.remove(&Some(n.id)) {
+                    pending.extend(group.into_iter().map(|child| (child, depth + 1)));
                 }
             }
         }
+        out
     }
 
     pub fn toggle_expand(&mut self, node_id: u32) -> Option<ControlEvent> {

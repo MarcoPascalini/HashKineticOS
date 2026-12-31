@@ -229,7 +229,7 @@ pub fn spawn_user_with_gs(pid: Pid, name: &str, cr3: u64, frame: TrapFrame, inhe
         for i in 0..6 { p.add(i).write(0); }
         p.add(6).write(hkos_user_start as *const () as u64);
     }
-    let sig_mask = if inherit { let i = cpu_index(); let s = SCHED.lock(); let c = s.current[i]; s.tasks.get(&c).map(|t| t.sig_mask).unwrap_or(0) } else { 0 };
+    let sig_mask = if inherit { let s = SCHED.lock(); let i = cpu_index(); let c = s.current[i]; s.tasks.get(&c).map(|t| t.sig_mask).unwrap_or(0) } else { 0 };
     insert_task_with(Box::new(Task { tid: 0, pid, name: name.into(), rsp, on_cpu: AtomicBool::new(false), stack: Some(stack),
         state: State::Ready, wake_at: 0, priority: PRIO_NORMAL, cpu_ticks: 0, cr3, kill: false, quantum: 0, idle: false, fx: Some(fx), fs_base, user_gs_base, compat_fs: frame.cs == gdt::USER_CS32 as u64 && tls.is_some(), sig_counts: [0; 65], win_last_error: 0, sig_mask, last_cpu: cpu_index(), affinity: u64::MAX, policy: hkos_kernel::sched_policy::SchedPolicy::Normal { prio: PRIO_NORMAL }, switches: 0, base_priority: PRIO_NORMAL, native_stop_ack: 0, win_start_count: suspended as u8, native_stop_wait: false }), prep)
 }
@@ -240,13 +240,19 @@ pub fn user_frame(rip: u64, rsp: u64, rdi: u64, rsi: u64) -> TrapFrame {
 
 /// Kernel-owned compatibility TLS address, never read from user memory.
 pub fn current_compat_teb() -> Option<u64> {
-    let i = cpu_index(); let s = SCHED.lock();
+    let s = SCHED.lock(); let i = cpu_index();
     s.tasks.get(&s.current[i]).filter(|t| t.compat_fs).map(|t| t.fs_base)
 }
-pub fn current_tid() -> Tid { let i = cpu_index(); SCHED.lock().current[i] }
-pub fn win_last_error() -> u32 { let i = cpu_index(); let s = SCHED.lock(); s.tasks.get(&s.current[i]).map(|t| t.win_last_error).unwrap_or(0) }
-pub fn set_win_last_error(value: u32) { let i = cpu_index(); let mut s = SCHED.lock(); let tid = s.current[i]; if let Some(t) = s.tasks.get_mut(&tid) { t.win_last_error = value; } }
-pub fn current_pid() -> Pid { let i = cpu_index(); let s = SCHED.lock(); let t = s.current[i]; s.tasks.get(&t).map(|t| t.pid).unwrap_or(0) }
+// Taking SCHED disables interrupts. Sample the CPU only after that point:
+// otherwise a preempted task may resume on a different CPU and use the old
+// CPU's current task for its callbacks, credentials or per-thread state.
+pub fn current_tid() -> Tid {
+    let s = SCHED.lock();
+    s.current[cpu_index()]
+}
+pub fn win_last_error() -> u32 { let s = SCHED.lock(); let i = cpu_index(); s.tasks.get(&s.current[i]).map(|t| t.win_last_error).unwrap_or(0) }
+pub fn set_win_last_error(value: u32) { let mut s = SCHED.lock(); let i = cpu_index(); let tid = s.current[i]; if let Some(t) = s.tasks.get_mut(&tid) { t.win_last_error = value; } }
+pub fn current_pid() -> Pid { let s = SCHED.lock(); let i = cpu_index(); let t = s.current[i]; s.tasks.get(&t).map(|t| t.pid).unwrap_or(0) }
 
 /// New work was queued on `target`: wake that CPU if idle, else wake any idle CPU to steal it.
 fn kick_cpu(target: usize) {
@@ -633,8 +639,8 @@ pub fn user_task_name(pid: Pid, tid: Tid) -> Option<String> {
     SCHED.lock().tasks.get(&tid).filter(|t| pid != 0 && t.pid == pid && t.state != State::Dead).map(|t| t.name.clone())
 }
 
-pub fn current_killed() -> bool { let i = cpu_index(); let s = SCHED.lock(); let c = s.current[i]; s.tasks.get(&c).map(|t| t.kill).unwrap_or(false) }
-pub fn set_current_cr3(cr3: u64) { let i = cpu_index(); let mut s = SCHED.lock(); let c = s.current[i]; if let Some(t) = s.tasks.get_mut(&c) { t.cr3 = cr3; } }
+pub fn current_killed() -> bool { let s = SCHED.lock(); let i = cpu_index(); let c = s.current[i]; s.tasks.get(&c).map(|t| t.kill).unwrap_or(false) }
+pub fn set_current_cr3(cr3: u64) { let mut s = SCHED.lock(); let i = cpu_index(); let c = s.current[i]; if let Some(t) = s.tasks.get_mut(&c) { t.cr3 = cr3; } }
 
 pub struct TaskInfo { pub tid: Tid, pub pid: Pid, pub name: String, pub state: State, pub ticks: u64, pub cpu: Option<usize> }
 pub fn list() -> Vec<TaskInfo> {
@@ -712,7 +718,7 @@ pub fn signal_process(pid: Pid, sig: u32) -> Result<(), bool> {
 
 /// Dequeue the lowest unblocked pending signal; returns (sig, mask before delivery).
 pub(crate) fn take_signal() -> Option<(u32, u128)> {
-    let i = cpu_index(); let mut s = SCHED.lock(); let c = s.current[i];
+    let mut s = SCHED.lock(); let i = cpu_index(); let c = s.current[i];
     let t = s.tasks.get_mut(&c)?;
     let n = (1..LINUX_NSIG).find(|&n| t.sig_counts[n as usize] > 0 && t.sig_mask & (1u128 << n) == 0)?;
     t.sig_counts[n as usize] -= 1;
@@ -722,26 +728,26 @@ pub(crate) fn take_signal() -> Option<(u32, u128)> {
 
 /// SIGPROCMASK: how 0 = block, 1 = unblock, 2 = set. Returns the previous mask. SIGKILL cannot be blocked.
 pub fn sigprocmask(how: u64, set: u128) -> Result<u128, i64> {
-    let i = cpu_index(); let mut s = SCHED.lock(); let c = s.current[i];
+    let mut s = SCHED.lock(); let i = cpu_index(); let c = s.current[i];
     let t = s.tasks.get_mut(&c).ok_or(crate::syscall::ESRCH)?;
     let old = t.sig_mask;
     t.sig_mask = match how { 0 => old | set, 1 => old & !set, 2 => set, _ => return Err(crate::syscall::EINVAL) } & !(1u128 << SIGKILL) & !(1u128 << 19) & !1;
     Ok(old)
 }
-pub fn set_mask(m: u128) { let i = cpu_index(); let mut s = SCHED.lock(); let c = s.current[i]; if let Some(t) = s.tasks.get_mut(&c) { t.sig_mask = m & !(1u128 << SIGKILL) & !(1u128 << 19) & !1; } }
+pub fn set_mask(m: u128) { let mut s = SCHED.lock(); let i = cpu_index(); let c = s.current[i]; if let Some(t) = s.tasks.get_mut(&c) { t.sig_mask = m & !(1u128 << SIGKILL) & !(1u128 << 19) & !1; } }
 /// Pending signals the current thread does not block (interrupts blocking Linux calls).
 pub fn deliverable_signals() -> u128 {
-    let i = cpu_index(); let s = SCHED.lock(); let c = s.current[i];
+    let s = SCHED.lock(); let i = cpu_index(); let c = s.current[i];
     s.tasks.get(&c).map(|t| crate::signal::deliverable_mask(&t.sig_counts, t.sig_mask)).unwrap_or(0)
 }
-pub fn current_sig_mask() -> u128 { let i = cpu_index(); let s = SCHED.lock(); let c = s.current[i]; s.tasks.get(&c).map(|t| t.sig_mask).unwrap_or(0) }
+pub fn current_sig_mask() -> u128 { let s = SCHED.lock(); let i = cpu_index(); let c = s.current[i]; s.tasks.get(&c).map(|t| t.sig_mask).unwrap_or(0) }
 pub fn pending_signals() -> u128 {
-    let i = cpu_index(); let s = SCHED.lock(); let c = s.current[i];
+    let s = SCHED.lock(); let i = cpu_index(); let c = s.current[i];
     s.tasks.get(&c).map(|t| (0..65).filter(|&n| t.sig_counts[n] > 0).fold(0u128, |m, n| m | 1u128 << n)).unwrap_or(0)
 }
 /// sigtimedwait: dequeue the lowest pending signal in `set` (blocked or not) without running a handler.
 pub fn take_signal_in(set: u128) -> Option<u32> {
-    let i = cpu_index(); let mut s = SCHED.lock(); let c = s.current[i];
+    let mut s = SCHED.lock(); let i = cpu_index(); let c = s.current[i];
     let t = s.tasks.get_mut(&c)?;
     let n = (1..LINUX_NSIG).find(|&n| t.sig_counts[n as usize] > 0 && set & (1u128 << n) != 0)?;
     t.sig_counts[n as usize] -= 1; Some(n)
@@ -794,7 +800,7 @@ pub fn sigreturn(frame: &mut TrapFrame, saved: u64) -> Result<u64, i64> {
 /// Set the calling thread's FS base (thread-local storage pointer).
 pub fn set_fs_base(v: u64) -> Result<u64, i64> {
     if !crate::mm::vmm::in_user(v) && v != 0 { return Err(crate::syscall::EFAULT); }
-    let i = cpu_index(); let mut s = SCHED.lock(); let c = s.current[i];
+    let mut s = SCHED.lock(); let i = cpu_index(); let c = s.current[i];
     if let Some(t) = s.tasks.get_mut(&c) { if t.compat_fs { return Err(-22); } t.fs_base = v; }
     unsafe { cpu::wrmsr(cpu::MSR_FS_BASE, v); }
     Ok(0)
@@ -804,7 +810,7 @@ pub fn set_fs_base(v: u64) -> Result<u64, i64> {
 /// Syscall entry has already executed SWAPGS.
 pub fn set_user_gs_base(v: u64) -> Result<u64, i64> {
     if v != 0 && !crate::mm::vmm::in_user(v) { return Err(crate::syscall::EFAULT); }
-    let i = cpu_index(); let mut s = SCHED.lock(); let c = s.current[i];
+    let mut s = SCHED.lock(); let i = cpu_index(); let c = s.current[i];
     if let Some(t) = s.tasks.get_mut(&c) { t.user_gs_base = v; }
     unsafe { cpu::wrmsr(cpu::MSR_KERNEL_GS_BASE, v); }
     Ok(0)
@@ -913,7 +919,7 @@ pub fn rt_utilization_ppm10k() -> u64 {
 }
 
 fn set_native_stop_ack(epoch: u64) {
-    let i = cpu_index(); let mut s = SCHED.lock(); let tid = s.current[i];
+    let mut s = SCHED.lock(); let i = cpu_index(); let tid = s.current[i];
     if let Some(t) = s.tasks.get_mut(&tid) { t.native_stop_ack = epoch; t.native_stop_wait = false; }
 }
 /// Publish the checkpoint wait reason and blocked state under one lock.

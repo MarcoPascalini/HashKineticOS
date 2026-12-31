@@ -71,7 +71,7 @@ const E_HANDLE: u64 = 0x8007_0006;
 pub(crate) enum ExceptionPhase { Veh, Catch(u64), Frame(u16), Unhandled, Vch }
 
 /// Program state finished after a sequence of callbacks into the program.
-pub(crate) enum Finish { ListText { hwnd:u64, row:usize, col:usize, buffer:u64, wide:bool, result:u64 }, Sort(crate::win_crt::Sort), Search(crate::win_crt::Search), CFilter { args:[u64;4], target:u64, next:u32 }, Subclass { hwnd:u64, wide:bool, id:u64, data:u64, pending:Vec<(u64,u64)> }, Dialog(u64), Last, Value(u64), Create(u64,u64), EnumFonts(u64), Destroy(Vec<u64>), Exit(i64), ExitThread(i64), Attach { handle: u64, pending_entry: Option<u64> }, Detach(u64, u64), Exception { code: u32, buf: u64, phase: ExceptionPhase }, LookupFnEntry { out_image_base: u64, base_addr: u64 } }
+pub(crate) enum Finish { ListText { hwnd:u64, row:usize, col:usize, buffer:u64, wide:bool, result:u64 }, Sort(crate::win_crt::Sort), Search(crate::win_crt::Search), CFilter { args:[u64;4], target:u64, next:u32 }, Subclass { hwnd:u64, wide:bool, id:u64, data:u64, pending:Vec<(u64,u64)> }, Dialog(u64), Last, Value(u64), Create(u64,u64), EnumFonts(u64), Destroy(Vec<u64>), Exit(i64), ExitThread(i64), Attach { handle: u64, pending_entry: Option<u64> }, Detach(u64, u64, Option<i64>), Exception { code: u32, buf: u64, phase: ExceptionPhase }, LookupFnEntry { out_image_base: u64, base_addr: u64 } }
 pub(crate) struct Cont { pub ret_rsp: u64, pub steps: VecDeque<(u64, [u64; 4])>, pub finish: Finish, pub last: u64, pub stop_nonzero: bool }
 impl Cont { pub fn new(f: &TrapFrame, steps: VecDeque<(u64, [u64; 4])>, finish: Finish) -> Self { Cont { ret_rsp: f.rsp, steps, finish, last: 0, stop_nonzero: false } } }
 
@@ -418,7 +418,8 @@ pub struct State {
     /// SetWindowLongPtr extra slots (hwnd, index) for indexes HKOS does not keep in the window record.
     pub(crate) wlong: BTreeMap<(u64, i64), u64>,
     /// Per-process in-memory Windows Registry (lowercase normalized key path -> key values) and open handles.
-    image_lists:BTreeMap<u64,(u32,u32,Vec<u64>)>,
+    pub(crate) image_lists:BTreeMap<u64,(u32,u32,Vec<u64>)>,
+    owned_list_icons:BTreeMap<u64,u64>,
     recent_docs: VecDeque<String>,
     reg_keys: BTreeMap<String, RegKey>,
     reg_handles: BTreeMap<u64, String>,
@@ -458,6 +459,8 @@ pub struct State {
     pub(crate) edit_sel: BTreeMap<u64, (usize, usize)>,
     /// Distinct Win32 heap handles (`1` = process heap) mapped to their live allocation pointers.
     heaps: BTreeMap<u64, BTreeSet<u64>>,
+    pub(crate) scaled_icons: BTreeMap<(u64,i32),u64>,
+    pub(crate) private_icons: alloc::collections::BTreeSet<u64>,
     pub(crate) shared_icons: BTreeMap<u64, hkos_kernel::icons::RasterIcon>,
     policy_handles: BTreeSet<u64>,
     next_policy: u32,
@@ -1139,13 +1142,13 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         tls: Vec::new(), fls: Vec::new(), finds: BTreeMap::new(), next_find: 0x7000, gdip_images:BTreeMap::new(), accelerators:BTreeMap::new(), modifiers:0, dialogs:BTreeMap::new(), gui: hkos_kernel::win32_gui::Session::new(), crt: Default::default(),
         gui_app: img.subsystem == pe::SUBSYSTEM_GUI, unhandled_filter: 0, env_blocks: Vec::new(), wlong: BTreeMap::new(),
         etw_providers: BTreeMap::new(), next_etw: 1, event_sources: BTreeMap::new(),
-        image_lists:BTreeMap::new(), recent_docs: VecDeque::new(), reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000, reg_generation: 0,
+        owned_list_icons:BTreeMap::new(), image_lists:BTreeMap::new(), recent_docs: VecDeque::new(), reg_keys, reg_handles: BTreeMap::new(), next_reg_handle: 0x5000_0000, reg_generation: 0,
         veh_handlers: Vec::new(), next_veh: 1, vch_handlers: Vec::new(), next_vch: 1,
         dyn_func_tables: Vec::new(), dyn_func_callbacks: Vec::new(),
         apcs: BTreeMap::new(),
         tls_callbacks, dll_tls:BTreeMap::new(),thread_dpi:BTreeMap::new(),worker_tebs:BTreeMap::new(), drop_targets:BTreeMap::new(), com_init: BTreeMap::new(),
         fibers: BTreeMap::new(), thread_fiber: BTreeMap::new(), next_fiber: 1, temp_seq: 1, edit_sel: BTreeMap::new(),
-        shared_icons: BTreeMap::new(),
+        scaled_icons: BTreeMap::new(), private_icons: Default::default(), shared_icons: BTreeMap::new(),
         policy_handles: BTreeSet::new(), next_policy: 0x5555_0001,
         heaps: BTreeMap::from([(1, BTreeSet::new())]), next_heap: 2, wsa_refs: 0,
         hstrings: BTreeMap::new(), empty_hstring_buf: 0, com_classes: BTreeMap::new(), next_com_cookie: 1,
@@ -2021,9 +2024,14 @@ fn finish(p: &Arc<Process>, f: &mut TrapFrame, c: Cont) -> Result<u64, i64> {
         Finish::Exit(code) => exit(p.clone(), code),
         Finish::ExitThread(code) => { let _ = (p, f); sched::exit_current(code); }
         Finish::Attach { handle, .. } => { release_loader(p); sched::set_win_last_error(0); handle },
-        Finish::Detach(base, size) => {
+        Finish::Detach(base, size, exit_code) => {
             release_dll_tls(p,base);
             if p.space.lock().unmap(base, size)? { crate::arch::smp::shootdown(); }
+            if let Some(code)=exit_code {
+                let steps=worker_cleanup(p);
+                if steps.is_empty() {sched::exit_current(code);}
+                return run(p,f,Cont::new(f,steps,Finish::ExitThread(code)));
+            }
             sched::set_win_last_error(0);
             1
         },
@@ -2710,9 +2718,46 @@ fn bind_startup_libraries(p: &Process, path: &str, img: &pe::Image) -> Result<()
     Ok(())
 }
 
+/// Return a pending detach only when the last reference is released.
+fn dll_release_action(p:&Process,handle:u64)->Option<Option<(u64,u64,u64)>> {
+    with(p, |s| {
+                if s.image_base == handle { return Some(None); }
+                let idx = s.libraries.iter().position(|l| l.base == handle)?;
+                if s.libraries[idx].pinned { return Some(None); }
+                s.libraries[idx].ref_count = s.libraries[idx].ref_count.saturating_sub(1);
+                if s.libraries[idx].ref_count == 0 {
+                    let lib = s.libraries.remove(idx);
+                    let entry = if lib.as_datafile { 0 } else { lib.entry };
+                    Some(Some((lib.base, lib.size, entry)))
+                } else {
+                    Some(None)
+                }
+            })
+}
+
+fn worker_cleanup(p:&Process)->VecDeque<(u64,[u64;4])> {
+        let tid = sched::current_tid();
+        let steps: VecDeque<(u64, [u64; 4])> = with(p, |s| {
+            let mut q = VecDeque::new();
+            for (cb, values) in s.fls.iter_mut().flatten() {
+                if let Some(val) = values.remove(&tid) {
+                    if *cb != 0 && val != 0 { q.push_back((*cb, [val, 0, 0, 0])); }
+                }
+            }
+            q
+        });
+        steps
+}
+
+fn exit_worker(p:Arc<Process>,f:&mut TrapFrame,code:i64)->Result<u64,i64> {
+    let steps=worker_cleanup(&p);
+    if !steps.is_empty() {return run(&p,f,Cont::new(f,steps,Finish::ExitThread(code)));}
+    drop(p);
+    sched::exit_current(code)
+}
+
 /// One Win32 call from a thunk; the result goes back in rax.
-pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
-    let p = process::current().ok_or(-3i64)?;
+pub fn dispatch(f: &mut TrapFrame, p: Arc<Process>) -> Result<u64, i64> {
     if f.rax & !0xFFFF != THUNK_MAGIC { return Err(-38); }
     let slot = f.rax & 0xFFFF;
     let a = [f.r10, f.rdx, f.r8, f.r9];
@@ -2753,27 +2798,24 @@ pub fn dispatch(f: &mut TrapFrame) -> Result<u64, i64> {
         }
         return result;
     }
-    let Some((dll, name)) = with(&p, |s| s.imports.get(slot as usize).cloned()) else { return Err(-22) };
+    let (dll,name) = {
+        let state=p.windows.lock();
+        let state=state.as_ref().ok_or(-3i64)?;
+        state.imports.get(slot as usize).cloned().ok_or(-22i64)?
+    };
     if matches!(name.as_str(), "_CxxThrowException"|"_purecall"|"terminate"|"abort"|"?terminate@@YAXXZ"|"?_Xlength_error@std@@YAXPEBD@Z") {
         crate::kprintln!("HKOS_WIN_CRT_FAILURE pid={} function={} caller={:#x}", p.pid, name, get64(&p,f.rsp).unwrap_or(0));
     }
     if dll == "__com" { return com_vtable_dispatch(&p, f, &name, a); }
-    if group(&dll) == Some("kernel32") && name == "ExitThread" {
-        let tid = sched::current_tid();
-        let steps: VecDeque<(u64, [u64; 4])> = with(&p, |s| {
-            let mut q = VecDeque::new();
-            for (cb, values) in s.fls.iter_mut().flatten() {
-                if let Some(val) = values.remove(&tid) {
-                    if *cb != 0 && val != 0 { q.push_back((*cb, [val, 0, 0, 0])); }
-                }
-            }
-            q
-        });
-        if !steps.is_empty() {
-            return run(&p, f, Cont::new(f, steps, Finish::ExitThread(a[0] as u32 as i64)));
+    if group(&dll)==Some("kernel32") && matches!(name.as_str(),"ExitThread"|"FreeLibraryAndExitThread") {
+        if name=="ExitThread" {return exit_worker(p,f,a[0] as u32 as i64);}
+        let code=a[1] as u32 as i64;
+        if let Some(Some((base,size,entry)))=dll_release_action(&p,a[0]) {
+            let mut steps=VecDeque::new();
+            if entry!=0 {steps.push_back((entry,[base,0,0,0]));}
+            return run(&p,f,Cont::new(f,steps,Finish::Detach(base,size,Some(code))));
         }
-        drop(p);
-        sched::exit_current(a[0] as u32 as i64);
+        return exit_worker(p,f,code);
     }
     let r = match group(&dll) {
         Some("kernel32") => kernel32(&p, f, &name, a),
@@ -6746,19 +6788,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
         }
         "FreeLibrary" => {
             if module_group(a[0]).is_some() { return Ok(1); }
-            let action = with(p, |s| {
-                if s.image_base == a[0] { return Some(None); }
-                let idx = s.libraries.iter().position(|l| l.base == a[0])?;
-                if s.libraries[idx].pinned { return Some(None); }
-                s.libraries[idx].ref_count = s.libraries[idx].ref_count.saturating_sub(1);
-                if s.libraries[idx].ref_count == 0 {
-                    let lib = s.libraries.remove(idx);
-                    let entry = if lib.as_datafile { 0 } else { lib.entry };
-                    Some(Some((lib.base, lib.size, entry)))
-                } else {
-                    Some(None)
-                }
-            });
+            let action = dll_release_action(p,a[0]);
             match action {
                 None => fail(p, ERROR_INVALID_HANDLE, 0),
                 Some(None) => Ok(1),
@@ -6766,7 +6796,7 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                     if entry != 0 {
                         let mut steps = VecDeque::new();
                         steps.push_back((entry, [base, 0, 0, 0]));
-                        let mut c = Cont::new(f, steps, Finish::Detach(base, size));
+                        let mut c = Cont::new(f, steps, Finish::Detach(base, size, None));
                         c.last = 1;
                         return run(p, f, c);
                     }
@@ -13770,14 +13800,53 @@ fn comctl32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             Ok(h)
         }
         "ImageList_Destroy" => {
-            if with(p,|s|s.image_lists.remove(&a[0]).is_some()){heap_free(p,a[0]);Ok(1)}else{Ok(0)}
+            let removed=with(p,|s|{
+                if s.image_lists.remove(&a[0]).is_none(){return false;}
+                s.gui.toolbar_images.retain(|_,list|*list!=a[0]);
+                s.owned_list_icons.retain(|key,owner|{
+                    if *owner!=a[0] {return true;}
+                    s.shared_icons.remove(key);
+                    false
+                });
+                true
+            });
+            if removed {heap_free(p,a[0]);}
+            Ok(removed as u64)
         }
         "ImageList_AddMasked" => {
+            // The caller can delete the source bitmap immediately after this call.
             Ok(with(p, |s| {
-                let Some((_, _, imgs)) = s.image_lists.get_mut(&a[0]) else { return u64::MAX; };
-                let idx = imgs.len() as u64;
-                imgs.push(a[1]);
-                idx
+                let Some((cx,cy,imgs))=s.image_lists.get_mut(&a[0]) else {return u64::MAX};
+                let Some(b)=s.gui.bitmaps.get(&a[1]) else {return u64::MAX};
+                let n=*cx as usize;
+                if cx!=cy || b.h<*cy as i32 || b.w<*cx as i32 {return u64::MAX;}
+                let count=b.w as usize/n;
+                let start=imgs.len();
+                if start+count>65536 || imgs.try_reserve(count).is_err(){return u64::MAX;}
+                let mask=hkos_kernel::win32_gui::colorref(a[2] as u32);
+                let mut strip=Vec::new();
+                for index in 0..count {
+                    let mut pixels=Vec::new();
+                    if pixels.try_reserve_exact(n*n).is_err(){return u64::MAX;}
+                    for row in b.surface.chunks_exact(b.w as usize).take(n) {
+                        for &pixel in &row[index*n..(index+1)*n] {
+                            let rgb=pixel&0xffffff;
+                            pixels.push(if rgb==mask {0} else {0xff000000|rgb});
+                        }
+                    }
+                    strip.push(pixels);
+                }
+                // Opaque process-local IDs, distinct from PE resource addresses.
+                let mut id=s.owned_list_icons.keys().next_back().copied().unwrap_or(0x7000_0000_0000_0000);
+                for pixels in strip {
+                    id+=1;
+                    s.shared_icons.insert(id,hkos_kernel::icons::RasterIcon{
+                        id:hkos_kernel::icons::IconId::Programs,size:n as u16,pixels
+                    });
+                    s.owned_list_icons.insert(id,a[0]);
+                    imgs.push(id);
+                }
+                start as u64
             }))
         }
         "CreateToolbarEx" => {
@@ -15312,8 +15381,8 @@ mod tests {
         }
         for name in [
             "OpenClipboard", "SetClipboardData", "CheckMenuRadioItem",
-            "DestroyCursor", "DestroyIcon",
-            "LoadImageA", "LoadImageW", "GetSysColorBrush", "ShowCursor",
+            "DestroyCursor",
+            "GetSysColorBrush", "ShowCursor",
         ] {
             assert!(!implemented("user32", name), "unsupported user32!{name} must not be advertised");
         }
