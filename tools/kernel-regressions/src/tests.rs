@@ -547,6 +547,58 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
     assert_eq!(fs::lookup("/home/user/write-failure-copy").err(),Some(fs::FsError::NotFound));
     assert_eq!(fs::quota_available(1000),quota_before);
 }
+#[test] fn persistent_file_copy_rolls_back_when_hkfs2_is_full(){
+    let _s=SERIAL.lock().unwrap();
+    const COPY_SIZE:usize=512*1024;
+    const FILL_SIZE:usize=128*1024;
+    const COPY_BLOCKS:u64=(COPY_SIZE as u64+4095)/4096;
+    reset();
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk::new(vec![0;8*1024*1024],false,false)));
+    fs::persist::init();
+    fs::open_as_mode("/home/user/full-source",fs::O_CREATE|fs::O_WRITE,1000,1000,0o600)
+        .unwrap().write(&vec![0x5a;COPY_SIZE]).unwrap();
+    fs::persist::sync().unwrap();
+    reset();
+    fs::persist::init();
+    assert!(!fs::lookup("/home/user/full-source").unwrap().loaded());
+
+    let fill=vec![0x37;FILL_SIZE];
+    let mut filled=0usize;
+    loop {
+        let (used,total)=fs::persist::usage().unwrap();
+        if total.saturating_sub(used)<=96 { break; }
+        assert!(filled<128,"test volume did not approach capacity");
+        let path=alloc::format!("/home/user/full-fill-{filled}");
+        fs::open_as_mode(&path,fs::O_CREATE|fs::O_WRITE,1000,1000,0o600)
+            .unwrap().write(&fill).unwrap();
+        fs::persist::sync().unwrap();
+        filled+=1;
+    }
+    assert!(filled>0);
+    reset();
+    fs::persist::init();
+    assert!(!fs::lookup("/home/user/full-source").unwrap().loaded());
+    let (used,total)=fs::persist::usage().unwrap();
+    assert!(total.saturating_sub(used)<COPY_BLOCKS);
+    let quota_before=fs::quota_available(1000);
+    assert_eq!(
+        fs::copy_controlled_as(
+            "/home/user/full-source","/home/user/full-copy",1000,1000,true,|_,_|true
+        ),
+        Err(fs::FsError::Quota)
+    );
+    assert_eq!(fs::quota_available(1000),quota_before);
+    assert_eq!(fs::lookup("/home/user/full-copy").err(),Some(fs::FsError::NotFound));
+    assert_eq!(fs::lookup("/home/.hkos/.copy-staging").err(),Some(fs::FsError::NotFound));
+
+    reset();
+    fs::persist::init();
+    assert_eq!(fs::read_all("/home/user/full-source").unwrap(),vec![0x5a;COPY_SIZE]);
+    assert_eq!(fs::lookup("/home/user/full-copy").err(),Some(fs::FsError::NotFound));
+    assert_eq!(fs::lookup("/home/.hkos/.copy-staging").err(),Some(fs::FsError::NotFound));
+    assert_eq!(fs::quota_available(1000),quota_before);
+}
 #[test] fn persistent_directory_copy_streams_lazy_files_and_cleans_cancelled_stage(){
     let _s=SERIAL.lock().unwrap();reset();
     drivers::block::DISKS.lock().clear();
