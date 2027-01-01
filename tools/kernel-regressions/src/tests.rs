@@ -451,6 +451,46 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
         }
     }
 }
+#[test] fn persistent_file_copy_aborts_after_source_read_failure(){
+    let _s=SERIAL.lock().unwrap();
+    let data:Vec<u8>=(0..192*1024+7).map(|i|((i*29)%251)as u8).collect();
+    reset();
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk::new(vec![0;16*1024*1024],false,false)));
+    fs::persist::init();
+    fs::open_as_mode("/home/user/read-failure-source",fs::O_CREATE|fs::O_WRITE,1000,1000,0o600).unwrap().write(&data).unwrap();
+    fs::persist::sync().unwrap();
+    let baseline=drivers::block::DISKS.lock()[0].lock().bytes.clone();
+
+    reset();
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk::new(baseline,false,false)));
+    fs::persist::init();
+    assert!(!fs::lookup("/home/user/read-failure-source").unwrap().loaded());
+    let quota_before=fs::quota_available(1000);
+    let mut failed_after_partial_stage=false;
+    let result=fs::copy_controlled_as(
+        "/home/user/read-failure-source","/home/user/read-failure-copy",1000,1000,true,
+        |copied,_| {
+            if copied != 0 && !failed_after_partial_stage {
+                failed_after_partial_stage=true;
+                drivers::block::DISKS.lock()[0].lock().fail_read=true;
+            }
+            true
+        },
+    );
+    assert_eq!(result,Err(fs::FsError::Io));
+    assert!(failed_after_partial_stage);
+    drivers::block::DISKS.lock()[0].lock().fail_read=false;
+    assert_eq!(fs::quota_available(1000),quota_before);
+
+    reset();
+    fs::persist::init();
+    assert_eq!(fs::read_all("/home/user/read-failure-source").unwrap(),data);
+    assert_eq!(fs::lookup("/home/user/read-failure-copy").err(),Some(fs::FsError::NotFound));
+    assert_eq!(fs::lookup("/home/.hkos/.copy-staging").err(),Some(fs::FsError::NotFound));
+    assert_eq!(fs::quota_available(1000),quota_before);
+}
 #[test] fn persistent_directory_copy_streams_lazy_files_and_cleans_cancelled_stage(){
     let _s=SERIAL.lock().unwrap();reset();
     drivers::block::DISKS.lock().clear();
