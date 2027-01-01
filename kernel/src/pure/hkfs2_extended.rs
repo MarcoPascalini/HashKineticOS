@@ -1,35 +1,40 @@
 //! Extended HKFS2 revision 2 header and extent allocator. No formatting or mounting is enabled.
 use super::{Block, BS};
-/// Feature masks are separate compatibility classes. No optional feature is
-/// operational yet; these masks only negotiate header inspection.
+/// Feature masks are separate compatibility classes. Unknown incompatible
+/// features always fail closed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Features { pub compatible: u64, pub read_only: u64, pub incompatible: u64 }
+/// Mirror metadata uses the pool UUID as its extent-tree namespace on both members.
+pub const FEATURE_POOL_TREE_ID: u64 = 1;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access { ReadWrite, ReadOnly }
 impl Features {
     pub fn negotiate(self) -> Result<Access, Error> {
-        if self.incompatible != 0 { return Err(Error::Unsupported); }
+        if self.incompatible & !FEATURE_POOL_TREE_ID != 0 { return Err(Error::Unsupported); }
         Ok(if self.read_only != 0 { Access::ReadOnly } else { Access::ReadWrite })
     }
 }
 pub const MAGIC: &[u8; 8] = b"HKFS2\0\0\x02";
-/// Stable physical member identifier and block range; never a transient disk index.
+/// Pool-logical block range; the same range is present on both mirror members.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Extent { pub member: [u8;16], pub first: u64, pub count: u64 }
+pub struct Extent { pub pool: [u8;16], pub first: u64, pub count: u64 }
 impl Extent {
     pub fn valid(&self, blocks: u64) -> bool {
-        self.member != [0;16] && self.first >= 2 && self.count != 0 && self.first.checked_add(self.count).is_some_and(|end| end <= blocks)
+        self.pool != [0;16] && self.first >= 2 && self.count != 0 && self.first.checked_add(self.count).is_some_and(|end| end <= blocks)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header { pub pool: [u8;16], pub member: [u8;16], pub blocks: u64, pub generation: u64, pub root: u64, pub features: Features }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error { Magic, Checksum, Unsupported, Bounds }
+pub enum Error { Magic, Checksum, Unsupported, Bounds, Io, Diverged }
 /// Preserve previous experimental signatures and all non-legacy HKFS2 revisions.
 pub fn recognized(b: &Block) -> bool {
     &b[..5] == b"HKFS3" || (&b[..5] == b"HKFS2" && &b[..8] != super::MAGIC)
 }
 impl Header {
+    fn tree_id(&self) -> [u8; 16] {
+        if self.features.incompatible & FEATURE_POOL_TREE_ID != 0 { self.pool } else { self.member }
+    }
     fn validate(&self, capacity: u64) -> Result<(), Error> {
         if self.pool == [0;16] || self.member == [0;16] || self.blocks < 3 || self.blocks > capacity || self.generation == 0 || self.root < 2 || self.root >= self.blocks { return Err(Error::Bounds); }
         Ok(())
@@ -65,29 +70,29 @@ mod tests {
         b[100]^=1; assert_eq!(Header::decode(&b,u64::MAX),Err(Error::Checksum));
     }
     #[test] fn extent_bounds() {
-        assert!(!Extent{member:[1;16],first:u64::MAX,count:2}.valid(u64::MAX));
-        assert!(Extent{member:[1;16],first:1u64<<40,count:2}.valid(u64::MAX));
+        assert!(!Extent{pool:[1;16],first:u64::MAX,count:2}.valid(u64::MAX));
+        assert!(Extent{pool:[1;16],first:1u64<<40,count:2}.valid(u64::MAX));
     }
 }
 
-/// Experimental in-memory free extent index for one member. No disk writes.
+/// Experimental in-memory free extent index in the pool's logical block space.
 /// All ranges are half-open; callers must supply verified free ranges, excluding
 /// every metadata block. This is not yet a persistent allocation tree.
 pub struct FreeExtents {
-    member: [u8;16],
+    pool: [u8;16],
     blocks: u64,
     ranges: alloc::collections::BTreeMap<u64,u64>,
     free: u64,
 }
 impl FreeExtents {
-    pub fn new(member: [u8;16], blocks: u64) -> Result<Self, Error> {
-        if member == [0;16] || blocks < 3 { return Err(Error::Bounds); }
-        Ok(Self { member, blocks, ranges: alloc::collections::BTreeMap::new(), free: 0 })
+    pub fn new(pool: [u8;16], blocks: u64) -> Result<Self, Error> {
+        if pool == [0;16] || blocks < 3 { return Err(Error::Bounds); }
+        Ok(Self { pool, blocks, ranges: alloc::collections::BTreeMap::new(), free: 0 })
     }
     pub fn free_blocks(&self) -> u64 { self.free }
     /// Insert a verified free extent, rejecting overlap and coalescing neighbors.
     pub fn insert(&mut self, extent: Extent) -> Result<(), Error> {
-        if extent.member != self.member || !extent.valid(self.blocks) { return Err(Error::Bounds); }
+        if extent.pool != self.pool || !extent.valid(self.blocks) { return Err(Error::Bounds); }
         let mut start = extent.first;
         let mut end = start + extent.count;
         let prev = self.ranges.range(..=start).next_back().map(|(&s,&e)|(s,e));
@@ -113,7 +118,7 @@ impl FreeExtents {
         if s < first { self.ranges.insert(s,first); }
         if end < e { self.ranges.insert(end,e); }
         self.free -= count;
-        Ok(Some(Extent { member:self.member, first, count }))
+        Ok(Some(Extent { pool:self.pool, first, count }))
     }
 }
 #[cfg(test)]
@@ -122,7 +127,7 @@ mod free_extent_tests {
     #[test] fn high_address_split_merge() {
         let mut f = FreeExtents::new([1;16],u64::MAX).unwrap();
         let base = 1u64<<50;
-        f.insert(Extent{member:[1;16],first:base+1,count:99}).unwrap();
+        f.insert(Extent{pool:[1;16],first:base+1,count:99}).unwrap();
         let e = f.allocate(16,16).unwrap().unwrap();
         assert_eq!(e.first,base+16); assert_eq!(f.free_blocks(),83);
         f.insert(e).unwrap(); assert_eq!(f.free_blocks(),99);
@@ -131,11 +136,11 @@ mod free_extent_tests {
     }
     #[test] fn rejects_overlap_and_overflow() {
         let mut f = FreeExtents::new([1;16],u64::MAX).unwrap();
-        let e = Extent{member:[1;16],first:u64::MAX-8,count:8};
+        let e = Extent{pool:[1;16],first:u64::MAX-8,count:8};
         f.insert(e).unwrap(); assert_eq!(f.insert(e),Err(Error::Bounds));
         assert_eq!(f.allocate(1,16),Ok(None));
         assert_eq!(f.free_blocks(),8);
-        assert_eq!(f.insert(Extent{member:[2;16],first:2,count:1}),Err(Error::Bounds));
+        assert_eq!(f.insert(Extent{pool:[2;16],first:2,count:1}),Err(Error::Bounds));
     }
 }
 
@@ -166,30 +171,30 @@ fn feature_negotiation() {
     assert_eq!(h.features.negotiate(),Ok(Access::ReadOnly));
     let mut b = h.encode().unwrap();
     assert_eq!(Header::decode(&b,100),Ok(h));
-    b[80] = 1;
+    b[80..88].copy_from_slice(&(1u64 << 63).to_le_bytes());
     let crc = super::super::storage::crc32(&b[..BS-4]);
     b[BS-4..].copy_from_slice(&crc.to_le_bytes());
     assert_eq!(Header::decode(&b,100),Err(Error::Unsupported));
-    h.features.incompatible = 1;
+    h.features.incompatible = 1 << 63;
     assert_eq!(h.encode(),Err(Error::Unsupported));
 }
 
-/// Experimental single-member extent metadata page. This codec does not perform I/O.
+/// Experimental pool-logical extent metadata page. This codec does not perform I/O.
 /// Layout: magic, member UUID, generation, count, reserved, then 16-byte ranges.
 const EXTENT_MAGIC: &[u8;8] = b"HK2EXT\0\x01";
 pub const EXTENTS_PER_PAGE: usize = (BS - 44) / 16;
 #[derive(Debug, PartialEq, Eq)]
 pub struct ExtentPage {
-    pub member: [u8;16],
+    pub pool: [u8;16],
     pub generation: u64,
     pub ranges: alloc::vec::Vec<Extent>,
 }
 impl ExtentPage {
     fn validate(&self, blocks: u64) -> Result<(), Error> {
-        if self.member == [0;16] || self.generation == 0 || blocks < 3 || self.ranges.len() > EXTENTS_PER_PAGE { return Err(Error::Bounds); }
+        if self.pool == [0;16] || self.generation == 0 || blocks < 3 || self.ranges.len() > EXTENTS_PER_PAGE { return Err(Error::Bounds); }
         let mut previous_end = 0;
         for e in &self.ranges {
-            if e.member != self.member || !e.valid(blocks) || e.first < previous_end { return Err(Error::Bounds); }
+            if e.pool != self.pool || !e.valid(blocks) || e.first < previous_end { return Err(Error::Bounds); }
             previous_end = e.first + e.count;
         }
         Ok(())
@@ -198,7 +203,7 @@ impl ExtentPage {
         self.validate(blocks)?;
         let mut b = [0; BS];
         b[..8].copy_from_slice(EXTENT_MAGIC);
-        b[8..24].copy_from_slice(&self.member);
+        b[8..24].copy_from_slice(&self.pool);
         b[24..32].copy_from_slice(&self.generation.to_le_bytes());
         b[32..36].copy_from_slice(&(self.ranges.len() as u32).to_le_bytes());
         for (i,e) in self.ranges.iter().enumerate() {
@@ -210,18 +215,18 @@ impl ExtentPage {
         b[BS-4..].copy_from_slice(&crc.to_le_bytes());
         Ok(b)
     }
-    pub fn decode(b: &Block, member: [u8;16], generation: u64, blocks: u64) -> Result<Self, Error> {
+    pub fn decode(b: &Block, pool: [u8;16], generation: u64, blocks: u64) -> Result<Self, Error> {
         if &b[..8] != EXTENT_MAGIC { return Err(Error::Magic); }
         if super::super::storage::crc32(&b[..BS-4]) != u32::from_le_bytes(b[BS-4..].try_into().unwrap()) { return Err(Error::Checksum); }
         let n = u32::from_le_bytes(b[32..36].try_into().unwrap()) as usize;
-        if n > EXTENTS_PER_PAGE || b[8..24] != member || u64::from_le_bytes(b[24..32].try_into().unwrap()) != generation { return Err(Error::Bounds); }
+        if n > EXTENTS_PER_PAGE || b[8..24] != pool || u64::from_le_bytes(b[24..32].try_into().unwrap()) != generation { return Err(Error::Bounds); }
         if b[36..40].iter().chain(b[40+n*16..BS-4].iter()).any(|&v| v != 0) { return Err(Error::Unsupported); }
         let mut ranges = alloc::vec::Vec::with_capacity(n);
         for i in 0..n {
             let o = 40+i*16;
-            ranges.push(Extent { member, first:u64::from_le_bytes(b[o..o+8].try_into().unwrap()), count:u64::from_le_bytes(b[o+8..o+16].try_into().unwrap()) });
+            ranges.push(Extent { pool, first:u64::from_le_bytes(b[o..o+8].try_into().unwrap()), count:u64::from_le_bytes(b[o+8..o+16].try_into().unwrap()) });
         }
-        let page = Self { member, generation, ranges };
+        let page = Self { pool, generation, ranges };
         page.validate(blocks)?;
         Ok(page)
     }
@@ -231,8 +236,8 @@ impl FreeExtents {
     pub fn extent_pages(&self, generation: u64) -> impl Iterator<Item=ExtentPage> + '_ {
         let mut iter = self.ranges.iter();
         core::iter::from_fn(move || {
-            let ranges: alloc::vec::Vec<_> = iter.by_ref().take(EXTENTS_PER_PAGE).map(|(&first,&end)| Extent { member:self.member, first, count:end-first }).collect();
-            if ranges.is_empty() { None } else { Some(ExtentPage { member:self.member, generation, ranges }) }
+            let ranges: alloc::vec::Vec<_> = iter.by_ref().take(EXTENTS_PER_PAGE).map(|(&first,&end)| Extent { pool:self.pool, first, count:end-first }).collect();
+            if ranges.is_empty() { None } else { Some(ExtentPage { pool:self.pool, generation, ranges }) }
         })
     }
 }
@@ -240,7 +245,7 @@ impl FreeExtents {
 #[test]
 fn extent_page_roundtrip() {
     let mut f = FreeExtents::new([7;16],u64::MAX).unwrap();
-    for i in 0..EXTENTS_PER_PAGE+1 { f.insert(Extent { member:[7;16], first:(1u64<<50)+i as u64*4, count:2 }).unwrap(); }
+    for i in 0..EXTENTS_PER_PAGE+1 { f.insert(Extent { pool:[7;16], first:(1u64<<50)+i as u64*4, count:2 }).unwrap(); }
     let pages: alloc::vec::Vec<_> = f.extent_pages(9).collect();
     assert_eq!(pages.len(),2);
     for p in pages {
@@ -250,8 +255,8 @@ fn extent_page_roundtrip() {
         b[40] ^= 1;
         assert_eq!(ExtentPage::decode(&b,[7;16],9,u64::MAX),Err(Error::Checksum));
     }
-    let e = Extent { member:[7;16],first:10,count:5 };
-    assert_eq!((ExtentPage { member:[7;16],generation:9,ranges:alloc::vec![e,e] }).encode(100),Err(Error::Bounds));
+    let e = Extent { pool:[7;16],first:10,count:5 };
+    assert_eq!((ExtentPage { pool:[7;16],generation:9,ranges:alloc::vec![e,e] }).encode(100),Err(Error::Bounds));
 }
 
 /// Internal allocation-tree node codec. Children are on the same member.
@@ -261,10 +266,10 @@ pub const CHILDREN_PER_NODE: usize = (BS-52)/24;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Child { pub first: u64, pub end: u64, pub block: u64 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IndexNode { pub member: [u8;16], pub generation: u64, pub block: u64, pub level: u32, pub children: alloc::vec::Vec<Child> }
+pub struct IndexNode { pub pool: [u8;16], pub generation: u64, pub block: u64, pub level: u32, pub children: alloc::vec::Vec<Child> }
 impl IndexNode {
     fn validate(&self, blocks: u64) -> Result<(), Error> {
-        if self.member == [0;16] || self.generation == 0 || self.block < 2 || self.block >= blocks || !(1..=64).contains(&self.level) || self.children.is_empty() || self.children.len() > CHILDREN_PER_NODE { return Err(Error::Bounds); }
+        if self.pool == [0;16] || self.generation == 0 || self.block < 2 || self.block >= blocks || !(1..=64).contains(&self.level) || self.children.is_empty() || self.children.len() > CHILDREN_PER_NODE { return Err(Error::Bounds); }
         let mut end = 2;
         let mut seen = alloc::collections::BTreeSet::new();
         for c in &self.children {
@@ -276,27 +281,27 @@ impl IndexNode {
     pub fn encode(&self, blocks: u64) -> Result<Block, Error> {
         self.validate(blocks)?;
         let mut b = [0;BS];
-        b[..8].copy_from_slice(TREE_MAGIC); b[8..24].copy_from_slice(&self.member);
+        b[..8].copy_from_slice(TREE_MAGIC); b[8..24].copy_from_slice(&self.pool);
         b[24..32].copy_from_slice(&self.generation.to_le_bytes()); b[32..40].copy_from_slice(&self.block.to_le_bytes());
         b[40..44].copy_from_slice(&self.level.to_le_bytes()); b[44..48].copy_from_slice(&(self.children.len() as u32).to_le_bytes());
         for (i,c) in self.children.iter().enumerate() { let o=48+i*24; for (j,v) in [c.first,c.end,c.block].iter().enumerate() { b[o+j*8..o+j*8+8].copy_from_slice(&v.to_le_bytes()); } }
         let crc=super::super::storage::crc32(&b[..BS-4]); b[BS-4..].copy_from_slice(&crc.to_le_bytes()); Ok(b)
     }
-    pub fn decode(b: &Block, member: [u8;16], generation: u64, block: u64, blocks: u64) -> Result<Self, Error> {
+    pub fn decode(b: &Block, pool: [u8;16], generation: u64, block: u64, blocks: u64) -> Result<Self, Error> {
         if &b[..8]!=TREE_MAGIC { return Err(Error::Magic); }
         if super::super::storage::crc32(&b[..BS-4])!=u32::from_le_bytes(b[BS-4..].try_into().unwrap()) { return Err(Error::Checksum); }
         let get=|o:usize| u64::from_le_bytes(b[o..o+8].try_into().unwrap());
         let n=u32::from_le_bytes(b[44..48].try_into().unwrap()) as usize;
-        if n>CHILDREN_PER_NODE || b[8..24]!=member || get(24)!=generation || get(32)!=block { return Err(Error::Bounds); }
+        if n>CHILDREN_PER_NODE || b[8..24]!=pool || get(24)!=generation || get(32)!=block { return Err(Error::Bounds); }
         if b[48+n*24..BS-4].iter().any(|&v|v!=0) { return Err(Error::Unsupported); }
         let children=(0..n).map(|i| { let o=48+i*24; Child{first:get(o),end:get(o+8),block:get(o+16)} }).collect();
-        let node=Self{member,generation,block,level:u32::from_le_bytes(b[40..44].try_into().unwrap()),children}; node.validate(blocks)?; Ok(node)
+        let node=Self{pool,generation,block,level:u32::from_le_bytes(b[40..44].try_into().unwrap()),children}; node.validate(blocks)?; Ok(node)
     }
 }
 #[cfg(test)]
 #[test]
 fn index_node_roundtrip() {
-    let mut n=IndexNode{member:[3;16],generation:7,block:2,level:1,children:alloc::vec![Child{first:1<<40,end:(1<<40)+100,block:3},Child{first:1<<41,end:(1<<41)+100,block:4}]};
+    let mut n=IndexNode{pool:[3;16],generation:7,block:2,level:1,children:alloc::vec![Child{first:1<<40,end:(1<<40)+100,block:3},Child{first:1<<41,end:(1<<41)+100,block:4}]};
     let mut b=n.encode(u64::MAX).unwrap();
     assert_eq!(IndexNode::decode(&b,[3;16],7,2,u64::MAX),Ok(n.clone()));
     n.children[1].block=3; assert_eq!(n.encode(u64::MAX),Err(Error::Bounds));
@@ -320,7 +325,7 @@ pub fn lookup_extent(h: &Header, key: u64, mut read: impl FnMut(u64) -> Result<B
         let b = read(block)?;
         if &b[..8] == EXTENT_MAGIC {
             if expected_level.is_some_and(|l| l != 0) { return Err(Error::Bounds); }
-            let page = ExtentPage::decode(&b,h.member,h.generation,h.blocks)?;
+            let page = ExtentPage::decode(&b,h.tree_id(),h.generation,h.blocks)?;
             if let Some((first,end)) = bounds {
                 if page.ranges.first().map(|e| e.first) != Some(first) || page.ranges.last().map(|e| e.first+e.count) != Some(end) { return Err(Error::Bounds); }
             }
@@ -329,7 +334,7 @@ pub fn lookup_extent(h: &Header, key: u64, mut read: impl FnMut(u64) -> Result<B
             }
             return Ok(page.ranges.into_iter().find(|e| key >= e.first && key < e.first+e.count));
         }
-        let node = IndexNode::decode(&b,h.member,h.generation,block,h.blocks)?;
+        let node = IndexNode::decode(&b,h.tree_id(),h.generation,block,h.blocks)?;
         if expected_level.is_some_and(|l| l != node.level) { return Err(Error::Bounds); }
         if let Some((first,end)) = bounds {
             if node.children.first().map(|c| c.first) != Some(first) || node.children.last().map(|c| c.end) != Some(end) { return Err(Error::Bounds); }
@@ -347,9 +352,9 @@ pub fn lookup_extent(h: &Header, key: u64, mut read: impl FnMut(u64) -> Result<B
 fn lookup_persistent_path() {
     let h = Header { pool:[1;16],member:[2;16],blocks:u64::MAX,generation:7,root:2,features:Features::default() };
     let first = 1u64<<50;
-    let e = Extent { member:h.member,first,count:20 };
-    let mut n = IndexNode { member:h.member,generation:7,block:2,level:1,children:alloc::vec![Child{first,end:first+20,block:3}] };
-    let leaf = ExtentPage { member:h.member,generation:7,ranges:alloc::vec![e] }.encode(h.blocks).unwrap();
+    let e = Extent { pool:h.member,first,count:20 };
+    let mut n = IndexNode { pool:h.member,generation:7,block:2,level:1,children:alloc::vec![Child{first,end:first+20,block:3}] };
+    let leaf = ExtentPage { pool:h.member,generation:7,ranges:alloc::vec![e] }.encode(h.blocks).unwrap();
     let root = n.encode(h.blocks).unwrap();
     assert_eq!(lookup_extent(&h,first+1,|b| match b {2=>Ok(root),3=>Ok(leaf),_=>Err(Error::Bounds)}),Ok(Some(e)));
     assert_eq!(lookup_extent(&h,first+20,|b| if b==2 {Ok(root)} else {Err(Error::Bounds)}),Ok(None));
@@ -382,7 +387,7 @@ pub fn audit_tree(h: &Header, capacity: u64, max_pages: usize, mut read: impl Fn
         let b = read(block)?;
         if &b[..8] == EXTENT_MAGIC {
             if level.is_some_and(|l| l != 0) { return Err(Error::Bounds); }
-            let page = ExtentPage::decode(&b,h.member,h.generation,h.blocks)?;
+            let page = ExtentPage::decode(&b,h.tree_id(),h.generation,h.blocks)?;
             if let Some((first,end)) = bounds {
                 if page.ranges.first().map(|e| e.first) != Some(first) || page.ranges.last().map(|e| e.first+e.count) != Some(end) { return Err(Error::Bounds); }
             }
@@ -394,7 +399,7 @@ pub fn audit_tree(h: &Header, capacity: u64, max_pages: usize, mut read: impl Fn
             }
             leaves.push(block);
         } else {
-            let node = IndexNode::decode(&b,h.member,h.generation,block,h.blocks)?;
+            let node = IndexNode::decode(&b,h.tree_id(),h.generation,block,h.blocks)?;
             if level.is_some_and(|l| l != node.level) { return Err(Error::Bounds); }
             if let Some((first,end)) = bounds {
                 if node.children.first().map(|c| c.first) != Some(first) || node.children.last().map(|c| c.end) != Some(end) { return Err(Error::Bounds); }
@@ -404,7 +409,7 @@ pub fn audit_tree(h: &Header, capacity: u64, max_pages: usize, mut read: impl Fn
         }
     }
     for block in leaves {
-        let page = ExtentPage::decode(&read(block)?,h.member,h.generation,h.blocks)?;
+        let page = ExtentPage::decode(&read(block)?,h.tree_id(),h.generation,h.blocks)?;
         for e in page.ranges {
             if seen.range(e.first..e.first+e.count).next().is_some() { return Err(Error::Bounds); }
         }
@@ -417,13 +422,13 @@ pub fn audit_tree(h: &Header, capacity: u64, max_pages: usize, mut read: impl Fn
 #[test]
 fn audit_cross_branch_metadata_and_budget() {
     let h = Header { pool:[1;16],member:[2;16],blocks:1000,generation:7,root:2,features:Features::default() };
-    let root = IndexNode { member:h.member,generation:7,block:2,level:1,children:alloc::vec![Child{first:10,end:20,block:3},Child{first:100,end:110,block:4}] }.encode(h.blocks).unwrap();
-    let leaf = |first| ExtentPage { member:h.member,generation:7,ranges:alloc::vec![Extent{member:h.member,first,count:10}] }.encode(h.blocks).unwrap();
+    let root = IndexNode { pool:h.member,generation:7,block:2,level:1,children:alloc::vec![Child{first:10,end:20,block:3},Child{first:100,end:110,block:4}] }.encode(h.blocks).unwrap();
+    let leaf = |first| ExtentPage { pool:h.member,generation:7,ranges:alloc::vec![Extent{pool:h.member,first,count:10}] }.encode(h.blocks).unwrap();
     let a=leaf(10); let b=leaf(100);
     let reader=|p| match p {2=>Ok(root),3=>Ok(a),4=>Ok(b),_=>Err(Error::Bounds)};
     assert_eq!(audit_tree(&h,1000,3,reader),Ok(TreeAudit{pages:3,extents:2,free_blocks:20}));
     assert_eq!(audit_tree(&h,1000,2,reader),Err(Error::Bounds));
-    let bad = IndexNode { member:h.member,generation:7,block:2,level:1,children:alloc::vec![Child{first:10,end:20,block:3},Child{first:100,end:110,block:15}] }.encode(h.blocks).unwrap();
+    let bad = IndexNode { pool:h.member,generation:7,block:2,level:1,children:alloc::vec![Child{first:10,end:20,block:3},Child{first:100,end:110,block:15}] }.encode(h.blocks).unwrap();
     assert_eq!(audit_tree(&h,1000,3,|p| match p {2=>Ok(bad),3=>Ok(a),15=>Ok(b),_=>Err(Error::Bounds)}),Err(Error::Bounds));
 }
 
@@ -444,14 +449,15 @@ impl CowPlan {
         if old.features.negotiate()? != Access::ReadWrite || reserved.is_empty() || reserved.len() > max_pages { return Err(Error::Bounds); }
         audit_tree(old, capacity, max_pages, &mut read)?;
         let generation = old.generation.checked_add(1).ok_or(Error::Bounds)?;
-        let mut free = FreeExtents::new(old.member, old.blocks)?;
+        let tree_id = old.tree_id();
+        let mut free = FreeExtents::new(tree_id, old.blocks)?;
         let mut pending = alloc::vec![old.root];
         while let Some(p) = pending.pop() {
             let b = read(p)?;
             if &b[..8] == EXTENT_MAGIC {
-                for e in ExtentPage::decode(&b,old.member,old.generation,old.blocks)?.ranges { free.insert(e)?; }
+                for e in ExtentPage::decode(&b,tree_id,old.generation,old.blocks)?.ranges { free.insert(e)?; }
             } else {
-                for c in IndexNode::decode(&b,old.member,old.generation,p,old.blocks)?.children { pending.push(c.block); }
+                for c in IndexNode::decode(&b,tree_id,old.generation,p,old.blocks)?.children { pending.push(c.block); }
             }
         }
         // Remove every reserved block from the verified old free-space index.
@@ -464,7 +470,7 @@ impl CowPlan {
             free.free -= 1;
         }
         // Retired blocks become free only in the replacement generation.
-        for &p in reclaim { free.insert(Extent{member:old.member,first:p,count:1})?; }
+        for &p in reclaim { free.insert(Extent{pool:tree_id,first:p,count:1})?; }
         let mut slots = reserved.iter().copied();
         let mut pages = alloc::collections::BTreeMap::new();
         let mut children = alloc::vec::Vec::new();
@@ -475,7 +481,7 @@ impl CowPlan {
         }
         if children.is_empty() {
             let p = slots.next().ok_or(Error::Bounds)?;
-            pages.insert(p,ExtentPage{member:old.member,generation,ranges:alloc::vec![]}.encode(old.blocks)?);
+            pages.insert(p,ExtentPage{pool:tree_id,generation,ranges:alloc::vec![]}.encode(old.blocks)?);
             children.push(Child{first:0,end:0,block:p});
         }
         let mut level = 1;
@@ -483,7 +489,7 @@ impl CowPlan {
             let mut next = alloc::vec::Vec::new();
             for group in children.chunks(CHILDREN_PER_NODE) {
                 let p = slots.next().ok_or(Error::Bounds)?;
-                let node = IndexNode{member:old.member,generation,block:p,level,children:group.to_vec()};
+                let node = IndexNode{pool:tree_id,generation,block:p,level,children:group.to_vec()};
                 pages.insert(p,node.encode(old.blocks)?);
                 next.push(Child{first:group[0].first,end:group.last().unwrap().end,block:p});
             }
@@ -500,7 +506,7 @@ impl CowPlan {
 #[test]
 fn cow_plan_preserves_old_tree() {
     let h=Header{pool:[1;16],member:[2;16],blocks:100,generation:1,root:2,features:Features::default()};
-    let b=ExtentPage{member:h.member,generation:1,ranges:alloc::vec![Extent{member:h.member,first:10,count:20}]}.encode(100).unwrap();
+    let b=ExtentPage{pool:h.member,generation:1,ranges:alloc::vec![Extent{pool:h.member,first:10,count:20}]}.encode(100).unwrap();
     let read=|p| if p==2 {Ok(b)} else {Err(Error::Bounds)};
     let plan=CowPlan::prepare(&h,100,8,&[10],read).unwrap();
     assert_eq!(plan.header.generation,2);
@@ -520,6 +526,101 @@ pub trait CommitDevice {
     fn flush(&mut self) -> Result<(), Error>;
 }
 
+/// Strict two-member commit transport. Both copies must agree on reads, and a
+/// write or flush succeeds only when both devices report success.
+pub struct MirroredCommitDevice<A, B> {
+    a: A,
+    b: B,
+    pool: [u8; 16],
+    members: [[u8; 16]; 2],
+    capacity: u64,
+}
+
+impl<A: CommitDevice, B: CommitDevice> MirroredCommitDevice<A, B> {
+    pub fn new(
+        a: A,
+        b: B,
+        pool: [u8; 16],
+        members: [[u8; 16]; 2],
+        capacity: u64,
+    ) -> Result<Self, Error> {
+        if pool == [0; 16] || members[0] == [0; 16] || members[1] == [0; 16]
+            || members[0] == members[1] || capacity < 3
+        {
+            return Err(Error::Bounds);
+        }
+        Ok(Self { a, b, pool, members, capacity })
+    }
+}
+
+impl<A: CommitDevice, B: CommitDevice> CommitDevice for MirroredCommitDevice<A, B> {
+    fn read(&mut self, block: u64) -> Result<Block, Error> {
+        if block >= self.capacity { return Err(Error::Bounds); }
+        let a = self.a.read(block).map_err(|_| Error::Io)?;
+        let b = self.b.read(block).map_err(|_| Error::Io)?;
+        if block < 2 {
+            let blank_a = a.iter().all(|&v| v == 0);
+            let blank_b = b.iter().all(|&v| v == 0);
+            if blank_a && blank_b { return Ok(a); }
+            let ha = Header::decode(&a, self.capacity);
+            let hb = Header::decode(&b, self.capacity);
+            let (ha, hb) = match (ha, hb) {
+                (Ok(ha), Ok(hb)) => (ha, hb),
+                (Ok(_), Err(Error::Magic)) if blank_b => return Err(Error::Diverged),
+                (Err(Error::Magic), Ok(_)) if blank_a => return Err(Error::Diverged),
+                (Err(Error::Unsupported), _) | (_, Err(Error::Unsupported)) => return Err(Error::Unsupported),
+                (Err(Error::Magic), _) | (_, Err(Error::Magic)) => return Err(Error::Magic),
+                _ => return Err(Error::Diverged),
+            };
+            if ha.pool != self.pool || hb.pool != self.pool
+                || ha.member != self.members[0] || hb.member != self.members[1]
+            {
+                return Err(Error::Bounds);
+            }
+            if ha.features.incompatible & FEATURE_POOL_TREE_ID == 0
+                || hb.features.incompatible & FEATURE_POOL_TREE_ID == 0
+            {
+                return Err(Error::Unsupported);
+            }
+            if ha.features != hb.features { return Err(Error::Unsupported); }
+            if ha.blocks != hb.blocks { return Err(Error::Bounds); }
+            if ha.root != hb.root && ha.generation == hb.generation { return Err(Error::Bounds); }
+            if ha.generation != hb.generation { return Err(Error::Diverged); }
+            if ha.root != hb.root { return Err(Error::Bounds); }
+            return Ok(a);
+        }
+        if a != b { return Err(Error::Diverged); }
+        Ok(a)
+    }
+
+    fn write(&mut self, block: u64, data: &Block) -> Result<(), Error> {
+        if block >= self.capacity { return Err(Error::Bounds); }
+        let mut b_data = *data;
+        if block < 2 {
+            let mut header = Header::decode(data, self.capacity).map_err(|_| Error::Bounds)?;
+            if header.pool != self.pool || header.member != self.members[0] {
+                return Err(Error::Bounds);
+            }
+            if header.features.incompatible & FEATURE_POOL_TREE_ID == 0 {
+                return Err(Error::Unsupported);
+            }
+            header.member = self.members[1];
+            b_data = header.encode()?;
+        }
+        let a_result = self.a.write(block, data);
+        let b_result = self.b.write(block, &b_data);
+        if a_result.is_err() || b_result.is_err() { return Err(Error::Io); }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), Error> {
+        let a_result = self.a.flush();
+        let b_result = self.b.flush();
+        if a_result.is_err() || b_result.is_err() { return Err(Error::Io); }
+        Ok(())
+    }
+}
+
 /// Prepare and publish a replacement using alternate header slots 0 and 1.
 /// No old metadata is reclaimed. On any I/O failure, the caller must stop
 /// writing and recover the committed generation before retrying.
@@ -531,15 +632,20 @@ pub fn publish_cow(dev: &mut impl CommitDevice, old: &Header, active_slot: u64,
     }
     let target = 1 - active_slot;
     // Refuse to overwrite an equally new or newer conflicting header.
-    let alternate = dev.read(target)?;
-    if let Ok(h) = Header::decode(&alternate, capacity) {
-        if h.pool != old.pool || h.member != old.member || h.blocks != old.blocks ||
-            h.generation > old.generation || (h.generation == old.generation && h != *old) {
-            return Err(Error::Bounds);
+    match dev.read(target) {
+        Ok(alternate) => {
+            if let Ok(h) = Header::decode(&alternate, capacity) {
+                if h.pool != old.pool || h.member != old.member || h.blocks != old.blocks ||
+                    h.generation > old.generation || (h.generation == old.generation && h != *old) {
+                    return Err(Error::Bounds);
+                }
+            } else if alternate.iter().any(|&b| b != 0) {
+                // Recovery of damaged alternate headers is a separate operation.
+                return Err(Error::Unsupported);
+            }
         }
-    } else if alternate.iter().any(|&b| b != 0) {
-        // Recovery of damaged alternate headers is a separate operation.
-        return Err(Error::Unsupported);
+        Err(Error::Diverged) => {}
+        Err(error) => return Err(error),
     }
     let plan = CowPlan::prepare(old, capacity, max_pages, reserved, |p| dev.read(p))?;
     publish_plan(dev, target, capacity, max_pages, plan)
@@ -571,7 +677,7 @@ fn publication_orders_flushes_and_preserves_old_header() {
         fn flush(&mut self)->Result<(),Error>{ self.events.push(u64::MAX); Ok(()) }
     }
     let h=Header{pool:[1;16],member:[2;16],blocks:100,generation:1,root:2,features:Features::default()};
-    let leaf=ExtentPage{member:h.member,generation:1,ranges:alloc::vec![Extent{member:h.member,first:10,count:20}]}.encode(100).unwrap();
+    let leaf=ExtentPage{pool:h.member,generation:1,ranges:alloc::vec![Extent{pool:h.member,first:10,count:20}]}.encode(100).unwrap();
     let mut d=Disk{pages:alloc::collections::BTreeMap::new(),events:alloc::vec![]};
     d.pages.insert(0,h.encode().unwrap()); d.pages.insert(2,leaf);
     let next=publish_cow(&mut d,&h,0,100,8,&[10]).unwrap();
@@ -615,7 +721,7 @@ fn cow_publication_failures_recover_a_committed_generation() {
         }
     }
     let old=Header{pool:[1;16],member:[2;16],blocks:100,generation:1,root:2,features:Features::default()};
-    let leaf=ExtentPage{member:old.member,generation:1,ranges:alloc::vec![Extent{member:old.member,first:10,count:20}]}.encode(100).unwrap();
+    let leaf=ExtentPage{pool:old.member,generation:1,ranges:alloc::vec![Extent{pool:old.member,first:10,count:20}]}.encode(100).unwrap();
     let seed=||{
         let mut pages=alloc::collections::BTreeMap::new();
         pages.insert(0,old.encode().unwrap());
@@ -638,6 +744,116 @@ fn cow_publication_failures_recover_a_committed_generation() {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn mirrored_cow_requires_both_members_and_recovers_after_each_commit_cut() {
+    #[derive(Clone)]
+    struct Disk {
+        durable: alloc::collections::BTreeMap<u64, Block>,
+        volatile: alloc::collections::BTreeMap<u64, Block>,
+        calls: usize,
+        fail_at: Option<usize>,
+        fail_flush_before_durable: bool,
+    }
+    impl CommitDevice for Disk {
+        fn read(&mut self, p: u64) -> Result<Block, Error> {
+            Ok(self.volatile.get(&p).copied().unwrap_or([0; BS]))
+        }
+        fn write(&mut self, p: u64, b: &Block) -> Result<(), Error> {
+            self.calls += 1;
+            if self.fail_at == Some(self.calls) { return Err(Error::Io); }
+            self.volatile.insert(p, *b);
+            Ok(())
+        }
+        fn flush(&mut self) -> Result<(), Error> {
+            self.calls += 1;
+            if self.fail_at == Some(self.calls) && self.fail_flush_before_durable {
+                return Err(Error::Io);
+            }
+            self.durable = self.volatile.clone();
+            if self.fail_at == Some(self.calls) { return Err(Error::Io); }
+            Ok(())
+        }
+    }
+
+    let pool = [1; 16];
+    let members = [[2; 16], [3; 16]];
+    let old = Header { pool, member: members[0], blocks: 100, generation: 1, root: 2, features: Features { incompatible: FEATURE_POOL_TREE_ID, ..Features::default() } };
+    let old_leaf = ExtentPage { pool, generation: 1, ranges: alloc::vec![Extent { pool, first: 20, count: 20 }] }.encode(100).unwrap();
+    let seed_disk = |member| {
+        let header = Header { member, ..old };
+        let mut durable = alloc::collections::BTreeMap::new();
+        durable.insert(0, header.encode().unwrap());
+        durable.insert(2, old_leaf);
+        Disk { volatile: durable.clone(), durable, calls: 0, fail_at: None, fail_flush_before_durable: false }
+    };
+    let make_mirror = |a, b| MirroredCommitDevice::new(a, b, pool, members, 100).unwrap();
+
+    let next = {
+        let mut mirror = make_mirror(seed_disk(members[0]), seed_disk(members[1]));
+        publish_cow(&mut mirror, &old, 0, 100, 8, &[20]).unwrap()
+    };
+    assert_eq!(next.generation, 2);
+
+    for failed_member in 0..2 {
+        for fail_at in 1..=4 {
+            let before_modes: &[bool] = if fail_at % 2 == 0 { &[false, true] } else { &[false] };
+            for &fail_flush_before_durable in before_modes {
+                let mut a = seed_disk(members[0]);
+                let mut b = seed_disk(members[1]);
+                let failed = if failed_member == 0 { &mut a } else { &mut b };
+                failed.fail_at = Some(fail_at);
+                failed.fail_flush_before_durable = fail_flush_before_durable;
+                let mut mirror = make_mirror(a, b);
+                assert!(publish_cow(&mut mirror, &old, 0, 100, 8, &[20]).is_err());
+                mirror.a.volatile = mirror.a.durable.clone();
+                mirror.b.volatile = mirror.b.durable.clone();
+                mirror.a.fail_at = None;
+                mirror.b.fail_at = None;
+                let recovered = recover_root(&mut mirror, 100, 8, pool, members[0]).unwrap();
+                assert!(recovered.header == old || recovered.header == next);
+                assert!(!audit_tree(&recovered.header, 100, 8, |p| mirror.read(p)).is_err());
+            }
+        }
+    }
+
+    let mut a = seed_disk(members[0]);
+    let b = seed_disk(members[1]);
+    a.volatile.insert(2, [0xA5; BS]);
+    let mut mirror = make_mirror(a, b);
+    assert_eq!(mirror.read(2), Err(Error::Diverged));
+}
+
+#[cfg(test)]
+#[test]
+fn mirrored_recovery_never_downgrades_unknown_features() {
+    struct Disk(alloc::collections::BTreeMap<u64, Block>);
+    impl CommitDevice for Disk {
+        fn read(&mut self, p: u64) -> Result<Block, Error> { Ok(self.0.get(&p).copied().unwrap_or([0; BS])) }
+        fn write(&mut self, p: u64, b: &Block) -> Result<(), Error> { self.0.insert(p, *b); Ok(()) }
+        fn flush(&mut self) -> Result<(), Error> { Ok(()) }
+    }
+    let pool = [1; 16];
+    let members = [[2; 16], [3; 16]];
+    let old = Header { pool, member: members[0], blocks: 100, generation: 1, root: 2, features: Features { incompatible: FEATURE_POOL_TREE_ID, ..Features::default() } };
+    let leaf = ExtentPage { pool, generation: 1, ranges: alloc::vec![Extent { pool, first: 20, count: 20 }] }.encode(100).unwrap();
+    let mut a = Disk(alloc::collections::BTreeMap::new());
+    let mut b = Disk(alloc::collections::BTreeMap::new());
+    for (disk, member) in [(&mut a, members[0]), (&mut b, members[1])] {
+        disk.0.insert(0, Header { member, ..old }.encode().unwrap());
+        disk.0.insert(2, leaf);
+    }
+    for (disk, member) in [(&mut a, members[0]), (&mut b, members[1])] {
+        let mut raw = Header { member, ..old }.encode().unwrap();
+        raw[80..88].copy_from_slice(&(1u64 << 63).to_le_bytes());
+        let crc = super::super::storage::crc32(&raw[..BS - 4]);
+        raw[BS - 4..].copy_from_slice(&crc.to_le_bytes());
+        disk.0.insert(1, raw);
+    }
+    let mut mirror = MirroredCommitDevice::new(a, b, pool, members, 100).unwrap();
+    assert_eq!(recover_root(&mut mirror, 100, 8, pool, members[0]), Err(Error::Unsupported));
+}
+
 /// Read-only recovery decision. A fallback is not permission to resume writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Recovery { pub slot: u64, pub header: Header, pub degraded: bool }
@@ -649,7 +865,11 @@ pub fn recover_root(dev: &mut impl CommitDevice, capacity: u64, max_pages: usize
     pool: [u8;16], member: [u8;16]) -> Result<Recovery, Error> {
     let mut candidates = [None;2];
     for slot in 0..2 {
-        let raw = dev.read(slot as u64)?;
+        let raw = match dev.read(slot as u64) {
+            Ok(raw) => raw,
+            Err(Error::Diverged) => continue,
+            Err(error) => return Err(error),
+        };
         match Header::decode(&raw, capacity) {
             Ok(h) => {
                 if h.pool != pool || h.member != member { return Err(Error::Bounds); }
@@ -696,7 +916,7 @@ fn recovery_selects_newest_and_falls_back_without_writes() {
     let mut d=Disk(alloc::collections::BTreeMap::new());
     for (slot,h) in [(0,a),(1,b)] {
         d.0.insert(slot,h.encode().unwrap());
-        d.0.insert(h.root,ExtentPage{member:h.member,generation:h.generation,ranges:alloc::vec![Extent{member:h.member,first:10,count:20}]}.encode(100).unwrap());
+        d.0.insert(h.root,ExtentPage{pool:h.member,generation:h.generation,ranges:alloc::vec![Extent{pool:h.member,first:10,count:20}]}.encode(100).unwrap());
     }
     assert_eq!(recover_root(&mut d,100,8,a.pool,a.member),Ok(Recovery{slot:1,header:b,degraded:false}));
     d.0.get_mut(&3).unwrap()[100]^=1;
@@ -726,9 +946,9 @@ pub fn plan_reclaim(dev: &mut impl CommitDevice, capacity: u64, max_pages: usize
         while let Some(p) = pending.pop() {
             if seen.len() >= max || !seen.insert(p) { return Err(Error::Bounds); }
             let b = dev.read(p)?;
-            if &b[..8] == EXTENT_MAGIC { ExtentPage::decode(&b,h.member,h.generation,h.blocks)?; }
+            if &b[..8] == EXTENT_MAGIC { ExtentPage::decode(&b,h.tree_id(),h.generation,h.blocks)?; }
             else {
-                let node = IndexNode::decode(&b,h.member,h.generation,p,h.blocks)?;
+                let node = IndexNode::decode(&b,h.tree_id(),h.generation,p,h.blocks)?;
                 if node.children.len() > max.saturating_sub(seen.len()).saturating_sub(pending.len()) { return Err(Error::Bounds); }
                 for c in node.children { pending.push(c.block); }
             }
@@ -761,7 +981,7 @@ fn reclaim_plans_only_retired_metadata() {
     let mut d=Disk(alloc::collections::BTreeMap::new());
     for (slot,h) in [(0,a),(1,b)] {
         d.0.insert(slot,h.encode().unwrap());
-        d.0.insert(h.root,ExtentPage{member:h.member,generation:h.generation,ranges:alloc::vec![Extent{member:h.member,first:10,count:20}]}.encode(100).unwrap());
+        d.0.insert(h.root,ExtentPage{pool:h.member,generation:h.generation,ranges:alloc::vec![Extent{pool:h.member,first:10,count:20}]}.encode(100).unwrap());
     }
     let plan=plan_reclaim(&mut d,100,8,a.pool,a.member,&[10]).unwrap();
     let read=|p|plan.pages.get(&p).copied().ok_or(Error::Bounds);
@@ -802,7 +1022,7 @@ fn reclamation_publication_preserves_fallback() {
     let mut d=Disk{pages:alloc::collections::BTreeMap::new(),events:alloc::vec![]};
     for (slot,h) in [(0,a),(1,b)] {
         d.pages.insert(slot,h.encode().unwrap());
-        d.pages.insert(h.root,ExtentPage{member:h.member,generation:h.generation,ranges:alloc::vec![Extent{member:h.member,first:10,count:20}]}.encode(100).unwrap());
+        d.pages.insert(h.root,ExtentPage{pool:h.member,generation:h.generation,ranges:alloc::vec![Extent{pool:h.member,first:10,count:20}]}.encode(100).unwrap());
     }
     let fallback=d.pages[&3];
     let retired=d.pages[&2];
@@ -839,8 +1059,8 @@ fn sparse_4_8_12_16_tb_high_offset_cow_corruption_and_reclaim() {
         assert_eq!(h1.bytes(), (tib as u128) * (1u128 << 40));
         let mut disk = SparseDisk(alloc::collections::BTreeMap::new());
         disk.write(0, &h1.encode().unwrap()).unwrap();
-        let initial_ext = Extent { member, first: high_base + 16, count: 1024 };
-        disk.write(root0, &ExtentPage { member, generation: 1, ranges: alloc::vec![initial_ext] }.encode(capacity).unwrap()).unwrap();
+        let initial_ext = Extent { pool:member, first: high_base + 16, count: 1024 };
+        disk.write(root0, &ExtentPage { pool:member, generation: 1, ranges: alloc::vec![initial_ext] }.encode(capacity).unwrap()).unwrap();
 
         // COW publication at >128 GiB high offset into alternate header slot 1.
         let h2 = publish_cow(&mut disk, &h1, 0, capacity, 16, &[high_base + 528]).unwrap();

@@ -1195,7 +1195,7 @@ Original criteria and recorded evidence are preserved per ID. Status is not a fr
 
 - **Implementation and acceptance:** Retain legacy HKFS2 and extended revision under one filesystem; finish mounted read/write, allocation, extent trees, alternate headers, recovery and reclamation. Test sparse 4/8/12/16 TB images and offsets above 128 GiB, corruption and power cuts. Do not auto-migrate.
 
-- Audit status (2027-01-01): Partial. The extended-module tests cover sparse multi-TB/high-offset cases and injected write/flush failures with read-only recovery. The pool helper also has a strict exactly-two-member mirrored write/flush path; focused pool tests **9 passed**, and kernel library `cargo check` passed. Extended revision-2 remains unmounted and experimental; filesystem ownership validation, pool member discovery, production mount/UI integration, production-device durability, and physical power-cut evidence are not implemented.
+- Audit status (2027-01-01): Partial. In addition to sparse multi-TB/high-offset and single-device COW tests, revision-2 now has an experimental strict two-member COW transport. It maintains per-member headers, uses an opt-in pool-UUID tree identity while retaining the legacy member-UUID encoding, requires both copies for reads/writes/flushes, and has fault injection at each member write/flush boundary. All HKFS2/pool tests **67 passed**, including **19 revision-2 extension tests**; freestanding kernel `cargo check` passed. Filesystem ownership/data trees, device/partition discovery, degraded read-only mount policy, production mount/format UI, physical-device durability, and physical power-cut/interoperability qualification remain unimplemented.
 
 ### 050 — FS-10 Disk management (1.0 P0)
 

@@ -73,6 +73,17 @@ implementation; a verified image copy is not a substitute for those drivers.
 Legacy HKFS0001 import is RAM-only until a backed-up migration workflow exists, preserving the
 on-disk rollback source across power loss. Restore paths are restricted to the user-data roots.
 
+## HKFS2 revision-2 mirrored COW metadata
+The opt-in `FEATURE_POOL_TREE_ID` incompatible feature stores allocation-tree identities in
+the pool UUID namespace, while existing revision-2 headers without it retain their member-UUID
+tree encoding. A strict two-member commit transport requires distinct member UUIDs and a shared
+pool UUID/capacity; both copies must agree for reads, and every write/flush attempts both members
+and succeeds only if both succeed. Header copies retain per-member identities but must agree on
+generation, root, geometry and feature policy. Recovery may ignore a divergent header slot only
+when another common valid slot remains; unknown feature policy and foreign identities fail closed.
+This transport is experimental: production discovery, ownership/data trees, mount/read-only
+degraded policy, creation/formatting, and storage UI integration are not enabled by this decision.
+
 ## Boot-progress display
 A kernel display task observes actual per-stage state transitions and sleeps between
 frames. It adds no timed splash delay and hands the framebuffer over synchronously.
