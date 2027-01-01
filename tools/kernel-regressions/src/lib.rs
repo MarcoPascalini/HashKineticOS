@@ -92,6 +92,7 @@ pub mod drivers {pub mod block {
         durable: Option<Vec<u8>>,
         pub flush_count: usize,
         pub fail_flush_at: Option<usize>,
+        pub did_fail_flush_at: bool,
         pub fail_flush_after_durable: bool,
     }
     impl Disk {
@@ -103,6 +104,7 @@ pub mod drivers {pub mod block {
                 durable: None,
                 flush_count: 0,
                 fail_flush_at: None,
+                did_fail_flush_at: false,
                 fail_flush_after_durable: false,
             }
         }
@@ -116,6 +118,7 @@ pub mod drivers {pub mod block {
         pub fn flush(&mut self)->bool{
             self.flush_count = self.flush_count.saturating_add(1);
             if self.fail_flush_at == Some(self.flush_count) {
+                self.did_fail_flush_at = true;
                 if self.fail_flush_after_durable {
                     if let Some(durable) = &mut self.durable { durable.clone_from(&self.bytes); }
                 }

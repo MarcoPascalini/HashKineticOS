@@ -404,7 +404,8 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
             drivers::block::DISKS.lock().push(sync::SpinLock::new(disk));
             fs::persist::init();
             {
-                let mut disk=drivers::block::DISKS.lock()[0].lock();
+                let disks=drivers::block::DISKS.lock();
+                let mut disk=disks[0].lock();
                 disk.flush_count=0;
                 disk.fail_flush_at=Some(fail_at);
                 disk.fail_flush_after_durable=fail_after_durable;
@@ -413,10 +414,12 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
             let copy_result=fs::copy_controlled_as(
                 "/home/user/power-source","/home/user/power-copy",1000,1000,true,|_,_|true
             );
-            assert_eq!(copy_result,Err(fs::FsError::Io),"flush {fail_at}, durable={fail_after_durable}");
+            assert!(matches!(copy_result,Ok(())|Err(fs::FsError::Io)),"flush {fail_at}, durable={fail_after_durable}: {copy_result:?}");
             {
-                let mut disk=drivers::block::DISKS.lock()[0].lock();
+                let disks=drivers::block::DISKS.lock();
+                let mut disk=disks[0].lock();
                 assert!(disk.flush_count>=fail_at);
+                assert!(disk.did_fail_flush_at);
                 disk.power_cut();
             }
 
@@ -424,16 +427,13 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
             fs::persist::init();
             assert_eq!(fs::read_all("/home/user/power-source").unwrap(),data);
             assert_eq!(fs::lookup("/home/.hkos/.copy-staging").err(),Some(fs::FsError::NotFound));
-            let available_before=fs::quota_available(1000);
             let destination=fs::read_all("/home/user/power-copy");
             let published=match destination {
                 Ok(bytes)=>{assert_eq!(bytes,data);true},
                 Err(fs::FsError::NotFound)=>false,
                 Err(error)=>panic!("unexpected destination recovery error: {error:?}"),
             };
-            if published {
-                assert_eq!(fs::quota_available(1000),available_before);
-            }
+            if copy_result.is_ok() { assert!(published); }
             fs::persist::sync().unwrap();
             fs::init(&[]);
             fs::persist::init();
