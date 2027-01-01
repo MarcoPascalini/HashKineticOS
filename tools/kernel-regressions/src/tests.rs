@@ -736,3 +736,69 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
     assert_eq!(fs::foreign::fat32_write(&file_path, b"blocked"), Some(Err(fs::FsError::ReadOnly)));
     fs::foreign::FOREIGN_FAT32_WRITE_OPT_IN.store(false, Ordering::SeqCst);
 }
+
+#[test]
+fn extended_hkfs2_inspection_generation_and_space_reach_explorer_drives() {
+    let _s = SERIAL.lock().unwrap();
+    reset();
+
+    const SECTORS: u64 = 32_768;
+    const PARTITION_START: u64 = 2048;
+    const PARTITION_END: u64 = SECTORS - 34;
+    const GENERATION: u64 = 42;
+    let blocks = (PARTITION_END - PARTITION_START + 1) / 8;
+    let pool = [0x31; 16];
+    let member = [0x72; 16];
+    let header = hkos_kernel::hkfs2::extended::Header {
+        pool,
+        member,
+        blocks,
+        generation: GENERATION,
+        root: 2,
+        ownership_root: 0,
+        features: hkos_kernel::hkfs2::extended::Features::default(),
+    };
+    let root = hkos_kernel::hkfs2::extended::ExtentPage {
+        pool: member,
+        generation: GENERATION,
+        ranges: vec![hkos_kernel::hkfs2::extended::Extent {
+            pool: member,
+            first: 3,
+            count: blocks - 3,
+        }],
+    }
+    .encode(blocks)
+    .unwrap();
+    let mut image = vec![0u8; SECTORS as usize * 512];
+    for (lba, bytes) in hkos_kernel::storage::build_gpt(SECTORS, [0x19; 16]) {
+        let start = lba as usize * 512;
+        image[start..start + bytes.len()].copy_from_slice(&bytes);
+    }
+    for (block, bytes) in [(0, header.encode().unwrap()), (1, header.encode().unwrap()), (2, root)] {
+        let start = PARTITION_START as usize * 512 + block * hkos_kernel::hkfs2::BS;
+        image[start..start + hkos_kernel::hkfs2::BS].copy_from_slice(&bytes);
+    }
+
+    drivers::block::DISKS.lock().clear();
+    fs::foreign::VOLUMES.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(
+        drivers::block::Disk::new(image, false, false),
+    ));
+    fs::foreign::refresh();
+
+    let drive = fs::foreign::drives()
+        .into_iter()
+        .find(|drive| drive.vol.disk == 0)
+        .unwrap();
+    assert!(drive.vol.path.is_none(), "extended HKFS2 inspection must not mount");
+    assert!(!drive.vol.writable, "extended HKFS2 stays read-only");
+    assert!(drive.vol.fs.contains(&format!("g{GENERATION}")));
+    assert!(drive.vol.fs.contains("verified"));
+    let letter = drive.letter.unwrap();
+    let (total, used, free) =
+        fs::foreign::volume_usage(&format!("/drives/{letter}")).unwrap();
+    assert_eq!(total, blocks * hkos_kernel::hkfs2::BS as u64);
+    assert_eq!(used + free, total);
+    assert_eq!(free, (blocks - 3) * hkos_kernel::hkfs2::BS as u64);
+    assert_eq!(drivers::block::DISKS.lock()[0].lock().write_count, 0);
+}
