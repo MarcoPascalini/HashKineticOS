@@ -392,6 +392,7 @@ impl OwnershipTreePlan {
         pool: [u8; 16],
         generation: u64,
         blocks: u64,
+        max_pages: usize,
         extents: &[OwnershipExtent],
         reserved: &[u64],
     ) -> Result<Self, Error> {
@@ -415,7 +416,7 @@ impl OwnershipTreePlan {
             node_level = node_level.checked_add(1).ok_or(Error::Bounds)?;
             if node_level > 64 { return Err(Error::Bounds); }
         }
-        if reserved.len() != page_count { return Err(Error::Bounds); }
+        if page_count > max_pages || reserved.len() != page_count { return Err(Error::Bounds); }
 
         let mut unique = alloc::collections::BTreeSet::new();
         for &block in reserved {
@@ -884,12 +885,13 @@ fn ownership_tree_builder_constructs_and_audits_internal_nodes() {
             kind: OwnerKind::FileData,
         });
     }
-    let plan = OwnershipTreePlan::build(pool, 1, 200, &extents, &[3, 4, 5]).unwrap();
+    let plan = OwnershipTreePlan::build(pool, 1, 200, 8, &extents, &[3, 4, 5]).unwrap();
     assert_eq!(plan.root, 5);
     assert_eq!(plan.pages.len(), 3);
-    assert_eq!(OwnershipTreePlan::build(pool, 1, 200, &extents, &[3, 4]).err(), Some(Error::Bounds));
-    assert_eq!(OwnershipTreePlan::build(pool, 1, 200, &extents, &[3, 4, 4]).err(), Some(Error::Bounds));
-    assert_eq!(OwnershipTreePlan::build(pool, 1, 200, &extents, &[3, 4, 6]).err(), Some(Error::Bounds));
+    assert_eq!(OwnershipTreePlan::build(pool, 1, 200, 8, &extents, &[3, 4]).err(), Some(Error::Bounds));
+    assert_eq!(OwnershipTreePlan::build(pool, 1, 200, 8, &extents, &[3, 4, 4]).err(), Some(Error::Bounds));
+    assert_eq!(OwnershipTreePlan::build(pool, 1, 200, 8, &extents, &[3, 4, 6]).err(), Some(Error::Bounds));
+    assert_eq!(OwnershipTreePlan::build(pool, 1, 200, 2, &extents, &[3, 4, 5]).err(), Some(Error::Bounds));
 
     let header = Header {
         pool,
