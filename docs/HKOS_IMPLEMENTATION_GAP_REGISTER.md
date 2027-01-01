@@ -1185,7 +1185,7 @@ Original criteria and recorded evidence are preserved per ID. Status is not a fr
 
 - **Implementation and acceptance:** Extend fs::copy_tree_as and persist/VFS interfaces; stream bounded chunks into destination-backed temporary inode, flush and verify before publication; preserve source on failure. Test files larger than RAM, full disk, quota, cancellation, disconnect, reboot and SHA-256 equality.
 
-- Audit status: individual implementation and current test evidence not yet fully verified.
+- Audit status (2027-01-01): Partial. Persistent single-file and directory copies now reserve quota, stream clean lazy HKFS2 sources blockwise into a root-protected temporary tree, verify staged data, and publish with a journaled rename; single-file overwrite is atomic, no-replace collisions are refused, and mount recovery removes abandoned stage trees. The 22-test kernel-regression suite covers overwrite/no-replace, a >5 MiB double-indirect tree copy, cancellation, remount, and injected data/publication flush failures. Physical >RAM, disk-full, disconnect/power-cut, and reference-OS SHA-256 interoperability acceptance remain open; a device error after a durable commit marker can still make the caller-visible outcome ambiguous.
 
 ### 049 — NEW-STOR-02 Extended HKFS2
 
@@ -1195,7 +1195,7 @@ Original criteria and recorded evidence are preserved per ID. Status is not a fr
 
 - **Implementation and acceptance:** Retain legacy HKFS2 and extended revision under one filesystem; finish mounted read/write, allocation, extent trees, alternate headers, recovery and reclamation. Test sparse 4/8/12/16 TB images and offsets above 128 GiB, corruption and power cuts. Do not auto-migrate.
 
-- Audit status: individual implementation and current test evidence not yet fully verified.
+- Audit status (2027-01-01): Partial. The 17 extended-module tests pass, including sparse multi-TB/high-offset cases and injected write/flush failures with read-only recovery. Extended revision-2 remains unmounted and experimental; mounted reads/writes, full ownership validation, production-device durability, and physical power-cut evidence are not implemented.
 
 ### 050 — FS-10 Disk management (1.0 P0)
 
@@ -3081,7 +3081,7 @@ Original criteria and recorded evidence are preserved per ID. Status is not a fr
 
 ### 201 — FS-02 FAT12/16 (2.0 P1)
 
-- **Resolved source and assessed gap:** The implementation is `kernel/src/pure/fat32w.rs`; `tools/hkinstall/tests/fat32w.rs` is an interoperability test, not the runtime engine. `kernel/src/fs/foreign.rs` enables the writable adapter only for FAT32; FAT12/16 live reads and legacy offline mutations do not meet writable VFS/UI acceptance. Implement LFN, cross-parent moves and safe recovery/formatting, wire VFS and UI after fault and reference-OS tests; see AUD-007.
+- **Resolved source and assessed gap:** The implementation is `kernel/src/pure/fat32w.rs`; `tools/hkinstall/tests/fat32w.rs` is an interoperability test, not the runtime engine. `kernel/src/fs/foreign.rs` contains a default-off, exclusive FAT12/16/32 mutation adapter. FAT12/16 now have LFN-aware file and directory mutations, but non-journaled writes, cross-parent moves, safe recovery/formatting, reference-OS acceptance, and Explorer/format UI remain incomplete; see AUD-007.
 
 - **Source audit findings:** AUD-007 above; treat these as additional acceptance blockers and implement the listed fixes.
 
@@ -3091,13 +3091,13 @@ Original criteria and recorded evidence are preserved per ID. Status is not a fr
 
 - Recorded source: fat32w.rs
 
-- **Implementation and acceptance:** Complete LFN, cross-parent moves, recovery, formatting, writable VFS/UI; run fault and interoperability tests.
+- **Implementation and acceptance:** Complete VFS/Explorer integration, cross-parent moves, recovery, formatting, writable UI; add fault and interoperability qualification. LFN-aware file and directory mutation coverage is now present for FAT12/16, but remains gated and unqualified.
 
 - Audit status: individual implementation and current test evidence not yet fully verified.
 
 ### 202 — FS-03 FAT32 (1.0 P1)
 
-- **Resolved source and assessed gap:** The implementation is `kernel/src/pure/fat32w.rs`, integrated through `kernel/src/fs/foreign.rs` and `kernel/src/fs/mod.rs`; `tools/hkinstall/tests/fat32w.rs` exercises image interoperability. Existing clean FAT32 VFS create/replace/delete is present, but does not establish LFN, crash recovery, flush/eject or Explorer acceptance. Apply AUD-005, AUD-006, AUD-007 and AUD-010 before claiming production qualification.
+- **Resolved source and assessed gap:** The implementation is `kernel/src/pure/fat32w.rs`, integrated through `kernel/src/fs/foreign.rs` and `kernel/src/fs/mod.rs`; `tools/hkinstall/tests/fat32w.rs` exercises image interoperability. FAT32 VFS file mutations and LFN folder creation are present behind the default-off write gate, but do not establish crash recovery, flush/eject or Explorer acceptance. LFN directory creation has image and adapter coverage. Apply AUD-005, AUD-006, AUD-007 and AUD-010 before claiming production qualification.
 
 - **Source audit findings:** AUD-005, AUD-006, AUD-007, AUD-010 above; treat these as additional acceptance blockers and implement the listed fixes.
 
@@ -3107,7 +3107,7 @@ Original criteria and recorded evidence are preserved per ID. Status is not a fr
 
 - Recorded source: fat32w.rs
 
-- **Implementation and acceptance:** Qualify writable VFS, LFN, crash recovery, flush/eject and Explorer mutations.
+- **Implementation and acceptance:** Qualify writable VFS, crash recovery, flush/eject and Explorer mutations; add broader long-name operation and reference-OS coverage.
 
 - Audit status: individual implementation and current test evidence not yet fully verified.
 

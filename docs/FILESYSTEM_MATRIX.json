@@ -10,47 +10,47 @@
       "format": "supported",
       "fsck": "supported",
       "status": "production",
-      "notes": "Native persistent OS filesystem with journaling, snapshots, and pools."
+      "notes": "Legacy HKFS2 is the production persistent OS filesystem with journaling, snapshots, and pools. Revision-2 extent-tree support remains experimental and is preserved without mounting; full allocation ownership and crash qualification are pending. Persistent single-file and directory copies stage in the root-protected HKFS2 copy area, stream clean lazy sources blockwise, verify staged data, and publish by journaled rename; single-file overwrite and no-replace semantics are covered, and abandoned stages are removed on mount. Physical power-cut, disk-full/disconnect, >RAM and reference-OS transfer qualification remain incomplete."
     },
     {
       "family": "FAT12",
       "module": "kernel/src/pure/fat32w.rs",
       "read": "supported",
       "write": "experimental_exclusive",
-      "format": "supported",
+      "format": "experimental_blank_only",
       "fsck": "read_only_check",
       "status": "supported_rw_gated",
-      "notes": "Read-only by default; exclusive offline/legacy write via open_legacy_write, packed 12-bit helpers, fsck_fat."
+      "notes": "Read-only by default; opt-in exclusive legacy mutations support validated VFAT long-name file and directory operations. Writes are non-journaled and not crash-qualified; format_fat requires a complete zero scan. No format UI, reference-tool or power-loss qualification."
     },
     {
       "family": "FAT16",
       "module": "kernel/src/pure/fat32w.rs",
       "read": "supported",
       "write": "experimental_exclusive",
-      "format": "supported",
+      "format": "experimental_blank_only",
       "fsck": "read_only_check",
       "status": "supported_rw_gated",
-      "notes": "Read-only by default; exclusive offline/legacy write via open_legacy_write, 16-bit helpers, fsck_fat."
+      "notes": "Read-only by default; opt-in exclusive legacy mutations support validated VFAT long-name file and directory operations. Writes are non-journaled and not crash-qualified; format_fat requires a complete zero scan. No format UI, reference-tool or power-loss qualification."
     },
     {
       "family": "FAT32",
       "module": "kernel/src/pure/fat32w.rs",
       "read": "supported",
       "write": "supported",
-      "format": "supported",
+      "format": "experimental_blank_only",
       "fsck": "read_only_check",
       "status": "production_esp_and_rw",
-      "notes": "Shared-ESP add_dir, exclusive R/W, VFAT LFN encode/decode, 4 GiB-1 size guard, fsck_fat."
+      "notes": "format_fat requires a complete zero scan; shared-ESP add_dir, exclusive R/W, VFAT LFN file mutations, and LFN directory creation through add_dir, 4 GiB-1 size guard, fsck_fat. Writes and formatting lack crash, reference-tool and power-loss qualification, and there is no format UI."
     },
     {
       "family": "exFAT",
       "module": "kernel/src/pure/exfat.rs",
       "read": "supported",
       "write": "supported_clean_only",
-      "format": "supported",
+      "format": "experimental_blank_only",
       "fsck": "boot_checksum_only",
       "status": "native_pure_module",
-      "notes": "Pure no_std boot checksum verifier, dirty-volume write refusal, allocation bitmap, UTF-16LE entry sets, format_exfat, R/W."
+      "notes": "Pure no_std verifier/RW module; format_exfat requires a complete zero scan and is not reference-tool qualified. Dirty-volume write refusal, allocation bitmap and UTF-16LE entry sets."
     },
     {
       "family": "NTFS",
@@ -84,13 +84,13 @@
     },
     {
       "family": "ext4",
-      "module": "kernel/src/pure/linuxfs.rs",
+      "module": "kernel/src/pure/linuxfs.rs + kernel/src/pure/ext4w.rs",
       "read": "supported",
       "write": "gated_disposable_test_only",
-      "format": "not_implemented",
+      "format": "experimental_blank_only",
       "fsck": "not_implemented",
       "status": "read_plus_gated_experimental",
-      "notes": "Native no_std ext4 read; kernel writes gated by disposable-UUID test feature with reserved redo trailer."
+      "notes": "Minimal single-group format_ext4 API requires a complete zero scan; not e2fsck/Windows qualified. Native no_std ext4 read; kernel writes gated by disposable-UUID test feature with reserved redo trailer."
     },
     {
       "family": "Btrfs",

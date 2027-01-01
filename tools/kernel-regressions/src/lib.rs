@@ -85,12 +85,46 @@ pub mod drivers {pub mod block {
     pub static DISKS:SpinLock<Vec<SpinLock<Disk>>>=SpinLock::new(Vec::new());
     // These offline regression fixtures never simulate hot-unplug; all registered handles are live.
     pub fn is_removed(_:usize)->bool{false}
-    pub struct Disk {pub bytes:Vec<u8>,pub fail_flush:bool,pub fail_read:bool}
+    pub struct Disk {
+        pub bytes: Vec<u8>,
+        pub fail_flush: bool,
+        pub fail_read: bool,
+        durable: Option<Vec<u8>>,
+        pub flush_count: usize,
+        pub fail_flush_at: Option<usize>,
+        pub fail_flush_after_durable: bool,
+    }
     impl Disk {
+        pub fn new(bytes: Vec<u8>, fail_flush: bool, fail_read: bool) -> Self {
+            Self {
+                bytes,
+                fail_flush,
+                fail_read,
+                durable: None,
+                flush_count: 0,
+                fail_flush_at: None,
+                fail_flush_after_durable: false,
+            }
+        }
+        pub fn enable_durability(&mut self) { self.durable = Some(self.bytes.clone()); }
+        pub fn power_cut(&mut self) {
+            if let Some(durable) = &self.durable { self.bytes.clone_from(durable); }
+        }
         pub fn sectors(&self)->u64{self.bytes.len() as u64/512}
         pub fn read(&mut self,lba:u64,b:&mut[u8])->bool {if self.fail_read{return false;}let s=lba as usize*512;let Some(src)=self.bytes.get(s..s+b.len())else{return false;};b.copy_from_slice(src);true}
         pub fn write(&mut self,lba:u64,b:&[u8])->bool{let s=lba as usize*512;let Some(dst)=self.bytes.get_mut(s..s+b.len())else{return false;};dst.copy_from_slice(b);true}
-        pub fn flush(&mut self)->bool{!self.fail_flush}
+        pub fn flush(&mut self)->bool{
+            self.flush_count = self.flush_count.saturating_add(1);
+            if self.fail_flush_at == Some(self.flush_count) {
+                if self.fail_flush_after_durable {
+                    if let Some(durable) = &mut self.durable { durable.clone_from(&self.bytes); }
+                }
+                return false;
+            }
+            if self.fail_flush { return false; }
+            if let Some(durable) = &mut self.durable { durable.clone_from(&self.bytes); }
+            true
+        }
         pub fn model(&self)->alloc::string::String{"mock".into()} pub fn serial(&self)->alloc::string::String{"MOCK1".into()}
     }
 }}

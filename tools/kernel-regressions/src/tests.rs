@@ -17,7 +17,7 @@ fn reset(){for u in [1000,1001,1002]{fs::charge(u,usize::MAX,0).unwrap();}fs::in
 #[test] fn zero_modes_and_link_metadata_survive_a_real_hkfs2_remount(){
     let _s=SERIAL.lock().unwrap();reset();
     drivers::block::DISKS.lock().clear();
-    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:vec![0;16*1024*1024],fail_flush:false,fail_read:false}));
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk::new(vec![0;16*1024*1024],false,false)));
     fs::persist::init(); assert!(fs::persist::mounted());
     let f=fs::open_as_mode("/home/user/reboot-private",fs::O_CREATE|fs::O_WRITE,1000,1000,0).unwrap();
     f.write(b"secret").unwrap();
@@ -146,7 +146,7 @@ fn reset(){for u in [1000,1001,1002]{fs::charge(u,usize::MAX,0).unwrap();}fs::in
     let _s=SERIAL.lock().unwrap();reset();
     // Use a real formatted HKFS2 on mock disk through the actual persistence adapter.
     drivers::block::DISKS.lock().clear();
-    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:vec![0;16*1024*1024],fail_flush:false,fail_read:false}));
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk::new(vec![0;16*1024*1024],false,false)));
     fs::persist::init();assert!(fs::persist::mounted());
     fs::open("/home/user/sync-test",3).unwrap().write(b"save me").unwrap();
     drivers::block::DISKS.lock()[0].lock().fail_flush=true;
@@ -299,7 +299,7 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
 #[test] fn sync_kind_replacement_and_retained_commit_retry_publish_backings(){
     let _s=SERIAL.lock().unwrap();reset();
     drivers::block::DISKS.lock().clear();
-    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:vec![0;16*1024*1024],fail_flush:false,fail_read:false}));
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk::new(vec![0;16*1024*1024],false,false)));
     fs::persist::init();assert!(fs::persist::mounted());
     fs::open("/home/user/morph",3).unwrap().write(b"file-v1").unwrap();
     assert!(fs::persist::sync().unwrap()>0);
@@ -319,7 +319,7 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
 #[test] fn streamed_copy_reserves_quota_before_hkfs2_commit(){
     let _s=SERIAL.lock().unwrap();reset();
     drivers::block::DISKS.lock().clear();
-    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:vec![0;16*1024*1024],fail_flush:false,fail_read:false}));
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk::new(vec![0;16*1024*1024],false,false)));
     fs::persist::init();assert!(fs::persist::mounted());
     let size=256*1024;
     let source=fs::open_as_mode("/home/user/copy-source",fs::O_CREATE|fs::O_WRITE,1000,1000,0o600).unwrap();
@@ -368,10 +368,88 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
     fs::init(&[]);fs::persist::init();
     assert!(fs::lookup("/home/user/copy-failed").is_err());
 }
+#[test] fn persistent_file_copy_recovers_across_every_durable_flush_boundary(){
+    let _s=SERIAL.lock().unwrap();
+    let data:Vec<u8>=(0..96*1024+19).map(|i|((i*17)%251)as u8).collect();
+
+    reset();
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk::new(vec![0;16*1024*1024],false,false)));
+    fs::persist::init();
+    fs::open_as_mode("/home/user/power-source",fs::O_CREATE|fs::O_WRITE,1000,1000,0o600).unwrap().write(&data).unwrap();
+    fs::persist::sync().unwrap();
+    let baseline=drivers::block::DISKS.lock()[0].lock().bytes.clone();
+
+    let flushes_for_copy={
+        reset();
+        drivers::block::DISKS.lock().clear();
+        let mut disk=drivers::block::Disk::new(baseline.clone(),false,false);
+        disk.enable_durability();
+        drivers::block::DISKS.lock().push(sync::SpinLock::new(disk));
+        fs::persist::init();
+        let before=drivers::block::DISKS.lock()[0].lock().flush_count;
+        fs::copy_controlled_as("/home/user/power-source","/home/user/power-copy",1000,1000,true,|_,_|true).unwrap();
+        let after=drivers::block::DISKS.lock()[0].lock().flush_count;
+        assert_eq!(fs::read_all("/home/user/power-copy").unwrap(),data);
+        after-before
+    };
+    assert!(flushes_for_copy>0);
+
+    for fail_at in 1..=flushes_for_copy {
+        for fail_after_durable in [false,true] {
+            reset();
+            drivers::block::DISKS.lock().clear();
+            let mut disk=drivers::block::Disk::new(baseline.clone(),false,false);
+            disk.enable_durability();
+            drivers::block::DISKS.lock().push(sync::SpinLock::new(disk));
+            fs::persist::init();
+            {
+                let mut disk=drivers::block::DISKS.lock()[0].lock();
+                disk.flush_count=0;
+                disk.fail_flush_at=Some(fail_at);
+                disk.fail_flush_after_durable=fail_after_durable;
+            }
+
+            let copy_result=fs::copy_controlled_as(
+                "/home/user/power-source","/home/user/power-copy",1000,1000,true,|_,_|true
+            );
+            assert_eq!(copy_result,Err(fs::FsError::Io),"flush {fail_at}, durable={fail_after_durable}");
+            {
+                let mut disk=drivers::block::DISKS.lock()[0].lock();
+                assert!(disk.flush_count>=fail_at);
+                disk.power_cut();
+            }
+
+            fs::init(&[]);
+            fs::persist::init();
+            assert_eq!(fs::read_all("/home/user/power-source").unwrap(),data);
+            assert_eq!(fs::lookup("/home/.hkos/.copy-staging").err(),Some(fs::FsError::NotFound));
+            let available_before=fs::quota_available(1000);
+            let destination=fs::read_all("/home/user/power-copy");
+            let published=match destination {
+                Ok(bytes)=>{assert_eq!(bytes,data);true},
+                Err(fs::FsError::NotFound)=>false,
+                Err(error)=>panic!("unexpected destination recovery error: {error:?}"),
+            };
+            if published {
+                assert_eq!(fs::quota_available(1000),available_before);
+            }
+            fs::persist::sync().unwrap();
+            fs::init(&[]);
+            fs::persist::init();
+            assert_eq!(fs::read_all("/home/user/power-source").unwrap(),data);
+            match fs::read_all("/home/user/power-copy") {
+                Ok(bytes)=>{assert!(published);assert_eq!(bytes,data);},
+                Err(fs::FsError::NotFound)=>assert!(!published),
+                Err(error)=>panic!("unexpected destination after cleanup: {error:?}"),
+            }
+        }
+    }
+}
 #[test] fn persistent_directory_copy_streams_lazy_files_and_cleans_cancelled_stage(){
     let _s=SERIAL.lock().unwrap();reset();
     drivers::block::DISKS.lock().clear();
-    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:vec![0;32*1024*1024],fail_flush:false,fail_read:false}));
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk::new(vec![0;32*1024*1024],false,false)));
     fs::persist::init();assert!(fs::persist::mounted());
     fs::mkdir_as("/home/user/tree-source",1000,1000).unwrap();
     fs::mkdir_as("/home/user/tree-source/nested",1000,1000).unwrap();
@@ -462,7 +540,7 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
     drivers::block::DISKS.lock().clear();
     fs::foreign::VOLUMES.lock().clear();
     fs::foreign::FOREIGN_FAT32_WRITE_OPT_IN.store(false, Ordering::SeqCst);
-    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:img,fail_flush:false,fail_read:false}));
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk::new(img,false,false)));
     fs::foreign::refresh();
     let v = fs::foreign::VOLUMES.lock().iter().find(|v| v.disk == 0).cloned().unwrap();
     assert_eq!(v.fs, "FAT32");
@@ -479,6 +557,18 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
     assert!(v_rw.writable);
     let file_path = format!("{}/HELLO.TXT", base);
     fs::foreign::fat32_create(&file_path, &[0x42; 1024]).unwrap().unwrap();
+    assert_eq!(
+        fs::rename_file_as(&file_path, &format!("{}/sub/HELLO.TXT", base), 0, 0, false),
+        Err(fs::FsError::ReadOnly),
+        "unsupported cross-parent foreign renames must not become RAM-only moves"
+    );
+    let folder_path = format!("{}/Explorer New Folder", base);
+    fs::foreign::fat32_mkdir(&folder_path).unwrap().unwrap();
+    assert!(fs::foreign::directory_entries(&base)
+        .unwrap()
+        .unwrap()
+        .iter()
+        .any(|(name, is_dir, _)| name == "Explorer New Folder" && *is_dir));
     let (_, used_after, free_after) = fs::foreign::volume_usage(&base).unwrap();
     assert!(used_after > used && free_after < free);
     drivers::block::DISKS.lock()[0].lock().fail_flush = true;

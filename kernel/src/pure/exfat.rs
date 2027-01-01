@@ -68,23 +68,34 @@ pub fn entry_set_checksum(entries: &[[u8; 32]]) -> u16 {
 
 /// Format a blank 512-byte-sector partition as a clean exFAT volume.
 pub fn format_exfat(p: &mut dyn ExfatPart, sectors: u64, spc_shift: u8) -> Result<ExfatVol, ExfatError> {
-    if sectors < 64 || sectors > p.sectors() || spc_shift > 12 { return Err(ExfatError::Corrupt); }
+    if sectors < 64 || sectors > p.sectors() || sectors > u32::MAX as u64 || spc_shift > 12 { return Err(ExfatError::Corrupt); }
     let spc = 1u64.checked_shl(spc_shift as u32).ok_or(ExfatError::Corrupt)?;
     let fat_offset = 24u64;
     let approx_clusters = sectors.saturating_sub(fat_offset) / spc;
     let fat_len = ((approx_clusters.checked_add(2).ok_or(ExfatError::Corrupt)?).checked_mul(4).ok_or(ExfatError::Corrupt)?).div_ceil(512).max(1);
     let heap_offset = fat_offset.checked_add(fat_len).ok_or(ExfatError::Corrupt)?;
     if heap_offset >= sectors { return Err(ExfatError::NoSpace); }
-    let cluster_count = ((sectors - heap_offset) / spc) as u32;
+    let cluster_count = u32::try_from((sectors - heap_offset) / spc).map_err(|_| ExfatError::Corrupt)?;
     if cluster_count < 4 { return Err(ExfatError::NoSpace); }
+    let fat_len_field = u32::try_from(fat_len).map_err(|_| ExfatError::Corrupt)?;
+    let heap_offset_field = u32::try_from(heap_offset).map_err(|_| ExfatError::Corrupt)?;
+    let bitmap_bytes = (cluster_count as u64).div_ceil(8);
+    if bitmap_bytes > spc.checked_mul(512).ok_or(ExfatError::Corrupt)? { return Err(ExfatError::NoSpace); }
+
+    let mut scan = 0u64;
+    while scan < sectors {
+        let count = (sectors - scan).min(8) as usize;
+        if rd(p, scan, count)?.iter().any(|&byte| byte != 0) { return Err(ExfatError::Corrupt); }
+        scan += count as u64;
+    }
 
     let mut boot = vec![0u8; 11 * 512];
     boot[0..3].copy_from_slice(&[0xEB, 0x76, 0x90]);
     boot[3..11].copy_from_slice(b"EXFAT   ");
     boot[72..80].copy_from_slice(&sectors.to_le_bytes());
     boot[80..84].copy_from_slice(&(fat_offset as u32).to_le_bytes());
-    boot[84..88].copy_from_slice(&(fat_len as u32).to_le_bytes());
-    boot[88..92].copy_from_slice(&(heap_offset as u32).to_le_bytes());
+    boot[84..88].copy_from_slice(&fat_len_field.to_le_bytes());
+    boot[88..92].copy_from_slice(&heap_offset_field.to_le_bytes());
     boot[92..96].copy_from_slice(&cluster_count.to_le_bytes());
     boot[96..100].copy_from_slice(&3u32.to_le_bytes()); // root cluster = 3 (bitmap = 2)
     boot[104..106].copy_from_slice(&0x0100u16.to_le_bytes());
@@ -99,7 +110,7 @@ pub fn format_exfat(p: &mut dyn ExfatPart, sectors: u64, spc_shift: u8) -> Resul
     wr(p, 0, &boot)?; wr(p, 11, &csec)?;
     wr(p, 12, &boot)?; wr(p, 23, &csec)?;
 
-    let mut fat = vec![0u8; (fat_len as usize) * 512];
+    let mut fat = vec![0u8; 512];
     fat[0..4].copy_from_slice(&0xFFFF_FFF8u32.to_le_bytes());
     fat[4..8].copy_from_slice(&EOC.to_le_bytes());
     fat[8..12].copy_from_slice(&EOC.to_le_bytes()); // cluster 2: bitmap
@@ -114,8 +125,7 @@ pub fn format_exfat(p: &mut dyn ExfatPart, sectors: u64, spc_shift: u8) -> Resul
     let mut root = vec![0u8; cbytes];
     root[0] = 0x81; // Allocation Bitmap directory entry
     root[20..24].copy_from_slice(&2u32.to_le_bytes());
-    let bm_bytes = (cluster_count as u64).div_ceil(8);
-    root[24..32].copy_from_slice(&bm_bytes.to_le_bytes());
+    root[24..32].copy_from_slice(&bitmap_bytes.to_le_bytes());
     wr(p, heap_offset.checked_add(spc).ok_or(ExfatError::Corrupt)?, &root)?;
 
     ExfatVol::open(p)
@@ -463,6 +473,30 @@ mod tests {
         assert!(dirty.is_dirty());
         assert_eq!(dirty.create_file(&mut p, "", "X.TXT", b"no"), Err(ExfatError::Dirty));
         assert_eq!(dirty.mkdir(&mut p, "", "NOPE"), Err(ExfatError::Dirty));
+    }
+
+    #[test]
+    fn formatter_refuses_nonblank_and_unreadable_targets_without_writing() {
+        let mut nonblank = MemPart(vec![0u8; 128 * 512]);
+        nonblank.0[127 * 512 + 19] = 1;
+        let before = nonblank.0.clone();
+        assert!(matches!(format_exfat(&mut nonblank, 128, 1), Err(ExfatError::Corrupt)));
+        assert_eq!(nonblank.0, before);
+
+        struct ReadFailPart(MemPart);
+        impl ExfatPart for ReadFailPart {
+            fn sectors(&self) -> u64 { self.0.sectors() }
+            fn read(&mut self, lba: u64, buf: &mut [u8]) -> bool {
+                if lba == 8 { return false; }
+                self.0.read(lba, buf)
+            }
+            fn write(&mut self, lba: u64, buf: &[u8]) -> bool { self.0.write(lba, buf) }
+            fn flush(&mut self) -> bool { self.0.flush() }
+        }
+        let mut unreadable = ReadFailPart(MemPart(vec![0u8; 128 * 512]));
+        let before = unreadable.0.0.clone();
+        assert!(matches!(format_exfat(&mut unreadable, 128, 1), Err(ExfatError::Io)));
+        assert_eq!(unreadable.0.0, before);
     }
 
     #[test]

@@ -586,12 +586,17 @@ pub fn rename_file_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: bool)
     writable_parent(dst, uid, gid)?;
     let canonical_src = alloc::format!("/{}", components(src)?.join("/"));
     let canonical_dst = alloc::format!("/{}", components(dst)?.join("/"));
-    if canonical_src.starts_with("/mnt/") {
+    let src_is_foreign = foreign::mounted_disk_path(&canonical_src);
+    let dst_is_foreign = foreign::mounted_disk_path(&canonical_dst);
+    if src_is_foreign || dst_is_foreign {
         let src_parent = canonical_src.rsplit_once('/').map(|(p,_)| p).unwrap_or("");
         let dst_parent = canonical_dst.rsplit_once('/').map(|(p,_)| p).unwrap_or("");
-        if src_parent == dst_parent {
-            if let Some(res) = foreign::fat32_rename(&canonical_src, canonical_dst.rsplit('/').next().unwrap_or("")) { res?; }
+        if !src_is_foreign || !dst_is_foreign || src_parent != dst_parent {
+            return Err(FsError::Invalid);
         }
+        let new_name = canonical_dst.rsplit('/').next().unwrap_or("");
+        foreign::fat32_rename(&canonical_src, new_name)
+            .ok_or(FsError::ReadOnly)??;
     }
     let (sp, sn) = parent_of(src)?;
     let (dp, dn) = parent_of(dst)?;

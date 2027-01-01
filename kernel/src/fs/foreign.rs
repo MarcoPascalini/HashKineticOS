@@ -279,12 +279,12 @@ fn run_fat32_mut(path: &str, op: impl FnOnce(&mut WritableFatPart, &hkos_kernel:
     }
     Some(res)
 }
-/// Create a new short-name file on a validated clean FAT32 volume. Returns None for non-FAT32 paths.
+/// Create a file on a validated clean foreign FAT volume. Returns None for non-FAT paths.
 pub fn fat32_create(path: &str, data: &[u8]) -> Option<Result<(), crate::fs::FsError>> {
     let _guard = REFRESH.lock();
     run_fat32_mut(path, |part, vol, parent, name| hkos_kernel::fat32w::create_file(part, vol, parent, name, data))
 }
-/// Replace an existing short-name file on a validated clean FAT32 volume. Returns None for non-FAT32 paths.
+/// Replace an existing file on a validated clean foreign FAT volume. Returns None for non-FAT paths.
 pub fn fat32_write(path: &str, data: &[u8]) -> Option<Result<(), crate::fs::FsError>> {
     let _guard = REFRESH.lock();
     let result = run_fat32_mut(path, |part, vol, parent, name| hkos_kernel::fat32w::replace_file(part, vol, parent, name, data));
@@ -309,7 +309,7 @@ pub fn fat32_delete(path: &str) -> Option<Result<(), crate::fs::FsError>> {
         }
     })
 }
-/// Create a short-name directory on FAT12/16/32 volumes.
+/// Create a directory on a validated clean FAT12/16/32 volume.
 pub fn fat32_mkdir(path: &str) -> Option<Result<(), crate::fs::FsError>> {
     let _guard = REFRESH.lock();
     run_fat32_mut(path, |part, vol, parent, name| {

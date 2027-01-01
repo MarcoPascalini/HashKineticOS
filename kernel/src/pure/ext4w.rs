@@ -16,6 +16,7 @@ pub const ROOT_INO: u32 = 2;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtErr {
     Io,
+    NotBlank,
     BadMagic,
     UnsupportedIncompat(u32),
     NoSpace,
@@ -143,7 +144,15 @@ impl Inode {
 pub fn format_ext4<D: BlockDev>(dev: &mut D) -> Result<Superblock, ExtErr> {
     let bs = dev.block_size();
     let total = dev.block_count();
-    if bs < 2048 || !bs.is_power_of_two() || total < 16 { return Err(ExtErr::NoSpace); }
+    if !(2048..=65536).contains(&bs) || !bs.is_power_of_two() || total < 16
+        || total > u32::MAX as u64 || total > (bs as u64).checked_mul(8).ok_or(ExtErr::NoSpace)? {
+        return Err(ExtErr::NoSpace);
+    }
+    let mut scan = vec![0u8; bs];
+    for block in 0..total {
+        dev.read_block(block, &mut scan)?;
+        if scan.iter().any(|&byte| byte != 0) { return Err(ExtErr::NotBlank); }
+    }
     let inode_size: u16 = 128;
     let inodes_count: u32 = ((4 * bs) / inode_size as usize) as u32;
     let used_blocks: u64 = 9;
@@ -547,6 +556,53 @@ mod tests {
         }
         fn block_size(&self) -> usize { self.bs }
         fn block_count(&self) -> u64 { (self.data.len() / self.bs) as u64 }
+    }
+
+    #[test]
+    fn formatter_refuses_nonblank_and_unreadable_targets_without_writing() {
+        let mut nonblank = MemDev::new(4096, 32);
+        nonblank.data[31 * 4096 + 5] = 1;
+        let before = nonblank.data.clone();
+        assert!(matches!(format_ext4(&mut nonblank), Err(ExtErr::NotBlank)));
+        assert_eq!(nonblank.data, before);
+
+        struct ReadFailDev { inner: MemDev, fail_block: u64 }
+        impl BlockDev for ReadFailDev {
+            fn read_block(&self, lba: u64, out: &mut [u8]) -> Result<(), ExtErr> {
+                if lba == self.fail_block { return Err(ExtErr::Io); }
+                self.inner.read_block(lba, out)
+            }
+            fn write_block(&mut self, lba: u64, data: &[u8]) -> Result<(), ExtErr> {
+                self.inner.write_block(lba, data)
+            }
+            fn block_size(&self) -> usize { self.inner.block_size() }
+            fn block_count(&self) -> u64 { self.inner.block_count() }
+        }
+        let mut unreadable = ReadFailDev { inner: MemDev::new(4096, 32), fail_block: 8 };
+        let before = unreadable.inner.data.clone();
+        assert!(matches!(format_ext4(&mut unreadable), Err(ExtErr::Io)));
+        assert_eq!(unreadable.inner.data, before);
+    }
+
+    #[test]
+    fn formatter_rejects_geometry_outside_its_single_group_layout() {
+        struct OversizedDev { reads: core::cell::Cell<usize>, writes: core::cell::Cell<usize> }
+        impl BlockDev for OversizedDev {
+            fn read_block(&self, _: u64, _: &mut [u8]) -> Result<(), ExtErr> {
+                self.reads.set(self.reads.get() + 1);
+                Ok(())
+            }
+            fn write_block(&mut self, _: u64, _: &[u8]) -> Result<(), ExtErr> {
+                self.writes.set(self.writes.get() + 1);
+                Ok(())
+            }
+            fn block_size(&self) -> usize { 2048 }
+            fn block_count(&self) -> u64 { 16_385 }
+        }
+        let mut dev = OversizedDev { reads: core::cell::Cell::new(0), writes: core::cell::Cell::new(0) };
+        assert!(matches!(format_ext4(&mut dev), Err(ExtErr::NoSpace)));
+        assert_eq!(dev.reads.get(), 0);
+        assert_eq!(dev.writes.get(), 0);
     }
 
     #[test]

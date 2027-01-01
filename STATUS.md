@@ -1,6 +1,29 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
+## FAT VFAT long-name mutation follow-up — 2027-01-01
+
+- FAT12/16 now decode validated VFAT long names for lookup/listing and support long-name file create, replace, append, truncate, rename, and delete. Legacy directory create, rename (including non-empty directories), and empty-directory delete now also handle long names. FAT32 `add_dir` and its foreign-volume mkdir adapter now publish directory LFNs before the short entry. LFN directory deletion validates `.`/`..`, rejects non-empty directories, tombstones entries before releasing clusters, and retains short-alias fallback for malformed LFN sequences.
+- FAT VFS renames touching foreign mounts now refuse unsupported cross-parent/cross-volume moves instead of reporting a RAM-only move. FAT mutations remain experimental, default-off, exclusive, and non-journaled; an I/O error quarantines the volume.
+- Evidence: FAT writer regression selection **21 passed**; foreign FAT VFS default-read-only/quarantine regression **1 passed**. The latter was run offline without `--locked` because the checked-in regression lockfile is stale; generated lockfile changes were removed afterward.
+- Long-name Explorer folder creation now has adapter and image-level coverage, but Explorer interaction itself was not run. FAT crash recovery, reference-tool interoperability, power-loss/physical testing, and format UI remain unqualified or unimplemented; this change does not qualify production writes.
+
+## HKFS2 transfer and revision-2 qualification — 2027-01-01
+
+- Persistent single-file and directory VFS copies now reserve owner quota and stage under the root-protected HKFS2 copy area. Clean lazy HKFS2 sources copy blockwise without loading the source into the VFS heap; staged blocks are read back before publication. Journaled HKFS2 rename publishes the completed file/tree; single-file publication can atomically replace an existing file, while no-replace copies still refuse collisions. Abandoned staging trees are cleaned during mount recovery. Cancellation or source changes discard the unpublished stage.
+- Extended revision-2 COW publication now has a write/flush failure-boundary regression using separate volatile and durable mock-device state. Recovery is checked after every injected boundary and is required to remain read-only.
+- Evidence: full kernel library tests **986 passed, 0 failed, 2 ignored**; kernel-regression tests **22 passed, 0 failed**; freestanding kernel `cargo check` passed. The storage-backed tests cover single-file overwrite/no-replace and a >5 MiB double-indirect directory copy while the source remains lazy; they check quota/mode/data across remount and inject cancellation plus data-commit and publication-commit failures. The regression harness required regenerating its stale lockfile for the test run; that generated lockfile change was not retained.
+- Commit errors retain intent for unchanged retry. The mock-device regressions verify unpublished stages are removed on sync/remount, but do not simulate physical power loss or establish outcomes when a device reports failure after durably recording the commit marker.
+- Extended revision-2 remains unmounted and experimental: ownership validation and production-device integration remain absent. Physical >RAM, disk-full, disconnect/power-cut, and reference-OS interoperability acceptance remain open; the COW fault test is not physical power-cut evidence.
+
+## Blank-only formatter safety — 2027-01-01
+
+- FAT12/16/32, exFAT, and ext4 formatter entry points now scan the entire bounded target and abort before the first write if any read fails or any byte is nonzero. Tests verify dirty and unreadable targets remain byte-for-byte unchanged.
+- FAT formatting now validates cluster-count geometry before writes, selects FAT type from actual cluster geometry when not forced, writes standard FAT32 FSInfo/backup boot metadata, and avoids allocating/writing zero-filled FAT tails already proven blank.
+- exFAT formatting now checks all on-disk field widths and refuses a bitmap that cannot fit in its currently supported single cluster. The ext4 formatter is bounded to its single-group layout and checks block/volume geometry before scanning.
+- Targeted scan-safety tests: **3 passed, 0 failed**; formatter/round-trip and geometry tests: **8 passed, 0 failed**. The disk-format script's nine filesystem/image groups: **175 passed, 0 failed, 2 ignored**. Its final kernel-regressions selector could not run because `tools/kernel-regressions/Cargo.lock` needs an update while the script passes `--locked`; the aggregate script therefore did not complete successfully. Freestanding kernel check passed.
+- No format UI, reference-tool interoperability, power-cut qualification, or physical-drive test was performed. NTFS, ext2, and ext3 formatting remain unimplemented; ext4 remains experimental and unqualified.
+
 ## Compatibility audit — 2026-12-29
 
 - Win64 registry open/create now release allocated key handles when required output writes fail; `RegCreateKeyEx` also accepts its optional disposition pointer as null.
