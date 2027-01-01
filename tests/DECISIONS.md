@@ -81,8 +81,10 @@ pool UUID/capacity; both copies must agree for reads, and every write/flush atte
 and succeeds only if both succeed. Header copies retain per-member identities but must agree on
 generation, root, geometry and feature policy. Recovery may ignore a divergent header slot only
 when another common valid slot remains; unknown feature policy and foreign identities fail closed.
-This transport is experimental: production discovery, ownership/data trees, mount/read-only
-degraded policy, creation/formatting, and storage UI integration are not enabled by this decision.
+This transport is experimental: a feature-gated ownership-tree codec and generation audit exist,
+but ownership-tree updates and filesystem data trees are not implemented. Production discovery,
+mount/read-only degraded policy, creation/formatting, and storage UI integration are not enabled
+by this decision.
 
 ## Boot-progress display
 A kernel display task observes actual per-stage state transitions and sleeps between
