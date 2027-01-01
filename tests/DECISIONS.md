@@ -82,9 +82,10 @@ and succeeds only if both succeed. Header copies retain per-member identities bu
 generation, root, geometry and feature policy. Recovery may ignore a divergent header slot only
 when another common valid slot remains; unknown feature policy and foreign identities fail closed.
 This transport is experimental: a feature-gated ownership-tree codec and generation audit exist,
-but ownership-tree updates and filesystem data trees are not implemented. Production discovery,
-mount/read-only degraded policy, creation/formatting, and storage UI integration are not enabled
-by this decision.
+and a bounded metadata-only COW rebuild can replace both index roots atomically without changing
+file data or ownership assignments. General ownership/data mutation remains unsupported.
+Production discovery, mount/read-only degraded policy, creation/formatting, and storage UI
+integration are not enabled by this decision.
 
 ## Boot-progress display
 A kernel display task observes actual per-stage state transitions and sleeps between

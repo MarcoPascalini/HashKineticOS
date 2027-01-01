@@ -6,8 +6,7 @@ use super::{Block, BS};
 pub struct Features { pub compatible: u64, pub read_only: u64, pub incompatible: u64 }
 /// Mirror metadata uses the pool UUID as its extent-tree namespace on both members.
 pub const FEATURE_POOL_TREE_ID: u64 = 1;
-/// Ownership audit root is present; mutation stays disabled until both trees
-/// can be published atomically.
+/// Ownership audit root is present; general mutations require paired tree updates.
 pub const FEATURE_OWNERSHIP_TREE: u64 = 2;
 const KNOWN_INCOMPATIBLE_FEATURES: u64 = FEATURE_POOL_TREE_ID | FEATURE_OWNERSHIP_TREE;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -775,6 +774,201 @@ pub fn audit_ownership_tree(
     Ok(audit)
 }
 
+fn collect_allocation_tree(
+    h: &Header,
+    max_pages: usize,
+    max_extents: usize,
+    mut read: impl FnMut(u64) -> Result<Block, Error>,
+) -> Result<(alloc::collections::BTreeSet<u64>, alloc::vec::Vec<Extent>), Error> {
+    let mut pages = alloc::collections::BTreeSet::new();
+    let mut extents = alloc::vec::Vec::new();
+    let mut pending = alloc::vec![h.root];
+    while let Some(block) = pending.pop() {
+        if pages.len() >= max_pages || !pages.insert(block) { return Err(Error::Bounds); }
+        let raw = read(block)?;
+        if &raw[..8] == EXTENT_MAGIC {
+            let page = ExtentPage::decode(&raw, h.tree_id(), h.generation, h.blocks)?;
+            if extents.len().checked_add(page.ranges.len()).is_none_or(|count| count > max_extents) {
+                return Err(Error::Bounds);
+            }
+            extents.extend(page.ranges);
+        } else {
+            let node = IndexNode::decode(&raw, h.tree_id(), h.generation, block, h.blocks)?;
+            if node.children.len() > max_pages.saturating_sub(pages.len()).saturating_sub(pending.len()) {
+                return Err(Error::Bounds);
+            }
+            pending.extend(node.children.into_iter().map(|child| child.block));
+        }
+    }
+    Ok((pages, extents))
+}
+
+fn collect_ownership_tree(
+    h: &Header,
+    max_pages: usize,
+    max_extents: usize,
+    mut read: impl FnMut(u64) -> Result<Block, Error>,
+) -> Result<(alloc::collections::BTreeSet<u64>, alloc::vec::Vec<OwnershipExtent>), Error> {
+    let mut pages = alloc::collections::BTreeSet::new();
+    let mut extents = alloc::vec::Vec::new();
+    let mut pending = alloc::vec![(h.ownership_root, None::<u32>)];
+    while let Some((block, expected_level)) = pending.pop() {
+        if pages.len() >= max_pages || !pages.insert(block) { return Err(Error::Bounds); }
+        let raw = read(block)?;
+        if &raw[..8] == OWNERSHIP_MAGIC {
+            if expected_level.is_some_and(|level| level != 0) { return Err(Error::Bounds); }
+            let page = OwnershipPage::decode(&raw, h.tree_id(), h.generation, h.blocks)?;
+            if extents.len().checked_add(page.extents.len()).is_none_or(|count| count > max_extents) {
+                return Err(Error::Bounds);
+            }
+            extents.extend(page.extents);
+        } else {
+            let node = IndexNode::decode(&raw, h.tree_id(), h.generation, block, h.blocks)?;
+            if expected_level.is_some_and(|level| level != node.level) { return Err(Error::Bounds); }
+            if node.children.len() > max_pages.saturating_sub(pages.len()).saturating_sub(pending.len()) {
+                return Err(Error::Bounds);
+            }
+            pending.extend(node.children.into_iter().map(|child| (child.block, Some(node.level - 1))));
+        }
+    }
+    Ok((pages, extents))
+}
+
+fn remove_free_block(free: &mut FreeExtents, block: u64) -> Result<(), Error> {
+    let (start, end) = free.ranges.range(..=block).next_back()
+        .map(|(&start, &end)| (start, end)).ok_or(Error::Bounds)?;
+    if block >= end { return Err(Error::Bounds); }
+    free.ranges.remove(&start);
+    if start < block { free.ranges.insert(start, block); }
+    let after = block.checked_add(1).ok_or(Error::Bounds)?;
+    if after < end { free.ranges.insert(after, end); }
+    free.free = free.free.checked_sub(1).ok_or(Error::Bounds)?;
+    Ok(())
+}
+
+fn normalize_ownership_extents(
+    mut extents: alloc::vec::Vec<OwnershipExtent>,
+    blocks: u64,
+) -> Result<alloc::vec::Vec<OwnershipExtent>, Error> {
+    extents.sort_unstable_by_key(|extent| extent.first);
+    let mut normalized: alloc::vec::Vec<OwnershipExtent> = alloc::vec::Vec::new();
+    for extent in extents {
+        extent.validate(blocks)?;
+        if let Some(previous) = normalized.last_mut() {
+            let previous_end = previous.first.checked_add(previous.count).ok_or(Error::Bounds)?;
+            if extent.first < previous_end { return Err(Error::Bounds); }
+            if extent.first == previous_end && extent.kind == previous.kind
+                && extent.object_id == previous.object_id
+            {
+                previous.count = previous.count.checked_add(extent.count).ok_or(Error::Bounds)?;
+                continue;
+            }
+        }
+        normalized.push(extent);
+    }
+    Ok(normalized)
+}
+
+fn retire_tree_ownership(
+    extents: &[OwnershipExtent],
+    retired_pages: &alloc::collections::BTreeSet<u64>,
+    blocks: u64,
+) -> Result<alloc::vec::Vec<OwnershipExtent>, Error> {
+    let mut retired = alloc::collections::BTreeSet::new();
+    let mut result = alloc::vec::Vec::new();
+    for extent in extents {
+        extent.validate(blocks)?;
+        let end = extent.first.checked_add(extent.count).ok_or(Error::Bounds)?;
+        let mut cursor = extent.first;
+        for &page in retired_pages.range(extent.first..end) {
+            if extent.kind != OwnerKind::Metadata { return Err(Error::Bounds); }
+            if cursor < page {
+                result.push(OwnershipExtent { count: page - cursor, first: cursor, ..*extent });
+            }
+            cursor = page.checked_add(1).ok_or(Error::Bounds)?;
+            retired.insert(page);
+        }
+        if cursor < end {
+            result.push(OwnershipExtent { count: end - cursor, first: cursor, ..*extent });
+        }
+    }
+    if &retired != retired_pages { return Err(Error::Bounds); }
+    Ok(result)
+}
+
+fn tree_page_count(leaves: usize, fanout: usize, max_pages: usize) -> Result<usize, Error> {
+    if leaves == 0 || fanout < 2 { return Err(Error::Bounds); }
+    let mut total = leaves;
+    let mut level_nodes = leaves;
+    while level_nodes > 1 {
+        level_nodes = level_nodes.div_ceil(fanout);
+        total = total.checked_add(level_nodes).ok_or(Error::Bounds)?;
+        if total > max_pages { return Err(Error::Bounds); }
+    }
+    if total > max_pages { return Err(Error::Bounds); }
+    Ok(total)
+}
+
+fn build_extent_tree(
+    pool: [u8; 16],
+    generation: u64,
+    blocks: u64,
+    max_pages: usize,
+    free: &FreeExtents,
+    reserved: &[u64],
+) -> Result<(u64, alloc::collections::BTreeMap<u64, Block>), Error> {
+    if pool == [0; 16] || generation == 0 || free.pool != pool || free.blocks != blocks {
+        return Err(Error::Bounds);
+    }
+    let leaf_count = free.ranges.len().div_ceil(EXTENTS_PER_PAGE).max(1);
+    let required = tree_page_count(leaf_count, CHILDREN_PER_NODE, max_pages)?;
+    if reserved.len() != required { return Err(Error::Bounds); }
+    let mut unique = alloc::collections::BTreeSet::new();
+    for &block in reserved {
+        if block < 2 || block >= blocks || !unique.insert(block) { return Err(Error::Bounds); }
+        if free.ranges.range(..=block).next_back().is_some_and(|(_, &end)| block < end) {
+            return Err(Error::Bounds);
+        }
+    }
+
+    let mut slots = reserved.iter().copied();
+    let mut pages = alloc::collections::BTreeMap::new();
+    let mut children = alloc::vec::Vec::new();
+    for leaf in free.extent_pages(generation) {
+        let block = slots.next().ok_or(Error::Bounds)?;
+        let first = leaf.ranges.first().ok_or(Error::Bounds)?.first;
+        let last = leaf.ranges.last().ok_or(Error::Bounds)?;
+        let end = last.first.checked_add(last.count).ok_or(Error::Bounds)?;
+        children.push(Child { first, end, block });
+        pages.insert(block, leaf.encode(blocks)?);
+    }
+    if children.is_empty() {
+        let block = slots.next().ok_or(Error::Bounds)?;
+        pages.insert(block, ExtentPage { pool, generation, ranges: alloc::vec::Vec::new() }.encode(blocks)?);
+        children.push(Child { first: 0, end: 0, block });
+    }
+
+    let mut level = 1u32;
+    while children.len() > 1 {
+        let mut next = alloc::vec::Vec::new();
+        for group in children.chunks(CHILDREN_PER_NODE) {
+            let block = slots.next().ok_or(Error::Bounds)?;
+            let node = IndexNode { pool, generation, block, level, children: group.to_vec() };
+            pages.insert(block, node.encode(blocks)?);
+            next.push(Child {
+                first: group.first().ok_or(Error::Bounds)?.first,
+                end: group.last().ok_or(Error::Bounds)?.end,
+                block,
+            });
+        }
+        children = next;
+        level = level.checked_add(1).ok_or(Error::Bounds)?;
+        if level > 65 { return Err(Error::Bounds); }
+    }
+    if slots.next().is_some() { return Err(Error::Bounds); }
+    Ok((children.first().ok_or(Error::Bounds)?.block, pages))
+}
+
 #[cfg(test)]
 #[test]
 fn ownership_page_roundtrip_and_validation() {
@@ -929,6 +1123,219 @@ fn ownership_tree_builder_constructs_and_audits_internal_nodes() {
             free_blocks: 64,
         }
     );
+}
+
+pub struct OwnershipCowPlan {
+    pub header: Header,
+    pub pages: alloc::collections::BTreeMap<u64, Block>,
+}
+impl OwnershipCowPlan {
+    /// Rebuild both revision-2 indexes while preserving every non-tree owner
+    /// extent. Old tree pages become free only in the new generation.
+    pub fn prepare_rebuild(
+        old: &Header,
+        capacity: u64,
+        max_pages: usize,
+        allocation_reserved: &[u64],
+        ownership_reserved: &[u64],
+        mut read: impl FnMut(u64) -> Result<Block, Error>,
+    ) -> Result<Self, Error> {
+        if old.features.incompatible & FEATURE_OWNERSHIP_TREE == 0 || old.features.read_only != 0 {
+            return Err(Error::Unsupported);
+        }
+        old.features.negotiate()?;
+        old.validate(capacity)?;
+        if max_pages == 0
+            || allocation_reserved.len().checked_add(ownership_reserved.len())
+                .is_none_or(|count| count > max_pages)
+        {
+            return Err(Error::Bounds);
+        }
+        let max_allocation_extents = max_pages.saturating_mul(EXTENTS_PER_PAGE).max(1);
+        let max_owner_extents = max_pages.saturating_mul(OWNERSHIP_EXTENTS_PER_PAGE).max(1);
+        audit_ownership_tree(old, capacity, max_pages, max_owner_extents, &mut read)?;
+        let (allocation_pages, old_free) =
+            collect_allocation_tree(old, max_pages, max_allocation_extents, &mut read)?;
+        let (ownership_pages, old_owners) =
+            collect_ownership_tree(old, max_pages, max_owner_extents, &mut read)?;
+        if allocation_pages.iter().any(|page| ownership_pages.contains(page)) {
+            return Err(Error::Bounds);
+        }
+
+        let mut retired_pages = allocation_pages;
+        retired_pages.extend(ownership_pages);
+        let mut free = FreeExtents::new(old.tree_id(), old.blocks)?;
+        for extent in old_free { free.insert(extent)?; }
+
+        let mut reservations = alloc::collections::BTreeSet::new();
+        for &block in allocation_reserved.iter().chain(ownership_reserved) {
+            if !reservations.insert(block) { return Err(Error::Bounds); }
+            remove_free_block(&mut free, block)?;
+        }
+        for &block in &retired_pages {
+            free.insert(Extent { pool: old.tree_id(), first: block, count: 1 })?;
+        }
+
+        let mut new_owners = retire_tree_ownership(&old_owners, &retired_pages, old.blocks)?;
+        for &block in &reservations {
+            new_owners.push(OwnershipExtent {
+                first: block,
+                count: 1,
+                object_id: 0,
+                kind: OwnerKind::Metadata,
+            });
+        }
+        let new_owners = normalize_ownership_extents(new_owners, old.blocks)?;
+        let generation = old.generation.checked_add(1).ok_or(Error::Bounds)?;
+        let (root, mut pages) = build_extent_tree(
+            old.tree_id(),
+            generation,
+            old.blocks,
+            max_pages,
+            &free,
+            allocation_reserved,
+        )?;
+        let ownership = OwnershipTreePlan::build(
+            old.tree_id(),
+            generation,
+            old.blocks,
+            max_pages,
+            &new_owners,
+            ownership_reserved,
+        )?;
+        pages.extend(ownership.pages);
+
+        for &block in allocation_reserved {
+            let index = new_owners.partition_point(|extent| extent.first <= block)
+                .checked_sub(1).ok_or(Error::Bounds)?;
+            let extent = &new_owners[index];
+            if extent.kind != OwnerKind::Metadata
+                || block >= extent.first.checked_add(extent.count).ok_or(Error::Bounds)?
+            {
+                return Err(Error::Bounds);
+            }
+        }
+        let header = Header {
+            generation,
+            root,
+            ownership_root: ownership.root,
+            ..*old
+        };
+        audit_generation(&header, capacity, max_pages, |block| {
+            pages.get(&block).copied().ok_or(Error::Bounds)
+        })?;
+        Ok(Self { header, pages })
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn ownership_rebuild_retires_both_indexes_atomically() {
+    let pool = [1; 16];
+    let member = [2; 16];
+    let header = Header {
+        pool,
+        member,
+        blocks: 20,
+        generation: 1,
+        root: 2,
+        ownership_root: 3,
+        features: Features {
+            incompatible: FEATURE_POOL_TREE_ID | FEATURE_OWNERSHIP_TREE,
+            ..Features::default()
+        },
+    };
+    let allocation = ExtentPage {
+        pool,
+        generation: 1,
+        ranges: alloc::vec![Extent { pool, first: 8, count: 12 }],
+    }
+    .encode(header.blocks)
+    .unwrap();
+    let owners = OwnershipPage {
+        pool,
+        generation: 1,
+        extents: alloc::vec![
+            OwnershipExtent { first: 2, count: 2, object_id: 0, kind: OwnerKind::Metadata },
+            OwnershipExtent { first: 4, count: 4, object_id: 7, kind: OwnerKind::FileData },
+        ],
+    }
+    .encode(header.blocks)
+    .unwrap();
+
+    struct Disk(alloc::collections::BTreeMap<u64, Block>, bool);
+    impl CommitDevice for Disk {
+        fn read(&mut self, block: u64) -> Result<Block, Error> {
+            Ok(self.0.get(&block).copied().unwrap_or([0; BS]))
+        }
+        fn write(&mut self, block: u64, data: &Block) -> Result<(), Error> {
+            if self.1 && block == 1 { return Err(Error::Io); }
+            self.0.insert(block, *data);
+            Ok(())
+        }
+        fn flush(&mut self) -> Result<(), Error> { Ok(()) }
+    }
+    let seed = alloc::collections::BTreeMap::from([
+        (0, header.encode().unwrap()),
+        (1, header.encode().unwrap()),
+        (2, allocation),
+        (3, owners),
+    ]);
+    let mut disk = Disk(seed.clone(), false);
+    let next = publish_ownership_rebuild(&mut disk, &header, 0, 20, 8, &[8], &[9]).unwrap();
+    assert_eq!(next.generation, 2);
+    assert_eq!(next.root, 8);
+    assert_eq!(next.ownership_root, 9);
+    assert_eq!(disk.0.get(&0), seed.get(&0));
+    assert_eq!(
+        audit_ownership_tree(&next, 20, 8, 32, |block| {
+            disk.0.get(&block).copied().ok_or(Error::Bounds)
+        }).unwrap().free_blocks,
+        12
+    );
+    assert_eq!(
+        publish_ownership_rebuild(&mut disk, &next, 1, 20, 8, &[10], &[10]).err(),
+        Some(Error::Bounds)
+    );
+
+    let mut failed = Disk(seed, true);
+    assert_eq!(
+        publish_ownership_rebuild(&mut failed, &header, 0, 20, 8, &[8], &[9]).err(),
+        Some(Error::Io)
+    );
+    assert_eq!(recover_root(&mut failed, 20, 8, pool, member).unwrap().header, header);
+
+    let member_scoped = Header {
+        features: Features { incompatible: FEATURE_OWNERSHIP_TREE, ..Features::default() },
+        ..header
+    };
+    let member_allocation = ExtentPage {
+        pool: member,
+        generation: 1,
+        ranges: alloc::vec![Extent { pool: member, first: 8, count: 12 }],
+    }
+    .encode(member_scoped.blocks)
+    .unwrap();
+    let member_owners = OwnershipPage {
+        pool: member,
+        generation: 1,
+        extents: alloc::vec![
+            OwnershipExtent { first: 2, count: 2, object_id: 0, kind: OwnerKind::Metadata },
+            OwnershipExtent { first: 4, count: 4, object_id: 7, kind: OwnerKind::FileData },
+        ],
+    }
+    .encode(member_scoped.blocks)
+    .unwrap();
+    let member_pages = alloc::collections::BTreeMap::from([(2, member_allocation), (3, member_owners)]);
+    let plan = OwnershipCowPlan::prepare_rebuild(
+        &member_scoped, 20, 8, &[8], &[9], |block| {
+            member_pages.get(&block).copied().ok_or(Error::Bounds)
+        }
+    )
+    .unwrap();
+    assert_eq!(plan.header.generation, 2);
+    assert_eq!(plan.header.root, 8);
+    assert_eq!(plan.header.ownership_root, 9);
 }
 
 #[cfg(test)]
@@ -1200,6 +1607,40 @@ impl<A: CommitDevice, B: CommitDevice> CommitDevice for MirroredCommitDevice<A, 
 /// Only for experimental volumes with both header slots reserved.
 pub fn publish_cow(dev: &mut impl CommitDevice, old: &Header, active_slot: u64,
     capacity: u64, max_pages: usize, reserved: &[u64]) -> Result<Header, Error> {
+    let target = inactive_header_slot(dev, old, active_slot, capacity)?;
+    let plan = CowPlan::prepare(old, capacity, max_pages, reserved, |p| dev.read(p))?;
+    publish_plan(dev, target, capacity, max_pages, plan.header, plan.pages)
+}
+
+/// Atomically publish rebuilt revision-2 allocation and ownership indexes.
+/// This does not mutate file data or ownership assignments.
+pub fn publish_ownership_rebuild(
+    dev: &mut impl CommitDevice,
+    old: &Header,
+    active_slot: u64,
+    capacity: u64,
+    max_pages: usize,
+    allocation_reserved: &[u64],
+    ownership_reserved: &[u64],
+) -> Result<Header, Error> {
+    let target = inactive_header_slot(dev, old, active_slot, capacity)?;
+    let plan = OwnershipCowPlan::prepare_rebuild(
+        old,
+        capacity,
+        max_pages,
+        allocation_reserved,
+        ownership_reserved,
+        |block| dev.read(block),
+    )?;
+    publish_plan(dev, target, capacity, max_pages, plan.header, plan.pages)
+}
+
+fn inactive_header_slot(
+    dev: &mut impl CommitDevice,
+    old: &Header,
+    active_slot: u64,
+    capacity: u64,
+) -> Result<u64, Error> {
     if active_slot > 1 || Header::decode(&dev.read(active_slot)?, capacity)? != *old {
         return Err(Error::Bounds);
     }
@@ -1220,24 +1661,24 @@ pub fn publish_cow(dev: &mut impl CommitDevice, old: &Header, active_slot: u64,
         Err(Error::Diverged) => {}
         Err(error) => return Err(error),
     }
-    let plan = CowPlan::prepare(old, capacity, max_pages, reserved, |p| dev.read(p))?;
-    publish_plan(dev, target, capacity, max_pages, plan)
+    Ok(target)
 }
 
 // Private: only validated plans from the transaction planners may reach here.
 fn publish_plan(dev: &mut impl CommitDevice, target: u64, capacity: u64,
-    max_pages: usize, plan: CowPlan) -> Result<Header, Error> {
-    let encoded = plan.header.encode()?;
-    for (&p, data) in &plan.pages { dev.write(p, data)?; }
+    max_pages: usize, header: Header,
+    pages: alloc::collections::BTreeMap<u64, Block>) -> Result<Header, Error> {
+    let encoded = header.encode()?;
+    for (&p, data) in &pages { dev.write(p, data)?; }
     dev.flush()?;
-    for (&p, data) in &plan.pages {
+    for (&p, data) in &pages {
         if dev.read(p)? != *data { return Err(Error::Checksum); }
     }
-    audit_generation(&plan.header, capacity, max_pages, |p| dev.read(p))?;
+    audit_generation(&header, capacity, max_pages, |p| dev.read(p))?;
     dev.write(target, &encoded)?;
     dev.flush()?;
     if dev.read(target)? != encoded { return Err(Error::Checksum); }
-    Ok(plan.header)
+    Ok(header)
 }
 
 #[cfg(test)]
@@ -1578,7 +2019,7 @@ pub fn publish_reclaim(dev: &mut impl CommitDevice, capacity: u64, max_pages: us
     if recovery.header.generation.checked_add(1) != Some(plan.header.generation) {
         return Err(Error::Bounds);
     }
-    publish_plan(dev,target,capacity,max_pages,plan)
+    publish_plan(dev,target,capacity,max_pages,plan.header,plan.pages)
 }
 
 #[cfg(test)]
