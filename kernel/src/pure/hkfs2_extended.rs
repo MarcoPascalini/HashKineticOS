@@ -1340,6 +1340,109 @@ fn ownership_rebuild_retires_both_indexes_atomically() {
 
 #[cfg(test)]
 #[test]
+fn ownership_rebuild_recovers_at_every_durable_boundary() {
+    struct Disk {
+        durable: alloc::collections::BTreeMap<u64, Block>,
+        volatile: alloc::collections::BTreeMap<u64, Block>,
+        calls: usize,
+        fail_at: Option<usize>,
+        flush_failure_after_durable: bool,
+    }
+    impl CommitDevice for Disk {
+        fn read(&mut self, block: u64) -> Result<Block, Error> {
+            Ok(self.volatile.get(&block).copied().unwrap_or([0; BS]))
+        }
+        fn write(&mut self, block: u64, data: &Block) -> Result<(), Error> {
+            self.calls += 1;
+            if self.fail_at == Some(self.calls) { return Err(Error::Io); }
+            self.volatile.insert(block, *data);
+            Ok(())
+        }
+        fn flush(&mut self) -> Result<(), Error> {
+            self.calls += 1;
+            let fail = self.fail_at == Some(self.calls);
+            if fail && !self.flush_failure_after_durable { return Err(Error::Io); }
+            self.durable = self.volatile.clone();
+            if fail { Err(Error::Io) } else { Ok(()) }
+        }
+    }
+
+    let pool = [1; 16];
+    let member = [2; 16];
+    let old = Header {
+        pool,
+        member,
+        blocks: 20,
+        generation: 1,
+        root: 2,
+        ownership_root: 3,
+        features: Features {
+            incompatible: FEATURE_POOL_TREE_ID | FEATURE_OWNERSHIP_TREE,
+            ..Features::default()
+        },
+    };
+    let allocation = ExtentPage {
+        pool,
+        generation: 1,
+        ranges: alloc::vec![Extent { pool, first: 8, count: 12 }],
+    }
+    .encode(old.blocks)
+    .unwrap();
+    let ownership = OwnershipPage {
+        pool,
+        generation: 1,
+        extents: alloc::vec![
+            OwnershipExtent { first: 2, count: 2, object_id: 0, kind: OwnerKind::Metadata },
+            OwnershipExtent { first: 4, count: 4, object_id: 7, kind: OwnerKind::FileData },
+        ],
+    }
+    .encode(old.blocks)
+    .unwrap();
+    let seed = || {
+        let pages = alloc::collections::BTreeMap::from([
+            (0, old.encode().unwrap()),
+            (2, allocation),
+            (3, ownership),
+        ]);
+        Disk {
+            durable: pages.clone(),
+            volatile: pages,
+            calls: 0,
+            fail_at: None,
+            flush_failure_after_durable: false,
+        }
+    };
+    let mut complete = seed();
+    let next = publish_ownership_rebuild(&mut complete, &old, 0, 20, 8, &[8], &[9]).unwrap();
+    assert_eq!(complete.calls, 5);
+    for fail_at in 1..=complete.calls {
+        let durability_modes: &[bool] = if matches!(fail_at, 3 | 5) { &[false, true] } else { &[false] };
+        for &flush_failure_after_durable in durability_modes {
+            let mut disk = seed();
+            disk.fail_at = Some(fail_at);
+            disk.flush_failure_after_durable = flush_failure_after_durable;
+            assert!(
+                publish_ownership_rebuild(&mut disk, &old, 0, 20, 8, &[8], &[9]).is_err(),
+                "failure point {fail_at}, after_durable={flush_failure_after_durable}"
+            );
+            disk.volatile = disk.durable.clone();
+            disk.fail_at = None;
+            let operations = disk.calls;
+            let recovered = recover_root(&mut disk, 20, 8, pool, member).unwrap();
+            assert_eq!(disk.calls, operations, "recovery wrote at failure point {fail_at}");
+            assert!(
+                recovered.header == old || recovered.header == next,
+                "failure point {fail_at}, after_durable={flush_failure_after_durable}"
+            );
+            assert!(audit_ownership_tree(&recovered.header, 20, 8, 32, |block| {
+                CommitDevice::read(&mut disk, block)
+            }).is_ok());
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn recovery_rejects_incomplete_ownership_generation() {
     struct Disk(alloc::collections::BTreeMap<u64, Block>);
     impl CommitDevice for Disk {
