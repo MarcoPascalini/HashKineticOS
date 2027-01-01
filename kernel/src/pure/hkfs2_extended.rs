@@ -1443,6 +1443,70 @@ fn ownership_rebuild_recovers_at_every_durable_boundary() {
 
 #[cfg(test)]
 #[test]
+fn ownership_rebuild_preserves_multilevel_owner_extents() {
+    let pool = [1; 16];
+    let member = [2; 16];
+    let header = Header {
+        pool,
+        member,
+        blocks: 1500,
+        generation: 1,
+        root: 2,
+        ownership_root: 5,
+        features: Features {
+            incompatible: FEATURE_POOL_TREE_ID | FEATURE_OWNERSHIP_TREE,
+            ..Features::default()
+        },
+    };
+    let mut extents = alloc::vec![OwnershipExtent {
+        first: 2,
+        count: 4,
+        object_id: 0,
+        kind: OwnerKind::Metadata,
+    }];
+    for block in 6..136 {
+        extents.push(OwnershipExtent {
+            first: block,
+            count: 1,
+            object_id: block,
+            kind: OwnerKind::FileData,
+        });
+    }
+    let ownership = OwnershipTreePlan::build(pool, 1, header.blocks, 16, &extents, &[3, 4, 5]).unwrap();
+    let allocation = ExtentPage {
+        pool,
+        generation: 1,
+        ranges: alloc::vec![Extent { pool, first: 136, count: 1364 }],
+    }
+    .encode(header.blocks)
+    .unwrap();
+    let mut pages = alloc::collections::BTreeMap::from([(2, allocation)]);
+    pages.extend(ownership.pages);
+    let plan = OwnershipCowPlan::prepare_rebuild(
+        &header,
+        header.blocks,
+        16,
+        &[136],
+        &[137, 138, 139],
+        |block| pages.get(&block).copied().ok_or(Error::Bounds),
+    )
+    .unwrap();
+
+    assert_eq!(plan.pages.len(), 4);
+    assert_eq!(plan.header.generation, 2);
+    assert_eq!(plan.header.root, 136);
+    assert_eq!(plan.header.ownership_root, 139);
+    let audit = audit_ownership_tree(&plan.header, header.blocks, 16, 2048, |block| {
+        plan.pages.get(&block).copied().ok_or(Error::Bounds)
+    })
+    .unwrap();
+    assert_eq!(audit.file_blocks, 130);
+    assert_eq!(audit.metadata_blocks, 4);
+    assert_eq!(audit.free_blocks, 1364);
+}
+
+#[cfg(test)]
+#[test]
 fn recovery_rejects_incomplete_ownership_generation() {
     struct Disk(alloc::collections::BTreeMap<u64, Block>);
     impl CommitDevice for Disk {
