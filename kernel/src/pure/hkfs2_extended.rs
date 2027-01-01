@@ -380,6 +380,91 @@ impl OwnershipPage {
     }
 }
 
+pub struct OwnershipTreePlan {
+    pub root: u64,
+    pub pages: alloc::collections::BTreeMap<u64, Block>,
+}
+impl OwnershipTreePlan {
+    /// Build a bounded COW ownership tree. Reserved pages must already be
+    /// represented as metadata-owned extents; callers publish this with its
+    /// matching allocation tree in one header generation.
+    pub fn build(
+        pool: [u8; 16],
+        generation: u64,
+        blocks: u64,
+        extents: &[OwnershipExtent],
+        reserved: &[u64],
+    ) -> Result<Self, Error> {
+        if pool == [0; 16] || generation == 0 || blocks < 3 || extents.is_empty() {
+            return Err(Error::Bounds);
+        }
+        let mut previous_end = 0;
+        for extent in extents {
+            extent.validate(blocks)?;
+            if extent.first < previous_end { return Err(Error::Bounds); }
+            previous_end = extent.first.checked_add(extent.count).ok_or(Error::Bounds)?;
+        }
+
+        let leaf_count = extents.len().div_ceil(OWNERSHIP_EXTENTS_PER_PAGE);
+        let mut page_count = leaf_count;
+        let mut nodes_at_level = leaf_count;
+        let mut node_level = 1u32;
+        while nodes_at_level > 1 {
+            nodes_at_level = nodes_at_level.div_ceil(CHILDREN_PER_NODE);
+            page_count = page_count.checked_add(nodes_at_level).ok_or(Error::Bounds)?;
+            node_level = node_level.checked_add(1).ok_or(Error::Bounds)?;
+            if node_level > 64 { return Err(Error::Bounds); }
+        }
+        if reserved.len() != page_count { return Err(Error::Bounds); }
+
+        let mut unique = alloc::collections::BTreeSet::new();
+        for &block in reserved {
+            if block < 2 || block >= blocks || !unique.insert(block) { return Err(Error::Bounds); }
+            let index = extents.partition_point(|extent| extent.first <= block)
+                .checked_sub(1).ok_or(Error::Bounds)?;
+            let owner = &extents[index];
+            if owner.kind != OwnerKind::Metadata
+                || block >= owner.first.checked_add(owner.count).ok_or(Error::Bounds)?
+            {
+                return Err(Error::Bounds);
+            }
+        }
+
+        let mut pages = alloc::collections::BTreeMap::new();
+        let mut slots = reserved.iter().copied();
+        let mut children = alloc::vec::Vec::new();
+        for chunk in extents.chunks(OWNERSHIP_EXTENTS_PER_PAGE) {
+            let block = slots.next().ok_or(Error::Bounds)?;
+            let page = OwnershipPage { pool, generation, extents: chunk.to_vec() };
+            pages.insert(block, page.encode(blocks)?);
+            let first = chunk.first().ok_or(Error::Bounds)?.first;
+            let last = chunk.last().ok_or(Error::Bounds)?;
+            let end = last.first.checked_add(last.count).ok_or(Error::Bounds)?;
+            children.push(Child { first, end, block });
+        }
+
+        let mut level = 1u32;
+        while children.len() > 1 {
+            let mut next = alloc::vec::Vec::new();
+            for group in children.chunks(CHILDREN_PER_NODE) {
+                let block = slots.next().ok_or(Error::Bounds)?;
+                let node = IndexNode { pool, generation, block, level, children: group.to_vec() };
+                pages.insert(block, node.encode(blocks)?);
+                next.push(Child {
+                    first: group.first().ok_or(Error::Bounds)?.first,
+                    end: group.last().ok_or(Error::Bounds)?.end,
+                    block,
+                });
+            }
+            children = next;
+            level = level.checked_add(1).ok_or(Error::Bounds)?;
+            if level > 65 { return Err(Error::Bounds); }
+        }
+        if slots.next().is_some() { return Err(Error::Bounds); }
+        Ok(Self { root: children.first().ok_or(Error::Bounds)?.block, pages })
+    }
+}
+
 /// Internal allocation-tree node codec. Children are on the same member.
 /// Each child covers a half-open key interval; gaps are allowed.
 const TREE_MAGIC: &[u8;8] = b"HK2IDX\0\x01";
@@ -777,6 +862,70 @@ fn ownership_audit_requires_full_block_coverage_and_owned_metadata() {
     assert_eq!(
         audit_ownership_tree(&header, 20, 8, 8, |block| match block { 2 => Ok(free), 3 => Ok(unowned_tree_node), _ => Err(Error::Bounds) }),
         Err(Error::Bounds)
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn ownership_tree_builder_constructs_and_audits_internal_nodes() {
+    let pool = [1; 16];
+    let member = [2; 16];
+    let mut extents = alloc::vec![OwnershipExtent {
+        first: 2,
+        count: 4,
+        object_id: 0,
+        kind: OwnerKind::Metadata,
+    }];
+    for block in 6..136 {
+        extents.push(OwnershipExtent {
+            first: block,
+            count: 1,
+            object_id: block - 5,
+            kind: OwnerKind::FileData,
+        });
+    }
+    let plan = OwnershipTreePlan::build(pool, 1, 200, &extents, &[3, 4, 5]).unwrap();
+    assert_eq!(plan.root, 5);
+    assert_eq!(plan.pages.len(), 3);
+    assert_eq!(OwnershipTreePlan::build(pool, 1, 200, &extents, &[3, 4]).err(), Some(Error::Bounds));
+    assert_eq!(OwnershipTreePlan::build(pool, 1, 200, &extents, &[3, 4, 4]).err(), Some(Error::Bounds));
+    assert_eq!(OwnershipTreePlan::build(pool, 1, 200, &extents, &[3, 4, 6]).err(), Some(Error::Bounds));
+
+    let header = Header {
+        pool,
+        member,
+        blocks: 200,
+        generation: 1,
+        root: 2,
+        ownership_root: plan.root,
+        features: Features {
+            incompatible: FEATURE_POOL_TREE_ID | FEATURE_OWNERSHIP_TREE,
+            ..Features::default()
+        },
+    };
+    let free = ExtentPage {
+        pool,
+        generation: 1,
+        ranges: alloc::vec![Extent { pool, first: 136, count: 64 }],
+    }
+    .encode(header.blocks)
+    .unwrap();
+    let audit = audit_ownership_tree(&header, 200, 8, 200, |block| {
+        if block == header.root { return Ok(free); }
+        plan.pages.get(&block).copied().ok_or(Error::Bounds)
+    })
+    .unwrap();
+    assert_eq!(
+        audit,
+        OwnershipAudit {
+            pages: 3,
+            extents: 131,
+            file_blocks: 130,
+            directory_blocks: 0,
+            metadata_blocks: 4,
+            journal_blocks: 0,
+            free_blocks: 64,
+        }
     );
 }
 
