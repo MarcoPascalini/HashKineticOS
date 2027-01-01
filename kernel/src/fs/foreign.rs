@@ -125,8 +125,46 @@ pub fn usage(disk: usize, part: usize) -> Option<(u64,u64)> {
     if crate::drivers::block::is_removed(disk) { return None; }
     USAGE.lock().iter().find(|x| x.0==disk && x.1==part).map(|x|(x.2.min(x.3),x.3))
 }
-/// Return bounded `(total_bytes, used_bytes, free_bytes)` for a mounted `/drives/...` or `/mnt/...` foreign volume.
-/// Distinguishes removed/detached/unreadable volumes by returning `None` (never falls back to primary HKFS2).
+/// Return bounded `(total_bytes, used_bytes, free_bytes)` for a mounted or inspected foreign volume.
+/// Also serves cached usage for inspected, unmounted volumes; never falls back to primary HKFS2.
+fn cached_unmounted_usage(
+    volume: &hkos_kernel::drive_letters::Volume,
+    snapshot: Option<(u64, u64)>,
+) -> Option<(u64, u64, u64)> {
+    if volume.disk == usize::MAX || volume.path.is_some() { return None; }
+    let (used, total) = snapshot?;
+    let used = used.min(total);
+    Some((total, used, total - used))
+}
+
+#[cfg(test)]
+mod cached_usage_tests {
+    use super::*;
+
+    #[test]
+    fn unmounted_inspection_usage_is_bounded() {
+        let volume = hkos_kernel::drive_letters::Volume::new(
+            "gpt:test".into(), 0, 1, "HKFS2 extended (verified, read-only)".into(),
+            100, None, false,
+        );
+        assert_eq!(cached_unmounted_usage(&volume, Some((30, 100))), Some((100, 30, 70)));
+        assert_eq!(cached_unmounted_usage(&volume, Some((120, 100))), Some((100, 100, 0)));
+        assert_eq!(cached_unmounted_usage(&volume, None), None);
+    }
+
+    #[test]
+    fn cached_unmounted_usage_rejects_mounted_and_system_volumes() {
+        let mounted = hkos_kernel::drive_letters::Volume::new(
+            "gpt:mounted".into(), 0, 1, "FAT32".into(), 100, Some("/mnt/fat".into()), false,
+        );
+        let system = hkos_kernel::drive_letters::Volume::new(
+            "".into(), usize::MAX, 0, "HKFS2".into(), 100, None, false,
+        );
+        assert_eq!(cached_unmounted_usage(&mounted, Some((30, 100))), None);
+        assert_eq!(cached_unmounted_usage(&system, Some((30, 100))), None);
+    }
+}
+
 pub fn volume_usage(path: &str) -> Option<(u64, u64, u64)> {
     let (disk, part, base) = if let Some(rest) = path.strip_prefix("/drives/") {
         let b = rest.as_bytes();
@@ -134,7 +172,9 @@ pub fn volume_usage(path: &str) -> Option<(u64, u64, u64)> {
             .map(|c| (*c as char).to_ascii_uppercase())?;
         let d = drives().into_iter().find(|d| d.letter == Some(letter))?;
         if d.vol.disk == usize::MAX { return None; }
-        let base = d.vol.path?;
+        let Some(base) = d.vol.path.clone() else {
+            return cached_unmounted_usage(&d.vol, usage(d.vol.disk, d.vol.part));
+        };
         (d.vol.disk, d.vol.part, base)
     } else if path == "/mnt" || path.starts_with("/mnt/") {
         let vols = VOLUMES.lock();

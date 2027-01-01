@@ -788,7 +788,10 @@ impl ExplorerHost {
                 let letter = d.letter.map(|ch| format!("{}:", ch)).unwrap_or_else(|| String::from("--"));
                 let access = if d.vol.writable { "RW" } else { "Read-Only" };
                 let mount = d.vol.path.as_deref().unwrap_or("unmounted");
-                let row = format!("{}  {}  |  {}  |  {}  |  {} ({} sectors)", letter, d.vol.fs, cap, access, mount, d.vol.sectors);
+                let free = crate::fs::foreign::usage(d.vol.disk, d.vol.part)
+                    .map(|(used, total)| format!("  |  {}", hkos_kernel::drive_letters::space_text(used, total)))
+                    .unwrap_or_default();
+                let row = format!("{}  {}  |  {}  |  {}  |  {} ({} sectors){}", letter, d.vol.fs, cap, access, mount, d.vol.sectors, free);
                 tx::draw_fit(c, list_x + 12, ry, &row, Face::Regular, 12, pal.text, list_w - 24);
                 c.fill(list_x + 12, ry + 24, list_w - 24, 1, pal.divider());
             }
