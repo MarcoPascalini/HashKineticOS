@@ -233,8 +233,35 @@ pub fn init() {
     let mut b0 = [0u8; BS];
     if !dev.read(0, &mut b0) { *STATUS.lock() = "HKFS2 volume header read failed (I/O); disk untouched".into(); crate::kprintln!("HKOS_FS_MOUNT_ERROR Io"); return; }
     if hkos_kernel::hkfs2::extended::recognized(&b0) {
-        *STATUS.lock() = "Extended or retired experimental HKFS2 volume detected; preserved without mounting. Extended format is not yet enabled.".into();
-        crate::kprintln!("HKOS_FS_HKFS2_EXTENDED_PRESERVED"); return;
+        let inspection = hkos_kernel::hkfs2::extended::inspect_readonly(
+            &mut hkos_kernel::hkfs2::extended::ReadOnlyDevice::new(dev),
+            blocks,
+            hkos_kernel::hkfs2::extended::INSPECTION_PAGE_BUDGET,
+        );
+        match inspection {
+            Ok(report) => {
+                let header = report.recovery.header;
+                *STATUS.lock() = format!(
+                    "Extended HKFS2 revision 2; generation {}{}; read-only and not mounted; free {} of {} MiB",
+                    header.generation,
+                    if report.recovery.degraded { " (degraded fallback)" } else { "" },
+                    report.free_blocks.saturating_mul(BS as u64) / (1024 * 1024),
+                    header.blocks.saturating_mul(BS as u64) / (1024 * 1024),
+                );
+                crate::kprintln!(
+                    "HKOS_FS_HKFS2_EXTENDED_INSPECT generation={} slot={} degraded={} free_blocks={} read_only=true mounted=false",
+                    header.generation, report.recovery.slot, report.recovery.degraded, report.free_blocks
+                );
+            }
+            Err(error) => {
+                *STATUS.lock() = format!(
+                    "Extended HKFS2 revision 2 could not be safely inspected ({:?}); preserved without mounting or writing",
+                    error
+                );
+                crate::kprintln!("HKOS_FS_HKFS2_EXTENDED_INSPECT_FAILED {:?}", error);
+            }
+        }
+        return;
     }
     let blank = if v.just_formatted_blank {
         b0.iter().all(|&b| b == 0)

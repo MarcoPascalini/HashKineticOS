@@ -1506,6 +1506,22 @@ pub trait CommitDevice {
     fn flush(&mut self) -> Result<(), Error>;
 }
 
+pub const INSPECTION_PAGE_BUDGET: usize = 4096;
+
+/// Adapt a block device for extended-volume inspection without exposing writes.
+pub struct ReadOnlyDevice<D>(D);
+impl<D> ReadOnlyDevice<D> {
+    pub const fn new(device: D) -> Self { Self(device) }
+}
+impl<D: super::BlockDev> CommitDevice for ReadOnlyDevice<D> {
+    fn read(&mut self, block: u64) -> Result<Block, Error> {
+        let mut data = [0; BS];
+        if self.0.read(block, &mut data) { Ok(data) } else { Err(Error::Io) }
+    }
+    fn write(&mut self, _: u64, _: &Block) -> Result<(), Error> { Err(Error::Unsupported) }
+    fn flush(&mut self) -> Result<(), Error> { Err(Error::Unsupported) }
+}
+
 /// Strict two-member commit transport. Both copies must agree on reads, and a
 /// write or flush succeeds only when both devices report success.
 pub struct MirroredCommitDevice<A, B> {
@@ -1905,7 +1921,11 @@ pub fn recover_root(dev: &mut impl CommitDevice, capacity: u64, max_pages: usize
     let mut valid = [false;2];
     for slot in [first,1-first] {
         if let Some(h) = candidates[slot] {
-            valid[slot] = audit_generation(&h,capacity,max_pages,|p|dev.read(p)).is_ok();
+            match audit_generation(&h,capacity,max_pages,|p|dev.read(p)) {
+                Ok(()) => valid[slot] = true,
+                Err(error @ (Error::Io | Error::Diverged | Error::Unsupported)) => return Err(error),
+                Err(_) => {}
+            }
         }
     }
     for slot in [first,1-first] {
@@ -1914,6 +1934,55 @@ pub fn recover_root(dev: &mut impl CommitDevice, capacity: u64, max_pages: usize
         }
     }
     Err(Error::Bounds)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Inspection {
+    pub recovery: Recovery,
+    pub free_blocks: u64,
+}
+
+/// Inspect both generations and their allocation/ownership trees without writes.
+/// A read failure is reported rather than mistaken for a corrupt generation.
+pub fn inspect_readonly(
+    dev: &mut impl CommitDevice,
+    capacity: u64,
+    max_pages: usize,
+) -> Result<Inspection, Error> {
+    let mut identity = None;
+    for slot in 0..2 {
+        let raw = match dev.read(slot) {
+            Ok(raw) => raw,
+            Err(Error::Diverged) => continue,
+            Err(error) => return Err(error),
+        };
+        match Header::decode(&raw, capacity) {
+            Ok(header) => {
+                if identity.is_some_and(|(pool, member)| {
+                    pool != header.pool || member != header.member
+                }) {
+                    return Err(Error::Bounds);
+                }
+                identity = Some((header.pool, header.member));
+            }
+            Err(Error::Unsupported) => return Err(Error::Unsupported),
+            Err(Error::Magic) if raw.iter().any(|&byte| byte != 0) && &raw[..8] != MAGIC => {
+                return Err(Error::Magic);
+            }
+            Err(_) => {}
+        }
+    }
+    let (pool, member) = identity.ok_or(Error::Bounds)?;
+    let recovery = recover_root(dev, capacity, max_pages, pool, member)?;
+    let free_blocks = if recovery.header.features.incompatible & FEATURE_OWNERSHIP_TREE != 0 {
+        let max_extents = max_pages.saturating_mul(OWNERSHIP_EXTENTS_PER_PAGE).max(1);
+        audit_ownership_tree(&recovery.header, capacity, max_pages, max_extents, |block| {
+            dev.read(block)
+        })?.free_blocks
+    } else {
+        audit_tree(&recovery.header, capacity, max_pages, |block| dev.read(block))?.free_blocks
+    };
+    Ok(Inspection { recovery, free_blocks })
 }
 
 #[cfg(test)]
@@ -1939,6 +2008,78 @@ fn recovery_selects_newest_and_falls_back_without_writes() {
     assert_eq!(recover_root(&mut d,100,8,a.pool,a.member),Ok(Recovery{slot:0,header:a,degraded:true}));
     assert!(recover_root(&mut d,100,8,[9;16],a.member).is_err());
     assert!(recover_root(&mut d,100,0,a.pool,a.member).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn readonly_inspection_reports_fallback_usage_and_io_errors() {
+    struct Disk {
+        pages: alloc::collections::BTreeMap<u64, Block>,
+        fail_block: Option<u64>,
+        writes: usize,
+    }
+    impl CommitDevice for Disk {
+        fn read(&mut self, block: u64) -> Result<Block, Error> {
+            if self.fail_block == Some(block) { return Err(Error::Io); }
+            Ok(self.pages.get(&block).copied().unwrap_or([0; BS]))
+        }
+        fn write(&mut self, _: u64, _: &Block) -> Result<(), Error> {
+            self.writes += 1;
+            Err(Error::Unsupported)
+        }
+        fn flush(&mut self) -> Result<(), Error> {
+            self.writes += 1;
+            Err(Error::Unsupported)
+        }
+    }
+    let pool = [1; 16];
+    let member = [2; 16];
+    let old = Header {
+        pool,
+        member,
+        blocks: 20,
+        generation: 1,
+        root: 2,
+        ownership_root: 3,
+        features: Features {
+            incompatible: FEATURE_POOL_TREE_ID | FEATURE_OWNERSHIP_TREE,
+            ..Features::default()
+        },
+    };
+    let newer = Header { generation: 2, root: 4, ownership_root: 5, ..old };
+    let allocation = ExtentPage {
+        pool,
+        generation: 1,
+        ranges: alloc::vec![Extent { pool, first: 8, count: 12 }],
+    }
+    .encode(old.blocks)
+    .unwrap();
+    let ownership = OwnershipPage {
+        pool,
+        generation: 1,
+        extents: alloc::vec![
+            OwnershipExtent { first: 2, count: 2, object_id: 0, kind: OwnerKind::Metadata },
+            OwnershipExtent { first: 4, count: 4, object_id: 7, kind: OwnerKind::FileData },
+        ],
+    }
+    .encode(old.blocks)
+    .unwrap();
+    let pages = alloc::collections::BTreeMap::from([
+        (0, old.encode().unwrap()),
+        (1, newer.encode().unwrap()),
+        (2, allocation),
+        (3, ownership),
+    ]);
+    let mut disk = Disk { pages: pages.clone(), fail_block: None, writes: 0 };
+    let report = inspect_readonly(&mut disk, 20, 8).unwrap();
+    assert_eq!(report.recovery, Recovery { slot: 0, header: old, degraded: true });
+    assert_eq!(report.free_blocks, 12);
+    assert_eq!(disk.writes, 0);
+
+    disk.fail_block = Some(newer.root);
+    assert_eq!(inspect_readonly(&mut disk, 20, 8), Err(Error::Io));
+    assert_eq!(disk.writes, 0);
+    assert_eq!(disk.pages, pages);
 }
 
 /// Plan reclamation of the older slot's allocation metadata. No disk writes.

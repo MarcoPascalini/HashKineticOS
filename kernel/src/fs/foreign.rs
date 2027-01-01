@@ -703,7 +703,35 @@ pub fn refresh() {
                     let mut probe = SecondaryDev(DiskSource { disk, start: p.first, sectors: len });
                     let mut header = [0u8; hkos_kernel::hkfs2::BS];
                     if hkos_kernel::hkfs2::BlockDev::read(&mut probe, 0, &mut header) && hkos_kernel::hkfs2::extended::recognized(&header) {
-                        let label = if hkos_kernel::hkfs2::extended::Header::decode(&header, len / 8).is_ok() { "HKFS2 extended (experimental)" } else { "HKFS2 extended (invalid or unsupported)" };
+                        let inspection = hkos_kernel::hkfs2::extended::inspect_readonly(
+                            &mut hkos_kernel::hkfs2::extended::ReadOnlyDevice::new(probe),
+                            len / 8,
+                            hkos_kernel::hkfs2::extended::INSPECTION_PAGE_BUDGET,
+                        );
+                        let label = match inspection {
+                            Ok(report) => {
+                                let header = report.recovery.header;
+                                let free = report.free_blocks.saturating_mul(hkos_kernel::hkfs2::BS as u64);
+                                let total = header.blocks.saturating_mul(hkos_kernel::hkfs2::BS as u64);
+                                set_usage(disk, i + 1, total.saturating_sub(free), total);
+                                crate::kprintln!(
+                                    "HKOS_FOREIGN_HKFS2_EXTENDED_INSPECT disk={} generation={} slot={} degraded={} free_blocks={} read_only=true mounted=false",
+                                    disk, header.generation, report.recovery.slot, report.recovery.degraded, report.free_blocks
+                                );
+                                if report.recovery.degraded {
+                                    "HKFS2 extended (degraded, read-only)"
+                                } else {
+                                    "HKFS2 extended (verified, read-only)"
+                                }
+                            }
+                            Err(hkos_kernel::hkfs2::extended::Error::Io | hkos_kernel::hkfs2::extended::Error::Diverged) => {
+                                "HKFS2 extended (I/O error)"
+                            }
+                            Err(hkos_kernel::hkfs2::extended::Error::Unsupported) => {
+                                "HKFS2 extended (unsupported)"
+                            }
+                            Err(_) => "HKFS2 extended (invalid)",
+                        };
                         register(id, disk, i + 1, label, len, None); continue;
                     }
                     let generation = SECONDARY_GENERATION.fetch_add(1, core::sync::atomic::Ordering::Relaxed);

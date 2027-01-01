@@ -84,8 +84,8 @@ when another common valid slot remains; unknown feature policy and foreign ident
 This transport is experimental: a feature-gated ownership-tree codec and generation audit exist,
 and a bounded metadata-only COW rebuild can replace both index roots atomically without changing
 file data or ownership assignments. General ownership/data mutation remains unsupported.
-Production discovery, mount/read-only degraded policy, creation/formatting, and storage UI
-integration are not enabled by this decision.
+Read-only inspection may be surfaced in storage status and the Disk Manager, but it does not
+authorize mounting, repairing, writing, creating, or formatting these volumes.
 
 ## Boot-progress display
 A kernel display task observes actual per-stage state transitions and sleeps between
