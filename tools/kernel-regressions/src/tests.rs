@@ -491,6 +491,62 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
     assert_eq!(fs::lookup("/home/.hkos/.copy-staging").err(),Some(fs::FsError::NotFound));
     assert_eq!(fs::quota_available(1000),quota_before);
 }
+#[test] fn persistent_file_copy_recovers_after_partial_device_write_failure(){
+    let _s=SERIAL.lock().unwrap();
+    let data:Vec<u8>=(0..192*1024+7).map(|i|((i*29)%251)as u8).collect();
+    reset();
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk::new(vec![0;16*1024*1024],false,false)));
+    fs::persist::init();
+    fs::open_as_mode("/home/user/write-failure-source",fs::O_CREATE|fs::O_WRITE,1000,1000,0o600).unwrap().write(&data).unwrap();
+    fs::persist::sync().unwrap();
+    let baseline=drivers::block::DISKS.lock()[0].lock().bytes.clone();
+
+    reset();
+    drivers::block::DISKS.lock().clear();
+    let mut disk=drivers::block::Disk::new(baseline,false,false);
+    disk.enable_durability();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(disk));
+    fs::persist::init();
+    assert!(!fs::lookup("/home/user/write-failure-source").unwrap().loaded());
+    let quota_before=fs::quota_available(1000);
+    let mut injected=false;
+    let result=fs::copy_controlled_as(
+        "/home/user/write-failure-source","/home/user/write-failure-copy",1000,1000,true,
+        |copied,_| {
+            if copied != 0 && !injected {
+                injected=true;
+                let disks=drivers::block::DISKS.lock();
+                let mut disk=disks[0].lock();
+                disk.fail_write_at=Some(disk.write_count.saturating_add(2));
+            }
+            true
+        },
+    );
+    assert_eq!(result,Err(fs::FsError::Io));
+    assert!(injected);
+    assert!(drivers::block::DISKS.lock()[0].lock().did_fail_write_at);
+    assert_eq!(fs::quota_available(1000),quota_before);
+
+    {
+        let disks=drivers::block::DISKS.lock();
+        let mut disk=disks[0].lock();
+        disk.power_cut();
+        disk.fail_write_at=None;
+    }
+    reset();
+    fs::persist::init();
+    assert_eq!(fs::read_all("/home/user/write-failure-source").unwrap(),data);
+    assert_eq!(fs::lookup("/home/user/write-failure-copy").err(),Some(fs::FsError::NotFound));
+    assert_eq!(fs::lookup("/home/.hkos/.copy-staging").err(),Some(fs::FsError::NotFound));
+    assert_eq!(fs::quota_available(1000),quota_before);
+    fs::persist::sync().unwrap();
+    reset();
+    fs::persist::init();
+    assert_eq!(fs::read_all("/home/user/write-failure-source").unwrap(),data);
+    assert_eq!(fs::lookup("/home/user/write-failure-copy").err(),Some(fs::FsError::NotFound));
+    assert_eq!(fs::quota_available(1000),quota_before);
+}
 #[test] fn persistent_directory_copy_streams_lazy_files_and_cleans_cancelled_stage(){
     let _s=SERIAL.lock().unwrap();reset();
     drivers::block::DISKS.lock().clear();

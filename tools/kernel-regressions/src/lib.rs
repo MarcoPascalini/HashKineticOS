@@ -90,6 +90,9 @@ pub mod drivers {pub mod block {
         pub fail_flush: bool,
         pub fail_read: bool,
         durable: Option<Vec<u8>>,
+        pub write_count: usize,
+        pub fail_write_at: Option<usize>,
+        pub did_fail_write_at: bool,
         pub flush_count: usize,
         pub fail_flush_at: Option<usize>,
         pub did_fail_flush_at: bool,
@@ -102,6 +105,9 @@ pub mod drivers {pub mod block {
                 fail_flush,
                 fail_read,
                 durable: None,
+                write_count: 0,
+                fail_write_at: None,
+                did_fail_write_at: false,
                 flush_count: 0,
                 fail_flush_at: None,
                 did_fail_flush_at: false,
@@ -114,7 +120,14 @@ pub mod drivers {pub mod block {
         }
         pub fn sectors(&self)->u64{self.bytes.len() as u64/512}
         pub fn read(&mut self,lba:u64,b:&mut[u8])->bool {if self.fail_read{return false;}let s=lba as usize*512;let Some(src)=self.bytes.get(s..s+b.len())else{return false;};b.copy_from_slice(src);true}
-        pub fn write(&mut self,lba:u64,b:&[u8])->bool{let s=lba as usize*512;let Some(dst)=self.bytes.get_mut(s..s+b.len())else{return false;};dst.copy_from_slice(b);true}
+        pub fn write(&mut self,lba:u64,b:&[u8])->bool{
+            self.write_count = self.write_count.saturating_add(1);
+            if self.fail_write_at.is_some_and(|fail_at| self.write_count >= fail_at) {
+                self.did_fail_write_at = true;
+                return false;
+            }
+            let s=lba as usize*512;let Some(dst)=self.bytes.get_mut(s..s+b.len())else{return false;};dst.copy_from_slice(b);true
+        }
         pub fn flush(&mut self)->bool{
             self.flush_count = self.flush_count.saturating_add(1);
             if self.fail_flush_at == Some(self.flush_count) {
