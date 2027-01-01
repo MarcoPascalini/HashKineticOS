@@ -14,7 +14,8 @@
 - Extended revision-2 COW publication has a write/flush failure-boundary regression using separate volatile and durable mock-device state. Recovery is checked after every injected boundary and is required to remain read-only.
 - Evidence: focused HKFS2 kernel tests **64 passed, 0 failed**; full kernel-regression tests **23 passed, 0 failed**. The storage-backed tests cover single-file overwrite/no-replace and a >5 MiB double-indirect directory copy while the source remains lazy; they check quota/mode/data across remount and inject cancellation plus data-commit and publication-commit failures. A durable-device transfer test injects each copy flush failure both before and after the mock reports durable bytes, simulates power loss by restoring the last durable image, then checks source integrity, absent-or-complete destination publication, staging cleanup, and a second remount.
 - Commit errors retain intent for unchanged retry. These deterministic mock-device regressions are not physical power-cut evidence and do not qualify physical >RAM transfers, disk-full/disconnect behavior, or reference-OS interoperability.
-- Extended revision-2 remains unmounted and experimental: ownership validation and production-device integration remain absent.
+- The HKFS2 pool helper now exposes strict two-member mirrored block-write and flush operations: either member failure is returned and marks that member degraded rather than treating one successful copy as a committed mirror. Focused pool tests **9 passed** and kernel library `cargo check` passed. This pure helper is not yet integrated into revision-2 member discovery or the production mount.
+- Extended revision-2 remains unmounted and experimental: full filesystem ownership validation and production-device integration remain absent.
 
 ## Blank-only formatter safety — 2027-01-01
 

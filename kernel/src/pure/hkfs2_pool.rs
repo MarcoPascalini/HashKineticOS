@@ -12,6 +12,8 @@ pub enum PoolError {
     MemberNotFound,
     OutOfBounds,
     DegradedUnreadable,
+    ReplicaWriteFailed,
+    ReplicaFlushFailed,
     Overflow,
 }
 
@@ -216,6 +218,60 @@ impl StoragePool {
                 }
             }
         }
+    }
+
+    /// Write a block to both members of a two-member mirror.
+    /// Any partial write fails the operation and degrades failed members; the
+    /// caller must abort its transaction and recover before allowing new writes.
+    pub fn write_two_way<W>(&mut self, logical_lba: u64, data: &[u8], mut write_phys: W) -> Result<(), PoolError>
+    where
+        W: FnMut(u32, u64, &[u8]) -> bool,
+    {
+        if data.len() != self.config.block_size as usize
+            || self.config.mode != RaidMode::Mirror
+            || self.config.members.len() != 2
+        {
+            return Err(PoolError::InvalidConfig);
+        }
+        let locations = self.map_block(logical_lba)?;
+        if locations.len() != 2 || locations.iter().any(|loc| self.member_state(loc.member_id) != Some(MemberState::Online)) {
+            return Err(PoolError::DegradedUnreadable);
+        }
+        let mut failed = Vec::new();
+        for loc in locations {
+            if !write_phys(loc.member_id, loc.lba, data) {
+                failed.push(loc.member_id);
+            }
+        }
+        if !failed.is_empty() {
+            for id in failed { self.set_member_state(id, MemberState::Degraded)?; }
+            return Err(PoolError::ReplicaWriteFailed);
+        }
+        Ok(())
+    }
+
+    /// Flush both members before a mirrored transaction may be published.
+    /// A partial flush is an error even if one copy is durable.
+    pub fn flush_two_way<F>(&mut self, mut flush_phys: F) -> Result<(), PoolError>
+    where
+        F: FnMut(u32) -> bool,
+    {
+        if self.config.mode != RaidMode::Mirror || self.config.members.len() != 2 {
+            return Err(PoolError::InvalidConfig);
+        }
+        let members: Vec<u32> = self.config.members.iter().map(|m| m.id).collect();
+        if members.iter().any(|id| self.member_state(*id) != Some(MemberState::Online)) {
+            return Err(PoolError::DegradedUnreadable);
+        }
+        let mut failed = Vec::new();
+        for id in members {
+            if !flush_phys(id) { failed.push(id); }
+        }
+        if !failed.is_empty() {
+            for id in failed { self.set_member_state(id, MemberState::Degraded)?; }
+            return Err(PoolError::ReplicaFlushFailed);
+        }
+        Ok(())
     }
 
     /// Scrub `[start_lba, start_lba + blocks)`: verify readability and (for Mirror) replica equality.
@@ -600,5 +656,51 @@ mod tests {
         assert_eq!(pool.config().members[1].state, MemberState::Online);
         let rep = pool.scrub_range(0, 8, |m, lba| disks.get(&(m, lba)).cloned()).unwrap();
         assert_eq!(rep, ScrubReport { checked_blocks: 8, mismatches: 0, unreadable_blocks: 0 });
+    }
+
+    #[test]
+    fn two_way_mirror_rejects_partial_write_or_flush() {
+        let config = || PoolConfig {
+            block_size: 512,
+            mode: RaidMode::Mirror,
+            members: alloc::vec![
+                PoolMember { id: 1, total_blocks: 8, state: MemberState::Online },
+                PoolMember { id: 2, total_blocks: 8, state: MemberState::Online },
+            ],
+        };
+        let payload = alloc::vec![0xA7; 512];
+        let mut pool = StoragePool::new(config()).unwrap();
+        let mut written = BTreeMap::new();
+        assert_eq!(pool.write_two_way(3, &payload, |member, lba, data| {
+            written.insert((member, lba), data.to_vec());
+            true
+        }), Ok(()));
+        assert_eq!(written.get(&(1, 3)), Some(&payload));
+        assert_eq!(written.get(&(2, 3)), Some(&payload));
+        let mut flushed = Vec::new();
+        assert_eq!(pool.flush_two_way(|member| { flushed.push(member); true }), Ok(()));
+        assert_eq!(flushed, alloc::vec![1, 2]);
+
+        assert_eq!(pool.write_two_way(4, &payload, |member, _, _| member == 1), Err(PoolError::ReplicaWriteFailed));
+        assert_eq!(pool.config().members[1].state, MemberState::Degraded);
+        let mut attempted = false;
+        assert_eq!(pool.write_two_way(5, &payload, |_, _, _| { attempted = true; true }), Err(PoolError::DegradedUnreadable));
+        assert!(!attempted);
+
+        let mut pool = StoragePool::new(config()).unwrap();
+        assert_eq!(pool.flush_two_way(|member| member == 1), Err(PoolError::ReplicaFlushFailed));
+        assert_eq!(pool.config().members[1].state, MemberState::Degraded);
+        assert_eq!(pool.write_two_way(0, &payload, |_, _, _| true), Err(PoolError::DegradedUnreadable));
+
+        let three_members = PoolConfig {
+            members: alloc::vec![
+                PoolMember { id: 1, total_blocks: 8, state: MemberState::Online },
+                PoolMember { id: 2, total_blocks: 8, state: MemberState::Online },
+                PoolMember { id: 3, total_blocks: 8, state: MemberState::Online },
+            ],
+            ..config()
+        };
+        let mut pool = StoragePool::new(three_members).unwrap();
+        assert_eq!(pool.write_two_way(0, &payload, |_, _, _| true), Err(PoolError::InvalidConfig));
     }
 }

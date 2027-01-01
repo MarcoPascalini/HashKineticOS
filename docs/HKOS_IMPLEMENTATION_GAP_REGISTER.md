@@ -1195,7 +1195,7 @@ Original criteria and recorded evidence are preserved per ID. Status is not a fr
 
 - **Implementation and acceptance:** Retain legacy HKFS2 and extended revision under one filesystem; finish mounted read/write, allocation, extent trees, alternate headers, recovery and reclamation. Test sparse 4/8/12/16 TB images and offsets above 128 GiB, corruption and power cuts. Do not auto-migrate.
 
-- Audit status (2027-01-01): Partial. The 17 extended-module tests pass, including sparse multi-TB/high-offset cases and injected write/flush failures with read-only recovery. Extended revision-2 remains unmounted and experimental; mounted reads/writes, full ownership validation, production-device durability, and physical power-cut evidence are not implemented.
+- Audit status (2027-01-01): Partial. The extended-module tests cover sparse multi-TB/high-offset cases and injected write/flush failures with read-only recovery. The pool helper also has a strict exactly-two-member mirrored write/flush path; focused pool tests **9 passed**, and kernel library `cargo check` passed. Extended revision-2 remains unmounted and experimental; filesystem ownership validation, pool member discovery, production mount/UI integration, production-device durability, and physical power-cut evidence are not implemented.
 
 ### 050 — FS-10 Disk management (1.0 P0)
 
