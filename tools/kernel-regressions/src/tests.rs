@@ -380,18 +380,19 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
     fs::persist::sync().unwrap();
     let baseline=drivers::block::DISKS.lock()[0].lock().bytes.clone();
 
-    let flushes_for_copy={
+    let (flushes_for_copy,quota_before_copy)={
         reset();
         drivers::block::DISKS.lock().clear();
         let mut disk=drivers::block::Disk::new(baseline.clone(),false,false);
         disk.enable_durability();
         drivers::block::DISKS.lock().push(sync::SpinLock::new(disk));
         fs::persist::init();
+        let quota_before_copy=fs::quota_available(1000);
         let before=drivers::block::DISKS.lock()[0].lock().flush_count;
         fs::copy_controlled_as("/home/user/power-source","/home/user/power-copy",1000,1000,true,|_,_|true).unwrap();
         let after=drivers::block::DISKS.lock()[0].lock().flush_count;
         assert_eq!(fs::read_all("/home/user/power-copy").unwrap(),data);
-        after-before
+        (after-before,quota_before_copy)
     };
     assert!(flushes_for_copy>0);
 
@@ -423,21 +424,25 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
                 disk.power_cut();
             }
 
-            fs::init(&[]);
+            reset();
             fs::persist::init();
             assert_eq!(fs::read_all("/home/user/power-source").unwrap(),data);
             assert_eq!(fs::lookup("/home/.hkos/.copy-staging").err(),Some(fs::FsError::NotFound));
+            assert_eq!(fs::lookup("/home/user/power-source").unwrap().uid,1000);
             let destination=fs::read_all("/home/user/power-copy");
             let published=match destination {
-                Ok(bytes)=>{assert_eq!(bytes,data);true},
+                Ok(bytes)=>{assert_eq!(bytes,data);assert_eq!(fs::lookup("/home/user/power-copy").unwrap().uid,1000);true},
                 Err(fs::FsError::NotFound)=>false,
                 Err(error)=>panic!("unexpected destination recovery error: {error:?}"),
             };
             if copy_result.is_ok() { assert!(published); }
+            let expected_quota=quota_before_copy.saturating_sub(if published {data.len() as u64} else {0});
+            assert_eq!(fs::quota_available(1000),expected_quota);
             fs::persist::sync().unwrap();
-            fs::init(&[]);
+            reset();
             fs::persist::init();
             assert_eq!(fs::read_all("/home/user/power-source").unwrap(),data);
+            assert_eq!(fs::quota_available(1000),expected_quota);
             match fs::read_all("/home/user/power-copy") {
                 Ok(bytes)=>{assert!(published);assert_eq!(bytes,data);},
                 Err(fs::FsError::NotFound)=>assert!(!published),
