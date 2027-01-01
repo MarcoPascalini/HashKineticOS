@@ -316,6 +316,123 @@ fn used(uid:u32)->u64{let s=fs::quota_info(uid);s.split("used=").nth(1).unwrap()
     assert_eq!(fs::persist::read_backing(ino).unwrap(),b"nested-v2");
     assert_eq!(fs::persist::sync(),Ok(0));
 }
+#[test] fn streamed_copy_reserves_quota_before_hkfs2_commit(){
+    let _s=SERIAL.lock().unwrap();reset();
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:vec![0;16*1024*1024],fail_flush:false,fail_read:false}));
+    fs::persist::init();assert!(fs::persist::mounted());
+    let size=256*1024;
+    let source=fs::open_as_mode("/home/user/copy-source",fs::O_CREATE|fs::O_WRITE,1000,1000,0o600).unwrap();
+    source.write(&vec![0x5a;size]).unwrap();
+    fs::persist::sync().unwrap();
+    drop(source);
+    fs::init(&[]);
+    fs::persist::init();
+    assert!(!fs::lookup("/home/user/copy-source").unwrap().loaded());
+    let available=fs::quota_available(1000);
+    let competing_claim=available.saturating_sub(size as u64).saturating_add(1) as usize;
+    let mut attempted=false;
+    fs::copy_controlled_as("/home/user/copy-source","/home/user/copy-dest",1000,1000,true,|copied,_|{
+        if copied!=0 && !attempted {
+            attempted=true;
+            assert_eq!(fs::charge(1000,0,competing_claim),Err(fs::FsError::Quota));
+        }
+        true
+    }).unwrap();
+    assert!(attempted);
+    assert!(!fs::lookup("/home/user/copy-source").unwrap().loaded());
+    assert_eq!(fs::read_all("/home/user/copy-dest").unwrap(),vec![0x5a;size]);
+    fs::persist::sync().unwrap();
+    let previous=fs::read_all("/home/user/copy-dest").unwrap();
+    let source=fs::open_as_mode("/home/user/copy-source",fs::O_WRITE,1000,1000,0o600).unwrap();
+    source.seek(0);
+    source.write(&vec![0xa5;size]).unwrap();
+    fs::persist::sync().unwrap();
+    let quota_before_cancel=fs::quota_available(1000);
+    assert_eq!(fs::copy_controlled_as("/home/user/copy-source","/home/user/copy-dest",1000,1000,false,|copied,_|copied==0),Err(fs::FsError::Invalid));
+    assert_eq!(fs::quota_available(1000),quota_before_cancel);
+    assert_eq!(fs::read_all("/home/user/copy-dest").unwrap(),previous);
+    fs::init(&[]);fs::persist::init();
+    assert_eq!(fs::read_all("/home/user/copy-dest").unwrap(),previous);
+    assert_eq!(fs::copy_controlled_as("/home/user/copy-source","/home/user/copy-dest",1000,1000,true,|_,_|true),Err(fs::FsError::Exists));
+    assert_eq!(fs::read_all("/home/user/copy-dest").unwrap(),previous);
+    fs::copy_controlled_as("/home/user/copy-source","/home/user/copy-dest",1000,1000,false,|_,_|true).unwrap();
+    assert_eq!(fs::read_all("/home/user/copy-dest").unwrap(),vec![0xa5;size]);
+    fs::init(&[]);fs::persist::init();
+    assert_eq!(fs::read_all("/home/user/copy-dest").unwrap(),vec![0xa5;size]);
+    drivers::block::DISKS.lock()[0].lock().fail_flush=true;
+    assert_eq!(fs::copy_controlled_as("/home/user/copy-source","/home/user/copy-failed",1000,1000,true,|_,_|true),Err(fs::FsError::Io));
+    drivers::block::DISKS.lock()[0].lock().fail_flush=false;
+    fs::persist::sync().unwrap();
+    assert!(fs::lookup("/home/user/copy-failed").is_err());
+    fs::init(&[]);fs::persist::init();
+    assert!(fs::lookup("/home/user/copy-failed").is_err());
+}
+#[test] fn persistent_directory_copy_streams_lazy_files_and_cleans_cancelled_stage(){
+    let _s=SERIAL.lock().unwrap();reset();
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(drivers::block::Disk{bytes:vec![0;32*1024*1024],fail_flush:false,fail_read:false}));
+    fs::persist::init();assert!(fs::persist::mounted());
+    fs::mkdir_as("/home/user/tree-source",1000,1000).unwrap();
+    fs::mkdir_as("/home/user/tree-source/nested",1000,1000).unwrap();
+    let size=5*1024*1024+37;
+    let data:Vec<u8>=(0..size).map(|i|((i*13)%251)as u8).collect();
+    fs::open_as_mode("/home/user/tree-source/nested/data.bin",fs::O_CREATE|fs::O_WRITE,1000,1000,0o640).unwrap().write(&data).unwrap();
+    fs::open_as_mode("/home/user/tree-source/empty",fs::O_CREATE|fs::O_WRITE,1000,1000,0o600).unwrap();
+    fs::persist::sync().unwrap();
+    fs::init(&[]);fs::persist::init();
+    assert!(!fs::lookup("/home/user/tree-source/nested/data.bin").unwrap().loaded());
+
+    let quota_before=fs::quota_available(1000);
+    assert_eq!(fs::copy_tree_as("/home/user/tree-source","/home/user/tree-cancelled",1000,1000,|copied,_|copied==0),Err(fs::FsError::Invalid));
+    assert_eq!(fs::quota_available(1000),quota_before);
+    assert!(fs::lookup("/home/user/tree-cancelled").is_err());
+
+    let mut injected=false;
+    assert_eq!(fs::copy_tree_as("/home/user/tree-source","/home/user/tree-failed",1000,1000,|copied,_|{
+        if copied!=0 && !injected {
+            injected=true;
+            drivers::block::DISKS.lock()[0].lock().fail_flush=true;
+        }
+        true
+    }),Err(fs::FsError::Io));
+    assert!(injected);
+    drivers::block::DISKS.lock()[0].lock().fail_flush=false;
+    fs::init(&[]);fs::persist::init();
+    assert!(fs::lookup("/home/user/tree-failed").is_err());
+
+    let mut completed_reports=0;
+    assert_eq!(fs::copy_tree_as("/home/user/tree-source","/home/user/tree-publish-failed",1000,1000,|copied,_|{
+        if copied==size {
+            completed_reports+=1;
+            if completed_reports==2 { drivers::block::DISKS.lock()[0].lock().fail_flush=true; }
+        }
+        true
+    }),Err(fs::FsError::Io));
+    assert_eq!(completed_reports,2);
+    drivers::block::DISKS.lock()[0].lock().fail_flush=false;
+    fs::init(&[]);fs::persist::init();
+    assert!(fs::lookup("/home/user/tree-publish-failed").is_err());
+
+    let quota_before_copy=fs::quota_available(1000);
+    let mut observed=0;
+    fs::copy_tree_as("/home/user/tree-source","/home/user/tree-copy",1000,1000,|copied,total|{
+        assert_eq!(total,size);
+        observed=observed.max(copied);
+        true
+    }).unwrap();
+    assert_eq!(observed,size);
+    assert_eq!(fs::quota_available(1000),quota_before_copy-size as u64);
+    assert!(!fs::lookup("/home/user/tree-source/nested/data.bin").unwrap().loaded());
+    assert!(!fs::lookup("/home/user/tree-copy/nested/data.bin").unwrap().loaded());
+    assert_eq!(*fs::lookup("/home/user/tree-copy/nested/data.bin").unwrap().mode.lock()&0o777,0o640);
+    assert_eq!(fs::read_all("/home/user/tree-copy/nested/data.bin").unwrap(),data);
+    assert_eq!(fs::lookup("/home/user/tree-copy/empty").unwrap().size(),0);
+
+    fs::init(&[]);fs::persist::init();
+    assert_eq!(fs::read_all("/home/user/tree-copy/nested/data.bin").unwrap(),data);
+    assert!(fs::lookup("/home/user/tree-cancelled").is_err());
+}
 #[test] fn foreign_fat32_default_readonly_quarantine_and_bounded_volume_usage(){
     let _s=SERIAL.lock().unwrap();reset();
     // Build a clean 36 MiB FAT32 volume (>65525 clusters at 1 sector/cluster) on mock disk 0.

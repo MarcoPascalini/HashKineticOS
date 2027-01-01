@@ -582,6 +582,62 @@ fn publication_orders_flushes_and_preserves_old_header() {
     assert!(publish_cow(&mut d,&h,0,100,8,&[11]).is_err());
 }
 
+#[cfg(test)]
+#[test]
+fn cow_publication_failures_recover_a_committed_generation() {
+    struct Disk {
+        durable: alloc::collections::BTreeMap<u64,Block>,
+        volatile: alloc::collections::BTreeMap<u64,Block>,
+        calls: usize,
+        fail_at: Option<usize>,
+        recovering: bool,
+    }
+    impl CommitDevice for Disk {
+        fn read(&mut self,p:u64)->Result<Block,Error>{
+            Ok(self.volatile.get(&p).copied().unwrap_or([0;BS]))
+        }
+        fn write(&mut self,p:u64,b:&Block)->Result<(),Error>{
+            if self.recovering { panic!("recovery must not write"); }
+            self.calls+=1;
+            if self.fail_at==Some(self.calls) { return Err(Error::Unsupported); }
+            self.volatile.insert(p,*b);
+            Ok(())
+        }
+        fn flush(&mut self)->Result<(),Error>{
+            if self.recovering { panic!("recovery must not flush"); }
+            self.calls+=1;
+            if self.fail_at==Some(self.calls) {
+                self.durable=self.volatile.clone();
+                return Err(Error::Unsupported);
+            }
+            self.durable=self.volatile.clone();
+            Ok(())
+        }
+    }
+    let old=Header{pool:[1;16],member:[2;16],blocks:100,generation:1,root:2,features:Features::default()};
+    let leaf=ExtentPage{member:old.member,generation:1,ranges:alloc::vec![Extent{member:old.member,first:10,count:20}]}.encode(100).unwrap();
+    let seed=||{
+        let mut pages=alloc::collections::BTreeMap::new();
+        pages.insert(0,old.encode().unwrap());
+        pages.insert(2,leaf);
+        Disk{durable:pages.clone(),volatile:pages,calls:0,fail_at:None,recovering:false}
+    };
+    let mut complete=seed();
+    let next=publish_cow(&mut complete,&old,0,100,8,&[10]).unwrap();
+    let operations=complete.calls;
+    for fail_at in 1..=operations {
+        let mut disk=seed();
+        disk.fail_at=Some(fail_at);
+        assert!(publish_cow(&mut disk,&old,0,100,8,&[10]).is_err(),"failure point {fail_at}");
+        disk.volatile=disk.durable.clone();
+        disk.fail_at=None;
+        disk.recovering=true;
+        let recovered=recover_root(&mut disk,100,8,old.pool,old.member).unwrap();
+        assert!(recovered.header==old || recovered.header==next,"failure point {fail_at}");
+        assert!(!audit_tree(&recovered.header,100,8,|p|disk.read(p)).is_err(),"failure point {fail_at}");
+    }
+}
+
 /// Read-only recovery decision. A fallback is not permission to resume writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Recovery { pub slot: u64, pub header: Header, pub degraded: bool }

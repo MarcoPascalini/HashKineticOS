@@ -650,7 +650,7 @@ fn copy_destination(path: &str) -> Result<hkos_kernel::drive_letters::Volume, Fs
 fn copy_size_preflight(volume: &hkos_kernel::drive_letters::Volume, size: usize, uid: u32) -> Result<(), FsError> {
     if volume.max_file_bytes().is_some_and(|max| size as u64 > max) { return Err(FsError::Invalid); }
     if size as u64 > quota_available(uid) { return Err(FsError::Quota); }
-    // Current staging is RAM-backed, including persistent HKFS2 destinations.
+    // The non-persistent fallback stages file contents in RAM.
     if size != 0 { reserve_growth(size)?; }
     Ok(())
 }
@@ -679,38 +679,103 @@ pub fn copy_controlled_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: b
     let mut live = foreign::copy_source(src).transpose()?;
     let size = live.as_ref().map_or_else(|| input.node.size(), |b| b.size());
     let mode = *input.node.mode.lock() & 0o777;
-    // A lazy primary source needs SYNCED and FS for each bounded read.
-    // Avoid re-entering those locks from inside the destination writer.
-    let primary_source = input.node.backing().is_some() && !input.node.loaded();
-    let stream_to_disk = size > 0 && !primary_source
-        && hkos_kernel::disk_safety::persistent_path(dst) && persist::mounted();
+    let primary_backing = if live.is_none() && nlink(&input.node) == 1 {
+        match &input.node.kind {
+            Kind::File(file) => {
+                let file = file.lock();
+                if !file.loaded && file.secondary.is_none() {
+                    file.backing.map(|ino| (ino, file.size_hint))
+                } else { None }
+            }
+            Kind::Dir(_) => None,
+        }
+    } else { None };
+    let primary_path = if primary_backing.is_some() {
+        Some(alloc::format!("/{}", components(src)?.join("/")))
+    } else { None };
+    let stream_to_disk = hkos_kernel::disk_safety::persistent_path(dst) && persist::mounted();
     // Keep this guard until the destination is visible, including touch().
     let _publication = stream_to_disk.then(|| persist::SYNC_LOCK.lock());
-    let node = if stream_to_disk {
+    if stream_to_disk {
         if volume.max_file_bytes().is_some_and(|max| size as u64 > max) { return Err(FsError::Invalid); }
-        if size as u64 > quota_available(uid) { return Err(FsError::Quota); }
         if !progress(0, size) { return Err(FsError::Invalid); }
-        let mut copied = 0usize;
-        let ino = crate::fs::persist::stream_copy_to_disk(dst, size, mode, uid, gid, |out| {
-            let mut filled = 0usize;
-            while filled < out.len() {
-                let want = (out.len() - filled).min(65536);
-                let b = match &mut live {
-                    Some(data) => data.read(want)?,
-                    None => input.read_for_copy(want)?,
-                };
-                if b.is_empty() || b.len() > want { return Err(FsError::Io); }
-                out[filled..filled + b.len()].copy_from_slice(&b);
-                filled += b.len();
-                copied = copied.checked_add(b.len()).ok_or(FsError::Invalid)?;
-                if !progress(copied, size) { return Err(FsError::Invalid); }
-                crate::sched::yield_now();
-            }
-            Ok(())
-        })?;
-        if live.is_none() && input.node.size() != size { return Err(FsError::Io); }
+        if copy_destination(dst)? != volume { return Err(FsError::Io); }
+        writable_parent(dst, uid, gid)?;
+        let (current_parent, _) = parent_of(dst)?;
+        if !Arc::ptr_eq(&parent, &current_parent) { return Err(FsError::Io); }
+        let mut ch = children.lock();
+        let current = ch.get(&name);
+        check(current)?;
+        match (expected.as_ref(), current) {
+            (None, None) => {},
+            (Some(a), Some(b)) if Arc::ptr_eq(a,b) => {},
+            _ => return Err(FsError::Exists),
+        }
         charge(uid, 0, size)?;
-        owned(Node {
+        let stage_dir = loop {
+            let candidate = persist::new_copy_stage_path();
+            match persist::create_copy_stage_dir(&candidate, 0o700, 0, 0, now_ts()) {
+                Ok(()) => break candidate,
+                Err(FsError::Exists) => continue,
+                Err(error) => {
+                    charge(uid, size, 0)?;
+                    return Err(error);
+                }
+            }
+        };
+        let stage_file = alloc::format!("{}/payload", stage_dir);
+        let copy = if let (Some((source_ino, source_size)), Some(source_path)) = (primary_backing, primary_path.as_deref()) {
+            if source_size != size {
+                Err(FsError::Io)
+            } else {
+                persist::stream_copy_from_backing_to_disk(source_path, source_ino, &stage_file, size, mode, uid, gid, now_ts(), |copied, total| {
+                    let keep_going = progress(copied, total);
+                    crate::sched::yield_now();
+                    keep_going
+                })
+            }
+        } else {
+            let mut copied = 0usize;
+            persist::stream_copy_to_disk(&stage_file, size, mode, uid, gid, now_ts(), |out| {
+                let mut filled = 0usize;
+                while filled < out.len() {
+                    let want = (out.len() - filled).min(65536);
+                    let b = match &mut live {
+                        Some(data) => data.read(want)?,
+                        None => input.read_for_copy(want)?,
+                    };
+                    if b.is_empty() || b.len() > want { return Err(FsError::Io); }
+                    out[filled..filled + b.len()].copy_from_slice(&b);
+                    filled += b.len();
+                    copied = copied.checked_add(b.len()).ok_or(FsError::Invalid)?;
+                    if !progress(copied, size) { return Err(FsError::Invalid); }
+                    crate::sched::yield_now();
+                };
+                if live.is_none() && copied == size && input.node.size() != size { return Err(FsError::Io); }
+                Ok(())
+            })
+        };
+        let ino = match copy {
+            Ok(ino) => ino,
+            Err(e) => {
+                if let Err(cleanup) = persist::remove_copy_stage(&stage_dir) {
+                    crate::kprintln!("HKOS_COPY_STAGE_CLEANUP_FAILED stage={} error={:?}", stage_dir, cleanup);
+                }
+                charge(uid, size, 0)?;
+                return Err(e);
+            }
+        };
+        if let Err(error) = persist::publish_copy_stage(&stage_file, dst, !noreplace) {
+            if let Err(cleanup) = persist::remove_copy_stage(&stage_dir) {
+                crate::kprintln!("HKOS_COPY_STAGE_CLEANUP_FAILED stage={} error={:?}", stage_dir, cleanup);
+            }
+            charge(uid, size, 0)?;
+            return Err(error);
+        }
+        if let Err(cleanup) = persist::remove_copy_stage(&stage_dir) {
+            crate::kprintln!("HKOS_COPY_STAGE_CLEANUP_FAILED stage={} error={:?}", stage_dir, cleanup);
+        }
+        let node = owned(Node {
             kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, iso_extent: None, loaded: false, size_hint: size })),
             readonly: false,
             uid: 0,
@@ -718,32 +783,38 @@ pub fn copy_controlled_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: b
             mode: SpinLock::new(mode),
             mtime: SpinLock::new(now_ts()),
             dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None),
-        }, uid, gid)
-    } else {
-        let node = new_file_as(uid, gid);
-        let output = open_new(dst, node.clone(), O_WRITE, uid)?;
-        let stage = (|| {
-            copy_size_preflight(&volume, size, uid)?;
-            let mut remaining = size;
-            if !progress(0, size) { return Err(FsError::Invalid); }
-            while remaining != 0 {
-                let b = match &mut live {
-                    Some(data) => data.read(remaining.min(65536))?,
-                    None => input.read_for_copy(remaining.min(65536))?,
-                };
-                if b.is_empty() || b.len() > remaining { return Err(FsError::Io); }
-                if output.write(&b)? != b.len() { return Err(FsError::Io); }
-                remaining -= b.len();
-                if !progress(size - remaining, size) { return Err(FsError::Invalid); }
-                crate::sched::yield_now();
-            }
-            if live.is_none() && input.node.size() != size { return Err(FsError::Io); }
-            *node.mode.lock() = mode;
-            Ok(())
-        })();
-        if let Err(e) = stage { release_owner(&node); return Err(e); }
-        node
-    };
+        }, uid, gid);
+        let old = ch.insert(name, node);
+        touch();
+        if let Some(old) = old {
+            let mut links = LINKS.lock(); let key = node_key(&old);
+            if let Some(count) = links.get_mut(&key) { *count -= 1; if *count == 0 { links.remove(&key); } }
+            else { drop(links); release_owner(&old); }
+        }
+        return Ok(());
+    }
+    let node = new_file_as(uid, gid);
+    let output = open_new(dst, node.clone(), O_WRITE, uid)?;
+    let stage = (|| {
+        copy_size_preflight(&volume, size, uid)?;
+        let mut remaining = size;
+        if !progress(0, size) { return Err(FsError::Invalid); }
+        while remaining != 0 {
+            let b = match &mut live {
+                Some(data) => data.read(remaining.min(65536))?,
+                None => input.read_for_copy(remaining.min(65536))?,
+            };
+            if b.is_empty() || b.len() > remaining { return Err(FsError::Io); }
+            if output.write(&b)? != b.len() { return Err(FsError::Io); }
+            remaining -= b.len();
+            if !progress(size - remaining, size) { return Err(FsError::Invalid); }
+            crate::sched::yield_now();
+        }
+        if live.is_none() && input.node.size() != size { return Err(FsError::Io); }
+        *node.mode.lock() = mode;
+        Ok(())
+    })();
+    if let Err(e) = stage { release_owner(&node); return Err(e); }
     let result = (|| {
         if copy_destination(dst)? != volume { return Err(FsError::Io); }
         writable_parent(dst, uid, gid)?;
@@ -772,14 +843,17 @@ pub fn copy_controlled_as(src: &str, dst: &str, uid: u32, gid: u32, noreplace: b
         Err(e) => { release_owner(&node); Err(e) }
     }
 }
-/// Copy a directory into a detached tree; publish only after every child succeeds.
-/// Bounded depth and entry count; symlinks are refused rather than followed.
+/// Copy a directory into detached VFS/storage staging; publish only after every
+/// child succeeds. Traversal is bounded, and symlinks are refused.
 pub fn copy_tree_as(src: &str, dst: &str, uid: u32, gid: u32, mut progress: impl FnMut(usize, usize) -> bool) -> Result<(), FsError> {
     traverse(src, uid, gid)?;
     let source = lookup(src)?;
     if !source.is_dir() { return copy_controlled_as(src, dst, uid, gid, true, progress); }
     let sc = components(src)?; let dc = components(dst)?;
     if dc.starts_with(&sc) { return Err(FsError::Invalid); }
+    if persist::mounted() && hkos_kernel::disk_safety::persistent_path(dst) {
+        return copy_tree_to_persistent(src, dst, source, uid, gid, &mut progress);
+    }
     writable_parent(dst, uid, gid)?;
     let (parent, name) = parent_of(dst)?;
     let Kind::Dir(children) = &parent.kind else { return Err(FsError::NotDir); };
@@ -845,6 +919,270 @@ pub fn copy_tree_as(src: &str, dst: &str, uid: u32, gid: u32, mut progress: impl
     })();
     if result.is_err() { for n in charged { release_owner(&n); } }
     result
+}
+
+struct TreeCopyEntry {
+    source_path: String,
+    relative_path: String,
+    source: Arc<Node>,
+    directory: bool,
+    size: usize,
+    mode: u16,
+    mtime: u64,
+    backing: Option<u32>,
+    destination: Arc<Node>,
+}
+
+fn copy_tree_to_persistent(
+    src: &str,
+    dst: &str,
+    source_root: Arc<Node>,
+    uid: u32,
+    gid: u32,
+    progress: &mut impl FnMut(usize, usize) -> bool,
+) -> Result<(), FsError> {
+    let volume = copy_destination(dst)?;
+    let _serial = persist::SYNC_LOCK.lock();
+    let vfs_generation = DIRTY.load(core::sync::atomic::Ordering::SeqCst);
+    let root_mode = *source_root.mode.lock() & 0o777;
+    let root_mtime = source_root.mtime();
+    writable_parent(dst, uid, gid)?;
+    let (parent, name) = parent_of(dst)?;
+    let Kind::Dir(children) = &parent.kind else { return Err(FsError::NotDir); };
+    if children.lock().contains_key(&name) { return Err(FsError::Exists); }
+
+    fn gather(
+        path: &str,
+        relative: &str,
+        uid: u32,
+        gid: u32,
+        depth: usize,
+        count: &mut usize,
+        total: &mut usize,
+        entries: &mut Vec<TreeCopyEntry>,
+    ) -> Result<(), FsError> {
+        if depth > 32 { return Err(FsError::Invalid); }
+        access(path, uid, gid, 5)?;
+        for (child_name, _, _) in list_as(path, uid, gid)? {
+            *count = count.checked_add(1).ok_or(FsError::Invalid)?;
+            if *count > 4096 { return Err(FsError::Invalid); }
+            let child_path = alloc::format!("{}/{}", path.trim_end_matches('/'), child_name);
+            traverse(&child_path, uid, gid)?;
+            let node = lookup(&child_path)?;
+            if node.is_symlink() { return Err(FsError::Invalid); }
+            let child_relative = if relative.is_empty() {
+                child_name
+            } else {
+                alloc::format!("{}/{}", relative, child_name)
+            };
+            if node.is_dir() {
+                let mode = *node.mode.lock() & 0o777;
+                let mtime = node.mtime();
+                entries.push(TreeCopyEntry {
+                    source_path: child_path.clone(),
+                    relative_path: child_relative.clone(),
+                    source: node,
+                    directory: true,
+                    size: 0,
+                    mode,
+                    mtime,
+                    backing: None,
+                    destination: new_dir_as(uid, gid),
+                });
+                let directory = entries.last().ok_or(FsError::Io)?.destination.clone();
+                *directory.mode.lock() = mode;
+                *directory.mtime.lock() = mtime;
+                gather(&child_path, &child_relative, uid, gid, depth + 1, count, total, entries)?;
+            } else {
+                access(&child_path, uid, gid, 4)?;
+                let size = node.size();
+                *total = total.checked_add(size).ok_or(FsError::Invalid)?;
+                let mode = *node.mode.lock() & 0o777;
+                let mtime = node.mtime();
+                let backing = match &node.kind {
+                    Kind::File(file) => {
+                        let file = file.lock();
+                        if !file.loaded && file.secondary.is_none() && nlink(&node) == 1 {
+                            file.backing
+                        } else {
+                            None
+                        }
+                    }
+                    Kind::Dir(_) => None,
+                };
+                let destination = owned(Node {
+                    kind: Kind::File(SpinLock::new(FileData {
+                        bytes: ChunkedBytes::new(),
+                        backing: None,
+                        secondary: None,
+                        iso_extent: None,
+                        loaded: false,
+                        size_hint: size,
+                    })),
+                    readonly: false,
+                    uid: 0,
+                    gid: 0,
+                    mode: SpinLock::new(mode),
+                    mtime: SpinLock::new(mtime),
+                    dos_attrs: core::sync::atomic::AtomicU32::new(0),
+                    seals: SpinLock::new(None),
+                }, uid, gid);
+                entries.push(TreeCopyEntry {
+                    source_path: child_path,
+                    relative_path: child_relative,
+                    source: node,
+                    directory: false,
+                    size,
+                    mode,
+                    mtime,
+                    backing,
+                    destination,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    let mut entries = Vec::new();
+    let mut count = 0usize;
+    let mut total = 0usize;
+    gather(src, "", uid, gid, 0, &mut count, &mut total, &mut entries)?;
+    let staged = new_dir_as(uid, gid);
+    *staged.mode.lock() = root_mode;
+    *staged.mtime.lock() = root_mtime;
+    let mut directories = BTreeMap::new();
+    directories.insert(String::new(), staged.clone());
+    for entry in &entries {
+        let (parent_path, leaf) = entry.relative_path.rsplit_once('/')
+            .map_or(("", entry.relative_path.as_str()), |(parent, leaf)| (parent, leaf));
+        let parent_node = directories.get(parent_path).ok_or(FsError::Io)?;
+        let Kind::Dir(parent_children) = &parent_node.kind else { return Err(FsError::NotDir); };
+        parent_children.lock().insert(String::from(leaf), entry.destination.clone());
+        if entry.directory {
+            directories.insert(entry.relative_path.clone(), entry.destination.clone());
+        }
+    }
+    charge(uid, 0, total)?;
+    let mut stage = String::new();
+    let stage_result = (|| {
+        if !progress(0, total) { return Err(FsError::Invalid); }
+        loop {
+            let candidate = persist::new_copy_stage_path();
+            match persist::create_copy_stage_dir(&candidate, root_mode, uid, gid, root_mtime) {
+                Ok(()) => { stage = candidate; break; }
+                Err(FsError::Exists) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        let mut copied = 0usize;
+        for entry in &entries {
+            let target = alloc::format!("{}/{}", stage, entry.relative_path);
+            if entry.directory {
+                persist::create_copy_stage_dir(&target, entry.mode, uid, gid, entry.mtime)?;
+                continue;
+            }
+            if volume.max_file_bytes().is_some_and(|max| entry.size as u64 > max) {
+                return Err(FsError::Invalid);
+            }
+            if let Some(source_ino) = entry.backing {
+                let source_path = alloc::format!("/{}", components(&entry.source_path)?.join("/"));
+                let ino = persist::stream_copy_from_backing_to_disk(
+                    &source_path, source_ino, &target, entry.size, entry.mode, uid, gid, entry.mtime,
+                    |amount, _| {
+                        let keep_going = progress(copied.saturating_add(amount), total);
+                        crate::sched::yield_now();
+                        keep_going
+                    },
+                )?;
+                if !Arc::ptr_eq(&lookup(&entry.source_path)?, &entry.source)
+                    || entry.source.size() != entry.size || entry.source.mtime() != entry.mtime {
+                    return Err(FsError::Io);
+                }
+                if let Kind::File(file) = &entry.destination.kind {
+                    let mut file = file.lock();
+                    file.backing = Some(ino);
+                    file.size_hint = entry.size;
+                }
+            } else {
+                let input = open_as(&entry.source_path, 0, uid, gid)?;
+                let mut live = foreign::copy_source(&entry.source_path).transpose()?;
+                if live.is_none() && !entry.source.loaded() { entry.source.ensure_loaded()?; }
+                let mut file_copied = 0usize;
+                let ino = persist::stream_copy_to_disk(
+                    &target, entry.size, entry.mode, uid, gid, entry.mtime,
+                    |out| {
+                        let mut filled = 0usize;
+                        while filled < out.len() {
+                            let want = (out.len() - filled).min(65536);
+                            let bytes = match &mut live {
+                                Some(source) => source.read(want)?,
+                                None => input.read_for_copy(want)?,
+                            };
+                            if bytes.is_empty() || bytes.len() > want { return Err(FsError::Io); }
+                            let end = filled.checked_add(bytes.len()).ok_or(FsError::Invalid)?;
+                            out[filled..end].copy_from_slice(&bytes);
+                            filled = end;
+                            file_copied = file_copied.checked_add(bytes.len()).ok_or(FsError::Invalid)?;
+                            if file_copied > entry.size
+                                || !progress(copied.saturating_add(file_copied), total) {
+                                return Err(FsError::Invalid);
+                            }
+                            crate::sched::yield_now();
+                        }
+                        Ok(())
+                    },
+                )?;
+                if file_copied != entry.size || entry.source.size() != entry.size
+                    || entry.source.mtime() != entry.mtime {
+                    return Err(FsError::Io);
+                }
+                if let Kind::File(file) = &entry.destination.kind {
+                    let mut file = file.lock();
+                    file.backing = Some(ino);
+                    file.size_hint = entry.size;
+                }
+            }
+            copied = copied.checked_add(entry.size).ok_or(FsError::Invalid)?;
+        }
+        if !progress(total, total) { return Err(FsError::Invalid); }
+        if DIRTY.load(core::sync::atomic::Ordering::SeqCst) != vfs_generation {
+            return Err(FsError::Io);
+        }
+        if !Arc::ptr_eq(&lookup(src)?, &source_root)
+            || *source_root.mode.lock() & 0o777 != root_mode
+            || source_root.mtime() != root_mtime {
+            return Err(FsError::Io);
+        }
+        for entry in &entries {
+            if !Arc::ptr_eq(&lookup(&entry.source_path)?, &entry.source)
+                || *entry.source.mode.lock() & 0o777 != entry.mode
+                || entry.source.mtime() != entry.mtime
+                || (!entry.directory && entry.source.size() != entry.size) {
+                return Err(FsError::Io);
+            }
+        }
+        if copy_destination(dst)? != volume { return Err(FsError::Io); }
+        writable_parent(dst, uid, gid)?;
+        if !Arc::ptr_eq(&parent, &parent_of(dst)?.0) { return Err(FsError::Io); }
+        let mut ch = children.lock();
+        if ch.contains_key(&name) { return Err(FsError::Exists); }
+        persist::publish_copy_stage(&stage, dst, false)?;
+        ch.insert(name, staged.clone());
+        touch();
+        Ok(())
+    })();
+    if let Err(error) = stage_result {
+        if !stage.is_empty() {
+            if let Err(cleanup) = persist::remove_copy_stage(&stage) {
+                crate::kprintln!("HKOS_COPY_STAGE_CLEANUP_FAILED stage={} error={:?}", stage, cleanup);
+            }
+        }
+        if let Err(rollback) = charge(uid, total, 0) {
+            crate::kprintln!("HKOS_COPY_QUOTA_ROLLBACK_FAILED bytes={} error={:?}", total, rollback);
+        }
+        return Err(error);
+    }
+    Ok(())
 }
 pub fn chmod_as(path: &str, mode: u16, uid: u32, gid: u32) -> Result<(), FsError> {
     traverse(path, uid, gid)?; let n = lookup(path)?;

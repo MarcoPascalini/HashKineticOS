@@ -20,6 +20,8 @@ const BOOT_AUTOFORMAT_MAX_SECTORS: u64 = 524_288;
 static SAVED: AtomicU64 = AtomicU64::new(0);
 pub static STATUS: SpinLock<String> = SpinLock::new(String::new());
 const ROOTS: [&str; 2] = ["/home", "/trash"];
+const COPY_STAGING_ROOT: &str = "/home/.hkos/.copy-staging";
+static NEXT_COPY_STAGE: AtomicU64 = AtomicU64::new(1);
 // Persist the index and self-contained signed driver archives. Package status must
 // not outlive its payload, and transient locks must never survive reboot.
 const PACKAGE_INDEX: &str = "/var/lib/hk/Packages";
@@ -215,6 +217,13 @@ fn legacy_snapshot(v: &Volume) -> Option<Vec<st::Record>> {
 }
 
 fn now() -> u64 { crate::time::uptime_ms() }
+fn digest_chain(acc: &mut [u8; 32], chunk: &[u8]) {
+    let hash = hkos_kernel::crypto::sha256(chunk);
+    let mut input = [0u8; 64];
+    input[..32].copy_from_slice(acc);
+    input[32..].copy_from_slice(&hash);
+    *acc = hkos_kernel::crypto::sha256(&input);
+}
 
 /// Mount (or create) the HKFS2 volume and load /home and /trash into the VFS.
 pub fn init() {
@@ -264,7 +273,14 @@ pub fn init() {
         let mut items = Vec::new();
         let r = FS.lock().as_mut().map(|fs| fs.walk_meta(hkfs2::ROOT, "", &mut items));
         if let Some(Err(e)) = r { crate::kprintln!("HKOS_FS_WALK_ERROR {:?}", e); }
-        items.retain(|(path, _, _, _)| disk_safety::persistent_path(path) || path == PACKAGE_INDEX || path == RESOURCE_IMAGE || driver_record(path) || hkdb::package_record_limit(path).is_some());
+        let stale_copy_stages: Vec<_> = items.iter().filter(|(path, _, _, _)| copy_stage_path(path))
+            .cloned().collect();
+        if let Some(Err(error)) = FS.lock().as_mut().map(|fs| clean_copy_stages_on_mount(fs, &items)) {
+            crate::kprintln!("HKOS_COPY_STAGE_RECOVERY_FAILED {:?}", error);
+        }
+        items.retain(|(path, _, _, _)| path != COPY_STAGING_ROOT && !copy_stage_path(path)
+            && (disk_safety::persistent_path(path) || path == PACKAGE_INDEX || path == RESOURCE_IMAGE
+                || driver_record(path) || hkdb::package_record_limit(path).is_some()));
         let mut synced = SYNCED.lock();
         // A newly mounted volume needs its own snapshot; stale paths from a prior
         // mount must not suppress or redirect writes on this one.
@@ -294,6 +310,9 @@ pub fn init() {
                 if let (Some(i), Ok(n)) = (meta, crate::fs::lookup(&path)) { if i.mode != 0 { *n.mode.lock() = i.mode & 0o777; } }
             } else if let Err(e) = crate::fs::add_lazy_file(&path, ino, size as usize, meta.map(|i| i.mode).unwrap_or(0), meta.map(|i| i.uid).unwrap_or(1000), meta.map(|i| i.gid).unwrap_or(1000)) { crate::kprintln!("HKOS_FS_LAZY_ERROR path={} {:?}", path, e); }
             restored += 1;
+        }
+        for (path, kind, _, size) in stale_copy_stages {
+            synced.insert(path, (kind == hkfs2::KIND_DIR, 0, size as usize));
         }
         // Second and later names of hard-linked files share the first name's node.
         for (path, ino) in links {
@@ -494,12 +513,169 @@ fn retry_retained_commit(fs: &mut Fs<PartDev>, synced: &mut BTreeMap<String, (bo
     }
     Ok(0)
 }
-fn commit_batch(fs: &mut Fs<PartDev>, synced: &mut BTreeMap<String, (bool, u32, usize)>, pending: &BTreeMap<String, (bool, u32, usize)>, backings: &mut Vec<(alloc::sync::Arc<crate::fs::Node>, u32)>) -> Result<(), &'static str> {
+fn commit_batch_raw(fs: &mut Fs<PartDev>, synced: &mut BTreeMap<String, (bool, u32, usize)>, pending: &BTreeMap<String, (bool, u32, usize)>, backings: &mut Vec<(alloc::sync::Arc<crate::fs::Node>, u32)>) -> Result<(), hkfs2::Error> {
     *RETAINED_COMMIT.lock() = Some((pending.clone(), backings.clone()));
-    fs.commit().map_err(|e| { crate::kprintln!("HKOS_FS_COMMIT {:?}", e); persist_error(e) })?;
+    if let Err(e) = fs.commit() {
+        crate::kprintln!("HKOS_FS_COMMIT {:?}", e);
+        return Err(e);
+    }
     *RETAINED_COMMIT.lock() = None;
     *synced = pending.clone();
     for (node, ino) in backings.drain(..) { node.set_backing(ino); }
+    Ok(())
+}
+fn commit_batch(fs: &mut Fs<PartDev>, synced: &mut BTreeMap<String, (bool, u32, usize)>, pending: &BTreeMap<String, (bool, u32, usize)>, backings: &mut Vec<(alloc::sync::Arc<crate::fs::Node>, u32)>) -> Result<(), &'static str> {
+    commit_batch_raw(fs, synced, pending, backings).map_err(persist_error)
+}
+fn copy_stage_path(path: &str) -> bool {
+    path.starts_with(COPY_STAGING_ROOT) && path.as_bytes().get(COPY_STAGING_ROOT.len()) == Some(&b'/')
+}
+pub fn new_copy_stage_path() -> String {
+    format!("{}/{}-{}", COPY_STAGING_ROOT, now(), NEXT_COPY_STAGE.fetch_add(1, Ordering::Relaxed))
+}
+pub fn create_copy_stage_dir(path: &str, mode: u16, uid: u32, gid: u32, mtime: u64) -> Result<(), crate::fs::FsError> {
+    if !copy_stage_path(path) || !disk_safety::persistent_path(path) {
+        return Err(crate::fs::FsError::Invalid);
+    }
+    let mut synced = SYNCED.lock();
+    let mut guard = FS.lock();
+    let fs = guard.as_mut().ok_or(crate::fs::FsError::NotFound)?;
+    retry_retained_commit(fs, &mut synced).map_err(|_| crate::fs::FsError::Io)?;
+    let mut directories = Vec::new();
+    let mut current = String::new();
+    for part in path.split('/').filter(|part| !part.is_empty()) {
+        current.push('/');
+        current.push_str(part);
+        directories.push(current.clone());
+    }
+    let edit = fs.edit(|fs| {
+        for (index, directory) in directories.iter().enumerate() {
+            let (ino, created) = match fs.lookup(directory) {
+                Ok(_) if index + 1 == directories.len() => return Err(hkfs2::Error::Exists),
+                Ok(ino) if fs.inode(ino)?.kind == hkfs2::KIND_DIR => (ino, false),
+                Ok(_) => return Err(hkfs2::Error::NotDir),
+                Err(hkfs2::Error::NotFound) => (fs.mkdir(directory, now())?, true),
+                Err(error) => return Err(error),
+            };
+            if created {
+                if directory == "/home/.hkos" || directory == COPY_STAGING_ROOT {
+                    fs.set_metadata_with_mtime(ino, 0o700, 0, 0, now())?;
+                } else if index + 1 == directories.len() {
+                    fs.set_metadata_with_mtime(ino, mode, uid, gid, mtime)?;
+                }
+            }
+        }
+        Ok(())
+    });
+    edit.map_err(|error| match error {
+        hkfs2::Error::Exists => crate::fs::FsError::Exists,
+        hkfs2::Error::NotDir => crate::fs::FsError::NotDir,
+        hkfs2::Error::NoSpace => crate::fs::FsError::Quota,
+        _ => crate::fs::FsError::Io,
+    })?;
+    let mut pending = synced.clone();
+    for directory in directories {
+        pending.insert(directory, (true, 0, 0));
+    }
+    let mut backings = Vec::new();
+    commit_batch_raw(fs, &mut synced, &pending, &mut backings).map_err(|error| match error {
+        hkfs2::Error::NoSpace => crate::fs::FsError::Quota,
+        _ => crate::fs::FsError::Io,
+    })
+}
+pub fn publish_copy_stage(stage: &str, destination: &str, replace_existing: bool) -> Result<(), crate::fs::FsError> {
+    if !copy_stage_path(stage) || !disk_safety::persistent_path(destination) {
+        return Err(crate::fs::FsError::Invalid);
+    }
+    let mut synced = SYNCED.lock();
+    let mut guard = FS.lock();
+    let fs = guard.as_mut().ok_or(crate::fs::FsError::NotFound)?;
+    retry_retained_commit(fs, &mut synced).map_err(|_| crate::fs::FsError::Io)?;
+    let moved: Vec<_> = synced.iter()
+        .filter(|(path, _)| path.as_str() == stage || path.strip_prefix(stage)
+            .is_some_and(|suffix| suffix.starts_with('/')))
+        .map(|(path, metadata)| (path.clone(), *metadata))
+        .collect();
+    if moved.is_empty() { return Err(crate::fs::FsError::NotFound); }
+    let parent = destination.rsplit_once('/').map(|(parent, _)| if parent.is_empty() { "/" } else { parent })
+        .ok_or(crate::fs::FsError::Invalid)?;
+    let edit = fs.edit(|fs| {
+        let mut current = String::new();
+        for part in parent.split('/').filter(|part| !part.is_empty()) {
+            current.push('/');
+            current.push_str(part);
+            match fs.lookup(&current) {
+                Ok(ino) if fs.inode(ino)?.kind == hkfs2::KIND_DIR => {},
+                Ok(_) => return Err(hkfs2::Error::NotDir),
+                Err(hkfs2::Error::NotFound) => { fs.mkdir(&current, now())?; },
+                Err(error) => return Err(error),
+            }
+        }
+        if replace_existing {
+            fs.replace_file_path(stage, destination, now())
+        } else {
+            fs.rename_path(stage, destination, now())
+        }
+    });
+    edit.map_err(|error| match error {
+        hkfs2::Error::Exists => crate::fs::FsError::Exists,
+        hkfs2::Error::NotFound => crate::fs::FsError::NotFound,
+        hkfs2::Error::NotDir => crate::fs::FsError::NotDir,
+        hkfs2::Error::IsDir => crate::fs::FsError::IsDir,
+        hkfs2::Error::NoSpace => crate::fs::FsError::Quota,
+        _ => crate::fs::FsError::Io,
+    })?;
+    let mut pending = synced.clone();
+    for (old, metadata) in moved {
+        pending.remove(&old);
+        let suffix = &old[stage.len()..];
+        pending.insert(format!("{}{}", destination, suffix), metadata);
+    }
+    let mut backings = Vec::new();
+    commit_batch_raw(fs, &mut synced, &pending, &mut backings).map_err(|error| match error {
+        hkfs2::Error::NoSpace => crate::fs::FsError::Quota,
+        _ => crate::fs::FsError::Io,
+    })
+}
+pub fn remove_copy_stage(stage: &str) -> Result<(), crate::fs::FsError> {
+    if !copy_stage_path(stage) { return Err(crate::fs::FsError::Invalid); }
+    let mut synced = SYNCED.lock();
+    let mut guard = FS.lock();
+    let fs = guard.as_mut().ok_or(crate::fs::FsError::NotFound)?;
+    retry_retained_commit(fs, &mut synced).map_err(|_| crate::fs::FsError::Io)?;
+    let mut paths: Vec<String> = synced.keys()
+        .filter(|path| path.as_str() == stage || path.strip_prefix(stage)
+            .is_some_and(|suffix| suffix.starts_with('/')))
+        .cloned().collect();
+    paths.sort_by_key(|path| core::cmp::Reverse(path.matches('/').count()));
+    for path in paths {
+        match fs.edit(|fs| fs.remove(&path, now())) {
+            Ok(()) | Err(hkfs2::Error::NotFound) => {},
+            Err(hkfs2::Error::NotDir) => return Err(crate::fs::FsError::NotDir),
+            Err(hkfs2::Error::NoSpace) => return Err(crate::fs::FsError::Quota),
+            Err(_) => return Err(crate::fs::FsError::Io),
+        }
+        let mut pending = synced.clone();
+        pending.remove(&path);
+        let mut backings = Vec::new();
+        commit_batch_raw(fs, &mut synced, &pending, &mut backings).map_err(|error| match error {
+            hkfs2::Error::NoSpace => crate::fs::FsError::Quota,
+            _ => crate::fs::FsError::Io,
+        })?;
+    }
+    Ok(())
+}
+fn clean_copy_stages_on_mount(fs: &mut Fs<PartDev>, entries: &[(String, u16, u32, u64)]) -> Result<(), hkfs2::Error> {
+    let mut paths: Vec<_> = entries.iter().filter(|(path, _, _, _)| copy_stage_path(path))
+        .map(|(path, _, _, _)| path.clone()).collect();
+    paths.sort_by_key(|path| core::cmp::Reverse(path.matches('/').count()));
+    for path in paths {
+        match fs.edit(|fs| fs.remove(&path, now())) {
+            Ok(()) | Err(hkfs2::Error::NotFound) => {},
+            Err(error) => return Err(error),
+        }
+        fs.commit()?;
+    }
     Ok(())
 }
 
@@ -566,16 +742,16 @@ pub fn snapshot_restore(id: u64, uid: u32) -> Result<u64, &'static str> {
 }
 
 /// Stream a file directly into the mounted HKFS2 volume in bounded chunks,
-/// commit to disk, and verify the committed inode's SHA-256 against the
-/// streamed source before returning the committed inode number.
-/// On any error (cancellation, I/O, disk full, hash mismatch), the staged
-/// HKFS2 transaction is rolled back and existing on-disk state is preserved.
+/// verify staged bytes against the source digest, then commit before returning
+/// the inode. Staging errors roll back; a commit error retains HKFS2 intent for
+/// retry and has the usual uncertain-durability semantics.
 pub fn stream_copy_to_disk(
     dst: &str,
     size: usize,
     mode: u16,
     uid: u32,
     gid: u32,
+    mtime: u64,
     mut read_chunk: impl FnMut(&mut [u8]) -> Result<(), crate::fs::FsError>,
 ) -> Result<u32, crate::fs::FsError> {
     if !disk_safety::persistent_path(dst) { return Err(crate::fs::FsError::Invalid); }
@@ -584,13 +760,6 @@ pub fn stream_copy_to_disk(
     let fs = g.as_mut().ok_or(crate::fs::FsError::NotFound)?;
     retry_retained_commit(fs, &mut synced).map_err(|_| crate::fs::FsError::Io)?;
     let mut src_digest = [0u8; 32];
-    let chain = |acc: &mut [u8; 32], chunk: &[u8]| {
-        let h = hkos_kernel::crypto::sha256(chunk);
-        let mut buf = [0u8; 64];
-        buf[..32].copy_from_slice(acc);
-        buf[32..].copy_from_slice(&h);
-        *acc = hkos_kernel::crypto::sha256(&buf);
-    };
     let mut reader_err: Option<crate::fs::FsError> = None;
     let edit_res = fs.edit(|fs| {
         // Ensure parent directories exist on HKFS2 before writing the target file.
@@ -609,10 +778,20 @@ pub fn stream_copy_to_disk(
                 reader_err = Some(e);
                 return Err(hkfs2::Error::Io);
             }
-            chain(&mut src_digest, out);
+            digest_chain(&mut src_digest, out);
             Ok(())
         })?;
-        fs.set_metadata(ino, mode & 0o777, uid, gid)?;
+        fs.set_metadata_with_mtime(ino, mode & 0o777, uid, gid, mtime)?;
+        let mut destination_digest = [0u8; 32];
+        let pages = size.div_ceil(BS);
+        let mut remaining = size;
+        for page in 0..pages {
+            let data = fs.read_file_page(ino, page as u64)?;
+            let take = remaining.min(data.len());
+            digest_chain(&mut destination_digest, &data[..take]);
+            remaining -= take;
+        }
+        if remaining != 0 || destination_digest != src_digest { return Err(hkfs2::Error::Io); }
         Ok(ino)
     });
     let ino = match edit_res {
@@ -630,24 +809,72 @@ pub fn stream_copy_to_disk(
             });
         }
     };
-    fs.commit().map_err(|e| match e {
+    let mut pending = synced.clone();
+    pending.insert(String::from(dst), (false, 0, size));
+    let mut backings = Vec::new();
+    commit_batch_raw(fs, &mut synced, &pending, &mut backings).map_err(|e| match e {
         hkfs2::Error::NoSpace => crate::fs::FsError::Quota,
         _ => crate::fs::FsError::Io,
     })?;
-    // Verify committed on-disk bytes page-by-page against the streamed SHA-256 chain.
-    let mut dst_digest = [0u8; 32];
-    let pages = size.div_ceil(BS);
-    let mut remaining = size;
-    for pg in 0..pages {
-        let page = fs.read_file_page(ino, pg as u64).map_err(|_| crate::fs::FsError::Io)?;
-        let take = remaining.min(page.len());
-        chain(&mut dst_digest, &page[..take]);
-        remaining -= take;
+    Ok(ino)
+}
+
+/// Copy a clean lazy HKFS2 backing file without loading it into the VFS heap.
+/// SYNC_LOCK serializes the source generation; the filesystem lock protects
+/// the inode tree while data blocks are copied in bounded pages.
+pub fn stream_copy_from_backing_to_disk(
+    src: &str,
+    src_ino: u32,
+    dst: &str,
+    size: usize,
+    mode: u16,
+    uid: u32,
+    gid: u32,
+    mtime: u64,
+    mut progress: impl FnMut(usize, usize) -> bool,
+) -> Result<u32, crate::fs::FsError> {
+    if !disk_safety::persistent_path(src) || !disk_safety::persistent_path(dst) || src == dst {
+        return Err(crate::fs::FsError::Invalid);
     }
-    if remaining != 0 || dst_digest != src_digest {
+    let mut synced = SYNCED.lock();
+    let mut guard = FS.lock();
+    let fs = guard.as_mut().ok_or(crate::fs::FsError::NotFound)?;
+    retry_retained_commit(fs, &mut synced).map_err(|_| crate::fs::FsError::Io)?;
+    let &(is_dir, _, saved_size) = synced.get(src).ok_or(crate::fs::FsError::Io)?;
+    if is_dir || saved_size != size { return Err(crate::fs::FsError::Io); }
+    if fs.lookup(src).map_err(|_| crate::fs::FsError::Io)? != src_ino ||
+        fs.inode(src_ino).map_err(|_| crate::fs::FsError::Io)?.size != size as u64 {
         return Err(crate::fs::FsError::Io);
     }
-    synced.insert(String::from(dst), (false, 0, size));
+
+    let mut cancelled = false;
+    let edit = fs.edit(|fs| {
+        let ino = fs.copy_file_stream(src_ino, dst, mtime, |copied, total| {
+            if progress(copied, total) { true } else { cancelled = true; false }
+        })?;
+        fs.set_metadata_with_mtime(ino, mode & 0o777, uid, gid, mtime)?;
+        Ok(ino)
+    });
+    let ino = match edit {
+        Ok(ino) => ino,
+        Err(_) if cancelled => return Err(crate::fs::FsError::Invalid),
+        Err(e) => return Err(match e {
+            hkfs2::Error::NoSpace => crate::fs::FsError::Quota,
+            hkfs2::Error::Exists => crate::fs::FsError::Exists,
+            hkfs2::Error::NotDir => crate::fs::FsError::NotDir,
+            hkfs2::Error::IsDir => crate::fs::FsError::IsDir,
+            hkfs2::Error::NotFound => crate::fs::FsError::NotFound,
+            hkfs2::Error::Invalid | hkfs2::Error::TooLarge => crate::fs::FsError::Invalid,
+            hkfs2::Error::Io | hkfs2::Error::Corrupt => crate::fs::FsError::Io,
+        }),
+    };
+    let mut pending = synced.clone();
+    pending.insert(String::from(dst), (false, 0, size));
+    let mut backings = Vec::new();
+    commit_batch_raw(fs, &mut synced, &pending, &mut backings).map_err(|e| match e {
+        hkfs2::Error::NoSpace => crate::fs::FsError::Quota,
+        _ => crate::fs::FsError::Io,
+    })?;
     Ok(ino)
 }
 

@@ -618,6 +618,109 @@ impl<D: BlockDev> Fs<D> {
             Ok(ino)
         })
     }
+    /// Copy a persisted file to another path with one block of data memory.
+    /// The callback can cancel before metadata publication; callers must keep
+    /// the source generation stable for the duration of this operation.
+    pub fn copy_file_stream(&mut self, source: u32, path: &str, mtime: u64,
+        mut progress: impl FnMut(usize, usize) -> bool) -> R<u32> {
+        self.edit(|fs| {
+            let source_inode = fs.inode(source)?;
+            if source_inode.kind != KIND_FILE { return Err(Error::Invalid); }
+            let size = usize::try_from(source_inode.size).map_err(|_| Error::TooLarge)?;
+            let count = size.div_ceil(BS);
+            if count > DIRECT + PTRS + PTRS * PTRS { return Err(Error::TooLarge); }
+            if count > DIRECT {
+                let indirect = source_inode.ind as u64;
+                if indirect < fs.sb.dstart || indirect >= fs.sb.total || !fs.used(indirect)? {
+                    return Err(Error::Corrupt);
+                }
+            }
+            if count > DIRECT + PTRS {
+                let double = source_inode.dind as u64;
+                if double < fs.sb.dstart || double >= fs.sb.total || !fs.used(double)? {
+                    return Err(Error::Corrupt);
+                }
+                let top = fs.read_meta(double)?;
+                let levels = (count - DIRECT - PTRS).div_ceil(PTRS);
+                for index in 0..levels {
+                    let block = g32(&top, index * 4) as u64;
+                    if block < fs.sb.dstart || block >= fs.sb.total || !fs.used(block)? {
+                        return Err(Error::Corrupt);
+                    }
+                }
+            }
+            for page in 0..count {
+                let block = fs.file_block_at(&source_inode, page as u64)?;
+                if !fs.used(block)? { return Err(Error::Corrupt); }
+            }
+
+            let (parent, _) = Self::split(path)?;
+            let mut current = String::new();
+            for part in parent.split('/').filter(|part| !part.is_empty()) {
+                current.push('/');
+                current.push_str(part);
+                match fs.lookup(&current) {
+                    Ok(ino) if fs.inode(ino)?.kind == KIND_DIR => {}
+                    Ok(_) => return Err(Error::NotDir),
+                    Err(Error::NotFound) => { fs.mkdir(&current, mtime)?; }
+                    Err(error) => return Err(error),
+                }
+            }
+            let ino = fs.create(path, KIND_FILE, mtime)?;
+            if ino == source { return Err(Error::Invalid); }
+            let old = fs.inode(ino)?;
+            if old.kind != 0 { fs.release(&old)?; }
+
+            let mut blocks = Vec::with_capacity(count);
+            for index in 0..count {
+                let source_block = fs.file_block_at(&source_inode, index as u64)?;
+                let mut data = [0u8; BS];
+                if !fs.dev.read(source_block, &mut data) { return Err(Error::Io); }
+                let block = fs.alloc_block()?;
+                if !fs.dev.write(block, &data) { return Err(Error::Io); }
+                let mut verified = [0u8; BS];
+                if !fs.dev.read(block, &mut verified) || verified != data { return Err(Error::Io); }
+                blocks.push(block as u32);
+                let copied = (index + 1).saturating_mul(BS).min(size);
+                if !progress(copied, size) { return Err(Error::Io); }
+            }
+
+            let mut inode = Inode {
+                kind: KIND_FILE,
+                size: size as u64,
+                mtime,
+                mode: if old.mode == 0 { 0o644 } else { old.mode },
+                uid: if old.kind == 0 { 1000 } else { old.uid },
+                gid: if old.kind == 0 { 1000 } else { old.gid },
+                ..Default::default()
+            };
+            for (index, block) in blocks.iter().take(DIRECT).enumerate() {
+                inode.direct[index] = *block;
+            }
+            let pointer_block = |fs: &mut Self, pointers: &[u32]| -> R<u32> {
+                let block = fs.alloc_block()?;
+                let mut data = [0u8; BS];
+                for (index, pointer) in pointers.iter().enumerate() {
+                    p32(&mut data, index * 4, *pointer);
+                }
+                fs.overlay.insert(block, data);
+                Ok(block as u32)
+            };
+            if count > DIRECT {
+                let end = count.min(DIRECT + PTRS);
+                inode.ind = pointer_block(fs, &blocks[DIRECT..end])?;
+            }
+            if count > DIRECT + PTRS {
+                let mut level = Vec::new();
+                for chunk in blocks[DIRECT + PTRS..].chunks(PTRS) {
+                    level.push(pointer_block(fs, chunk)?);
+                }
+                inode.dind = pointer_block(fs, &level)?;
+            }
+            fs.put_inode(ino, &inode)?;
+            Ok(ino)
+        })
+    }
     pub fn remove(&mut self, path: &str, mtime: u64) -> R<()> {
         let (parent, name) = Self::split(path)?;
         let pi = self.lookup(parent)?; let mut ents = self.list(pi)?;
@@ -626,6 +729,74 @@ impl<D: BlockDev> Fs<D> {
         if kind == KIND_DIR { for (n, _, _) in self.list(ino)? { let child = alloc::format!("{}/{}", path.trim_end_matches('/'), n); self.remove(&child, mtime)?; } }
         let i = self.inode(ino)?; self.release(&i)?; self.put_inode(ino, &Inode::default())?;
         self.write_dir(pi, &ents, mtime)
+    }
+    /// Atomically move an entry to an unused path within this filesystem.
+    pub fn rename_path(&mut self, source: &str, destination: &str, mtime: u64) -> R<()> {
+        self.move_path(source, destination, mtime, false)
+    }
+    /// Atomically replace an existing regular file with another file.
+    pub fn replace_file_path(&mut self, source: &str, destination: &str, mtime: u64) -> R<()> {
+        self.move_path(source, destination, mtime, true)
+    }
+    fn move_path(&mut self, source: &str, destination: &str, mtime: u64, replace_file: bool) -> R<()> {
+        self.edit(|fs| {
+            if source.trim_end_matches('/') == destination.trim_end_matches('/') { return Ok(()); }
+            let (source_parent, source_name) = Self::split(source)?;
+            let (destination_parent, destination_name) = Self::split(destination)?;
+            let source_parent_ino = fs.lookup(source_parent)?;
+            let destination_parent_ino = fs.lookup(destination_parent)?;
+            let mut source_entries = fs.list(source_parent_ino)?;
+            let source_index = source_entries.iter().position(|entry| entry.0 == source_name)
+                .ok_or(Error::NotFound)?;
+            let entry = source_entries[source_index].clone();
+            let source_inode = fs.inode(entry.1)?;
+            if source_inode.kind != entry.2 { return Err(Error::Corrupt); }
+            if replace_file && source_inode.kind != KIND_FILE { return Err(Error::Invalid); }
+            let source_path = source.trim_end_matches('/');
+            let destination_parent_path = destination_parent.trim_end_matches('/');
+            if entry.2 == KIND_DIR
+                && (destination_parent_path == source_path
+                    || destination_parent_path.strip_prefix(source_path)
+                        .is_some_and(|suffix| suffix.starts_with('/'))) {
+                return Err(Error::Invalid);
+            }
+            let destination_entry = match fs.lookup(destination) {
+                Ok(ino) if replace_file => {
+                    let inode = fs.inode(ino)?;
+                    if inode.kind != KIND_FILE { return Err(Error::IsDir); }
+                    Some((ino, inode))
+                }
+                Ok(_) => return Err(Error::Exists),
+                Err(Error::NotFound) => None,
+                Err(error) => return Err(error),
+            };
+            if source_parent_ino == destination_parent_ino {
+                source_entries.remove(source_index);
+                if let Some((destination_ino, destination_inode)) = destination_entry {
+                    let destination_index = source_entries.iter().position(|entry| entry.0 == destination_name)
+                        .ok_or(Error::Corrupt)?;
+                    source_entries.remove(destination_index);
+                    fs.release(&destination_inode)?;
+                    fs.put_inode(destination_ino, &Inode::default())?;
+                }
+                source_entries.push((String::from(destination_name), entry.1, entry.2));
+                fs.write_dir(source_parent_ino, &source_entries, mtime)?;
+            } else {
+                source_entries.remove(source_index);
+                let mut destination_entries = fs.list(destination_parent_ino)?;
+                if let Some((destination_ino, destination_inode)) = destination_entry {
+                    let destination_index = destination_entries.iter().position(|entry| entry.0 == destination_name)
+                        .ok_or(Error::Corrupt)?;
+                    destination_entries.remove(destination_index);
+                    fs.release(&destination_inode)?;
+                    fs.put_inode(destination_ino, &Inode::default())?;
+                }
+                destination_entries.push((String::from(destination_name), entry.1, entry.2));
+                fs.write_dir(source_parent_ino, &source_entries, mtime)?;
+                fs.write_dir(destination_parent_ino, &destination_entries, mtime)?;
+            }
+            Ok(())
+        })
     }
 
     /// Create or reopen the preallocated, non-journaled swap file. Swap data is
@@ -906,6 +1077,70 @@ mod tests {
         fs.commit().unwrap();
         let (mut after, _) = mount(fs.dev).unwrap();
         assert_eq!(after.read_path("/stream").unwrap(), expected);
+        assert!(after.fsck().ok());
+    }
+    #[test] fn persisted_file_copy_uses_bounded_pages_and_cancels_atomically() {
+        let mut fs = format(dev(4096)).unwrap();
+        let expected: Vec<u8> = (0..(BS * (DIRECT + PTRS + 3) + 17)).map(|i| (i % 251) as u8).collect();
+        let source = fs.write_file("/source", &expected, 1).unwrap();
+        fs.write_file("/destination", b"old target", 1).unwrap();
+        fs.commit().unwrap();
+        let mut reported = 0;
+        fs.copy_file_stream(source, "/destination", 2, |copied, total| {
+            assert_eq!(total, expected.len());
+            reported = copied;
+            true
+        }).unwrap();
+        assert_eq!(reported, expected.len());
+        fs.commit().unwrap();
+        assert_eq!(fs.read_path("/source").unwrap(), expected);
+        assert_eq!(fs.read_path("/destination").unwrap(), expected);
+        let free = fs.free_blocks();
+        assert_eq!(fs.copy_file_stream(source, "/destination", 3, |_, _| false), Err(Error::Io));
+        assert_eq!(fs.free_blocks(), free);
+        assert_eq!(fs.read_path("/destination").unwrap(), expected);
+        fs.commit().unwrap();
+        let (mut after, _) = mount(fs.dev).unwrap();
+        assert_eq!(after.read_path("/source").unwrap(), expected);
+        assert_eq!(after.read_path("/destination").unwrap(), expected);
+        assert!(after.fsck().ok());
+    }
+    #[test] fn directory_rename_is_transactional_and_refuses_cycles_or_replacement() {
+        let mut fs = format(dev(256)).unwrap();
+        fs.mkdir("/a", 1).unwrap();
+        fs.mkdir("/b", 1).unwrap();
+        fs.mkdir("/a/stage", 1).unwrap();
+        fs.mkdir("/a/stage/nested", 1).unwrap();
+        fs.write_file("/a/stage/nested/data", b"payload", 1).unwrap();
+        fs.write_file("/b/occupied", b"keep", 1).unwrap();
+        fs.commit().unwrap();
+
+        fs.rename_path("/a/stage", "/b/published", 2).unwrap();
+        assert_eq!(fs.lookup("/a/stage"), Err(Error::NotFound));
+        assert_eq!(fs.read_path("/b/published/nested/data").unwrap(), b"payload");
+        assert_eq!(fs.rename_path("/b/published", "/b/published/nested/loop", 3), Err(Error::Invalid));
+        assert_eq!(fs.rename_path("/b/published/nested", "/b/occupied", 3), Err(Error::Exists));
+        assert_eq!(fs.read_path("/b/published/nested/data").unwrap(), b"payload");
+        assert_eq!(fs.read_path("/b/occupied").unwrap(), b"keep");
+        fs.write_file("/a/no-replace", b"stay", 3).unwrap();
+        assert_eq!(fs.rename_path("/a/no-replace", "/b/occupied", 3), Err(Error::Exists));
+        assert_eq!(fs.read_path("/a/no-replace").unwrap(), b"stay");
+        fs.write_file("/a/replacement", b"new", 3).unwrap();
+        fs.replace_file_path("/a/replacement", "/b/occupied", 4).unwrap();
+        assert_eq!(fs.lookup("/a/replacement"), Err(Error::NotFound));
+        assert_eq!(fs.read_path("/b/occupied").unwrap(), b"new");
+        fs.write_file("/a/same-parent-old", b"old", 4).unwrap();
+        fs.write_file("/a/same-parent-new", b"replacement", 4).unwrap();
+        fs.replace_file_path("/a/same-parent-new", "/a/same-parent-old", 5).unwrap();
+        assert_eq!(fs.lookup("/a/same-parent-new"), Err(Error::NotFound));
+        assert_eq!(fs.read_path("/a/same-parent-old").unwrap(), b"replacement");
+        fs.commit().unwrap();
+
+        let (mut after, _) = mount(fs.dev).unwrap();
+        assert_eq!(after.lookup("/a/stage"), Err(Error::NotFound));
+        assert_eq!(after.read_path("/b/published/nested/data").unwrap(), b"payload");
+        assert_eq!(after.read_path("/b/occupied").unwrap(), b"new");
+        assert_eq!(after.read_path("/a/same-parent-old").unwrap(), b"replacement");
         assert!(after.fsck().ok());
     }
     #[test] fn failed_staged_edit_restores_overlay_bitmap_and_contents() {
