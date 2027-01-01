@@ -520,11 +520,28 @@ fn send_inner(p: &Process, s: &Socket, data: &[u8], dest: Option<SockAddr>, flag
     };
     match t {
         T::Unix(tx, wl, x11) => {
+            // The X11 server runs synchronously on this sender. A blocking
+            // pipe_write of a large image would wait for its own future pump.
+            // Drain between chunks and keep partial protocol frames in rx_buf.
+            if let Some(conn) = x11 {
+                let mut sent = 0;
+                while sent < data.len() {
+                    let n = linux::pipe_try_write(&tx, &data[sent..]);
+                    conn.pump(p);
+                    if n == 0 {
+                        if sent != 0 { break; }
+                        if linux::pipe_poll(&tx).2 { return Err(-32); }
+                        if nb { return Err(EAGAIN); }
+                        continue;
+                    }
+                    sent += n;
+                }
+                return Ok(sent as u64);
+            }
             if nb && !linux::pipe_poll(&tx).1 { return Err(EAGAIN); }
             let n = linux::pipe_write(p, &tx, data)?;
             if pump_wl {
                 if let Some(conn) = wl { conn.pump(p); }
-                if let Some(conn) = x11 { conn.pump(p); }
             }
             Ok(n)
         }

@@ -437,6 +437,13 @@ impl AddressSpace {
         }
         None
     }
+    pub fn futex_modify(&mut self, addr: u64, op: &hkos_kernel::linux_abi::WakeOp) -> Option<bool> {
+        if addr % 4 != 0 || !is_user_range(addr, 4) { return None; }
+        let phys = self.user_phys(addr, true)?;
+        // The address-space lock pins this writable mapping for the RMW.
+        let word = unsafe { &*phys_ptr::<core::sync::atomic::AtomicU32>(phys) };
+        Some(op.apply(word))
+    }
     pub fn read_u32(&mut self, addr: u64) -> Option<u32> { let mut b = [0u8; 4]; if addr % 4 == 0 && self.copy_in(addr, &mut b) { Some(u32::from_le_bytes(b)) } else { None } }
     fn writeback_page(&self, v: &Vma, va: u64, e: u64) -> Result<(), i64> {
         let Some(file) = v.file else { return Ok(()); }; if v.prot & PROT_W == 0 || matches!(v.shared, SHARED_ANON | SECTION) { return Ok(()); }

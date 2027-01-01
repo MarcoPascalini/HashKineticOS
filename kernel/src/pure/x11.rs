@@ -86,11 +86,13 @@ pub struct X11Gc {
 
 #[derive(Clone, Debug)]
 pub struct X11ClientState {
+    pub server_time_ms: u32,
     pub pointer: (i16,i16),
     pub handshake_done: bool,
     pub seq: u16,
     pub bitmap_font:Option<&'static [[u8;8];128]>,
     fonts:BTreeMap<u32,u32>,
+    colormaps: BTreeMap<u32,u32>,
     pub unhandled: Option<(u8,u16)>,
     pub resource_id_base: u32,
     pub screen_w: u16,
@@ -120,7 +122,7 @@ impl X11ClientState {
             pointer:(0,0),
             handshake_done: false,
             seq: 0,
-            bitmap_font:None, fonts:BTreeMap::new(),
+            bitmap_font:None, fonts:BTreeMap::new(), colormaps:BTreeMap::new(),
             unhandled: None,
             resource_id_base: base,
             screen_w: screen_w.max(320),
@@ -132,6 +134,7 @@ impl X11ClientState {
             properties: BTreeMap::new(),
             selections: BTreeMap::new(),
             root_event_mask: 0,
+            server_time_ms: 0,
             next_atom: 260,
             focus_window: X11_ROOT_WINDOW,
         }
@@ -155,6 +158,45 @@ impl X11ClientState {
         let Some(&kind)=self.atoms.get("_NET_WM_WINDOW_TYPE_TOOLTIP") else{return false;};
         self.properties.get(&(id,key)).is_some_and(|(_,format,data)|
             *format==32 && data.chunks_exact(4).any(|v|get_u32(v,0)==kind))
+    }
+
+    // Descend in reverse paint order, respecting each parent clip. Events
+    // propagate up to the nearest ancestor selecting the requested mask.
+    pub fn input_target(&self, top: u32, x: i16, y: i16, mask: u32) -> (u32,i16,i16) {
+        let mut target = (top,x,y);
+        let (mut id, mut px, mut py) = (top,x as i32,y as i32);
+        for _ in 0..self.windows.len() {
+            let Some(w) = self.windows.get(&id) else { break };
+            if !w.mapped || px < 0 || py < 0 || px >= w.width as i32 || py >= w.height as i32 { break; }
+            if w.event_mask & mask != 0 { target = (id,px as i16,py as i16); }
+            let Some(child) = self.windows.values().rev().find(|c| {
+                let (dx,dy) = (px-c.x as i32, py-c.y as i32);
+                c.parent == id && c.mapped && dx >= 0 && dy >= 0 &&
+                    dx < c.width as i32 && dy < c.height as i32
+            }) else { break };
+            id = child.id;
+            px -= child.x as i32;
+            py -= child.y as i32;
+        }
+        target
+    }
+
+    pub fn keyboard_target(&self, top: u32, pressed: bool) -> (u32,i16,i16) {
+        let Some(w) = self.windows.get(&top) else { return (top,0,0) };
+        let (rx,ry) = self.pointer;
+        let mut id = self.focus_window;
+        for _ in 0..self.windows.len() {
+            if id == top { break; }
+            let Some(child) = self.windows.get(&id).filter(|c| c.mapped) else { break };
+            if child.parent == top {
+                if let Some((x,y)) = self.origin(self.focus_window) {
+                    return (self.focus_window,rx.wrapping_sub(x as i16),ry.wrapping_sub(y as i16));
+                }
+                break;
+            }
+            id = child.parent;
+        }
+        self.input_target(top,rx.wrapping_sub(w.x),ry.wrapping_sub(w.y),if pressed {1} else {2})
     }
 
     /// Composite mapped descendants within the clipping rectangle of every parent.
@@ -389,7 +431,7 @@ impl X11ClientState {
                     if w.mapped {return false;}
                     w.mapped = true;
                     mapped_events(w,seq,out);
-                    if !self.tooltip(wid) {self.focus_window = wid;}
+                    if w.parent == X11_ROOT_WINDOW && !self.tooltip(wid) {self.focus_window = wid;}
                     return true;
                 }
                 false
@@ -610,7 +652,7 @@ impl X11ClientState {
                 let key=(wid,prop);
                 if prop==0 {return error(5,prop);}
                 if opcode==19 {
-                    self.properties.remove(&key);
+                    if self.properties.remove(&key).is_none() { return false; }
                 } else if opcode==20 {
                     let requested=get_u32(req,12);
                     let mut remove=false;
@@ -653,6 +695,20 @@ impl X11ClientState {
                         }
                     }
                     self.properties.insert(key,(kind,format,value));
+                }
+                // Clients use PropertyNotify on unmapped helper windows to
+                // obtain a server timestamp. Even zero-length changes count.
+                let mask = if wid == X11_ROOT_WINDOW { self.root_event_mask }
+                    else { self.windows.get(&wid).map_or(0, |w| w.event_mask) };
+                if mask & (1 << 22) != 0 {
+                    let mut event = [0u8;32];
+                    event[0] = 28;
+                    event[2..4].copy_from_slice(&seq.to_le_bytes());
+                    event[4..8].copy_from_slice(&wid.to_le_bytes());
+                    event[8..12].copy_from_slice(&prop.to_le_bytes());
+                    event[12..16].copy_from_slice(&self.server_time_ms.to_le_bytes());
+                    event[16] = (opcode != OP_CHANGE_PROPERTY) as u8;
+                    out.extend_from_slice(&event);
                 }
                 if matches!(prop,ATOM_WM_NAME|ATOM_NET_WM_NAME) {
                     if let Some(w)=self.windows.get_mut(&wid) {
@@ -717,7 +773,7 @@ impl X11ClientState {
             }
             OP_SET_INPUT_FOCUS => {
                 if req.len() >= 12 {
-                    self.focus_window = get_u32(req, 8);
+                    self.focus_window = get_u32(req, 4);
                 }
                 false
             }
@@ -730,6 +786,76 @@ impl X11ClientState {
                 out.extend_from_slice(&rep);
                 false
             }
+            78 if req.len() == 16 => { // CreateColormap for the advertised TrueColor visual
+                let id = get_u32(req,4);
+                let window = get_u32(req,8);
+                let visual = get_u32(req,12);
+                let error = if window != X11_ROOT_WINDOW && !self.windows.contains_key(&window) {
+                    Some((3,window))
+                } else if visual != X11_ROOT_VISUAL || detail != 0 {
+                    Some((8,visual))
+                } else if id == 0 || id == X11_DEFAULT_COLORMAP || id == X11_ROOT_WINDOW ||
+                    self.windows.contains_key(&id) || self.pixmaps.contains_key(&id) ||
+                    self.gcs.contains_key(&id) || self.colormaps.contains_key(&id) {
+                    Some((14,id))
+                } else { None };
+                if let Some((code,value)) = error {
+                    let mut packet = [0u8;32];
+                    packet[1] = code;
+                    packet[2..4].copy_from_slice(&seq.to_le_bytes());
+                    packet[4..8].copy_from_slice(&value.to_le_bytes());
+                    packet[10] = opcode;
+                    out.extend_from_slice(&packet);
+                } else {
+                    self.colormaps.insert(id,visual);
+                }
+                false
+            }
+            79 if req.len() == 8 => {
+                let id = get_u32(req,4);
+                if id != X11_DEFAULT_COLORMAP && self.colormaps.remove(&id).is_none() {
+                    let mut error = [0u8;32];
+                    error[1] = 12;
+                    error[2..4].copy_from_slice(&seq.to_le_bytes());
+                    error[4..8].copy_from_slice(&id.to_le_bytes());
+                    error[10] = opcode;
+                    out.extend_from_slice(&error);
+                }
+                false
+            }
+            25 if req.len() == 44 => { // SendEvent within this connection
+                let mut dst = get_u32(req,4);
+                let mask = get_u32(req,8);
+                if dst == 0 {
+                    let (x,y) = self.pointer;
+                    dst = self.windows.values().rev().find(|w| w.mapped && w.parent == X11_ROOT_WINDOW &&
+                        (0..w.width as i32).contains(&(x as i32 - w.x as i32)) &&
+                        (0..w.height as i32).contains(&(y as i32 - w.y as i32)))
+                        .map_or(X11_ROOT_WINDOW,|w| w.id);
+                } else if dst == 1 {
+                    dst = self.focus_window;
+                }
+                for _ in 0..=self.windows.len() {
+                    let (selected,parent) = if dst == X11_ROOT_WINDOW {
+                        (self.root_event_mask,0)
+                    } else if let Some(w) = self.windows.get(&dst) {
+                        (w.event_mask,w.parent)
+                    } else { break };
+                    if mask == 0 || selected & mask != 0 {
+                        let mut event = [0u8;32];
+                        event.copy_from_slice(&req[12..44]);
+                        let kind = event[0] & 0x7f;
+                        if !(2..=34).contains(&kind) { self.unhandled = Some((opcode,seq)); break; }
+                        event[0] |= 0x80;
+                        if kind != 11 { event[2..4].copy_from_slice(&seq.to_le_bytes()); }
+                        out.extend_from_slice(&event);
+                        break;
+                    }
+                    if detail == 0 || parent == 0 { break; }
+                    dst = parent;
+                }
+                false
+            }
             84 | 85 | 91 | 92 => {
                 let mut reply=[0u8;32];
                 reply[2..4].copy_from_slice(&seq.to_le_bytes());
@@ -739,7 +865,7 @@ impl X11ClientState {
                 };
                 if req.len()<8 || (opcode==84 && req.len()!=16) || (matches!(opcode,85|92) && req.len()<12) {
                     reply[1]=16;
-                } else if get_u32(req,4)!=X11_DEFAULT_COLORMAP {
+                } else if get_u32(req,4)!=X11_DEFAULT_COLORMAP && !self.colormaps.contains_key(&get_u32(req,4)) {
                     reply[1]=12;
                     reply[4..8].copy_from_slice(&req[4..8]);
                 } else if opcode==91 {
@@ -1652,6 +1778,31 @@ mod tests {
     }
 
     #[test]
+    fn private_colormap_and_local_client_message() {
+        let mut state = super::X11ClientState::new(1,640,480);
+        let mut out = Vec::new();
+        state.handle_request(78,0,&[78,0,4,0,5,0,0,0,1,0,0,0,33,0,0,0],1,&mut out);
+        state.handle_request(91,0,&[91,0,3,0,5,0,0,0,1,2,3,0],2,&mut out);
+        assert_eq!(out[0],1);
+        out.clear();
+        state.handle_request(79,0,&[79,0,2,0,5,0,0,0],3,&mut out);
+        state.handle_request(91,0,&[91,0,3,0,5,0,0,0,1,2,3,0],4,&mut out);
+        assert_eq!(&out[..2], &[0,12]);
+        out.clear();
+        let mut req = [0u8;44];
+        req[4]=1;
+        req[12]=33;
+        req[13]=32;
+        req[24]=77;
+        state.handle_request(25,0,&req,5,&mut out);
+        assert_eq!(&out[..4], &[161,32,5,0]);
+        assert_eq!(out[12],77);
+        req[8]=4;
+        state.handle_request(25,0,&req,6,&mut out);
+        assert_eq!(out.len(),32);
+    }
+
+    #[test]
     fn truecolor_query_returns_rgb16() {
         let mut state=super::X11ClientState::new(1,640,480);
         state.handshake_done=true;
@@ -1660,6 +1811,23 @@ mod tests {
         packet.extend_from_slice(&[0x56,0x34,0x12,0]);
         let reply=state.process_bytes(&mut packet).0;
         assert_eq!(&reply[32..], &[0x12,0x12,0x34,0x34,0x56,0x56,0,0]);
+    }
+
+    #[test]
+    fn input_respects_nested_clips_stacking_and_focus() {
+        let mut state = super::X11ClientState::new(1,640,480);
+        for (id,parent,x,mask) in [(12,super::X11_ROOT_WINDOW,10,5),(13,12,4,5),(14,13,2,4),(15,13,2,4)] {
+            state.windows.insert(id,super::X11Window{id,parent,x,y:0,width:10,height:10,
+                depth:24,mapped:true,event_mask:mask,bg_pixel:0,title:String::new(),pixels:vec![0;100]});
+        }
+        assert_eq!(state.input_target(12,7,3,4),(15,1,3));
+        assert_eq!(state.input_target(12,7,3,1),(13,3,3));
+        assert_eq!(state.input_target(12,11,3,4),(12,11,3));
+        state.pointer=(11,3);
+        state.handle_request(42,0,&[42,0,3,0,13,0,0,0,99,0,0,0],1,&mut Vec::new());
+        assert_eq!(state.keyboard_target(12,true),(13,-3,3));
+        state.windows.get_mut(&13).unwrap().mapped=false;
+        assert_eq!(state.keyboard_target(12,true),(12,1,3));
     }
 
     #[test]
@@ -1719,6 +1887,29 @@ mod tests {
             assert_eq!(super::get_u32(&out,8),owner);
             out.clear();
         }
+    }
+
+    #[test]
+    fn property_notify_timestamp_and_delete_order() {
+        let mut state = super::X11ClientState::new(1,640,480);
+        state.handshake_done = true;
+        state.server_time_ms = 1234;
+        state.root_event_mask = 1 << 22;
+        let mut set = vec![18,2,6,0];
+        for field in [super::X11_ROOT_WINDOW,39,31,8,0] { set.extend_from_slice(&field.to_le_bytes()); }
+        let event = state.process_bytes(&mut set).0;
+        assert_eq!(event.len(),32);
+        assert_eq!(&event[..4], &[28,0,1,0]);
+        assert_eq!(super::get_u32(&event,8),39);
+        assert_eq!(super::get_u32(&event,12),1234);
+        assert_eq!(event[16],0);
+        let mut get = vec![20,1,6,0];
+        for field in [super::X11_ROOT_WINDOW,39,0,0,4] { get.extend_from_slice(&field.to_le_bytes()); }
+        let reply = state.process_bytes(&mut get).0;
+        assert_eq!(reply.len(),64);
+        assert_eq!((reply[0],reply[32],reply[48]),(1,28,1));
+        let mut delete = vec![19,0,3,0,1,0,0,0,39,0,0,0];
+        assert!(state.process_bytes(&mut delete).0.is_empty());
     }
 
     #[test]

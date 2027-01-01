@@ -867,7 +867,7 @@ pub fn spawn32(path: &str, image: &[u8], args: &[u8], ppid: sched::Pid) -> Resul
 /// Translate an i386 syscall number to its layout-independent x86-64 equivalent.
 fn translate_i386_syscall(nr: u32) -> Option<u64> {
     Some(match nr {
-        1 => 60, 2 => 57, 3 => 0, 4 => 1, 5 => 2, 6 => 3,
+        1 => 60, 2 => 57, 3 => 0, 4 => 1, 5 => 2, 6 => 3, 8 => 85,
         9 => 86, 10 => 87, 11 => 59, 12 => 80, 15 => 90, 20 => 39,
         23 => 105, 24 => 102, 27 => 37, 29 => 34, 33 => 21, 36 => 162, 37 => 62,
         38 => 82, 39 => 83, 40 => 84, 41 => 32, 42 => 22, 45 => 12, 46 => 106,
@@ -888,7 +888,7 @@ fn translate_i386_syscall(nr: u32) -> Option<u64> {
         298 => 260, 301 => 263, 302 => 264, 303 => 265, 304 => 266, 305 => 267,
         306 => 268, 307 => 269, 313 => 275, 318 => 309, 321 => 282, 322 => 283, 323 => 284,
         327 => 289, 328 => 290, 329 => 291, 331 => 293, 332 => 294, 337 => 299,
-        340 => 302, 344 => 306, 345 => 307, 353 => 316, 354 => 317, 355 => 318,
+        340 => 302, 344 => 306, 345 => 307, 352 => 315, 353 => 316, 354 => 317, 355 => 318,
         356 => 319, 359 => 41, 360 => 53, 361 => 49, 362 => 42, 363 => 50,
         364 => 288, 365 => 55, 366 => 54, 367 => 51, 368 => 52, 369 => 44,
         370 => 46, 371 => 45, 372 => 47, 373 => 48, 375 => 324, 377 => 326, 383 => 332,
@@ -1068,7 +1068,7 @@ fn dispatch32(f: &mut TrapFrame) -> Result<u64, i64> {
     dispatch64(&mut translated)
 }
 
-fn account_home(uid: u32) -> String {
+pub(crate) fn account_home(uid: u32) -> String {
     match uid {
         0 => "/root".into(),
         1000 => "/home/user".into(),
@@ -1099,7 +1099,12 @@ fn launch_environment(path: &str, uid: u32) -> Vec<String> {
     }
     bins.push_str("/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin");
     libs.push_str("/usr/lib/x86_64-linux-gnu:/lib/x86_64-linux-gnu:/usr/lib:/lib");
-    vec![bins, alloc::format!("HOME={}", home), "TERM=xterm".into(),
+    let data_dirs = if uid == 0 {
+        String::from("XDG_DATA_DIRS=/usr/local/share:/usr/share")
+    } else {
+        alloc::format!("XDG_DATA_DIRS={0}/.local/usr/share:{0}/.local/share:/usr/local/share:/usr/share", home)
+    };
+    vec![bins, data_dirs, "DISPLAY=:0".into(), alloc::format!("HOME={}", home), "TERM=xterm".into(),
          "TERMINFO=/usr/share/terminfo".into(), "LANG=C.UTF-8".into(),
          "SHELL=/bin/sh".into(), "HKOS=1".into(), libs]
 }
@@ -1625,6 +1630,7 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             Ok(data.len() as u64)
         }
         2 => open(&p, AT_FDCWD as u64, a0, a1, a2),
+        85 => open(&p, AT_FDCWD as u64, a0, WRONLY | CREAT | TRUNC, a1), // creat
         257 => open(&p, a0, a1, a2, a3),
         3 => { let fd = a0 as u32 as u64; let h = p.handles.lock().remove(fd).map_err(|_| EBADF)?; with(&p, |s| s.cloexec(fd, false)); release_file_flock(h); Ok(0) }
         22 | 293 => { // pipe / pipe2(O_NONBLOCK, O_CLOEXEC)
@@ -2280,17 +2286,30 @@ fn dispatch64(f: &mut TrapFrame) -> Result<u64, i64> {
             sched::set_sched_policy(tid, pol)?;
             Ok(0)
         }
-        143 | 145 => { // sched_getparam / sched_getscheduler
+        143 | 145 | 315 => { // sched_getparam / sched_getscheduler / sched_getattr
+            if n == 315 && (a1 == 0 || a3 as u32 != 0 || !(48..=4096).contains(&(a2 as u32))) {
+                return Err(EINVAL);
+            }
             if (a0 as i32) < 0 { return Err(EINVAL); }
             let tid = if a0 as u32 == 0 { sched::current_tid() } else { a0 as u32 as u64 };
             match sched::live_thread_owner(tid) { None => return Err(-3), Some(pid) if pid != p.pid => return Err(EPERM), _ => {} }
-            let pol = sched::get_sched_policy(tid).unwrap_or(hkos_kernel::sched_policy::SchedPolicy::Normal { prio: sched::PRIO_NORMAL });
+            let pol = sched::get_sched_policy(tid).ok_or(-3i64)?;
             let (kind, param): (u64, i32) = match pol {
                 hkos_kernel::sched_policy::SchedPolicy::Normal { .. } => (0, 0),
                 hkos_kernel::sched_policy::SchedPolicy::RtFifo { level } => (1, level as i32),
                 hkos_kernel::sched_policy::SchedPolicy::RtRr { level } => (2, level as i32),
                 hkos_kernel::sched_policy::SchedPolicy::RtDeadline { .. } => (6, 0),
             };
+            if n == 315 {
+                let times = match pol {
+                    hkos_kernel::sched_policy::SchedPolicy::RtDeadline { runtime_ns, deadline_ns, period_ns } =>
+                        [runtime_ns, deadline_ns, period_ns],
+                    _ => [0;3],
+                };
+                let (attr,len) = abi::sched_attr(a2 as u32,kind as u32,param as u32,times).ok_or(EINVAL)?;
+                copy_out(&p,a1,&attr[..len])?;
+                return Ok(0);
+            }
             if n == 143 { if a1 == 0 { return Err(EFAULT); } copy_out(&p, a1, &param.to_le_bytes())?; Ok(0) } else { Ok(kind) }
         }
         204 => { // sched_getaffinity: per-process/thread CPU affinity mask bounded by online CPUs.
@@ -3407,12 +3426,13 @@ fn dirfd_base(p: &Process, dirfd: u64) -> Result<String, i64> {
     }
 }
 
+const WRONLY: u64 = 1; const RDWR: u64 = 2; const CREAT: u64 = 0x40; const EXCL: u64 = 0x80; const TRUNC: u64 = 0x200; const APPEND: u64 = 0x400; const DIRECTORY: u64 = 0x10000;
 fn open(p: &Process, dirfd: u64, pathp: u64, flags: u64, mode: u64) -> Result<u64, i64> {
     open_with_resolve(p, dirfd, pathp, flags, mode, 0)
 }
 
 fn open_with_resolve(p: &Process, dirfd: u64, pathp: u64, flags: u64, mode: u64, resolve_flags: u64) -> Result<u64, i64> {
-    const WRONLY: u64 = 1; const RDWR: u64 = 2; const CREAT: u64 = 0x40; const EXCL: u64 = 0x80; const TRUNC: u64 = 0x200; const APPEND: u64 = 0x400; const DIRECTORY: u64 = 0x10000;
+
     const NOFOLLOW: u64 = 0x20000;
     let raw = user_cstr(p, pathp)?;
     if raw.is_empty() { return Err(ENOENT); }
@@ -3546,6 +3566,13 @@ fn futex_impl(p: &Arc<Process>, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5:
             if a4 == 0 || p.space.lock().read_u32(a4).is_none() { return Err(EFAULT); }
             let compare = if op == 4 { Some(a5 as u32) } else { None };
             crate::ipc::futex_requeue(p.pid, a0, a4, a2 as u32 as usize, a3 as u32 as usize, compare, || p.space.lock().read_u32(a0)).map(|n| n as u64)
+        }
+        5 => {
+            if a4 & 3 != 0 || (a2 as i32) < 0 || (a3 as i32) < 0 { return Err(EINVAL); }
+            if a4 == 0 { return Err(EFAULT); }
+            let update = abi::WakeOp::decode(a5 as u32).ok_or(ENOSYS)?;
+            crate::ipc::futex_wake_op(p.pid,a0,a4,a2 as u32 as usize,a3 as u32 as usize,
+                || p.space.lock().futex_modify(a4,&update))
         }
         _ => unsupported(p, 0x2020_0000 | (a1 & 0x7f)),
     }

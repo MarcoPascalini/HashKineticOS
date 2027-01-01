@@ -1078,12 +1078,7 @@ impl OpenFile {
                 let mut source = result?;
                 let mut pos = self.pos.lock();
                 if max == 0 || *pos >= source.size() { return Ok(Vec::new()); }
-                let mut skip = *pos;
-                while skip != 0 {
-                    let chunk = source.read(skip.min(65536))?;
-                    if chunk.is_empty() || chunk.len() > skip { return Err(FsError::Io); }
-                    skip -= chunk.len();
-                }
+                if *pos != 0 { source.position(*pos)?; }
                 let bytes = source.read(max.min(65536))?;
                 *pos += bytes.len();
                 return Ok(bytes);

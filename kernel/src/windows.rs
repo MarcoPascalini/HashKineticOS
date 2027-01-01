@@ -385,6 +385,8 @@ impl CngDigest {
 
 pub struct State {
     managed_start:Option<ManagedStart>,
+    dll_directory: Option<String>,
+    dll_search: u32,
     libraries: Vec<Library>,
     loader_busy: bool,
     loader_owner: Option<(u64, u32)>,
@@ -1134,7 +1136,7 @@ fn build(space: &mut AddressSpace, path: &str, image: &[u8], img: &pe::Image, ar
         ("TEMP".into(), "C:\\tmp".into()), ("TMP".into(), "C:\\tmp".into()), ("COMPUTERNAME".into(), "HKOS".into()), ("USERNAME".into(), "user".into()), ("OS".into(), "Windows_NT".into()),
         ("HKOS".into(), "1".into()), ("NUMBER_OF_PROCESSORS".into(), format!("{}", (crate::arch::percpu::ONLINE.load(core::sync::atomic::Ordering::Relaxed) as usize).max(1)))];
     let reg_keys = default_registry();
-    Ok((f, State { managed_start:None, libraries: Vec::new(), loader_busy: false, loader_owner: None, critical_sections: crate::win_critical::CriticalSections::default(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), init_once: BTreeMap::new(), wait_flags:BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, crt_data, heap_next: 0, heap_end: 0,
+    Ok((f, State { managed_start:None, dll_directory:None, dll_search:0x1000, libraries: Vec::new(), loader_busy: false, loader_owner: None, critical_sections: crate::win_critical::CriticalSections::default(), srw: BTreeMap::new(), cv_waiters: BTreeMap::new(), init_once: BTreeMap::new(), wait_flags:BTreeMap::new(), events: BTreeMap::new(), next_event: 0x10000000, worker_threads: BTreeMap::new(), thread_creations: 0, pending_threads: 0, std_handles: [fd2h(0), fd2h(1), fd2h(2)], startup_handles: [fd2h(0), fd2h(1), fd2h(2)], image_base: base, image_size: size, imports, teb, cmd_a: cbase, cmd_w: cbase + cmd_w_off as u64, crt_data, heap_next: 0, heap_end: 0,
         primary_wait:None, file_apis_oem:false, error_mode:0, thread_error_modes:BTreeMap::new(),
         cng_next: 0x434e47000000, cng_providers: BTreeMap::new(), cng_hashes: BTreeMap::new(),
         heap_live: BTreeMap::new(), heap_free: Vec::new(), virt: BTreeMap::new(), cwd, tbase, cap, conts: BTreeMap::new(), argv, env, module_path,
@@ -6753,6 +6755,20 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             });
             ok_clear(p, 1)
         }
+        "SetDllDirectoryA" | "SetDllDirectoryW" => {
+            let dir = if a[0] == 0 { None } else {
+                let value = cstr(p, a[0], w)?;
+                if value.is_empty() { None } else { Some(win_path(p, &value)) }
+            };
+            with(p, |s| s.dll_directory = dir);
+            Ok(1)
+        }
+        "SetDefaultDllDirectories" => {
+            let mask = a[0] as u32;
+            if mask == 0 || mask & !0x1e00 != 0 { return fail(p, ERROR_INVALID_PARAMETER, 0); }
+            with(p, |s| s.dll_search = mask);
+            Ok(1)
+        }
         "LoadLibraryA" | "LoadLibraryW" | "LoadLibraryExA" | "LoadLibraryExW" => {
             const LOAD_LIBRARY_AS_DATAFILE: u64 = 0x2;
             const ALLOWED_EX_FLAGS: u64 = 0x2 | 0x8 | 0x10 | 0x20 | 0x40 | 0x100 | 0x200 | 0x400 | 0x800 | 0x1000;
@@ -6764,16 +6780,37 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
             let name_arg = cstr(p, a[0], w)?;
             if name_arg.is_empty() { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             let qualified = name_arg.contains(['/', '\\', ':']);
+            let flags = if name.starts_with("LoadLibraryEx") { a[2] as u32 } else { 0 };
+            if (flags & 0x100 != 0 && !qualified) || (flags & 8 != 0 && flags & 0x1f00 != 0) {
+                return fail(p, ERROR_INVALID_PARAMETER, 0);
+            }
             if !qualified {
                 if let Some(h) = module_handle(&dll_name(&name_arg)) { return ok_clear(p, h); }
                 if name_arg == "." || name_arg == ".." { return fail(p, ERROR_INVALID_PARAMETER, 0); }
             }
             let path = if qualified { win_path(p, &name_arg) } else {
-                let exe = with(p, |s| s.module_path.clone());
+                let (exe, user, default) = with(p, |s| (s.module_path.clone(), s.dll_directory.clone(), s.dll_search));
+                let mask = if flags & 0x1e00 != 0 { flags } else { default };
                 let native = win_path(p, &exe);
                 let parent = native.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
                 let leaf = if name_arg.contains('.') { name_arg } else { format!("{}.dll", name_arg) };
-                format!("{}/{}", parent, leaf)
+                let system = win_path(p, r"C:\Windows\System32");
+                let dirs = [
+                    (mask & 0x1200 != 0).then_some(parent),
+                    user.as_deref().filter(|_| mask & 0x1400 != 0),
+                    (mask & 0x1800 != 0).then_some(system.as_str()),
+                ];
+                let mut found = None;
+                for dir in dirs.into_iter().flatten() {
+                    let candidate = format!("{}/{}", dir.trim_end_matches('/'), leaf);
+                    match library_path(p, &candidate) {
+                        Ok(path) => { found = Some(path); break; }
+                        Err(-2) => continue,
+                        Err(_) => return fail(p, 193, 0),
+                    }
+                }
+                let Some(path) = found else { return fail(p, ERROR_MOD_NOT_FOUND, 0); };
+                path
             };
             let result = load_library(p, f, &path, as_datafile);
             #[cfg(debug_assertions)]
@@ -8398,14 +8435,14 @@ fn kernel32(p: &Arc<Process>, f: &mut TrapFrame, name: &str, a: [u64; 4]) -> Opt
                 None => fail(p, ERROR_INVALID_PARAMETER, 0),
             }
         }
-        "TlsGetValue" | "FlsGetValue" => {
+        "TlsGetValue" | "FlsGetValue" | "FlsGetValue2" => {
             let tid = sched::current_tid();
             let v = with(p, |s| {
                 let idx = a[0] as u32 as usize;
                 if name == "TlsGetValue" { s.tls.get(idx).and_then(|slot| slot.as_ref()).map(|values| values.get(&tid).copied().unwrap_or(0)) }
                 else { s.fls.get(idx).and_then(|slot| slot.as_ref()).map(|(_, values)| values.get(&tid).copied().unwrap_or(0)) }
             });
-            match v { Some(v) => ok_clear(p, v), None => fail(p, ERROR_INVALID_PARAMETER, 0) }
+            match v { Some(v) if name == "FlsGetValue2" => Ok(v), Some(v) => ok_clear(p, v), None => fail(p, ERROR_INVALID_PARAMETER, 0) }
         }
         "TlsSetValue" | "FlsSetValue" => {
             let tid = sched::current_tid();

@@ -105,17 +105,35 @@ pub fn futex_wait_mask(pid: Pid, addr: u64, expected: u32, timeout: Option<u64>,
 pub fn futex_wake(pid: Pid, addr: u64, count: usize) -> usize {
     futex_wake_mask(pid, addr, count, u32::MAX)
 }
+fn take_waiters(map: &mut FutexMap, pid: Pid, addr: u64, count: usize, mask: u32, woken: &mut Vec<u64>) {
+    if let Some(q) = map.get_mut(&(pid, addr)) {
+        let start = woken.len();
+        q.retain(|&(tid, bits)| {
+            if woken.len()-start < count && bits & mask != 0 { woken.push(tid); false } else { true }
+        });
+        if q.is_empty() { map.remove(&(pid, addr)); }
+    }
+}
+
 pub fn futex_wake_mask(pid: Pid, addr: u64, count: usize, mask: u32) -> usize {
+    let mut woken = Vec::new();
+    take_waiters(&mut FUTEX.lock(), pid, addr, count, mask, &mut woken);
+    for &t in &woken { sched::wake(t); }
+    woken.len()
+}
+
+/// Serialize the update and both queue selections against FUTEX_WAIT.
+pub fn futex_wake_op(pid: Pid, first: u64, second: u64, n: usize, m: usize,
+    modify: impl FnOnce() -> Option<bool>) -> Result<u64,i64> {
     let mut woken = Vec::new();
     {
         let mut map = FUTEX.lock();
-        if let Some(q) = map.get_mut(&(pid, addr)) {
-            q.retain(|&(tid, bits)| { if woken.len() < count && bits & mask != 0 { woken.push(tid); false } else { true } });
-            if q.is_empty() { map.remove(&(pid, addr)); }
-        }
+        let wake_second = modify().ok_or(crate::syscall::EFAULT)?;
+        take_waiters(&mut map, pid, first, n, u32::MAX, &mut woken);
+        if wake_second { take_waiters(&mut map, pid, second, m, u32::MAX, &mut woken); }
     }
     for &t in &woken { sched::wake(t); }
-    woken.len()
+    Ok(woken.len() as u64)
 }
 /// Process-scoped FUTEX_REQUEUE / FUTEX_CMP_REQUEUE.
 pub fn futex_requeue(pid: Pid, src: u64, dst: u64, wake: usize, move_count: usize, compare: Option<u32>, read: impl FnOnce() -> Option<u32>) -> Result<usize, i64> {

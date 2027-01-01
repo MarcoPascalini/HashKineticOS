@@ -375,9 +375,18 @@ pub fn directory_entries(path: &str) -> Option<Result<alloc::vec::Vec<(alloc::st
 pub struct CopySource { base: alloc::string::String, source: DiskSource, vol: hkos_kernel::fat32w::Vol, stream: hkos_kernel::fat32w::FileStream }
 impl CopySource {
     pub fn size(&self) -> usize { self.stream.size() }
+    pub fn position(&mut self, pos: usize) -> Result<(), crate::fs::FsError> {
+        let _guard = REFRESH.lock();
+        self.check_attached()?;
+        self.vol.stream_position(&mut self.source, &mut self.stream, pos).map_err(|_| crate::fs::FsError::Io)
+    }
+    fn check_attached(&self) -> Result<(), crate::fs::FsError> {
+        if crate::drivers::block::is_removed(self.source.disk) || !LIVE_FAT.lock().iter().any(|(base,disk,start,sectors)| base == &self.base && *disk == self.source.disk && *start == self.source.start && *sectors == self.source.sectors) { return Err(crate::fs::FsError::Io); }
+        Ok(())
+    }
     pub fn read(&mut self, max: usize) -> Result<alloc::vec::Vec<u8>, crate::fs::FsError> {
         let _guard = REFRESH.lock();
-        if crate::drivers::block::is_removed(self.source.disk) || !LIVE_FAT.lock().iter().any(|(base,disk,start,sectors)| base == &self.base && *disk == self.source.disk && *start == self.source.start && *sectors == self.source.sectors) { return Err(crate::fs::FsError::Io); }
+        self.check_attached()?;
         self.vol.stream_next(&mut self.source,&mut self.stream,max).map_err(|_| crate::fs::FsError::Io)
     }
 }

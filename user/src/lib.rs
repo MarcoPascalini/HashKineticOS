@@ -44,6 +44,9 @@ fn res(r: i64) -> Result<u64, i64> { if r < 0 { Err(r) } else { Ok(r as u64) } }
 
 pub fn exit(code: i32) -> ! { sc(nr::EXIT, &[code as i64 as u64]); loop {} }
 pub fn write(h: u64, b: &[u8]) -> Result<u64, i64> { res(sc(nr::WRITE, &[h, b.as_ptr() as u64, b.len() as u64])) }
+pub fn seek_absolute(h: u64, offset: u64) -> Result<(), i64> {
+    res(sc(nr::SEEK, &[h, offset])).map(|_| ())
+}
 pub fn read(h: u64, b: &mut [u8]) -> Result<usize, i64> { res(sc(nr::READ, &[h, b.as_mut_ptr() as u64, b.len() as u64])).map(|n| n as usize) }
 pub fn yield_now() { sc(nr::YIELD, &[]); }
 pub fn getpid() -> u64 { sc(nr::GETPID, &[]) as u64 }

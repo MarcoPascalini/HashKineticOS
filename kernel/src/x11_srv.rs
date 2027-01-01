@@ -214,11 +214,20 @@ impl X11Conn {
         for ev in events {
             match ev.kind {
                 X11InputKind::Key { keycode, pressed } => {
-                    wire.extend_from_slice(&encode_key_event(pressed, seq, keycode, now, ev.window_id, 0, 0));
+                    let inner = self.inner.lock();
+                    let state = &inner.state;
+                    let (id,x,y) = state.keyboard_target(ev.window_id,pressed);
+                    let mut event = encode_key_event(pressed,seq,keycode,now,id,x,y);
+                    event[20..22].copy_from_slice(&state.pointer.0.to_le_bytes());
+                    event[22..24].copy_from_slice(&state.pointer.1.to_le_bytes());
+                    wire.extend_from_slice(&event);
                 }
                 X11InputKind::Button { button, pressed, x, y } => {
-                    let mut event=encode_button_event(pressed,seq,button,now,ev.window_id,x,y);
-                    if let Some(w)=self.inner.lock().state.windows.get(&ev.window_id) {
+                    let inner = self.inner.lock();
+                    let state = &inner.state;
+                    let (id,cx,cy) = state.input_target(ev.window_id,x,y,if pressed {4} else {8});
+                    let mut event=encode_button_event(pressed,seq,button,now,id,cx,cy);
+                    if let Some(w)=state.windows.get(&ev.window_id) {
                         event[20..22].copy_from_slice(&w.x.wrapping_add(x).to_le_bytes());
                         event[22..24].copy_from_slice(&w.y.wrapping_add(y).to_le_bytes());
                     }
@@ -258,6 +267,7 @@ impl X11Conn {
                 g.rx_buf.extend_from_slice(&incoming);
             }
             let X11ConnInner { state, rx_buf } = &mut *g;
+            state.server_time_ms = crate::time::uptime_ms() as u32;
             let (out, dirty) = state.process_bytes(rx_buf);
             #[cfg(debug_assertions)]
             if let Some((opcode,seq))=state.unhandled.take() {

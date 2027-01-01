@@ -125,12 +125,18 @@ fn main(args: &str) -> i32 {
         Some("offline-zip") if !rest.is_empty() && rest[0].starts_with('/') => locked(|| {
             let zip_path = rest[0];
             let out_dir = "/tmp/dvd-media";
-            let extracted = extract_zip_to_dir(zip_path, out_dir)?;
-            if rest.len() >= 2 && stat(&format!("{}/InRelease", out_dir)).is_ok() {
+            let entries = zip_entries(zip_path)?;
+            if let Some(selected) = dvd_selection(&entries, &rest[1..])? {
+                println!("DVD selected {} pinned packages", selected.len());
+                let extracted = extract_dvd_set(zip_path, entries, out_dir, &selected)?;
+                return install_raw_debs(&extracted, &rest[1..], &selected);
+            }
+            let extracted = extract_zip_to_dir(zip_path, entries, out_dir, &[])?;
+            if rest.len() >= 2 && extracted.iter().any(|path| path == &format!("{}/InRelease",out_dir)) {
                 let (st, proof) = offline_index(out_dir, false)?;
                 install_from(st, &rest[1..], yes, None, Some(out_dir), Some(proof))
             } else {
-                install_raw_debs(&extracted, &rest[1..])
+                install_raw_debs(&extracted, &rest[1..], &[])
             }
         }),
         Some("update") if rest.is_empty() => locked(update),
@@ -553,45 +559,136 @@ fn read_exact_fd(fd: u64, dst: &mut [u8]) -> Result<bool, String> {
     Ok(true)
 }
 
-fn extract_zip_to_dir(zip_path: &str, out_dir: &str) -> Result<Vec<String>, String> {
-    let fd = open(zip_path, 0).map_err(|e| format!("{}: {}", zip_path, errname(e)))?;
-    let _ = mkdir_p(out_dir);
-    let mut out_files = Vec::new();
-    let mut hdr = [0u8; 30];
-    loop {
-        if !read_exact_fd(fd, &mut hdr)? { break; }
-        if &hdr[0..4] != b"PK\x03\x04" { break; }
-        let method = u16::from_le_bytes([hdr[8], hdr[9]]);
-        let comp_sz = u32::from_le_bytes([hdr[18], hdr[19], hdr[20], hdr[21]]) as usize;
-        let name_len = u16::from_le_bytes([hdr[26], hdr[27]]) as usize;
-        let extra_len = u16::from_le_bytes([hdr[28], hdr[29]]) as usize;
-        let mut name_buf = vec![0u8; name_len];
-        if !read_exact_fd(fd, &mut name_buf)? { break; }
-        if extra_len > 0 {
-            let mut skip = vec![0u8; extra_len];
-            if !read_exact_fd(fd, &mut skip)? { break; }
+type DvdPin = (&'static str, &'static str);
+
+// Signed repositories and unrelated local packages use their own metadata.
+fn dvd_selection(entries: &[ZipEntry], wanted: &[&str]) -> Result<Option<Vec<DvdPin>>, String> {
+    if wanted.is_empty() { return Ok(None); }
+    let mut pins = Vec::new();
+    let mut known = vec![false; wanted.len()];
+    for line in include_str!("../../dvd-packages.txt").lines() {
+        let mut fields = line.split_ascii_whitespace();
+        let (Some(file), Some(hash)) = (fields.next(), fields.next()) else { continue };
+        let mut needed = false;
+        for root in fields {
+            for (i, request) in wanted.iter().enumerate() {
+                if root == *request { known[i] = true; needed = true; }
+            }
         }
-        let mut comp = vec![0u8; comp_sz];
-        if comp_sz > 0 && !read_exact_fd(fd, &mut comp)? { break; }
-        let name = core::str::from_utf8(&name_buf).unwrap_or("");
-        if name.is_empty() || name.ends_with('/') { continue; }
-        let base = name.rsplit('/').next().unwrap_or(name);
-        if base.is_empty() || base.contains("..") { continue; }
-        let unpacked = match method {
-            0 => comp,
-            8 => miniz_oxide::inflate::decompress_to_vec(&comp).map_err(|e| format!("{}: inflate {:?}", base, e))?,
-            _ => { let _ = close(fd); return Err(format!("{}: unsupported zip method {}", base, method)); }
-        };
-        let dst = format!("{}/{}", out_dir, base);
-        write_file(&dst, &unpacked, false).map_err(|e| format!("{}: {}", dst, errname(e)))?;
-        out_files.push(dst);
+        if needed { pins.push((file,hash)); }
     }
-    let _ = close(fd);
-    if out_files.is_empty() { return Err(format!("{}: no files extracted", zip_path)); }
-    Ok(out_files)
+    if known.contains(&false) { return Ok(None); }
+    if entries.iter().any(|e| e.name == "InRelease") ||
+        !pins.iter().any(|&(file,_)| entries.iter().any(|e| e.name == file)) {
+        return Ok(None);
+    }
+    Ok(Some(pins))
 }
 
-fn install_raw_debs(debs: &[String], filter: &[&str]) -> Result<(), String> {
+// Plan the whole selection before writing anything. Each payload has exactly
+// one source and is checked against the embedded digest by install_raw_debs.
+fn extract_dvd_set(path: &str, entries: Vec<ZipEntry>, out: &str, pins: &[DvdPin])
+    -> Result<Vec<String>, String>
+{
+    let dir = path.rsplit_once('/').map(|x| x.0).unwrap_or("");
+    let mut remaining = pins.to_vec();
+    let mut sources = Vec::new();
+    let mut first = Some(entries);
+    for leaf in ["", "GAMES.ZIP", "MEDIAAPP.ZIP", "CHROMIUM.ZIP", "OPENOFF.ZIP", "WIN_APPS.ZIP"] {
+        if remaining.is_empty() { break; }
+        let (source, items) = if let Some(items) = first.take() {
+            (path.to_string(), items)
+        } else {
+            let other = format!("{}/{}", dir, leaf);
+            if other.eq_ignore_ascii_case(path) { continue; }
+            let Ok(items) = zip_entries(&other) else { continue };
+            if items.iter().any(|e| e.name == "InRelease") { continue; }
+            (other, items)
+        };
+        let mut selected = Vec::new();
+        remaining.retain(|pin| {
+            if items.iter().any(|e| e.name == pin.0) {
+                selected.push(*pin);
+                false
+            } else { true }
+        });
+        if !selected.is_empty() { sources.push((source,items,selected)); }
+    }
+    if let Some((file,_)) = remaining.first() {
+        return Err(format!("missing pinned DVD dependency {} ({} missing)", file, remaining.len()));
+    }
+    let mut files = Vec::new();
+    for (source,items,selected) in sources {
+        println!("DVD reading {} packages from {}", selected.len(), source);
+        files.extend(extract_zip_to_dir(&source, items, out, &selected)?);
+    }
+    Ok(files)
+}
+
+struct ZipEntry { name: String, offset: u64, packed: usize, size: usize, method: u16 }
+struct ZipHandle(u64);
+impl Drop for ZipHandle { fn drop(&mut self) { let _ = close(self.0); } }
+
+fn zip_entries(path: &str) -> Result<Vec<ZipEntry>, String> {
+    let fd = ZipHandle(open(path,0).map_err(|e| format!("{}: {}",path,errname(e)))?);
+    let mut entries = Vec::<ZipEntry>::new();
+    let mut pos = 0u64;
+    loop {
+        seek_absolute(fd.0,pos).map_err(|e| errname(e).to_string())?;
+        let mut hdr = [0u8;30];
+        if !read_exact_fd(fd.0,&mut hdr)? { return Err("truncated DVD ZIP".into()); }
+        if &hdr[..4] == b"PK\x01\x02" { break; }
+        if &hdr[..4] != b"PK\x03\x04" || hdr[6] & 9 != 0 {
+            return Err("invalid or unsupported DVD ZIP header".into());
+        }
+        let word = |i| u16::from_le_bytes([hdr[i],hdr[i+1]]);
+        let packed = u32::from_le_bytes(hdr[18..22].try_into().unwrap()) as usize;
+        let size = u32::from_le_bytes(hdr[22..26].try_into().unwrap()) as usize;
+        let mut name = vec![0;word(26) as usize];
+        if !read_exact_fd(fd.0,&mut name)? { return Err("truncated ZIP filename".into()); }
+        let offset = pos.checked_add(30 + name.len() as u64 + word(28) as u64).ok_or("ZIP offset overflow")?;
+        pos = offset.checked_add(packed as u64).ok_or("ZIP length overflow")?;
+        let name = core::str::from_utf8(&name).map_err(|_| "invalid ZIP filename")?;
+        if name.ends_with('/') { continue; }
+        let base = name.rsplit('/').next().unwrap_or("");
+        if base.is_empty() || base == "." || base == ".." || base.contains('\\') || base.contains('\0') ||
+            entries.iter().any(|e| e.name == base) {
+            return Err(format!("unsafe or duplicate package filename: {}",base));
+        }
+        entries.push(ZipEntry{name:base.into(),offset,packed,size,method:word(8)});
+    }
+    Ok(entries)
+}
+
+fn extract_zip_to_dir(path: &str, entries: Vec<ZipEntry>, out_dir: &str, pins: &[DvdPin]) -> Result<Vec<String>, String> {
+    let fd = ZipHandle(open(path,0).map_err(|e| format!("{}: {}",path,errname(e)))?);
+    mkdir_p(out_dir)?;
+    let mut files = Vec::new();
+    for entry in entries {
+        let base = entry.name;
+        if !pins.is_empty() && !pins.iter().any(|&(name,_)| name == base) { continue; }
+        if entry.packed > MAX_DEB || entry.size > MAX_DEB { return Err(format!("{}: exceeds package limit",base)); }
+        seek_absolute(fd.0,entry.offset).map_err(|e| errname(e).to_string())?;
+        let mut data = vec![0;entry.packed];
+        if !read_exact_fd(fd.0,&mut data)? { return Err(format!("{}: truncated payload",base)); }
+        let unpacked = match entry.method {
+            0 => data,
+            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(&data,entry.size)
+                .map_err(|_| format!("{}: invalid compressed data",base))?,
+            m => return Err(format!("{}: unsupported zip method {}",base,m)),
+        };
+        if unpacked.len() != entry.size { return Err(format!("{}: size mismatch",base)); }
+        let dst = format!("{}/{}", out_dir, base);
+        write_file(&dst, &unpacked, false).map_err(|e| format!("{}: {}", dst, errname(e)))?;
+        files.push(dst);
+    }
+    if files.is_empty() || (!pins.is_empty() && files.len()!=pins.len()) {
+        return Err("missing DVD package payload".into());
+    }
+    Ok(files)
+}
+
+fn install_raw_debs(debs: &[String], filter: &[&str], pins: &[DvdPin]) -> Result<(), String> {
     // Raw media is not a signed repository. Resolve only packages from this
     // archive or installed database, before writing any package payload.
     let versions=load_db()?.versions();
@@ -608,7 +705,12 @@ fn install_raw_debs(debs: &[String], filter: &[&str]) -> Result<(), String> {
         if filter.is_empty() || filter.iter().any(|f|*f==name || *f==base) {
             if !wanted.contains(&name) {wanted.push(name.clone());}
         }
-        media.push((name,version,path,sha256(&bytes),control));
+        let digest = sha256(&bytes);
+        if !pins.is_empty() && !pins.iter().any(|&(file, hash)| file == base &&
+            programs::hex_bytes(&digest).eq_ignore_ascii_case(hash)) {
+            return Err(format!("{}: DVD package hash mismatch",base));
+        }
+        media.push((name,version,path,digest,control));
     }
     if wanted.is_empty() {return Err("no matching .deb packages found".into());}
     // Keep virtual, versioned and alternative requirements intact for the
@@ -626,7 +728,12 @@ fn install_raw_debs(debs: &[String], filter: &[&str]) -> Result<(), String> {
         let d = debx::read_deb(&bytes, &debx::DEFAULT_LIMITS).map_err(|e| format!("{}: {:?}", base, e))?;
         for e in &d.files {
             let Some(p) = hkdb::check_entry(&e.path, e.kind, e.link.as_deref(), e.mode).map_err(|x| format!("{}: {:?}", base, x))? else { continue; };
-            let full = pkg_full_path(&p);
+            // The boot image owns /bin. Install Debian commands in the
+            // package search path without making the boot directory writable.
+            let mapped = if p == "bin" || p.starts_with("bin/") {
+                format!("usr/{}",p)
+            } else { p.clone() };
+            let full = pkg_full_path(&mapped);
             if e.kind != hkdb::Kind::Dir {
                 if let Some((parent,_))=full.rsplit_once('/') { mkdir_p(parent)?; }
             }
@@ -634,12 +741,42 @@ fn install_raw_debs(debs: &[String], filter: &[&str]) -> Result<(), String> {
                 hkdb::Kind::Dir => mkdir_p(&full)?,
                 hkdb::Kind::Symlink => {
                     let target=e.link.as_deref().ok_or_else(||format!("{}: missing link target {}",base,full))?;
-                    symlink(&full,target).map_err(|x|format!("{}: link {} -> {}: {}",base,full,target,errname(x)))?;
+                    let destination = if let Some(rel) = target.strip_prefix('/') {
+                        let rel = rel.trim_start_matches('/');
+                        if rel.starts_with("bin/") { pkg_full_path(&format!("usr/{}",rel)) }
+                        else { pkg_full_path(rel) }
+                    } else if mapped != p {
+                        // Relative links from /bin gain one parent level.
+                        if target.starts_with("../") { format!("../{}",target) }
+                        else { target.to_string() }
+                    } else { target.to_string() };
+                    symlink(&full,&destination).map_err(|x|format!("{}: link {} -> {}: {}",base,full,target,errname(x)))?;
                 }
                 hkdb::Kind::File => {
                     write_file(&full,&e.data,false).map_err(|x|format!("{}: write {}: {}",base,full,errname(x)))?;
                     chmod(&full,(e.mode & 0o777) as u16).map_err(|x|format!("{}: chmod {}: {}",base,full,errname(x)))?;
                 }
+            }
+        }
+        // Debian x11-apps has no desktop files. Publish only installed
+        // interactive tools from the pinned package, never arbitrary helpers.
+        if name == "x11-apps" && !pins.is_empty() {
+            let dir = pkg_full_path("usr/share/applications");
+            mkdir_p(&dir)?;
+            for (cmd,title,category) in [
+                ("xedit","Xedit Text Editor","Utility;TextEditor"),
+                ("xcalc","Xcalc Calculator","Utility;Calculator"),
+                ("xclock","Xclock","Utility;Clock"),
+                ("xcutsel","Xcutsel Clipboard","Utility"),
+                ("xeyes","Xeyes","Game"),
+                ("xlogo","Xlogo","Graphics"),
+            ] {
+                let exe = pkg_full_path(&format!("usr/bin/{}",cmd));
+                if stat(&exe).is_err() { continue; }
+                let dest = format!("{}/hkos-{}.desktop",dir,cmd);
+                if stat(&dest).is_ok() { continue; }
+                let entry = format!("[Desktop Entry]\nType=Application\nName={}\nExec={}\nTerminal=false\nCategories={};\n",title,exe,category);
+                atomic_write(&dest,entry.as_bytes())?;
             }
         }
         installed += 1;

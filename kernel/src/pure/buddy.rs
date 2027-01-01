@@ -3,7 +3,9 @@
 //! the same logic is host-testable and usable by the kernel over real frames.
 //! Frames are identified by page frame number (PFN).
 
-pub const MAX_ORDER: u8 = 14; // 2^14 pages = 64 MiB blocks (a 4K framebuffer canvas needs ~33 MiB contiguous)
+// The FAT reader currently materializes individual DVD archives. Allow
+// blocks up to 512 MiB when available, without reserving them at boot.
+pub const MAX_ORDER: u8 = 17;
 const NONE: u32 = u32::MAX;
 const UNTRACKED: u8 = 0xff;
 const ALLOCATED: u8 = 0x80;
@@ -207,5 +209,19 @@ mod tests {
         for i in 0..4 { assert!(b.free(a + i, 0)); assert!(!b.free(a + i, 0)); }
         assert_eq!(b.free_pages(), 16);
     }
-    #[test] fn order_helper() { assert_eq!(BuddyCore::order_for_pages(1), Some(0)); assert_eq!(BuddyCore::order_for_pages(5), Some(3)); assert_eq!(BuddyCore::order_for_pages(5000), Some(13)); assert_eq!(BuddyCore::order_for_pages(1 << 15), None); }
+    #[test]
+    fn dvd_archive_blocks_split_and_rejoin() {
+        let pages = 1usize << MAX_ORDER;
+        let (mut s, mut n, mut p) = (vec![0u8; pages], vec![0u32; pages], vec![0u32; pages]);
+        let mut b = BuddyCore::new(&mut s, &mut n, &mut p).unwrap();
+        assert!(b.add_range(0, pages as u64));
+        for bytes in [122820509u64, 215602637, 389465455] {
+            let order = BuddyCore::order_for_pages(bytes.div_ceil(4096)).unwrap();
+            let start = b.alloc(order).unwrap();
+            assert_eq!(b.free_pages(), pages as u64 - (1u64 << order));
+            assert!(b.free(start, order));
+            assert_eq!(b.free_blocks()[MAX_ORDER as usize], 1);
+        }
+    }
+    #[test] fn order_helper() { assert_eq!(BuddyCore::order_for_pages(1), Some(0)); assert_eq!(BuddyCore::order_for_pages(5), Some(3)); assert_eq!(BuddyCore::order_for_pages(5000), Some(13)); assert_eq!(BuddyCore::order_for_pages((1 << MAX_ORDER) + 1), None); }
 }

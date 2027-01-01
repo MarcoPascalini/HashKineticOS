@@ -56,6 +56,23 @@ def resolve(names):
                     raise ValueError(f'{pkg}: no locked provider for {clause.strip()}')
                 todo.append(chosen)
     return sorted(result)
+def guest_catalog():
+    """Index the same closures used by stage() for seek-based guest installs."""
+    # Allow direct installation of any dependency on the media. Only
+    # advertise packages actually reached by a staged application.
+    roots = resolve(pkg for group in lock['roots'].values() for pkg in group)
+    plans = {pkg: set(resolve([pkg])) for pkg in roots}
+    rows = []
+    for name in sorted(set().union(*plans.values())):
+        row = index[name]
+        owners = [pkg for pkg in roots if name in plans[pkg]]
+        rows.append(' '.join([Path(row['Filename']).name, row['SHA256'], *owners]))
+    return ('\n'.join(rows) + '\n').encode('ascii')
+
+
+catalog_file = root / 'user' / 'dvd-packages.txt'
+
+
 def fetch(pkg):
     row=index[pkg]
     path=row['Filename']
@@ -80,6 +97,8 @@ def fetch(pkg):
             else:time.sleep(1)
 
 def stage(folder):
+    if catalog_file.read_bytes().replace(b'\r\n', b'\n') != guest_catalog():
+        raise ValueError('Stale guest DVD index. Run scripts/stage-dvd-dependencies.py --catalog')
     cache.mkdir(parents=True, exist_ok=True)
     if folder.resolve() == (root/'dvd').resolve():
         raise ValueError('Use the ISO staging directory, not the source DVD directory')
@@ -125,4 +144,7 @@ def stage(folder):
         print(disc,len(files),'dependencies added')
 
 if __name__=='__main__':
-    stage(Path(sys.argv[1]))
+    if sys.argv[1] == '--catalog':
+        catalog_file.write_bytes(guest_catalog())
+    else:
+        stage(Path(sys.argv[1]))

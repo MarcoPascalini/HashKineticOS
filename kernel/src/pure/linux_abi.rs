@@ -173,6 +173,81 @@ pub fn split_args(args: &[u8]) -> Vec<String> {
 
 pub const S_IFREG: u32 = 0o100000; pub const S_IFDIR: u32 = 0o040000; pub const S_IFCHR: u32 = 0o020000;
 
+/// Decode Linux FUTEX_WAKE_OP. Both immediates are signed 12-bit values.
+pub struct WakeOp { op: u32, operand: u32, cmp: u32, against: i32 }
+impl WakeOp {
+    pub fn decode(code: u32) -> Option<Self> {
+        let op = (code >> 28) & 7;
+        let cmp = (code >> 24) & 15;
+        if op > 4 || cmp > 5 { return None; }
+        let operand = ((code << 8) as i32 >> 20) as u32;
+        let against = (code << 20) as i32 >> 20;
+        let operand = if code >> 31 != 0 { 1u32.checked_shl(operand)? } else { operand };
+        Some(Self { op, operand, cmp, against })
+    }
+    pub fn apply(&self, word: &core::sync::atomic::AtomicU32) -> bool {
+        use core::sync::atomic::Ordering::SeqCst;
+        let old = match self.op {
+            0 => word.swap(self.operand, SeqCst),
+            1 => word.fetch_add(self.operand, SeqCst),
+            2 => word.fetch_or(self.operand, SeqCst),
+            3 => word.fetch_and(!self.operand, SeqCst),
+            _ => word.fetch_xor(self.operand, SeqCst),
+        } as i32;
+        match self.cmp {
+            0 => old == self.against, 1 => old != self.against,
+            2 => old < self.against, 3 => old <= self.against,
+            4 => old > self.against, _ => old >= self.against,
+        }
+    }
+}
+
+#[test]
+fn wake_op_compares_before_atomic_update() {
+    use core::sync::atomic::AtomicU32;
+    for (op,arg,expected) in [(0,1,1),(1,4095,5),(2,1,7),(3,2,4),(4,7,1),(10,3,14)] {
+        let mut word = AtomicU32::new(6);
+        assert!(WakeOp::decode((op<<28)|(arg<<12)|6).unwrap().apply(&word));
+        assert_eq!(*word.get_mut(),expected);
+    }
+    assert!(WakeOp::decode(0x02000fff).unwrap().apply(&AtomicU32::new((-2i32) as u32)));
+    assert!(WakeOp::decode(0x80020000).is_none());
+    assert!(WakeOp::decode(0x50000000).is_none());
+    assert!(WakeOp::decode(0x06000000).is_none());
+}
+
+/// Linux sched_attr v0 and v1 use the same offsets on i386 and x86-64.
+/// HKOS currently supports nice 0 and no per-thread utilization clamps.
+pub fn sched_attr(size: u32, kind: u32, priority: u32, times: [u64; 3]) -> Option<([u8; 56], usize)> {
+    if !(48..=4096).contains(&size) { return None; }
+    let count = size.min(56);
+    let mut bytes = [0u8; 56];
+    bytes[..4].copy_from_slice(&count.to_le_bytes());
+    bytes[4..8].copy_from_slice(&kind.to_le_bytes());
+    bytes[20..24].copy_from_slice(&priority.to_le_bytes());
+    for (field, value) in bytes[24..48].chunks_exact_mut(8).zip(times) {
+        field.copy_from_slice(&value.to_le_bytes());
+    }
+    bytes[52..56].copy_from_slice(&1024u32.to_le_bytes());
+    Some((bytes,count as usize))
+}
+
+#[test]
+fn sched_attr_layout_and_sizes() {
+    for size in [0,47,4097] { assert!(sched_attr(size,0,0,[0;3]).is_none()); }
+    let (rt,len) = sched_attr(48,2,17,[0;3]).unwrap();
+    assert_eq!(len,48);
+    assert_eq!(&rt[..8], &[48,0,0,0,2,0,0,0]);
+    assert_eq!(&rt[20..24], &[17,0,0,0]);
+    let (dl,len) = sched_attr(128,6,0,[100,200,300]).unwrap();
+    assert_eq!(len,56);
+    assert_eq!(dl[0],56);
+    assert_eq!(&dl[24..32],&100u64.to_le_bytes());
+    assert_eq!(&dl[32..40],&200u64.to_le_bytes());
+    assert_eq!(&dl[40..48],&300u64.to_le_bytes());
+    assert_eq!(&dl[52..56],&1024u32.to_le_bytes());
+}
+
 /// Linux x86-64 `struct stat` (144 bytes).
 pub fn stat_bytes(ino: u64, mode: u32, uid: u32, gid: u32, size: u64, rdev: u64, mtime: u64) -> [u8; 144] {
     let mut s = [0u8; 144];

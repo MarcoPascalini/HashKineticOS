@@ -75,10 +75,13 @@ impl Vol {
         let sectors = (i+n).div_ceil(512);
         if o/512+sectors as u64>self.fat_size { return Err(FatError::Corrupt); }
         let s = rd(p,self.reserved+self.active*self.fat_size+o/512,sectors)?;
+        Ok(self.decode_entry(c, &s, i))
+    }
+    fn decode_entry(&self, c: u32, s: &[u8], i: usize) -> u32 {
         let raw = if self.bits==32 {u32::from_le_bytes(s[i..i+4].try_into().unwrap()) & 0x0FFF_FFFF} else {u16::from_le_bytes([s[i],s[i+1]]) as u32};
         let value = if self.bits==12 {if c&1==0 {raw&0xfff} else {raw>>4}} else {raw};
         let end = match self.bits {12=>0xff8,16=>0xfff8,_=>0x0fff_fff8};
-        Ok(if value>=end {if self.bits==32 {value} else {EOC}} else if self.bits!=32 && value>=end-8 {0x0fff_fff7} else {value})
+        if value>=end {if self.bits==32 {value} else {EOC}} else if self.bits!=32 && value>=end-8 {0x0fff_fff7} else {value}
     }
     fn chain(&self, p: &mut dyn Part, start: u32) -> Result<Vec<u32>, FatError> {
         let mut out = Vec::new(); let mut c = start;
@@ -167,6 +170,35 @@ impl Vol {
         if size as u64 > self.clusters as u64 * self.cbytes() as u64 { return Err(FatError::Corrupt); }
         Ok(FileStream { cluster: first, offset: 0, remaining: size as usize, size: size as usize })
     }
+    /// Advance a newly opened stream using only allocation metadata.
+    /// Keep a small, per-call FAT window so fragmented chains and FAT12
+    /// entries crossing sector boundaries work without caching stale media.
+    pub fn stream_position(&self, p: &mut dyn Part, stream: &mut FileStream, pos: usize) -> Result<(), FatError> {
+        if pos >= stream.size || stream.remaining != stream.size { return Err(FatError::Corrupt); }
+        let mut cluster = stream.cluster;
+        let mut start = 0u64;
+        let mut window = Vec::new();
+        let width = if self.bits == 32 { 4 } else { 2 };
+        for _ in 0..pos / self.cbytes() {
+            if cluster < 2 || cluster >= self.clusters + 2 { return Err(FatError::Corrupt); }
+            let byte = cluster as u64 * self.bits as u64 / 8;
+            if byte < start || byte + width > start + window.len() as u64 {
+                let sector = byte / 512;
+                if sector >= self.fat_size { return Err(FatError::Corrupt); }
+                start = sector * 512;
+                let count = (self.fat_size - sector).min(8) as usize;
+                window = rd(p, self.reserved + self.active*self.fat_size + sector, count)?;
+                if byte + width > start + window.len() as u64 { return Err(FatError::Corrupt); }
+            }
+            cluster = self.decode_entry(cluster, &window, (byte-start) as usize);
+        }
+        if cluster < 2 || cluster >= self.clusters + 2 { return Err(FatError::Corrupt); }
+        stream.cluster = cluster;
+        stream.offset = pos % self.cbytes();
+        stream.remaining = stream.size - pos;
+        Ok(())
+    }
+
     pub fn stream_next(&self, p: &mut dyn Part, stream: &mut FileStream, max: usize) -> Result<Vec<u8>, FatError> {
         let mut out = Vec::new();
         // Work on a local cursor: an I/O failure must not silently skip bytes on retry.
@@ -1273,6 +1305,18 @@ mod overwrite_tests {
         assert_eq!(stream.offset, 0);
         p.0[off..off+4].copy_from_slice(&saved);
         assert_eq!(v.stream_next(&mut p, &mut stream, 3).unwrap(), b"abc");
+    }
+    #[test] fn position_skips_payload_and_preserves_cursor_on_failure() {
+        let mut p = blank();
+        let v = Vol::open(&mut p).unwrap();
+        let data: Vec<u8> = (0..4101).map(|i| (i % 251) as u8).collect();
+        create_file(&mut p,&v,"","A.BIN",&data).unwrap();
+        for pos in [0,511,512,1025,4096,4100] {
+            let mut cursor = v.stream(&mut p,"A.BIN").unwrap();
+            assert!(v.stream_position(&mut p,&mut cursor,data.len()).is_err());
+            v.stream_position(&mut p,&mut cursor,pos).unwrap();
+            assert_eq!(v.stream_next(&mut p,&mut cursor,65536).unwrap(),data[pos..]);
+        }
     }
     #[test] fn stream_uneven_chunks_and_reject_cycle() {
         let mut p = blank(); let v = Vol::open(&mut p).unwrap();
