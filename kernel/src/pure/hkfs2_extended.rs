@@ -774,6 +774,64 @@ pub fn audit_ownership_tree(
     Ok(audit)
 }
 
+/// Find the owner of a physical block in a stable, bounded revision-2 tree.
+/// This validates the selected path; use `audit_ownership_tree` for global
+/// coverage and metadata-ownership guarantees.
+pub fn lookup_owner(
+    h: &Header,
+    block: u64,
+    mut read: impl FnMut(u64) -> Result<Block, Error>,
+) -> Result<Option<OwnershipExtent>, Error> {
+    h.validate(h.blocks)?;
+    h.features.negotiate()?;
+    if h.features.incompatible & FEATURE_OWNERSHIP_TREE == 0 {
+        return Err(Error::Unsupported);
+    }
+    if block < 2 || block >= h.blocks { return Err(Error::Bounds); }
+
+    let mut page_block = h.ownership_root;
+    let mut expected_level = None;
+    let mut bounds = None;
+    let mut path = alloc::collections::BTreeSet::new();
+    loop {
+        if path.len() >= 65 || !path.insert(page_block) { return Err(Error::Bounds); }
+        let raw = read(page_block)?;
+        if &raw[..8] == OWNERSHIP_MAGIC {
+            if expected_level.is_some_and(|level| level != 0) { return Err(Error::Bounds); }
+            let page = OwnershipPage::decode(&raw, h.tree_id(), h.generation, h.blocks)?;
+            if let Some((first, end)) = bounds {
+                if page.extents.first().map(|extent| extent.first) != Some(first)
+                    || page.extents.last().and_then(|extent| extent.first.checked_add(extent.count)) != Some(end)
+                {
+                    return Err(Error::Bounds);
+                }
+            }
+            return Ok(page.extents.into_iter().find(|extent| {
+                block >= extent.first && block < extent.first + extent.count
+            }));
+        }
+
+        let node = IndexNode::decode(&raw, h.tree_id(), h.generation, page_block, h.blocks)?;
+        if expected_level.is_some_and(|level| level != node.level) { return Err(Error::Bounds); }
+        if let Some((first, end)) = bounds {
+            if node.children.first().map(|child| child.first) != Some(first)
+                || node.children.last().map(|child| child.end) != Some(end)
+            {
+                return Err(Error::Bounds);
+            }
+        }
+        if node.children.iter().any(|child| path.contains(&child.block)) {
+            return Err(Error::Bounds);
+        }
+        let Some(child) = node.children.iter().find(|child| block >= child.first && block < child.end) else {
+            return Ok(None);
+        };
+        page_block = child.block;
+        expected_level = Some(node.level - 1);
+        bounds = Some((child.first, child.end));
+    }
+}
+
 fn collect_allocation_tree(
     h: &Header,
     max_pages: usize,
@@ -1503,6 +1561,40 @@ fn ownership_rebuild_preserves_multilevel_owner_extents() {
     assert_eq!(audit.file_blocks, 130);
     assert_eq!(audit.metadata_blocks, 4);
     assert_eq!(audit.free_blocks, 1364);
+    assert_eq!(
+        lookup_owner(&plan.header, 6, |block| {
+            plan.pages.get(&block).copied().ok_or(Error::Bounds)
+        }),
+        Ok(Some(OwnershipExtent {
+            first: 6,
+            count: 1,
+            object_id: 6,
+            kind: OwnerKind::FileData,
+        }))
+    );
+    assert_eq!(
+        lookup_owner(&plan.header, 137, |block| {
+            plan.pages.get(&block).copied().ok_or(Error::Bounds)
+        }),
+        Ok(Some(OwnershipExtent {
+            first: 136,
+            count: 4,
+            object_id: 0,
+            kind: OwnerKind::Metadata,
+        }))
+    );
+    assert_eq!(
+        lookup_owner(&plan.header, 140, |block| {
+            plan.pages.get(&block).copied().ok_or(Error::Bounds)
+        }),
+        Ok(None)
+    );
+    assert_eq!(
+        lookup_owner(&plan.header, 1, |block| {
+            plan.pages.get(&block).copied().ok_or(Error::Bounds)
+        }),
+        Err(Error::Bounds)
+    );
 }
 
 #[cfg(test)]
