@@ -825,3 +825,121 @@ fn extended_hkfs2_inspection_generation_and_space_reach_explorer_drives() {
     assert_eq!(free, (blocks - 3) * hkos_kernel::hkfs2::BS as u64);
     assert_eq!(drivers::block::DISKS.lock()[0].lock().write_count, 0);
 }
+
+#[test]
+fn persistent_hkfs2_copy_streams_foreign_long_name_and_rolls_back_read_failure() {
+    let _s = SERIAL.lock().unwrap();
+    reset();
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(
+        drivers::block::Disk::new(vec![0; 16 * 1024 * 1024], false, false),
+    ));
+    fs::persist::init();
+    assert!(fs::persist::mounted());
+
+    const FAT_SECTORS: usize = 70_000;
+    const FAT_SECTORS_PER_COPY: usize = 550;
+    const FAT_RESERVED: usize = 32;
+    let mut fat_image = vec![0u8; FAT_SECTORS * 512];
+    let boot = &mut fat_image[..512];
+    boot[0..3].copy_from_slice(&[0xeb, 0x58, 0x90]);
+    boot[11..13].copy_from_slice(&512u16.to_le_bytes());
+    boot[13] = 1;
+    boot[14..16].copy_from_slice(&(FAT_RESERVED as u16).to_le_bytes());
+    boot[16] = 2;
+    boot[32..36].copy_from_slice(&(FAT_SECTORS as u32).to_le_bytes());
+    boot[36..40].copy_from_slice(&(FAT_SECTORS_PER_COPY as u32).to_le_bytes());
+    boot[44..48].copy_from_slice(&2u32.to_le_bytes());
+    boot[82..90].copy_from_slice(b"FAT32   ");
+    boot[510] = 0x55;
+    boot[511] = 0xaa;
+    for copy in 0..2 {
+        let start = (FAT_RESERVED + copy * FAT_SECTORS_PER_COPY) * 512;
+        fat_image[start..start + 12].copy_from_slice(&[
+            0xf8, 0xff, 0xff, 0x0f,
+            0xff, 0xff, 0xff, 0x0f,
+            0xff, 0xff, 0xff, 0x0f,
+        ]);
+    }
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(
+        drivers::block::Disk::new(fat_image, false, false),
+    ));
+    fs::foreign::FOREIGN_FAT32_WRITE_OPT_IN.store(true, Ordering::SeqCst);
+    fs::foreign::refresh();
+    let fat = fs::foreign::VOLUMES
+        .lock()
+        .iter()
+        .find(|volume| volume.disk == 1)
+        .cloned()
+        .unwrap();
+    let fat_root = fat.path.unwrap();
+    assert!(fat.writable);
+
+    let file_name = "Transfer Source Long Name.bin";
+    let source_path = format!("{fat_root}/{file_name}");
+    let data: Vec<u8> = (0..192 * 1024 + 7).map(|i| ((i * 29) % 251) as u8).collect();
+    assert_eq!(
+        fs::foreign::fat32_create(&source_path, &data),
+        Some(Ok(())),
+    );
+
+    fs::init(&[]);
+    fs::persist::init();
+    fs::foreign::VOLUMES.lock().clear();
+    fs::foreign::FOREIGN_FAT32_WRITE_OPT_IN.store(false, Ordering::SeqCst);
+    fs::foreign::refresh();
+    let fat = fs::foreign::VOLUMES
+        .lock()
+        .iter()
+        .find(|volume| volume.disk == 1)
+        .cloned()
+        .unwrap();
+    assert!(!fat.writable, "secondary FAT source should be read-only");
+    assert!(fs::lookup(&source_path).is_ok(), "long-name source must be imported");
+
+    let quota_before = fs::quota_available(1000);
+    let mut injected = false;
+    let failed = fs::copy_controlled_as(
+        &source_path,
+        "/home/user/foreign-copy-failed",
+        1000,
+        1000,
+        true,
+        |copied, _| {
+            if copied != 0 && !injected {
+                injected = true;
+                drivers::block::DISKS.lock()[1].lock().fail_read = true;
+            }
+            true
+        },
+    );
+    assert_eq!(failed, Err(fs::FsError::Io));
+    assert!(injected);
+    drivers::block::DISKS.lock()[1].lock().fail_read = false;
+    assert_eq!(fs::quota_available(1000), quota_before);
+    assert_eq!(
+        fs::lookup("/home/user/foreign-copy-failed").err(),
+        Some(fs::FsError::NotFound),
+    );
+
+    let fat_writes_before_copy = drivers::block::DISKS.lock()[1].lock().write_count;
+    fs::copy_controlled_as(
+        &source_path,
+        "/home/user/foreign-copy",
+        1000,
+        1000,
+        true,
+        |_, _| true,
+    )
+    .unwrap();
+    assert_eq!(fs::read_all("/home/user/foreign-copy").unwrap(), data);
+    assert_eq!(
+        drivers::block::DISKS.lock()[1].lock().write_count,
+        fat_writes_before_copy,
+        "copying from FAT must not write to the source volume",
+    );
+    fs::persist::sync().unwrap();
+    fs::init(&[]);
+    fs::persist::init();
+    assert_eq!(fs::read_all("/home/user/foreign-copy").unwrap(), data);
+}
