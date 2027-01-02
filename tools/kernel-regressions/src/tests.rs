@@ -782,7 +782,7 @@ fn extended_hkfs2_inspection_generation_and_space_reach_explorer_drives() {
     drivers::block::DISKS.lock().clear();
     fs::foreign::VOLUMES.lock().clear();
     drivers::block::DISKS.lock().push(sync::SpinLock::new(
-        drivers::block::Disk::new(image, false, false),
+        drivers::block::Disk::new(image.clone(), false, false),
     ));
     fs::foreign::refresh();
 
@@ -798,6 +798,29 @@ fn extended_hkfs2_inspection_generation_and_space_reach_explorer_drives() {
     let (total, used, free) =
         fs::foreign::volume_usage(&format!("/drives/{letter}")).unwrap();
     assert_eq!(total, blocks * hkos_kernel::hkfs2::BS as u64);
+    assert_eq!(used + free, total);
+    assert_eq!(free, (blocks - 3) * hkos_kernel::hkfs2::BS as u64);
+    assert_eq!(drivers::block::DISKS.lock()[0].lock().write_count, 0);
+
+    let newer_header = PARTITION_START as usize * 512 + hkos_kernel::hkfs2::BS;
+    image[newer_header + 100] ^= 1;
+    fs::foreign::VOLUMES.lock().clear();
+    drivers::block::DISKS.lock().clear();
+    drivers::block::DISKS.lock().push(sync::SpinLock::new(
+        drivers::block::Disk::new(image, false, false),
+    ));
+    fs::foreign::refresh();
+
+    let degraded = fs::foreign::drives()
+        .into_iter()
+        .find(|drive| drive.vol.disk == 0)
+        .unwrap();
+    assert!(degraded.vol.path.is_none());
+    assert!(!degraded.vol.writable);
+    assert!(degraded.vol.fs.contains(&format!("g{GENERATION}")));
+    assert!(degraded.vol.fs.contains("degraded"));
+    let (total, used, free) =
+        fs::foreign::volume_usage(&format!("/drives/{}", degraded.letter.unwrap())).unwrap();
     assert_eq!(used + free, total);
     assert_eq!(free, (blocks - 3) * hkos_kernel::hkfs2::BS as u64);
     assert_eq!(drivers::block::DISKS.lock()[0].lock().write_count, 0);
