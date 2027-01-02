@@ -22,6 +22,7 @@ impl Disk {
     pub fn describe(&self) -> String { match self { Disk::Ahci(p) => alloc::format!("SATA  {} MiB  {}", p.sectors / 2048, p.model), Disk::Nvme(n) => alloc::format!("NVMe  {} MiB  {}", n.sectors / 2048, n.model), Disk::Usb(u) => alloc::format!("USB   {} MiB  {}", u.sectors / 2048, u.model), Disk::Removed(m) => alloc::format!("removed  {}", m) } }
     pub fn medium_kind(&self) -> hkos_kernel::drive_letters::MediumKind {
         match self {
+            Disk::Ahci(p) if p.is_optical() => hkos_kernel::drive_letters::MediumKind::Optical,
             Disk::Usb(_) => hkos_kernel::drive_letters::MediumKind::Removable,
             Disk::Ahci(_) | Disk::Nvme(_) => hkos_kernel::drive_letters::MediumKind::Fixed,
             Disk::Removed(_) => hkos_kernel::drive_letters::MediumKind::Unknown,

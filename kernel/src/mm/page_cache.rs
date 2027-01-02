@@ -14,7 +14,15 @@ pub fn register(node: &Arc<Node>) -> u64 {
 fn read_node(id: u64, page: u64) -> Option<Vec<u8>> {
     let node = FILES.lock().get(&id)?.clone();
     let Kind::File(data) = &node.kind else { return None; };
-    let (loaded, backing) = { let d = data.lock(); (d.loaded, d.backing) };
+    let (loaded, backing, iso) = { let d = data.lock(); (d.loaded, d.backing, d.iso_extent.clone()) };
+    if let Some(mapping) = iso {
+        let start = page.checked_mul(PAGE_SIZE as u64)? as usize;
+        if start >= mapping.size { return None; }
+        let n = (mapping.size - start).min(PAGE_SIZE);
+        let mut out = vec![0u8; PAGE_SIZE];
+        crate::fs::read_iso_mapping(&mapping, start, &mut out[..n]).ok()?;
+        return Some(out);
+    }
     if !loaded {
         let bytes = crate::fs::persist::read_backing_page(backing?, page)?;
         let mut out = vec![0u8; PAGE_SIZE]; out[..bytes.len().min(PAGE_SIZE)].copy_from_slice(&bytes[..bytes.len().min(PAGE_SIZE)]); return Some(out);

@@ -83,12 +83,14 @@ pub mod ipc {
 pub mod drivers {pub mod block {
     use crate::sync::SpinLock;
     pub static DISKS:SpinLock<Vec<SpinLock<Disk>>>=SpinLock::new(Vec::new());
-    // These offline regression fixtures never simulate hot-unplug; all registered handles are live.
-    pub fn is_removed(_:usize)->bool{false}
+    pub fn is_removed(i:usize)->bool{DISKS.lock().get(i).map_or(true,|d| d.lock().removed)}
+    pub fn disk_medium(i:usize)->hkos_kernel::drive_letters::MediumKind{DISKS.lock().get(i).map_or(hkos_kernel::drive_letters::MediumKind::Unknown,|d| d.lock().medium)}
     pub struct Disk {
         pub bytes: Vec<u8>,
         pub fail_flush: bool,
         pub fail_read: bool,
+        pub removed: bool,
+        pub medium: hkos_kernel::drive_letters::MediumKind,
         durable: Option<Vec<u8>>,
         pub write_count: usize,
         pub fail_write_at: Option<usize>,
@@ -104,6 +106,8 @@ pub mod drivers {pub mod block {
                 bytes,
                 fail_flush,
                 fail_read,
+                removed: false,
+                medium: hkos_kernel::drive_letters::MediumKind::Fixed,
                 durable: None,
                 write_count: 0,
                 fail_write_at: None,
@@ -114,13 +118,16 @@ pub mod drivers {pub mod block {
                 fail_flush_after_durable: false,
             }
         }
+        pub fn mark_removed(&mut self) { self.removed = true; }
+        pub fn set_medium(&mut self, medium: hkos_kernel::drive_letters::MediumKind) { self.medium = medium; }
         pub fn enable_durability(&mut self) { self.durable = Some(self.bytes.clone()); }
         pub fn power_cut(&mut self) {
             if let Some(durable) = &self.durable { self.bytes.clone_from(durable); }
         }
-        pub fn sectors(&self)->u64{self.bytes.len() as u64/512}
-        pub fn read(&mut self,lba:u64,b:&mut[u8])->bool {if self.fail_read{return false;}let s=lba as usize*512;let Some(src)=self.bytes.get(s..s+b.len())else{return false;};b.copy_from_slice(src);true}
+        pub fn sectors(&self)->u64{if self.removed{0}else{self.bytes.len() as u64/512}}
+        pub fn read(&mut self,lba:u64,b:&mut[u8])->bool {if self.removed||self.fail_read{return false;}let s=lba as usize*512;let Some(src)=self.bytes.get(s..s+b.len())else{return false;};b.copy_from_slice(src);true}
         pub fn write(&mut self,lba:u64,b:&[u8])->bool{
+            if self.removed { return false; }
             self.write_count = self.write_count.saturating_add(1);
             if self.fail_write_at.is_some_and(|fail_at| self.write_count >= fail_at) {
                 self.did_fail_write_at = true;
@@ -129,6 +136,7 @@ pub mod drivers {pub mod block {
             let s=lba as usize*512;let Some(dst)=self.bytes.get_mut(s..s+b.len())else{return false;};dst.copy_from_slice(b);true
         }
         pub fn flush(&mut self)->bool{
+            if self.removed { return false; }
             self.flush_count = self.flush_count.saturating_add(1);
             if self.fail_flush_at == Some(self.flush_count) {
                 self.did_fail_flush_at = true;

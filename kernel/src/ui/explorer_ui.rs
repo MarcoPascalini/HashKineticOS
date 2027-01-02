@@ -215,6 +215,22 @@ pub fn image_thumbnail_sized(b: &[u8], max_dim: usize) -> Option<(&'static str, 
     None
 }
 
+fn drive_icon(v: &hkos_kernel::drive_letters::Volume) -> IconId {
+    use hkos_kernel::drive_letters::MediumKind;
+    if v.medium == MediumKind::Optical || v.fs.starts_with("ISO9660") { IconId::DriveOptical }
+    else if v.medium == MediumKind::Removable { IconId::DriveUsb }
+    else { IconId::DriveInternal }
+}
+fn drive_medium_label(v: &hkos_kernel::drive_letters::Volume) -> &'static str {
+    use hkos_kernel::drive_letters::MediumKind;
+    match v.medium {
+        MediumKind::Optical => "Optical",
+        MediumKind::Removable => "Removable",
+        MediumKind::Network => "Network",
+        MediumKind::Fixed => "Fixed",
+        MediumKind::Unknown => "Unknown",
+    }
+}
 fn file_icon(name: &str) -> IconId {
     let ext = name.rsplit_once('.').map_or("",|(_,e)|e);
     let is = |kinds: &[&str]| kinds.iter().any(|e|ext.eq_ignore_ascii_case(e));
@@ -292,11 +308,8 @@ impl ExplorerHost {
         } else {
             None
         };
-        let fs_kind = if full_path.starts_with("/mnt/") {
-            hkos_kernel::namespace::FsKind::Fat32
-        } else {
-            hkos_kernel::namespace::FsKind::Hkfs2
-        };
+        let fs_kind = crate::fs::foreign::fs_kind_for_path(full_path);
+        let dest_fs = crate::fs::foreign::fs_kind_for_path("/home/user");
         let item = hkos_kernel::explorer::FilePropertyItem {
             path: String::from(full_path),
             name,
@@ -312,7 +325,7 @@ impl ExplorerHost {
         };
         self.properties = Some(hkos_kernel::explorer::build_properties_summary(
             &[item],
-            Some(hkos_kernel::namespace::FsKind::Fat32),
+            Some(dest_fs),
         ));
     }
 
@@ -756,7 +769,7 @@ impl ExplorerHost {
             if d.vol.path.as_deref() == Some(path) {
                 c.fill_rounded(ix + 6, dy - 2, side_w - 12, 40, [6; 4], pal.accent, 28);
             }
-            brand::draw_icon(c, IconId::DriveInternal, 16, ix + 10, dy + 2, &ipal);
+            brand::draw_icon(c, drive_icon(&d.vol), 16, ix + 10, dy + 2, &ipal);
             let dlbl = match d.letter { Some(ch) => format!("{}: {}", ch, d.vol.fs), None => format!("{}", d.vol.fs) };
             tx::draw_fit(c, ix + 30, dy, &dlbl, Face::Semibold, 12, pal.text, side_w - 36);
             let usage = if d.vol.disk == usize::MAX {
@@ -791,7 +804,7 @@ impl ExplorerHost {
                 let free = crate::fs::foreign::usage(d.vol.disk, d.vol.part)
                     .map(|(used, total)| format!("  |  {}", hkos_kernel::drive_letters::space_text(used, total)))
                     .unwrap_or_default();
-                let row = format!("{}  {}  |  {}  |  {}  |  {} ({} sectors){}", letter, d.vol.fs, cap, access, mount, d.vol.sectors, free);
+                let row = format!("{}  {}  |  {}  |  {}  |  {}  |  {} ({} sectors){}", letter, d.vol.fs, drive_medium_label(&d.vol), cap, access, mount, d.vol.sectors, free);
                 tx::draw_fit(c, list_x + 12, ry, &row, Face::Regular, 12, pal.text, list_w - 24);
                 c.fill(list_x + 12, ry + 24, list_w - 24, 1, pal.divider());
             }
@@ -813,7 +826,7 @@ impl ExplorerHost {
                     if let Some(it) = &prop.single_item {
                         tx::draw_fit(c, px2 + 10, py, &format!("Path: {}", it.path), Face::Regular, 11, pal.text, pane_w - 20);
                         py += 18;
-                        tx::draw_fit(c, px2 + 10, py, &format!("Mode: {:04o} | Owner: {}:{} | mtime: {}", it.posix_mode, it.owner_uid, it.owner_gid, it.mtime_secs), Face::Regular, 11, pal.text2, pane_w - 20);
+                        tx::draw_fit(c, px2 + 10, py, &format!("FS: {:?} | Mode: {:04o} | Owner: {}:{} | mtime: {}", it.fs_kind, it.posix_mode, it.owner_uid, it.owner_gid, it.mtime_secs), Face::Regular, 11, pal.text2, pane_w - 20);
                         py += 18;
                         if let Some(sha) = &it.sha256_hex {
                             tx::draw_fit(c, px2 + 10, py, &format!("SHA-256: {}...", &sha[..16.min(sha.len())]), Face::Regular, 11, pal.text, pane_w - 20);

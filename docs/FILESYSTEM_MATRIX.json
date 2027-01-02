@@ -134,13 +134,13 @@
     },
     {
       "family": "ISO9660/Joliet/RR",
-      "module": "tools/mkiso",
-      "read": "probe_only",
-      "write": "image_builder_only",
+      "module": "kernel/src/pure/iso9660.rs + kernel/src/fs/foreign.rs",
+      "read": "supported",
+      "write": "not_implemented",
       "format": "image_builder_only",
       "fsck": "not_implemented",
-      "status": "planned_kernel_reader",
-      "notes": "Host ISO builder in tools/mkiso; native kernel ISO9660/Joliet/Rock Ridge reader planned."
+      "status": "native_read_only",
+      "notes": "Native recursive ISO9660/Joliet/Rock Ridge reader (multi-extent files, SUSP NM/PX/SL/CL/PL/RE/CE/TF, bounded descriptor scan) mounted read-only at /mnt/dvd (or partition /mnt/diskDpN), with lazy VFS/page-cache/mmap reads and optical medium labels in Explorer and Disk Manager. Host tools/mkiso remains the image builder; no kernel write or format support is implemented."
     },
     {
       "family": "UDF",

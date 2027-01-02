@@ -107,6 +107,8 @@ impl Port {
     }
     // ATAPI is read-only here. FLUSH CACHE EXT is an ATA disk command.
     pub fn flush(&mut self) -> bool { self.atapi || self.command(0xEA, 0, 0, false) } // FLUSH CACHE EXT
+    /// True for optical (ATAPI/SATAPI) ports, which the block layer reports as optical media.
+    pub fn is_optical(&self) -> bool { self.atapi }
 }
 
 fn init_port(regs: u64) -> Option<Port> {

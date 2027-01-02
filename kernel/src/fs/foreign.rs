@@ -19,10 +19,7 @@ fn register(id: alloc::string::String, disk: usize, part: usize, fs: &str, secto
     register_mode(id, disk, part, fs, sectors, path, false);
 }
 fn disk_medium(disk: usize) -> hkos_kernel::drive_letters::MediumKind {
-    #[cfg(target_os = "none")]
-    { crate::drivers::block::disk_medium(disk) }
-    #[cfg(not(target_os = "none"))]
-    { let _ = disk; hkos_kernel::drive_letters::MediumKind::Fixed }
+    crate::drivers::block::disk_medium(disk)
 }
 fn register_mode(id: alloc::string::String, disk: usize, part: usize, fs: &str, sectors: u64, path: Option<alloc::string::String>, writable: bool) {
     let medium = disk_medium(disk);
@@ -51,20 +48,52 @@ pub fn access_label(v: &hkos_kernel::drive_letters::Volume) -> &'static str {
     else if v.writable { "Read/write" }
     else if matches!(v.fs.as_str(), "FAT12" | "FAT16" | "FAT32") && v.path.as_ref().is_some_and(|p| LIVE_FAT.lock().iter().any(|(base, _, _, _)| base == p)) { "Read-only (live file reads)" }
     else if v.fs == "HKFS2" { "Read-only (mounted HKFS2)" }
+    else if v.fs.starts_with("ISO9660") { "Read-only (ISO9660 optical disc)" }
     else { "Read-only (limited snapshot)" }
+}
+/// Honest filesystem kind for a drive/volume label, used by Explorer properties and
+/// transfer metadata warnings instead of assuming every `/mnt/` path is FAT32.
+pub fn fs_kind_for_volume(v: &hkos_kernel::drive_letters::Volume) -> hkos_kernel::namespace::FsKind {
+    use hkos_kernel::namespace::FsKind;
+    let fs = v.fs.as_str();
+    if fs.starts_with("ISO9660") { FsKind::Iso9660 }
+    else if fs.starts_with("FAT12") { FsKind::Fat12 }
+    else if fs.starts_with("FAT16") { FsKind::Fat16 }
+    else if fs.starts_with("FAT32") { FsKind::Fat32 }
+    else if fs.starts_with("exFAT") { FsKind::ExFat }
+    else if fs.starts_with("NTFS") { FsKind::Ntfs }
+    else if fs.starts_with("ext4") { FsKind::Ext4 }
+    else if fs.starts_with("Btrfs") { FsKind::Btrfs }
+    else if fs.starts_with("XFS") { FsKind::Xfs }
+    else if fs.starts_with("HKFS2") { FsKind::Hkfs2 }
+    else if fs == "RAM" { FsKind::Virtual }
+    else { FsKind::Virtual }
+}
+/// Filesystem kind for a VFS path using the same drive-volume table the UI displays.
+pub fn fs_kind_for_path(path: &str) -> hkos_kernel::namespace::FsKind {
+    let vols = VOLUMES.lock();
+    match hkos_kernel::drive_letters::volume_for_path(&vols, path) {
+        Some(v) => fs_kind_for_volume(v),
+        None => hkos_kernel::namespace::FsKind::Hkfs2,
+    }
 }
 /// Current drive-letter table: C: = HKOS system root, then every other partition.
 pub(super) fn mounted_disk_path(path: &str) -> bool {
-    path.strip_prefix("/mnt/disk").and_then(|tail| tail.split('/').next())
+    if path.strip_prefix("/mnt/disk").and_then(|tail| tail.split('/').next())
         .and_then(|name| name.split_once('p'))
-        .is_some_and(|(disk, part)| disk.parse::<usize>().is_ok() && part.parse::<usize>().is_ok())
+        .is_some_and(|(disk, part)| disk.parse::<usize>().is_ok() && part.parse::<usize>().is_ok()) { return true; }
+    let vols = VOLUMES.lock();
+    hkos_kernel::drive_letters::volume_for_path(&vols, path)
+        .is_some_and(|v| v.disk != usize::MAX && v.path.as_deref() != Some("/"))
 }
 
 pub(super) fn check_attached(path: &str) -> Result<(), crate::fs::FsError> {
-    let disk = VOLUMES.lock().iter().find_map(|vol| {
-        let base = vol.path.as_deref()?;
-        path.strip_prefix(base).filter(|tail| tail.is_empty() || tail.starts_with('/')).map(|_| vol.disk)
-    }).ok_or(crate::fs::FsError::Io)?;
+    let disk = {
+        let vols = VOLUMES.lock();
+        let v = hkos_kernel::drive_letters::volume_for_path(&vols, path).ok_or(crate::fs::FsError::Io)?;
+        if v.disk == usize::MAX || v.path.is_none() { return Err(crate::fs::FsError::Io); }
+        v.disk
+    };
     if crate::drivers::block::is_removed(disk) { return Err(crate::fs::FsError::Io); }
     Ok(())
 }
@@ -594,6 +623,66 @@ pub fn unmount_secondary(expected: &hkos_kernel::drive_letters::Volume) -> Resul
     Ok(())
 }
 
+fn iso_label(v: &hkos_kernel::iso9660::IsoVolume) -> &'static str {
+    if v.rock_ridge { "ISO9660 (Rock Ridge)" }
+    else if v.joliet { "ISO9660 (Joliet)" }
+    else { "ISO9660" }
+}
+fn pick_iso_mount_path() -> alloc::string::String {
+    let taken: alloc::vec::Vec<alloc::string::String> =
+        VOLUMES.lock().iter().filter_map(|v| v.path.clone()).collect();
+    for i in 1..=256u32 {
+        let p = if i == 1 { alloc::string::String::from("/mnt/dvd") } else { alloc::format!("/mnt/dvd{}", i) };
+        if !taken.iter().any(|t| t == &p) && crate::fs::lookup(&p).is_err() { return p; }
+    }
+    alloc::format!("/mnt/dvd{}", 257)
+}
+/// Publish a validated ISO 9660/Joliet/Rock Ridge tree as a read-only VFS mount.
+/// Malformed media stays visibly unmounted; no partial tree or fake success is published.
+fn mount_iso_volume(
+    disk: usize,
+    part: usize,
+    fallback_id: alloc::string::String,
+    src: &mut DiskSource,
+    source_sectors: u64,
+    base_override: Option<alloc::string::String>,
+) {
+    let volume = match hkos_kernel::iso9660::read_volume(src) {
+        Ok(volume) => volume,
+        Err(err) => {
+            register(fallback_id, disk, part, "ISO9660 (invalid)", source_sectors, None);
+            crate::kprintln!(
+                "HKOS_ISO9660_INVALID disk={} partition={} error={:?} status=unmounted",
+                disk, part, err
+            );
+            return;
+        }
+    };
+    let label = iso_label(&volume);
+    let cap = volume.capacity_bytes;
+    let sectors = cap.div_ceil(512);
+    let path = base_override.unwrap_or_else(pick_iso_mount_path);
+    let base_offset = src.start.checked_mul(512).unwrap_or(0);
+    match crate::fs::publish_iso_tree(&path, disk, base_offset, &volume) {
+        Ok(()) => {
+            set_usage(disk, part, volume.used_bytes, cap);
+            register(volume.identity.clone(), disk, part, label, sectors, Some(path.clone()));
+            crate::kprintln!(
+                "HKOS_ISO9660_MOUNTED disk={} partition={} path={} label={} files={} dirs={} joliet={} rock_ridge={} joliet_present={} capacity={} used={}",
+                disk, part, path, label, volume.file_count, volume.dir_count,
+                volume.joliet, volume.rock_ridge, volume.joliet_present, cap, volume.used_bytes
+            );
+        }
+        Err(err) => {
+            register(fallback_id, disk, part, "ISO9660 (unmounted)", source_sectors, None);
+            crate::kprintln!(
+                "HKOS_ISO9660_UNMOUNTED disk={} partition={} path={} error={:?}",
+                disk, part, path, err
+            );
+        }
+    }
+}
+
 fn try_mount(id: alloc::string::String, disk: usize, part: usize, first: u64, last: u64) {
     if hkos_kernel::drive_letters::registered(&VOLUMES.lock(), disk, part) { return; }
     let disk_sectors = { let disks = DISKS.lock(); let Some(d) = disks.get(disk) else { return; }; let n = d.lock().sectors(); n };
@@ -603,6 +692,11 @@ fn try_mount(id: alloc::string::String, disk: usize, part: usize, first: u64, la
     #[cfg(feature = "ntfs-write-test")]
     native_ntfs::exercise(disk, first, sectors);
     let mut src = DiskSource { disk, start: first, sectors };
+    if hkos_kernel::iso9660::probe(&mut src) {
+        let base = alloc::format!("/mnt/disk{}p{}", disk, part);
+        mount_iso_volume(disk, part, id, &mut src, sectors, Some(base));
+        return;
+    }
     let mut boot=[0u8;512];
     if src.read_at(0,&mut boot)&&&boot[3..11]==b"NTFS    "{
         match hkos_kernel::ntfs_validate::inspect(&mut src,Default::default()){
@@ -687,38 +781,11 @@ pub fn refresh() {
         let sectors = { let d = DISKS.lock(); let Some(d) = d.get(disk) else { continue; }; let n = d.lock().sectors(); n };
         let mut source = DiskSource { disk, start: 0, sectors };
         if sectors == 0 { continue; }
-        if sectors >= 68 {
-            let mut pvd = [0u8; 2048];
-            if source.read_at(64 * 512, &mut pvd) && &pvd[0..7] == b"\x01CD001\x01" {
-                let root_lba = u32::from_le_bytes([pvd[158], pvd[159], pvd[160], pvd[161]]) as u64;
-                let root_len = (u32::from_le_bytes([pvd[166], pvd[167], pvd[168], pvd[169]]) as usize).min(16384);
-                let mut dir = vec![0u8; root_len.div_ceil(512) * 512];
-                if root_lba > 0 && source.read_at(root_lba * 2048, &mut dir) {
-                    crate::fs::mkdir_p_system("/mnt/dvd", true);
-                    let mut pos = 0usize;
-                    let mut count = 0usize;
-                    while pos < root_len && dir[pos] != 0 {
-                        let rec_len = dir[pos] as usize;
-                        if rec_len < 34 || pos + rec_len > root_len { break; }
-                        let flags = dir[pos + 25];
-                        let name_len = dir[pos + 32] as usize;
-                        if (flags & 2) == 0 && name_len > 0 && 33 + name_len <= rec_len {
-                            if let Ok(raw_name) = core::str::from_utf8(&dir[pos + 33..pos + 33 + name_len]) {
-                                let clean = raw_name.split(';').next().unwrap_or(raw_name);
-                                if !clean.is_empty() && clean != "\x00" && clean != "\x01" {
-                                    let extent_lba = u32::from_le_bytes([dir[pos + 2], dir[pos + 3], dir[pos + 4], dir[pos + 5]]) as u64;
-                                    let f_sz = u32::from_le_bytes([dir[pos + 10], dir[pos + 11], dir[pos + 12], dir[pos + 13]]) as usize;
-                                    let _ = crate::fs::add_iso_file(&alloc::format!("/mnt/dvd/{}", clean), disk, extent_lba * 2048, f_sz);
-                                    count += 1;
-                                }
-                            }
-                        }
-                        pos += rec_len;
-                    }
-                    crate::kprintln!("HKOS_ISO9660_MOUNTED disk={} path=/mnt/dvd files={}", disk, count);
-                    continue;
-                }
+        if hkos_kernel::iso9660::probe(&mut source) {
+            if !hkos_kernel::drive_letters::registered(&VOLUMES.lock(), disk, 0) {
+                mount_iso_volume(disk, 0, alloc::string::String::new(), &mut source, sectors, None);
             }
+            continue;
         }
         if foreignfs::whole_ntfs_volume(&head){try_mount(alloc::string::String::new(),disk,0,0,sectors-1);continue;}
         let parts = st::parse_gpt_bounded(&sector(disk, 1).unwrap_or([0; 512]), 1, sectors, &mut |lba, bytes| {

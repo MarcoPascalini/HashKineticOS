@@ -56,6 +56,7 @@ extern crate alloc;
 #[path = "pure/hkcrypt.rs"] pub mod hkcrypt;
 #[path = "pure/hkfs2_pool.rs"] pub mod hkfs2_pool;
 #[path = "pure/foreignfs.rs"] pub mod foreignfs;
+#[path = "pure/iso9660.rs"] pub mod iso9660;
 #[path = "pure/ntfs_write.rs"] pub mod ntfs_write;
 #[path = "pure/ntfs_validate.rs"] pub mod ntfs_validate;
 #[path = "pure/ntfs_journal.rs"] pub mod ntfs_journal;

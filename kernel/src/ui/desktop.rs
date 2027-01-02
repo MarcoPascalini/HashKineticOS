@@ -1367,7 +1367,14 @@ impl Desktop {
                 self.dirty = true;
             },
             ContextAction::DriveInfo(i) => { if let Some(d) = crate::fs::foreign::drives().get(i) {
-                let mut body = format!("Drive: {}\nFilesystem: {}\nCapacity: {}\nAccess: {}\nPath: {}\n", d.letter.unwrap_or('-'),d.vol.fs,hkos_kernel::drive_letters::bytes_text(d.vol.sectors.saturating_mul(512)),crate::fs::foreign::access_label(&d.vol),d.vol.path.as_deref().unwrap_or("Unavailable"));
+                let medium = match d.vol.medium {
+                    hkos_kernel::drive_letters::MediumKind::Optical => "Optical disc",
+                    hkos_kernel::drive_letters::MediumKind::Removable => "Removable",
+                    hkos_kernel::drive_letters::MediumKind::Network => "Network",
+                    hkos_kernel::drive_letters::MediumKind::Fixed => "Fixed disk",
+                    hkos_kernel::drive_letters::MediumKind::Unknown => "Unknown",
+                };
+                let mut body = format!("Drive: {}\nFilesystem: {}\nMedium: {}\nCapacity: {}\nAccess: {}\nPath: {}\n", d.letter.unwrap_or('-'),d.vol.fs,medium,hkos_kernel::drive_letters::bytes_text(d.vol.sectors.saturating_mul(512)),crate::fs::foreign::access_label(&d.vol),d.vol.path.as_deref().unwrap_or("Unavailable"));
                 body += &format!("Copy destination: {}\nStructural maximum file size: {}\n", if d.vol.accepts_copy() { "Enabled (RAM destination staging; lazy HKFS2 copy sources read in bounded chunks)" } else { "Disabled" }, d.vol.max_file_bytes().map(hkos_kernel::drive_letters::bytes_text).unwrap_or_else(|| "Not reported".into()));
                 if d.vol.disk != usize::MAX && !d.vol.writable {
                     body += "Write protection: enabled. Changes to this volume are not supported. Copy files to a writable HKOS drive to edit them.\n";
@@ -1380,9 +1387,16 @@ impl Desktop {
                 }
                 if d.vol.fs == "HKFS2" && d.vol.disk != usize::MAX { body += "Secondary HKFS2: retained read-only mount with on-demand reads of public ordinary files; private files, links and hidden entries excluded. Folder listings revalidate existing entries against disk metadata; new entries require remount. No journal replay or writes.\n"; }
                 if d.vol.fs == "RAM" { body += "Changes are volatile; no persistent HKFS2 volume is mounted.\n"; body += &format!("{}\n", crate::fs::persist::STATUS.lock().clone()); }
+                if d.vol.fs.starts_with("ISO9660") {
+                    if d.vol.path.is_some() {
+                        body += "ISO 9660 optical image with Joliet and/or Rock Ridge metadata when present. Read-only; nested folders and files are streamed from the disc in bounded chunks (multi-extent files included).\n";
+                    } else {
+                        body += "ISO 9660 volume descriptor was detected but the directory tree could not be validated; nothing was mounted and no files were exposed.\n";
+                    }
+                }
                 if d.vol.fs == "XFS" { body += "XFS superblock allocation estimate; lazy counters and pending journal updates may make it stale. Not verified writable free space.\n"; }
                 if d.vol.fs == "Btrfs" { body += "Btrfs counters are logical superblock usage, not physical or writable free space. Chunk reservations and redundancy can reduce available capacity.\n"; }
-                if d.vol.disk != usize::MAX && d.vol.path.is_some() && !d.vol.writable && d.vol.fs != "HKFS2" { body += "
+                if d.vol.disk != usize::MAX && d.vol.path.is_some() && !d.vol.writable && d.vol.fs != "HKFS2" && !d.vol.fs.starts_with("ISO9660") { body += "
 Imported read-only snapshot, not a live filesystem. Some files may be omitted by reader limits. Supported FAT12/16/32 folder refresh checks current disk metadata for imported entries; newly added entries require remount. Supported FAT12/16/32 previews, ordinary file-handle reads and copies to writable drives read current disk contents (bounded chunks; destination quota applies). Writes remain disabled.
 "; }
                 if matches!(d.vol.fs.as_str(), "FAT12" | "FAT16") && !d.vol.writable { body += "Native legacy FAT engine: experimental offline short-name file and directory mutations, including directory rename. Live writes and Explorer editing are disabled pending recovery and interoperability validation.\n"; }
@@ -4201,13 +4215,15 @@ fn draw_window(c: &mut Canvas, w: &Window, focused: bool, installer_text: Option
         Kind::ThisPc { selected } => {
             tx::draw(c, ix + 16, iy + 10, "Devices and drives", Face::Semibold, 15, pal.text);
             let drives = crate::fs::foreign::drives();
+            let ipal = super::gallery::GalleryHost::icon_palette(pal);
             let first=drive_first(*selected,drives.len(),w.h);
             for (i, d) in drives.iter().enumerate().skip(first) {
                 let y = iy + PC_TOP + (i-first) as i32 * PC_ROW; if y + PC_ROW > iy + ih - 30 { break; }
                 let sel = *selected == i;
                 c.fill_rounded(ix + 8, y, iw - 16, PC_ROW - 8, [10; 4], if sel { pal.accent } else { pal.control_bg() }, if sel { 46 } else { inner_a });
                 if sel { c.stroke_rounded(ix + 8, y, iw - 16, PC_ROW - 8, 10, 1, pal.accent, 255); }
-                c.fill_rounded(ix + 20, y + 14, 34, 22, [4; 4], 0x64748B, 255); c.fill(ix + 24, y + 30, 26, 2, 0x1E293B); c.disc(ix + 46, y + 22, 2, if d.vol.path.is_some() { pal.success } else { pal.text2 });
+                super::brand::draw_icon(c, drive_icon(&d.vol), 24, ix + 20, y + 12, &ipal);
+                c.disc(ix + 46, y + 22, 2, if d.vol.path.is_some() { pal.success } else { pal.text2 });
                 let letter = d.letter.map(|l| format!("{}:", l)).unwrap_or_else(|| String::from("--"));
                 let src = if d.vol.disk == usize::MAX { String::from("HKOS system") } else { format!("{} \u{2022} disk {} part {}", d.vol.fs, d.vol.disk, d.vol.part) };
                 tx::draw_fit(c, ix + 66, y + 6, &format!("{}  {}", letter, src), Face::Semibold, 14, pal.text, iw - 90);
@@ -5021,6 +5037,12 @@ fn apply_appearance(a: hkos_kernel::appearance::Appearance, save: bool) {
 }
 
 const PC_TOP: i32 = 38; const PC_ROW: i32 = 64;
+fn drive_icon(v: &hkos_kernel::drive_letters::Volume) -> super::brand::IconId {
+    use hkos_kernel::drive_letters::MediumKind;
+    if v.medium == MediumKind::Optical || v.fs.starts_with("ISO9660") { super::brand::IconId::DriveOptical }
+    else if v.medium == MediumKind::Removable { super::brand::IconId::DriveUsb }
+    else { super::brand::IconId::DriveInternal }
+}
 const CUR_W: usize = 18; const CUR_H: usize = 18;
 impl Desktop {
     /// Save the scene pixels under the pointer, then draw the pointer on top (GFX-03).

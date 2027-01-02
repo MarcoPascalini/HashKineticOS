@@ -1,7 +1,15 @@
 <!-- Author: Marco PASCALINI , Donate for a coffee or more on  Paypal: marco@pascalini.com . Thank you. -->
 # Implementation status
 
-## FAT VFAT long-name mutation follow-up — 2027-01-01
+## ISO9660 / Joliet / Rock Ridge reader and VFS integration - 2027-01-02
+
+- Added a bounded pure ISO9660 reader in `kernel/src/pure/iso9660.rs` that scans primary/supplementary descriptors with a tolerated truncation/legacy fallback, prefers the Rock Ridge PVD tree (`SP`/`CE` continuations, `NM`, `PX`, `SL`, `TF`, relocation `CL`/`PL`/`RE`) over Joliet when present, and falls back to Joliet UTF-16BE or plain ISO names. Files are exposed as lazy extent mappings supporting multi-extent segments; no image bytes are loaded during mount.
+- Optical media detected by the AHCI/SATAPI driver or block layer now report `MediumKind::Optical`. Whole-disk and MBR-partition ISO volumes mount read-only at `/mnt/dvd`, `/mnt/dvd2`, ... or `/mnt/diskDpN` with stable `iso:` identities, real capacity/usage accounting, and honest `ISO9660 (Rock Ridge)/ISO9660 (Joliet)/ISO9660` labels. Malformed media registers an unmounted `ISO9660 (invalid)` volume; failed tree publication registers `ISO9660 (unmounted)`.
+- VFS reads for ISO nodes go through `read_iso_mapping`, including `read_all`/`read_range`/`read_at_node`, open handles, page-cache `read_node`, mmap faults, and controlled copy exports. Read-only enforcement rejects writes, creation, mkdir, rename, remove, and symlinks; detached media invalidates open handles and returns I/O errors instead of cached data. Explorer properties use the real ISO filesystem kind, and Explorer/Disk Manager/This PC show the optical medium and ISO read-only description.
+- Evidence: pure ISO reader tests **7 passed, 0 failed**; host kernel regressions **35 passed, 0 failed** including 5 ISO integration tests (Rock Ridge precedence/metadata/symlink/multi-extent reads/properties/read-only/copy, Joliet and legacy multi-optical mounts, invalid media honesty, MBR partition-relative mount plus detach invalidation, lazy page-cache/mmap reads and I/O failures). Full kernel library tests **1005 passed, 0 failed, 2 ignored**; freestanding `cargo check --manifest-path kernel/Cargo.toml --target x86_64-unknown-none` passed.
+- QEMU was not available on PATH, so boot/optical-disc boot acceptance and interactive Explorer/Disk Manager UI checks were not run. No kernel ISO write or format support is claimed.
+
+## FAT VFAT long-name mutation follow-up - 2027-01-01
 
 - FAT12/16 now decode validated VFAT long names for lookup/listing and support long-name file create, replace, append, truncate, rename, and delete. Legacy directory create, rename (including non-empty directories), and empty-directory delete now also handle long names. FAT32 `add_dir` and its foreign-volume mkdir adapter now publish directory LFNs before the short entry. LFN directory deletion validates `.`/`..`, rejects non-empty directories, tombstones entries before releasing clusters, and retains short-alias fallback for malformed LFN sequences.
 - FAT VFS renames touching foreign mounts now refuse unsupported cross-parent/cross-volume moves instead of reporting a RAM-only move. FAT mutations remain experimental, default-off, exclusive, and non-journaled; an I/O error quarantines the volume.

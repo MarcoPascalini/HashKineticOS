@@ -943,3 +943,690 @@ fn persistent_hkfs2_copy_streams_foreign_long_name_and_rolls_back_read_failure()
     fs::persist::init();
     assert_eq!(fs::read_all("/home/user/foreign-copy").unwrap(), data);
 }
+
+// --- ISO 9660 / Joliet / Rock Ridge host integration fixtures ---
+
+fn iso_reset() {
+    reset();
+    for disk in drivers::block::DISKS.lock().iter() {
+        disk.lock().mark_removed();
+    }
+    fs::foreign::refresh();
+    drivers::block::DISKS.lock().clear();
+    fs::foreign::VOLUMES.lock().clear();
+}
+
+fn iso_push_optical(image: Vec<u8>) {
+    let mut disk = drivers::block::Disk::new(image, false, false);
+    disk.set_medium(hkos_kernel::drive_letters::MediumKind::Optical);
+    drivers::block::DISKS
+        .lock()
+        .push(sync::SpinLock::new(disk));
+}
+
+fn iso_put_both16(dst: &mut [u8], off: usize, v: u16) {
+    dst[off..off + 2].copy_from_slice(&v.to_le_bytes());
+    dst[off + 2..off + 4].copy_from_slice(&v.to_be_bytes());
+}
+fn iso_put_both32(dst: &mut [u8], off: usize, v: u32) {
+    dst[off..off + 4].copy_from_slice(&v.to_le_bytes());
+    dst[off + 4..off + 8].copy_from_slice(&v.to_be_bytes());
+}
+fn iso_record(lba: u32, len: u32, flags: u8, name: &[u8], su: &[u8]) -> Vec<u8> {
+    let pad = if name.len() % 2 == 0 { 1 } else { 0 };
+    let rlen = 33 + name.len() + pad + su.len();
+    assert!(rlen <= 255);
+    let mut r = vec![0u8; rlen];
+    r[0] = rlen as u8;
+    iso_put_both32(&mut r, 2, lba);
+    iso_put_both32(&mut r, 10, len);
+    r[18..25].copy_from_slice(&[124, 1, 2, 3, 4, 5, 0]);
+    r[25] = flags;
+    iso_put_both16(&mut r, 28, 1);
+    r[32] = name.len() as u8;
+    r[33..33 + name.len()].copy_from_slice(name);
+    r[33 + name.len() + pad..].copy_from_slice(su);
+    r
+}
+fn iso_plain(lba: u32, len: u32, flags: u8, name: &[u8]) -> Vec<u8> {
+    iso_record(lba, len, flags, name, &[])
+}
+fn iso_write_dir(img: &mut [u8], lba: usize, records: &[Vec<u8>]) {
+    let mut off = lba * 2048;
+    for rec in records {
+        img[off..off + rec.len()].copy_from_slice(rec);
+        off += rec.len();
+    }
+}
+fn iso_nm(name: &str) -> Vec<u8> {
+    let mut v = vec![b'N', b'M', (5 + name.len()) as u8, 1, 0];
+    v.extend_from_slice(name.as_bytes());
+    v
+}
+fn iso_px(mode: u32, uid: u32, gid: u32) -> Vec<u8> {
+    let mut v = vec![0u8; 36];
+    v[0] = b'P';
+    v[1] = b'X';
+    v[2] = 36;
+    v[3] = 1;
+    iso_put_both32(&mut v, 4, mode);
+    iso_put_both32(&mut v, 12, 1);
+    iso_put_both32(&mut v, 20, uid);
+    iso_put_both32(&mut v, 28, gid);
+    v
+}
+fn iso_tf_short(ts: &[u8; 7]) -> Vec<u8> {
+    let mut v = vec![b'T', b'F', 12, 1, 0x02];
+    v.extend_from_slice(ts);
+    v
+}
+fn iso_sl(components: &[(u8, &str)]) -> Vec<u8> {
+    let mut v = vec![b'S', b'L', 0, 1, 0];
+    for (flags, c) in components {
+        v.push(*flags);
+        v.push(c.len() as u8);
+        v.extend_from_slice(c.as_bytes());
+    }
+    v[2] = v.len() as u8;
+    v
+}
+fn iso_sp() -> Vec<u8> {
+    vec![b'S', b'P', 7, 1, 0xBE, 0xEF, 0]
+}
+fn iso_ce(lba: u32, off: u32, len: u32) -> Vec<u8> {
+    let mut v = vec![0u8; 28];
+    v[0] = b'C';
+    v[1] = b'E';
+    v[2] = 28;
+    v[3] = 1;
+    iso_put_both32(&mut v, 4, lba);
+    iso_put_both32(&mut v, 12, off);
+    iso_put_both32(&mut v, 20, len);
+    v
+}
+fn iso_pvd(total_blocks: u32, root_lba: u32, root_len: u32, volume_id: &str) -> Vec<u8> {
+    let mut pvd = vec![0u8; 2048];
+    pvd[0] = 1;
+    pvd[1..6].copy_from_slice(b"CD001");
+    pvd[6] = 1;
+    pvd[40..40 + volume_id.len()].copy_from_slice(volume_id.as_bytes());
+    iso_put_both32(&mut pvd, 80, total_blocks);
+    iso_put_both16(&mut pvd, 128, 2048);
+    pvd[156..190].copy_from_slice(&iso_record(root_lba, root_len, 2, &[0], &[]));
+    pvd
+}
+fn iso_svd(
+    total_blocks: u32,
+    root_lba: u32,
+    root_len: u32,
+    esc: &[u8; 3],
+    volume_id: &str,
+) -> Vec<u8> {
+    let mut svd = vec![0u8; 2048];
+    svd[0] = 2;
+    svd[1..6].copy_from_slice(b"CD001");
+    svd[6] = 1;
+    for (i, ch) in volume_id.encode_utf16().take(16).enumerate() {
+        svd[40 + i * 2..42 + i * 2].copy_from_slice(&ch.to_be_bytes());
+    }
+    iso_put_both32(&mut svd, 80, total_blocks);
+    svd[88..91].copy_from_slice(esc);
+    iso_put_both16(&mut svd, 128, 2048);
+    svd[156..190].copy_from_slice(&iso_record(root_lba, root_len, 2, &[0], &[]));
+    svd
+}
+fn iso_terminator(img: &mut [u8], sector: usize) {
+    let off = sector * 2048;
+    img[off] = 255;
+    img[off + 1..off + 6].copy_from_slice(b"CD001");
+    img[off + 6] = 1;
+}
+fn iso_joliet_name(name: &str) -> Vec<u8> {
+    let mut v = Vec::new();
+    for ch in name.encode_utf16() {
+        v.extend_from_slice(&ch.to_be_bytes());
+    }
+    v
+}
+
+const ISO_EPOCH: u64 = 1_704_164_645;
+
+fn iso_rock_ridge_image() -> Vec<u8> {
+    let mut img = vec![0u8; 40 * 2048];
+    img[16 * 2048..17 * 2048].copy_from_slice(&iso_pvd(40, 19, 2048, "RRDISC"));
+    img[17 * 2048..18 * 2048].copy_from_slice(&iso_svd(40, 30, 2048, b"%/@", "JOLIET"));
+    iso_terminator(&mut img, 18);
+    let ts = [124, 1, 2, 3, 4, 5, 0];
+    let cont_tf = iso_tf_short(&ts);
+    let mut dir_su = iso_nm("dir");
+    dir_su.extend_from_slice(&iso_px(0o040750, 5, 6));
+    dir_su.extend_from_slice(&iso_ce(25, 0, cont_tf.len() as u32));
+    let mut long_su = iso_nm("long-name.txt");
+    long_su.extend_from_slice(&iso_px(0o100640, 1000, 2000));
+    long_su.extend_from_slice(&iso_tf_short(&ts));
+    let mut link_su = iso_nm("link");
+    link_su.extend_from_slice(&iso_sl(&[(0x08, ""), (0, "usr"), (0, "bin")]));
+    link_su.extend_from_slice(&iso_px(0o120777, 0, 0));
+    let mut multi_su = iso_nm("multi.bin");
+    multi_su.extend_from_slice(&iso_px(0o100644, 0, 0));
+    let mut split_cont = iso_nm("name.txt");
+    split_cont.extend_from_slice(&iso_px(0o100600, 7, 8));
+    let mut split_su = iso_nm("split-");
+    split_su.extend_from_slice(&iso_ce(27, 8, split_cont.len() as u32));
+    iso_write_dir(
+        &mut img,
+        19,
+        &[
+            iso_record(19, 2048, 2, &[0], &iso_sp()),
+            iso_record(20, 5, 0, b"LONG~1.TXT;1", &long_su),
+            iso_record(0, 0, 0, b"LINK.;1", &link_su),
+            iso_record(23, 2048, 2, b"DIR", &dir_su),
+            iso_record(21, 4, 0x80, b"MULTI.BIN;1", &multi_su),
+            iso_record(22, 2, 0, b"MULTI.BIN;1", &multi_su),
+            iso_record(26, 2, 0, b"SPLIT.TXT;1", &split_su),
+        ],
+    );
+    img[20 * 2048..20 * 2048 + 5].copy_from_slice(b"hello");
+    img[21 * 2048..21 * 2048 + 4].copy_from_slice(b"WXYZ");
+    img[22 * 2048..22 * 2048 + 2].copy_from_slice(b"12");
+    let mut deep_su = iso_nm("deep.txt");
+    deep_su.extend_from_slice(&iso_px(0o100444, 0, 0));
+    iso_write_dir(
+        &mut img,
+        23,
+        &[
+            iso_record(23, 2048, 2, &[0], &iso_sp()),
+            iso_record(24, 3, 0, b"DEEP.TXT;1", &deep_su),
+        ],
+    );
+    img[24 * 2048..24 * 2048 + 3].copy_from_slice(b"xyz");
+    img[25 * 2048..25 * 2048 + cont_tf.len()].copy_from_slice(&cont_tf);
+    img[26 * 2048..26 * 2048 + 2].copy_from_slice(b"sp");
+    img[27 * 2048 + 8..27 * 2048 + 8 + split_cont.len()].copy_from_slice(&split_cont);
+    let joliet_only = iso_joliet_name("caf\u{e9}-joliet.txt;1");
+    iso_write_dir(
+        &mut img,
+        30,
+        &[
+            iso_plain(30, 2048, 2, &[0]),
+            iso_plain(31, 4, 0, &joliet_only),
+        ],
+    );
+    img[31 * 2048..31 * 2048 + 4].copy_from_slice(b"jolt");
+    img
+}
+
+fn iso_joliet_image() -> Vec<u8> {
+    let mut img = vec![0u8; 24 * 2048];
+    img[16 * 2048..17 * 2048].copy_from_slice(&iso_pvd(24, 19, 2048, "PVD"));
+    img[17 * 2048..18 * 2048].copy_from_slice(&iso_svd(24, 22, 2048, b"%/E", "JOLIET"));
+    iso_terminator(&mut img, 18);
+    iso_write_dir(
+        &mut img,
+        19,
+        &[
+            iso_plain(19, 2048, 2, &[0]),
+            iso_plain(20, 1, 0, b"PLAIN.TXT;1"),
+        ],
+    );
+    img[20 * 2048] = b'p';
+    let name = iso_joliet_name("caf\u{e9}.txt;1");
+    iso_write_dir(
+        &mut img,
+        22,
+        &[iso_plain(22, 2048, 2, &[0]), iso_plain(23, 4, 0, &name)],
+    );
+    img[23 * 2048..23 * 2048 + 4].copy_from_slice(b"java");
+    img
+}
+
+fn iso_plain_legacy_image() -> Vec<u8> {
+    let mut img = vec![0u8; 24 * 2048];
+    // Legacy embedded volume: no volume-space size and no CD001 terminator.
+    img[16 * 2048..17 * 2048].copy_from_slice(&iso_pvd(0, 17, 2048, "PLAIN"));
+    iso_write_dir(
+        &mut img,
+        17,
+        &[
+            iso_plain(17, 2048, 2, &[0]),
+            iso_plain(18, 3, 0, b"A.TXT;1"),
+        ],
+    );
+    img[18 * 2048..18 * 2048 + 3].copy_from_slice(b"abc");
+    img
+}
+
+fn iso_simple_plain_image() -> Vec<u8> {
+    let mut img = vec![0u8; 24 * 2048];
+    img[16 * 2048..17 * 2048].copy_from_slice(&iso_pvd(24, 18, 2048, "PARTISO"));
+    iso_terminator(&mut img, 17);
+    iso_write_dir(
+        &mut img,
+        18,
+        &[
+            iso_plain(18, 2048, 2, &[0]),
+            iso_plain(20, 5, 0, b"A.TXT;1"),
+        ],
+    );
+    img[20 * 2048..20 * 2048 + 5].copy_from_slice(b"hello");
+    img
+}
+
+#[test]
+fn foreign_iso9660_rock_ridge_mount_recursive_reads_usage_and_properties() {
+    let _s = SERIAL.lock().unwrap();
+    iso_reset();
+    iso_push_optical(iso_rock_ridge_image());
+    fs::foreign::refresh();
+
+    let volumes = fs::foreign::VOLUMES.lock().clone();
+    assert_eq!(volumes.len(), 1);
+    let v = volumes[0].clone();
+    assert_eq!(v.disk, 0);
+    assert_eq!(v.part, 0);
+    assert_eq!(v.fs, "ISO9660 (Rock Ridge)");
+    assert_eq!(v.medium, hkos_kernel::drive_letters::MediumKind::Optical);
+    assert_eq!(v.path.as_deref(), Some("/mnt/dvd"));
+    assert!(!v.writable);
+    assert!(v.id.starts_with("iso:"));
+    let total = 40 * 2048u64;
+    assert_eq!(v.sectors, total.div_ceil(512));
+    assert_eq!(
+        fs::foreign::access_label(&v),
+        "Read-only (ISO9660 optical disc)"
+    );
+    assert_eq!(
+        fs::foreign::fs_kind_for_volume(&v),
+        hkos_kernel::namespace::FsKind::Iso9660
+    );
+    assert_eq!(
+        fs::foreign::fs_kind_for_path("/mnt/dvd/long-name.txt"),
+        hkos_kernel::namespace::FsKind::Iso9660
+    );
+    assert_eq!(
+        fs::foreign::volume_usage("/mnt/dvd"),
+        Some((total, 16, total - 16))
+    );
+    let drive = fs::foreign::drives()
+        .into_iter()
+        .find(|d| d.vol.disk == 0)
+        .unwrap();
+    assert_eq!(
+        drive.vol.medium,
+        hkos_kernel::drive_letters::MediumKind::Optical
+    );
+    assert_eq!(drive.vol.fs, "ISO9660 (Rock Ridge)");
+
+    // Recursive tree, Rock Ridge precedence over Joliet and POSIX names.
+    let names: Vec<String> = fs::list("/mnt/dvd")
+        .unwrap()
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect();
+    assert_eq!(names.len(), 5);
+    for expected in [
+        "long-name.txt",
+        "link",
+        "dir",
+        "multi.bin",
+        "split-name.txt",
+    ] {
+        assert!(names.iter().any(|n| n == expected), "missing {expected}");
+    }
+    assert!(!names.iter().any(|n| n.contains("joliet")));
+    assert!(!names.iter().any(|n| n.contains("JOLIET")));
+
+    let long = fs::lookup("/mnt/dvd/long-name.txt").unwrap();
+    assert_eq!(long.size(), 5);
+    assert_eq!(long.uid, 1000);
+    assert_eq!(long.gid, 2000);
+    assert_eq!(*long.mode.lock(), 0o640);
+    assert_eq!(long.mtime(), ISO_EPOCH);
+    assert!(long.loaded());
+    assert_eq!(long.ensure_loaded(), Ok(()));
+    assert_eq!(fs::read_all("/mnt/dvd/long-name.txt").unwrap(), b"hello");
+
+    let dir = fs::lookup("/mnt/dvd/dir").unwrap();
+    assert!(dir.is_dir());
+    assert_eq!(*dir.mode.lock(), 0o750);
+    assert_eq!(dir.uid, 5);
+    assert_eq!(dir.gid, 6);
+    assert_eq!(dir.mtime(), ISO_EPOCH);
+    assert_eq!(fs::read_all("/mnt/dvd/dir/deep.txt").unwrap(), b"xyz");
+
+    let split = fs::lookup("/mnt/dvd/split-name.txt").unwrap();
+    assert_eq!(*split.mode.lock(), 0o600);
+    assert_eq!(split.uid, 7);
+    assert_eq!(split.gid, 8);
+    assert_eq!(fs::read_all("/mnt/dvd/split-name.txt").unwrap(), b"sp");
+
+    let link = fs::lookup("/mnt/dvd/link").unwrap();
+    assert!(link.is_symlink());
+    assert_eq!(link.link_target().as_deref(), Some("/usr/bin"));
+    assert_eq!(*link.mode.lock() & 0o777, 0o777);
+
+    // Multi-extent file through every VFS read path.
+    let multi = fs::lookup("/mnt/dvd/multi.bin").unwrap();
+    assert_eq!(multi.size(), 6);
+    assert_eq!(fs::read_all("/mnt/dvd/multi.bin").unwrap(), b"WXYZ12");
+    assert_eq!(fs::read_range("/mnt/dvd/multi.bin", 2, 3).unwrap(), b"YZ1");
+    assert_eq!(fs::read_range("/mnt/dvd/multi.bin", 4, 10).unwrap(), b"12");
+    let mut at = [0u8; 4];
+    assert_eq!(fs::read_at_node(&multi, 1, &mut at), Ok(4));
+    assert_eq!(&at, b"XYZ1");
+    assert_eq!(fs::read_at_node(&multi, 6, &mut at), Ok(0));
+    let handle = fs::open_as("/mnt/dvd/multi.bin", 0, 0, 0).unwrap();
+    assert_eq!(handle.read(2).unwrap(), b"WX");
+    assert_eq!(handle.read(10).unwrap(), b"YZ12");
+    assert!(handle.read(1).unwrap().is_empty());
+    handle.seek(1);
+    assert_eq!(handle.read(10).unwrap(), b"XYZ12");
+
+    // Read-only enforcement for files, creation, directories, links and delete.
+    assert_eq!(
+        fs::open_as("/mnt/dvd/long-name.txt", fs::O_WRITE, 0, 0).err(),
+        Some(fs::FsError::ReadOnly)
+    );
+    assert_eq!(
+        fs::open_as("/mnt/dvd/new", fs::O_CREATE | fs::O_WRITE, 0, 0).err(),
+        Some(fs::FsError::ReadOnly)
+    );
+    assert_eq!(
+        fs::mkdir_as("/mnt/dvd/newdir", 0, 0),
+        Err(fs::FsError::ReadOnly)
+    );
+    assert_eq!(
+        fs::remove_as("/mnt/dvd/long-name.txt", 0, 0),
+        Err(fs::FsError::ReadOnly)
+    );
+    assert_eq!(
+        fs::rename_file_as("/mnt/dvd/long-name.txt", "/mnt/dvd/renamed", 0, 0, false),
+        Err(fs::FsError::ReadOnly)
+    );
+    assert_eq!(
+        fs::symlink_as("/mnt/dvd/sym", "target", 0, 0),
+        Err(fs::FsError::ReadOnly)
+    );
+
+    // Controlling copy exports lazy ISO content without writing the optical disc.
+    let quota_before = fs::quota_available(1000);
+    fs::copy_controlled_as(
+        "/mnt/dvd/multi.bin",
+        "/tmp/iso-copy",
+        1000,
+        1000,
+        true,
+        |_, _| true,
+    )
+    .unwrap();
+    assert_eq!(fs::read_all("/tmp/iso-copy").unwrap(), b"WXYZ12");
+    assert_eq!(fs::quota_available(1000), quota_before - 6);
+    assert_eq!(drivers::block::DISKS.lock()[0].lock().write_count, 0);
+
+    // Explorer properties use the real ISO kind, remain read-only and warn on lossy destinations.
+    let item = hkos_kernel::explorer::FilePropertyItem {
+        path: "/mnt/dvd/long-name.txt".into(),
+        name: "long-name.txt".into(),
+        is_dir: false,
+        size_bytes: long.size() as u64,
+        mtime_secs: long.mtime(),
+        posix_mode: *long.mode.lock() & 0o777,
+        owner_uid: long.uid,
+        owner_gid: long.gid,
+        fs_kind: hkos_kernel::namespace::FsKind::Iso9660,
+        fs_writable: false,
+        sha256_hex: Some(hkos_kernel::explorer::compute_sha256_hex(b"hello")),
+    };
+    let summary = hkos_kernel::explorer::build_properties_summary(
+        &[item.clone()],
+        Some(hkos_kernel::namespace::FsKind::Fat32),
+    );
+    assert_eq!(summary.file_count, 1);
+    assert_eq!(summary.total_bytes, 5);
+    assert!(summary.fs_caps.read);
+    assert!(!summary.fs_caps.write);
+    assert!(summary.metadata_warnings.iter().any(|w| {
+        w.kind == hkos_kernel::namespace::MetadataLossKind::PosixModeAndOwnership
+    }));
+    let iso_dest = hkos_kernel::explorer::build_properties_summary(
+        &[item],
+        Some(hkos_kernel::namespace::FsKind::Iso9660),
+    );
+    assert!(iso_dest.metadata_warnings.iter().any(|w| {
+        w.kind == hkos_kernel::namespace::MetadataLossKind::ReadOnlyDestination
+            && w.severity == hkos_kernel::namespace::MetadataLossSeverity::Blocking
+    }));
+    let caps = hkos_kernel::namespace::FsCapabilities::honest_for(
+        hkos_kernel::namespace::FsKind::Iso9660,
+        true,
+    );
+    assert!(!caps.write);
+    assert!(
+        !caps
+            .with_verified_write(hkos_kernel::namespace::FsKind::Iso9660, true)
+            .write
+    );
+
+    // A repeated scan is idempotent and keeps the published tree.
+    let root_before = fs::lookup("/mnt/dvd").unwrap();
+    fs::foreign::refresh();
+    assert_eq!(fs::foreign::VOLUMES.lock().len(), 1);
+    let root_after = fs::lookup("/mnt/dvd").unwrap();
+    assert!(std::sync::Arc::ptr_eq(&root_before, &root_after));
+    assert_eq!(fs::read_all("/mnt/dvd/long-name.txt").unwrap(), b"hello");
+    assert_eq!(drivers::block::DISKS.lock()[0].lock().write_count, 0);
+}
+
+#[test]
+fn foreign_iso9660_joliet_fallback_plain_optical_and_multiple_mounts() {
+    let _s = SERIAL.lock().unwrap();
+    iso_reset();
+    iso_push_optical(iso_joliet_image());
+    iso_push_optical(iso_plain_legacy_image());
+    fs::foreign::refresh();
+
+    let volumes = fs::foreign::VOLUMES.lock().clone();
+    assert_eq!(volumes.len(), 2);
+    let joliet = volumes.iter().find(|v| v.disk == 0).cloned().unwrap();
+    let plain = volumes.iter().find(|v| v.disk == 1).cloned().unwrap();
+    assert_eq!(joliet.fs, "ISO9660 (Joliet)");
+    assert_eq!(joliet.path.as_deref(), Some("/mnt/dvd"));
+    assert_eq!(plain.fs, "ISO9660");
+    assert_eq!(plain.path.as_deref(), Some("/mnt/dvd2"));
+    assert_eq!(joliet.medium, hkos_kernel::drive_letters::MediumKind::Optical);
+    assert_eq!(plain.medium, hkos_kernel::drive_letters::MediumKind::Optical);
+
+    // Joliet UTF-16BE names replace the plain PVD tree when no Rock Ridge is present.
+    let entries = fs::list("/mnt/dvd").unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].0, "caf\u{e9}.txt");
+    assert_eq!(entries[0].2, 4);
+    assert_eq!(fs::read_all("/mnt/dvd/caf\u{e9}.txt").unwrap(), b"java");
+    assert_eq!(fs::foreign::volume_usage("/mnt/dvd"), Some((24 * 2048, 4, 24 * 2048 - 4)));
+    assert_eq!(
+        fs::foreign::fs_kind_for_path("/mnt/dvd/caf\u{e9}.txt"),
+        hkos_kernel::namespace::FsKind::Iso9660
+    );
+
+    // Legacy volume with no space size and no terminator uses source length as capacity.
+    let entries = fs::list("/mnt/dvd2").unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].0, "A.TXT");
+    assert_eq!(fs::read_all("/mnt/dvd2/A.TXT").unwrap(), b"abc");
+    assert_eq!(fs::foreign::volume_usage("/mnt/dvd2"), Some((24 * 2048, 3, 24 * 2048 - 3)));
+    let drives: Vec<_> = fs::foreign::drives()
+        .into_iter()
+        .filter(|d| d.vol.disk != usize::MAX)
+        .collect();
+    assert_eq!(drives.len(), 2);
+    assert!(drives.iter().any(|d| d.vol.fs == "ISO9660 (Joliet)"));
+    assert!(drives.iter().any(|d| d.vol.fs == "ISO9660"));
+    assert_eq!(drivers::block::DISKS.lock()[0].lock().write_count, 0);
+    assert_eq!(drivers::block::DISKS.lock()[1].lock().write_count, 0);
+}
+
+#[test]
+fn foreign_iso9660_invalid_unmounted_media_is_honest_and_untouched() {
+    let _s = SERIAL.lock().unwrap();
+    iso_reset();
+    let mut img = vec![0u8; 24 * 2048];
+    img[16 * 2048..17 * 2048].copy_from_slice(&iso_pvd(24, 18, 2048, "BROKEN"));
+    iso_terminator(&mut img, 17);
+    iso_write_dir(
+        &mut img,
+        18,
+        &[
+            iso_plain(18, 2048, 2, &[0]),
+            iso_plain(20, 2, 0x80, b"BROKEN.BIN;1"),
+        ],
+    );
+    iso_push_optical(img);
+    fs::foreign::refresh();
+
+    let volumes = fs::foreign::VOLUMES.lock().clone();
+    assert_eq!(volumes.len(), 1);
+    let v = &volumes[0];
+    assert_eq!(v.fs, "ISO9660 (invalid)");
+    assert_eq!(v.path, None);
+    assert!(!v.writable);
+    assert_eq!(v.medium, hkos_kernel::drive_letters::MediumKind::Optical);
+    assert_eq!(fs::foreign::access_label(v), "Unavailable");
+    assert_eq!(
+        fs::foreign::fs_kind_for_volume(v),
+        hkos_kernel::namespace::FsKind::Iso9660
+    );
+    assert_eq!(fs::lookup("/mnt/dvd").err(), Some(fs::FsError::NotFound));
+    assert_eq!(fs::lookup("/mnt/dvd2").err(), Some(fs::FsError::NotFound));
+    assert_eq!(fs::foreign::volume_usage("/mnt/dvd"), None);
+    let drive = fs::foreign::drives()
+        .into_iter()
+        .find(|d| d.vol.disk == 0)
+        .unwrap();
+    let letter = drive.letter.unwrap();
+    assert_eq!(fs::foreign::access_label(&drive.vol), "Unavailable");
+    assert_eq!(drive.vol.fs, "ISO9660 (invalid)");
+    assert_eq!(drivers::block::DISKS.lock()[0].lock().write_count, 0);
+    assert_eq!(
+        fs::foreign::volume_usage(&format!("/drives/{letter}")),
+        None,
+        "invalid media must not publish cached usage as mounted space"
+    );
+}
+
+fn iso_mbr_disk(iso: &[u8]) -> Vec<u8> {
+    const START: u64 = 2048;
+    let part_sectors = (iso.len() / 512) as u64;
+    let total = START + part_sectors + 16;
+    let mut disk = vec![0u8; total as usize * 512];
+    disk[440..444].copy_from_slice(&0x1234_5678u32.to_le_bytes());
+    let entry = &mut disk[446..462];
+    entry[4] = 0xCD;
+    entry[8..12].copy_from_slice(&(START as u32).to_le_bytes());
+    entry[12..16].copy_from_slice(&(part_sectors as u32).to_le_bytes());
+    disk[510] = 0x55;
+    disk[511] = 0xAA;
+    let base = START as usize * 512;
+    disk[base..base + iso.len()].copy_from_slice(iso);
+    disk
+}
+
+#[test]
+fn foreign_iso9660_partition_relative_mount_and_detach_invalidates_handles() {
+    let _s = SERIAL.lock().unwrap();
+    iso_reset();
+    let iso = iso_simple_plain_image();
+    iso_push_optical(iso_mbr_disk(&iso));
+    fs::foreign::refresh();
+
+    let volumes = fs::foreign::VOLUMES.lock().clone();
+    assert_eq!(volumes.len(), 1);
+    let v = volumes[0].clone();
+    assert_eq!(v.disk, 0);
+    assert_eq!(v.part, 1);
+    assert!(v.id.starts_with("iso:"));
+    assert_eq!(v.fs, "ISO9660");
+    assert_eq!(v.path.as_deref(), Some("/mnt/disk0p1"));
+    assert_eq!(v.medium, hkos_kernel::drive_letters::MediumKind::Optical);
+    assert!(!v.writable);
+    assert_eq!(
+        fs::foreign::fs_kind_for_path("/mnt/disk0p1/A.TXT"),
+        hkos_kernel::namespace::FsKind::Iso9660
+    );
+    assert_eq!(
+        fs::foreign::volume_usage("/mnt/disk0p1"),
+        Some((24 * 2048, 5, 24 * 2048 - 5))
+    );
+    // Partition-relative extents include the partition base offset.
+    assert_eq!(fs::read_all("/mnt/disk0p1/A.TXT").unwrap(), b"hello");
+    let handle = fs::open_as("/mnt/disk0p1/A.TXT", 0, 0, 0).unwrap();
+    assert_eq!(handle.read(2).unwrap(), b"he");
+
+    // Detach before refresh: existing handles and direct reads fail, not cached data.
+    drivers::block::DISKS.lock()[0].lock().mark_removed();
+    assert_eq!(handle.read(10).err(), Some(fs::FsError::Io));
+    assert_eq!(
+        fs::read_all("/mnt/disk0p1/A.TXT"),
+        Err(fs::FsError::Io)
+    );
+    fs::foreign::refresh();
+    assert!(fs::foreign::VOLUMES.lock().is_empty());
+    assert_eq!(
+        fs::lookup("/mnt/disk0p1").err(),
+        Some(fs::FsError::NotFound)
+    );
+    assert_eq!(handle.read(10).err(), Some(fs::FsError::Io));
+    assert_eq!(fs::foreign::volume_usage("/mnt/disk0p1"), None);
+    assert_eq!(drivers::block::DISKS.lock()[0].lock().write_count, 0);
+}
+
+#[test]
+fn foreign_iso9660_lazy_page_cache_mmap_and_io_failure() {
+    let _s = SERIAL.lock().unwrap();
+    iso_reset();
+    iso_push_optical(iso_rock_ridge_image());
+    fs::foreign::refresh();
+
+    let node = fs::lookup("/mnt/dvd/multi.bin").unwrap();
+    assert!(node.loaded());
+    let id = mm::page_cache::register(&node);
+    let mut space = mm::vmm::AddressSpace::new().unwrap();
+    let va = mm::USER_BASE;
+    space
+        .add_file_vma(va, 4096, mm::vmm::PROT_R, id, 0)
+        .unwrap();
+    let mut first = [0u8; 6];
+    assert!(space.copy_in(va, &mut first));
+    assert_eq!(&first, b"WXYZ12");
+    let mut tail = [0u8; 2];
+    assert!(space.copy_in(va + 4, &mut tail));
+    assert_eq!(&tail, b"12");
+    let (_, _, _, misses, _, _, _) = mm::page_cache::stats();
+    assert!(misses > 0, "ISO pages must be served lazily via the page cache");
+    assert_eq!(mm::page_cache::read(id, 0).unwrap()[..6], b"WXYZ12"[..]);
+    assert!(mm::page_cache::read(id, 1).is_none());
+    assert_eq!(space.unmap(va, 4096), Ok(true));
+    space.destroy();
+
+    // Read failures propagate as I/O errors through VFS, node and page-cache paths.
+    drivers::block::DISKS.lock()[0].lock().fail_read = true;
+    assert_eq!(
+        fs::read_all("/mnt/dvd/long-name.txt"),
+        Err(fs::FsError::Io)
+    );
+    assert_eq!(
+        fs::read_range("/mnt/dvd/multi.bin", 0, 4),
+        Err(fs::FsError::Io)
+    );
+    let mut buf = [0u8; 4];
+    assert_eq!(
+        fs::read_at_node(&node, 0, &mut buf),
+        Err(fs::FsError::Io)
+    );
+    let handle = fs::open_as("/mnt/dvd/long-name.txt", 0, 0, 0).unwrap();
+    assert_eq!(handle.read(5).err(), Some(fs::FsError::Io));
+    mm::page_cache::invalidate(&node);
+    assert!(mm::page_cache::read(id, 0).is_none());
+    drivers::block::DISKS.lock()[0].lock().fail_read = false;
+    assert_eq!(fs::read_all("/mnt/dvd/multi.bin").unwrap(), b"WXYZ12");
+    assert_eq!(drivers::block::DISKS.lock()[0].lock().write_count, 0);
+}

@@ -195,11 +195,24 @@ impl ChunkedBytes {
     }
 }
 
+#[derive(Clone)]
+pub struct IsoExtent {
+    pub offset: u64,
+    pub len: usize,
+}
+/// Read-only streaming map for an ISO 9660 file. Data stays on the disk and is
+/// read lazily in bounded chunks; multi-extent files are stitched by logical offset.
+#[derive(Clone)]
+pub struct IsoMapping {
+    pub disk: usize,
+    pub extents: Arc<Vec<IsoExtent>>,
+    pub size: usize,
+}
 pub struct FileData {
     pub bytes: ChunkedBytes,
     pub backing: Option<u32>,
     pub secondary: Option<foreign::SecondaryFile>,
-    pub iso_extent: Option<(usize, u64, usize)>,
+    pub iso_extent: Option<IsoMapping>,
     pub loaded: bool,
     pub size_hint: usize,
 }
@@ -321,7 +334,7 @@ impl Node {
     pub fn children(&self) -> Vec<(String, bool)> { match &self.kind { Kind::Dir(c) => c.lock().iter().map(|(k, v)| (k.clone(), v.is_dir())).collect(), _ => Vec::new() } }
     pub fn size(&self) -> usize {
         match &self.kind {
-            Kind::File(d) => { let d = d.lock(); if let Some((_, _, sz)) = d.iso_extent { sz } else if d.loaded { d.bytes.len() } else { d.size_hint } },
+            Kind::File(d) => { let d = d.lock(); if let Some(iso) = &d.iso_extent { iso.size } else if d.loaded { d.bytes.len() } else { d.size_hint } },
             Kind::Dir(c) => c.lock().len(),
         }
     }
@@ -378,12 +391,76 @@ fn new_file(data: Vec<u8>, readonly: bool) -> Arc<Node> {
     Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::from_vec(data), backing: None, secondary: None, iso_extent: None, loaded: true, size_hint: size })), readonly, uid: if readonly { 0 } else { 1000 }, gid: if readonly { 0 } else { 1000 }, mode: SpinLock::new(if readonly { 0o555 } else { 0o644 }), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
 }
 pub fn add_iso_file(path: &str, disk: usize, byte_offset: u64, size: usize) -> Result<(), FsError> {
+    let mapping = IsoMapping { disk, extents: Arc::new(if size == 0 { Vec::new() } else { alloc::vec![IsoExtent { offset: byte_offset, len: size }] }), size };
     let node = Arc::new(Node {
-        kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: None, secondary: None, iso_extent: Some((disk, byte_offset, size)), loaded: true, size_hint: size })),
+        kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: None, secondary: None, iso_extent: Some(mapping), loaded: true, size_hint: size })),
         readonly: true, uid: 0, gid: 0, mode: SpinLock::new(0o444), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None),
     });
     insert(path, node, true).map(|_| ())
 }
+/// Read `dst.len()` bytes from the logical offset of an ISO streaming mapping.
+/// Short disk reads or missing extents fail instead of exposing stale bytes.
+pub fn read_iso_mapping(mapping: &IsoMapping, offset: usize, dst: &mut [u8]) -> Result<usize, FsError> {
+    if offset >= mapping.size || dst.is_empty() { return Ok(0); }
+    let want = dst.len().min(mapping.size - offset);
+    let mut done = 0usize;
+    let mut logical = 0usize;
+    for ext in mapping.extents.iter() {
+        if done == want { break; }
+        let ext_end = logical.checked_add(ext.len).ok_or(FsError::Invalid)?;
+        let req_start = offset.saturating_add(done);
+        if req_start >= ext_end { logical = ext_end; continue; }
+        if req_start < logical { return Err(FsError::Io); }
+        let within = req_start - logical;
+        let take = (ext.len - within).min(want - done);
+        let disk_off = ext.offset.checked_add(within as u64).ok_or(FsError::Io)?;
+        let got = foreign::read_disk_at(mapping.disk, disk_off, &mut dst[done..done + take]);
+        if got != take { return Err(FsError::Io); }
+        done += take;
+        logical = ext_end;
+    }
+    if done != want { return Err(FsError::Io); }
+    Ok(done)
+}
+/// Insert a complete read-only ISO 9660 tree with lazy extent-backed files and
+/// Rock Ridge metadata (ownership, permissions, timestamps, symlinks).
+pub fn publish_iso_tree(path: &str, disk: usize, base_offset: u64, volume: &hkos_kernel::iso9660::IsoVolume) -> Result<(), FsError> {
+    fn build(disk: usize, lbs: u64, base_offset: u64, n: &hkos_kernel::iso9660::IsoNode) -> Arc<Node> {
+        if n.is_dir {
+            let mode = (n.mode & 0o7777) as u16;
+            let node = Arc::new(Node {
+                kind: Kind::Dir(SpinLock::new(BTreeMap::new())), readonly: true,
+                uid: n.uid, gid: n.gid, mode: SpinLock::new(if mode == 0 { 0o555 } else { mode }),
+                mtime: SpinLock::new(n.mtime), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None),
+            });
+            if let Kind::Dir(children) = &node.kind {
+                let mut children = children.lock();
+                for child in &n.children { children.insert(child.name.clone(), build(disk, lbs, base_offset, child)); }
+            }
+            node
+        } else if let Some(target) = &n.symlink {
+            let bytes = target.as_bytes().to_vec();
+            let mode = MODE_SYMLINK | ((n.mode & 0o777) as u16);
+            Arc::new(Node {
+                kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::from_vec(bytes), backing: None, secondary: None, iso_extent: None, loaded: true, size_hint: target.len() })),
+                readonly: true, uid: n.uid, gid: n.gid, mode: SpinLock::new(mode), mtime: SpinLock::new(n.mtime),
+                dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None),
+            })
+        } else {
+            let extents: Vec<IsoExtent> = n.extents.iter().filter_map(|e| Some(IsoExtent { offset: (e.lba as u64).checked_mul(lbs)?.checked_add(base_offset)?, len: e.bytes as usize })).collect();
+            let mapping = IsoMapping { disk, extents: Arc::new(extents), size: n.size as usize };
+            let mode = (n.mode & 0o7777) as u16;
+            Arc::new(Node {
+                kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: None, secondary: None, iso_extent: Some(mapping), loaded: true, size_hint: n.size as usize })),
+                readonly: true, uid: n.uid, gid: n.gid, mode: SpinLock::new(if mode == 0 { 0o444 } else { mode }),
+                mtime: SpinLock::new(n.mtime), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None),
+            })
+        }
+    }
+    if !path.starts_with("/mnt/") { return Err(FsError::Invalid); }
+    insert(path, build(disk, volume.logical_block_size as u64, base_offset, &volume.root), true).map(|_| ())
+}
+
 pub fn lazy_file(ino: u32, size: usize) -> Arc<Node> {
     Arc::new(Node { kind: Kind::File(SpinLock::new(FileData { bytes: ChunkedBytes::new(), backing: Some(ino), secondary: None, iso_extent: None, loaded: false, size_hint: size })), readonly: false, uid: 1000, gid: 1000, mode: SpinLock::new(0o644), mtime: SpinLock::new(now_ts()), dos_attrs: core::sync::atomic::AtomicU32::new(0), seals: SpinLock::new(None) })
 }
@@ -506,11 +583,36 @@ pub fn add_lazy_file(path: &str, ino: u32, size: usize, mode: u16, uid: u32, gid
     insert(path, node, true).map(|_| ())
 }
 pub fn read_all(path: &str) -> Result<Vec<u8>, FsError> {
-    let n = lookup(path)?; n.ensure_loaded()?;
+    let n = lookup(path)?;
+    if let Kind::File(d) = &n.kind {
+        let iso = d.lock().iso_extent.clone();
+        if let Some(mapping) = iso {
+            let mut out = Vec::new();
+            out.try_reserve_exact(mapping.size).map_err(|_| FsError::Quota)?;
+            out.resize(mapping.size, 0);
+            let got = read_iso_mapping(&mapping, 0, &mut out)?;
+            out.truncate(got);
+            return Ok(out);
+        }
+    }
+    n.ensure_loaded()?;
     match &n.kind { Kind::File(d) => d.lock().bytes.try_to_vec(), Kind::Dir(_) => Err(FsError::IsDir) }
 }
 pub fn read_range(path: &str, offset: usize, len: usize) -> Result<Vec<u8>, FsError> {
-    let n = lookup(path)?; n.ensure_loaded()?;
+    let n = lookup(path)?;
+    if let Kind::File(d) = &n.kind {
+        let iso = d.lock().iso_extent.clone();
+        if let Some(mapping) = iso {
+            let avail = mapping.size.saturating_sub(offset).min(len);
+            let mut out = Vec::new();
+            out.try_reserve_exact(avail).map_err(|_| FsError::Quota)?;
+            out.resize(avail, 0);
+            let got = read_iso_mapping(&mapping, offset, &mut out)?;
+            out.truncate(got);
+            return Ok(out);
+        }
+    }
+    n.ensure_loaded()?;
     match &n.kind {
         Kind::File(d) => {
             let guard = d.lock();
@@ -526,17 +628,13 @@ pub fn read_range(path: &str, offset: usize, len: usize) -> Result<Vec<u8>, FsEr
     }
 }
 pub fn read_at_node(node: &Arc<Node>, offset: usize, dst: &mut [u8]) -> Result<usize, FsError> {
+    if let Kind::File(d) = &node.kind {
+        let iso = d.lock().iso_extent.clone();
+        if let Some(mapping) = iso { return read_iso_mapping(&mapping, offset, dst); }
+    }
     node.ensure_loaded()?;
     match &node.kind {
-        Kind::File(d) => {
-            let iso = d.lock().iso_extent;
-            if let Some((disk, base, sz)) = iso {
-                if offset >= sz || dst.is_empty() { return Ok(0); }
-                let n = (sz - offset).min(dst.len());
-                return Ok(foreign::read_disk_at(disk, base + offset as u64, &mut dst[..n]));
-            }
-            Ok(d.lock().bytes.read_into(offset, dst))
-        }
+        Kind::File(d) => Ok(d.lock().bytes.read_into(offset, dst)),
         Kind::Dir(_) => Err(FsError::IsDir),
     }
 }
@@ -1398,18 +1496,17 @@ impl OpenFile {
     pub fn read(&self, max: usize) -> Result<Vec<u8>, FsError> {
         let canonical = self.checked_path()?;
         if let Kind::File(f) = &self.node.kind {
-            let (secondary, iso) = { let g = f.lock(); (g.secondary, g.iso_extent) };
+            let (secondary, iso) = { let g = f.lock(); (g.secondary, g.iso_extent.clone()) };
             if let Some(handle) = secondary {
                 let mut pos = self.pos.lock();
                 let bytes = handle.read(*pos, max)?; *pos += bytes.len(); return Ok(bytes);
             }
-            if let Some((disk, base, sz)) = iso {
+            if let Some(mapping) = iso {
                 let mut pos = self.pos.lock();
-                if *pos >= sz || max == 0 { return Ok(Vec::new()); }
-                let n = (sz - *pos).min(max);
+                if *pos >= mapping.size || max == 0 { return Ok(Vec::new()); }
+                let n = (mapping.size - *pos).min(max);
                 let mut buf = alloc::vec![0u8; n];
-                let got = foreign::read_disk_at(disk, base.checked_add(*pos as u64).ok_or(FsError::Io)?, &mut buf);
-                if got != n { return Err(FsError::Io); }
+                let got = read_iso_mapping(&mapping, *pos, &mut buf)?;
                 buf.truncate(got);
                 *pos += got;
                 return Ok(buf);
